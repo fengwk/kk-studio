@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -424,26 +423,6 @@ abstract class ModelProcessorTestSupport {
         ModelStreamConfig flushConfig,
         ToolHistoryActionResolver toolHistoryActionResolver,
         Function<String, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
-      this(
-          retryPolicy,
-          requestSpec,
-          scheduler,
-          compactionChild ? new ThreadConstraints(4096, false) : ThreadConstraints.NONE,
-          compactionChild,
-          flushConfig,
-          toolHistoryActionResolver,
-          httpErrorPolicyProvider);
-    }
-
-    Fixture(
-        InvocationRetryPolicy retryPolicy,
-        ModelRequestSpec requestSpec,
-        ScheduledExecutorService scheduler,
-        ThreadConstraints constraints,
-        boolean ownerSettledSummary,
-        ModelStreamConfig flushConfig,
-        ToolHistoryActionResolver toolHistoryActionResolver,
-        Function<String, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
       this.scheduler = scheduler;
       this.requestSpec = requestSpec;
       if (requestSpec.groupExecution() != null) {
@@ -456,8 +435,8 @@ abstract class ModelProcessorTestSupport {
               return null;
             });
       }
-      this.baseline = seedBaseline(store, NOW, constraints);
-      if (ownerSettledSummary) {
+      this.baseline = seedBaseline(store, NOW, compactionChild);
+      if (compactionChild) {
         seedOwnerSettledTicket(
             store, baseline.sessionId(), baseline.rootEntryId(), baseline.threadId());
       }
@@ -634,7 +613,7 @@ abstract class ModelProcessorTestSupport {
                           parentThreadId,
                           null,
                           ThreadKind.SUBAGENT,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0L,
                           1L,
@@ -680,7 +659,7 @@ abstract class ModelProcessorTestSupport {
         });
   }
 
-  /** 真正由父 Turn owner 结算的摘要任务：直接票据 delivery=SETTLE_OWNER_TURN，而不是靠执行约束推断。 */
+  /** 真正由父 Turn owner 结算的摘要任务：kind=COMPACTION 且票据 delivery=SETTLE_OWNER_TURN。 */
   static void seedOwnerSettledTicket(
       InMemoryBuiltinHarnessStore store, UUID sessionId, UUID rootEntryId, UUID threadId) {
     store.transaction(
@@ -700,7 +679,7 @@ abstract class ModelProcessorTestSupport {
                       parentThreadId,
                       null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -743,10 +722,10 @@ abstract class ModelProcessorTestSupport {
   }
 
   static Baseline seedBaseline(HarnessStore store, Instant now) {
-    return seedBaseline(store, now, ThreadConstraints.NONE);
+    return seedBaseline(store, now, false);
   }
 
-  static Baseline seedBaseline(HarnessStore store, Instant now, ThreadConstraints constraints) {
+  private static Baseline seedBaseline(HarnessStore store, Instant now, boolean compactionChild) {
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();
@@ -774,7 +753,12 @@ abstract class ModelProcessorTestSupport {
           tx.threads()
               .insert(
                   ThreadProcessorTestSupport.threadState(
-                      threadId, sessionId, turnStartEntryId, now, constraints));
+                      threadId,
+                      sessionId,
+                      turnStartEntryId,
+                      now,
+                      compactionChild ? ThreadKind.COMPACTION : ThreadKind.USER,
+                      compactionChild ? 4096 : null));
           return new Baseline(sessionId, rootEntryId, turnStartEntryId, threadId);
         });
   }

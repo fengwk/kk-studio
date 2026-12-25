@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent.ModelDelta;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -2268,7 +2267,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                       thread,
                       null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0,
                       1,

@@ -37,7 +37,6 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -152,19 +151,23 @@ public final class ThreadProcessorTestSupport {
   /** 构造有合法 creationRequestHash 的 ThreadState：name 固定 root 名、version 0 / nextCommandSequence 1。 */
   public static ThreadState threadState(
       UUID threadId, UUID sessionId, UUID headEntryId, Instant now) {
-    return threadState(threadId, sessionId, headEntryId, "main", now, ThreadConstraints.NONE);
+    return threadState(threadId, sessionId, headEntryId, "main", now, ThreadKind.USER, null);
   }
 
-  /** 带冻结创建约束的 root ThreadState（如压缩子的不可自动压缩约束）。 */
   public static ThreadState threadState(
-      UUID threadId, UUID sessionId, UUID headEntryId, Instant now, ThreadConstraints constraints) {
-    return threadState(threadId, sessionId, headEntryId, "main", now, constraints);
+      UUID threadId,
+      UUID sessionId,
+      UUID headEntryId,
+      Instant now,
+      ThreadKind kind,
+      Integer maxOutputTokens) {
+    return threadState(threadId, sessionId, headEntryId, "main", now, kind, maxOutputTokens);
   }
 
   /** 指定名称的 root ThreadState：同一 Session 内的额外根必须使用不同名称。 */
   public static ThreadState threadState(
       UUID threadId, UUID sessionId, UUID headEntryId, String name, Instant now) {
-    return threadState(threadId, sessionId, headEntryId, name, now, ThreadConstraints.NONE);
+    return threadState(threadId, sessionId, headEntryId, name, now, ThreadKind.USER, null);
   }
 
   private static ThreadState threadState(
@@ -173,7 +176,8 @@ public final class ThreadProcessorTestSupport {
       UUID headEntryId,
       String name,
       Instant now,
-      ThreadConstraints constraints) {
+      ThreadKind kind,
+      Integer maxOutputTokens) {
     return new ThreadState(
         threadId,
         sessionId,
@@ -183,8 +187,8 @@ public final class ThreadProcessorTestSupport {
         name,
         threadId,
         null,
-        ThreadKind.USER,
-        constraints,
+        kind,
+        maxOutputTokens,
         ThreadExecutionControl.RUNNABLE,
         0L,
         1L,
@@ -222,10 +226,6 @@ public final class ThreadProcessorTestSupport {
 
   /** Session + ROOT + Thread（head 指向 ROOT）。 */
   static Baseline seedBaseline(InMemoryBuiltinHarnessStore store) {
-    return seedBaseline(store, ThreadConstraints.NONE);
-  }
-
-  static Baseline seedBaseline(InMemoryBuiltinHarnessStore store, ThreadConstraints constraints) {
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();
@@ -235,7 +235,7 @@ public final class ThreadProcessorTestSupport {
           tx.entries()
               .insert(
                   new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
-          tx.threads().insert(threadState(threadId, sessionId, rootEntryId, NOW, constraints));
+          tx.threads().insert(threadState(threadId, sessionId, rootEntryId, NOW));
           return new Baseline(sessionId, rootEntryId, threadId);
         });
   }
@@ -1218,17 +1218,9 @@ public final class ThreadProcessorTestSupport {
 
   static ClosedTurnBaseline seedCompactionReadyClosedTurn(
       InMemoryBuiltinHarnessStore store, ModelUsage usage, boolean continueModel) {
-    return seedCompactionReadyClosedTurn(store, usage, continueModel, ThreadConstraints.NONE);
-  }
-
-  static ClosedTurnBaseline seedCompactionReadyClosedTurn(
-      InMemoryBuiltinHarnessStore store,
-      ModelUsage usage,
-      boolean continueModel,
-      ThreadConstraints constraints) {
     // Two admitted INPUT identities carry the frozen facts; only historical assistant outcomes are
     // structural seeds.
-    Baseline baseline = seedBaseline(store, constraints);
+    Baseline baseline = seedBaseline(store);
     String firstText = "historical user " + "h".repeat(50_000);
     AcceptedTestInput firstAccepted = submitTestInput(store, baseline.threadId(), firstText);
     OpenTurnBaseline first =

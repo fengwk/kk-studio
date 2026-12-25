@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
@@ -98,31 +97,6 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, path.head().payload());
     assertEquals(TurnEndOutcome.FAILED, end.outcome());
     assertFalse(end.continueModel());
-    AssistantErrorPayload error =
-        assertInstanceOf(
-            AssistantErrorPayload.class, path.entries().get(path.entries().size() - 2).payload());
-    assertEquals("CONTEXT_LIMIT", error.error().code());
-    assertTrue(inTx(fixture, tx -> tx.threads().listChildren(threadId).isEmpty()).booleanValue());
-  }
-
-  /** 创建约束禁止自动压缩的 Thread 即使请求放不下也只失败，绝不启动压缩分支。 */
-  @Test
-  void autoCompactionDisabledThreadFailsOnBudgetPressureWithoutCompacting() {
-    Fixture fixture = fixture();
-    ClosedTurnBaseline baseline =
-        seedCompactionReadyClosedTurn(
-            fixture.store, overThresholdUsage(), false, new ThreadConstraints(null, false));
-    UUID threadId = baseline.threadId();
-    seedCommand(
-        fixture.store, threadId, new UserMessageCommandPayload(userMessage("queued input")));
-    requestThreadWork(fixture.store, threadId);
-    fixture.resolver.results.add(new TurnResolver.CompactionRequired(CONTEXT_WINDOW));
-
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(threadId));
-
-    EntryPath path = path(fixture.store, threadId);
-    TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, path.head().payload());
-    assertEquals(TurnEndOutcome.FAILED, end.outcome());
     AssistantErrorPayload error =
         assertInstanceOf(
             AssistantErrorPayload.class, path.entries().get(path.entries().size() - 2).payload());

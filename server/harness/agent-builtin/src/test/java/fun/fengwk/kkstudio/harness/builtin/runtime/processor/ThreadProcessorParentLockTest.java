@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -175,7 +174,7 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
                       rootThreadId,
                       null,
                       kind,
-                      ThreadConstraints.NONE,
+                      (kind == ThreadKind.COMPACTION ? 100 : null),
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,

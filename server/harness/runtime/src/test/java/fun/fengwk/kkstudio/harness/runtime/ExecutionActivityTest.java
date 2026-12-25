@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -388,7 +387,7 @@ class ExecutionActivityTest {
                                 root.threadId(),
                                 null,
                                 kind,
-                                ThreadConstraints.NONE,
+                                (kind == ThreadKind.COMPACTION ? 100 : null),
                                 ThreadExecutionControl.RUNNABLE,
                                 0,
                                 1,
@@ -499,7 +498,7 @@ class ExecutionActivityTest {
                         baseline.threadId(),
                         null,
                         ThreadKind.SUBAGENT,
-                        ThreadConstraints.NONE,
+                        null,
                         ThreadExecutionControl.RUNNABLE,
                         0,
                         2,

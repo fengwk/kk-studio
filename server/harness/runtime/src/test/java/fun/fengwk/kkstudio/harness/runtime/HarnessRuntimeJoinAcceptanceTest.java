@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -687,7 +686,7 @@ class HarnessRuntimeJoinAcceptanceTest {
    * USER/NONE）不能改写它们。
    */
   @Test
-  void spawnFreezesMergedConstraintsAndContinuationCannotRewriteThem() {
+  void spawnKeepsFrozenThreadKindAcrossContinuation() {
     BranchSettings settings = settings();
     NewThreadCommand rootCommand = userMessageCommand(TestIds.id(4001), "root");
     SpawnRequest rootRequest =
@@ -699,7 +698,6 @@ class HarnessRuntimeJoinAcceptanceTest {
             null,
             null,
             null,
-            new ThreadConstraints(1_000, false),
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
@@ -708,7 +706,7 @@ class HarnessRuntimeJoinAcceptanceTest {
             "Agent execution",
             null);
     ThreadState root = runtime.spawn(rootRequest, AcceptancePreflight.IDENTITY);
-    assertEquals(new ThreadConstraints(1_000, false), root.constraints());
+    assertNull(root.maxOutputTokens());
     assertEquals(ThreadKind.PLUGIN_TASK, root.kind());
 
     NewThreadCommand childCommand = userMessageCommand(TestIds.id(4004), "child");
@@ -721,7 +719,6 @@ class HarnessRuntimeJoinAcceptanceTest {
             root.id(),
             root.headEntryId(),
             null,
-            new ThreadConstraints(2_000, true),
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
             SpawnRequest.Budget.unlimited(),
@@ -730,7 +727,7 @@ class HarnessRuntimeJoinAcceptanceTest {
             "Agent execution",
             null);
     ThreadState child = runtime.spawn(childRequest, AcceptancePreflight.IDENTITY);
-    assertEquals(new ThreadConstraints(1_000, false), child.constraints());
+    assertNull(child.maxOutputTokens());
     assertEquals(ThreadKind.SUBAGENT, child.kind());
     ThreadJoin childJoin = runtime.findJoin(TestIds.id(4007)).orElseThrow();
     assertEquals(JoinDelivery.NOTIFY_PARENT, childJoin.delivery());
@@ -746,7 +743,6 @@ class HarnessRuntimeJoinAcceptanceTest {
             root.id(),
             root.headEntryId(),
             new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-            ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.NOTIFY_PARENT,
             SpawnRequest.Budget.unlimited(),
@@ -757,9 +753,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertThrows(
         DomainException.class, () -> runtime.spawn(resumedRequest, AcceptancePreflight.IDENTITY));
     assertEquals(ThreadKind.SUBAGENT, runtime.getThreadSnapshot(child.id()).thread().kind());
-    assertEquals(
-        new ThreadConstraints(1_000, false),
-        runtime.getThreadSnapshot(child.id()).thread().constraints());
+    assertNull(runtime.getThreadSnapshot(child.id()).thread().maxOutputTokens());
     assertTrue(runtime.findJoin(TestIds.id(4009)).isEmpty());
   }
 
@@ -852,7 +846,6 @@ class HarnessRuntimeJoinAcceptanceTest {
         parent,
         parentHead,
         new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
-        ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
         SpawnRequest.Budget.unlimited(),
@@ -877,7 +870,6 @@ class HarnessRuntimeJoinAcceptanceTest {
             null,
             null,
             new SpawnRequest.Continuation(TestIds.id(4903), 1),
-            ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
@@ -910,7 +902,6 @@ class HarnessRuntimeJoinAcceptanceTest {
             null,
             null,
             null,
-            ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),

@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.Objects;
@@ -49,7 +48,6 @@ public class AgentTaskService {
             request.parentThreadId(),
             child ? request.expectedParentHeadEntryId() : null,
             request.continuation(),
-            ThreadConstraints.NONE,
             request.kind(),
             child ? JoinDelivery.NOTIFY_PARENT : JoinDelivery.RECEIPT_ONLY,
             request.budget(),

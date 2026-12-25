@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -874,9 +873,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     jdbc.sql(
             """
         insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id,
-            yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, next_command_sequence, version, created_at, updated_at)
+            yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at)
         values (:thread, :session, :head, repeat('a',64), 'main', :thread, null, 'USER',
-            null, true, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
+            null, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
         """)
         .param("thread", threadId)
         .param("session", sessionId)
@@ -1078,7 +1077,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           owner.rootThreadId(),
                           null,
                           ThreadKind.SUBAGENT,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0,
                           2,

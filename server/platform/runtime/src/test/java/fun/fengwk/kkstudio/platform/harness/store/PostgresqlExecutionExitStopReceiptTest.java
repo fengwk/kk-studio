@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -290,7 +289,7 @@ class PostgresqlExecutionExitStopReceiptTest {
         rootThreadId,
         null,
         parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0L,
         nextCommandSequence,
@@ -348,7 +347,7 @@ class PostgresqlExecutionExitStopReceiptTest {
                       thread.rootThreadId(),
                       thread.yoloEnabledBy(),
                       thread.kind(),
-                      thread.constraints(),
+                      thread.maxOutputTokens(),
                       ThreadExecutionControl.STOPPED,
                       thread.inputThroughSequence(),
                       thread.nextCommandSequence(),

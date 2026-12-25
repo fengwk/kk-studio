@@ -122,8 +122,7 @@ final class ManualCompactionControl {
       return new Disabled(stopped ? DisabledReason.THREAD_STOPPED : DisabledReason.THREAD_BUSY);
     }
     // 显式压缩不可越过尚未归约的设置或停止期间保留的输入。
-    if (!tx.commands().listQueued(thread.id()).isEmpty()
-        || !thread.constraints().allowAutoCompaction()) {
+    if (!tx.commands().listQueued(thread.id()).isEmpty() || !thread.allowsAutoCompaction()) {
       return new Disabled(DisabledReason.THREAD_BUSY);
     }
     requireAgent(thread, path, idle.agent().agentId());

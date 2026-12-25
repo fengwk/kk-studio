@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
@@ -119,7 +118,7 @@ public abstract class HarnessStoreEntryTreeContract {
             first.threadId(),
             null,
             ThreadKind.SUBAGENT,
-            ThreadConstraints.NONE,
+            null,
             root.executionControl(),
             root.inputThroughSequence(),
             root.nextCommandSequence(),

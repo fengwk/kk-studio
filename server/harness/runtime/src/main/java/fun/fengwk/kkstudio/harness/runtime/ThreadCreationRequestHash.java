@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 
@@ -39,7 +38,6 @@ public final class ThreadCreationRequestHash {
       BranchSettings rootSettings,
       UUID parentThreadId,
       ThreadKind kind,
-      ThreadConstraints constraints,
       NewThreadCommand command) {
     ObjectNode envelope = envelope("NEW_SESSION");
     envelope.put("sessionId", requireId(sessionId, "sessionId").toString());
@@ -51,7 +49,6 @@ public final class ThreadCreationRequestHash {
       envelope.put("parentThreadId", parentThreadId.toString());
     }
     envelope.put("kind", requireNonNull(kind, "kind").name());
-    envelope.set("constraints", constraintsNode(constraints));
     envelope.set("command", commandNode(command));
     return digest(envelope);
   }
@@ -74,7 +71,6 @@ public final class ThreadCreationRequestHash {
       UUID parentThreadId,
       BranchSettings settings,
       ThreadKind kind,
-      ThreadConstraints constraints,
       UUID commandIdempotencyKey,
       String commandRequestHash) {
     ObjectNode envelope = envelope("SAME_SESSION_BRANCH");
@@ -84,7 +80,6 @@ public final class ThreadCreationRequestHash {
     envelope.put("parentThreadId", requireId(parentThreadId, "parentThreadId").toString());
     envelope.set("settings", rootNode(settings));
     envelope.put("kind", requireNonNull(kind, "kind").name());
-    envelope.set("constraints", constraintsNode(constraints));
     ObjectNode command = NODES.objectNode();
     command.put("idempotencyKey", commandIdempotencyKey.toString());
     command.put("requestHash", commandRequestHash);
@@ -107,19 +102,6 @@ public final class ThreadCreationRequestHash {
     } catch (JacksonException error) {
       throw new IllegalStateException("cannot parse canonical root payload", error);
     }
-  }
-
-  /** 请求约束（合并父约束之前）进入创建身份：同一请求以不同约束重放视为 ID 复用冲突。 */
-  private static ObjectNode constraintsNode(ThreadConstraints constraints) {
-    requireNonNull(constraints, "constraints");
-    ObjectNode node = NODES.objectNode();
-    if (constraints.maxOutputTokens() == null) {
-      node.putNull("maxOutputTokens");
-    } else {
-      node.put("maxOutputTokens", constraints.maxOutputTokens());
-    }
-    node.put("allowAutoCompaction", constraints.allowAutoCompaction());
-    return node;
   }
 
   private static ObjectNode commandNode(NewThreadCommand command) {

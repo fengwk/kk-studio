@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -913,7 +912,6 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         null,
         null,
         null,
-        ThreadConstraints.NONE,
         ThreadKind.PLUGIN_TASK,
         JoinDelivery.RECEIPT_ONLY,
         new SpawnRequest.Budget(null, 1, 1, Integer.MAX_VALUE),

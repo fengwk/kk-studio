@@ -55,7 +55,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             id(2),
             null,
             ThreadKind.COMPACTION,
-            child.constraints(),
+            100,
             child.executionControl(),
             child.inputThroughSequence(),
             child.nextCommandSequence(),

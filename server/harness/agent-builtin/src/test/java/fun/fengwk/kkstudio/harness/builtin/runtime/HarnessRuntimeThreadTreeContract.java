@@ -50,7 +50,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -192,7 +191,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       subagent.rootThreadId(),
                       subagent.yoloEnabledBy(),
                       ThreadKind.COMPACTION,
-                      subagent.constraints(),
+                      100,
                       subagent.executionControl(),
                       subagent.inputThroughSequence(),
                       subagent.nextCommandSequence(),
@@ -798,7 +797,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
         parentId == null ? id : rootThreadId,
         null,
         ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         executionControl,
         0L,
         1,

@@ -170,7 +170,7 @@ class PostgresqlSubagentJobsTest {
                       parent == null ? child : root.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
                       0,
                       2,

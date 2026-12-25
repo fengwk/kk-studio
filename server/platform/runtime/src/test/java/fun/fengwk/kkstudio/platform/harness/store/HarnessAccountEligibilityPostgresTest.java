@@ -427,7 +427,7 @@ class HarnessAccountEligibilityPostgresTest {
                           root,
                           null,
                           ThreadKind.SUBAGENT,
-                          base.constraints(),
+                          base.maxOutputTokens(),
                           base.executionControl(),
                           0,
                           2,

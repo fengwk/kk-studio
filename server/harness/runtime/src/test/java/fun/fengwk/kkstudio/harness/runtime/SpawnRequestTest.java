@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
 import java.nio.charset.StandardCharsets;
@@ -56,7 +55,6 @@ class SpawnRequestTest {
     assertNull(root.parentThreadId());
     assertNull(root.expectedParentHeadEntryId());
     assertNull(root.continuation());
-    assertEquals(ThreadConstraints.NONE, root.constraints());
     assertEquals(ThreadKind.PLUGIN_TASK, root.kind());
     assertEquals(JoinDelivery.RECEIPT_ONLY, root.delivery());
     assertEquals(10, root.budget().maxTurns());
@@ -134,7 +132,6 @@ class SpawnRequestTest {
             PARENT,
             null,
             null,
-            new ThreadConstraints(128, false),
             ThreadKind.COMPACTION,
             JoinDelivery.SETTLE_OWNER_TURN,
             SpawnRequest.Budget.unlimited(),
@@ -159,7 +156,6 @@ class SpawnRequestTest {
                 PARENT,
                 null,
                 null,
-                new ThreadConstraints(128, false),
                 ThreadKind.SUBAGENT,
                 JoinDelivery.SETTLE_OWNER_TURN,
                 SpawnRequest.Budget.unlimited(),
@@ -426,7 +422,6 @@ class SpawnRequestTest {
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
-        ThreadConstraints.NONE,
         trigger,
         delivery,
         budget,

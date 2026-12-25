@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -101,8 +100,6 @@ public final class AgentSpawner {
       }
     }
     UUID rootThreadId = parent == null ? request.threadId() : parent.rootThreadId();
-    ThreadConstraints effective =
-        parent == null ? request.constraints() : request.constraints().merge(parent.constraints());
     String creationRequestHash =
         ThreadCreationRequestHash.forNewSession(
             request.sessionId(),
@@ -110,7 +107,6 @@ public final class AgentSpawner {
             request.settings(),
             parentId,
             request.kind(),
-            request.constraints(),
             command);
     ThreadState existing = tx.threads().find(request.threadId()).orElse(null);
     if (existing != null) {
@@ -127,7 +123,6 @@ public final class AgentSpawner {
             request.title() == null ? Names.rootThreadName() : request.title(),
             request.settings(),
             request.kind(),
-            effective,
             creationRequestHash,
             command,
             null,

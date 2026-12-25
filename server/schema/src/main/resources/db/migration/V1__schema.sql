@@ -520,7 +520,6 @@ create table harness_thread (
     yolo_enabled_by_user_id  uuid,
     kind                     varchar(24)     not null,
     max_output_tokens        integer,
-    allow_auto_compaction    boolean         not null,
     execution_control        varchar(16)     not null,
     input_through_sequence   bigint          not null default 0 check (input_through_sequence >= 0),
     next_command_sequence    bigint          not null check (next_command_sequence >= 1),
@@ -550,7 +549,8 @@ create table harness_thread (
         kind in ('USER', 'SUBAGENT', 'COMPACTION', 'PLUGIN_TASK')
     ),
     constraint ck_harness_thread_max_output_tokens check (
-        max_output_tokens is null or max_output_tokens > 0
+        (kind = 'COMPACTION') = (max_output_tokens is not null)
+        and (max_output_tokens is null or max_output_tokens > 0)
     ),
     constraint ck_harness_thread_request_hash check (
         request_hash ~ '^[0-9a-f]{64}$'
@@ -579,7 +579,7 @@ create unique index uk_harness_thread_root_name
     on harness_thread (session_id, name)
     where parent_thread_id is null;
 
-comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by_user_id 记录启用执行根 YOLO 的用户（null 表示关闭），kind、max_output_tokens 与 allow_auto_compaction 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
+comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by_user_id 记录启用执行根 YOLO 的用户（null 表示关闭），kind 与 max_output_tokens 是创建时冻结的用途与输出上限（仅 COMPACTION 非空），execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
 comment on column harness_thread.id is 'Thread 的全局唯一 UUID';
 comment on column harness_thread.session_id is '所属 Session（创建后不可变）';
 comment on column harness_thread.parent_thread_id is '不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身）';
@@ -589,8 +589,7 @@ comment on column harness_thread.name is 'Thread 显示名称：应用保证非�
 comment on column harness_thread.root_thread_id is '不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取';
 comment on column harness_thread.yolo_enabled_by_user_id is '启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根';
 comment on column harness_thread.kind is '不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK';
-comment on column harness_thread.max_output_tokens is '不可变输出 token 上限（可空，非空时大于 0）；子 Thread 为请求约束与父约束合并后的有效值';
-comment on column harness_thread.allow_auto_compaction is '不可变自动压缩开关；子 Thread 为请求约束与父约束合并后的有效值';
+comment on column harness_thread.max_output_tokens is '不可变输出 token 上限；仅 COMPACTION Thread 非空且大于 0，其余 kind 必须为 null';
 comment on column harness_thread.execution_control is '持久执行控制状态（RUNNABLE/STOPPED）';
 comment on column harness_thread.input_through_sequence is '已被普通 INPUT 接纳或确定性拒绝的输入序号水位（>= 0，初值 0，< next_command_sequence）';
 comment on column harness_thread.next_command_sequence is '下一条 Command 的 sequence（从 1 递增）';

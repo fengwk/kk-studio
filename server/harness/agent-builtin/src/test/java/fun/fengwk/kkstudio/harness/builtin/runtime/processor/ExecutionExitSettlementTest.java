@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -387,7 +386,7 @@ class ExecutionExitSettlementTest {
                         parent.rootThreadId(),
                         parent.yoloEnabledBy(),
                         parent.kind(),
-                        parent.constraints(),
+                        parent.maxOutputTokens(),
                         ThreadExecutionControl.STOPPED,
                         parent.inputThroughSequence(),
                         parent.nextCommandSequence(),
@@ -410,7 +409,6 @@ class ExecutionExitSettlementTest {
               current.parentThreadId(),
               null,
               new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-              ThreadConstraints.NONE,
               ThreadKind.SUBAGENT,
               current.parentThreadId() == null
                   ? JoinDelivery.RECEIPT_ONLY

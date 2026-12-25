@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -183,7 +182,7 @@ class SubagentTaskRunnerTest {
                 parentThreadId,
                 parentActorId,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 5L,
@@ -513,7 +512,7 @@ class SubagentTaskRunnerTest {
                 parentThreadId,
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 2L,
@@ -645,7 +644,7 @@ class SubagentTaskRunnerTest {
                 parentThreadId,
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 2L,
@@ -882,7 +881,7 @@ class SubagentTaskRunnerTest {
                 parentThreadId,
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 2L,
@@ -1206,7 +1205,7 @@ class SubagentTaskRunnerTest {
                 parentThreadId,
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 nextSequence,

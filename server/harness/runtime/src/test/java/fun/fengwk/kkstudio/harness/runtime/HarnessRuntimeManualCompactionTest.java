@@ -62,7 +62,6 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -865,7 +864,6 @@ class HarnessRuntimeManualCompactionTest {
         fixture.store,
         baseline.threadId(),
         ThreadKind.COMPACTION,
-        COMPACTION_CONSTRAINTS,
         JoinDelivery.SETTLE_OWNER_TURN,
         false);
     assertTrue(
@@ -1357,7 +1355,7 @@ class HarnessRuntimeManualCompactionTest {
                           newThreadId,
                           null,
                           ThreadKind.USER,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0L,
                           1L,
@@ -1425,48 +1423,18 @@ class HarnessRuntimeManualCompactionTest {
     return store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()));
   }
 
-  /**
-   * 手动入口与自动压缩共用同一条约束 guard：创建约束不允许自动压缩的 Thread（压缩子及其经约束合并继承的后代）一律不可手动压缩，即使该 Thread 自己的委派已经结算（{@code
-   * loadIncompleteJoins} 为空）。runtime primitive 自身拒绝并返回明确 receipt，不依赖上层调用方的 root guard。
-   */
+  /** 压缩子 Thread 与存在未收敛子任务的父 Thread 均不可手动压缩。 */
   @Test
-  void availabilityRejectsThreadsInsideCompactionChildTree() {
+  void manualCompactionRejectsCompactionThreadAndBusyOwner() {
     Fixture fixture = fixture();
     UUID parentThreadId = HarnessRuntimeTestSupport.seedBaseline(fixture.store).threadId();
-    // 压缩子自身（其 COMPACTION Join 未结算）。
     UUID compactionChild =
         seedChildThread(
             fixture.store,
             parentThreadId,
             ThreadKind.COMPACTION,
-            COMPACTION_CONSTRAINTS,
             JoinDelivery.SETTLE_OWNER_TURN,
             false);
-    // 压缩子的后代：自己的 task Join 已结算，只有继承的创建约束能挡住它。
-    UUID descendant =
-        seedChildThread(
-            fixture.store,
-            compactionChild,
-            ThreadKind.SUBAGENT,
-            COMPACTION_CONSTRAINTS,
-            JoinDelivery.NOTIFY_PARENT,
-            true);
-    assertTrue(
-        fixture.store.<Boolean>transaction(tx -> tx.joins().loadIncomplete(descendant).isEmpty()));
-
-    ManualCompactionAvailability descendantAvailability =
-        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, descendant));
-    assertFalse(descendantAvailability.available());
-    assertEquals(
-        ManualCompactionAvailability.DisabledReason.THREAD_BUSY,
-        descendantAvailability.disabledReason());
-    DomainException rejected =
-        assertThrows(
-            DomainException.class,
-            () -> fixture.runtime.compactThread(manualCommand(fixture, descendant)));
-    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
-    assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
-
     assertFalse(
         fixture
             .runtime
@@ -1482,15 +1450,11 @@ class HarnessRuntimeManualCompactionTest {
         ownerAvailability.disabledReason());
   }
 
-  /** 压缩子冻结的创建约束：输出上限、禁用 cache、不允许自动压缩；后代经约束合并继承。 */
-  private static final ThreadConstraints COMPACTION_CONSTRAINTS = new ThreadConstraints(100, false);
-
-  /** 手工创建带 source command 与 Join 的 child Thread，用于按创建约束事实验证手动入口 guard。 */
+  /** 手工创建带 source command 与 Join 的 child Thread，用于按 Thread kind 验证手动入口 guard。 */
   private static UUID seedChildThread(
       InMemoryHarnessStore store,
       UUID parentThreadId,
       ThreadKind trigger,
-      ThreadConstraints constraints,
       JoinDelivery delivery,
       boolean matchedJoin) {
     return store.transaction(
@@ -1523,7 +1487,7 @@ class HarnessRuntimeManualCompactionTest {
                       rootThreadId,
                       null,
                       trigger,
-                      constraints,
+                      trigger == ThreadKind.COMPACTION ? 100 : null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       2L,

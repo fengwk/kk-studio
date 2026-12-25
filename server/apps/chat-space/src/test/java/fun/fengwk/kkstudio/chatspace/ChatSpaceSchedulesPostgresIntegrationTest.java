@@ -83,7 +83,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -334,7 +333,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       thread,
                       null,
                       ThreadKind.SUBAGENT,
-                      parent.constraints(),
+                      parent.maxOutputTokens(),
                       parent.executionControl(),
                       0,
                       2,
@@ -1762,7 +1761,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       threadId,
                       null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0,
                       1,

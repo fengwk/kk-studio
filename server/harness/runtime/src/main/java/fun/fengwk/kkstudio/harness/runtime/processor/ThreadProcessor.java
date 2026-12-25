@@ -582,7 +582,7 @@ public final class ThreadProcessor {
         resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
       } else {
         // 当前 INPUT / CONTINUATION 尚未提交；用它之前的历史判定重试窗口，不区分上次压缩的 trigger。
-        if (thread.constraints().allowAutoCompaction()
+        if (thread.allowsAutoCompaction()
             && !CompactionHistory.isPostCompactionRetry(
                 path, CompactionHistory.latestClosedTurn(path))) {
           CompactionPreparation preparation =

@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -70,7 +69,7 @@ class LocalNativeBindingTest {
             threadId,
             null,
             ThreadKind.USER,
-            ThreadConstraints.NONE,
+            null,
             stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
             0,
             1,
@@ -290,7 +289,7 @@ class LocalNativeBindingTest {
         threadId,
         null,
         ThreadKind.USER,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0,
         1,
@@ -377,7 +376,7 @@ class LocalNativeBindingTest {
             id(1),
             null,
             ThreadKind.USER,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0,
             1,
@@ -466,7 +465,7 @@ class LocalNativeBindingTest {
             threadId,
             null,
             ThreadKind.USER,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0,
             1,

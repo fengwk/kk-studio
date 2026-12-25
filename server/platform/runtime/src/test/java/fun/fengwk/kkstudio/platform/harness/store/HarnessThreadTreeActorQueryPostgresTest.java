@@ -65,10 +65,10 @@ class HarnessThreadTreeActorQueryPostgresTest {
         """
         insert into harness_thread(
           id, session_id, parent_thread_id, head_entry_id, request_hash, name,
-          root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control,
+          root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control,
           input_through_sequence, next_command_sequence, version, created_at, updated_at
         ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, null, 'SUBAGENT',
-                  null, true, 'RUNNABLE', 0, 2, 0, current_timestamp, current_timestamp)
+                  null, 'RUNNABLE', 0, 2, 0, current_timestamp, current_timestamp)
         """,
         childId,
         SESSION_ID,
@@ -161,10 +161,10 @@ class HarnessThreadTreeActorQueryPostgresTest {
         """
         insert into harness_thread(
           id, session_id, parent_thread_id, head_entry_id, request_hash, name,
-          root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control,
+          root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control,
           input_through_sequence, next_command_sequence, version, created_at, updated_at
         ) values (?, ?, null, ?, repeat('0', 64), 'main', ?, null, 'USER',
-                  null, true,
+                  null,
                   'RUNNABLE', 0, 1, 0, ?, ?)
         """,
         THREAD_ID,

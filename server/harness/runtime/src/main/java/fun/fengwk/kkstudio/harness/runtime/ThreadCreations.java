@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -46,7 +45,6 @@ final class ThreadCreations {
       String threadName,
       BranchSettings rootSettings,
       ThreadKind kind,
-      ThreadConstraints constraints,
       String creationRequestHash,
       NewThreadCommand command,
       UUID submittedBy,
@@ -68,7 +66,7 @@ final class ThreadCreations {
             rootThreadId,
             null,
             kind,
-            constraints,
+            kind == ThreadKind.COMPACTION ? 100 : null,
             ThreadExecutionControl.RUNNABLE,
             0L,
             1L,
@@ -109,7 +107,7 @@ final class ThreadCreations {
             threadId,
             yoloEnabledBy,
             ThreadKind.USER,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0L,
             1L,

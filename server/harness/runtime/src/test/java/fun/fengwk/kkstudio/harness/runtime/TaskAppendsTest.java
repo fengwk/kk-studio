@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -144,7 +143,7 @@ class TaskAppendsTest {
                       parent.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -186,7 +185,7 @@ class TaskAppendsTest {
                       current.rootThreadId(),
                       current.yoloEnabledBy(),
                       current.kind(),
-                      current.constraints(),
+                      current.maxOutputTokens(),
                       ThreadExecutionControl.STOPPED,
                       current.inputThroughSequence(),
                       current.nextCommandSequence(),

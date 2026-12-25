@@ -410,7 +410,6 @@
   "fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryEntryCurrentReadTest": 0.022,
   "fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessLocksTest": 0.003,
   "fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriverTest": 0.005,
-  "fun.fengwk.kkstudio.harness.runtime.thread.ThreadConstraintsTest": 0.005,
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadExecutionControlTest": 0.01,
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadStateTest": 0.04,
   "fun.fengwk.kkstudio.harness.runtime.thread.command.NewThreadCommandTest": 0.024,

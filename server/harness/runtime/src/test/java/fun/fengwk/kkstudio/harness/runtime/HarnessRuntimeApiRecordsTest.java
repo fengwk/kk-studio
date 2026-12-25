@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -236,7 +235,7 @@ class HarnessRuntimeApiRecordsTest {
                 thread.id(),
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 thread.executionControl(),
                 0L,
                 1,
@@ -255,7 +254,7 @@ class HarnessRuntimeApiRecordsTest {
             thread.rootThreadId(),
             thread.yoloEnabledBy(),
             thread.kind(),
-            thread.constraints(),
+            thread.maxOutputTokens(),
             thread.executionControl(),
             0L,
             1,
@@ -278,7 +277,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.rootThreadId(),
                     thread.yoloEnabledBy(),
                     thread.kind(),
-                    thread.constraints(),
+                    thread.maxOutputTokens(),
                     thread.executionControl(),
                     0L,
                     1,
@@ -300,7 +299,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.rootThreadId(),
                     thread.yoloEnabledBy(),
                     thread.kind(),
-                    thread.constraints(),
+                    thread.maxOutputTokens(),
                     thread.executionControl(),
                     0L,
                     1,
@@ -327,7 +326,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.id(),
                     TestIds.id(99),
                     ThreadKind.SUBAGENT,
-                    ThreadConstraints.NONE,
+                    null,
                     thread.executionControl(),
                     0L,
                     1,

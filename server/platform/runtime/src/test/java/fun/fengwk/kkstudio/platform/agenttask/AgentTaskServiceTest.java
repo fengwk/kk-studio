@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -81,7 +80,6 @@ class AgentTaskServiceTest {
     assertEquals(JoinDelivery.RECEIPT_ONLY, spawned.delivery());
     assertNull(spawned.parentThreadId());
     assertNull(spawned.expectedParentHeadEntryId());
-    assertEquals(ThreadConstraints.NONE, spawned.constraints());
     assertEquals(request.ticketId(), spawned.ticketId());
     assertEquals(request.requestHash(), spawned.requestHash());
     // 物化端口不在值对象里：同一个 preflight 以调用参数原样传给运行时。
@@ -188,7 +186,7 @@ class AgentTaskServiceTest {
         threadId,
         null,
         ThreadKind.PLUGIN_TASK,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0L,
         1L,

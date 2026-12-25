@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -138,7 +137,6 @@ class ExecutionExitResumeTest {
         thread.parentThreadId(),
         null,
         new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
-        ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.SETTLE_OWNER_TURN,
         SpawnRequest.Budget.unlimited(),
@@ -166,7 +164,7 @@ class ExecutionExitResumeTest {
                       parent.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -193,7 +191,7 @@ class ExecutionExitResumeTest {
                       current.rootThreadId(),
                       current.yoloEnabledBy(),
                       current.kind(),
-                      current.constraints(),
+                      current.maxOutputTokens(),
                       ThreadExecutionControl.STOPPED,
                       current.inputThroughSequence(),
                       current.nextCommandSequence(),

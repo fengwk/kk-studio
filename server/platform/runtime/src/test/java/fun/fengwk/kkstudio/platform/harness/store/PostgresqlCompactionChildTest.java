@@ -75,7 +75,6 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -649,9 +648,8 @@ class PostgresqlCompactionChildTest {
           assertEquals(JoinDelivery.SETTLE_OWNER_TURN, join.delivery());
           // 压缩子的创建来源与约束经 PostgreSQL 持久化后原样读回。
           assertEquals(ThreadKind.COMPACTION, childThread.kind());
-          assertEquals(false, childThread.constraints().allowAutoCompaction());
-          assertEquals(
-              compaction.outputBudget().intValue(), childThread.constraints().maxOutputTokens());
+          assertFalse(childThread.allowsAutoCompaction());
+          assertEquals(compaction.outputBudget().intValue(), childThread.maxOutputTokens());
           assertEquals(parentId, join.parentThreadId());
           assertEquals(childThreadId, join.childThreadId());
           assertFalse(join.matched());
@@ -1468,7 +1466,6 @@ class PostgresqlCompactionChildTest {
               outerThreadId,
               store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId()),
               null,
-              ThreadConstraints.NONE,
               ThreadKind.PLUGIN_TASK,
               JoinDelivery.NOTIFY_PARENT,
               SpawnRequest.Budget.unlimited(),
@@ -1530,7 +1527,6 @@ class PostgresqlCompactionChildTest {
               null,
               new SpawnRequest.Continuation(
                   ownerAtRequest.headEntryId(), ownerAtRequest.nextCommandSequence()),
-              ThreadConstraints.NONE,
               ThreadKind.SUBAGENT,
               resumeDelivery,
               SpawnRequest.Budget.unlimited(),
@@ -1752,7 +1748,7 @@ class PostgresqlCompactionChildTest {
                   .filter(Objects::nonNull)
                   .findFirst()
                   .orElseThrow();
-          int outputBudget = child.constraints().maxOutputTokens();
+          int outputBudget = child.maxOutputTokens();
           String callId = "call-1";
           UUID startId = tx.nextId();
           UUID inputId = tx.nextId();
@@ -1762,8 +1758,7 @@ class PostgresqlCompactionChildTest {
           CustomMessagePayload instruction =
               new CustomMessagePayload(
                   AgentMessage.user(
-                      CompactionBranchPrompts.instruction(
-                          child.constraints().maxOutputTokens().longValue())));
+                      CompactionBranchPrompts.instruction(child.maxOutputTokens().longValue())));
           tx.entries()
               .insert(
                   new Entry(

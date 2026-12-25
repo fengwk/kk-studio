@@ -74,7 +74,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -1837,7 +1836,7 @@ class ChatSpacePostgresIntegrationTest {
                           parentThreadId,
                           null,
                           ThreadKind.SUBAGENT,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0,
                           1,
@@ -1899,7 +1898,7 @@ class ChatSpacePostgresIntegrationTest {
                           rootThreadId,
                           null,
                           ThreadKind.USER,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0,
                           1,
@@ -1961,9 +1960,9 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into harness_thread(id, session_id, head_entry_id, request_hash, name,
-          root_thread_id, kind, max_output_tokens, allow_auto_compaction, execution_control, next_command_sequence, version, created_at, updated_at)
+          root_thread_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at)
         values (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK',
-          null, true,'RUNNABLE',1,0,current_timestamp,current_timestamp)
+          null,'RUNNABLE',1,0,current_timestamp,current_timestamp)
         """)
         .param("private", privateThread)
         .param("session", session)

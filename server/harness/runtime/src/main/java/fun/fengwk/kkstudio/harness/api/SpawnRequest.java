@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
 import java.util.Objects;
@@ -32,7 +31,6 @@ public record SpawnRequest(
     UUID parentThreadId,
     UUID expectedParentHeadEntryId,
     Continuation continuation,
-    ThreadConstraints constraints,
     ThreadKind kind,
     JoinDelivery delivery,
     Budget budget,
@@ -50,7 +48,6 @@ public record SpawnRequest(
       UUID parentThreadId,
       UUID expectedParentHeadEntryId,
       Continuation continuation,
-      ThreadConstraints constraints,
       ThreadKind kind,
       JoinDelivery delivery,
       Budget budget,
@@ -66,7 +63,6 @@ public record SpawnRequest(
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
-        constraints,
         kind,
         delivery,
         budget,
@@ -81,7 +77,6 @@ public record SpawnRequest(
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(settings, "settings");
     Objects.requireNonNull(command, "command");
-    Objects.requireNonNull(constraints, "constraints");
     Objects.requireNonNull(kind, "kind");
     Objects.requireNonNull(delivery, "delivery");
     Objects.requireNonNull(budget, "budget");

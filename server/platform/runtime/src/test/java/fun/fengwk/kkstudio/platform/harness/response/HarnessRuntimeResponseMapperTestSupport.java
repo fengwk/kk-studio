@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -331,7 +330,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
             thread.rootThreadId(),
             thread.yoloEnabledBy(),
             ThreadKind.SUBAGENT,
-            ThreadConstraints.NONE,
+            null,
             thread.executionControl(),
             thread.inputThroughSequence(),
             thread.nextCommandSequence(),

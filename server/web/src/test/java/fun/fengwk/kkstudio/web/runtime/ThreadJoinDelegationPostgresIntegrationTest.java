@@ -76,7 +76,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -358,7 +357,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             parentThreadId,
             headEntryId(parentThreadId),
             null,
-            ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
             taskBudget(MAX_DEPTH),
@@ -394,7 +392,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             childThreadId,
             headEntryId(childThreadId),
             null,
-            ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
             taskBudget(MAX_DEPTH),
@@ -2433,7 +2430,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         parentThreadId,
         expectedParentHeadEntryId,
         null,
-        ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
         taskBudget(maxDepth),
@@ -2461,7 +2457,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
-        ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
         taskBudget(MAX_DEPTH),

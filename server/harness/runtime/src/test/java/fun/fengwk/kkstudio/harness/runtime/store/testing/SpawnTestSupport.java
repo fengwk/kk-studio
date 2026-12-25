@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -160,7 +159,6 @@ public final class SpawnTestSupport {
         ticket.parentThreadId(),
         subagent ? ticket.parentHeadEntryId() : null,
         continuation,
-        ThreadConstraints.NONE,
         ticket.delivery() == JoinDelivery.SETTLE_OWNER_TURN
             ? ThreadKind.COMPACTION
             : subagent ? ThreadKind.SUBAGENT : ThreadKind.PLUGIN_TASK,
