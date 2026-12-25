@@ -187,7 +187,9 @@ class ThreadSnapshotTest {
     // 测试意图：非 IDLE outcome 不得声明 COMPLETED；本地回合虽已到达 TURN_END，但子任务未完成时 outcome 为 null。
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot base = completedTurnSnapshot(baseline);
-    assertEquals(TurnEndOutcome.COMPLETED, base.outcome());
+    assertEquals(
+        TurnEndOutcome.COMPLETED,
+        ThreadSnapshot.evaluateOutcome(base.runtimeStatus(), base.entryState()));
     ThreadSnapshot waitingWithTurnEnd =
         new ThreadSnapshot(
             base.thread(),
@@ -202,7 +204,9 @@ class ThreadSnapshotTest {
             null,
             List.of());
     assertEquals(ThreadRuntimeStatus.WAITING, waitingWithTurnEnd.runtimeStatus());
-    assertNull(waitingWithTurnEnd.outcome());
+    assertNull(
+        ThreadSnapshot.evaluateOutcome(
+            waitingWithTurnEnd.runtimeStatus(), waitingWithTurnEnd.entryState()));
   }
 
   @Test
@@ -422,7 +426,7 @@ class ThreadSnapshotTest {
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(1, snapshot.unconfirmedExecutions().size());
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, snapshot.runtimeStatus());
-    assertNull(snapshot.outcome());
+    assertNull(ThreadSnapshot.evaluateOutcome(snapshot.runtimeStatus(), snapshot.entryState()));
   }
 
   /** 以固定 Driver 活动投影读取当前 open turn。 */
@@ -483,7 +487,7 @@ class ThreadSnapshotTest {
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(0, EntryPathTestMetrics.from(fullPath(base).entries()).turnCount());
     assertEquals(0, EntryPathTestMetrics.from(fullPath(base).entries()).toolCallCount());
-    assertNull(base.outcome());
+    assertNull(ThreadSnapshot.evaluateOutcome(base.runtimeStatus(), base.entryState()));
 
     // 1. 已有 tool 调用的真实快照上验证 toolCallCount
     HarnessRuntimeTestSupport.ToolBaseline toolBaseline = seedToolBaseline(store);
@@ -495,7 +499,10 @@ class ThreadSnapshotTest {
     ThreadSnapshot completedSnapshot = completedTurnSnapshot(baseline);
     assertEquals(1, EntryPathTestMetrics.from(fullPath(completedSnapshot).entries()).turnCount());
     assertEquals(ThreadRuntimeStatus.IDLE, completedSnapshot.runtimeStatus());
-    assertEquals(TurnEndOutcome.COMPLETED, completedSnapshot.outcome());
+    assertEquals(
+        TurnEndOutcome.COMPLETED,
+        ThreadSnapshot.evaluateOutcome(
+            completedSnapshot.runtimeStatus(), completedSnapshot.entryState()));
   }
 
   private ThreadSnapshot completedTurnSnapshot(HarnessRuntimeTestSupport.Baseline baseline) {
@@ -573,7 +580,9 @@ class ThreadSnapshotTest {
             null,
             List.of());
     assertEquals(ThreadRuntimeStatus.IDLE, trailingSnapshot.runtimeStatus());
-    assertNull(trailingSnapshot.outcome());
+    assertNull(
+        ThreadSnapshot.evaluateOutcome(
+            trailingSnapshot.runtimeStatus(), trailingSnapshot.entryState()));
   }
 
   @Test

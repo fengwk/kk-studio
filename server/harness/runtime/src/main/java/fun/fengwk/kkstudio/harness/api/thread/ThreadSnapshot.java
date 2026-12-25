@@ -30,7 +30,8 @@ import java.util.Objects;
  * requestHeadEntryId 与 resultEntryId 的祖先归属由唯一的事务内读取方（HarnessRuntime 的快照读取路径）在构造前通过 isAncestor
  * 校验，本记录构造器不对增量切片做成员包含性假设。
  *
- * <p>记录只携带公共值类型：{@link #runtimeStatus()} 与 {@link #outcome()} 是纯值投影，状态机内部的上下文分类不外泄到本边界。
+ * <p>{@link #runtimeStatus()} 是运行时状态投影，终态结果由 {@link #evaluateOutcome} 按运行时状态与 head
+ * 纯值计算，状态机内部的上下文分类不外泄到本边界。
  */
 public record ThreadSnapshot(
     ThreadState thread,
@@ -106,13 +107,5 @@ public record ThreadSnapshot(
       return end.outcome();
     }
     return null;
-  }
-
-  /**
-   * 仅当运行时状态为 {@link ThreadRuntimeStatus#IDLE} 且实际 head 是 {@code TURN_END} 时返回其 outcome；其它状态与 head
-   * 一律为 null。
-   */
-  public TurnEndOutcome outcome() {
-    return evaluateOutcome(runtimeStatus(), entryState);
   }
 }
