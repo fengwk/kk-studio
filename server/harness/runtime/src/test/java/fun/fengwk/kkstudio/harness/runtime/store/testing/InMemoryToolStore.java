@@ -218,40 +218,6 @@ final class InMemoryToolStore implements ToolStore {
     return List.copyOf(rows);
   }
 
-  @Override
-  public List<EnvironmentId> listReadyToolEnvironments() {
-    tx.checkOpen();
-    return state.toolInvocations.values().stream()
-        .filter(invocation -> invocation.status() == ToolInvocationStatus.READY)
-        .map(invocation -> state.works.get(new WorkTarget(WorkTargetType.TOOL, invocation.id())))
-        .filter(Objects::nonNull)
-        .map(Work::requiredEnvironmentId)
-        .filter(Objects::nonNull)
-        .distinct()
-        .toList();
-  }
-
-  @Override
-  public Optional<Instant> findNextEnvironmentWorkChange() {
-    tx.checkOpen();
-    Instant now = tx.now();
-    Instant earliest = null;
-    for (ToolInvocation invocation : state.toolInvocations.values()) {
-      if (invocation.status() != ToolInvocationStatus.READY) {
-        continue;
-      }
-      Work work = state.works.get(new WorkTarget(WorkTargetType.TOOL, invocation.id()));
-      if (work == null || work.requiredEnvironmentId() == null) {
-        continue;
-      }
-      earliest = earliestOf(earliest, laterThan(work.availableAt(), now));
-      earliest =
-          earliestOf(
-              earliest, laterThan(work.leaseToken() != null ? work.leaseUntil() : null, now));
-    }
-    return Optional.ofNullable(earliest);
-  }
-
   private boolean isEnvironmentWorkAvailable(ToolInvocation invocation, Work work, Instant now) {
     if (invocation.status() != ToolInvocationStatus.READY || work == null) {
       return false;

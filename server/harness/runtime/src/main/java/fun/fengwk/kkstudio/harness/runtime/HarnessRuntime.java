@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
@@ -703,16 +702,6 @@ public final class HarnessRuntime implements JobOperations {
     }
     List<UUID> ids = List.copyOf(invocationIds);
     return store.transaction(tx -> List.copyOf(tx.tools().listEnvironmentWaits(ids)));
-  }
-
-  /** 所有 READY 调用关联的冻结环境，包括尚未到期或仍有执行租约的 Work，供平台计算环境租约截止点。 */
-  public List<EnvironmentId> listReadyToolEnvironments() {
-    return store.transaction(tx -> tx.tools().listReadyToolEnvironments());
-  }
-
-  /** Work 可领取性下一次仅因时间推移可能变化的时刻。 */
-  public Optional<Instant> findNextEnvironmentWorkChange() {
-    return store.transaction(tx -> tx.tools().findNextEnvironmentWorkChange());
   }
 
   /** Decides the specified invocation's approval only while its actor-owned turn is active. */
