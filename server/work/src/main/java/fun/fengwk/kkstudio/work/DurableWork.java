@@ -25,12 +25,4 @@ public record DurableWork(UUID targetId, WorkState state) {
   public UUID leaseToken() {
     return state.leaseToken();
   }
-
-  public Instant leaseUntil() {
-    return state.leaseUntil();
-  }
-
-  public UUID requiredEnvironmentId() {
-    return state.requiredEnvironmentId();
-  }
 }

@@ -108,7 +108,7 @@ class OpenAiResponsesWireTest {
         MAPPER.createObjectNode().put("type", "response.created").set("response", compNode));
     acc1.processEvent(
         MAPPER.createObjectNode().put("type", "response.completed").set("response", compNode));
-    ProviderResponse resp1 = acc1.response();
+    ProviderResponse resp1 = acc1.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp1.stopReason());
 
     // 2. incomplete_max_tokens -> LENGTH
@@ -122,7 +122,7 @@ class OpenAiResponsesWireTest {
             .createObjectNode()
             .put("type", "response.incomplete")
             .set("response", maxTokensNode));
-    ProviderResponse resp2 = acc2.response();
+    ProviderResponse resp2 = acc2.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp2.stopReason());
 
     // 3. incomplete_content_filter -> FILTERED
@@ -133,7 +133,7 @@ class OpenAiResponsesWireTest {
         MAPPER.createObjectNode().put("type", "response.created").set("response", filterNode));
     acc3.processEvent(
         MAPPER.createObjectNode().put("type", "response.incomplete").set("response", filterNode));
-    ProviderResponse resp3 = acc3.response();
+    ProviderResponse resp3 = acc3.finish().response();
     assertEquals(GenerationStopReason.FILTERED, resp3.stopReason());
   }
 
@@ -157,7 +157,7 @@ class OpenAiResponsesWireTest {
       }
     }
 
-    ProviderResponse resp = acc.response();
+    ProviderResponse resp = acc.finish().response();
     assertEquals("The weather is sunny.", resp.text());
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("resp_stream_test", resp.requestId());

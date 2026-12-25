@@ -27,8 +27,7 @@ class WorkValuesTest {
     assertEquals(state.availableAt(), work.availableAt());
     assertEquals(state.wakeVersion(), work.wakeVersion());
     assertEquals(state.leaseToken(), work.leaseToken());
-    assertEquals(state.leaseUntil(), work.leaseUntil());
-    assertEquals(environment, work.requiredEnvironmentId());
+    assertEquals(environment, work.state().requiredEnvironmentId());
   }
 
   @Test

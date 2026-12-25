@@ -71,7 +71,7 @@ final class GeminiPartAccumulator {
     }
 
     // Keep each native boundary intact, including signatures, tools, and opaque parts.
-    TrackedPart trackedPart = new TrackedPart(normalizedPart, signature, thought);
+    TrackedPart trackedPart = new TrackedPart(normalizedPart, thought);
     trackedParts.add(trackedPart);
     if (text != null) {
       trackedPart.text.append(text);

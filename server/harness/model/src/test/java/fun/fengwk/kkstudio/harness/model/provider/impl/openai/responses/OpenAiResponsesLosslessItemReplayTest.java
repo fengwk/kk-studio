@@ -370,7 +370,7 @@ class OpenAiResponsesLosslessItemReplayTest {
                 + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"check the weather\"}]}]}}"));
 
     ProviderThinkingBlock thinking =
-        (ProviderThinkingBlock) accumulator.response().blocks().getFirst();
+        (ProviderThinkingBlock) accumulator.finish().response().blocks().getFirst();
     assertEquals("enc_stream", thinking.providerBlockData().encryptedContent());
     assertEquals(
         "completed",
@@ -414,14 +414,14 @@ class OpenAiResponsesLosslessItemReplayTest {
                 + "\"call_id\":\"call_1\",\"name\":\"query\","
                 + "\"arguments\":\"{\\\"q\\\":\\\"Paris\\\"}\"}");
     ProviderToolCallBlock toolCall =
-        (ProviderToolCallBlock) accumulator.response().blocks().getFirst();
+        (ProviderToolCallBlock) accumulator.finish().response().blocks().getFirst();
     assertEquals("{\"q\":\"Paris\"}", toolCall.toolCall().argumentsJson());
     assertEquals("fc_1", toolCall.providerBlockData().itemId());
     assertEquals(
         "completed",
         toolCall.providerBlockData().nativeFields().path("itemFields").path("status").asString(""));
 
-    ArrayNode input = encodeNextRequest(accumulator.response().blocks());
+    ArrayNode input = encodeNextRequest(accumulator.finish().response().blocks());
     assertEquals(expectedItem, input.get(1));
   }
 

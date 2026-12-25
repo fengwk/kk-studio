@@ -351,7 +351,7 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
     }
   }
 
-  ProviderCompletion finish() {
+  public ProviderCompletion finish() {
     if (finishedCompletion != null) {
       return finishedCompletion;
     }
@@ -476,10 +476,6 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
         && !streamedThinking.isBlank()) {
       thinkingBuffer.append(streamedThinking);
     }
-  }
-
-  public ProviderResponse response() {
-    return finish().response();
   }
 
   private void appendMessageContent(JsonNode content) {

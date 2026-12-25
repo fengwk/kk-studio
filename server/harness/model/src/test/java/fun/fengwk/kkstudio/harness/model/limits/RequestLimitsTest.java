@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.model.limits;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -19,9 +18,7 @@ class RequestLimitsTest {
   @Test
   void unknownPresetCarriesNoValues() {
     RequestLimits unknown = RequestLimitsPresets.unknown();
-    assertNull(unknown.bodyMaxBytes());
-    assertTrue(unknown.image().unknown());
-    assertTrue(unknown.document().unknown());
+    assertEquals(new RequestLimits(null, null, null), unknown);
   }
 
   @Test
@@ -40,13 +37,11 @@ class RequestLimitsTest {
     assertEquals(100, direct.image().maxCount());
 
     // 代理与私有网关全部未知
-    assertTrue(
-        RequestLimitsPresets.resolve(ProviderType.ANTHROPIC, "https://proxy.example.com/v1")
-            .image()
-            .unknown());
-    assertNull(
-        RequestLimitsPresets.resolve(ProviderType.ANTHROPIC, "https://proxy.example.com/v1")
-            .bodyMaxBytes());
+    RequestLimits proxied =
+        RequestLimitsPresets.resolve(ProviderType.ANTHROPIC, "https://proxy.example.com/v1");
+    assertEquals(new ImageRequestLimits(null, null, null), proxied.image());
+    assertEquals(new DocumentRequestLimits(null, null), proxied.document());
+    assertNull(proxied.bodyMaxBytes());
   }
 
   @Test
@@ -61,10 +56,11 @@ class RequestLimitsTest {
     assertEquals(49_999_999L, official.document().singleRawBytes());
     assertEquals(50_000_000L, official.document().totalRawBytes());
 
-    assertTrue(
-        RequestLimitsPresets.resolve(ProviderType.OPENAI, "https://gateway.corp.internal/v1")
-            .document()
-            .unknown());
+    RequestLimits gateway =
+        RequestLimitsPresets.resolve(ProviderType.OPENAI, "https://gateway.corp.internal/v1");
+    assertEquals(new DocumentRequestLimits(null, null), gateway.document());
+    assertEquals(new ImageRequestLimits(null, null, null), gateway.image());
+    assertNull(gateway.bodyMaxBytes());
   }
 
   @Test
@@ -80,14 +76,12 @@ class RequestLimitsTest {
         RequestLimitsPresets.resolve(
             ProviderType.GOOGLE, "https://generativelanguage.googleapis.com/v1beta");
     assertEquals(20_000_000L, inline.bodyMaxBytes());
-    assertTrue(inline.image().unknown());
+    assertEquals(new ImageRequestLimits(null, null, null), inline.image());
 
-    assertTrue(
-        RequestLimitsPresets.resolve(ProviderType.GOOGLE, "https://gemini.example-mirror.dev")
-            .image()
-            .unknown());
-    assertNull(
-        RequestLimitsPresets.resolve(ProviderType.GOOGLE, "https://gemini.example-mirror.dev")
-            .bodyMaxBytes());
+    RequestLimits mirror =
+        RequestLimitsPresets.resolve(ProviderType.GOOGLE, "https://gemini.example-mirror.dev");
+    assertEquals(new ImageRequestLimits(null, null, null), mirror.image());
+    assertEquals(new DocumentRequestLimits(null, null), mirror.document());
+    assertNull(mirror.bodyMaxBytes());
   }
 }

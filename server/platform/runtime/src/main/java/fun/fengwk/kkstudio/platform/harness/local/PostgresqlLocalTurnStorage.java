@@ -81,18 +81,6 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public Optional<Turn> find(UUID threadId, UUID turnStartEntryId) {
-    tx.checkOpen();
-    Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
-    return tx.queryOne(
-        "select * from local_turn_execution where thread_id = ? and turn_start_entry_id = ?",
-        TURN,
-        threadId,
-        turnStartEntryId);
-  }
-
-  @Override
   public List<Turn> forThread(UUID threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");

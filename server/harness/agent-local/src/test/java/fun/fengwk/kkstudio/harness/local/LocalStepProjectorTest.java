@@ -332,7 +332,7 @@ class LocalStepProjectorTest {
             .hashCode());
     var outcome = new LocalStepFrame.Outcome("completed", null, null);
     assertEquals(outcome, new LocalStepAction.Finish(outcome).outcome());
-    assertEquals(1, new LocalStepAction.EnterWaiting(1).jobs());
+    assertNotNull(new LocalStepAction.EnterWaiting());
     assertNotNull(new LocalStepAction.Resume());
     assertNull(new LocalStepAction.WriteReceipt(null).receipt());
     var compact = new LocalStepFrame.Compaction("e", 1, "native", null, null, null);
@@ -368,7 +368,7 @@ class LocalStepProjectorTest {
                 .getFirst();
     assertEquals("claude", close.nativeStep().runtime());
     assertEquals(12L, close.decodeMillis());
-    assertTrue(close.truncated());
+    assertTrue(close.nativeStep().truncated());
     assertEquals("{}", ((ToolCallMessageContent) close.contents().getFirst()).argumentsJson());
     assertEquals(
         LocalStepProtocol.invocationId(EXECUTION, "c"), close.results().getFirst().invocationId());

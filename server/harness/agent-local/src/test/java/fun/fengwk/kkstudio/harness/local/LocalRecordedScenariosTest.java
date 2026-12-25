@@ -105,23 +105,20 @@ class LocalRecordedScenariosTest {
     assertEquals(
         terminalJobs.stream().map(j -> j.job().status()).toList(),
         receipts.stream().map(r -> r.receipt().status().name()).toList());
-    for (var close : closes) {
-      if (close.outcome() == LocalStepAction.StepOutcome.FAILED) {
-        continue;
-      }
-      var step =
-          frames.stream()
-              .filter(LocalStepFrame.Step.class::isInstance)
-              .map(LocalStepFrame.Step.class::cast)
-              .filter(s -> s.step() == close.step())
-              .findFirst()
-              .orElseThrow();
-      assertEquals(step.model(), close.model());
+    var steps =
+        frames.stream()
+            .filter(LocalStepFrame.Step.class::isInstance)
+            .map(LocalStepFrame.Step.class::cast)
+            .toList();
+    for (int index = 0; index < steps.size(); index++) {
+      var step = steps.get(index);
+      var close = closes.get(index);
+      assertEquals(step.model(), close.nativeStep().model());
       var tools = new LinkedHashMap<String, LocalStepFrame.Tool>();
       frames.stream()
           .filter(LocalStepFrame.Tool.class::isInstance)
           .map(LocalStepFrame.Tool.class::cast)
-          .filter(t -> t.step() == close.step())
+          .filter(t -> t.step() == step.step())
           .forEach(t -> tools.put(t.callId(), t));
       assertEquals(
           tools.values().stream().map(LocalStepFrame.Tool::tool).toList(),
@@ -301,7 +298,7 @@ class LocalRecordedScenariosTest {
             .map(LocalStepAction.CloseStep.class::cast)
             .toList();
     assertEquals(2, closes.size());
-    assertEquals("contract-model", closes.get(0).model());
+    assertEquals("contract-model", closes.get(0).nativeStep().model());
     assertEquals("high", closes.get(0).effort());
     assertNull(closes.get(1).effort());
     assertEquals(123L, closes.get(0).nativeStep().contextTokens());
@@ -309,7 +306,6 @@ class LocalRecordedScenariosTest {
     assertNull(closes.get(0).nativeStep().costAmount());
     assertNull(closes.get(0).nativeStep().costCurrency());
     assertFalse(closes.get(0).nativeStep().truncated());
-    assertFalse(closes.get(0).truncated());
     assertEquals(85L, closes.get(0).usage().inputTokens());
     assertEquals(20L, closes.get(0).usage().outputTokens());
     assertEquals(10L, closes.get(0).usage().cacheReadTokens());

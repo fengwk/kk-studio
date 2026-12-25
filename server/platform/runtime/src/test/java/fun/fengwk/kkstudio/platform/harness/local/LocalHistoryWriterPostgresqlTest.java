@@ -346,7 +346,7 @@ class LocalHistoryWriterPostgresqlTest {
                 kind.equals("completed")
                     ? "SUCCEEDED"
                     : kind.equals("aborted") ? "CANCELLED" : "FAILED",
-                result.terminalStatus());
+                privateStore(tx).find(runId).orElseThrow().terminalStatus());
             assertEquals(endId, privateStore(tx).find(runId).orElseThrow().lastStepEntryId());
             return null;
           });
@@ -367,18 +367,15 @@ class LocalHistoryWriterPostgresqlTest {
             new LocalStepFrame.Compaction("epoch", 1, "auto", 100L, 50L, 10L));
     var actions =
         List.<LocalStepAction>of(
-            new LocalStepAction.OpenStep(1, new LocalStepAction.Opening.InitialInput()),
+            new LocalStepAction.OpenStep(new LocalStepAction.Opening.InitialInput()),
             compact,
             new LocalStepAction.CloseStep(
-                1,
                 List.of(new TextMessageContent("partial")),
                 List.of(),
-                "model",
                 null,
                 nativeStep,
                 null,
                 null,
-                true,
                 false,
                 LocalStepAction.StepOutcome.COMPLETED,
                 null,
@@ -441,15 +438,12 @@ class LocalHistoryWriterPostgresqlTest {
                       thread,
                       List.of(
                           new LocalStepAction.CloseStep(
-                              1,
                               List.of(),
                               List.of(),
                               null,
                               null,
                               null,
                               null,
-                              null,
-                              false,
                               false,
                               LocalStepAction.StepOutcome.FAILED,
                               "LOCAL_INPUT_UNANSWERED",
@@ -470,7 +464,7 @@ class LocalHistoryWriterPostgresqlTest {
                   .findFirst()
                   .orElseThrow();
           assertEquals("LOCAL_INPUT_UNANSWERED", error.error().code());
-          assertEquals("FAILED", result.terminalStatus());
+          assertEquals("FAILED", privateStore(tx).find(runId).orElseThrow().terminalStatus());
           return null;
         });
   }

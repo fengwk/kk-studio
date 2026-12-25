@@ -145,11 +145,6 @@ public final class BoundedWorkDispatcher<T> implements AutoCloseable {
     stop();
   }
 
-  /** 调度是否处于运行态：成功 start 后为 {@code true}，stop 后为 {@code false}。 */
-  public boolean isRunning() {
-    return started;
-  }
-
   private void submitDrain() {
     AtomicBoolean taskStarted = new AtomicBoolean();
     try {

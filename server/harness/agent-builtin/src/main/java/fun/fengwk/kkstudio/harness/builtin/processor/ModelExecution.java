@@ -298,12 +298,6 @@ public final class ModelExecution
         });
   }
 
-  /** 本代是否已经持久登记。启动失败只在登记成功后才能确认未启动。 */
-  boolean registered() {
-    LocalExecutionHandle handle = localHandle;
-    return handle != null && handle.registered();
-  }
-
   /** 已登记或已持有 PREPARED 但执行线程确定没有启动；资源释放成功后由生命周期端口结束该代次。 */
   public void confirmNotStarted() {
     if (localHandle != null) {

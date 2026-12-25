@@ -18,7 +18,7 @@ import java.util.function.Function;
 
 /** Writes projected facts in the caller's transaction; never schedules work. */
 public final class LocalHistoryWriter {
-  public record Result(ThreadState thread, String terminalStatus) {}
+  public record Result(ThreadState thread) {}
 
   public Result write(
       HarnessStore.Transaction tx,
@@ -182,7 +182,7 @@ public final class LocalHistoryWriter {
       thread = thread.advanceHead(writer.head, tx.now());
       tx.threads().update(thread);
     }
-    return new Result(thread, writer.status);
+    return new Result(thread);
   }
 
   private static final class Batch {

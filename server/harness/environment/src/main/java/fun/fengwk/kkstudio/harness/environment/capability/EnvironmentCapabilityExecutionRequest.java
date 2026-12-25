@@ -28,25 +28,6 @@ public record EnvironmentCapabilityExecutionRequest(
     this(descriptor, call, timeout, null, null, null);
   }
 
-  /** Ordinary capability call with a file precondition. */
-  public EnvironmentCapabilityExecutionRequest(
-      EnvironmentCapabilityDescriptor descriptor,
-      EnvironmentCapabilityCall call,
-      Duration timeout,
-      ExpectedFile expectedFile) {
-    this(descriptor, call, timeout, expectedFile, null, null);
-  }
-
-  /** Capability call with both a file precondition and execution identity. */
-  public EnvironmentCapabilityExecutionRequest(
-      EnvironmentCapabilityDescriptor descriptor,
-      EnvironmentCapabilityCall call,
-      Duration timeout,
-      ExpectedFile expectedFile,
-      Execution execution) {
-    this(descriptor, call, timeout, expectedFile, execution, null);
-  }
-
   /** Scoped process.exec call without a file precondition. */
   public EnvironmentCapabilityExecutionRequest(
       EnvironmentCapabilityDescriptor descriptor,

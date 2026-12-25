@@ -16,10 +16,6 @@ public final class ProviderException extends RuntimeException {
     this(kind, message, null, null, null);
   }
 
-  public ProviderException(ProviderErrorKind kind, String message, Integer httpStatus) {
-    this(kind, message, httpStatus, null, null);
-  }
-
   public ProviderException(
       ProviderErrorKind kind,
       String message,

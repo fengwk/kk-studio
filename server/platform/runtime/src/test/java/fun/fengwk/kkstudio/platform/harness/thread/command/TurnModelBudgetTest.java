@@ -72,6 +72,6 @@ class TurnModelBudgetTest {
         false,
         List.of(new ModelVariant("default", null, PromptCacheRetention.NONE, null)),
         "default",
-        ModelPricing.ZERO);
+        new ModelPricing(ModelPricing.RateSet.ZERO, List.of(), List.of()));
   }
 }

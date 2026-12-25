@@ -305,7 +305,8 @@ class PluginCliDaemonPeerInteropTest {
                   new EnvironmentCapabilityCall(EXECUTION_ID.toString(), arguments),
                   Duration.ofSeconds(30),
                   null,
-                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd));
+                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd),
+                  null);
           // This framed-control fixture has no Mux capabilities stream; apply its selection
           // explicitly before invoking a capability.
           var capabilityApplication =

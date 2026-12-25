@@ -6,8 +6,4 @@ public final class EnvironmentCapabilityFailedException extends RuntimeException
   public EnvironmentCapabilityFailedException(String message) {
     super(message);
   }
-
-  public EnvironmentCapabilityFailedException(String message, Throwable cause) {
-    super(message, cause);
-  }
 }

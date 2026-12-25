@@ -4005,7 +4005,9 @@ class EnvironmentDaemonServerTest {
                 CALL_ONE.toString(),
                 "{\"path\":\"/srv/repo/README.md\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"}]}"),
             Duration.ofSeconds(5),
-            new ExpectedFile("/srv/repo/README.md", "a".repeat(64)));
+            new ExpectedFile("/srv/repo/README.md", "a".repeat(64)),
+            null,
+            null);
     fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
     assertEquals(1, channel.countOf(MessageType.INVOKE));
     assertEquals(
@@ -4030,7 +4032,9 @@ class EnvironmentDaemonServerTest {
             new EnvironmentCapabilityCall(
                 CALL_ONE.toString(), "{\"path\":\"/srv/repo/new.txt\",\"content\":\"new\"}"),
             Duration.ofSeconds(5),
-            new ExpectedFile("/srv/repo/new.txt", null));
+            new ExpectedFile("/srv/repo/new.txt", null),
+            null,
+            null);
 
     fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
 

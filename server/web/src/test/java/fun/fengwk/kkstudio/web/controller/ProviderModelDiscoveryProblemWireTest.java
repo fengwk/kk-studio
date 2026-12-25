@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
@@ -70,7 +71,7 @@ class ProviderModelDiscoveryProblemWireTest {
           new ProviderService(
               repository,
               new AgentEditableSupport(),
-              new ProviderModelDiscovery(client, Duration.ofSeconds(5)),
+              new ProviderModelDiscovery(new JdkHttpRequestSender(client), Duration.ofSeconds(5)),
               mock(ModelRepository.class),
               mock(ModelRuntimeConfigParser.class));
       MockMvc mvc =

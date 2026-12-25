@@ -40,7 +40,6 @@ final class AnthropicStreamAccumulator extends ProviderStreamState {
           "message_stop");
 
   private final ProviderRequest request;
-  private final ProviderDescriptor descriptor;
   private final ProviderStreamBridge bridge;
 
   private boolean started = false;
@@ -54,7 +53,6 @@ final class AnthropicStreamAccumulator extends ProviderStreamState {
   AnthropicStreamAccumulator(
       ProviderRequest request, ProviderDescriptor descriptor, ProviderStreamBridge bridge) {
     this.request = Objects.requireNonNull(request, "request");
-    this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.bridge = Objects.requireNonNull(bridge, "bridge");
     this.blocks = new AnthropicContentBlocks(bridge);
     this.responseAssembler = new AnthropicResponseAssembler(request, descriptor);

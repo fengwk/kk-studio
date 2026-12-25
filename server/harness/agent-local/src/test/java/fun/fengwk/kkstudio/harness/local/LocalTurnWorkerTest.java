@@ -138,7 +138,7 @@ class LocalTurnWorkerTest {
   void lostSteerReplyIsRecoveredWithSamePayloadBeforeTerminalIsCommitted() {
     FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 1, false));
     journal.steer =
-        new LocalTurnWorker.Steer(2, "steer:2", new Input("insert this", List.of()), false);
+        new LocalTurnWorker.Steer("steer:2", new Input("insert this", List.of()), false);
     FakeConnection first = new FakeConnection(ORIGINAL_ROUTE);
     first.reply(snapshot(State.RUNNING, EPOCH, 1));
     first.failNextSteer = true;
@@ -146,8 +146,7 @@ class LocalTurnWorkerTest {
     worker(first, journal).accept(claim());
     assertEquals(List.of("prepare", "yield:false:false"), journal.order);
     journal.order.clear();
-    journal.steer =
-        new LocalTurnWorker.Steer(2, "steer:2", new Input("insert this", List.of()), true);
+    journal.steer = new LocalTurnWorker.Steer("steer:2", new Input("insert this", List.of()), true);
 
     FakeConnection second = new FakeConnection(REPLACEMENT_ROUTE);
     second.reply(withTerminal(snapshot(State.LOGICAL_END, EPOCH, 2)));

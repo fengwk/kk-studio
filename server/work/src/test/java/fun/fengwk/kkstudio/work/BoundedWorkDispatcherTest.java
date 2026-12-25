@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.work;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -181,7 +180,6 @@ class BoundedWorkDispatcherTest {
     dispatcher.start();
     dispatcher.start();
 
-    assertTrue(dispatcher.isRunning());
     assertEquals(1, scheduler.registrations());
     assertEquals(POLL.toMillis(), scheduler.initialDelay);
     assertEquals(POLL.toMillis(), scheduler.delay);
@@ -201,7 +199,6 @@ class BoundedWorkDispatcherTest {
     dispatcher.stop();
     dispatcher.stop();
     assertEquals(1, scheduler.future.cancelCalls());
-    assertFalse(dispatcher.isRunning());
     assertThrows(IllegalStateException.class, dispatcher::start);
   }
 
@@ -236,7 +233,6 @@ class BoundedWorkDispatcherTest {
     assertEquals(1, claimCalls.get());
 
     dispatcher.close();
-    assertFalse(dispatcher.isRunning());
     dispatcher.wake();
     assertEquals(1, claimCalls.get());
     assertEquals(0, drain.size());
@@ -254,12 +250,13 @@ class BoundedWorkDispatcherTest {
 
     scheduler.failNext = true;
     assertThrows(RejectedExecutionException.class, dispatcher::start);
-    assertFalse(dispatcher.isRunning());
+    dispatcher.wake();
+    assertEquals(0, drain.size());
 
     scheduler.failNext = false;
     dispatcher.start();
-    assertTrue(dispatcher.isRunning());
     assertEquals(1, scheduler.registrations());
+    assertEquals(1, drain.size());
   }
 
   /**
@@ -357,7 +354,6 @@ class BoundedWorkDispatcherTest {
             "test", 1, POLL, drain, worker, new FakeScheduler(), () -> null, v -> {}, v -> {});
 
     assertSame(boom, assertThrows(AssertionError.class, dispatcher::start));
-    assertTrue(dispatcher.isRunning());
 
     drain.failure = null;
     dispatcher.wake();

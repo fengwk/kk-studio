@@ -26,9 +26,4 @@ public record ImageRequestLimits(Long singleEncodedBytes, Long totalBytes, Integ
       throw new IllegalArgumentException(name + " must be positive when present");
     }
   }
-
-  /** 全部字段都未知时返回 {@code true}。 */
-  public boolean unknown() {
-    return singleEncodedBytes == null && totalBytes == null && maxCount == null;
-  }
 }

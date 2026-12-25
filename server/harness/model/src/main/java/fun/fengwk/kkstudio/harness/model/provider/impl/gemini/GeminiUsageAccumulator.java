@@ -123,8 +123,4 @@ final class GeminiUsageAccumulator {
     }
     return value.longValue();
   }
-
-  String serviceTier() {
-    return serviceTier;
-  }
 }

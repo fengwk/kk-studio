@@ -61,11 +61,7 @@ public final class AnthropicRequestEncoder {
     this(RequestBodySizeGuard.DEFAULT, clock);
   }
 
-  AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard) {
-    this(bodySizeGuard, Clock.systemUTC());
-  }
-
-  private AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard, Clock clock) {
+  AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard, Clock clock) {
     this.bodySizeGuard = Objects.requireNonNull(bodySizeGuard, "bodySizeGuard");
     this.clock = Objects.requireNonNull(clock, "clock");
   }
@@ -204,13 +200,6 @@ public final class AnthropicRequestEncoder {
       return new EffortPlan(
           currentEffort, messageLevelThinking, messageLevelEffort, topLevelEffort);
     }
-  }
-
-  /** 声明历史中存储的每个 effort 变化，并把当前等级放在请求前缀末尾。 */
-  static ArrayNode applyMessageLevelEffort(
-      ArrayNode messages, List<String> efforts, String currentEffort, String topLevelEffort) {
-    return AnthropicReasoningEffort.applyMessageLevelEffort(
-        messages, efforts, currentEffort, topLevelEffort);
   }
 
   /** 拒绝 native options 覆盖运行时所有权字段：错误只报字段名，绝不回显 value。 */

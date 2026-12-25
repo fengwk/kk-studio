@@ -178,7 +178,8 @@ class ExecutionControlInteropTest {
                   new EnvironmentCapabilityCall(execution.executionId().toString(), arguments),
                   Duration.ofSeconds(5),
                   null,
-                  execution);
+                  execution,
+                  null);
           var result = new RecordingListener();
           fixture.server.invoke(ENVIRONMENT_ID, request, result);
           while (result.completed == null && result.error == null) {

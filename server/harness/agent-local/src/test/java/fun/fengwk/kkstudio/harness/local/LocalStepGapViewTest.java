@@ -114,9 +114,9 @@ class LocalStepGapViewTest {
       assertTrue(p.checkpoint().gapSeen());
       assertEquals(2, closes(p).size());
       var c = closes(p).getFirst();
-      assertTrue(c.truncated());
+      assertTrue(c.nativeStep().truncated());
       assertTrue(c.continues());
-      assertEquals(5, closes(p).getLast().step());
+      assertEquals(5, p.checkpoint().lastClosedStep());
       if (content instanceof LocalStepFrame.Tool) {
         assertEquals(ToolResultStatus.UNKNOWN, c.results().getFirst().status());
       } else {
@@ -137,7 +137,7 @@ class LocalStepGapViewTest {
             text(6, 4),
             step(7, 4, false),
             end(8, "completed"));
-    assertFalse(closes(p).getFirst().truncated());
+    assertFalse(closes(p).getFirst().nativeStep().truncated());
     assertFalse(closes(p).getFirst().continues());
     assertTrue(p.checkpoint().gapSeen());
     var between =
@@ -150,7 +150,7 @@ class LocalStepGapViewTest {
             step(7, 6, false),
             end(8, "completed"));
     assertTrue(between.checkpoint().gapSeen());
-    assertEquals(6, closes(between).getLast().step());
+    assertEquals(6, between.checkpoint().lastClosedStep());
   }
 
   @Test
@@ -173,11 +173,11 @@ class LocalStepGapViewTest {
     assertTrue(p.checkpoint().liveJobs().isEmpty());
     assertEquals(
         1, p.actions().stream().filter(LocalStepAction.WriteReceipt.class::isInstance).count());
-    var view =
-        LocalStepView.from(
-            run(LocalStepProjectorTest.session(), job(2), new LocalStepFrame.Waiting("e", 3, 99))
-                .checkpoint());
-    assertTrue(view.waiting());
+    var checkpoint =
+        run(LocalStepProjectorTest.session(), job(2), new LocalStepFrame.Waiting("e", 3, 99))
+            .checkpoint();
+    var view = LocalStepView.from(checkpoint);
+    assertTrue(checkpoint.waiting());
     assertEquals(1, view.jobs().size());
   }
 
@@ -185,7 +185,7 @@ class LocalStepGapViewTest {
   void missingSessionFirstStepAndFinalStep() {
     var p = run(text(3, 2), step(4, 2, true), text(5, 7), step(6, 7, false), end(7, "completed"));
     assertNull(p.checkpoint().nativeSession());
-    assertNull(closes(p).getFirst().model());
+    assertNull(closes(p).getFirst().nativeStep().model());
     assertTrue(p.checkpoint().gapSeen());
     var first =
         p.actions().stream()
@@ -228,7 +228,7 @@ class LocalStepGapViewTest {
             LocalStepProjectorTest.session(),
             job(3),
             new LocalStepFrame.Question("e", 5, "q", QUESTION_JSON));
-    assertNotNull(LocalStepView.from(aligning.checkpoint()).question());
+    assertNotNull(aligning.checkpoint().question());
     assertTrue(aligning.checkpoint().realigning());
     assertThrows(
         LocalStepProtocol.ProtocolException.class,

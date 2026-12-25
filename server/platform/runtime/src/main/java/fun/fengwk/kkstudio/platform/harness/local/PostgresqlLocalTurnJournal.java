@@ -464,7 +464,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             Input frozen =
                 HarnessJson.STRICT_DECIMAL.treeToValue(
                     work.data.required("steerInput"), Input.class);
-            return new LocalTurnWorker.Steer(command.sequence(), key, frozen, true);
+            return new LocalTurnWorker.Steer(key, frozen, true);
           }
           if (candidate == null
               || command.sequence() != candidate.sequence()
@@ -481,7 +481,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           work.data.put("pendingSteer", key);
           work.data.set("steerInput", HarnessJson.STRICT_DECIMAL.valueToTree(input));
           work.save();
-          return new LocalTurnWorker.Steer(command.sequence(), key, input, false);
+          return new LocalTurnWorker.Steer(key, input, false);
         },
         CommitOptions.queue(candidate != null));
   }

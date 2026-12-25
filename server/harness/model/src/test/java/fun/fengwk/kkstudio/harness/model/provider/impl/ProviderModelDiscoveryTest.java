@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -65,7 +66,7 @@ class ProviderModelDiscoveryTest {
   }
 
   private ProviderModelDiscovery discovery() {
-    return new ProviderModelDiscovery(client, Duration.ofSeconds(5));
+    return new ProviderModelDiscovery(new JdkHttpRequestSender(client), Duration.ofSeconds(5));
   }
 
   /** OpenAI 兼容接口：Bearer 认证，data[].id 去重排序。 */

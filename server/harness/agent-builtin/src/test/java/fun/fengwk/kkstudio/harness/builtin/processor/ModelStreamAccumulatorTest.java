@@ -582,7 +582,7 @@ class ModelStreamAccumulatorTest {
               ]}
             ]}}
             """));
-    ProviderResponse terminal = providerAccumulator.response();
+    ProviderResponse terminal = providerAccumulator.finish().response();
     assertEquals("", terminal.thinking());
 
     ModelStreamAccumulator streamAccumulator = new ModelStreamAccumulator();
