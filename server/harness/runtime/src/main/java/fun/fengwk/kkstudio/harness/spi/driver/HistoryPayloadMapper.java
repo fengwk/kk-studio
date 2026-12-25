@@ -125,17 +125,12 @@ public final class HistoryPayloadMapper {
             : ImageInputTier.P720;
     List<AgentMessageContent> contents = new ArrayList<>();
     for (ResultContent toolContent : result.contents()) {
-      if (toolContent instanceof TextResultContent text) {
-        contents.add(new TextMessageContent(text.text()));
-      } else if (toolContent instanceof JsonResultContent json) {
-        contents.add(new JsonMessageContent(json.json()));
-      } else if (toolContent instanceof ResourceResultContent resource) {
-        contents.add(stableResourceContent(resource, imageTier));
-      } else {
-        // 未知 content 不得静默丢失——显式失败让调用方事务回滚。
-        throw new IllegalArgumentException(
-            "unsupported tool result content type " + toolContent.getClass().getSimpleName());
-      }
+      contents.add(
+          switch (toolContent) {
+            case TextResultContent text -> new TextMessageContent(text.text());
+            case JsonResultContent json -> new JsonMessageContent(json.json());
+            case ResourceResultContent resource -> stableResourceContent(resource, imageTier);
+          });
     }
     if (contents.isEmpty()) {
       contents.add(new TextMessageContent(""));

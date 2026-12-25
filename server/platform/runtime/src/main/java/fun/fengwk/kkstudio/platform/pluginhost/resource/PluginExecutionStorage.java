@@ -109,23 +109,22 @@ public class PluginExecutionStorage {
         materializeUploads(sessionId, scope, result.contents()).iterator();
     List<Map<String, Object>> projected = new ArrayList<>(result.contents().size());
     for (var content : result.contents()) {
-      if (content instanceof TextResultContent text) {
-        projected.add(Map.of("type", "text", "text", text.text()));
-      } else if (content instanceof JsonResultContent json) {
-        projected.add(Map.of("type", "text", "text", json.json()));
-      } else if (content instanceof ResourceResultContent resource) {
-        ResourceRef ref = resource.resource();
-        if (ref.blobUploadId() != null) {
-          ref = ((ResourceResultContent) materialized.next()).resource();
-        } else if (ref.sessionBlobId() == null) {
-          throw new IllegalArgumentException(
-              "plugin result resource must be staged or session-owned");
-        } else if (!sessionRefs.contains(sessionId, ref.sessionBlobId())) {
-          throw new IllegalArgumentException("plugin result is not held by the invocation session");
+      switch (content) {
+        case TextResultContent text -> projected.add(Map.of("type", "text", "text", text.text()));
+        case JsonResultContent json -> projected.add(Map.of("type", "text", "text", json.json()));
+        case ResourceResultContent resource -> {
+          ResourceRef ref = resource.resource();
+          if (ref.blobUploadId() != null) {
+            ref = ((ResourceResultContent) materialized.next()).resource();
+          } else if (ref.sessionBlobId() == null) {
+            throw new IllegalArgumentException(
+                "plugin result resource must be staged or session-owned");
+          } else if (!sessionRefs.contains(sessionId, ref.sessionBlobId())) {
+            throw new IllegalArgumentException(
+                "plugin result is not held by the invocation session");
+          }
+          projected.add(projectBlob(ref.sessionBlobId()));
         }
-        projected.add(projectBlob(ref.sessionBlobId()));
-      } else {
-        throw new IllegalArgumentException("unsupported plugin result content");
       }
     }
     return List.copyOf(projected);

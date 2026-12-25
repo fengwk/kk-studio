@@ -72,18 +72,17 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
     lockUploads(sessionId, source);
     List<ResultContent> stable = new ArrayList<>(source.size());
     for (ResultContent content : source) {
-      if (content instanceof TextResultContent text) {
-        requireExistingReferencedResources(sessionId, text.text());
-        stable.add(content);
-      } else if (content instanceof JsonResultContent json) {
-        requireExistingReferencedResources(sessionId, json.json());
-        stable.add(content);
-      } else if (content instanceof ResourceResultContent resource) {
-        stable.add(stableResource(sessionId, resource, maxOutputBytes));
-      } else {
-        throw new ToolOutcomeMaterializationException(
-            "unsupported tool content kind for stable outcome: "
-                + content.getClass().getSimpleName());
+      switch (content) {
+        case TextResultContent text -> {
+          requireExistingReferencedResources(sessionId, text.text());
+          stable.add(text);
+        }
+        case JsonResultContent json -> {
+          requireExistingReferencedResources(sessionId, json.json());
+          stable.add(json);
+        }
+        case ResourceResultContent resource -> stable.add(
+            stableResource(sessionId, resource, maxOutputBytes));
       }
     }
     return new ToolResult(

@@ -117,29 +117,31 @@ public final class ToolResultJsonCodec {
 
   private static void writeContent(JsonGenerator generator, ResultContent content) {
     generator.writeStartObject();
-    if (content instanceof TextResultContent value) {
-      generator.writeStringProperty("type", "text");
-      generator.writeStringProperty("text", value.text());
-    } else if (content instanceof JsonResultContent value) {
-      generator.writeStringProperty("type", "json");
-      generator.writeName("json");
-      copyRawJson(generator, value.json(), "json", false);
-    } else if (content instanceof ResourceResultContent value) {
-      ResourceRef resource = value.resource();
-      generator.writeStringProperty("type", "resource");
-      generator.writeStringProperty("uri", resource.uri());
-      generator.writeStringProperty("mediaType", resource.mediaType());
-      writeNullableText(generator, "name", resource.name());
-      writeNullableLong(generator, "size", resource.size());
-      writeNullableText(generator, "sha256", resource.sha256());
-      if (value.preview() != null) {
-        generator.writeStringProperty("preview", value.preview());
+    switch (content) {
+      case TextResultContent value -> {
+        generator.writeStringProperty("type", "text");
+        generator.writeStringProperty("text", value.text());
       }
-      if (value.textMetadata() != null) {
-        writeTextMetadata(generator, value.textMetadata());
+      case JsonResultContent value -> {
+        generator.writeStringProperty("type", "json");
+        generator.writeName("json");
+        copyRawJson(generator, value.json(), "json", false);
       }
-    } else {
-      throw new IllegalArgumentException("unsupported tool content: " + content.getClass());
+      case ResourceResultContent value -> {
+        ResourceRef resource = value.resource();
+        generator.writeStringProperty("type", "resource");
+        generator.writeStringProperty("uri", resource.uri());
+        generator.writeStringProperty("mediaType", resource.mediaType());
+        writeNullableText(generator, "name", resource.name());
+        writeNullableLong(generator, "size", resource.size());
+        writeNullableText(generator, "sha256", resource.sha256());
+        if (value.preview() != null) {
+          generator.writeStringProperty("preview", value.preview());
+        }
+        if (value.textMetadata() != null) {
+          writeTextMetadata(generator, value.textMetadata());
+        }
+      }
     }
     generator.writeEndObject();
   }
@@ -219,28 +221,30 @@ public final class ToolResultJsonCodec {
 
   private static ObjectNode encodeContent(ResultContent content) {
     ObjectNode node = OBJECT_MAPPER.createObjectNode();
-    if (content instanceof TextResultContent value) {
-      node.put("type", "text");
-      node.put("text", value.text());
-    } else if (content instanceof JsonResultContent value) {
-      node.put("type", "json");
-      node.set("json", readObjectOrValue(value.json(), "json"));
-    } else if (content instanceof ResourceResultContent value) {
-      ResourceRef resource = value.resource();
-      node.put("type", "resource");
-      node.put("uri", resource.uri());
-      node.put("mediaType", resource.mediaType());
-      node.put("name", resource.name());
-      node.put("size", resource.size());
-      node.put("sha256", resource.sha256());
-      if (value.preview() != null) {
-        node.put("preview", value.preview());
+    switch (content) {
+      case TextResultContent value -> {
+        node.put("type", "text");
+        node.put("text", value.text());
       }
-      if (value.textMetadata() != null) {
-        node.set("textMetadata", textMetadataNode(value.textMetadata()));
+      case JsonResultContent value -> {
+        node.put("type", "json");
+        node.set("json", readObjectOrValue(value.json(), "json"));
       }
-    } else {
-      throw new IllegalArgumentException("unsupported tool content: " + content.getClass());
+      case ResourceResultContent value -> {
+        ResourceRef resource = value.resource();
+        node.put("type", "resource");
+        node.put("uri", resource.uri());
+        node.put("mediaType", resource.mediaType());
+        node.put("name", resource.name());
+        node.put("size", resource.size());
+        node.put("sha256", resource.sha256());
+        if (value.preview() != null) {
+          node.put("preview", value.preview());
+        }
+        if (value.textMetadata() != null) {
+          node.set("textMetadata", textMetadataNode(value.textMetadata()));
+        }
+      }
     }
     return node;
   }

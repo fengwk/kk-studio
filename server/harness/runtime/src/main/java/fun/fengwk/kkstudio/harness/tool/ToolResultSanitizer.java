@@ -36,24 +36,24 @@ public final class ToolResultSanitizer {
   }
 
   private static ResultContent sanitizeContent(ResultContent content) {
-    if (content instanceof TextResultContent text) {
-      String replaced = NullCharacters.replace(text.text());
-      return replaced.equals(text.text()) ? text : new TextResultContent(replaced);
-    }
-    if (content instanceof JsonResultContent json) {
-      String replaced = sanitizeJson(json.json());
-      return replaced.equals(json.json()) ? json : new JsonResultContent(replaced);
-    }
-    if (content instanceof ResourceResultContent resource) {
-      String preview =
-          resource.preview() == null ? null : NullCharacters.replace(resource.preview());
-      ResourceRef ref = sanitizeResourceRef(resource.resource());
-      if (Objects.equals(preview, resource.preview()) && ref == resource.resource()) {
-        return resource;
+    return switch (content) {
+      case TextResultContent text -> {
+        String replaced = NullCharacters.replace(text.text());
+        yield replaced.equals(text.text()) ? text : new TextResultContent(replaced);
       }
-      return new ResourceResultContent(ref, preview, resource.textMetadata());
-    }
-    return content;
+      case JsonResultContent json -> {
+        String replaced = sanitizeJson(json.json());
+        yield replaced.equals(json.json()) ? json : new JsonResultContent(replaced);
+      }
+      case ResourceResultContent resource -> {
+        String preview =
+            resource.preview() == null ? null : NullCharacters.replace(resource.preview());
+        ResourceRef ref = sanitizeResourceRef(resource.resource());
+        yield Objects.equals(preview, resource.preview()) && ref == resource.resource()
+            ? resource
+            : new ResourceResultContent(ref, preview, resource.textMetadata());
+      }
+    };
   }
 
   private static ResourceRef sanitizeResourceRef(ResourceRef resource) {
