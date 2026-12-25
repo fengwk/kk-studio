@@ -6,17 +6,18 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
-import fun.fengwk.kkstudio.harness.api.ToolOutcomeView;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
@@ -185,8 +186,8 @@ final class ToolInputControl {
   }
 
   /**
-   * 调用行已被结果物化删除后的精确 replay：复用公共 {@link ToolOutcomeQuery} 按原调用 ID 从当前 Session 的 ToolResult Entry
-   * 读取稳定结果，并核验它属于原 Thread；再按回执与规范化答案做与「未物化」路径一致的精确 replay。
+   * 调用行已被结果物化删除后的精确 replay：按原调用 ID 读取当前 Session 中归属本 Thread 的已物化结果， 再按回执与规范化答案做与「未物化」路径一致的精确
+   * replay。
    */
   private ToolInputAcceptance replayMaterialized(
       HarnessStore.Transaction tx,
@@ -194,15 +195,17 @@ final class ToolInputControl {
       ToolInputSubmissionCommand command,
       UUID actorId,
       UUID turnId) {
-    ToolOutcomeView outcome =
-        ToolOutcomeQuery.find(tx, thread, driverRegistry, command.toolInvocationId())
+    MessagePayload outcome =
+        MaterializedToolResults.find(tx, thread, command.toolInvocationId())
             .orElseThrow(
                 () ->
                     notApplicable(
                         "tool invocation " + command.toolInvocationId() + " does not exist"));
-    var anchor = tx.entries().loadCurrent(outcome.assistantEntryId()).openTurnStart().orElseThrow();
+    ToolResultMetadata metadata = outcome.toolResultMetadata();
+    var anchor =
+        tx.entries().loadCurrent(metadata.assistantEntryId()).openTurnStart().orElseThrow();
     requireTurnAnchor(tx, anchor.id(), actorId, turnId);
-    ToolInputReceipt receipt = outcome.inputReceipt();
+    ToolInputReceipt receipt = metadata.inputReceipt();
     if (receipt == null) {
       throw notApplicable(
           "tool invocation " + command.toolInvocationId() + " is not waiting for user input");
@@ -213,11 +216,13 @@ final class ToolInputControl {
               + command.toolInvocationId()
               + " was already answered by another submission");
     }
+    ToolResultMessageContent result =
+        (ToolResultMessageContent) outcome.message().contents().getFirst();
     String canonical =
         canonicalAnswerJson(
-            materializedQuestionnaire(tx, outcome.assistantEntryId(), outcome.toolCallId()),
+            materializedQuestionnaire(tx, metadata.assistantEntryId(), result.toolCallId()),
             command);
-    if (!canonical.equals(materializedAnswers(outcome))) {
+    if (!canonical.equals(materializedAnswers(result))) {
       throw mismatch(
           "submission "
               + command.submissionId()
@@ -228,9 +233,9 @@ final class ToolInputControl {
   }
 
   /** 人工输入结果的唯一 durable 答案载荷是 TOOL 消息中的 JSON 内容。 */
-  private static String materializedAnswers(ToolOutcomeView outcome) {
-    if (outcome.contents().size() != 1
-        || !(outcome.contents().getFirst() instanceof JsonMessageContent json)) {
+  private static String materializedAnswers(ToolResultMessageContent result) {
+    if (result.contents().size() != 1
+        || !(result.contents().getFirst() instanceof JsonMessageContent json)) {
       throw new IllegalStateException("answered tool result lost its JSON answer content");
     }
     return json.json();

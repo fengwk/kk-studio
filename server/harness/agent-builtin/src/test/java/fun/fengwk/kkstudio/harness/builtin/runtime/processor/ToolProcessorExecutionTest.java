@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -22,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
-import fun.fengwk.kkstudio.harness.runtime.ToolOutcomeQuery;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
@@ -1180,27 +1178,18 @@ class ToolProcessorExecutionTest {
     }
   }
 
-  /** READY 工具认领后经网关正常执行为 SUCCEEDED，且 ToolOutcomeQuery.find 可读到该终态。 */
+  /** READY 工具认领后经网关正常执行为 SUCCEEDED，且调用行持久化该终态。 */
   @Test
-  void readyToolRunsSuccessfullyAndOutcomeCanBeQueried() throws Exception {
+  void readyToolRunsSuccessfully() throws Exception {
     Fixture fixture = approvedFixture();
 
-    // 经测试网关执行为 SUCCEEDED
     fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.succeeded("call-1"));
     assertEquals(ProcessResult.STARTED, fixture.processor.process(claim(fixture)));
     awaitStatus(fixture, ToolInvocationStatus.SUCCEEDED);
     awaitIdle(fixture);
 
-    // ToolOutcomeQuery.find 读到该终态
-    var outcome =
-        fixture.store.transaction(
-            tx ->
-                ToolOutcomeQuery.find(
-                    tx,
-                    tx.threads().find(fixture.baseline.threadId()).orElseThrow(),
-                    BuiltinTestTransactions.builtinRegistry(),
-                    fixture.toolInvocationId));
-    assertTrue(outcome.isPresent());
-    assertEquals(ToolResultStatus.SUCCEEDED, outcome.get().status());
+    ToolInvocation outcome =
+        fixture.store.transaction(tx -> tx.tools().find(fixture.toolInvocationId).orElseThrow());
+    assertEquals(ToolInvocationStatus.SUCCEEDED, outcome.status());
   }
 }

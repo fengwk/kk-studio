@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.ToolOutcomeQuery;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
@@ -258,17 +257,23 @@ class HarnessRuntimeStopLocalCancellationTest {
 
     // 两个兄弟工具均被取消并物化；本地取消回调按调用顺序执行。
     assertEquals(ids, cancelledTools);
+    ThreadState thread =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    EntryPath path = store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()));
     for (UUID toolId : ids) {
-      var outcome =
-          store.transaction(
-              tx ->
-                  ToolOutcomeQuery.find(
-                      tx,
-                      tx.threads().find(baseline.threadId()).orElseThrow(),
-                      new DriverRegistry(fakeDriver),
-                      toolId));
-      assertTrue(outcome.isPresent());
-      assertEquals(ToolResultStatus.CANCELLED, outcome.get().status());
+      assertTrue(store.transaction(tx -> tx.tools().find(toolId)).isEmpty());
+      List<MessagePayload> results =
+          path.entries().stream()
+              .map(Entry::payload)
+              .filter(MessagePayload.class::isInstance)
+              .map(MessagePayload.class::cast)
+              .filter(
+                  payload ->
+                      payload.toolResultMetadata() != null
+                          && toolId.equals(payload.toolResultMetadata().invocationId()))
+              .toList();
+      assertEquals(1, results.size());
+      assertEquals(ToolResultStatus.CANCELLED, results.getFirst().toolResultMetadata().status());
     }
 
     assertEquals(result.thread().headEntryId(), targetReceipt(result).stoppedTurnEndEntryId());

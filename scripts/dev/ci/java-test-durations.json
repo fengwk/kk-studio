@@ -163,7 +163,6 @@
   "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorToolBatchTest": 0.538,
   "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolExecutionRemoteExitTest": 0.018,
   "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolOutcomeAppenderTest": 0.094,
-  "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolOutcomeQueryTest": 0.078,
   "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorDrainTest": 0.215,
   "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorExecutionScopeTest": 0.069,
   "fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorExecutionTest": 0.767,
