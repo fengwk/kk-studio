@@ -27,6 +27,19 @@ func newTestManager(t *testing.T) (*Manager, string, string) {
 	return m, dataDir, cwd
 }
 
+func openReadReceipt(t *testing.T, m *Manager, id string) (Receipt, bool) {
+	t.Helper()
+	file, receipt, release, err := m.OpenRead(id)
+	if err != nil {
+		return Receipt{}, false
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	return receipt, true
+}
+
 func publishTest(t *testing.T, m *Manager, cwd, name string, content []byte) Receipt {
 	t.Helper()
 	w, err := m.Reserve(cwd, name, int64(len(content)))
@@ -53,8 +66,8 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(ttl)) {
 		t.Fatalf("unexpected receipt: %+v", receipt)
 	}
-	if got, ok := m.Lookup(receipt.EntryID); !ok || got != receipt {
-		t.Fatalf("Lookup = (%+v, %v), want persisted receipt %+v", got, ok, receipt)
+	if got, ok := openReadReceipt(t, m, receipt.EntryID); !ok || got != receipt {
+		t.Fatalf("OpenRead = (%+v, %v), want persisted receipt %+v", got, ok, receipt)
 	}
 	if got, err := os.ReadFile(filepath.Join(cwd, receipt.RelativePath)); err != nil || string(got) != string(content) {
 		t.Fatalf("published file = %q, %v", got, err)
@@ -71,8 +84,9 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := restarted.Lookup(receipt.EntryID); !ok || got != receipt {
-		t.Fatalf("recovered Lookup = (%+v, %v), want %+v", got, ok, receipt)
+	restarted.now = m.now
+	if got, ok := openReadReceipt(t, restarted, receipt.EntryID); !ok || got != receipt {
+		t.Fatalf("recovered OpenRead = (%+v, %v), want %+v", got, ok, receipt)
 	}
 }
 
@@ -108,7 +122,7 @@ func TestPublishRejectsWrongSizeDigestAndExistingDestination(t *testing.T) {
 			if err := tc.publish(t, w, b); err == nil {
 				t.Fatal("Publish succeeded with invalid metadata")
 			}
-			if _, ok := m.Lookup(w.ID()); ok {
+			if _, ok := openReadReceipt(t, m, w.ID()); ok {
 				t.Fatal("invalid publication acquired a receipt")
 			}
 			if err := w.Close(); err != nil {
@@ -234,12 +248,12 @@ func TestAbortReleasesChargeAndSweepOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pressure.Close()
-	for _, id := range []string{expired.EntryID, old.EntryID} {
-		if _, ok := m.Lookup(id); ok {
-			t.Fatalf("entry %s survived expected expiry/oldest eviction", id)
+	for _, entry := range []Receipt{expired, old} {
+		if _, ok := m.WorkspaceForPath(filepath.Join(cwd, entry.RelativePath)); ok {
+			t.Fatalf("entry %s survived expected expiry/oldest eviction", entry.EntryID)
 		}
 	}
-	if _, ok := m.Lookup(newer.EntryID); !ok {
+	if _, ok := openReadReceipt(t, m, newer.EntryID); !ok {
 		t.Fatal("newest unexpired entry was evicted before older entry")
 	}
 }
@@ -295,7 +309,7 @@ func TestReadExecutionAndWriterHoldsProtectSweep(t *testing.T) {
 	if err := m.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Lookup(r.EntryID); !ok {
+	if _, ok := m.WorkspaceForPath(filepath.Join(cwd, r.RelativePath)); !ok {
 		t.Fatal("active read did not protect entry")
 	}
 	releaseRead()
@@ -310,14 +324,14 @@ func TestReadExecutionAndWriterHoldsProtectSweep(t *testing.T) {
 	if err := m.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Lookup(r.EntryID); !ok {
+	if _, ok := m.WorkspaceForPath(filepath.Join(cwd, r.RelativePath)); !ok {
 		t.Fatal("execution hold did not protect expired entry")
 	}
 	releaseExecution()
 	if err := m.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Lookup(r.EntryID); ok {
+	if _, ok := m.WorkspaceForPath(filepath.Join(cwd, r.RelativePath)); ok {
 		t.Fatal("released expired entry survived sweep")
 	}
 
@@ -385,7 +399,7 @@ func TestSweepDoesNotFollowReplacedEntryDirectory(t *testing.T) {
 	if got, err := os.ReadFile(file); err != nil || string(got) != "outside" {
 		t.Fatalf("outside target modified: %q, %v", got, err)
 	}
-	if _, ok := m.Lookup(r.EntryID); !ok {
+	if _, ok := m.WorkspaceForPath(filepath.Join(cwd, r.RelativePath)); !ok {
 		t.Fatal("unsafe entry was dropped from the manifest")
 	}
 }
@@ -425,7 +439,7 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 	if err := m2.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m2.Lookup(id); ok {
+	if _, ok := openReadReceipt(t, m2, id); ok {
 		t.Fatal("interrupted unpublished part became published")
 	}
 
@@ -460,7 +474,8 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := recovered.Lookup(writer.ID())
+	recovered.now = m.now
+	got, ok := openReadReceipt(t, recovered, writer.ID())
 	if !ok || got != *receipt {
 		t.Fatalf("prepared link recovery = (%+v, %v)", got, ok)
 	}
