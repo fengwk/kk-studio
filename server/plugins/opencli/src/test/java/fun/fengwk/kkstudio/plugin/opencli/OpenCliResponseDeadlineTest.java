@@ -286,7 +286,7 @@ class OpenCliResponseDeadlineTest {
   }
 
   private static ExecutionResource resource(long size) {
-    return new ExecutionResource("a.png", "image/png", size, null, "/api/resources/a.png");
+    return new ExecutionResource("image/png", size, null, "/api/resources/a.png");
   }
 
   private static PluginCredentialAccess fakeCredentialAccess(String apiKey) {

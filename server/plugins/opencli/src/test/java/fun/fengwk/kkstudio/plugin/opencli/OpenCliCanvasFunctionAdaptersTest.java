@@ -174,10 +174,9 @@ class OpenCliCanvasFunctionAdaptersTest {
             new UploadedResource("/resources/date/upload/first.png"),
             new UploadedResource("/resources/date/upload/second.png"));
     ExecutionResource output =
-        new ExecutionResource(
-            "output.png", "image/png", 4L, null, "/api/resources/date/execution/output.png");
+        new ExecutionResource("image/png", 4L, null, "/api/resources/date/execution/output.png");
     Execution succeeded =
-        new Execution("gpt-exec", ExecutionStatus.SUCCEEDED, "", "", List.of(output), true);
+        new Execution("gpt-exec", ExecutionStatus.SUCCEEDED, "", List.of(output), true);
     when(client.execute(any(), anyLong())).thenReturn(succeeded);
     when(client.getExecution("gpt-exec", 0)).thenReturn(succeeded);
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1, 2, 3, 4}));
@@ -249,10 +248,9 @@ class OpenCliCanvasFunctionAdaptersTest {
             "bad",
             ExecutionStatus.SUCCEEDED,
             "",
-            "",
             List.of(
-                new ExecutionResource("a.png", "image/png", 1L, null, "/api/resources/a"),
-                new ExecutionResource("b.png", "image/png", 1L, null, "/api/resources/b")),
+                new ExecutionResource("image/png", 1L, null, "/api/resources/a"),
+                new ExecutionResource("image/png", 1L, null, "/api/resources/b")),
             true);
     when(secondClient.getExecution("bad", 0)).thenReturn(bad);
     assertEquals(
@@ -318,10 +316,9 @@ class OpenCliCanvasFunctionAdaptersTest {
   void gptImageRecoveryReusesUploadsAndExecutionAndCancelIsBestEffortPendingOnly() {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
-    ExecutionResource output =
-        new ExecutionResource("x.png", "image/png", 1L, null, "/api/resources/x.png");
+    ExecutionResource output = new ExecutionResource("image/png", 1L, null, "/api/resources/x.png");
     Execution success =
-        new Execution("existing", ExecutionStatus.SUCCEEDED, "", "", List.of(output), true);
+        new Execution("existing", ExecutionStatus.SUCCEEDED, "", List.of(output), true);
     when(client.getExecution("existing", 0)).thenReturn(success);
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {7}));
     Map<String, Object> state = new LinkedHashMap<>();
@@ -413,9 +410,9 @@ class OpenCliCanvasFunctionAdaptersTest {
             new UploadedResource("/resources/u/audio.mp3"));
     when(client.execute(any(), anyLong()))
         .thenReturn(
-            new Execution("submit", ExecutionStatus.PENDING, "", "", List.of(), true),
-            new Execution("status-1", ExecutionStatus.PENDING, "", "", List.of(), true),
-            new Execution("status-2", ExecutionStatus.PENDING, "", "", List.of(), true));
+            new Execution("submit", ExecutionStatus.PENDING, "", List.of(), true),
+            new Execution("status-1", ExecutionStatus.PENDING, "", List.of(), true),
+            new Execution("status-2", ExecutionStatus.PENDING, "", List.of(), true));
     when(client.getExecution("submit", 0))
         .thenReturn(
             new Execution(
@@ -424,7 +421,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                 """
                 [{"status":"submitted","submitted":true}]
                 """,
-                "",
                 List.of(),
                 true));
     when(client.getExecution("status-1", 0))
@@ -435,11 +431,10 @@ class OpenCliCanvasFunctionAdaptersTest {
                 """
                 [{"status":"generating","downloaded":false}]
                 """,
-                "",
                 List.of(),
                 true));
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 3L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 3L, null, "/api/resources/video.mp4");
     when(client.getExecution("status-2", 0))
         .thenReturn(
             new Execution(
@@ -448,7 +443,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                 """
                 [{"status":"ready","downloaded":true}]
                 """,
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {4, 5, 6}));
@@ -590,14 +584,13 @@ class OpenCliCanvasFunctionAdaptersTest {
     List<Long> sleeps = new ArrayList<>();
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, sleeps::add);
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.getExecution("status-existing", 0))
         .thenReturn(
             new Execution(
                 "status-existing",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {9}));
@@ -634,7 +627,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                   executionId,
                   ExecutionStatus.SUCCEEDED,
                   "[{\"status\":\"" + assetStatus + "\",\"downloaded\":false}]",
-                  "",
                   List.of(),
                   true));
       Map<String, Object> state = new LinkedHashMap<>();
@@ -688,7 +680,7 @@ class OpenCliCanvasFunctionAdaptersTest {
       OpenCliHubClient client = mock(OpenCliHubClient.class);
       GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
       when(client.getExecution("existing", 0))
-          .thenReturn(new Execution("existing", status, "", "", List.of(), true));
+          .thenReturn(new Execution("existing", status, "", List.of(), true));
       CanvasFunctionFrozenRun run =
           run(
               adapter.functions().get(0),
@@ -708,15 +700,14 @@ class OpenCliCanvasFunctionAdaptersTest {
 
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
-    ExecutionResource output =
-        new ExecutionResource("x.png", "image/png", 1L, null, "/api/resources/x.png");
+    ExecutionResource output = new ExecutionResource("image/png", 1L, null, "/api/resources/x.png");
     when(client.getExecution(anyString(), anyInt()))
         .thenAnswer(
             invocation ->
                 invocation.<Integer>getArgument(1) == 0
-                    ? new Execution("existing", ExecutionStatus.RUNNING, "", "", List.of(), true)
+                    ? new Execution("existing", ExecutionStatus.RUNNING, "", List.of(), true)
                     : new Execution(
-                        "existing", ExecutionStatus.SUCCEEDED, "", "", List.of(output), true));
+                        "existing", ExecutionStatus.SUCCEEDED, "", List.of(output), true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));
     CanvasFunctionFrozenRun run =
         run(
@@ -748,26 +739,24 @@ class OpenCliCanvasFunctionAdaptersTest {
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
     when(client.execute(any(), anyLong()))
         .thenReturn(
-            new Execution("status-1", ExecutionStatus.PENDING, "", "", List.of(), true),
-            new Execution("status-2", ExecutionStatus.PENDING, "", "", List.of(), true));
+            new Execution("status-1", ExecutionStatus.PENDING, "", List.of(), true),
+            new Execution("status-2", ExecutionStatus.PENDING, "", List.of(), true));
     when(client.getExecution("status-1", 0))
         .thenReturn(
             new Execution(
                 "status-1",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"not_found\"}]",
-                "",
                 List.of(),
                 true));
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.getExecution("status-2", 0))
         .thenReturn(
             new Execution(
                 "status-2",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {8}));
@@ -799,7 +788,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
     when(client.execute(any(), anyLong()))
-        .thenReturn(new Execution("submit", ExecutionStatus.PENDING, "", "", List.of(), false));
+        .thenReturn(new Execution("submit", ExecutionStatus.PENDING, "", List.of(), false));
     RecordingContext context = new RecordingContext(Map.of());
 
     CanvasFunctionSubmission submission =
@@ -845,10 +834,10 @@ class OpenCliCanvasFunctionAdaptersTest {
   private static Stream<Execution> unconfirmedSubmissions() {
     return Stream.of(
         new Execution(
-            "submit", ExecutionStatus.SUCCEEDED, "[{\"submitted\":false}]", "", List.of(), true),
-        new Execution("submit", ExecutionStatus.SUCCEEDED, "not-json", "", List.of(), true),
-        new Execution("submit", ExecutionStatus.TIMED_OUT, "", "", List.of(), true),
-        new Execution("submit", ExecutionStatus.CANCELLED, "", "", List.of(), true),
+            "submit", ExecutionStatus.SUCCEEDED, "[{\"submitted\":false}]", List.of(), true),
+        new Execution("submit", ExecutionStatus.SUCCEEDED, "not-json", List.of(), true),
+        new Execution("submit", ExecutionStatus.TIMED_OUT, "", List.of(), true),
+        new Execution("submit", ExecutionStatus.CANCELLED, "", List.of(), true),
         failedSubmission(""),
         failedSubmission("not-json"),
         failedSubmission("[]"),
@@ -882,13 +871,13 @@ class OpenCliCanvasFunctionAdaptersTest {
   private static Stream<Arguments> uncreatedSubmissions() {
     return Stream.of(
         Arguments.of(
-            new Execution("submit", ExecutionStatus.FAILED, "", "", List.of(), false),
+            new Execution("submit", ExecutionStatus.FAILED, "", List.of(), false),
             "HUB_NEVER_STARTED"),
         Arguments.of(
-            new Execution("submit", ExecutionStatus.TIMED_OUT, "", "", List.of(), false),
+            new Execution("submit", ExecutionStatus.TIMED_OUT, "", List.of(), false),
             "HUB_NEVER_STARTED"),
         Arguments.of(
-            new Execution("submit", ExecutionStatus.CANCELLED, "", "", List.of(), false),
+            new Execution("submit", ExecutionStatus.CANCELLED, "", List.of(), false),
             "HUB_NEVER_STARTED"),
         Arguments.of(
             failedSubmission(failureEnvelope("JIMENG_PREPARE_FAILED: private-detail")),
@@ -920,7 +909,7 @@ class OpenCliCanvasFunctionAdaptersTest {
 
     doReturn(
             new Execution(
-                "submit", ExecutionStatus.SUCCEEDED, "[{\"submitted\":true}]", "", List.of(), true))
+                "submit", ExecutionStatus.SUCCEEDED, "[{\"submitted\":true}]", List.of(), true))
         .when(client)
         .getExecution("submit", 0);
     statusQueryReturnsReadyVideo(client);
@@ -942,8 +931,7 @@ class OpenCliCanvasFunctionAdaptersTest {
       SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
       when(client.getExecution("status-existing", 0))
           .thenReturn(
-              new Execution(
-                  "status-existing", ExecutionStatus.SUCCEEDED, stdout, "", List.of(), true));
+              new Execution("status-existing", ExecutionStatus.SUCCEEDED, stdout, List.of(), true));
       RecordingContext context = new RecordingContext(Map.of());
       assertThrows(
           CanvasFunctionUnknownException.class,
@@ -960,7 +948,7 @@ class OpenCliCanvasFunctionAdaptersTest {
       OpenCliHubClient client = mock(OpenCliHubClient.class);
       SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
       when(client.getExecution("status-existing", 0))
-          .thenReturn(new Execution("status-existing", status, "", "", List.of(), true));
+          .thenReturn(new Execution("status-existing", status, "", List.of(), true));
       RecordingContext context = new RecordingContext(Map.of());
       assertThrows(
           CanvasFunctionUnknownException.class,
@@ -981,7 +969,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     ManualClock clock = new ManualClock();
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, clock, clock::sleep);
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     String ready = "[{\"status\":\"ready\",\"downloaded\":true}]";
     String privateDetail = "provider-secret-marker";
     when(client.getExecution("status-old", 0))
@@ -992,7 +980,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                     ? ExecutionStatus.TIMED_OUT
                     : ExecutionStatus.SUCCEEDED,
                 "stdout".equals(failurePoint) ? privateDetail : ready,
-                privateDetail,
                 List.of(output),
                 true));
     RecordingContext first = spy(new RecordingContext(Map.of()));
@@ -1026,11 +1013,10 @@ class OpenCliCanvasFunctionAdaptersTest {
     String resumedAt = clock.instant().toString();
     doReturn(new ByteArrayInputStream(new byte[] {2})).when(client).openResource(output);
     when(client.execute(any(), anyLong()))
-        .thenReturn(new Execution("status-new", ExecutionStatus.PENDING, "", "", List.of(), true));
+        .thenReturn(new Execution("status-new", ExecutionStatus.PENDING, "", List.of(), true));
     when(client.getExecution("status-new", 0))
         .thenReturn(
-            new Execution(
-                "status-new", ExecutionStatus.SUCCEEDED, ready, "", List.of(output), true));
+            new Execution("status-new", ExecutionStatus.SUCCEEDED, ready, List.of(output), true));
     CanvasFunctionFrozenRun resumed =
         run(
             adapter.functions().get(0),
@@ -1055,7 +1041,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     ManualClock clock = new ManualClock();
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, clock, clock::sleep);
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.getExecution("status-late", 0))
         .thenAnswer(
             ignored -> {
@@ -1064,7 +1050,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                   "status-late",
                   ExecutionStatus.SUCCEEDED,
                   "[{\"status\":\"ready\",\"downloaded\":true}]",
-                  "",
                   List.of(output),
                   true);
             });
@@ -1092,7 +1077,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     statusQueryReturnsReadyVideo(client);
     OpenCliHubException failure = new OpenCliHubException(kind, "status query failed");
     doThrow(failure)
-        .doReturn(new Execution("status", ExecutionStatus.PENDING, "", "", List.of(), true))
+        .doReturn(new Execution("status", ExecutionStatus.PENDING, "", List.of(), true))
         .when(client)
         .execute(any(), anyLong());
     RecordingContext context = new RecordingContext(Map.of());
@@ -1159,7 +1144,7 @@ class OpenCliCanvasFunctionAdaptersTest {
         .thenAnswer(
             invocation -> {
               now.set(started.plusMillis(invocation.<Long>getArgument(1)));
-              return new Execution("pending", ExecutionStatus.RUNNING, "", "", List.of(), true);
+              return new Execution("pending", ExecutionStatus.RUNNING, "", List.of(), true);
             });
     RecordingContext context = new RecordingContext(Map.of());
     assertThrows(
@@ -1183,14 +1168,13 @@ class OpenCliCanvasFunctionAdaptersTest {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.getExecution("status-existing", 0))
         .thenReturn(
             new Execution(
                 "status-existing",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));
@@ -1400,18 +1384,17 @@ class OpenCliCanvasFunctionAdaptersTest {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.execute(any(), anyLong()))
         .thenReturn(
-            new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of(), true),
-            new Execution("status-exec", ExecutionStatus.PENDING, "", "", List.of(), true));
+            new Execution("submit-exec", ExecutionStatus.PENDING, "", List.of(), true),
+            new Execution("status-exec", ExecutionStatus.PENDING, "", List.of(), true));
     when(client.getExecution("submit-exec", 0))
         .thenReturn(
             new Execution(
                 "submit-exec",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"submitted\",\"submitted\":true}]",
-                "",
                 List.of(),
                 true));
     when(client.getExecution("status-exec", 0))
@@ -1420,7 +1403,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "status-exec",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {7}));
@@ -1583,7 +1565,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "status-existing",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"card_pending\",\"downloaded\":false}]",
-                "",
                 List.of(),
                 true));
     RecordingContext context = new RecordingContext(Map.of());
@@ -1611,19 +1592,18 @@ class OpenCliCanvasFunctionAdaptersTest {
     List<Long> sleeps = new ArrayList<>();
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, sleeps::add);
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.execute(any(), anyLong()))
         .thenReturn(
-            new Execution("status-1", ExecutionStatus.PENDING, "", "", List.of(), true),
-            new Execution("status-2", ExecutionStatus.PENDING, "", "", List.of(), true),
-            new Execution("status-3", ExecutionStatus.PENDING, "", "", List.of(), true));
+            new Execution("status-1", ExecutionStatus.PENDING, "", List.of(), true),
+            new Execution("status-2", ExecutionStatus.PENDING, "", List.of(), true),
+            new Execution("status-3", ExecutionStatus.PENDING, "", List.of(), true));
     when(client.getExecution("status-1", 0))
         .thenReturn(
             new Execution(
                 "status-1",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"unknown\"}]",
-                "",
                 List.of(),
                 true));
     when(client.getExecution("status-2", 0))
@@ -1632,7 +1612,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "status-2",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"not_found\"}]",
-                "",
                 List.of(),
                 true));
     when(client.getExecution("status-3", 0))
@@ -1641,7 +1620,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "status-3",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {5}));
@@ -1683,8 +1661,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                   + "}}");
       SeedanceCanvasFunctionAdapter adapter = new SeedanceCanvasFunctionAdapter(settings, client);
       when(client.execute(any(), anyLong()))
-          .thenReturn(
-              new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of(), true));
+          .thenReturn(new Execution("submit-exec", ExecutionStatus.PENDING, "", List.of(), true));
       submit(
           adapter,
           new RecordingContext(Map.of()),
@@ -1741,7 +1718,7 @@ class OpenCliCanvasFunctionAdaptersTest {
         .thenAnswer(
             invocation -> {
               context.stop();
-              return new Execution("submit", ExecutionStatus.RUNNING, "", "", List.of(), true);
+              return new Execution("submit", ExecutionStatus.RUNNING, "", List.of(), true);
             });
 
     IllegalStateException error =
@@ -1858,7 +1835,7 @@ class OpenCliCanvasFunctionAdaptersTest {
       when(client.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
           .thenReturn(new UploadedResource("/resources/u/second.png"));
       when(client.execute(any(), anyLong()))
-          .thenReturn(new Execution("submit", ExecutionStatus.PENDING, "", "", List.of(), true));
+          .thenReturn(new Execution("submit", ExecutionStatus.PENDING, "", List.of(), true));
       RecordingContext context = new RecordingContext(Map.of(RESOURCE_101, bytes(1)));
 
       submit(
@@ -1938,14 +1915,13 @@ class OpenCliCanvasFunctionAdaptersTest {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
     when(client.getExecution("exec-polling", 0))
-        .thenReturn(
-            new Execution("exec-polling", ExecutionStatus.RUNNING, "", "", List.of(), true));
+        .thenReturn(new Execution("exec-polling", ExecutionStatus.RUNNING, "", List.of(), true));
     ExecutionResource imageResource =
-        new ExecutionResource("res.png", "image/png", 100L, null, "/api/resources/res.png");
+        new ExecutionResource("image/png", 100L, null, "/api/resources/res.png");
     when(client.getExecution("exec-polling", 120))
         .thenReturn(
             new Execution(
-                "exec-polling", ExecutionStatus.SUCCEEDED, "", "", List.of(imageResource), true));
+                "exec-polling", ExecutionStatus.SUCCEEDED, "", List.of(imageResource), true));
     when(client.openResource(imageResource))
         .thenReturn(new ByteArrayInputStream(new byte[] {1, 2, 3}));
 
@@ -1970,8 +1946,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
     when(client.getExecution("exec-stopped", 0))
-        .thenReturn(
-            new Execution("exec-stopped", ExecutionStatus.RUNNING, "", "", List.of(), true));
+        .thenReturn(new Execution("exec-stopped", ExecutionStatus.RUNNING, "", List.of(), true));
     RecordingContext context = new RecordingContext(Map.of());
     context.stop();
 
@@ -2216,8 +2191,7 @@ class OpenCliCanvasFunctionAdaptersTest {
 
   /** CLI 以失败信封报告错误；信封之外的内容不可信。 */
   private static Execution failedSubmission(String stdout) {
-    return new Execution(
-        "submit", ExecutionStatus.FAILED, stdout, "private-stderr", List.of(), true);
+    return new Execution("submit", ExecutionStatus.FAILED, stdout, List.of(), true);
   }
 
   private static String failureEnvelope(String message) {
@@ -2229,16 +2203,15 @@ class OpenCliCanvasFunctionAdaptersTest {
   /** 按资产编号查询一次就得到可下载视频的 Hub。 */
   private static void statusQueryReturnsReadyVideo(OpenCliHubClient client) {
     ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+        new ExecutionResource("video/mp4", 1L, null, "/api/resources/video.mp4");
     when(client.execute(any(), anyLong()))
-        .thenReturn(new Execution("status", ExecutionStatus.PENDING, "", "", List.of(), true));
+        .thenReturn(new Execution("status", ExecutionStatus.PENDING, "", List.of(), true));
     when(client.getExecution("status", 0))
         .thenReturn(
             new Execution(
                 "status",
                 ExecutionStatus.SUCCEEDED,
                 "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
                 List.of(output),
                 true));
     when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));

@@ -176,7 +176,7 @@ class OpenCliExecutionsTest {
     CanvasFunctionFrozenOutput output =
         new CanvasFunctionFrozenOutput(saved, 0, CanvasResourceKind.IMAGE, "image.png");
     ExecutionResource resource =
-        new ExecutionResource("image.png", "image/png", 1L, null, "/api/resources/image.png");
+        new ExecutionResource("image/png", 1L, null, "/api/resources/image.png");
     InputStream content = new ByteArrayInputStream(new byte[] {1});
     when(client.openResource(resource)).thenReturn(content);
     when(context.materializeOutput(output, content)).thenReturn(saved);
@@ -199,6 +199,6 @@ class OpenCliExecutionsTest {
   }
 
   private static Execution execution(ExecutionStatus status) {
-    return new Execution("exec-1", status, "", "", List.of(), true);
+    return new Execution("exec-1", status, "", List.of(), true);
   }
 }

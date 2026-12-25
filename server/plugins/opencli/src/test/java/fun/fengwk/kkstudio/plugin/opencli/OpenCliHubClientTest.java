@@ -222,7 +222,7 @@ class OpenCliHubClientTest {
         exchange -> {
           assertEquals("Bearer " + API_KEY, exchange.getRequestHeaders().getFirst("Authorization"));
           executeBody.set(mapper.readTree(exchange.getRequestBody()));
-          respond(exchange, 202, envelope(execution("exec-1", "PENDING", false, "", "[]")));
+          respond(exchange, 202, envelope(execution("exec-1", "PENDING", "", "[]")));
         });
     server.createContext(
         "/api/executions/exec-1",
@@ -230,11 +230,11 @@ class OpenCliHubClientTest {
           assertEquals("Bearer " + API_KEY, exchange.getRequestHeaders().getFirst("Authorization"));
           if (exchange.getRequestURI().getPath().endsWith("/cancel")) {
             cancelCalls.incrementAndGet();
-            respond(exchange, 200, envelope(execution("exec-1", "CANCELLED", false, "", "[]")));
+            respond(exchange, 200, envelope(execution("exec-1", "CANCELLED", "", "[]")));
           } else if ("POST".equals(exchange.getRequestMethod())) {
             throw new AssertionError("unexpected POST");
           } else {
-            respond(exchange, 200, envelope(execution("exec-1", "PENDING", false, "", "[]")));
+            respond(exchange, 200, envelope(execution("exec-1", "PENDING", "", "[]")));
           }
         });
 
@@ -257,7 +257,7 @@ class OpenCliHubClientTest {
         "/api/opencli/execute",
         exchange -> {
           executeBody.set(mapper.readTree(exchange.getRequestBody()));
-          respond(exchange, 202, envelope(execution("exec-1", "PENDING", false, "", "[]")));
+          respond(exchange, 202, envelope(execution("exec-1", "PENDING", "", "[]")));
         });
     OpenCliHubClient anonymousClient =
         OpenCliHubClientTestFixture.client(settings, mapper, fakeCredentialAccess(API_KEY, null));
@@ -272,7 +272,7 @@ class OpenCliHubClientTest {
   }
 
   @Test
-  void doesNotCancelRunningAndFailsClosedOnUnknownOrTruncatedOutput() {
+  void doesNotCancelRunningAndRejectsAnUnknownStatus() {
     AtomicInteger cancelCalls = new AtomicInteger();
     server.createContext(
         "/api/executions/running",
@@ -280,21 +280,15 @@ class OpenCliHubClientTest {
           if ("POST".equals(exchange.getRequestMethod())) {
             cancelCalls.incrementAndGet();
           }
-          respond(exchange, 200, envelope(execution("running", "RUNNING", false, "", "[]")));
+          respond(exchange, 200, envelope(execution("running", "RUNNING", "", "[]")));
         });
     client.cancelPendingBestEffort("running");
     assertEquals(0, cancelCalls.get());
 
     server.createContext(
-        "/api/executions/truncated",
-        exchange ->
-            respond(exchange, 200, envelope(execution("truncated", "SUCCEEDED", true, "", "[]"))));
-    server.createContext(
         "/api/executions/unknown",
-        exchange ->
-            respond(exchange, 200, envelope(execution("unknown", "RETRYING", false, "", "[]"))));
+        exchange -> respond(exchange, 200, envelope(execution("unknown", "RETRYING", "", "[]"))));
 
-    assertThrows(OpenCliHubException.class, () -> client.getExecution("truncated", 0));
     assertThrows(OpenCliHubException.class, () -> client.getExecution("unknown", 0));
     assertThrows(IllegalArgumentException.class, () -> client.getExecution("x", 121));
   }
@@ -321,7 +315,6 @@ class OpenCliHubClientTest {
         });
     ExecutionResource resource =
         new ExecutionResource(
-            "output.png",
             "image/png",
             media.length,
             "/api/resources/2026-08-10/execution-1/output.png?inline=true",
@@ -336,28 +329,28 @@ class OpenCliHubClientTest {
         () ->
             client.openResource(
                 new ExecutionResource(
-                    "x", "image/png", 1, null, "https://example.com/api/resources/x")));
+                    "image/png", 1, null, "https://example.com/api/resources/x")));
     assertThrows(
         OpenCliHubException.class,
         () ->
             client.openResource(
-                new ExecutionResource("x", "image/png", 1, null, "/api/not-resources/x")));
+                new ExecutionResource("image/png", 1, null, "/api/not-resources/x")));
     assertThrows(
         OpenCliHubException.class,
         () ->
             client.openResource(
-                new ExecutionResource("x", "image/png", 0, null, "/api/resources/no-length")));
+                new ExecutionResource("image/png", 0, null, "/api/resources/no-length")));
     assertThrows(
         OpenCliHubException.class,
         () ->
             client.openResource(
-                new ExecutionResource("x", "image/png", 1, null, "/api/resources/../../outside")));
+                new ExecutionResource("image/png", 1, null, "/api/resources/../../outside")));
     assertThrows(
         OpenCliHubException.class,
         () ->
             client.openResource(
                 new ExecutionResource(
-                    "x", "image/png", 1, null, "/api/resources/%2e%2e/%2e%2e/outside")));
+                    "image/png", 1, null, "/api/resources/%2e%2e/%2e%2e/outside")));
   }
 
   @Test
@@ -401,7 +394,7 @@ class OpenCliHubClientTest {
             OpenCliHubException.class,
             () ->
                 client.openResource(
-                    new ExecutionResource("x", "image/png", 1, null, "/api/resources/redirect")));
+                    new ExecutionResource("image/png", 1, null, "/api/resources/redirect")));
     // 重定向只有 HTTP 状态进入公开错误，Location header 不回显，也不被跟随。
     assertEquals("OpenCLI Hub HTTP 302", redirect.getMessage());
     assertFalse(redirect.getMessage().contains("/api/resources/target"));
@@ -471,13 +464,12 @@ class OpenCliHubClientTest {
     assertTrue(requestBody.get().contains("filename=\"" + expected + "\""));
   }
 
-  private String execution(
-      String id, String status, boolean truncated, String stdout, String resources) {
+  private String execution(String id, String status, String stdout, String resources) {
     return """
-        {"id":"%s","status":"%s","stdout":%s,"stdoutTruncated":%s,
+        {"id":"%s","status":"%s","stdout":%s,"stdoutTruncated":false,
          "stderr":"","stderrTruncated":false,"resources":%s}
         """
-        .formatted(id, status, quote(stdout), truncated, resources);
+        .formatted(id, status, quote(stdout), resources);
   }
 
   private String quote(String value) {

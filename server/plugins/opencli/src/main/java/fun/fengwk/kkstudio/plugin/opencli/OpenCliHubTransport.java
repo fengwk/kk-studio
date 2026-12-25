@@ -37,7 +37,9 @@ import java.util.Objects;
 @Slf4j
 final class OpenCliHubTransport {
 
-  static final int MAX_JSON_RESPONSE_BYTES = 512 * 1024;
+  /** Hub 随执行结果返回两路输出，每路默认最多 1048576 个字符，JSON 转义后每个字符最多 6 字节。 */
+  static final int MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024;
+
   static final int MAX_ERROR_RESPONSE_BYTES = 4096;
 
   private static final String AUTH_REJECTED_ERROR = "OpenCLI Hub authentication rejected";

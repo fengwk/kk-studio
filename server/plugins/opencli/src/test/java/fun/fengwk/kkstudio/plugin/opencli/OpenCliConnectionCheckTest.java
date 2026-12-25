@@ -191,7 +191,7 @@ class OpenCliConnectionCheckTest {
   void oversizedResponseNeverClaimsAuthentication() throws IOException {
     String oversized =
         "{\"status\":200,\"code\":\"OK\",\"success\":true,\"data\":["
-            + "\"x\",".repeat(200_000)
+            + "\"x\",".repeat(OpenCliHubTransport.MAX_JSON_RESPONSE_BYTES / 4)
             + "\"\"]}";
     HttpServer server = startDatedServer(200, oversized, DATES_PATH);
     OpenCliHubClient client = clientFor(server);

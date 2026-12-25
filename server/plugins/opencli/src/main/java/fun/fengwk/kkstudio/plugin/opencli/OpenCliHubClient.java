@@ -43,7 +43,6 @@ public class OpenCliHubClient implements AutoCloseable {
   private static final Pattern EXECUTION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
   private static final List<String> TERMINAL_STATUSES =
       List.of("SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED");
-  static final int MAX_OUTPUT_CHARS = 65_535;
 
   private final OpenCliSettings settings;
   private final ObjectMapper mapper;
@@ -242,15 +241,7 @@ public class OpenCliHubClient implements AutoCloseable {
     } catch (IllegalArgumentException exception) {
       throw OpenCliHubProtocol.malformed("unknown OpenCLI Hub execution status", exception);
     }
-    if (OpenCliHubProtocol.requiredBoolean(data, "stdoutTruncated")
-        || OpenCliHubProtocol.requiredBoolean(data, "stderrTruncated")) {
-      throw OpenCliHubProtocol.malformed("truncated OpenCLI Hub execution output is not accepted");
-    }
     String stdout = OpenCliHubProtocol.optionalText(data, "stdout");
-    String stderr = OpenCliHubProtocol.optionalText(data, "stderr");
-    if (stdout.length() > MAX_OUTPUT_CHARS || stderr.length() > MAX_OUTPUT_CHARS) {
-      throw OpenCliHubProtocol.malformed("OpenCLI Hub execution output exceeds local limit");
-    }
     List<ExecutionResource> resources = new ArrayList<>();
     JsonNode rawResources = data.get("resources");
     if (rawResources != null && !rawResources.isNull()) {
@@ -264,7 +255,6 @@ public class OpenCliHubClient implements AutoCloseable {
         }
         resources.add(
             new ExecutionResource(
-                OpenCliHubProtocol.requiredText(item, "fileName"),
                 OpenCliHubProtocol.requiredText(item, "mimeType"),
                 size,
                 OpenCliHubProtocol.optionalNullableText(item, "contentUrl"),
@@ -272,7 +262,7 @@ public class OpenCliHubClient implements AutoCloseable {
       }
     }
     boolean started = data.hasNonNull("startedAt");
-    return new Execution(id, status, stdout, stderr, List.copyOf(resources), started);
+    return new Execution(id, status, stdout, List.copyOf(resources), started);
   }
 
   private static String firstText(String first, String second) {
@@ -339,16 +329,20 @@ public class OpenCliHubClient implements AutoCloseable {
 
   public record UploadedResource(String resourcePath) {}
 
+  /**
+   * 一次执行的状态与产物。
+   *
+   * @param stdout CLI 的标准输出；执行超时或输出过长时 Hub 只保留开头，因此可能不是完整的 JSON
+   */
   public record Execution(
       String id,
       ExecutionStatus status,
       String stdout,
-      String stderr,
       List<ExecutionResource> resources,
       boolean started) {}
 
   public record ExecutionResource(
-      String fileName, String mimeType, long size, String contentUrl, String downloadUrl) {}
+      String mimeType, long size, String contentUrl, String downloadUrl) {}
 
   /** 上传流不可越过声明长度，提前 EOF 必须使 JDK publisher 失败。 */
   private static final class FixedLengthInputStream extends FilterInputStream {

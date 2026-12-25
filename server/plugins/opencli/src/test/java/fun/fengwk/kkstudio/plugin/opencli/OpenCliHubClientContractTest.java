@@ -133,7 +133,6 @@ class OpenCliHubClientContractTest {
     assertEquals(ExecutionStatus.PENDING, execution.status());
     assertFalse(execution.started());
     assertEquals("", execution.stdout());
-    assertEquals("", execution.stderr());
     assertEquals(List.of(), execution.resources());
 
     String legacy =
@@ -147,6 +146,48 @@ class OpenCliHubClientContractTest {
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(request -> jsonResponse(200, legacy)));
     assertEquals("exec-1", legacyClient.getExecution("exec-1", 0).id());
+  }
+
+  /** Hub 超时结束进程时先关闭输出流，因此超时结果的两路输出必然标记为不完整；状态仍然有效。 */
+  @Test
+  void readsAnExecutionThatTheHubTimedOut() {
+    String data =
+        """
+        {"id":"exec-1","status":"TIMED_OUT","exitCode":124,
+         "stdout":"","stdoutTruncated":true,
+         "stderr":"[jimeng-agent] waiting for the card","stderrTruncated":true,
+         "errorMessage":"OpenCLI process exceeded deadline of 1800000 ms",
+         "resources":[],"startedAt":"2026-08-10T01:02:03"}
+        """;
+    OpenCliHubClient client = clientReturning(jsonResponse(200, envelope(data)));
+
+    Execution execution = client.getExecution("exec-1", 0);
+
+    assertEquals(ExecutionStatus.TIMED_OUT, execution.status());
+    assertTrue(execution.started());
+    assertEquals("", execution.stdout());
+    assertEquals(List.of(), execution.resources());
+  }
+
+  /** Hub 默认为每路输出保留 1048576 个字符，JSON 转义后最多放大 6 倍；CLI 日志再多也不能让结果读不出来。 */
+  @Test
+  void readsAnExecutionWithTheLargestOutputTheHubKeeps() {
+    String output = "\\u001b".repeat(1_048_576);
+    String data =
+        "{\"id\":\"exec-1\",\"status\":\"SUCCEEDED\",\"stdout\":\""
+            + output
+            + "\",\"stdoutTruncated\":true,\"stderr\":\""
+            + output
+            + "\",\"stderrTruncated\":true,\"startedAt\":\"2026-08-10T01:02:03\",\"resources\":["
+            + "{\"fileName\":\"a.png\",\"mimeType\":\"image/png\",\"size\":3,"
+            + "\"contentUrl\":null,\"downloadUrl\":\"/api/resources/a.png\"}]}";
+    OpenCliHubClient client = clientReturning(jsonResponse(200, envelope(data)));
+
+    Execution execution = client.getExecution("exec-1", 0);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, execution.status());
+    assertEquals(1_048_576, execution.stdout().length());
+    assertEquals("/api/resources/a.png", execution.resources().getFirst().downloadUrl());
   }
 
   /** startedAt 只用于判定 Hub 是否曾启动执行；存在非空即视为已启动，null/缺失即未启动。 */
@@ -180,23 +221,7 @@ class OpenCliHubClientContractTest {
     assertExecutionFailure(
         "\"resources\":[{\"fileName\":\"x\",\"mimeType\":\"image/png\",\"size\":3,"
             + "\"downloadUrl\":\"\"}]");
-    assertExecutionFailure("\"stdoutTruncated\":true,\"resources\":[]");
     assertExecutionFailure("\"stdout\":5,\"resources\":[]");
-
-    String data =
-        executionData(
-            "\"stdout\":\""
-                + "x".repeat(OpenCliHubClient.MAX_OUTPUT_CHARS + 1)
-                + "\",\"resources\":[]");
-    assertThrows(
-        OpenCliHubException.class,
-        () ->
-            OpenCliHubClientTestFixture.client(
-                    hub(),
-                    MAPPER,
-                    validCredentialAccess(DEFAULT_KEY),
-                    new StubHttpClient(request -> jsonResponse(200, envelope(data))))
-                .getExecution("exec-1", 0));
   }
 
   @Test
@@ -361,7 +386,7 @@ class OpenCliHubClientContractTest {
         OpenCliHubException.class,
         () ->
             mismatch.openResource(
-                new ExecutionResource("a.png", "image/png", 2L, null, "/api/resources/a.png")));
+                new ExecutionResource("image/png", 2L, null, "/api/resources/a.png")));
 
     AtomicInteger resolveCount = new AtomicInteger();
     PluginCredentialAccess countedAccess =
@@ -389,16 +414,14 @@ class OpenCliHubClientContractTest {
                 }));
     for (ExecutionResource invalid :
         List.of(
-            new ExecutionResource("a", "image/png", 1L, null, null),
-            new ExecutionResource("a", "image/png", 1L, null, "bad path"),
+            new ExecutionResource("image/png", 1L, null, null),
+            new ExecutionResource("image/png", 1L, null, "bad path"),
             new ExecutionResource(
-                "a", "image/png", 1L, null, "http://user@hub.test:8080/api/resources/a"),
-            new ExecutionResource(
-                "a", "image/png", 1L, null, "http://hub.test:8080/api/resources/a#x"),
-            new ExecutionResource(
-                "a", "image/png", 1L, null, "http://other.test:8080/api/resources/a"),
-            new ExecutionResource("a", "image/png", 1L, null, "/outside/a"),
-            new ExecutionResource("a", "image/png", 1L, null, "/api/resources/../a"))) {
+                "image/png", 1L, null, "http://user@hub.test:8080/api/resources/a"),
+            new ExecutionResource("image/png", 1L, null, "http://hub.test:8080/api/resources/a#x"),
+            new ExecutionResource("image/png", 1L, null, "http://other.test:8080/api/resources/a"),
+            new ExecutionResource("image/png", 1L, null, "/outside/a"),
+            new ExecutionResource("image/png", 1L, null, "/api/resources/../a"))) {
       assertThrows(OpenCliHubException.class, () -> neverCalled.openResource(invalid));
     }
     assertEquals(0, resolveCount.get());
@@ -503,7 +526,7 @@ class OpenCliHubClientContractTest {
         OpenCliHubException.class,
         () ->
             ioClient.openResource(
-                new ExecutionResource("a.png", "image/png", 1L, null, "/api/resources/a.png")));
+                new ExecutionResource("image/png", 1L, null, "/api/resources/a.png")));
 
     OpenCliHubClient interrupted =
         OpenCliHubClientTestFixture.client(
@@ -521,7 +544,7 @@ class OpenCliHubClientContractTest {
         OpenCliHubException.class,
         () ->
             interrupted.openResource(
-                new ExecutionResource("a.png", "image/png", 1L, null, "/api/resources/a.png")));
+                new ExecutionResource("image/png", 1L, null, "/api/resources/a.png")));
     assertTrue(Thread.currentThread().isInterrupted());
     Thread.interrupted();
 
@@ -581,8 +604,7 @@ class OpenCliHubClientContractTest {
               OpenCliHubException.class,
               () ->
                   client.openResource(
-                      new ExecutionResource(
-                          "a.png", "image/png", 0, null, "/api/resources/a.png")));
+                      new ExecutionResource("image/png", 0, null, "/api/resources/a.png")));
       assertTrue(input.closed);
       assertFalse(messageChain(error).contains(length));
     }
@@ -600,7 +622,7 @@ class OpenCliHubClientContractTest {
             Error.class,
             () ->
                 client.openResource(
-                    new ExecutionResource("a.png", "image/png", 1L, null, "/api/resources/a.png")));
+                    new ExecutionResource("image/png", 1L, null, "/api/resources/a.png")));
 
     assertSame(metadataError, thrown, "the original Error must be rethrown, never wrapped");
     assertTrue(input.closed, "the owned response body must be closed on the failure path");
@@ -680,7 +702,7 @@ class OpenCliHubClientContractTest {
         "test.bin", "application/octet-stream", 4L, new ByteArrayInputStream(new byte[4]));
     try (InputStream stream =
         client.openResource(
-            new ExecutionResource("test.png", "image/png", 4L, null, "/api/resources/test.png"))) {
+            new ExecutionResource("image/png", 4L, null, "/api/resources/test.png"))) {
       assertNotNull(stream);
     }
 
@@ -1602,9 +1624,6 @@ class OpenCliHubClientContractTest {
 
     // 2. id 为空白文本
     assertExecutionFailure("\"id\":\"   \",\"resources\":[]");
-
-    // 3. stdoutTruncated 为非布尔
-    assertExecutionFailure("\"stdoutTruncated\":123,\"resources\":[]");
   }
 
   // ==========================================
@@ -1626,9 +1645,6 @@ class OpenCliHubClientContractTest {
         + (fields.contains("\"id\":") ? "" : "\"id\":\"exec-1\",")
         + (fields.contains("\"status\":") ? "" : "\"status\":\"SUCCEEDED\",")
         + (fields.contains("\"stdout\":") ? "" : "\"stdout\":\"\",")
-        + (fields.contains("\"stderr\":") ? "" : "\"stderr\":\"\",")
-        + (fields.contains("\"stdoutTruncated\":") ? "" : "\"stdoutTruncated\":false,")
-        + (fields.contains("\"stderrTruncated\":") ? "" : "\"stderrTruncated\":false,")
         + fields
         + "}";
   }
@@ -1734,7 +1750,7 @@ class OpenCliHubClientContractTest {
   }
 
   private static ExecutionResource resource(long size) {
-    return new ExecutionResource("a.png", "image/png", size, null, "/api/resources/a.png");
+    return new ExecutionResource("image/png", size, null, "/api/resources/a.png");
   }
 
   private static HttpResponse<InputStream> response(int status, String contentType, String body) {
