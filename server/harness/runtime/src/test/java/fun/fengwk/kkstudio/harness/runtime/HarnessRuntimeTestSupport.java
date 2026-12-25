@@ -68,7 +68,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -81,7 +80,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 /**
  * HarnessRuntime 控制面测试用的包内 fixture 构建器：基于 {@link InMemoryHarnessStore} 提供原子的
@@ -660,41 +658,6 @@ public final class HarnessRuntimeTestSupport {
           tx.entries().insert(turnStartEntry(id, sessionId, parentEntryId, T1, OWNER_THREAD_ID));
           return id;
         });
-  }
-
-  /**
-   * 仅测试用的委托 store：其事务在 Thread 行被锁定的那一刻推进可变 {@code clock}， 因此测试可证明控制面在锁等待后才读取时间戳；使用锁前的 instant 会让行的
-   * updatedAt 倒退。
-   */
-  static HarnessStore storeAdvancingClockOnThreadLock(
-      InMemoryHarnessStore delegate, TestClock clock, Instant advanceTo) {
-    return (HarnessStore)
-        Proxy.newProxyInstance(
-            HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class},
-            (proxy, method, args) -> {
-              if (method.getName().equals("transaction")) {
-                @SuppressWarnings("unchecked")
-                Function<HarnessStore.Transaction, Object> callback =
-                    (Function<HarnessStore.Transaction, Object>) args[0];
-                return delegate.transaction(
-                    tx -> {
-                      HarnessStore.Transaction wrapped =
-                          (HarnessStore.Transaction)
-                              Proxy.newProxyInstance(
-                                  HarnessStore.Transaction.class.getClassLoader(),
-                                  new Class<?>[] {HarnessStore.Transaction.class},
-                                  (transactionProxy, transactionMethod, transactionArgs) -> {
-                                    if (transactionMethod.getName().equals("lockThread")) {
-                                      clock.advance(advanceTo);
-                                    }
-                                    return transactionMethod.invoke(tx, transactionArgs);
-                                  });
-                      return callback.apply(wrapped);
-                    });
-              }
-              return method.invoke(delegate, args);
-            });
   }
 
   /** 在 thread 上插入一条 QUEUED command（必须是尚无 command 的全新 thread）。 */

@@ -221,27 +221,12 @@ class HarnessRuntimeApiRecordsTest {
   @Test
   void threadStateFinalShapeIsImmutableAndHashGuarded() {
     ThreadState thread = storeThread();
-    // 非法 hash 被拒。
+    // creationRequestHash 与 USER 类型一一对应：USER 缺少、或其它类型携带都被拒。
+    assertThrows(
+        IllegalArgumentException.class, () -> withCreationHash(thread, ThreadKind.USER, null));
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new ThreadState(
-                thread.id(),
-                thread.sessionId(),
-                thread.parentThreadId(),
-                thread.headEntryId(),
-                null,
-                thread.name(),
-                thread.id(),
-                null,
-                ThreadKind.SUBAGENT,
-                null,
-                thread.executionControl(),
-                0L,
-                1,
-                0,
-                thread.createdAt(),
-                thread.updatedAt()));
+        () -> withCreationHash(thread, ThreadKind.SUBAGENT, thread.creationRequestHash()));
     // exact replay 被接受，身份字段变更被拒。
     ThreadState equal =
         new ThreadState(
@@ -500,6 +485,26 @@ class HarnessRuntimeApiRecordsTest {
                 ThreadRuntimeStatus.IDLE,
                 null,
                 List.of()));
+  }
+
+  private static ThreadState withCreationHash(ThreadState thread, ThreadKind kind, String hash) {
+    return new ThreadState(
+        thread.id(),
+        thread.sessionId(),
+        thread.parentThreadId(),
+        thread.headEntryId(),
+        hash,
+        thread.name(),
+        thread.rootThreadId(),
+        null,
+        kind,
+        null,
+        thread.executionControl(),
+        0L,
+        1,
+        0,
+        thread.createdAt(),
+        thread.updatedAt());
   }
 
   private static ThreadState storeThread() {

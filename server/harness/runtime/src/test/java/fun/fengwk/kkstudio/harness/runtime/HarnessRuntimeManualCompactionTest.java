@@ -99,8 +99,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -676,7 +678,8 @@ class HarnessRuntimeManualCompactionTest {
   void compactThreadLocksSessionBeforeThread() {
     // availability 与单事务 compact 均经过守卫，防止 Entry 外键锁与 Session 深删除形成 Thread -> Session 逆序。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
-    Fixture fixture = fixture(store, SessionFirstThreadLockStore.wrap(store));
+    Set<UUID> lockedThreads = new HashSet<>();
+    Fixture fixture = fixture(store, SessionFirstThreadLockStore.wrap(store, lockedThreads));
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
 
@@ -684,6 +687,7 @@ class HarnessRuntimeManualCompactionTest {
         fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
 
     assertNotNull(result.childThreadId());
+    assertEquals(Set.of(baseline.threadId()), lockedThreads);
   }
 
   @Test

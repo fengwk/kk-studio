@@ -82,8 +82,10 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -96,7 +98,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     // 单事务路径经过 Session-first 守卫：先锁 Thread 会确定性失败，而不是等待偶发数据库死锁。
     Fixture fixture = fixture();
     InMemoryBuiltinHarnessStore store = fixture.store;
-    HarnessStore wrapped = wrap(store);
+    Set<UUID> lockedThreads = new HashSet<>();
+    HarnessStore wrapped = wrap(store, lockedThreads);
     ThreadProcessor processor =
         new ThreadProcessor(
             wrapped,
@@ -111,6 +114,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
 
     ClaimedWork claim = claimThreadWork(store, baseline.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
+    assertEquals(Set.of(baseline.threadId()), lockedThreads);
   }
 
   /** Inputs already queued for one execution are harvested together at the same safe boundary. */

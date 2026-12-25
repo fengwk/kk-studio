@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.harness.builtin.runtime.store.testing;
+package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
