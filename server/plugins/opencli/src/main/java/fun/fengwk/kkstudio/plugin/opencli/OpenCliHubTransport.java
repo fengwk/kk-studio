@@ -18,13 +18,8 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.ConnectException;
-import java.net.NoRouteToHostException;
-import java.net.PortUnreachableException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.UnknownHostException;
-import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
@@ -206,8 +201,10 @@ final class OpenCliHubTransport {
       throw new OpenCliHubException(
           Kind.DESTINATION_REJECTED,
           "OpenCLI Hub destination rejected by outbound policy: " + exception.getMessage());
+    } catch (PluginHttpClient.RequestNotSentException exception) {
+      throw hubFailure(Kind.UNREACHABLE, "OpenCLI Hub request was not sent", exception);
     } catch (IOException exception) {
-      throw hubFailure(transportKind(exception), "OpenCLI Hub request failed", exception);
+      throw hubFailure(Kind.INDETERMINATE, "OpenCLI Hub request failed", exception);
     } catch (IllegalArgumentException exception) {
       throw new OpenCliHubException(Kind.INDETERMINATE, "OpenCLI Hub response headers are invalid");
     } catch (InterruptedException exception) {
@@ -366,21 +363,6 @@ final class OpenCliHubTransport {
   private static OpenCliHubException hubFailure(Kind kind, String message, Throwable cause) {
     log.warn("OpenCLI Hub failure: {} type={}", message, cause.getClass().getSimpleName());
     return new OpenCliHubException(kind, message, timeoutCause(cause));
-  }
-
-  /**
-   * IO 失败的最小分类：只有可证明「连接从未建立」的失败才是 {@link Kind#TRANSPORT}，其余无法区分的 IO 失败保持 {@link
-   * Kind#INDETERMINATE}，绝不把未知失败说成不可达。
-   */
-  private static Kind transportKind(IOException cause) {
-    if (cause instanceof HttpConnectTimeoutException
-        || cause instanceof ConnectException
-        || cause instanceof UnknownHostException
-        || cause instanceof NoRouteToHostException
-        || cause instanceof PortUnreachableException) {
-      return Kind.TRANSPORT;
-    }
-    return Kind.INDETERMINATE;
   }
 
   private static UncheckedIOException closeFailure(String description, IOException cause) {

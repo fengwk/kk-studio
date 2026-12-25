@@ -110,7 +110,7 @@ class CanvasFunctionBindingExecutionTest {
 
     runWorker(catalogSource.source(), stateCodec, transactions, claim);
 
-    verify(currentAdapter, never()).submit(any(), any());
+    verify(currentAdapter, never()).prepare(any(), any());
     verify(currentAdapter, never()).execute(any(), any());
     verify(transactions)
         .failIfRunning(
@@ -142,7 +142,12 @@ class CanvasFunctionBindingExecutionTest {
     runWorker(catalogSource.source(), stateCodec, transactions, claim);
 
     verify(transactions)
-        .markUnknown(eq(claim.nodeId()), eq(claim.requestId()), eq(claim.leaseToken()), any());
+        .markUnknown(
+            claim.nodeId(),
+            claim.requestId(),
+            claim.leaseToken(),
+            "Original Canvas Function plugin configuration is unavailable;"
+                + " verify the external result manually");
     assertEquals(0, catalogSource.openLeases());
   }
 

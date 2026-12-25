@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -78,7 +79,11 @@ class MavisClientTest {
     }
 
     RecordingTransport failingWith(String message) {
-      failure = new MavisTransportException(message);
+      return failingWith(new MavisTransportException(message));
+    }
+
+    RecordingTransport failingWith(MavisTransportException failure) {
+      this.failure = failure;
       return this;
     }
 
@@ -320,7 +325,7 @@ class MavisClientTest {
 
     RecordingTransport failing = new RecordingTransport().failingWith("ConnectException");
     MavisTransportException transportError =
-        assertThrows(
+        assertThrowsExactly(
             MavisTransportException.class,
             () -> client(failing).invoke(credential(), MavisCapability.TTS, json("{}")));
     assertTrue(
@@ -328,6 +333,18 @@ class MavisClientTest {
             .getMessage()
             .contains("synthesize_speech request failed (ConnectException)"));
     assertEquals(1, failing.requests.size());
+
+    RecordingTransport notSent =
+        new RecordingTransport()
+            .failingWith(new MavisRequestNotSentException("Outbound HTTP connection failed"));
+    MavisRequestNotSentException unsentError =
+        assertThrowsExactly(
+            MavisRequestNotSentException.class,
+            () -> client(notSent).invoke(credential(), MavisCapability.TTS, json("{}")));
+    assertTrue(
+        unsentError
+            .getMessage()
+            .contains("synthesize_speech request failed (Outbound HTTP connection failed)"));
   }
 
   /** 网关含重复键或尾随 token 的响应不能通过解析，异常链也不携带远端原文。 */

@@ -142,11 +142,14 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     if (!candidateBinding.equals(origins.lockActiveBinding(origin))) {
       throw new IllegalStateException("plugin prompt task origin changed");
     }
+    UUID taskId = taskId(origin);
+    if (origins.taskExists(taskId)) {
+      return taskId;
+    }
     var settings = settingsMaterializer.materialize(actorUserId, agentId, selectedAgent.name());
     // request hash 只基于 durable-safe 的文本/媒体占位形态计算：瞬时流与宿主消息结构不进入 command codec。
     CustomMessageCommandPayload payload =
         new CustomMessageCommandPayload(placeholderMessage(systemText, contents));
-    UUID taskId = taskId(origin);
     NewThreadCommand command =
         new NewThreadCommand(
             payload,
@@ -201,7 +204,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       boolean first = true;
       while (true) {
         if (!continueWaiting.getAsBoolean()) {
-          stop(origin, taskId);
           throw new IllegalStateException("prompt task caller is no longer active");
         }
         ChangeGate.State current = gate.snapshot();
@@ -223,7 +225,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           if (result != null) {
             return result;
           }
-          stop(origin, taskId);
+          stop(origin);
           throw new IllegalStateException("prompt task timed out after " + timeout);
         }
         long sliceNanos = Math.min(remaining, CALLER_CHECK_NANOS);
@@ -239,10 +241,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   }
 
   @Override
-  public void stop(PluginPromptTaskOrigin origin, UUID taskId) {
-    Objects.requireNonNull(origin, "origin");
-    Objects.requireNonNull(taskId, "taskId");
-    requireTaskId(origin, taskId);
+  public void stop(PluginPromptTaskOrigin origin) {
+    UUID taskId = taskId(Objects.requireNonNull(origin, "origin"));
     transactions.execute(
         status -> {
           origins.lockAcceptedActor(origin);
@@ -251,12 +251,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           }
           return null;
         });
-  }
-
-  @Override
-  public void stop(PluginPromptTaskOrigin origin) {
-    Objects.requireNonNull(origin, "origin");
-    stop(origin, taskId(origin));
   }
 
   /**

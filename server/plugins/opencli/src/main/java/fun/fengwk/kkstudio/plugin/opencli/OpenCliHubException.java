@@ -10,11 +10,7 @@ import java.util.Objects;
  */
 public class OpenCliHubException extends RuntimeException {
 
-  /**
-   * 最小失败分类。
-   *
-   * <p>{@code TRANSPORT} 只表示可证明「HTTP 响应尚未取得」的连接建立失败；其它无法区分的失败一律保持 {@code INDETERMINATE}。
-   */
+  /** 最小失败分类；无法判断请求是否送达的失败一律为 {@code INDETERMINATE}。 */
   public enum Kind {
 
     /** 本地没有可用（或可用形态合法）的凭据，请求未发出。 */
@@ -22,6 +18,12 @@ public class OpenCliHubException extends RuntimeException {
 
     /** 集成未启用，请求未发出。 */
     DISABLED,
+
+    /** 出站策略拒绝了目标或目标无法解析，请求未发出；消息只包含策略提供的去敏原因。 */
+    DESTINATION_REJECTED,
+
+    /** 没能与远端建立连接，请求未发出。 */
+    UNREACHABLE,
 
     /** 已确认收到远端 HTTP 响应且远端确定性拒绝本次凭据（401/403）。 */
     AUTH_REJECTED,
@@ -34,12 +36,6 @@ public class OpenCliHubException extends RuntimeException {
 
     /** 已确认收到远端 HTTP 响应，但违反 wire 契约。 */
     PROTOCOL,
-
-    /** 出站策略拒绝了目标；消息只包含策略提供的去敏原因。 */
-    DESTINATION_REJECTED,
-
-    /** 可证明请求从未与远端建立连接。 */
-    TRANSPORT,
 
     /** 无法证明可达、不可达或认证结论。 */
     INDETERMINATE

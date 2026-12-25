@@ -1,13 +1,8 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.common.id.Uuids;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 
-import java.net.URI;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,7 +12,6 @@ import java.util.UUID;
 /** Adapter checkpoint map 的严格小型读写器。 */
 final class OpenCliAdapterState {
 
-  static final String HUB_ORIGIN = "hubOrigin";
   static final String UPLOADS = "uploads";
   static final String EXECUTION_ID = "executionId";
   static final String ASSET_ID = "assetId";
@@ -27,30 +21,6 @@ final class OpenCliAdapterState {
 
   static Map<String, Object> copy(Map<String, Object> source) {
     return new LinkedHashMap<>(source);
-  }
-
-  /** 仅全新的提交可绑定当前 Hub；已有状态不能再绑定或猜测来源。 */
-  static void bindSubmission(Map<String, Object> state, URI origin) {
-    if (origin == null) {
-      throw new CanvasFunctionUnknownException(
-          "OpenCLI Hub origin could not be verified; verify the external result manually");
-    }
-    if (!state.isEmpty()) {
-      requireOrigin(state, origin);
-      return;
-    }
-    state.put(HUB_ORIGIN, origin.toString());
-  }
-
-  static boolean matchesOrigin(Map<String, Object> state, URI origin) {
-    return origin != null && origin.toString().equals(state.get(HUB_ORIGIN));
-  }
-
-  static void requireOrigin(Map<String, Object> state, URI origin) {
-    if (!matchesOrigin(state, origin)) {
-      throw new CanvasFunctionUnknownException(
-          "OpenCLI Hub origin could not be verified; verify the external result manually");
-    }
   }
 
   static String optionalString(Map<String, Object> state, String key) {
@@ -112,37 +82,6 @@ final class OpenCliAdapterState {
         throw new IllegalArgumentException("checkpoint uploads do not match frozen manifest");
       }
     }
-  }
-
-  /** 只有远端明确未受理、认证/凭据在出网前失败或连接从未建立时，才能确认清求未被接受。 */
-  static boolean provesSubmitNotCreated(OpenCliHubException failure) {
-    return switch (failure.kind()) {
-      case CREDENTIAL_UNAVAILABLE, DISABLED, AUTH_REJECTED, HTTP_CLIENT_ERROR, TRANSPORT -> true;
-      case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
-    };
-  }
-
-  static Execution awaitTerminal(
-      OpenCliHubClient client,
-      CanvasFunctionExecutionContext context,
-      String executionId,
-      Duration maxWait,
-      String errorPrefix) {
-    long deadline = System.nanoTime() + maxWait.toNanos();
-    Execution execution = client.getExecution(executionId, 0);
-    while (!execution.status().terminal()) {
-      if (!context.isRunning()) {
-        throw new IllegalStateException("Canvas Function run is no longer running");
-      }
-      long remainingNanos = deadline - System.nanoTime();
-      if (remainingNanos <= 0L) {
-        throw new OpenCliHubException(errorPrefix + " Hub execution exceeded maximum wait");
-      }
-      int waitSeconds =
-          (int) Math.max(1L, Math.min(120L, Duration.ofNanos(remainingNanos).toSeconds()));
-      execution = client.getExecution(executionId, waitSeconds);
-    }
-    return execution;
   }
 
   record UploadedInput(UUID resourceId, String resourcePath) {}

@@ -26,10 +26,10 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -327,10 +327,8 @@ class OpenCliHubClientTest {
             "/api/resources/2026-08-10/execution-1/output.png?inline=true",
             "/api/resources/2026-08-10/execution-1/output.png");
 
-    try (HubResourceStream stream = client.openResource(resource)) {
-      assertEquals(media.length, stream.size());
-      assertEquals("image/png", stream.mediaType());
-      assertArrayEquals(media, stream.content().readAllBytes());
+    try (InputStream stream = client.openResource(resource)) {
+      assertArrayEquals(media, stream.readAllBytes());
     }
 
     assertThrows(

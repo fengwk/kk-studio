@@ -2,9 +2,11 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,11 +25,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -51,20 +53,23 @@ class MavisHttpTransportTest {
   private HttpServer server;
   private String origin;
 
-  /** Policy rejection is distinct from an upstream response and must not be retried. */
+  /** 宿主报告请求没有发出时保留这一事实和固定原因；其它失败可能已经送达，只给失败类型。 */
   @Test
-  void reportsSafePolicyRejectionFromHostClient() throws Exception {
+  void keepsWhetherTheRequestWasSent() throws Exception {
     var client = mock(PluginHttpClient.class);
     when(client.send(any(HttpRequest.class), any(Duration.class)))
-        .thenThrow(
-            new PluginHttpClient.DestinationException("Outbound destination is not allowed"));
+        .thenThrow(new PluginHttpClient.RequestNotSentException("Outbound HTTP connection failed"))
+        .thenThrow(new HttpTimeoutException("private detail"));
+    var transport = new MavisHttpTransport(client);
     var request = new MavisHttpRequest("GET", origin, Map.of(), null, TIMEOUT);
-    var denied =
-        assertThrows(
-            MavisTransportException.class, () -> new MavisHttpTransport(client).send(request));
-    assertTrue(denied.getMessage().contains("Outbound destination is not allowed"));
-    verify(client).send(any(HttpRequest.class), any(Duration.class));
-    assertTrue(recorded.isEmpty());
+
+    var notSent =
+        assertThrowsExactly(MavisRequestNotSentException.class, () -> transport.send(request));
+    assertEquals("Outbound HTTP connection failed", notSent.getMessage());
+    var ambiguous =
+        assertThrowsExactly(MavisTransportException.class, () -> transport.send(request));
+    assertEquals("HttpTimeoutException", ambiguous.getMessage());
+    verify(client, times(2)).send(any(HttpRequest.class), any(Duration.class));
   }
 
   /** JDK test fixture uses the installed selector to send to a local proxy. */
@@ -183,36 +188,12 @@ class MavisHttpTransportTest {
     assertTrue(error.getMessage().contains("Timeout"), error.getMessage());
   }
 
-  /** 连接失败映射为传输错误。 */
+  /** 非法 URL 在构造请求阶段就失败，属于没有发出，不产生任何网络调用。 */
   @Test
-  void mapsConnectionFailureToTransportException() throws IOException {
-    int closedPort;
-    try (ServerSocket socket = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
-      closedPort = socket.getLocalPort();
-    }
-
-    MavisTransportException error =
+  void mapsInvalidUrlToRequestNotSent() {
+    MavisRequestNotSentException error =
         assertThrows(
-            MavisTransportException.class,
-            () ->
-                new MavisHttpTransport(new JdkPluginHttpClient())
-                    .send(
-                        new MavisHttpRequest(
-                            "GET",
-                            "http://127.0.0.1:" + closedPort + "/closed",
-                            Map.of(),
-                            null,
-                            TIMEOUT)));
-
-    assertEquals("ConnectException", error.getMessage());
-  }
-
-  /** 非法 URL 在构造请求阶段就映射为传输错误，不产生任何网络调用。 */
-  @Test
-  void mapsInvalidUrlToTransportException() {
-    MavisTransportException error =
-        assertThrows(
-            MavisTransportException.class,
+            MavisRequestNotSentException.class,
             () ->
                 new MavisHttpTransport(new JdkPluginHttpClient())
                     .send(

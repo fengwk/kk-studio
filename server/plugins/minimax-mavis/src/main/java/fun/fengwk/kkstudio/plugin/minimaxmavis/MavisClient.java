@@ -153,11 +153,14 @@ public final class MavisClient {
     try {
       response = transport.send(request);
     } catch (MavisTransportException error) {
-      throw new MavisTransportException(
+      String message =
           context
               + " request failed ("
               + PluginRedaction.diagnostic(error.getMessage(), accessToken)
-              + ")");
+              + ")";
+      throw error instanceof MavisRequestNotSentException
+          ? new MavisRequestNotSentException(message)
+          : new MavisTransportException(message);
     }
     if (PluginHttpSupport.isAuthRejected(response.statusCode())) {
       throw new MavisAuthException(MavisAuthException.REJECTED_MESSAGE);

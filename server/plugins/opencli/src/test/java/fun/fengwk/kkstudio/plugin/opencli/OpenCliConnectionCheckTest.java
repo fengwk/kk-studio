@@ -9,7 +9,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -33,7 +32,6 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
@@ -236,19 +234,19 @@ class OpenCliConnectionCheckTest {
     assertEquals(Authentication.NOT_CHECKED, result.authentication());
   }
 
-  /** 测试意图：可证明连接从未建立时只陈述不可达，绝不声称认证失败或没有凭据。 */
+  /** 测试意图：宿主报告请求没有发出时只陈述不可达，绝不声称认证失败或没有凭据。 */
   @Test
-  void connectionRefusedReportsUnreachableWithoutAuthenticationClaim() throws IOException {
-    int freePort;
-    try (ServerSocket socket = new ServerSocket(0)) {
-      freePort = socket.getLocalPort();
-    }
+  void requestNotSentReportsUnreachableWithoutAuthenticationClaim() throws Exception {
+    PluginHttpClient httpClient = mock(PluginHttpClient.class);
+    doThrow(new PluginHttpClient.RequestNotSentException("connection failed"))
+        .when(httpClient)
+        .send(any(HttpRequest.class), any(Duration.class));
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
-            settings("{\"enabled\":true,\"baseUrl\":\"http://127.0.0.1:" + freePort + "\"}"),
+            settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),
             JsonMapper.builder().build(),
             validCredentialAccess(),
-            directHttpClient());
+            httpClient);
 
     PluginConnectionCheckResult result = new OpenCliConnectionCheck(client).check();
 
@@ -302,7 +300,7 @@ class OpenCliConnectionCheckTest {
             new Case(Kind.HTTP_CLIENT_ERROR, Reachability.REACHABLE, Authentication.NOT_CHECKED),
             new Case(Kind.HTTP_STATUS, Reachability.REACHABLE, Authentication.NOT_CHECKED),
             new Case(Kind.PROTOCOL, Reachability.REACHABLE, Authentication.NOT_CHECKED),
-            new Case(Kind.TRANSPORT, Reachability.UNREACHABLE, Authentication.NOT_CHECKED),
+            new Case(Kind.UNREACHABLE, Reachability.UNREACHABLE, Authentication.NOT_CHECKED),
             new Case(Kind.INDETERMINATE, Reachability.INDETERMINATE, Authentication.NOT_CHECKED));
 
     for (Case testCase : cases) {
@@ -323,10 +321,9 @@ class OpenCliConnectionCheckTest {
   @Test
   void destinationPolicyFailurePreservesSanitizedReasonForManagementErrorPath() throws Exception {
     PluginHttpClient httpClient = mock(PluginHttpClient.class);
-    PluginHttpClient.DestinationException policyFailure =
-        mock(PluginHttpClient.DestinationException.class);
-    when(policyFailure.getMessage()).thenReturn("private destination denied");
-    doThrow(policyFailure).when(httpClient).send(any(HttpRequest.class), any(Duration.class));
+    doThrow(new PluginHttpClient.DestinationException("private destination denied"))
+        .when(httpClient)
+        .send(any(HttpRequest.class), any(Duration.class));
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),

@@ -526,9 +526,6 @@ class CanvasFunctionControllerTest {
       public void preflight(CanvasFunctionFrozenRun run) {}
 
       @Override
-      public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {}
-
-      @Override
       public List<UUID> execute(
           CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
         throw new UnsupportedOperationException();

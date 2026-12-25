@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.RequestNotSentException;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.Response;
 
 import java.io.ByteArrayInputStream;
@@ -17,10 +18,11 @@ import java.util.Map;
 
 class PluginHttpClientTest {
 
-  /** 出站策略拒绝只携带固定诊断，不附带可能含地址或远端文本的底层原因。 */
+  /** 目标被拒绝属于请求没有发出，只携带固定诊断，不附带可能含地址或远端文本的底层原因。 */
   @Test
   void destinationFailureCarriesOnlyTheFixedDiagnosis() {
-    IOException failure = new DestinationException("Outbound destination is not allowed");
+    RequestNotSentException failure =
+        new DestinationException("Outbound destination is not allowed");
 
     assertEquals("Outbound destination is not allowed", failure.getMessage());
     assertNull(failure.getCause());

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -8,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -24,10 +27,10 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -38,7 +41,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Authenticator;
-import java.net.ConnectException;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -297,9 +299,9 @@ class OpenCliHubClientContractTest {
             throw new IOException("close " + marker);
           }
         };
-    HubResourceStream both =
+    InputStream both =
         clientReturning(streamResponse(5L, readAndCloseFail)).openResource(resource(5L));
-    IOException readError = assertThrows(IOException.class, () -> both.content().readAllBytes());
+    IOException readError = assertThrows(IOException.class, both::readAllBytes);
     // 主读取失败优先，次要关闭失败已收敛为固定诊断，不进入 cause/suppressed。
     assertEquals("response body read failed", readError.getMessage());
     assertNull(readError.getCause());
@@ -321,9 +323,9 @@ class OpenCliHubClientContractTest {
             throw new IOException("close " + marker);
           }
         };
-    HubResourceStream closeOnly =
+    InputStream closeOnly =
         clientReturning(streamResponse(5L, closeFail)).openResource(resource(5L));
-    assertEquals(1, closeOnly.content().read());
+    assertEquals(1, closeOnly.read());
     IOException closeError = assertThrows(IOException.class, closeOnly::close);
     assertEquals("response body close failed", closeError.getMessage());
     assertNull(closeError.getCause());
@@ -337,8 +339,8 @@ class OpenCliHubClientContractTest {
   void closingResourceStreamClosesItsResponseBodyBeforeEof() throws IOException {
     TrackingInputStream body = new TrackingInputStream(new byte[] {1, 2, 3});
     try (OpenCliHubClient client = clientReturning(streamResponse(3L, body))) {
-      try (HubResourceStream stream = client.openResource(resource(3L))) {
-        assertEquals(1, stream.content().read());
+      try (InputStream stream = client.openResource(resource(3L))) {
+        assertEquals(1, stream.read());
         assertFalse(body.closed, "尚未读到 EOF，不能由读完正文自动关闭掩盖 close 契约");
       }
       assertTrue(body.closed, "关闭返回值必须关闭实际响应正文");
@@ -346,33 +348,20 @@ class OpenCliHubClientContractTest {
   }
 
   @Test
-  void validatesResourceOriginPathLengthAndMediaTypeBeforeExposingStream() throws IOException {
+  void validatesResourceOriginPathAndLengthBeforeExposingStream() throws IOException {
     byte[] media = new byte[] {1, 2, 3};
     OpenCliHubClient success = clientReturning(response(200, Map.of("Content-Length", "3"), media));
-    ExecutionResource fallbackMime =
-        new ExecutionResource("a.png", "image/png", 3L, null, "/api/resources/a.png");
-    try (HubResourceStream stream = success.openResource(fallbackMime)) {
-      assertEquals("image/png", stream.mediaType());
-      assertEquals(3L, stream.size());
-      assertEquals(3, stream.content().readAllBytes().length);
+    try (InputStream stream = success.openResource(resource(3L))) {
+      assertArrayEquals(media, stream.readAllBytes());
     }
 
     OpenCliHubClient mismatch =
-        clientReturning(
-            response(200, Map.of("Content-Length", "3", "Content-Type", "image/png"), media));
+        clientReturning(response(200, Map.of("Content-Length", "3"), media));
     assertThrows(
         OpenCliHubException.class,
         () ->
             mismatch.openResource(
                 new ExecutionResource("a.png", "image/png", 2L, null, "/api/resources/a.png")));
-
-    OpenCliHubClient missingType =
-        clientReturning(response(200, Map.of("Content-Length", "3"), media));
-    assertThrows(
-        OpenCliHubException.class,
-        () ->
-            missingType.openResource(
-                new ExecutionResource("a", null, 3L, null, "/api/resources/a")));
 
     AtomicInteger resolveCount = new AtomicInteger();
     PluginCredentialAccess countedAccess =
@@ -689,7 +678,7 @@ class OpenCliHubClientContractTest {
     client.cancelPendingBestEffort("exec-1");
     client.upload(
         "test.bin", "application/octet-stream", 4L, new ByteArrayInputStream(new byte[4]));
-    try (HubResourceStream stream =
+    try (InputStream stream =
         client.openResource(
             new ExecutionResource("test.png", "image/png", 4L, null, "/api/resources/test.png"))) {
       assertNotNull(stream);
@@ -1158,9 +1147,9 @@ class OpenCliHubClientContractTest {
     assertTrue(body.closed);
   }
 
-  /** 传输层的 HTTP 分类与连接未建立分类是适配器判断「未创建」的唯一来源。 */
+  /** HTTP 状态与宿主报告的"没有发出"是适配器判断「未创建」的唯一来源。 */
   @Test
-  void classifiesHttpClientErrorsNeverConnectedTransportAndAmbiguousFailures() {
+  void classifiesHttpClientErrorsNeverConnectedTransportAndAmbiguousFailures() throws Exception {
     for (int status : List.of(400, 409, 429)) {
       OpenCliHubClient client = clientReturning(jsonResponse(status, "{}"));
       OpenCliHubException error =
@@ -1175,20 +1164,24 @@ class OpenCliHubClientContractTest {
       assertEquals(OpenCliHubException.Kind.HTTP_STATUS, error.kind());
       assertEquals("OpenCLI Hub HTTP " + status, error.getMessage());
     }
-    OpenCliHubClient refused =
-        OpenCliHubClientTestFixture.client(
-            hub(),
-            MAPPER,
-            validCredentialAccess(DEFAULT_KEY),
-            new StubHttpClient(
-                request -> {
-                  throw new ConnectException("private connect detail");
-                }));
-    OpenCliHubException transport =
-        assertThrows(OpenCliHubException.class, () -> refused.getExecution("exec-1", 0));
-    assertEquals(OpenCliHubException.Kind.TRANSPORT, transport.kind());
-    assertEquals("OpenCLI Hub request failed", transport.getMessage());
-    assertNull(transport.getCause());
+    Map<IOException, OpenCliHubException.Kind> kinds =
+        Map.of(
+            new PluginHttpClient.RequestNotSentException("connection failed"),
+            OpenCliHubException.Kind.UNREACHABLE,
+            new IOException("private transport detail"),
+            OpenCliHubException.Kind.INDETERMINATE);
+    for (Map.Entry<IOException, OpenCliHubException.Kind> expected : kinds.entrySet()) {
+      PluginHttpClient failing = mock(PluginHttpClient.class);
+      doThrow(expected.getKey()).when(failing).send(any(HttpRequest.class), any(Duration.class));
+      OpenCliHubClient client =
+          OpenCliHubClientTestFixture.client(
+              hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), failing);
+      OpenCliHubException error =
+          assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
+      assertEquals(expected.getValue(), error.kind());
+      assertFalse(error.getMessage().contains(expected.getKey().getMessage()));
+      assertNull(error.getCause());
+    }
   }
 
   /** 持有秘密的取值对象不得经 toString 泄漏：日志与异常只能看到脱敏表示。 */

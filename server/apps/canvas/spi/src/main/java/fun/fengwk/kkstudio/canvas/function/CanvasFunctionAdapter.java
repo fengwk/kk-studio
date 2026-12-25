@@ -1,24 +1,26 @@
 package fun.fengwk.kkstudio.canvas.function;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * 一个构建期插件对外声明并执行的 Canvas Function 集合。
  *
- * <p>执行分两个阶段，Runtime 在两次调用之间持久化外部提交事实：
+ * <p>一次执行分三步，Runtime 在步骤之间持久化提交事实：
  *
  * <ol>
- *   <li>{@link #submit}：Runtime 已先把提交意图落库（{@code SUBMITTING}）后才调用。需要跨进程恢复外部任务身份或已产生的外部副产物的实现， 必须先
- *       {@link CanvasFunctionExecutionContext#checkpoint} 记录恢复所需事实，再发起外部提交；确认外部任务被接受后正常返回。
- *   <li>{@link #execute}：实现必须只查询并物化 {@code SUBMITTED} 的原任务，绝不能重新提交。
+ *   <li>{@link #prepare}：Run 仍为 {@code PENDING}。上传输入、运行提示词任务并组装请求，不得创建外部任务。普通异常使 Run 记为 {@code
+ *       FAILED}；停机移交或节点崩溃后会在其他节点重新调用，需要续做的进展用 {@link CanvasFunctionExecutionContext#checkpoint} 记录。
+ *   <li>{@link CanvasFunctionSubmission#submit}：Runtime 写入 {@code SUBMITTING} 后调用，每个 Run
+ *       最多一次；返回的任务身份与 {@code SUBMITTED} 一起落库。只在本地计算的函数没有这一步，Run 保持 {@code PENDING}。
+ *   <li>{@link #execute}：保存结果。已提交的 Run 只查询原任务，绝不重新提交；停机移交后由其他节点继续。刚提交或人工恢复后首次进入时 {@code stage} 为
+ *       {@code SUBMITTED}。
  * </ol>
  *
- * <p>提交或恢复查询时，明确确认外部任务未创建才抛 {@link CanvasFunctionNotSubmittedException}；无法确认提交是否生效时抛 {@link
- * CanvasFunctionUnknownException}。
- *
- * <p>{@code checkpoint} 只服务需要恢复外部事实的 adapter；本地、确定且可重复执行且不产生外部副作用的实现不得写 checkpoint， 提交事实本身由 Runtime
- * 的两阶段状态表达。
+ * <p>确认任务没有创建或已经失败时，抛 {@link CanvasFunctionFailedException}。已提交的 Run 在 {@code execute}
+ * 中抛出其它异常，只说明没取回结果，记为 {@code UNKNOWN}，恢复后继续取回；{@link CanvasFunctionUnknownException}
+ * 可以给出更具体的公开原因。没有提交过外部任务的 Run 执行异常时记为 {@code FAILED}。
  *
  * <p>取消是 best effort：外部取消失败不能回滚已经写入的 CANCELLED 终态。实现不得直接修改节点、Run、pin 或自建任务表，只能通过 {@link
  * CanvasFunctionExecutionContext} 的能力表达进展。
@@ -33,7 +35,11 @@ public interface CanvasFunctionAdapter {
 
   void preflight(CanvasFunctionFrozenRun run);
 
-  void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run);
+  /** 准备并返回外部提交；只在本地计算的函数没有外部提交，使用默认实现。 */
+  default Optional<CanvasFunctionSubmission> prepare(
+      CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
+    return Optional.empty();
+  }
 
   List<UUID> execute(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run);
 

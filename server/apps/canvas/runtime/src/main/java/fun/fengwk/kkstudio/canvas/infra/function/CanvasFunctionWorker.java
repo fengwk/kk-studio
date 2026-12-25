@@ -6,8 +6,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
@@ -20,6 +21,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,7 +31,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 执行一个 frozen run，checkpoint 与 terminal 都通过短事务 CAS + canvas version/patch 收敛。
+ * 执行一个 frozen run：在 {@code PENDING} 下准备，写入 {@code SUBMITTING} 后做一次外部提交，写入 {@code SUBMITTED}
+ * 后查询结果；checkpoint 与 terminal 都通过短事务 CAS + canvas version/patch 收敛。
  *
  * <p>停机时由 {@link #handover()} 移交仍在执行的 Run：先放弃所有权，再归还 claim 并中断本地线程，因此中断不会写成执行失败。
  */
@@ -38,10 +41,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class CanvasFunctionWorker {
 
   private static final String PUBLIC_FAILURE = "Function execution failed";
+  private static final String PREPARATION_FAILED =
+      "Function preparation failed; nothing was submitted";
   private static final String CATALOG_CHANGED =
       "Function is no longer available or its definition changed; start it again";
   private static final String AMBIGUOUS_SUBMISSION =
       "external submission outcome is unknown; manual verification required";
+  private static final String UNREADABLE_RESULT =
+      "external task result could not be retrieved; resume to query the original task";
 
   private final PostgresqlCanvasFunctionRunRepository runRepository;
   private final PluginCanvasFunctionCatalogSource catalogSource;
@@ -81,6 +88,7 @@ public class CanvasFunctionWorker {
     ScheduledFuture<?> heartbeat = null;
     try {
       CanvasFunctionFrozenRun frozen = stateCodec.decode(claim.run().stateJson());
+      execution.submitted = frozen.submitted();
       UUID canvasId = frozen.canvasId();
       if (!checkActor(claim, canvasId)) {
         return;
@@ -112,7 +120,7 @@ public class CanvasFunctionWorker {
   /**
    * 停机移交：归还正在执行的 Run 并中断其本地线程，由接手的节点继续。
    *
-   * <p>跳过外部提交窗口内的 Run，因为中断会让提交结果不明；调用方在停机期限内重复调用，提交确认后的下一次调用再移交它。
+   * <p>准备与结果查询阶段的 Run 会立即归还；跳过外部提交窗口内的 Run，因为中断会让提交结果不明，调用方在停机期限内重复调用，提交确认后的下一次调用再移交它。
    */
   public void handover() {
     for (Execution execution : executions) {
@@ -137,7 +145,7 @@ public class CanvasFunctionWorker {
   }
 
   /**
-   * 在当前目录租用中执行，租用持有整个 submit/query/checkpoint/complete 期间。
+   * 在当前目录租用中执行，租用持有整个 prepare/submit/query/checkpoint/complete 期间。
    *
    * <p>只使用持久化 Actor 的原插件配置。尚未提交的 Run 还要求完整定义一致；已提交的 Run 只查询原任务，绝不重新提交。
    */
@@ -172,18 +180,11 @@ public class CanvasFunctionWorker {
               claim,
               execution.ownershipLost,
               frozen);
-      CanvasFunctionFrozenRun current = frozen;
-      if (!current.submitted()) {
-        execution.beginSubmission();
-        try {
-          current = transactions.beginSubmit(current, claim.leaseToken());
-          context.replace(current);
-          current = submitAndConfirm(registered, context, current, execution);
-          context.replace(current);
-        } finally {
-          execution.endSubmission();
-        }
+      if (!frozen.submitted()) {
+        prepare(registered, context, execution)
+            .ifPresent(submission -> submit(context, execution, submission));
       }
+      CanvasFunctionFrozenRun current = context.currentRun();
       requireRunningAccess(execution, current.canvasId());
       List<UUID> result = List.copyOf(registered.adapter().execute(context, current));
       execution.requireOwnership();
@@ -195,22 +196,57 @@ public class CanvasFunctionWorker {
     }
   }
 
-  /**
-   * SUBMITTING 已落库后进入外部提交与确认窗口：除非是内部 CAS 取消或进程级 Error，任何未明确证明未提交的异常都必须收敛为 UNKNOWN，禁止回退成可重提的 FAILED。
-   */
-  private CanvasFunctionFrozenRun submitAndConfirm(
+  /** 准备阶段还没有创建外部任务，普通异常一律表示未提交；原始原因可能含远端内容，只记录类型。 */
+  private Optional<CanvasFunctionSubmission> prepare(
       CanvasFunctionCatalog.RegisteredFunction registered,
       CanvasFunctionExecutionContextImpl context,
-      CanvasFunctionFrozenRun submitting,
       Execution execution) {
+    try {
+      return registered.adapter().prepare(context, context.currentRun());
+    } catch (CanvasFunctionInternalCancellation cancellation) {
+      throw cancellation;
+    } catch (Exception failure) {
+      if (!execution.ownershipLost.get()) {
+        log.warn(
+            "Canvas Function preparation failed nodeId={} requestId={} type={}",
+            execution.claim.nodeId(),
+            execution.claim.requestId(),
+            failure.getClass().getSimpleName());
+      }
+      throw new CanvasFunctionFailedException(PREPARATION_FAILED);
+    }
+  }
+
+  /** 先持久化提交意图，再创建外部任务并落库任务身份；期间不接受停机移交。 */
+  private void submit(
+      CanvasFunctionExecutionContextImpl context,
+      Execution execution,
+      CanvasFunctionSubmission submission) {
+    execution.beginSubmission();
+    try {
+      context.replace(transactions.beginSubmit(context.currentRun(), execution.claim.leaseToken()));
+      context.replace(createTask(context.currentRun(), execution, submission));
+      execution.submitted = true;
+    } finally {
+      execution.endSubmission();
+    }
+  }
+
+  /**
+   * SUBMITTING 已落库后进入外部提交与确认窗口：除非是内部 CAS 取消或进程级 Error，任何未明确证明未提交的异常都必须收敛为 UNKNOWN，禁止回退成可重提的 FAILED。
+   *
+   * <p>任务创建后立即落库，不先检查本地所有权：写入由租约令牌保护，跳过它只会丢失任务身份。
+   */
+  private CanvasFunctionFrozenRun createTask(
+      CanvasFunctionFrozenRun submitting,
+      Execution execution,
+      CanvasFunctionSubmission submission) {
     ClaimedRun claim = execution.claim;
     try {
       requireRunningAccess(execution, submitting.canvasId());
-      registered.adapter().submit(context, submitting);
-      execution.requireOwnership();
-      return transactions.confirmSubmitted(context.currentRun(), claim.leaseToken());
+      return transactions.confirmSubmitted(submitting, submission.submit(), claim.leaseToken());
     } catch (CanvasFunctionUnknownException
-        | CanvasFunctionNotSubmittedException
+        | CanvasFunctionFailedException
         | CanvasFunctionInternalCancellation passthrough) {
       throw passthrough;
     } catch (Exception error) {
@@ -254,8 +290,7 @@ public class CanvasFunctionWorker {
             claim.requestId());
         markUnknown(claim, unknown.getMessage());
       }
-      case CanvasFunctionNotSubmittedException notSubmitted -> fail(
-          claim, notSubmitted.getMessage());
+      case CanvasFunctionFailedException failed -> fail(claim, failed.getMessage());
       case CanvasFunctionInternalCancellation ignored -> {
         var frozen = stateCodec.decode(claim.run().stateJson());
         transactions.stopIfRevoked(frozen.canvasId(), claim.nodeId(), claim.requestId());
@@ -270,7 +305,12 @@ public class CanvasFunctionWorker {
             claim.nodeId(),
             claim.requestId(),
             error.getClass().getSimpleName());
-        fail(claim, PUBLIC_FAILURE);
+        if (execution.submitted) {
+          // 普通异常只说明没取回结果，不能当作任务失败；人工恢复后继续取回。
+          markUnknown(claim, UNREADABLE_RESULT);
+        } else {
+          fail(claim, PUBLIC_FAILURE);
+        }
       }
     }
   }
@@ -359,6 +399,7 @@ public class CanvasFunctionWorker {
     private final ClaimedRun claim;
     private final Thread thread = Thread.currentThread();
     private final AtomicBoolean ownershipLost = new AtomicBoolean();
+    private boolean submitted;
     private boolean submitting;
 
     private Execution(ClaimedRun claim) {

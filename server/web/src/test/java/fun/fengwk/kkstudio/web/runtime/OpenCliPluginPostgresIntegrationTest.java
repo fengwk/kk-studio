@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -20,7 +19,6 @@ import io.micrometer.context.ContextSnapshotFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -56,12 +54,11 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonText;
 import fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration;
@@ -368,9 +365,9 @@ class OpenCliPluginPostgresIntegrationTest {
             });
   }
 
-  /** 更换目标与密钥后，旧租约不能提交或检查连接；新租约只在新目标提交，不接管旧 checkpoint。 */
+  /** 更换目标与密钥后，旧租约不能提交或检查连接；新租约只在新目标提交。 */
   @Test
-  void endpointChangeWithReplacementKeyRevokesOldLeaseAndRejectsOldCheckpoint() throws IOException {
+  void endpointChangeWithReplacementKeyRevokesOldLease() throws IOException {
     List<RecordedRequest> oldRequests = new CopyOnWriteArrayList<>();
     List<RecordedRequest> newRequests = new CopyOnWriteArrayList<>();
     String before = enabledValues(createControlledServer(oldRequests));
@@ -389,27 +386,10 @@ class OpenCliPluginPostgresIntegrationTest {
                   false);
               try (var oldLease = runtime.acquire(OWNER_USER_ID)) {
                 var oldAdapter = adapter(oldLease);
-                var initial = createTestRun(oldAdapter.functions().getFirst(), "original job");
-                oldAdapter.submit(execContext, initial);
-                ArgumentCaptor<Map<String, Object>> checkpoint = ArgumentCaptor.captor();
-                verify(execContext).checkpoint(eq("GPT_IMAGE_POLLING"), checkpoint.capture());
+                submit(oldAdapter, "original job");
                 assertSingleSubmission(oldRequests, "key-1");
                 assertTrue(newRequests.isEmpty());
                 oldRequests.clear();
-                var submitted =
-                    new CanvasFunctionFrozenRun(
-                        initial.canvasId(),
-                        initial.spaceId(),
-                        initial.nodeId(),
-                        initial.nodeName(),
-                        initial.requestId(),
-                        initial.binding(),
-                        initial.args(),
-                        initial.manifest(),
-                        initial.outputs(),
-                        CanvasFunctionSubmitState.SUBMITTED,
-                        "GPT_IMAGE_POLLING",
-                        checkpoint.getValue());
                 var oldCheck =
                     oldLease
                         .snapshot()
@@ -438,15 +418,7 @@ class OpenCliPluginPostgresIntegrationTest {
                     newRequests.isEmpty(), "the stale lease must not reach the new endpoint");
 
                 try (var newLease = runtime.acquire(OWNER_USER_ID)) {
-                  var currentAdapter = adapter(newLease);
-                  assertThrows(
-                      CanvasFunctionUnknownException.class,
-                      () -> currentAdapter.execute(execContext, submitted));
-                  currentAdapter.cancel(submitted);
-                  assertTrue(
-                      newRequests.isEmpty(),
-                      "the new endpoint must not receive the old checkpoint");
-                  submit(currentAdapter, "current instance");
+                  submit(adapter(newLease), "current instance");
                 }
                 assertTrue(oldRequests.isEmpty(), "the new lease must not reach the old endpoint");
                 assertSingleSubmission(newRequests, "key-2");
@@ -751,19 +723,14 @@ class OpenCliPluginPostgresIntegrationTest {
               transactions.start(canvasId, nodeId, requestId.toString(), version, PRINCIPAL);
               ClaimedRun original =
                   workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
-              // 持久化提交前已写入的资产编号与原执行 ID；未确认的提交由生产 RESUME 推进为 SUBMITTED。
-              transactions.beginSubmit(
-                  codec.decode(original.run().stateJson()), original.leaseToken());
-              transactions.checkpoint(
-                  canvasId,
-                  nodeId,
-                  requestId,
-                  original.leaseToken(),
-                  "SEEDANCE_SUBMISSION_POLLING",
-                  Map.of(
-                      "hubOrigin", hubOrigin,
-                      "executionId", executionId,
-                      "assetId", assetId));
+              // 提交已确认，但第一次查询没能读到提交结果；由生产 RESUME 继续查询原任务。
+              CanvasFunctionFrozenRun submitting =
+                  transactions.beginSubmit(
+                      codec.decode(original.run().stateJson()), original.leaseToken());
+              transactions.confirmSubmitted(
+                  submitting,
+                  Map.of("executionId", executionId, "assetId", assetId),
+                  original.leaseToken());
               assertTrue(
                   transactions.markUnknown(
                       nodeId, requestId, original.leaseToken(), "Submission outcome unknown"));
@@ -1011,12 +978,15 @@ class OpenCliPluginPostgresIntegrationTest {
   }
 
   private void submit(CanvasFunctionAdapter adapter, String prompt) {
-    adapter.submit(execContext, createTestRun(adapter.functions().get(0), prompt));
+    adapter
+        .prepare(execContext, createTestRun(adapter.functions().get(0), prompt))
+        .orElseThrow()
+        .submit();
   }
 
   private static void assertNotCreated(Runnable submit, String kind) {
-    CanvasFunctionNotSubmittedException failure =
-        assertThrows(CanvasFunctionNotSubmittedException.class, submit::run);
+    CanvasFunctionFailedException failure =
+        assertThrows(CanvasFunctionFailedException.class, submit::run);
     assertEquals("GPT Image generation was not created: " + kind, failure.getMessage());
     assertNull(failure.getCause());
   }

@@ -33,11 +33,9 @@ class OutboundDestinationResolverTest {
     assertSame(addresses, resolver("169.254.169.253/32", host -> addresses).resolve(HOST));
   }
 
-  /**
-   * Missing answers and malformed redirects fail with fixed diagnostics, without a network request.
-   */
+  /** Missing answers fail with a fixed diagnosis, without a network request. */
   @Test
-  void reportsDnsAndRedirectFailureWithoutEchoingInput() throws Exception {
+  void reportsDnsFailureWithoutEchoingInput() throws Exception {
     var missing =
         resolver(
             "",
@@ -49,20 +47,6 @@ class OutboundDestinationResolverTest {
       assertEquals(
           "Outbound destination cannot be resolved",
           assertThrows(DestinationException.class, () -> resolver.resolve(HOST)).getMessage());
-      assertEquals(
-          "Outbound redirect destination is invalid",
-          assertThrows(
-                  DestinationException.class,
-                  () -> resolver.validateRedirect(HOST, 302, "not a valid location"))
-              .getMessage());
-      assertEquals(
-          "Outbound redirect blocked: Outbound destination is invalid",
-          assertThrows(
-                  DestinationException.class,
-                  () -> resolver.validateRedirect(HOST, 302, "file:///tmp/file"))
-              .getMessage());
-      resolver.validateRedirect(HOST, 200, "not a valid location");
-      resolver.validateRedirect(HOST, 304, null);
     }
   }
 

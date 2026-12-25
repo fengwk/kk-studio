@@ -403,7 +403,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             "select count(*) from studio_user where id = ? and disabled_at is not null",
             Integer.class,
             actorUserId));
-    promptTasks.stop(origin, taskId);
+    promptTasks.stop(origin);
     assertEquals(
         1,
         count(
@@ -430,7 +430,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                         "select id from harness_thread where id = ? for update",
                         UUID.class,
                         taskId);
-                    Future<?> pending = executor.submit(() -> promptTasks.stop(origin, taskId));
+                    Future<?> pending = executor.submit(() -> promptTasks.stop(origin));
                     awaitThreadRowLock(blockerPid);
                     assertEquals(
                         1,

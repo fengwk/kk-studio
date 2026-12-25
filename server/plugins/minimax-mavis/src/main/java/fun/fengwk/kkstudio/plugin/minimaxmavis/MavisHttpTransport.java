@@ -32,7 +32,7 @@ public class MavisHttpTransport {
     try {
       httpRequest = build(request);
     } catch (IllegalArgumentException error) {
-      throw new MavisTransportException(error.getClass().getSimpleName());
+      throw new MavisRequestNotSentException(error.getClass().getSimpleName());
     }
     long deadline = System.nanoTime() + request.timeout().toNanos();
     try {
@@ -46,8 +46,8 @@ public class MavisHttpTransport {
             new String(
                 PluginHttpSupport.readBounded(body, MAX_RESPONSE_BYTES), StandardCharsets.UTF_8));
       }
-    } catch (PluginHttpClient.DestinationException error) {
-      throw new MavisTransportException(error.getMessage());
+    } catch (PluginHttpClient.RequestNotSentException error) {
+      throw new MavisRequestNotSentException(error.getMessage());
     } catch (IOException error) {
       throw new MavisTransportException(error.getClass().getSimpleName());
     } catch (InterruptedException error) {

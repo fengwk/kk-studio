@@ -21,12 +21,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.ConnectException;
-import java.net.NoRouteToHostException;
-import java.net.PortUnreachableException;
 import java.net.URI;
-import java.net.UnknownHostException;
-import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
@@ -41,7 +36,7 @@ import java.util.function.Supplier;
  * <p>认证按请求生效：{@code NONE} 显式不发送任何凭据头；{@code BEARER} 每次出网前独立解析本插件 scoped 凭据快照并局部添加 Bearer，401/403
  * 只作废当次快照、绝不静默降级到无认证。
  *
- * <p>send 自身的 IO 失败与响应体解析失败都可能携带远端 URI/header/正文片段，因此对外只保留固定去敏事实；上传流长度诊断由本地事实构成，按原样保留。
+ * <p>响应体解析失败可能携带远端 URI/header/正文片段，因此对外只保留固定去敏事实。请求没有发出时一律抛 {@link ComfyuiRequestNotSentException}。
  */
 @Slf4j
 final class ComfyuiHttpTransport {
@@ -175,10 +170,10 @@ final class ComfyuiHttpTransport {
     try {
       response = client.send(request, connectTimeout);
     } catch (PluginHttpClient.DestinationException error) {
-      // Can reject the initial destination before sending or a redirect after sending; never claim
-      // not-sent.
-      throw new IllegalStateException(
-          "ComfyUI destination rejected by outbound policy: " + error.getMessage());
+      throw new ComfyuiRequestNotSentException(
+          "ComfyUI request was not sent: " + error.getMessage());
+    } catch (PluginHttpClient.RequestNotSentException error) {
+      throw new ComfyuiUnreachableException("ComfyUI request was not sent: " + error.getMessage());
     } catch (IOException error) {
       throw transportFailure(error);
     } catch (IllegalArgumentException error) {
@@ -354,27 +349,8 @@ final class ComfyuiHttpTransport {
     return duration;
   }
 
-  /**
-   * send 自身 IOException 的 class/message 可能含 URI 或 header 值，公开错误只给固定事实，不串原始 cause。
-   *
-   * <p>调用方上传流的长度诊断由本地事实构成，剥离 JDK 传输 cause 后仍按原样保留。
-   */
+  /** 请求可能已经送达。公开错误只给固定事实，不串原始 cause。 */
   private static RuntimeException transportFailure(IOException error) {
-    for (Throwable current = error; current != null; current = current.getCause()) {
-      if (current instanceof UploadContentException upload) {
-        return new UncheckedIOException(new UploadContentException(upload.getMessage()));
-      }
-    }
-    for (Throwable current = error; current != null; current = current.getCause()) {
-      if (current instanceof HttpConnectTimeoutException
-          || current instanceof ConnectException
-          || current instanceof UnknownHostException
-          || current instanceof NoRouteToHostException
-          || current instanceof PortUnreachableException) {
-        return new ComfyuiRequestNotSentException(
-            "ComfyUI request was not sent: connection could not be established");
-      }
-    }
     if (error instanceof HttpTimeoutException) {
       return new UncheckedIOException(
           new HttpTimeoutException("ComfyUI request timed out waiting for response headers"));
@@ -414,12 +390,10 @@ final class ComfyuiHttpTransport {
   /** 只读声明长度。提前结束或声明长度之后仍有字节都失败，不截断。流由调用方持有并关闭。 */
   private static final class ExactUploadContent extends FilterInputStream {
 
-    private final long declared;
     private long remaining;
 
     private ExactUploadContent(InputStream content, long declared) {
       super(content);
-      this.declared = declared;
       remaining = declared;
     }
 
@@ -439,29 +413,17 @@ final class ComfyuiHttpTransport {
       if (remaining == 0L) {
         int extra = in.read(buffer, offset, length);
         if (extra > 0) {
-          throw new UploadContentException("upload content is longer than declared contentLength");
+          throw new IOException("upload content is longer than declared contentLength");
         }
         return extra;
       }
       int requested = (int) Math.min(length, remaining);
       int read = in.read(buffer, offset, requested);
       if (read < 0) {
-        throw new UploadContentException(shortContent());
+        throw new IOException("upload content is shorter than declared contentLength");
       }
       remaining -= read;
       return read;
-    }
-
-    private String shortContent() {
-      return "upload content ended after " + (declared - remaining) + " of " + declared + " bytes";
-    }
-  }
-
-  /** 只描述调用方自己声明的长度事实，不含 URI、header 或远端内容；让上传长度诊断在剥离 JDK 传输 cause 后仍可保留。 */
-  private static final class UploadContentException extends IOException {
-
-    private UploadContentException(String message) {
-      super(message);
     }
   }
 }

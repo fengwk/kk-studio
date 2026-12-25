@@ -6,14 +6,16 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -35,19 +37,15 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
   static final String PROMPT_WAITING = "H3_PROMPT_WAITING";
   static final String PROMPT_READY = "H3_PROMPT_READY";
   static final String COMFY_UPLOADING = "H3_COMFY_UPLOADING";
-  static final String COMFY_SUBMITTING = "H3_COMFY_SUBMITTING";
-  static final String COMFY_WAITING = "H3_COMFY_WAITING";
   static final String COMFY_READY = "H3_COMFY_READY";
   static final String COMPLETE = "H3_COMPLETE";
   private static final String NOT_CREATED_REASON = "ComfyUI generation was not created";
-  private static final String PREPARATION_FAILED = "PREPARATION_FAILED";
   private static final String REQUEST_NOT_SENT = "REQUEST_NOT_SENT";
 
   private final ComfyuiSettings settings;
   private final ComfyuiWorkflow workflow;
   private final CanvasFunctionDefinition definition;
   private final StandardComfyuiClient client;
-  private final PluginPromptTasks promptTasks;
   private final ComfyuiWorkflowBinder binder;
   private final ComfyuiManifestUploader uploader;
   private final ComfyuiResultMaterializer materializer;
@@ -66,7 +64,6 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
     this.workflow = Objects.requireNonNull(workflow, "workflow");
     this.definition = workflow.definition();
     this.client = Objects.requireNonNull(client, "client");
-    this.promptTasks = promptTasks;
     // 未知结果必须能被定位到具体工作流：同一客户端并发承载多个冻结工作流。
     this.unknownSubmission =
         "workflow "
@@ -115,62 +112,29 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
   }
 
   @Override
-  public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-    requireFunction(run);
+  public Optional<CanvasFunctionSubmission> prepare(
+      CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     preflight(run);
     H3AdapterState state = H3AdapterState.decode(run.adapterState());
-
-    if (PROMPT_SUBMITTING.equals(run.stage()) && state.harnessThreadId() == null) {
-      throw new CanvasFunctionUnknownException(
-          "H3 Prompt Agent submission outcome unknown; automatic resubmission is forbidden");
-    }
-    if (COMFY_SUBMITTING.equals(run.stage()) && state.promptId() == null) {
-      throw new CanvasFunctionUnknownException(unknownSubmission);
-    }
-    if (state.promptId() != null) {
-      return;
-    }
-
     H3ReferenceManifest manifest = H3ReferenceManifest.from(run.manifest());
     if (workflow.strategy() == ComfyuiWorkflow.Strategy.H3) {
       state = promptEnhancer.enhance(context, run, manifest, state);
     }
-    ObjectNode workflowJson;
+    checkpoint(context, COMFY_UPLOADING, state);
+    H3AdapterState uploaded = uploader.upload(context, run, manifest, state);
+    ObjectNode workflowJson = binder.bind(run, manifest, uploaded);
+    return Optional.of(() -> uploaded.withPromptId(submit(workflowJson, clientId(run))).encode());
+  }
+
+  private String submit(ObjectNode workflowJson, String clientId) {
     try {
-      checkpoint(context, COMFY_UPLOADING, state);
-      state = uploader.upload(context, run, manifest, state);
-      workflowJson = binder.bind(run, manifest, state);
-      checkpoint(context, COMFY_SUBMITTING, state);
-    } catch (RuntimeException failure) {
-      if (!context.isRunning() || failure instanceof CanvasFunctionUnknownException) {
-        throw failure;
-      }
-      log.warn(
-          "ComfyUI preparation before submission failed workflow={} type={}",
-          workflow.id(),
-          failure.getClass().getSimpleName());
-      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + PREPARATION_FAILED);
-    }
-    String promptId;
-    try {
-      promptId = client.submit(workflowJson, clientId(run));
-    } catch (CanvasFunctionUnknownException unknown) {
-      throw unknown;
+      return client.submit(workflowJson, clientId);
     } catch (ComfyuiRequestNotSentException notSent) {
-      if (!context.isRunning()) {
-        throw notSent;
-      }
-      log.warn(
-          "ComfyUI request was not sent workflow={} type={}",
-          workflow.id(),
-          notSent.getClass().getSimpleName());
-      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + REQUEST_NOT_SENT);
+      log.warn("ComfyUI request was not sent workflow={}", workflow.id());
+      throw new CanvasFunctionFailedException(NOT_CREATED_REASON + ": " + REQUEST_NOT_SENT);
     } catch (ComfyuiHttpStatusException statusFailure) {
-      if (!context.isRunning()) {
-        throw statusFailure;
-      }
       if (statusFailure.statusCode() >= 400 && statusFailure.statusCode() < 500) {
-        throw new CanvasFunctionNotSubmittedException(
+        throw new CanvasFunctionFailedException(
             NOT_CREATED_REASON + ": HTTP_" + statusFailure.statusCode());
       }
       log.warn(
@@ -179,13 +143,13 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
           statusFailure.statusCode());
       throw new CanvasFunctionUnknownException(unknownSubmission);
     } catch (RuntimeException failure) {
-      if (!context.isRunning()) {
-        throw failure;
-      }
       // 其他错误可能发生在 ComfyUI 已受理请求后，只声明结果未知且不回显远端细节。
+      log.warn(
+          "ComfyUI submission outcome unknown workflow={} type={}",
+          workflow.id(),
+          failure.getClass().getSimpleName());
       throw new CanvasFunctionUnknownException(unknownSubmission);
     }
-    checkpoint(context, COMFY_WAITING, state.withPromptId(promptId));
   }
 
   @Override

@@ -21,7 +21,8 @@ final class OpenCliReferenceUploader {
     this.client = Objects.requireNonNull(client, "client");
   }
 
-  UploadResult uploadAll(
+  /** 从 {@code state} 记录的进度继续上传，并把结果写回 {@code state}。 */
+  List<OpenCliAdapterState.UploadedInput> uploadAll(
       CanvasFunctionExecutionContext context,
       CanvasFunctionFrozenRun run,
       Map<String, Object> state) {
@@ -56,8 +57,6 @@ final class OpenCliReferenceUploader {
     }
     OpenCliAdapterState.putUploads(state, uploads);
     context.checkpoint("INPUTS_UPLOADED", state);
-    return new UploadResult(List.copyOf(uploads), state);
+    return List.copyOf(uploads);
   }
-
-  record UploadResult(List<OpenCliAdapterState.UploadedInput> uploads, Map<String, Object> state) {}
 }

@@ -1,10 +1,9 @@
 package fun.fengwk.kkstudio.canvas.function;
 
 /**
- * Adapter 声明「外部提交结果不明」：Runtime 会把 Run 收敛为 {@code UNKNOWN}，保留本次 pin 并退出自动调度。
+ * 外部任务可能存在，但无法确认它的结果：Runtime 将 Run 置为 {@code UNKNOWN}，保留本次 pin 并退出自动调度。
  *
- * <p>只有确认无法安全查询原任务、也不存在幂等依据时才允许抛出。抛出后不得由自动恢复重新提交，必须由人工核查事实并显式解除；消息会作为公开 {@code error}
- * 展示，因此不得包含凭据或内部下载地址。
+ * <p>之后不会自动重新提交，由人工选择继续查询原任务或结束 Run。消息作为公开原因展示，应说明下一步，不得包含凭据或内部地址。
  */
 public class CanvasFunctionUnknownException extends RuntimeException {
 

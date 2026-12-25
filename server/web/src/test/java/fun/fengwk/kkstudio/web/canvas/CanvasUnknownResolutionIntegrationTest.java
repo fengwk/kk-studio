@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
@@ -60,6 +61,7 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -304,8 +306,8 @@ class CanvasUnknownResolutionIntegrationTest extends WebPostgresTestSupport {
   }
 
   /**
-   * Replaces only the external provider; submit, confirmation and materialization use the real
-   * Worker.
+   * Replaces only the external provider; preparation, submission, confirmation and materialization
+   * use the real Worker.
    */
   static final class DelayedResultAdapter implements CanvasFunctionAdapter {
     private PendingResult result;
@@ -329,8 +331,13 @@ class CanvasUnknownResolutionIntegrationTest extends WebPostgresTestSupport {
     public void preflight(CanvasFunctionFrozenRun run) {}
 
     @Override
-    public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-      result.submissions.incrementAndGet();
+    public Optional<CanvasFunctionSubmission> prepare(
+        CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
+      return Optional.of(
+          () -> {
+            result.submissions.incrementAndGet();
+            return run.adapterState();
+          });
     }
 
     @Override

@@ -18,8 +18,8 @@ import java.util.UUID;
  * 只在当前目录中同名函数定义未变时执行。{@code args} 是启动时按函数 schema 校验并补齐默认值后的 canonical 输入，{@code manifest}
  * 是启动时冻结的输入资源事实，两者在执行期间都不再随 节点配置变化。{@code outputs} 是启动时冻结的有界输出计划：每个槽位已预分配 Resource
  * ID、节点内位置、类型与资源名，adapter 只能物化计划内槽位。 {@code submitState} 是 Runtime 持久化的外部提交事实：只有 {@link
- * CanvasFunctionSubmitState#PENDING} 才允许发起外部提交， {@link CanvasFunctionSubmitState#SUBMITTING}
- * 表示提交意图已持久化但结果不明，{@link CanvasFunctionSubmitState#SUBMITTED} 表示外部任务身份 已可查询，恢复时只能查询而不能重新提交。
+ * CanvasFunctionSubmitState#PENDING} 才允许准备并发起外部提交， {@link CanvasFunctionSubmitState#SUBMITTING}
+ * 表示提交意图已持久化但结果尚未确认，{@link CanvasFunctionSubmitState#SUBMITTED} 表示外部提交已确认、外部任务身份可查询，恢复时只能查询而不能重新提交。
  */
 public record CanvasFunctionFrozenRun(
     UUID canvasId,
@@ -76,7 +76,7 @@ public record CanvasFunctionFrozenRun(
     return binding.definition();
   }
 
-  /** 是否已经持久化可查询的外部任务身份；为真时 adapter 只能查询，不得重新提交。 */
+  /** 外部任务是否已经创建并可以查询；为真时 adapter 只能查询，不得重新提交。 */
   public boolean submitted() {
     return submitState == CanvasFunctionSubmitState.SUBMITTED;
   }

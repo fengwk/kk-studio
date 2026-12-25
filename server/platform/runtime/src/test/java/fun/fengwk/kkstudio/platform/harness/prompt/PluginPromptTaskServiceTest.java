@@ -158,7 +158,7 @@ class PluginPromptTaskServiceTest {
             ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, AGENT_ID))
         .thenReturn(true);
     when(origins.lockAcceptedActor(ORIGIN)).thenReturn(ACTOR_ID);
-    when(origins.taskExists(any(UUID.class))).thenReturn(true);
+    when(origins.taskExists(any(UUID.class))).thenReturn(false);
     when(origins.admissionAnchor(any(UUID.class), any(UUID.class)))
         .thenReturn(new PluginPromptTaskOriginResolver.AdmissionAnchor(ROOT_HEAD_ID, 0));
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(agent);
@@ -204,7 +204,7 @@ class PluginPromptTaskServiceTest {
   }
 
   private void stopTask(UUID taskId) {
-    service.stop(taskOrigins.get(taskId), taskId);
+    service.stop(taskOrigins.get(taskId));
   }
 
   private static List<PluginPromptContent> textContents() {
@@ -269,6 +269,32 @@ class PluginPromptTaskServiceTest {
     authorization.verify(origins).lockActiveBinding(ORIGIN);
     authorization.verify(runtime).spawn(any(SpawnRequest.class), any());
     verify(materializer).materialize(ACTOR_ID, AGENT_ID, "worker");
+  }
+
+  @Test
+  void submitReturnsExistingTaskHandleWithoutAcceptingAnotherTaskOrConsumingMedia() {
+    UUID taskId = PluginPromptTaskService.taskId(ORIGIN);
+    when(origins.taskExists(taskId)).thenReturn(true);
+
+    UUID returned =
+        service.submit(
+            ORIGIN,
+            AGENT_ID,
+            "other system",
+            List.of(
+                new PluginPromptContent.Media(
+                    new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID))));
+
+    assertEquals(taskId, returned);
+    InOrder locks = inOrder(origins);
+    locks.verify(origins).activeBinding(ORIGIN);
+    locks.verify(origins).lockMembership(ORIGIN_BINDING);
+    locks.verify(origins).lockActiveBinding(ORIGIN);
+    locks.verify(origins).taskExists(taskId);
+    verify(materializer, never()).materialize(any(), any(), any());
+    verify(runtime, never()).spawn(any(), any());
+    verify(uploadService, never()).lockReady(any());
+    verify(uploadService, never()).delete(any());
   }
 
   /** A valid private Agent is still rejected unless the bound plugin config declares its UUID. */
@@ -412,9 +438,9 @@ class PluginPromptTaskServiceTest {
     verify(origins, never()).admissionAnchor(any(UUID.class), any(UUID.class));
   }
 
-  /** A task handle cannot be observed or stopped under a different accepted Canvas operation. */
+  /** A task handle cannot be observed under a different accepted Canvas operation. */
   @Test
-  void awaitAndStopRejectTaskFromAnotherOriginBeforeReadingItsReceipt() {
+  void awaitRejectsTaskFromAnotherOriginBeforeReadingItsReceipt() {
     UUID taskId = newTaskId();
     PluginPromptTaskOrigin foreign =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
@@ -422,8 +448,6 @@ class PluginPromptTaskServiceTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> service.await(foreign, taskId, Duration.ofSeconds(1), () -> true));
-    assertThrows(IllegalArgumentException.class, () -> service.stop(foreign, taskId));
-    verify(runtime, never()).stopRoot(any());
     verify(runtime, never()).projectJoinReceipt(any(UUID.class));
     verify(runtime, never()).getThreadSnapshot(any());
   }
@@ -454,10 +478,11 @@ class PluginPromptTaskServiceTest {
             () -> unbound.submit(ORIGIN, AGENT_ID, "system", textContents()));
     assertEquals("harness runtime is not available in this deployment", failure.getMessage());
     UUID taskId = PluginPromptTaskService.taskId(ORIGIN);
+    when(origins.taskExists(taskId)).thenReturn(true);
     assertThrows(
         IllegalStateException.class,
         () -> unbound.await(ORIGIN, taskId, Duration.ofSeconds(1), () -> true));
-    assertThrows(IllegalStateException.class, () -> unbound.stop(ORIGIN, taskId));
+    assertThrows(IllegalStateException.class, () -> unbound.stop(ORIGIN));
   }
 
   /** 接受事务只接受本服务产生的唯一 CUSTOM_MESSAGE 批：其它形态必须受控失败，绝不静默改写。 */
@@ -487,6 +512,7 @@ class PluginPromptTaskServiceTest {
     List<PluginPromptContent> contents =
         List.of(new PluginPromptContent.Text("table"), new PluginPromptContent.Media(staged));
 
+    when(origins.taskExists(PluginPromptTaskService.taskId(ORIGIN))).thenReturn(false);
     UUID firstTaskId = service.submit(ORIGIN, AGENT_ID, "system", contents);
     UUID replayedTaskId = service.submit(ORIGIN, AGENT_ID, "system", contents);
     assertEquals(firstTaskId, replayedTaskId);
@@ -636,9 +662,9 @@ class PluginPromptTaskServiceTest {
         0, changeSource.activeSubscriptions(taskId), "timeout must release the subscription");
   }
 
-  /** 调用方失活后停止本任务并释放订阅，不做额外回执读取。 */
+  /** 调用方失活后只结束观察并释放订阅，不停止任务，也不做额外回执读取。 */
   @Test
-  void callerInactivityStopsAndReleasesWithoutExtraDurableReads() throws Exception {
+  void callerInactivityStopsObservingWithoutStoppingTaskOrExtraDurableReads() throws Exception {
     UUID taskId = newTaskId();
     AtomicInteger reads = new AtomicInteger();
     CountDownLatch firstRead = new CountDownLatch(1);
@@ -661,14 +687,14 @@ class PluginPromptTaskServiceTest {
         assertThrows(ExecutionException.class, () -> awaited.get(5, TimeUnit.SECONDS));
     assertInstanceOf(IllegalStateException.class, failure.getCause());
     assertEquals("prompt task caller is no longer active", failure.getCause().getMessage());
-    verify(runtime).stopRoot(taskId);
+    verify(runtime, never()).stopRoot(any());
     assertEquals(1, reads.get(), "no durable read without a version signal");
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
 
-  /** 撤权后即使固定回执已有成功报告，也先停止本任务且绝不读取或返回其内容。 */
+  /** 撤权后即使固定回执已有成功报告，也不停止任务、不读取或返回其内容。 */
   @Test
-  void revokedCallerStopsBeforeReadingCompletedReceipt() {
+  void revokedCallerStopsObservingBeforeReadingCompletedReceiptWithoutStoppingTask() {
     UUID taskId = newTaskId();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "must not leak", null, null)));
@@ -680,7 +706,7 @@ class PluginPromptTaskServiceTest {
 
     assertEquals("prompt task caller is no longer active", failure.getMessage());
     verify(runtime, never()).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
-    verify(runtime).stopRoot(taskId);
+    verify(runtime, never()).stopRoot(any());
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
 
@@ -741,8 +767,6 @@ class PluginPromptTaskServiceTest {
   /** 缺失任务不调用运行时；存在时先锁定来源，再按根 ID 委托一次。 */
   @Test
   void stopDelegatesOnceForAnExistingTaskAfterLockingItsOrigin() {
-    assertThrows(NullPointerException.class, () -> service.stop(ORIGIN, null));
-
     UUID gone = newTaskId();
     when(origins.taskExists(gone)).thenReturn(false);
     stopTask(gone);

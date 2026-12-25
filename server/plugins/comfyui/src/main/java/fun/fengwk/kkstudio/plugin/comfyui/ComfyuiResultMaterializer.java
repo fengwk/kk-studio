@@ -1,13 +1,18 @@
 package fun.fengwk.kkstudio.plugin.comfyui;
 
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +22,7 @@ import java.util.List;
  *
  * <p>每个下载流都有独立 deadline，且都由 try-with-resources 释放；未声明的节点与字段一律不取。
  */
+@Slf4j
 final class ComfyuiResultMaterializer {
 
   private final ComfyuiWorkflow workflow;
@@ -30,28 +36,49 @@ final class ComfyuiResultMaterializer {
     this.client = client;
   }
 
-  /** 轮询 history 直到 SUCCESS；PENDING 在整体 deadline 内按 poll interval 重试。 */
+  /** 在等待时限内轮询 history，直到任务结束；读取没有副作用，暂时读不到时继续轮询。 */
   List<H3OutputDescriptor> awaitOutputs(CanvasFunctionExecutionContext context, String promptId) {
     long deadline = System.nanoTime() + settings.maxWaitMillis() * 1_000_000L;
     Duration pollInterval = Duration.ofMillis(settings.pollIntervalMillis());
+    RuntimeException unreadable = null;
     while (true) {
       ComfyuiRunGuard.ensureRunning(context);
-      H3ComfyHistory history = client.history(promptId);
-      switch (history.status()) {
-        case SUCCESS -> {
-          return extractOutputs(history.outputs());
-        }
-        case ERROR -> throw new IllegalStateException(
-            "ComfyUI execution failed: " + history.error());
-        case PENDING -> {
-          if (System.nanoTime() - deadline >= 0L) {
-            throw new IllegalStateException(
-                "ComfyUI execution timed out after " + settings.maxWaitMillis() + "ms");
+      try {
+        H3ComfyHistory history = client.history(promptId);
+        switch (history.status()) {
+          case SUCCESS -> {
+            return selectedOutputs(history.outputs());
           }
-          sleep(pollInterval);
+          case ERROR -> throw new CanvasFunctionFailedException(history.error());
+          case PENDING -> unreadable = null;
         }
+      } catch (RuntimeException failure) {
+        if (!worthReadingAgain(failure)) {
+          throw failure;
+        }
+        if (unreadable == null) {
+          log.warn(
+              "ComfyUI history could not be read, trying again type={}",
+              failure.getClass().getSimpleName());
+        }
+        unreadable = failure;
       }
+      if (System.nanoTime() - deadline >= 0L) {
+        if (unreadable != null) {
+          throw unreadable;
+        }
+        throw new CanvasFunctionUnknownException(
+            "ComfyUI did not finish in time; resume to keep waiting");
+      }
+      sleep(pollInterval);
     }
+  }
+
+  /** 连接失败、超时与 5xx 可能只是暂时的；凭据失效、4xx 与协议错误再读一次也不会改变。 */
+  private static boolean worthReadingAgain(RuntimeException failure) {
+    return failure instanceof ComfyuiUnreachableException
+        || failure instanceof UncheckedIOException
+        || (failure instanceof ComfyuiHttpStatusException status && status.statusCode() >= 500);
   }
 
   /** 按冻结顺序逐个下载并物化。 */
@@ -61,11 +88,20 @@ final class ComfyuiResultMaterializer {
       List<H3OutputDescriptor> outputs) {
     for (int index = 0; index < outputs.size(); index++) {
       ComfyuiRunGuard.ensureRunning(context);
-      try (H3ComfyDownload download = client.download(outputs.get(index))) {
-        context.materializeOutput(run.output(index), download.content());
+      try (InputStream content = client.download(outputs.get(index))) {
+        context.materializeOutput(run.output(index), content);
       } catch (IOException error) {
         throw new IllegalStateException("cannot close ComfyUI output stream", error);
       }
+    }
+  }
+
+  private List<H3OutputDescriptor> selectedOutputs(ObjectNode outputs) {
+    try {
+      return extractOutputs(outputs);
+    } catch (IllegalArgumentException mismatch) {
+      throw new CanvasFunctionFailedException(
+          "ComfyUI finished without the outputs selected by workflow " + workflow.id());
     }
   }
 

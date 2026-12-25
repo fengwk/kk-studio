@@ -61,11 +61,11 @@ class OpenCliResponseDeadlineTest {
     // 流交给调用方后仍有原始预算；read 正在网络等待时，关闭 body 必须打断它。
     try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", true);
         var resource = endpoint.client().openResource(resource(100))) {
-      assertEquals('x', resource.content().read());
-      assertThrows(HttpTimeoutException.class, () -> resource.content().read());
+      assertEquals('x', resource.read());
+      assertThrows(HttpTimeoutException.class, resource::read);
       resource.close();
       resource.close();
-      assertThrows(HttpTimeoutException.class, () -> resource.content().read());
+      assertThrows(HttpTimeoutException.class, resource::read);
       assertEquals(-1, endpoint.peerRead.get(1, TimeUnit.SECONDS));
     }
   }
@@ -88,7 +88,7 @@ class OpenCliResponseDeadlineTest {
     try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", true);
         var resource = endpoint.client().openResource(resource(100))) {
       assertEquals(-1, endpoint.peerRead.get(2, TimeUnit.SECONDS));
-      assertThrows(HttpTimeoutException.class, () -> resource.content().readAllBytes());
+      assertThrows(HttpTimeoutException.class, resource::readAllBytes);
     }
   }
 
@@ -122,7 +122,7 @@ class OpenCliResponseDeadlineTest {
       }
       try (var resource = opening.get(1, TimeUnit.SECONDS)) {
         assertEquals(-1, endpoint.peerRead.get(1200, TimeUnit.MILLISECONDS));
-        assertThrows(HttpTimeoutException.class, () -> resource.content().read());
+        assertThrows(HttpTimeoutException.class, resource::read);
       }
     } finally {
       headers.countDown();
@@ -139,7 +139,7 @@ class OpenCliResponseDeadlineTest {
     }
     try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", false);
         var resource = endpoint.client().openResource(resource(100))) {
-      assertThrows(IOException.class, () -> resource.content().readAllBytes());
+      assertThrows(IOException.class, resource::readAllBytes);
     }
   }
 
@@ -166,10 +166,8 @@ class OpenCliResponseDeadlineTest {
     }
     try (Endpoint endpoint = new Endpoint(200, "3", "image/png", "abc", false);
         var resource = endpoint.client().openResource(resource(3))) {
-      assertEquals("abc", new String(resource.content().readAllBytes(), StandardCharsets.UTF_8));
-      assertEquals(-1, resource.content().read());
-      assertEquals(3, resource.size());
-      assertEquals("image/png", resource.mediaType());
+      assertEquals("abc", new String(resource.readAllBytes(), StandardCharsets.UTF_8));
+      assertEquals(-1, resource.read());
     }
   }
 

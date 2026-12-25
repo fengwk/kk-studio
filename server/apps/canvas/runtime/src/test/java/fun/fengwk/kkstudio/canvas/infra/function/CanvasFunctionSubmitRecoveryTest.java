@@ -5,9 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -18,6 +22,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -59,12 +64,14 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals(CanvasFunctionRunStatus.RUNNING, runningInDb.status());
     assertEquals(CanvasFunctionSubmitState.SUBMITTING, decode(runningInDb).submitState());
 
-    // 4. confirmSubmitted 持久化提交确认 (SUBMITTED)
+    // 4. confirmSubmitted 把任务身份与 SUBMITTED 一起落库
     CanvasFunctionFrozenRun submitted =
-        runtimeTransactions.confirmSubmitted(submitting, claim.leaseToken());
+        runtimeTransactions.confirmSubmitted(
+            submitting, Map.of("jobId", "job-1"), claim.leaseToken());
     assertEquals(CanvasFunctionSubmitState.SUBMITTED, submitted.submitState());
     assertEquals("SUBMITTED", submitted.stage());
-    assertTrue(submitted.submitted());
+    assertEquals(Map.of("jobId", "job-1"), submitted.adapterState());
+    assertEquals(submitted, decode(runRepository.findByNodeId(targetNodeId).orElseThrow()));
 
     // 5. 宿主物化目标资源 (写入 OUTPUT pin 与未挂接 Resource 行)
     CanvasResource target =
@@ -103,7 +110,9 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
             IllegalStateException.class,
             () ->
                 transactions.execute(
-                    status -> runtimeTransactions.confirmSubmitted(frozen, claim.leaseToken())));
+                    status ->
+                        runtimeTransactions.confirmSubmitted(
+                            frozen, Map.of(), claim.leaseToken())));
     assertEquals("submission must be confirmed only after its intent", premature.getMessage());
     assertEquals(claim.run(), runRepository.findByNodeId(nodeId).orElseThrow());
     assertEquals(beforeIntent, version(canvasId));
@@ -163,17 +172,17 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     CanvasResource target =
         materializeTarget(canvasId, targetNodeId, frozen.requestId(), frozen.output(0));
 
-    // 提交仍未确认，但已持久化原执行 ID 与来源。
-    runtimeTransactions.beginSubmit(frozen, claim.leaseToken());
-    Map<String, Object> adapterState =
-        Map.of("executionId", "job-123", "hubOrigin", "http://hub.local/");
-    runtimeTransactions.checkpoint(
-        canvasId,
-        targetNodeId,
-        frozen.requestId(),
-        claim.leaseToken(),
-        "SEEDANCE_SUBMISSION_POLLING",
-        adapterState);
+    // 准备阶段已保存可用于查询的资产编号，提交尚未确认。
+    Map<String, Object> adapterState = Map.of("assetId", "0123456789abcdef");
+    CanvasFunctionFrozenRun prepared =
+        runtimeTransactions.checkpoint(
+            canvasId,
+            targetNodeId,
+            frozen.requestId(),
+            claim.leaseToken(),
+            "INPUTS_UPLOADED",
+            adapterState);
+    runtimeTransactions.beginSubmit(prepared, claim.leaseToken());
 
     // 模拟提交结果不明，收敛为 UNKNOWN
     assertTrue(
@@ -397,6 +406,37 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals("safe failure", failed.error());
     assertTrue(pinRepository.findByRun(canvasId, nodeId, failed.requestId()).isEmpty());
     assertEquals(4L, version(canvasId));
+  }
+
+  @Test
+  void failIfRunningDuringPreparationStopsLinkedPromptTaskBeforeFailingAndReleasingPins() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    ClaimedRun claim = claimStartedRun(canvasId, nodeId, REQUEST_1, UUID.randomUUID());
+    doAnswer(
+            invocation -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              CanvasFunctionRun observed = runRepository.findByNodeId(nodeId).orElseThrow();
+              assertEquals(CanvasFunctionRunStatus.RUNNING, observed.status());
+              assertEquals(CanvasFunctionSubmitState.PENDING, decode(observed).submitState());
+              return null;
+            })
+        .when(promptTasks)
+        .stop(any(PluginPromptTaskOrigin.class));
+
+    Boolean failedOk =
+        transactions.execute(
+            status ->
+                runtimeTransactions.failIfRunning(
+                    nodeId, claim.requestId(), claim.leaseToken(), "preparation boom"));
+    assertEquals(Boolean.TRUE, failedOk);
+
+    CanvasFunctionRun failed = runRepository.findByNodeId(nodeId).orElseThrow();
+    assertEquals(CanvasFunctionRunStatus.FAILED, failed.status());
+    assertEquals("preparation boom", failed.error());
+    assertEquals(CanvasFunctionSubmitState.PENDING, decode(failed).submitState());
+    assertTrue(pinRepository.findByRun(canvasId, nodeId, failed.requestId()).isEmpty());
+    verify(promptTasks).stop(new PluginPromptTaskOrigin(nodeId, claim.requestId()));
   }
 
   /** checkpoint 在 document 或 Function node 消失后必须内部取消，绝不重建已删除聚合。 */

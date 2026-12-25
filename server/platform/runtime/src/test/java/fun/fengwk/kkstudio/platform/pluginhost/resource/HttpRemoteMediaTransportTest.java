@@ -62,6 +62,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -469,26 +472,47 @@ class HttpRemoteMediaTransportTest {
     }
   }
 
-  /** Location 指向部署策略不允许的私网目标时拒绝该响应，不尝试跟随重定向。 */
+  /** 同一主机的下载互不排队：准入由调用方控制，等待连接会把已生成的媒体拖到超时。 */
   @Test
-  void getRejectsDisallowedRedirectLocation() throws Exception {
-    HttpServer redirector =
-        startPlainServer(
-            exchange -> respond(exchange, 302, new byte[0], "http://10.0.0.1/internal"));
+  void concurrentDownloadsFromOneHostAllReachTheServer() throws Exception {
+    int concurrency = 32;
+    CountDownLatch arrived = new CountDownLatch(concurrency);
+    CountDownLatch release = new CountDownLatch(1);
     SequencedHostResolver resolver = new SequencedHostResolver();
-    resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
-    HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
-    try {
-      URI uri =
-          URI.create("http://" + MEDIA_HOST + ":" + redirector.getAddress().getPort() + "/media");
-      PluginResourceUnavailableException failure =
-          assertThrows(PluginResourceUnavailableException.class, () -> transport.get(uri, TIMEOUT));
-      assertTrue(failure.getMessage().contains("redirect destination is not allowed"));
-      assertEquals(1, resolver.callCount());
+    HttpServer server = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
+    try (ExecutorService serverThreads = Executors.newVirtualThreadPerTaskExecutor();
+        ExecutorService downloads = Executors.newVirtualThreadPerTaskExecutor();
+        HttpRemoteMediaTransport transport =
+            new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true))) {
+      server.setExecutor(serverThreads);
+      server.createContext(
+          "/",
+          exchange -> {
+            arrived.countDown();
+            try {
+              release.await();
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+            respond(exchange, 200, PNG, null);
+          });
+      server.start();
+      URI uri = URI.create("http://" + LOOPBACK + ":" + server.getAddress().getPort() + "/media");
+      List<Future<byte[]>> bodies = new ArrayList<>();
+      for (int index = 0; index < concurrency; index++) {
+        bodies.add(
+            downloads.submit(() -> readAll(transport.get(uri, Duration.ofSeconds(20)).body())));
+      }
+      boolean allArrived = arrived.await(5, TimeUnit.SECONDS);
+      long waiting = arrived.getCount();
+      release.countDown();
+      assertTrue(allArrived, waiting + " downloads never reached the server");
+      for (Future<byte[]> body : bodies) {
+        assertArrayEquals(PNG, body.get(10, TimeUnit.SECONDS));
+      }
     } finally {
-      transport.close();
-      redirector.stop(0);
+      release.countDown();
+      server.stop(0);
     }
   }
 
