@@ -25,7 +25,7 @@
 
 ## 技能同步与发现
 
-`agent.context`、`file` 和 `local-agent` 的能力版本均为 2。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
+`agent.context` 与 `file` 的能力版本为 2，`local-agent` 为 3。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
 2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
@@ -91,7 +91,7 @@ LSP 工具的模型路径可相对 `workdir`，内部能力只收 Server 解析�
 
 每次运行的 `local-turns/<runId>.json` 保存格式号 1、游标、终止与退出事实、控制回执及 Temp 持有关系，不包含事件正文。正文使用 `<runId>.events.<段号>`，每段最多 16 帧；每条记录为小端长度（4 字节）、游标（8 字节）、CRC32（4 字节）及 protobuf 正文。
 
-每帧先追加并 `fsync` 事件文件，再以私有文件原子写入流程（临时文件 `fsync`、关闭、重命名）发布元数据；二者成功后才通知订阅者。该流程不额外承诺目录 `fsync` 所覆盖的断电保证。写入或清理失败会关闭该日志的准入、ACK 与交付，重启前不使用不确定状态。
+每帧先追加并 `fsync` 事件文件，再以私有文件原子写入流程（临时文件 `fsync`、关闭、重命名）发布元数据；二者成功后才通知订阅者。该流程不额外承诺目录 `fsync` 所覆盖的断电保证。写入或清理失败会关闭该日志的准入、ACK 与交付，重启前不使用不确定状态。并发会话名额只统计尚未终止的存活运行；已崩溃或已结束但仍在保留窗口内的记录不占名额。
 
 内存事件预算仍为 1 MiB，超出后前移 floor。落盘删除整段，因此磁盘额外保留至多一个含已裁剪帧的边界段；段数及正文大小有界。ACK 立即推进内存游标并唤醒生产者，不单独重写元数据；下次持久化同时保存其进度。重连以 Server 已提交游标为准，早于 floor 的请求得到 `TRIMMED`。
 
