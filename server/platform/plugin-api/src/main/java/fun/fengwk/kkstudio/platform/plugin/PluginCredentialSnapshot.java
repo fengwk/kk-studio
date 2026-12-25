@@ -32,11 +32,6 @@ public record PluginCredentialSnapshot(
     }
   }
 
-  /** 是否为交互凭据（携带 region 与本地时限）。 */
-  public boolean interactive() {
-    return region != null;
-  }
-
   @Override
   public String toString() {
     return "PluginCredentialSnapshot[pluginId="

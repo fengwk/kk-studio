@@ -30,11 +30,7 @@ class PluginCredentialExceptionTest {
 
   @Test
   void messageOnlyConstructorsKeepNullCause() {
-    List<PluginCredentialException> exceptions =
-        List.of(
-            new PluginCredentialException("msg"),
-            new PluginAuthRejectedException("msg"),
-            new PluginRenewalNotSentException("msg"));
+    List<PluginCredentialException> exceptions = List.of(new PluginCredentialException("msg"));
 
     for (PluginCredentialException exception : exceptions) {
       assertEquals("msg", exception.getMessage());
@@ -51,13 +47,6 @@ class PluginCredentialExceptionTest {
     assertEquals(PluginCredentialUnavailableReason.EXPIRED, exception.reason());
     assertEquals("expired", exception.getMessage());
     assertNull(exception.getCause());
-
-    PluginCredentialUnavailableException withCause =
-        new PluginCredentialUnavailableException(
-            PluginCredentialUnavailableReason.REFRESH_UNCERTAIN, "uncertain", CAUSE);
-
-    assertEquals(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN, withCause.reason());
-    assertSame(CAUSE, withCause.getCause());
   }
 
   @Test

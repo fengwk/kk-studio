@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.plugin;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,11 +18,14 @@ class PluginCredentialSnapshotTest {
 
   @Test
   void interactiveSnapshotCarriesRegionAndExpiry() {
-    assertTrue(
-        new PluginCredentialSnapshot(UUID.randomUUID(), "p", "CN", EXPIRES_AT, 3, "{}")
-            .interactive());
-    assertFalse(
-        new PluginCredentialSnapshot(UUID.randomUUID(), "p", null, null, 0, "{}").interactive());
+    var interactive =
+        new PluginCredentialSnapshot(UUID.randomUUID(), "p", "CN", EXPIRES_AT, 3, "{}");
+    assertEquals("CN", interactive.region());
+    assertEquals(EXPIRES_AT, interactive.expiresAt());
+    var staticCredential =
+        new PluginCredentialSnapshot(UUID.randomUUID(), "p", null, null, 0, "{}");
+    assertNull(staticCredential.region());
+    assertNull(staticCredential.expiresAt());
   }
 
   @Test

@@ -496,7 +496,8 @@ class PluginPersistencePostgresIntegrationTest {
         refreshService(
             snapshot -> {
               if (failure == RefreshFailure.REJECTED) {
-                throw new PluginAuthRejectedException("provider rejected credential");
+                throw new PluginAuthRejectedException(
+                    "provider rejected credential", new IllegalStateException("cause"));
               }
               throw new IllegalStateException("refresh outcome unknown");
             },

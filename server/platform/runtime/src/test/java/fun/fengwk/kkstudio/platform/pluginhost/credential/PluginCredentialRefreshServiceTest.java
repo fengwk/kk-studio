@@ -121,14 +121,16 @@ class PluginCredentialRefreshServiceTest {
   void typedFailuresMapToTheirStatus() {
     assertFailure(
         snapshot -> {
-          throw new PluginAuthRejectedException("diagnostic payload=synthetic-non-echo");
+          throw new PluginAuthRejectedException(
+              "diagnostic payload=synthetic-non-echo", new IllegalStateException("cause"));
         },
         PluginCredentialStatus.REAUTH_REQUIRED,
         NOW.plusSeconds(60),
         "plugin credential was rejected");
     assertFailure(
         snapshot -> {
-          throw new PluginRenewalNotSentException("diagnostic payload=synthetic-non-echo");
+          throw new PluginRenewalNotSentException(
+              "diagnostic payload=synthetic-non-echo", new IllegalStateException("cause"));
         },
         PluginCredentialStatus.REFRESH_FAILED,
         NOW.plus(properties.getRefresh().getPollDelay()),
@@ -175,7 +177,8 @@ class PluginCredentialRefreshServiceTest {
   void boundsPassesAndReportsTheEarliestRefresh() {
     refresher =
         snapshot -> {
-          throw new PluginRenewalNotSentException("diagnostic payload=synthetic-non-echo");
+          throw new PluginRenewalNotSentException(
+              "diagnostic payload=synthetic-non-echo", new IllegalStateException("cause"));
         };
     PluginCredentialRow claimed = claimed();
     when(repository.claimDue(any(), any(), any(UUID.class))).thenReturn(Optional.of(claimed));
