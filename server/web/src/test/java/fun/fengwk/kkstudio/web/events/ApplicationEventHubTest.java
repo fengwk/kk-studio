@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_MOCKS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -105,7 +106,7 @@ class ApplicationEventHubTest {
             ignored -> {},
             ignored -> {},
             new ChatSpaceNotifications(),
-            realtimeSubscriptions::unregister);
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 
   /** 公开订阅句柄：release 收敛 handle 的 checked exception，便于断言上游真实关闭。 */
@@ -177,12 +178,12 @@ class ApplicationEventHubTest {
     first.close();
     verify(snapshotHandle, never()).close();
     verify(realtimeHandle, never()).close();
-    verify(realtimeSubscriptions, never()).unregister(any());
+    verify(realtimeSubscriptions, never()).unregister(any(), any());
 
     second.close();
     verify(snapshotHandle).close();
     verify(realtimeHandle).close();
-    verify(realtimeSubscriptions).unregister(THREAD);
+    verify(realtimeSubscriptions).unregister(eq(THREAD), any());
   }
 
   /** Hub close 必须释放所有仍存活的 Thread 订阅登记，而不只是关闭本地上游。 */
@@ -194,8 +195,8 @@ class ApplicationEventHubTest {
 
     hub.close();
 
-    verify(realtimeSubscriptions).unregister(THREAD);
-    verify(realtimeSubscriptions).unregister(otherThread);
+    verify(realtimeSubscriptions).unregister(eq(THREAD), any());
+    verify(realtimeSubscriptions).unregister(eq(otherThread), any());
   }
 
   /** 首次登记失败只影响跨节点投递：本地 realtime 上游照常建立，并向该订阅缓冲一次 resync。 */
@@ -241,7 +242,7 @@ class ApplicationEventHubTest {
   void unregisterFailureDoesNotBreakLastRelease() {
     doThrow(new IllegalStateException("database unavailable"))
         .when(realtimeSubscriptions)
-        .unregister(any());
+        .unregister(any(), any());
     Subscription subscription = hub.subscribe(THREAD_KEY, sink());
 
     assertDoesNotThrow(subscription::close);
@@ -455,7 +456,7 @@ class ApplicationEventHubTest {
             ignored -> {},
             ignored -> {},
             new ChatSpaceNotifications(),
-            realtimeSubscriptions::unregister);
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     List<Signal> signals = new ArrayList<>();
 
     Subscription subscription = treeHub.subscribe(THREAD_TREE_KEY, signals::add);
@@ -530,7 +531,7 @@ class ApplicationEventHubTest {
             ignored -> {},
             ignored -> {},
             notifications,
-            realtimeSubscriptions::unregister);
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     List<Signal> spaceSignals = new ArrayList<>();
     List<Signal> listSignals = new ArrayList<>();
     List<Signal> treeSignals = new ArrayList<>();

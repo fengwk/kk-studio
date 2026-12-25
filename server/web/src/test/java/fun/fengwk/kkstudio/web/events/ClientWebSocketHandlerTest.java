@@ -177,7 +177,7 @@ class ClientWebSocketHandlerTest {
             ignored -> {},
             ignored -> {},
             chatSpaceNotifications,
-            realtimeSubscriptions::unregister);
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     browserUseRegistry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     nowNanos = new AtomicLong(1_000_000_000L);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
@@ -991,7 +991,7 @@ class ClientWebSocketHandlerTest {
               throw new IllegalArgumentException("private execution tree");
             },
             new ChatSpaceNotifications(),
-            realtimeSubscriptions::unregister);
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
 
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
@@ -1246,7 +1246,7 @@ class ClientWebSocketHandlerTest {
             ignored -> {},
             ignored -> {},
             new ChatSpaceNotifications(),
-            realtimeSubscriptions::unregister);
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     String subscribe =
@@ -1639,7 +1639,7 @@ class ClientWebSocketHandlerTest {
         ignored -> {},
         ignored -> {},
         new ChatSpaceNotifications(),
-        realtimeSubscriptions::unregister);
+        threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 
   /** 最小可发送的 Thread 快照；名称决定单帧体积。 */

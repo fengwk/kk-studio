@@ -88,7 +88,7 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     owner.register(THREAD, () -> {});
     assertTrue(remoteView().hasRemoteSubscription(THREAD));
 
-    owner.unregister(THREAD);
+    owner.unregister(THREAD, Runnable::run);
 
     assertFalse(remoteView().hasRemoteSubscription(THREAD));
   }
