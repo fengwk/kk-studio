@@ -7,7 +7,6 @@ export interface CapabilityOption {
   value: string
   name: string
   description: string | null
-  offline?: boolean
   groupReady?: boolean | null
   issue?: string
   group?: string
@@ -97,7 +96,6 @@ export function withSelectedOrphans(
       value,
       name: value,
       description: null,
-      offline: true,
       missing: true,
     }
     byValue.set(value, orphan)

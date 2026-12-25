@@ -85,7 +85,6 @@ describe('agent-capability-candidates', () => {
         value: 'missing',
         name: 'missing',
         description: null,
-        offline: true,
         missing: true,
       },
     ])

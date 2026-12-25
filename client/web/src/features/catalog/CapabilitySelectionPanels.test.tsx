@@ -11,7 +11,7 @@ import type { CapabilityOption } from '@/features/catalog/agent-capability-candi
 const options: CapabilityOption[] = [
   { value: 'read', name: 'read', description: 'Read local files', group: 'BUILTIN' },
   { value: 'plugin_search', name: 'plugin_search', description: 'Search the web', group: 'PLUGIN' },
-  { value: 'lost:old', name: 'lost / old', description: null, offline: true, missing: true },
+  { value: 'lost:old', name: 'lost / old', description: null, missing: true },
 ]
 
 const ready: CapabilityDirectory = { status: 'ready', retry: () => undefined }
@@ -146,6 +146,7 @@ describe('CapabilitySelectionPanel', () => {
 
     rerender({ selected: ['lost:old'], directory: ready })
     expect(screen.getByText('不可用')).toBeInTheDocument()
+    expect(orphan.closest('.capability-choice')).toHaveClass('is-missing')
     await user.click(orphan)
     expect(onToggle).toHaveBeenCalledWith('lost:old')
   })
