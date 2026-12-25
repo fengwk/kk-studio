@@ -10,14 +10,14 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.ide.gateway.ClusterEnvironmentIdeInternalDataPlaneController;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayDataPlane;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 class ClusterEnvironmentIdeInternalDataPlaneControllerTest {
   @Test
   void registersTypedHttpHandlerWithNodeMux() {
     ObjectProvider<IdeGatewayDataPlane> dataPlane = mock(ObjectProvider.class);
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     NodeMuxConnections connections = mock(NodeMuxConnections.class);
     ClusterEnvironmentIdeInternalDataPlaneController controller =
         new ClusterEnvironmentIdeInternalDataPlaneController(dataPlane, registry, connections);

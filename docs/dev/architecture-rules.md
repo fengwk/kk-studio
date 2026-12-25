@@ -42,10 +42,10 @@ block-beta
 | **Platform 不依赖应用模块** | Platform 不依赖任何 `server/apps/*`；空间是平台协作范围，Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并提供空间数据存储，最终在 Web 装配 |
 | **模型组冷却同事务提交** | Builtin 模型事务与 Catalog 组冷却仓储共享同一数据库物理事务提交冷却与调用记录；`catalog` 包严禁反向导入 `platform.harness` |
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |
-| **Driver 私有表隔离** | `builtin_model_*` 只允许 `platform.harness.builtin.store` 访问，`local_*` 只允许 `platform.harness.local` 访问；Driver 私有表没有任何跨包例外。通用 Harness 存储按注册的 Driver 工厂分发私有表读写与删除 |
+| **Driver 私有表隔离** | 私有表 `builtin_model_*`、`local_*`、`login_session` 只允许各自归属包目录内访问，禁止任何跨包读取；其他表写入也只允许归属包。通用 Harness 存储按注册的 Driver 工厂分发私有表读写与删除 |
 | **Harness 平台包分层** | `platform.harness.*` 除 `platform.harness.http` 外不得引用 `platform.orchestration` 与 `platform.interaction`；`platform.harness.store → platform.harness.access` 单向；`harness_*` 表写入只允许 `platform.harness.store`。访问规则集中在 `platform.harness.access`，Driver 活动根与等待线程 SQL 片段由 `DriverActivity` 提供并在同一条公共查询中拼接 |
 | **插件 SPI 隔离** | 插件通过 `contributions(Class<T>)` 按类型交付能力，仅允许依赖 `platform-plugin-api`、`canvas-spi`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
-| **SQL 表归属门禁** | 表归属前缀精确到包，表只能由归属包目录内的文件访问；跨包只读例外在 `check.mjs` 的 `readOnlyTableAccess` 逐条登记文件、表与理由，写操作不适用例外；`work` 不读取任何 Platform 表；Platform 在认领的同一事务内查询本节点可服务的环境集合，Work 仅据此过滤亲和性 |
+| **SQL 表归属门禁** | 每张表由单一归属包目录持有；跨包读表视同引用归属包，遵守与 import 相同的分层方向（读取方层 ≥ 归属包层）；写入只允许归属包目录内；私有表（`builtin_model_*`、`local_*`、`login_session`）不允许跨包读取；Platform 之外模块不得读取 Platform 表；`work` 不读取任何 Platform 表；Platform 在认领的同一事务内查询本节点可服务的环境集合，Work 仅据此过滤亲和性 |
 | **Canvas 领域纯洁性** | ChatSpace 仅通过 Canvas 公开文档入口创建与深删画布；Canvas 核心领域包保持纯 Java，不依赖 Spring 或 JDBC |
 | **生成物单一来源** | Server 接口生成前端 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)；[`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 等协议定义生成各端代码；[能力 Schema](../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas) 从 Java 资源同步到 Daemon。用 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 检查副本是否一致 |
 

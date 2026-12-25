@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RelayOpen;
@@ -18,6 +17,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.DaemonSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Source;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 
 import java.io.IOException;
@@ -31,14 +31,14 @@ public final class RelayRouter {
   private final RelayGrants grants;
   private final RelayConnections connections;
   private final RelayTarget destination;
-  private final ClusterNodeRegistry nodes;
+  private final EnvironmentOwnerRoutes nodes;
   private final RelayNodeClient remote;
   private final RelayP2pSignalService p2pSignals;
 
   public RelayRouter(
       RelayGrants grants,
       RelayConnections connections,
-      ClusterNodeRegistry nodes,
+      EnvironmentOwnerRoutes nodes,
       RelayNodeClient remote,
       RelayTarget destination,
       RelayP2pSignalService p2pSignals) {

@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentWorkRoutes;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
@@ -222,13 +223,14 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     ClusterProperties properties = properties();
     JdbcClusterNodeRegistry registryA = new JdbcClusterNodeRegistry(jdbc, nodeA, properties);
     JdbcClusterNodeRegistry registryB = new JdbcClusterNodeRegistry(jdbc, nodeB, properties);
+    EnvironmentOwnerRoutes ownerRoutesA = new EnvironmentOwnerRoutes(jdbc, nodeA, properties);
     seedNode(nodeB, -7200);
     seedEnvironmentConnection(nodeB, 3600);
     seedSubscription(nodeB, 3600);
 
     // 节点租约过期后，跨节点路由、实时订阅与节点存在判断都不再选中它。
-    assertTrue(registryA.route(ENVIRONMENT).isEmpty());
-    assertTrue(registryA.runtimeRoute(ENVIRONMENT).isEmpty());
+    assertTrue(ownerRoutesA.route(ENVIRONMENT).isEmpty());
+    assertTrue(ownerRoutesA.runtimeRoute(ENVIRONMENT).isEmpty());
     assertTrue(registryA.liveInternalOrigin(nodeB).isEmpty());
     assertFalse(new ClusterNodePresence(jdbc, nodeA).hasOtherActiveNodes());
     assertFalse(
@@ -244,8 +246,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     assertEquals(1, reaped);
     assertEquals(0, count("cluster_node where id = ?", nodeB));
     assertEquals(1, count("environment_connection where environment_id = ?", ENVIRONMENT_ID));
-    assertTrue(registryA.route(ENVIRONMENT).isEmpty());
-    assertTrue(registryA.runtimeRoute(ENVIRONMENT).isEmpty());
+    assertTrue(ownerRoutesA.route(ENVIRONMENT).isEmpty());
+    assertTrue(ownerRoutesA.runtimeRoute(ENVIRONMENT).isEmpty());
     assertTrue(registryA.liveInternalOrigin(nodeB).isEmpty());
     assertFalse(new ClusterNodePresence(jdbc, nodeA).hasOtherActiveNodes());
     assertFalse(
@@ -257,12 +259,12 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     // 行丢失后心跳补偿注册同一 ID，未过期连接随即恢复跨节点路由与实时订阅。
     assertFalse(registryB.heartbeatLocalNode(LEASE));
     registryB.registerLocalNode(URI.create("https://node-b.internal:8443"), LEASE);
-    Optional<ClusterOwnerRoute> route = registryA.route(ENVIRONMENT);
+    Optional<ClusterOwnerRoute> route = ownerRoutesA.route(ENVIRONMENT);
     assertTrue(route.isPresent());
     assertFalse(route.get().local());
     assertEquals(nodeB, route.get().nodeInstanceId());
     assertEquals(URI.create("https://node-b.internal:8443"), route.get().internalUrl());
-    assertTrue(registryA.runtimeRoute(ENVIRONMENT).isPresent());
+    assertTrue(ownerRoutesA.runtimeRoute(ENVIRONMENT).isPresent());
     assertEquals(
         Optional.of(URI.create("https://node-b.internal:8443")),
         registryA.liveInternalOrigin(nodeB));

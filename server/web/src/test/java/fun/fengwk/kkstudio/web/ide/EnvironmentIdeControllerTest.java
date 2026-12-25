@@ -51,12 +51,12 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
@@ -457,7 +457,7 @@ class EnvironmentIdeControllerTest {
   void invalidDirectoryIsRejectedAsBadRequestWithoutDaemonCommand(String directory)
       throws Exception {
     RecordingIdeTransport transport = new RecordingIdeTransport();
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(EnvironmentId.of(ENV_ID)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     IdeClusterClient remoteClient = mock(IdeClusterClient.class);
@@ -496,7 +496,7 @@ class EnvironmentIdeControllerTest {
   @Test
   void unusableIdeOriginFailsBeforeRoutingOrSendingDaemonCommands() throws Exception {
     RecordingIdeTransport transport = new RecordingIdeTransport();
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     IdeClusterClient remoteClient = mock(IdeClusterClient.class);
     realChain(transport, registry, remoteClient, STUDIO_ORIGIN)
         .perform(
@@ -512,7 +512,7 @@ class EnvironmentIdeControllerTest {
 
   private static MockMvc realChain(
       RecordingIdeTransport transport,
-      ClusterNodeRegistry registry,
+      EnvironmentOwnerRoutes registry,
       IdeClusterClient remoteClient,
       String ideOrigin) {
     IdeViewService viewService =

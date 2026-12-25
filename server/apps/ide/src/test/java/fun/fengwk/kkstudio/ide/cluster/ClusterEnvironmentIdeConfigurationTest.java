@@ -28,6 +28,8 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterPresenceConfiguration;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentConfiguration;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
@@ -74,12 +76,14 @@ class ClusterEnvironmentIdeConfigurationTest {
           ClusterEnvironmentIdeConfiguration.class,
           ClusterConfiguration.class,
           ClusterPresenceConfiguration.class,
+          EnvironmentConfiguration.class,
           RealtimeConfiguration.class);
       context.refresh();
 
       assertInstanceOf(IdeOwnerRouter.class, context.getBean(IdeOwnerRouter.class));
       assertInstanceOf(IdeViewService.class, context.getBean(IdeViewService.class));
       assertNotNull(context.getBean(ClusterNodeRegistry.class));
+      assertNotNull(context.getBean(EnvironmentOwnerRoutes.class));
       assertNotNull(context.getBean(ClusterInternalAuthentication.class));
       assertNotNull(context.getBean(ClusterNodePresence.class));
       assertNotNull(context.getBean(ClusterNodeLifecycle.class));

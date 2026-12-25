@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
@@ -22,6 +21,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -59,7 +59,7 @@ class RelayP2pSignalServiceTest {
         new Daemon(
             environment, instance, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
     var rpc = mock(NodeRpc.class);
-    var routes = mock(ClusterNodeRegistry.class);
+    var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var target = mock(RelayTarget.class);
@@ -124,7 +124,7 @@ class RelayP2pSignalServiceTest {
     Daemon source = new Daemon(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), sourceKey);
     Daemon target = new Daemon(targetEnvironment, targetInstance, UUID.randomUUID(), targetKey);
     UUID signalId = UUID.randomUUID();
-    var routes = mock(ClusterNodeRegistry.class);
+    var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(new EnvironmentId(targetEnvironment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var targetOwner = mock(RelayTarget.class);
@@ -185,7 +185,7 @@ class RelayP2pSignalServiceTest {
     UUID instance = UUID.randomUUID();
     UUID signalId = UUID.randomUUID();
     var route = ClusterOwnerRoute.remote(targetNode, URI.create("https://owner.example"));
-    var routes = mock(ClusterNodeRegistry.class);
+    var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(new EnvironmentId(environment))).thenReturn(Optional.of(route));
     var rpc = mock(NodeRpc.class);
     when(rpc.call(
@@ -225,7 +225,7 @@ class RelayP2pSignalServiceTest {
     UUID environment = UUID.randomUUID();
     UUID instance = UUID.randomUUID();
     UUID signalId = UUID.randomUUID();
-    var routes = mock(ClusterNodeRegistry.class);
+    var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var target = mock(RelayTarget.class);
@@ -272,7 +272,7 @@ class RelayP2pSignalServiceTest {
     Daemon daemon =
         new Daemon(
             environment, instance, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
-    var routes = mock(ClusterNodeRegistry.class);
+    var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var target = mock(RelayTarget.class);

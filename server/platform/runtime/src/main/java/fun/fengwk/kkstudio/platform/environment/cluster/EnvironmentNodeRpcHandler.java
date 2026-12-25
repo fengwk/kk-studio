@@ -5,7 +5,6 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -25,6 +24,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
@@ -43,7 +43,7 @@ final class EnvironmentNodeRpcHandler {
       Set.of("skills", "commands", "tools", "mcpServers", "models");
 
   private final EnvironmentUpdateService updates;
-  private final ClusterNodeRegistry nodes;
+  private final EnvironmentOwnerRoutes nodes;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final EnvironmentHostRoutes hostRoutes;
   private final EnvironmentHostPreparationAdapter host;
@@ -51,7 +51,7 @@ final class EnvironmentNodeRpcHandler {
   EnvironmentNodeRpcHandler(
       NodeRpc rpc,
       EnvironmentUpdateService updates,
-      ClusterNodeRegistry nodes,
+      EnvironmentOwnerRoutes nodes,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,
       EnvironmentHostRoutes hostRoutes,
       EnvironmentHostPreparationAdapter host) {

@@ -5,8 +5,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 /** IDE owner routing and metadata RPC client configuration. */
 @Configuration(proxyBeanMethods = false)
@@ -20,7 +20,7 @@ public class ClusterEnvironmentIdeConfiguration {
 
   @Bean
   public IdeOwnerRouter ideOwnerRouter(
-      ClusterNodeRegistry registry, IdeClusterClient client, IdeViewService ideViewService) {
+      EnvironmentOwnerRoutes registry, IdeClusterClient client, IdeViewService ideViewService) {
     return new IdeOwnerRouter(registry, client, ideViewService);
   }
 }

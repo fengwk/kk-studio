@@ -9,13 +9,13 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamHeader;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -47,7 +47,7 @@ import java.util.function.BooleanSupplier;
 @Component
 public class IdeGatewayDataPlane {
 
-  private final ClusterNodeRegistry clusterNodeRegistry;
+  private final EnvironmentOwnerRoutes clusterNodeRegistry;
   private final EnvironmentIdeStreams environmentIdeStreams;
   private final IdeDataViewAuthorizer viewAuthorizer;
   private final IdeBrowserSessionHandler browserSessionHandler;
@@ -56,7 +56,7 @@ public class IdeGatewayDataPlane {
   private final IdeStreamAuthorization streamAuthorization;
 
   public IdeGatewayDataPlane(
-      ClusterNodeRegistry clusterNodeRegistry,
+      EnvironmentOwnerRoutes clusterNodeRegistry,
       EnvironmentIdeStreams environmentIdeStreams,
       IdeDataViewAuthorizer viewAuthorizer,
       IdeBrowserSessionHandler browserSessionHandler,

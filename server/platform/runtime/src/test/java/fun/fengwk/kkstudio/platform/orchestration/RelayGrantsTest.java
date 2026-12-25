@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
@@ -49,6 +48,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.ReconcileS
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
@@ -723,7 +723,7 @@ class RelayGrantsTest {
       RegistryFixture fixture,
       Environment sourceEnvironment,
       Environment targetEnvironment) {
-    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(any()))
         .thenAnswer(ignored -> Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     EnvironmentRepository environments = mock(EnvironmentRepository.class);

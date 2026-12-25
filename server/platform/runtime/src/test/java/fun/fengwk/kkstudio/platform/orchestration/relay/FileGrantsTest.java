@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
@@ -38,6 +37,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
@@ -81,7 +81,7 @@ class FileGrantsTest {
     var expected =
         new FileGrants.Result(environment, UUID.randomUUID().toString(), "daemon-key", null);
     var routes = mock(RelayGrants.class);
-    var clusterNodes = mock(ClusterNodeRegistry.class);
+    var clusterNodes = mock(EnvironmentOwnerRoutes.class);
     var rpc = mock(NodeRpc.class);
     var authorization = mock(TempRelayAuthorization.class);
     when(authorization.authorizeRead(user, space, receipt))
@@ -170,7 +170,7 @@ class FileGrantsTest {
             RelayTypes.encodePublicKey(new byte[32]));
     RelayGrants routes = mock(RelayGrants.class);
     when(routes.requireReadyDaemon(environment)).thenReturn(target);
-    ClusterNodeRegistry clusterNodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes clusterNodes = mock(EnvironmentOwnerRoutes.class);
     when(clusterNodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     NodeRpc rpc = mock(NodeRpc.class);
@@ -334,7 +334,7 @@ class FileGrantsTest {
 
     RelayGrants routes = mock(RelayGrants.class);
     when(routes.requireReadyDaemon(environment)).thenReturn(target);
-    ClusterNodeRegistry clusterNodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes clusterNodes = mock(EnvironmentOwnerRoutes.class);
     when(clusterNodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     NodeRpc rpc = mock(NodeRpc.class);
@@ -479,7 +479,7 @@ class FileGrantsTest {
             RelayTypes.encodePublicKey(new byte[32]));
     var routes = mock(RelayGrants.class);
     when(routes.requireReadyDaemon(environment)).thenReturn(target);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var authorization = mock(TempRelayAuthorization.class);
@@ -794,7 +794,7 @@ class FileGrantsTest {
             RelayTypes.encodePublicKey(new byte[32]));
     RelayGrants routes = mock(RelayGrants.class);
     when(routes.requireReadyDaemon(environment)).thenReturn(target);
-    ClusterNodeRegistry clusterNodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes clusterNodes = mock(EnvironmentOwnerRoutes.class);
     when(clusterNodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     TempRelayAuthorization authorization = mock(TempRelayAuthorization.class);

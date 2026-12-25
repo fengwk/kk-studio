@@ -15,9 +15,9 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -39,7 +39,7 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
     ObjectProvider<IdeGatewayDataPlane> provider = mock(ObjectProvider.class);
     IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
     when(provider.getIfAvailable()).thenReturn(dataPlane);
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     HandlerFixture fixture = new HandlerFixture(provider, registry);
 
@@ -57,7 +57,7 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
 
   @Test
   void rejectsNonOwnerAndUnavailableDataPlaneBeforeAcknowledging() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(ENV)).thenReturn(Optional.empty());
     HandlerFixture notOwner = new HandlerFixture(mock(ObjectProvider.class), registry);
     assertThrows(
@@ -83,7 +83,7 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
             })
         .when(dataPlane)
         .handleInternalDataPlane(any(), any(), any(), any(), any());
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     HandlerFixture fixture = new HandlerFixture(provider, registry);
 
@@ -103,7 +103,7 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
     private final AtomicReference<NodeMuxConnections.Incoming> incoming = new AtomicReference<>();
 
     private HandlerFixture(
-        ObjectProvider<IdeGatewayDataPlane> provider, ClusterNodeRegistry registry) {
+        ObjectProvider<IdeGatewayDataPlane> provider, EnvironmentOwnerRoutes registry) {
       doAnswer(
               invocation -> {
                 incoming.set(invocation.getArgument(1));
