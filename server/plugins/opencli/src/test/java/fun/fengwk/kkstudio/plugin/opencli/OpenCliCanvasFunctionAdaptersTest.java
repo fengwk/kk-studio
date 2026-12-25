@@ -1834,7 +1834,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     verifyNoInteractions(client);
   }
 
-  /** 凭据、关闭、认证拒绝、4xx 与未建立连接能证明未创建，其余保持 UNKNOWN；两个适配器一致。 */
+  /** 请求没有发出，或远端以 4xx 拒绝，能证明未创建；其余保持 UNKNOWN。两个适配器一致。 */
   @ParameterizedTest
   @EnumSource(OpenCliHubException.Kind.class)
   void openCliSubmitFailureKindsMapToNotSubmittedOrUnknownForBothAdapters(
@@ -1843,10 +1843,11 @@ class OpenCliCanvasFunctionAdaptersTest {
         switch (kind) {
           case CREDENTIAL_UNAVAILABLE,
               DISABLED,
+              DESTINATION_REJECTED,
+              UNREACHABLE,
               AUTH_REJECTED,
-              HTTP_CLIENT_ERROR,
-              TRANSPORT -> true;
-          case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
+              HTTP_CLIENT_ERROR -> true;
+          case HTTP_STATUS, PROTOCOL, INDETERMINATE -> false;
         };
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     when(client.execute(any(), anyLong()))

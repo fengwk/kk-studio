@@ -466,29 +466,6 @@ class HttpRemoteMediaTransportTest {
     }
   }
 
-  /** Location 指向部署策略不允许的私网目标时拒绝该响应，不尝试跟随重定向。 */
-  @Test
-  void getRejectsDisallowedRedirectLocation() throws Exception {
-    HttpServer redirector =
-        startPlainServer(
-            exchange -> respond(exchange, 302, new byte[0], "http://10.0.0.1/internal"));
-    SequencedHostResolver resolver = new SequencedHostResolver();
-    resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
-    HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
-    try {
-      URI uri =
-          URI.create("http://" + MEDIA_HOST + ":" + redirector.getAddress().getPort() + "/media");
-      PluginResourceUnavailableException failure =
-          assertThrows(PluginResourceUnavailableException.class, () -> transport.get(uri, TIMEOUT));
-      assertTrue(failure.getMessage().contains("redirect destination is not allowed"));
-      assertEquals(1, resolver.callCount());
-    } finally {
-      transport.close();
-      redirector.stop(0);
-    }
-  }
-
   /** 同一主机的下载互不排队：准入由调用方控制，等待连接会把已生成的媒体拖到超时。 */
   @Test
   void concurrentDownloadsFromOneHostAllReachTheServer() throws Exception {

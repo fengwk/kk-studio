@@ -53,20 +53,6 @@ public final class OutboundDestinationResolver {
     }
   }
 
-  /** Checks a redirect target without following it or transferring any request headers or body. */
-  public void validateRedirect(URI source, int status, String location)
-      throws DestinationException {
-    if (status >= 300 && status < 400 && location != null) {
-      try {
-        resolve(source.resolve(location));
-      } catch (IllegalArgumentException failure) {
-        throw new DestinationException("Outbound redirect destination is invalid");
-      } catch (DestinationException failure) {
-        throw new DestinationException("Outbound redirect blocked: " + failure.getMessage());
-      }
-    }
-  }
-
   @FunctionalInterface
   public interface DnsLookup {
     InetAddress[] resolve(String host) throws UnknownHostException;

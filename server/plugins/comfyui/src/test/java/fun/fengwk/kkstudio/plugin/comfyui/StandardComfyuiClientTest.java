@@ -40,7 +40,6 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
@@ -81,17 +80,14 @@ class StandardComfyuiClientTest {
   private final AtomicReference<String> viewAuthorization = new AtomicReference<>();
   private final AtomicReference<String> historyAuthorization = new AtomicReference<>();
 
-  /**
-   * Destination policy errors stay on the standard error path because redirects may follow a send.
-   */
+  /** 宿主报告请求没有发出时，提交边界得到"未发送"和固定原因；连接超时取自插件配置。 */
   @Test
-  void destinationPolicyFailureIsSafeAndUsesConfiguredConnectTimeout() throws Exception {
-    PluginHttpClient policyClient = mock(PluginHttpClient.class);
-    PluginHttpClient.DestinationException policyFailure =
-        mock(PluginHttpClient.DestinationException.class);
-    when(policyFailure.getMessage()).thenReturn("destination blocked");
-    doThrow(policyFailure).when(policyClient).send(any(HttpRequest.class), any(Duration.class));
-    StandardComfyuiClient policyAwareClient =
+  void requestNotSentIsReportedWithTheConfiguredConnectTimeout() throws Exception {
+    PluginHttpClient unreachable = mock(PluginHttpClient.class);
+    doThrow(new PluginHttpClient.RequestNotSentException("Outbound HTTP connection failed"))
+        .when(unreachable)
+        .send(any(HttpRequest.class), any(Duration.class));
+    StandardComfyuiClient unreachableClient =
         ComfyuiTestClients.testClient(
             "https://comfyui.example",
             ComfyuiSettings.AuthMode.NONE,
@@ -99,18 +95,17 @@ class StandardComfyuiClientTest {
             Duration.ofSeconds(1),
             new ObjectMapper(),
             null,
-            policyClient);
-    IllegalStateException failure =
+            unreachable);
+    ComfyuiRequestNotSentException failure =
         assertThrows(
-            IllegalStateException.class,
+            ComfyuiRequestNotSentException.class,
             () ->
-                policyAwareClient.submit(
+                unreachableClient.submit(
                     new ObjectMapper().createObjectNode().putObject("1"), "client"));
     assertEquals(
-        "ComfyUI destination rejected by outbound policy: destination blocked",
-        failure.getMessage());
+        "ComfyUI request was not sent: Outbound HTTP connection failed", failure.getMessage());
     assertNull(failure.getCause());
-    verify(policyClient).send(any(HttpRequest.class), eq(Duration.ofSeconds(7)));
+    verify(unreachable).send(any(HttpRequest.class), eq(Duration.ofSeconds(7)));
   }
 
   /** JDK test seam retains the installed system proxy for deterministic local proxy coverage. */
@@ -376,12 +371,16 @@ class StandardComfyuiClientTest {
     assertEquals(1, content.read(bulk, 1, 3));
     assertEquals(2, bulk[1]);
     assertEquals(0, content.read(bulk, 0, 0));
-    assertThrows(IOException.class, () -> content.read(bulk, 0, 1));
+    assertEquals(
+        "upload content is longer than declared contentLength",
+        assertThrows(IOException.class, () -> content.read(bulk, 0, 1)).getMessage());
 
     InputStream empty =
         ComfyuiHttpTransport.contentSupplier(new ByteArrayInputStream(new byte[0]), 1L).get();
     assertEquals(0, empty.read(new byte[2], 0, 0));
-    assertThrows(IOException.class, () -> empty.read());
+    assertEquals(
+        "upload content is shorter than declared contentLength",
+        assertThrows(IOException.class, () -> empty.read()).getMessage());
 
     InputStream exact =
         ComfyuiHttpTransport.contentSupplier(new ByteArrayInputStream(new byte[] {7}), 1L).get();
@@ -407,7 +406,7 @@ class StandardComfyuiClientTest {
                     8L,
                     tracking(new ByteArrayInputStream(new byte[] {1, 2}), shortClosed),
                     CANVAS));
-    assertTrue(tooShort.getCause().getMessage().contains("ended after"));
+    assertEquals("ComfyUI HTTP transport failed", tooShort.getCause().getMessage());
     // 长度不符也只报错，流的释放仍由调用方负责。
     assertFalse(shortClosed.get());
     assertEquals(null, uploadBody.get());
@@ -423,7 +422,7 @@ class StandardComfyuiClientTest {
                     2L,
                     tracking(new ByteArrayInputStream(new byte[] {1, 2, 3, 4}), longClosed),
                     CANVAS));
-    assertTrue(tooLong.getCause().getMessage().contains("longer than declared"));
+    assertEquals("ComfyUI HTTP transport failed", tooLong.getCause().getMessage());
     assertFalse(longClosed.get());
     assertEquals(null, uploadBody.get());
   }
@@ -500,10 +499,9 @@ class StandardComfyuiClientTest {
     assertFalse(shortClosed.get());
   }
 
-  /** /prompt 4xx 暴露状态码事实供提交边界判定未受理；连接未建立属于可证明未发送。 */
+  /** /prompt 4xx 暴露状态码事实供提交边界判定未受理；请求可能已送达的失败只给固定消息，不当作未发送。 */
   @Test
-  void promptClientErrorAndConnectionRefusedAreDistinguishedFromAmbiguousTransport()
-      throws Exception {
+  void promptClientErrorIsDistinguishedFromAmbiguousTransport() throws Exception {
     ObjectNode workflow = new ObjectMapper().createObjectNode().putObject("1");
     promptStatus.set(429);
     ComfyuiHttpStatusException rejection =
@@ -512,24 +510,22 @@ class StandardComfyuiClientTest {
     assertEquals("ComfyUI request failed with HTTP 429", rejection.getMessage());
     promptStatus.set(200);
 
-    HttpClient refused = mock(HttpClient.class);
-    doThrow(new ConnectException("private host detail"))
-        .when(refused)
+    HttpClient broken = mock(HttpClient.class);
+    doThrow(new IOException("private host detail"))
+        .when(broken)
         .send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
-    StandardComfyuiClient refusedClient =
+    StandardComfyuiClient brokenClient =
         ComfyuiTestClients.testClient(
             "http://127.0.0.1:1",
             ComfyuiSettings.AuthMode.NONE,
             Duration.ofSeconds(1),
             new ObjectMapper(),
             null,
-            refused);
-    ComfyuiRequestNotSentException notSent =
-        assertThrows(
-            ComfyuiRequestNotSentException.class, () -> refusedClient.submit(workflow, "client-1"));
-    assertEquals(
-        "ComfyUI request was not sent: connection could not be established", notSent.getMessage());
-    assertNull(notSent.getCause());
+            broken);
+    UncheckedIOException ambiguous =
+        assertThrows(UncheckedIOException.class, () -> brokenClient.submit(workflow, "client-1"));
+    assertEquals("ComfyUI HTTP transport failed", ambiguous.getCause().getMessage());
+    assertNull(ambiguous.getCause().getCause());
   }
 
   @Test

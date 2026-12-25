@@ -298,7 +298,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     }
     doThrow(
             new ComfyuiRequestNotSentException(
-                "ComfyUI request was not sent: connection could not be established"))
+                "ComfyUI request was not sent: Outbound HTTP connection failed"))
         .when(comfy)
         .submit(any(), anyString());
     CanvasFunctionNotSubmittedException notSent =

@@ -87,11 +87,16 @@ final class OpenCliAdapterState {
     }
   }
 
-  /** 只有远端明确未受理、认证/凭据在出网前失败或连接从未建立时，才能确认请求未被接受。 */
+  /** 只有请求没有发出，或远端以 4xx 明确未受理时，才能确认没有创建任务。 */
   static boolean provesSubmitNotCreated(OpenCliHubException failure) {
     return switch (failure.kind()) {
-      case CREDENTIAL_UNAVAILABLE, DISABLED, AUTH_REJECTED, HTTP_CLIENT_ERROR, TRANSPORT -> true;
-      case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
+      case CREDENTIAL_UNAVAILABLE,
+          DISABLED,
+          DESTINATION_REJECTED,
+          UNREACHABLE,
+          AUTH_REJECTED,
+          HTTP_CLIENT_ERROR -> true;
+      case HTTP_STATUS, PROTOCOL, INDETERMINATE -> false;
     };
   }
 

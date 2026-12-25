@@ -18,8 +18,8 @@ import java.util.Objects;
  * <ul>
  *   <li>确定性认证拒绝（HTTP 401 / 业务认证码 / 返回 token 已不可用）→ {@link PluginAuthRejectedException}，收敛为 {@code
  *       REAUTH_REQUIRED}；
- *   <li>本地签名或编码失败（发生在任何网络调用之前）→ {@link PluginRenewalNotSentException}，允许有界延迟重试；
- *   <li>传输失败、超时、响应无法解析 → 普通 {@link PluginCredentialException}，因为服务端可能已经签发新 token，永不重放。
+ *   <li>请求没有发出（本地签名或编码失败、目标无法解析、连接未建立）→ {@link PluginRenewalNotSentException}，允许有界延迟重试；
+ *   <li>请求发出后的失败、超时、响应无法解析 → 普通 {@link PluginCredentialException}，因为服务端可能已经签发新 token，永不重放。
  * </ul>
  */
 public final class MiniMaxMavisCredentialRefresher implements PluginCredentialRefresher {
@@ -63,8 +63,7 @@ public final class MiniMaxMavisCredentialRefresher implements PluginCredentialRe
       renewed = client.renew(current);
     } catch (MavisAuthException rejected) {
       throw new PluginAuthRejectedException(rejected.getMessage(), rejected);
-    } catch (MavisValidationException notSent) {
-      // renewal 请求的本地签名与编码发生在任何传输调用之前，因此这是可以证明「未发出」的唯一失败形态。
+    } catch (MavisValidationException | MavisRequestNotSentException notSent) {
       throw new PluginRenewalNotSentException(notSent.getMessage(), notSent);
     } catch (MavisException unknown) {
       throw new PluginCredentialException(

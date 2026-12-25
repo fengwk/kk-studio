@@ -15,15 +15,18 @@ import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.RequestNotSentException;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
+import java.net.ServerSocket;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.net.http.HttpRequest;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -225,6 +228,70 @@ class PolicyHttpRequestSenderTest {
     }
   }
 
+  /** Only failures before the connection is ready prove that the destination received nothing. */
+  @Test
+  void tellsPluginsWhetherAFailedRequestMayHaveArrived() throws Exception {
+    InetAddress loopback = InetAddress.getByName("127.0.0.1");
+    int closedPort;
+    try (ServerSocket socket = new ServerSocket(0, 1, loopback)) {
+      closedPort = socket.getLocalPort();
+    }
+    // The kernel completes TCP connections to this socket, but nothing ever reads from them.
+    try (ServerSocket silent = new ServerSocket(0, 16, loopback);
+        PolicyHttpRequestSender sender = sender("127.0.0.1")) {
+      PluginHttpClient client = sender.pluginClient();
+      assertEquals(
+          "Outbound HTTP connection failed",
+          assertThrowsExactly(
+                  RequestNotSentException.class,
+                  () -> send(client, "http://127.0.0.1:" + closedPort + "/"))
+              .getMessage());
+      assertEquals(
+          "Outbound HTTP connection timed out",
+          assertThrowsExactly(
+                  RequestNotSentException.class,
+                  () -> send(client, "https://127.0.0.1:" + silent.getLocalPort() + "/"))
+              .getMessage());
+      assertEquals(
+          "Outbound destination is invalid",
+          assertThrowsExactly(
+                  DestinationException.class, () -> send(client, "http://127.0.0.1:1/#part"))
+              .getMessage());
+      assertEquals(
+          "Outbound HTTP request timed out",
+          assertThrowsExactly(
+                  HttpTimeoutException.class,
+                  () -> send(client, "http://127.0.0.1:" + silent.getLocalPort() + "/"))
+              .getMessage());
+    }
+    AtomicInteger received = new AtomicInteger();
+    HttpServer dropping = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    dropping.createContext(
+        "/",
+        exchange -> {
+          received.incrementAndGet();
+          exchange.close();
+        });
+    dropping.start();
+    try (PolicyHttpRequestSender sender = sender("127.0.0.1")) {
+      String target = "http://127.0.0.1:" + dropping.getAddress().getPort() + "/";
+      assertEquals(
+          "Outbound HTTP request failed",
+          assertThrowsExactly(IOException.class, () -> send(sender.pluginClient(), target))
+              .getMessage());
+      assertEquals(1, received.get());
+    } finally {
+      dropping.stop(0);
+    }
+  }
+
+  private static PluginHttpClient.Response send(PluginHttpClient client, String target)
+      throws IOException, InterruptedException {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create(target)).timeout(Duration.ofMillis(500)).build();
+    return client.send(request, Duration.ofMillis(300));
+  }
+
   /** The three plugin API clients share this route; preflight never authorizes the next request. */
   @Test
   void pluginRequestsPinFreshCheckedAddressesAndNeverSendCredentialsToRedirectTargets()
@@ -287,11 +354,9 @@ class PolicyHttpRequestSenderTest {
       assertEquals(0, hits.get());
 
       allowlist.set("trusted.test,allowed-redirect.test");
-      var redirectBlocked =
-          assertThrows(DestinationException.class, () -> client.send(request, budget));
-      assertEquals(
-          "Outbound redirect blocked: Outbound destination is not allowed",
-          redirectBlocked.getMessage());
+      try (var redirect = client.send(request, budget).body()) {
+        assertEquals(-1, redirect.read());
+      }
       assertEquals(
           3, lookups.get()); // Validation and two sends, never a second lookup during connect.
       assertEquals(1, hits.get());

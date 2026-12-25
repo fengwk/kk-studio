@@ -7,10 +7,17 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.impl.io.HttpRequestExecutor;
+import org.apache.hc.core5.http.io.HttpClientConnection;
+import org.apache.hc.core5.http.io.HttpResponseInformationCallback;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.apache.hc.core5.http.protocol.BasicHttpContext;
+import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
@@ -19,6 +26,7 @@ import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.RequestNotSentException;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -52,6 +60,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class PolicyHttpRequestSender implements HttpRequestSender, AutoCloseable {
 
   private static final String PINNED_ROUTE = PolicyHttpRequestSender.class.getName() + ".route";
+  private static final String SENDING = PolicyHttpRequestSender.class.getName() + ".sending";
   private static final TimeValue IDLE_CONNECTION_TIMEOUT = TimeValue.ofSeconds(30);
 
   private final ProxySelector proxySelector;
@@ -78,6 +87,7 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
             .evictExpiredConnections()
             .evictIdleConnections(IDLE_CONNECTION_TIMEOUT)
             .setRoutePlanner((target, context) -> (HttpRoute) context.getAttribute(PINNED_ROUTE))
+            .setRequestExecutor(new SendMarkingExecutor())
             .disableRedirectHandling()
             .disableAutomaticRetries()
             .disableContentCompression()
@@ -88,7 +98,8 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
   @Override
   public Response send(HttpRequest request, Duration responseHeaderTimeout)
       throws IOException, InterruptedException {
-    return exchange(request, responseHeaderTimeout, responseHeaderTimeout, false);
+    return exchange(
+        request, responseHeaderTimeout, responseHeaderTimeout, false, new BasicHttpContext());
   }
 
   public PluginHttpClient pluginClient() {
@@ -105,20 +116,24 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
       @Override
       public PluginHttpClient.Response send(HttpRequest request, Duration connectTimeout)
           throws IOException, InterruptedException {
+        var context = new BasicHttpContext();
         ApacheResponse response;
         try {
-          response = exchange(request, request.timeout().orElseThrow(), connectTimeout, true);
+          response =
+              exchange(request, request.timeout().orElseThrow(), connectTimeout, true, context);
         } catch (OutboundProxyConflictException conflict) {
           throw new DestinationException(OutboundProxyConflictException.DIAGNOSTIC);
+        } catch (DestinationException rejected) {
+          throw rejected;
+        } catch (IOException failure) {
+          throw sending(context) ? failure : new RequestNotSentException(failure.getMessage());
         }
         try {
-          destinationResolver.validateRedirect(
-              request.uri(), response.statusCode(), response.firstHeader("Location"));
           return new PluginHttpClient.Response(
               response.statusCode(),
               HttpHeaders.of(response.headers(), (name, value) -> true),
               response.body());
-        } catch (DestinationException | RuntimeException | Error failure) {
+        } catch (RuntimeException | Error failure) {
           response.close();
           throw failure;
         }
@@ -126,18 +141,26 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     };
   }
 
+  private static boolean sending(HttpContext context) {
+    return context.getAttribute(SENDING) != null;
+  }
+
+  /** Throws only fixed messages, because plugins and providers may show them. */
   private ApacheResponse exchange(
-      HttpRequest request, Duration responseHeaderTimeout, Duration connectTimeout, boolean bounded)
+      HttpRequest request,
+      Duration responseHeaderTimeout,
+      Duration connectTimeout,
+      boolean bounded,
+      HttpContext context)
       throws IOException, InterruptedException {
     long deadline = System.nanoTime() + responseHeaderTimeout.toNanos();
     if (Thread.currentThread().isInterrupted()) {
       throw new InterruptedException();
     }
-    var context = new BasicHttpContext();
     context.setAttribute(PINNED_ROUTE, pinnedRoute(request.uri()));
     long remaining = deadline - System.nanoTime();
     if (bounded && remaining <= 0) {
-      throw new HttpTimeoutException("Outbound HTTP request timed out");
+      throw new HttpTimeoutException("Outbound HTTP connection timed out");
     }
 
     HttpUriRequestBase apacheRequest = new HttpUriRequestBase(request.method(), request.uri());
@@ -171,10 +194,12 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
         Thread.currentThread().interrupt();
         throw new InterruptedException();
       }
+      boolean sending = sending(context);
       if (apacheRequest.isCancelled() || causedByTimeout(failure)) {
-        throw new HttpTimeoutException("Outbound HTTP request timed out");
+        throw new HttpTimeoutException(
+            sending ? "Outbound HTTP request timed out" : "Outbound HTTP connection timed out");
       }
-      if (failure instanceof ConnectException) {
+      if (!sending) {
         throw new ConnectException("Outbound HTTP connection failed");
       }
       throw new IOException("Outbound HTTP request failed");
@@ -246,6 +271,21 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
       }
     }
     return false;
+  }
+
+  /** Runs only after the connection is ready, so its mark separates unsent from possibly sent. */
+  private static final class SendMarkingExecutor extends HttpRequestExecutor {
+
+    @Override
+    public ClassicHttpResponse execute(
+        ClassicHttpRequest request,
+        HttpClientConnection connection,
+        HttpResponseInformationCallback informationCallback,
+        HttpContext context)
+        throws IOException, HttpException {
+      context.setAttribute(SENDING, Boolean.TRUE);
+      return super.execute(request, connection, informationCallback, context);
+    }
   }
 
   private static final class ApacheResponse implements Response {

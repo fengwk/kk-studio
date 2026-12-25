@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -24,6 +26,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
@@ -38,7 +41,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Authenticator;
-import java.net.ConnectException;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -1158,9 +1160,9 @@ class OpenCliHubClientContractTest {
     assertTrue(body.closed);
   }
 
-  /** 传输层的 HTTP 分类与连接未建立分类是适配器判断「未创建」的唯一来源。 */
+  /** HTTP 状态与宿主报告的"没有发出"是适配器判断「未创建」的唯一来源。 */
   @Test
-  void classifiesHttpClientErrorsNeverConnectedTransportAndAmbiguousFailures() {
+  void classifiesHttpClientErrorsNeverConnectedTransportAndAmbiguousFailures() throws Exception {
     for (int status : List.of(400, 409, 429)) {
       OpenCliHubClient client = clientReturning(jsonResponse(status, "{}"));
       OpenCliHubException error =
@@ -1175,20 +1177,24 @@ class OpenCliHubClientContractTest {
       assertEquals(OpenCliHubException.Kind.HTTP_STATUS, error.kind());
       assertEquals("OpenCLI Hub HTTP " + status, error.getMessage());
     }
-    OpenCliHubClient refused =
-        OpenCliHubClientTestFixture.client(
-            hub(),
-            MAPPER,
-            validCredentialAccess(DEFAULT_KEY),
-            new StubHttpClient(
-                request -> {
-                  throw new ConnectException("private connect detail");
-                }));
-    OpenCliHubException transport =
-        assertThrows(OpenCliHubException.class, () -> refused.getExecution("exec-1", 0));
-    assertEquals(OpenCliHubException.Kind.TRANSPORT, transport.kind());
-    assertEquals("OpenCLI Hub request failed", transport.getMessage());
-    assertNull(transport.getCause());
+    Map<IOException, OpenCliHubException.Kind> kinds =
+        Map.of(
+            new PluginHttpClient.RequestNotSentException("connection failed"),
+            OpenCliHubException.Kind.UNREACHABLE,
+            new IOException("private transport detail"),
+            OpenCliHubException.Kind.INDETERMINATE);
+    for (Map.Entry<IOException, OpenCliHubException.Kind> expected : kinds.entrySet()) {
+      PluginHttpClient failing = mock(PluginHttpClient.class);
+      doThrow(expected.getKey()).when(failing).send(any(HttpRequest.class), any(Duration.class));
+      OpenCliHubClient client =
+          OpenCliHubClientTestFixture.client(
+              hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), failing);
+      OpenCliHubException error =
+          assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
+      assertEquals(expected.getValue(), error.kind());
+      assertFalse(error.getMessage().contains(expected.getKey().getMessage()));
+      assertNull(error.getCause());
+    }
   }
 
   /** 持有秘密的取值对象不得经 toString 泄漏：日志与异常只能看到脱敏表示。 */

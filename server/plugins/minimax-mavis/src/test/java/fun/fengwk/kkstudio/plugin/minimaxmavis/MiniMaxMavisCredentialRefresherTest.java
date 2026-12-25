@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginRenewalNotSentException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -105,23 +106,24 @@ class MiniMaxMavisCredentialRefresherTest {
             || error.getCause() instanceof MavisAuthException);
   }
 
-  /** 验证本地签名阶段失败（在未发送网络请求前发生）转换为 PluginRenewalNotSentException。 */
+  /** 本地签名失败或连接未建立时请求没有发出，转换为允许重试的 PluginRenewalNotSentException。 */
   @Test
-  void localValidationFailureThrowsPluginRenewalNotSentException() {
-    MavisClient mockClient = mock(MavisClient.class);
-    when(mockClient.renew(any()))
-        .thenThrow(new MavisValidationException("renewal signature failed: invalid device id"));
+  void failuresBeforeSendingAllowARetry() {
+    for (MavisException notSent :
+        List.of(
+            new MavisValidationException("renewal signature failed: invalid device id"),
+            new MavisRequestNotSentException("Outbound HTTP connection failed"))) {
+      MavisClient mockClient = mock(MavisClient.class);
+      when(mockClient.renew(any())).thenThrow(notSent);
+      MiniMaxMavisCredentialRefresher refresher =
+          new MiniMaxMavisCredentialRefresher(mockClient, CLOCK);
 
-    MiniMaxMavisCredentialRefresher refresher =
-        new MiniMaxMavisCredentialRefresher(mockClient, CLOCK);
+      PluginRenewalNotSentException error =
+          assertThrows(PluginRenewalNotSentException.class, () -> refresher.refresh(snapshotCn));
 
-    PluginRenewalNotSentException error =
-        assertThrows(
-            PluginRenewalNotSentException.class,
-            () -> refresher.refresh(snapshotCn),
-            "Local validation error before transport must map to PluginRenewalNotSentException");
-
-    assertInstanceOf(MavisValidationException.class, error.getCause());
+      assertEquals(notSent.getMessage(), error.getMessage());
+      assertSame(notSent, error.getCause());
+    }
   }
 
   /** 验证传输失败或超时转换为普通 PluginCredentialException（结果未知，不可重放）。 */

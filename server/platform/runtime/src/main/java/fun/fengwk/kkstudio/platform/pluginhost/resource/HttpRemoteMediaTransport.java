@@ -17,7 +17,6 @@ import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
@@ -55,7 +54,6 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
   private static final TimeValue IDLE_CONNECTION_TIMEOUT = TimeValue.ofSeconds(30);
 
   private final CloseableHttpClient transferClient;
-  private final OutboundDestinationResolver destinationResolver;
 
   HttpRemoteMediaTransport(
       Duration connectTimeout, OutboundDestinationResolver destinationResolver) {
@@ -76,7 +74,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
       TlsSocketStrategy tlsStrategy,
       ProxySelector proxySelector) {
     Objects.requireNonNull(connectTimeout, "connectTimeout");
-    this.destinationResolver = Objects.requireNonNull(destinationResolver, "destinationResolver");
+    Objects.requireNonNull(destinationResolver, "destinationResolver");
     PoolingHttpClientConnectionManagerBuilder connections =
         // 并发由工具与任务的准入控制；连接池再设上限，只会让同一主机的下载互相排队直到超时。
         PoolingHttpClientConnectionManagerBuilder.create()
@@ -125,16 +123,12 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
       throw new PluginResourceUnavailableException("remote media request failed", error);
     }
     try {
-      validateRedirectLocation(uri, response);
       HttpEntity entity = response.getEntity();
       InputStream content = entity == null ? InputStream.nullInputStream() : entity.getContent();
       return new MediaResponse(
           response.getCode(),
           flatten(response.getHeaders()),
           new ResponseBodyStream(response, content));
-    } catch (PluginResourceUnavailableException error) {
-      closeResponse(response, error);
-      throw error;
     } catch (IOException | RuntimeException error) {
       // response 已经建立，任何后续失败都必须先把它释放掉，不能把连接留在未关闭状态。
       closeResponse(response, error);
@@ -172,7 +166,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     }
     // Apache classic uses blocking IO. Keep the PUT cancellable even when its caller is a platform
     // thread.
-    var upload = new FutureTask<>(() -> executePut(uri, request, file));
+    var upload = new FutureTask<>(() -> executePut(request, file));
     Thread.startVirtualThread(upload);
     try {
       return upload.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
@@ -196,16 +190,13 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     }
   }
 
-  private int executePut(URI uri, HttpPut request, Path file) {
+  private int executePut(HttpPut request, Path file) {
     try (InputStream body = Files.newInputStream(file)) {
       request.setEntity(new InputStreamEntity(body, Files.size(file), null));
       CloseableHttpResponse response = transferClient.execute(request);
-      try {
-        validateRedirectLocation(uri, response);
-        return response.getCode();
-      } finally {
-        response.close(CloseMode.IMMEDIATE);
-      }
+      int status = response.getCode();
+      response.close(CloseMode.IMMEDIATE);
+      return status;
     } catch (IOException error) {
       if (error instanceof FileNotFoundException || error instanceof NoSuchFileException) {
         throw new PluginResourceUnavailableException("staged media temp file disappeared", error);
@@ -225,17 +216,6 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
       response.close(CloseMode.IMMEDIATE);
     } catch (RuntimeException closeFailure) {
       failure.addSuppressed(closeFailure);
-    }
-  }
-
-  private void validateRedirectLocation(URI source, CloseableHttpResponse response) {
-    Header location = response.getFirstHeader("Location");
-    try {
-      destinationResolver.validateRedirect(
-          source, response.getCode(), location == null ? null : location.getValue());
-    } catch (DestinationException error) {
-      throw new PluginResourceUnavailableException(
-          "remote media redirect destination is not allowed", error);
     }
   }
 

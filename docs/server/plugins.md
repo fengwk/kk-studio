@@ -23,7 +23,7 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 
 ## 各插件核心契约
 
-- **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可通过 `promptAgentId` / `promptMaxWaitMillis` 委托个人 Builtin Agent 处理提示词。该任务不使用工具，不绑定 Environment；成员失权或账号停用时按画布撤权规则停止。访问回环或私网地址须符合部署的出站白名单，直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。出站前未发出请求、连接未建立或 `/prompt` 返回 4xx 时记为未创建 `FAILED`；已连接后的读写失败、5xx、超时与出站策略拒绝保留 `UNKNOWN`。
+- **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可通过 `promptAgentId` / `promptMaxWaitMillis` 委托个人 Builtin Agent 处理提示词。该任务不使用工具，不绑定 Environment；成员失权或账号停用时按画布撤权规则停止。访问回环或私网地址须符合部署的出站白名单，直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。请求没有发出（包括目标被出站策略拒绝、连接未建立）或 `/prompt` 返回 4xx 时记为未创建 `FAILED`；请求发出后的读写失败、5xx 与超时保留 `UNKNOWN`。
 - **Media（`media`）**：仅配置 `enabled`（默认 `true`），无需凭据或外部图像服务；仅处理已获准读取的存储资源，先读图像头核对单边与总像素上限再解码裁剪输出 PNG。
 - **MiniMax Mavis（`minimax-mavis`）**：采用固定 `CN` / `EN` 区域的 `DeepLink` 两阶段授权与后台租约自动续期。普通配置仅含 `enabled`（默认 `true`），HTTPS 直连固定 IP、不跟随重定向且不确定结果不重放。工具输入 schema 与网关工具目录的请求结构一致，参数原样作为请求体发送；URL 字段接受公开 HTTP(S) 地址或当前会话的 `resource://files/<uuid>`，后者在发送前解析为短期 HTTPS 地址。提供 15 项 `PluginTool`：
   - 搜索与提取：`mavis_web_search`、`mavis_extract_web`、`mavis_image_search`、`mavis_reverse_image`；

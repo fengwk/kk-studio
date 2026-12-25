@@ -7,7 +7,7 @@ package fun.fengwk.kkstudio.platform.plugin;
  *
  * <ul>
  *   <li>{@link PluginAuthRejectedException}：服务端确定性拒绝当前凭据，必须重新登录；
- *   <li>{@link PluginRenewalNotSentException}：可以证明请求根本没有发出（例如本地校验失败），允许有界延迟重试；
+ *   <li>{@link PluginRenewalNotSentException}：可以证明请求根本没有发出（例如本地校验失败或连接未建立），允许有界延迟重试；
  *   <li>其它任何异常：请求可能已经发出但结果未知，Platform 收敛为 {@code REFRESH_UNCERTAIN} 且永不重放。
  * </ul>
  *
