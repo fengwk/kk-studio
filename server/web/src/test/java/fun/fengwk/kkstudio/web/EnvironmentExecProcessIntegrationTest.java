@@ -697,7 +697,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertTrue(output.contains("7"), output);
       assertEquals(List.of("ran"), Files.readAllLines(failureMarker));
       assertEquals(fixtureTarget.id().value(), awaitRelayOpen(relayOpens).environmentId());
-      int initialRelayOpenCount = relayOpens.size();
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
       assertEquals(
           7L,
@@ -743,6 +742,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   + shellQuote(marker.toAbsolutePath().toString())
                   + "; sleep 30; exit 23");
       awaitMarker(marker);
+      int acceptedRelayOpenCount = relayOpens.size();
       UUID startOperationId = awaitEnvironmentOperationId(stopSeed, "EXEC", fixtureTarget.id());
       awaitReceiptReply(
           receiptReplies,
@@ -763,7 +763,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertTrue(cutResult.text().contains("command outcome is unknown"), cutResult.text());
       assertEquals(List.of("accepted"), Files.readAllLines(marker));
       assertEquals(
-          initialRelayOpenCount,
+          acceptedRelayOpenCount,
           relayOpens.size(),
           "Stop must not reopen the accepted target relay");
       ReceiptReply execReceipt =
@@ -1066,7 +1066,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       // Hold off probing until the revoked source Daemon is gone. Only the READY target
       // can supply the exit proof; the source must not settle its own operation.
-      int relayOpenCountBeforeRevoked = relayOpens.size();
       receiptReplies.clear();
       UUID targetGeneration = daemonServer.routeGeneration(fixtureTarget.id()).orElseThrow();
       UUID targetInstance =
@@ -1097,6 +1096,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           revokedSeed,
           "printf 'accepted\\n' >> " + shellQuote(revokedMarker.toString()) + "; sleep 30");
       awaitMarker(revokedMarker);
+      int relayOpenCountBeforeRevoked = relayOpens.size();
       UUID revokedOperation = awaitEnvironmentOperationId(revokedSeed, "EXEC", fixtureTarget.id());
       String revokedId = revokedOperation.toString();
       runtime.stopRevokedTurns(
