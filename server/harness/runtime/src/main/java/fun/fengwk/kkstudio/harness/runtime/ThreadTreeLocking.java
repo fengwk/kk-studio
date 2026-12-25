@@ -1,15 +1,12 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -29,26 +26,15 @@ final class ThreadTreeLocking {
       return Map.of();
     }
     List<UUID> chain = tx.threads().findAncestorChain(threadId);
-    Set<UUID> sessionIds = new LinkedHashSet<>();
-    for (UUID id : chain) {
-      ThreadState state = findInChain(tx, id);
-      sessionIds.add(state.sessionId());
-    }
-    for (UUID sessionId : sessionIds.stream().sorted(UuidOrder.COMPARATOR).toList()) {
-      tx.sessions().lockForKeyShare(sessionId).orElseThrow();
-    }
+    chain.stream()
+        .map(id -> tx.threads().find(id).orElseThrow().sessionId())
+        .distinct()
+        .sorted(UuidOrder.COMPARATOR)
+        .forEach(sessionId -> tx.sessions().lockForKeyShare(sessionId).orElseThrow());
     Map<UUID, ThreadState> locked = new HashMap<>();
-    for (UUID id : chain.stream().distinct().sorted(UuidOrder.COMPARATOR).toList()) {
-      locked.put(id, tx.threads().lock(id).orElseThrow(() -> missingThread(id)));
+    for (UUID id : chain.stream().sorted(UuidOrder.COMPARATOR).toList()) {
+      locked.put(id, tx.threads().lock(id).orElseThrow());
     }
     return locked;
-  }
-
-  private static ThreadState findInChain(HarnessStore.Transaction tx, UUID id) {
-    return tx.threads().find(id).orElseThrow(() -> missingThread(id));
-  }
-
-  private static DomainException missingThread(UUID id) {
-    return DomainException.notFound("thread", "thread " + id + " does not exist");
   }
 }

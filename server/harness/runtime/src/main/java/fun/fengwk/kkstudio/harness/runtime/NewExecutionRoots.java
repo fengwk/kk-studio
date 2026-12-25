@@ -66,9 +66,6 @@ final class NewExecutionRoots {
       requireSameCreation(existing, hash);
       return firstTurn == null ? Optional.empty() : Optional.of(replay(tx, existing, firstTurn));
     }
-    if (tx.sessions().find(sessionId).isPresent()) {
-      throw conflict(HarnessConflictReason.THREAD_ID_REUSED, "Session ID is already in use");
-    }
     var settings =
         firstTurn == null
             ? Objects.requireNonNull(initialSettings, "initialSettings")
@@ -116,9 +113,6 @@ final class NewExecutionRoots {
     if (replay != null) {
       return replay;
     }
-    if (tx.sessions().find(sessionId).isPresent()) {
-      throw idleRootIdReused();
-    }
     var source = lockIdleSource(tx, sourceThreadId);
     Entry cut = requireTurnEndCut(tx, source, turnEndEntryId);
     var settings = VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()));
@@ -157,7 +151,7 @@ final class NewExecutionRoots {
     UUID root = tx.nextId();
     tx.entries().insert(new Entry(root, sessionId, null, new RootPayload(settings), now));
     UUID head = initialHead.apply(root, now);
-    return insertIdleRoot(tx, sessionId, threadId, head, Names.rootThreadName(), hash, null, now);
+    return insertIdleRoot(tx, sessionId, threadId, head, Names.rootThreadName(), hash, now);
   }
 
   static TurnReceipt createBranch(
@@ -212,8 +206,7 @@ final class NewExecutionRoots {
       throw conflict(HarnessConflictReason.THREAD_NAME_CONFLICT, "thread name already exists");
     }
     long authorizationEpoch = tx.freezeAuthorizationEpoch();
-    var thread =
-        insertIdleRoot(tx, source.sessionId(), threadId, cut.id(), name, hash, null, tx.now());
+    var thread = insertIdleRoot(tx, source.sessionId(), threadId, cut.id(), name, hash, tx.now());
     return TurnAdmission.submitFirst(
         tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers, authorizationEpoch);
   }
@@ -294,11 +287,8 @@ final class NewExecutionRoots {
                 null));
   }
 
-  private static void lockTrees(HarnessStore.Transaction tx, UUID first, UUID second) {
-    Stream.of(first, second)
-        .distinct()
-        .sorted(UuidOrder.COMPARATOR)
-        .forEach(tx.threads()::lockTree);
+  private static void lockTrees(HarnessStore.Transaction tx, UUID... ids) {
+    Stream.of(ids).distinct().sorted(UuidOrder.COMPARATOR).forEach(tx.threads()::lockTree);
   }
 
   private static String hash(String kind, UUID threadId, OpeningTurn firstTurn, Object... values) {
@@ -342,7 +332,6 @@ final class NewExecutionRoots {
       UUID headId,
       String name,
       String hash,
-      UUID yoloEnabledBy,
       Instant now) {
     ThreadState thread =
         new ThreadState(
@@ -353,7 +342,7 @@ final class NewExecutionRoots {
             hash,
             name,
             threadId,
-            yoloEnabledBy,
+            null,
             ThreadKind.USER,
             null,
             ThreadExecutionControl.RUNNABLE,
@@ -368,10 +357,7 @@ final class NewExecutionRoots {
 
   private static ThreadState lockAndReplayIdleRoot(
       HarnessStore.Transaction tx, UUID sourceId, UUID targetId, UUID sessionId, String hash) {
-    Stream.of(sourceId, targetId, sessionId)
-        .distinct()
-        .sorted(UuidOrder.COMPARATOR)
-        .forEach(tx.threads()::lockTree);
+    lockTrees(tx, sourceId, targetId, sessionId);
     ThreadState existing = tx.threads().find(targetId).orElse(null);
     if (existing == null) {
       return null;
