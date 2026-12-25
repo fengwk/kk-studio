@@ -122,7 +122,7 @@ class LocalStepDecoderTest {
         () ->
             LocalStepProjectorTest.frame(
                 "text", 2, "\"step\":1,\"text\":\"" + "界".repeat(5462) + "\""));
-    for (String amount : List.of("-1", "NaN", "1.2.3")) {
+    for (String amount : List.of("-1", "NaN", "1.2.3", "1e1000", "9".repeat(33))) {
       assertThrows(
           LocalStepProtocol.ProtocolException.class,
           () ->
@@ -133,5 +133,35 @@ class LocalStepDecoderTest {
                       + amount
                       + "\",\"currency\":\"USD\"}"));
     }
+  }
+
+  /** The decoder accepts only values that history can store unchanged. */
+  @Test
+  void namesAndUsageStayWithinHistoryLimits() {
+    String tool =
+        "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"%s\",\"action\":{\"kind\":\"other\"}";
+    String trigger = "\"trigger\":\"%s\"";
+    String usage =
+        "\"step\":1,\"continues\":false,\"usage\":{\"input\":0,\"output\":2,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":%s}";
+    assertDoesNotThrow(
+        () -> LocalStepProjectorTest.frame("tool", 2, tool.formatted("t".repeat(256))));
+    assertDoesNotThrow(
+        () -> LocalStepProjectorTest.frame("compaction", 2, trigger.formatted("t".repeat(64))));
+    assertDoesNotThrow(() -> LocalStepProjectorTest.frame("step", 2, usage.formatted("2")));
+    for (String name : List.of("t".repeat(257), " t", "t\\n", "")) {
+      assertThrows(
+          LocalStepProtocol.ProtocolException.class,
+          () -> LocalStepProjectorTest.frame("tool", 2, tool.formatted(name)),
+          name);
+    }
+    for (String name : List.of("t".repeat(65), " t", "")) {
+      assertThrows(
+          LocalStepProtocol.ProtocolException.class,
+          () -> LocalStepProjectorTest.frame("compaction", 2, trigger.formatted(name)),
+          name);
+    }
+    assertThrows(
+        LocalStepProtocol.ProtocolException.class,
+        () -> LocalStepProjectorTest.frame("step", 2, usage.formatted("3")));
   }
 }

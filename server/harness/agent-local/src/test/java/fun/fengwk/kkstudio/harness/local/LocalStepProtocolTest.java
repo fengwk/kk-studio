@@ -153,6 +153,7 @@ class LocalStepProtocolTest {
           json.replace("2", "0"),
           json.replace("2", "-1"),
           json.replace("2", "2.5"),
+          json.replace("2", "1e2147483648"),
           json.replace("2", "9223372036854775808"),
           json.replace("\"epoch\"", "null"),
           json.replace("\"epoch\"", "true"),

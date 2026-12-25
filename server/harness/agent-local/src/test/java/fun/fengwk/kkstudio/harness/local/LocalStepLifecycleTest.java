@@ -303,6 +303,19 @@ class LocalStepLifecycleTest {
       assertEquals("error", error.errorMessage());
       assertTrue(error.contents().isEmpty());
     }
+    var codes = new LinkedHashMap<String, String>();
+    codes.put(null, "LOCAL_TURN_FAILED");
+    codes.put(" ", "LOCAL_TURN_FAILED");
+    codes.put("operation-failed", "OPERATION_FAILED");
+    codes.put("1", "LOCAL_1");
+    codes.put("c".repeat(70), "C".repeat(64));
+    codes.forEach(
+        (code, expected) -> {
+          var outcome = new LocalStepFrame.Outcome("failed", code, " ");
+          var error = closes(run(new LocalStepFrame.Ended("e", 1, outcome))).getFirst();
+          assertEquals(expected, error.errorCode());
+          assertEquals("Local execution failed.", error.errorMessage());
+        });
     var handled = run(end("handled"));
     assertEquals("LOCAL_INPUT_HANDLED", closes(handled).getFirst().errorCode());
     assertTrue(closes(handled).getFirst().errorMessage().contains("handled"));

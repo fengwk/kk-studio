@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -290,7 +291,7 @@ public final class LocalStepProjector {
                   : "The local runtime accepted this message but ended before replying."
               : handled
                   ? "The local runtime handled this input itself without a model reply."
-                  : ending.message();
+                  : historyErrorMessage(ending.message());
       boolean stopped = unanswered && ending.kind().equals("aborted");
       actions.add(
           new LocalStepAction.CloseStep(
@@ -636,8 +637,8 @@ public final class LocalStepProjector {
     if (input != null) {
       try {
         arguments = HarnessJson.STRICT_DECIMAL.readTree(input);
-      } catch (JacksonException e) {
-        /* Native input may be plain text. */
+      } catch (JacksonException | NumberFormatException e) {
+        /* Native input may be plain text; Jackson reports numbers beyond BigDecimal separately. */
       }
     }
     if (arguments == null || !arguments.isObject()) {
@@ -716,11 +717,18 @@ public final class LocalStepProjector {
   }
 
   private static String historyErrorCode(String code) {
-    if (code == null) {
+    if (code == null || code.isBlank()) {
       return "LOCAL_TURN_FAILED";
     }
     String normalized = code.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
-    return normalized.matches("[A-Z][A-Z0-9_]*") ? normalized : "LOCAL_" + normalized;
+    if (!normalized.matches("[A-Z][A-Z0-9_]*")) {
+      normalized = "LOCAL_" + normalized;
+    }
+    return normalized.substring(0, Math.min(AssistantError.CODE_MAX_LENGTH, normalized.length()));
+  }
+
+  private static String historyErrorMessage(String message) {
+    return message == null || message.isBlank() ? "Local execution failed." : message;
   }
 
   private static LocalStepProtocol.ProtocolException protocol(String message) {

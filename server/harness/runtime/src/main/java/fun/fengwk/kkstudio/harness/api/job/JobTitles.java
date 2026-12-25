@@ -2,9 +2,9 @@ package fun.fengwk.kkstudio.harness.api.job;
 
 import java.util.Objects;
 
-/** Canonical display titles for managed jobs. */
+/** Length and canonical form of the title and activity shown for a managed job. */
 public final class JobTitles {
-  public static final int MAX_LENGTH = 200;
+  private static final int MAX_LENGTH = 200;
 
   private JobTitles() {}
 

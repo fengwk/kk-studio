@@ -21,7 +21,7 @@ public record AssistantError(
 
   private static final Pattern PROVIDER_CODE_PATTERN = Pattern.compile("[A-Za-z0-9_.:-]+");
 
-  private static final int CODE_MAX_LENGTH = 64;
+  public static final int CODE_MAX_LENGTH = 64;
 
   public AssistantError {
     code = requireErrorCode(code);

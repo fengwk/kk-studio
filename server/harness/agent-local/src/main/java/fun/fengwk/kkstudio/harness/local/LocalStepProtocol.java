@@ -5,6 +5,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.text.NullCharacters;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -17,6 +19,7 @@ import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Bridge envelope validation and deterministic tool invocation identity. */
 public final class LocalStepProtocol {
@@ -42,7 +45,7 @@ public final class LocalStepProtocol {
     final JsonNode frame;
     try {
       frame = HarnessJson.STRICT_DECIMAL.readTree(json);
-    } catch (JacksonException e) {
+    } catch (JacksonException | NumberFormatException e) {
       throw new ProtocolException("Invalid frame JSON");
     }
     if (frame == null || !frame.isObject()) {
@@ -124,6 +127,10 @@ public final class LocalStepProtocol {
           "path",
           "questionJson");
 
+  /** Every finite JavaScript number fits; larger exponents would expand into huge decimal text. */
+  private static final Pattern AMOUNT =
+      Pattern.compile("[0-9]{1,32}(?:\\.[0-9]{1,32})?(?:[eE][+-]?[0-9]{1,3})?");
+
   private static void validateRecord(JsonNode node, Class<?> type) {
     if (node == null || !node.isObject()) {
       throw new ProtocolException("Expected object: " + type.getSimpleName());
@@ -150,6 +157,10 @@ public final class LocalStepProtocol {
       if (!allowed.contains(key)) {
         throw new ProtocolException("Unknown field: " + key);
       }
+    }
+    if (type == LocalStepFrame.Usage.class
+        && node.path("reasoning").asLong(0) > node.get("output").asLong()) {
+      throw new ProtocolException("Reasoning tokens exceed output tokens");
     }
   }
 
@@ -197,11 +208,13 @@ public final class LocalStepProtocol {
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit
         || (Set.of("title", "activity").contains(key) && !JobTitles.withinLimit(text))
+        || (key.equals("tool") && !canonicalName(text, ToolResultMetadata.TOOL_NAME_MAX_LENGTH))
+        || (key.equals("trigger")
+            && !canonicalName(text, NativeCompactionPayload.TRIGGER_MAX_LENGTH))
         || (Set.of(
                     "callId",
                     "jobId",
                     "title",
-                    "tool",
                     "nativeSessionId",
                     "requestId",
                     "currency",
@@ -246,7 +259,7 @@ public final class LocalStepProtocol {
     if (values != null && !values.contains(text)) {
       throw new ProtocolException("Invalid enum: " + key);
     }
-    if (key.equals("amount") && !text.matches("[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")) {
+    if (key.equals("amount") && !AMOUNT.matcher(text).matches()) {
       throw new ProtocolException("Invalid amount");
     }
     if (key.equals("startedAt") || key.equals("endedAt")) {
@@ -256,6 +269,10 @@ public final class LocalStepProtocol {
         throw new ProtocolException("Invalid timestamp: " + key);
       }
     }
+  }
+
+  private static boolean canonicalName(String text, int limit) {
+    return !text.isBlank() && text.equals(text.strip()) && text.length() <= limit;
   }
 
   private static void rejectIdentifiers(JsonNode frame) {

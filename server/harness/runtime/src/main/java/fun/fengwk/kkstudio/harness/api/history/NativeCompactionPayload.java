@@ -15,8 +15,11 @@ public record NativeCompactionPayload(
     String nativeTailId)
     implements EntryPayload {
 
+  /** trigger 的字符上限。 */
+  public static final int TRIGGER_MAX_LENGTH = 64;
+
   public NativeCompactionPayload {
-    text(trigger, 64, false);
+    text(trigger, TRIGGER_MAX_LENGTH, false);
     text(nativeHeadId, 256, true);
     text(nativeAnchorId, 256, true);
     text(nativeTailId, 256, true);

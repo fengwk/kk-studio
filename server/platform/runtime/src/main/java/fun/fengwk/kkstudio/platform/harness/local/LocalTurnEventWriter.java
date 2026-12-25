@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.local.LocalStepAction;
+import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
 import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
 import fun.fengwk.kkstudio.harness.local.LocalStepProjector;
 import fun.fengwk.kkstudio.harness.local.LocalStepProtocol;
@@ -17,9 +18,11 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Applies Local runtime events to the turn projection and publishes output deltas. */
@@ -64,6 +67,10 @@ final class LocalTurnEventWriter {
           LocalStepFrame frame = null;
           try {
             frame = LocalStepProtocol.decode(event.json());
+            if (frame instanceof LocalStepFrame.Input input
+                && !awaitsReply(work, checkpoint, actions, input.requestId())) {
+              throw new LocalStepProtocol.ProtocolException("Unexpected input acknowledgement");
+            }
             var projected = checkpoint;
             if (frame instanceof LocalStepFrame.Ended) {
               projected = projector.includePendingInputs(checkpoint, pendingInputs(work, actions));
@@ -150,13 +157,31 @@ final class LocalTurnEventWriter {
 
   static Map<String, String> pendingInputs(LocalTurnWork work, List<LocalStepAction> actions) {
     var pending = new LinkedHashMap<>(LocalStepProjector.pendingInputs(work.data, work.queued));
+    pending.keySet().removeAll(openedInputs(actions));
+    return pending;
+  }
+
+  /** 原生确认只能指向仍在排队、且尚未确认或写入步骤的插话；历史按它查找命令。 */
+  private static boolean awaitsReply(
+      LocalTurnWork work,
+      LocalStepCheckpoint checkpoint,
+      List<LocalStepAction> actions,
+      String requestId) {
+    return !checkpoint.pendingInputs().contains(requestId)
+        && !openedInputs(actions).contains(requestId)
+        && work.queued.stream()
+            .anyMatch(command -> requestId.equals("steer:" + command.sequence()));
+  }
+
+  private static Set<String> openedInputs(List<LocalStepAction> actions) {
+    var opened = new HashSet<String>();
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open
           && open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
-        steer.requestIds().forEach(pending::remove);
+        opened.addAll(steer.requestIds());
       }
     }
-    return pending;
+    return opened;
   }
 
   static void appendDelta(
