@@ -47,11 +47,7 @@ class ConfigSyncParserTest {
 
   @Test
   void daemonConfigIsRequiredAndDeepKnownInvalidIsNotSkipped() {
-    assertThrows(
-        DomainException.class,
-        () ->
-            parse(
-                "environments:\n  - name: env\n    registrationTokenHash: f21d92ece713505af79fce6804dafd72b239be0d023924c022006c892bdf4d42\n"));
+    assertThrows(DomainException.class, () -> parse("environments:\n  - name: env\n"));
     String valid = ConfigSyncFixtures.resourceYaml("environment-card.yaml");
     var environment = parse(valid).environments().get(0);
     assertNotNull(environment.daemonConfig());
@@ -85,17 +81,7 @@ class ConfigSyncParserTest {
   }
 
   @Test
-  void removedOldInstallShapeIsValidationFailureAndUnknownSettingsSectionsAreSkipped() {
-    String oldEnvironment =
-        "environments:\n"
-            + "  - name: env\n"
-            + "    registrationTokenHash: f21d92ece713505af79fce6804dafd72b239be0d023924c022006c892bdf4d42\n"
-            + "    installConfig:\n"
-            + "      operatingSystem: linux\n";
-    assertThrows(DomainException.class, () -> parse(oldEnvironment));
-    assertThrows(
-        DomainException.class,
-        () -> parse(oldEnvironment.replace("installConfig:", "daemonConfig:")));
+  void settingsSectionAndUnknownEnvironmentFieldAreRejected() {
     assertThrows(DomainException.class, () -> parse("settings: {}\n"));
     assertThrows(
         DomainException.class,
@@ -396,6 +382,9 @@ class ConfigSyncParserTest {
                 + "    subagents: []\n"
                 + "    bogus: 1\n");
     assertTrue(agent.agents().isEmpty());
+    assertEquals(1, agent.skipped().size());
+    assertEquals(ConfigSyncKind.AGENTS, agent.skipped().get(0).getKind());
+    assertTrue(agent.skipped().get(0).getReason().contains("unsupported field"));
 
     assertThrows(
         DomainException.class,
@@ -403,7 +392,6 @@ class ConfigSyncParserTest {
             parse(
                 "environments:\n"
                     + "  - name: env\n"
-                    + "    registrationTokenHash: 1a7674eb4ee78df7e1ac439a93c3fa8e3c945784d4dec9fd8e3011738b2f1d62\n"
                     + "    daemonConfig:\n"
                     + "      bashExecutable: null\n"
                     + "      lsp: null\n"
@@ -411,29 +399,7 @@ class ConfigSyncParserTest {
                     + "    bogus: 1\n"));
   }
 
-  /**
-   * Old nested execution data is rejected as an unsupported field beside valid flat Agent fields.
-   */
-  @Test
-  void nestedAgentExecutionIsUnknownField() {
-    ConfigSyncParser.ParsedDocument parsed =
-        parse(
-            "agents:\n"
-                + "  - name: a\n"
-                + "    driver: builtin\n"
-                + "    defaultModelName: m\n"
-                + "    variant: fast\n"
-                + "    tools: []\n"
-                + "    skills: []\n"
-                + "    subagents: []\n"
-                + "    execution: {driver: builtin, settings: {modelName: m}}\n");
-    assertTrue(parsed.agents().isEmpty());
-    assertEquals(1, parsed.skipped().size());
-    assertEquals(ConfigSyncKind.AGENTS, parsed.skipped().get(0).getKind());
-    assertTrue(parsed.skipped().get(0).getReason().contains("unsupported field"));
-  }
-
-  /** 未知嵌套 config 字段不能掩盖当前必填字段缺失：只有 obsolete、缺 limit/abilities/pricing/variants 必须硬拒绝。 */
+  /** 未知嵌套 config 字段不能掩盖当前必填字段缺失：缺 limit/abilities/pricing/variants 必须硬拒绝。 */
   @Test
   void unknownNestedConfigWithMissingMandatoryFieldsIsRejected() {
     String yaml =
@@ -444,25 +410,13 @@ class ConfigSyncParserTest {
             + "    name: m\n"
             + "    modelId: gpt\n"
             + "    config:\n"
-            + "      obsolete: 1\n";
+            + "      bogus: 1\n";
     assertThrows(DomainException.class, () -> parse(yaml));
   }
 
-  /** 未知条目字段不能掩盖 known 非法值/缺必填：环境空 token 与 model 空 modelId 都必须硬拒绝。 */
+  /** 未知条目字段不能掩盖已知字段的非法值：model 的 modelId 为空时必须硬拒绝，而不是跳过条目。 */
   @Test
   void unknownEntryFieldWithKnownInvalidValueIsRejected() {
-    assertThrows(
-        DomainException.class,
-        () ->
-            parse(
-                "environments:\n"
-                    + "  - name: env\n"
-                    + "    registrationTokenHash: ''\n"
-                    + "    daemonConfig:\n"
-                    + "      bashExecutable: null\n"
-                    + "      lsp: null\n"
-                    + "      proxyUrl: null\n"
-                    + "    bogus: 1\n"));
     assertThrows(
         DomainException.class,
         () ->

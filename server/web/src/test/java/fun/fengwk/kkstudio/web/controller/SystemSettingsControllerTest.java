@@ -10,8 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -266,15 +264,13 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(status().isBadRequest());
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"temporaryResourceTtlSeconds", "temporaryResourceCleanupIntervalSeconds"})
-  public void putWithRemovedTemporaryResourceFieldReturns400(String removedField) throws Exception {
+  @Test
+  public void putWithUnknownNestedFieldReturns400() throws Exception {
     String body =
         bodyFromGet(
             update -> {
               update.put("expectedVersion", "0");
-              String value = removedField.equals("temporaryResourceTtlSeconds") ? "259200" : "1800";
-              update.withObject("storageMedia").put(removedField, value);
+              update.withObject("storageMedia").put("bogusField", "1800");
             });
     mockMvc
         .perform(

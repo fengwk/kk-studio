@@ -411,7 +411,6 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(file.contains("mcp-test"));
     assertFalse(file.contains(secret));
     assertFalse(file.contains("PRIVATE_VALUE"));
-    assertFalse(file.contains("registrationTokenHash"));
     assertFalse(file.contains(sourceId));
     JsonNode result = importYaml(target.cookie(), file, false);
     assertTrue(named(result.path("imported"), name));

@@ -98,7 +98,7 @@ class MiniMaxMavisToolExecutionTest {
 
   @Test
   void invalidJsonAndSchemaMismatchesAreRejectedBeforeTransport() throws InterruptedException {
-    // Standalone execution must keep the validation previously applied before Harness dispatched.
+    // The tool validates its own arguments instead of relying on the caller.
     for (String json :
         List.of(
             "{",

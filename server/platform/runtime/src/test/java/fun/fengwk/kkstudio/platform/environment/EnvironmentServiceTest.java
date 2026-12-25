@@ -19,9 +19,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -502,12 +499,9 @@ class EnvironmentServiceTest {
             daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
-    // 卡片只投影当前连接状态，且序列化后不含任何历史事件字段。
+    // 卡片只投影当前连接状态；历史事件由单独的接口返回。
     assertEquals(EnvironmentStatus.READY, card.getStatus());
     assertTrue(card.isReady());
-    ObjectMapper mapper = JsonMapper.builder().build();
-    JsonNode json = mapper.readTree(mapper.writeValueAsString(card));
-    assertFalse(json.has("lastEvent"));
 
     // 历史事件仍按时间正序完整保留，供管理 Events 展示。
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));

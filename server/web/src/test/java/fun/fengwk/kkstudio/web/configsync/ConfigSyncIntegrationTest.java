@@ -83,7 +83,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   }
 
   @Test
-  void exportOmitsCredentialIdentityAndSharedSettingsAndRejectsLegacyFormat() throws Exception {
+  void exportOmitsCredentialIdentityAndSharedSettings() throws Exception {
     String name = "sync_secret_" + unique();
     String credential = "portable-secret-" + unique();
     JsonNode created =
@@ -107,8 +107,12 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertFalse(yaml.contains("owner_user_id"));
     assertFalse(yaml.contains("allowedPrivateDestinations"));
     assertFalse(yaml.contains("system-settings-v1"));
+  }
 
-    MvcResult legacy =
+  /** 没有格式标识的文件被拒绝，错误响应不回显文件内容。 */
+  @Test
+  void importRejectsFileWithoutFormatMarkerWithoutEchoingIt() throws Exception {
+    MvcResult rejected =
         mockMvc
             .perform(
                 post("/api/me/config-sync/check-import")
@@ -116,7 +120,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
                     .content(objectMapper.writeValueAsString(Map.of("yaml", "providers: []\n"))))
             .andExpect(status().isBadRequest())
             .andReturn();
-    assertFalse(body(legacy).contains("providers: []"));
+    assertFalse(body(rejected).contains("providers: []"));
   }
 
   /** Provider 导出保持默认超时与重试覆盖形状；导入未配置超时落空列，显式空数组保持禁用。 */

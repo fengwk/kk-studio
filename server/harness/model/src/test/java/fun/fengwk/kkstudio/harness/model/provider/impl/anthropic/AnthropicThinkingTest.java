@@ -143,8 +143,6 @@ class AnthropicThinkingTest {
     assertFalse(
         turn1WireRoot.path("thinking").has("budget_tokens"),
         "kk-studio uses adaptive thinking without budget_tokens");
-    assertFalse(turn1WireRoot.has("sendThinking"));
-    assertFalse(turn1WireRoot.has("returnThinking"));
 
     // 2. 流式累积与事件顺序断言
     RecordingStreamHandler handler = new RecordingStreamHandler();

@@ -138,7 +138,7 @@ class AssistantHistoryFallbackWireTest {
                 new TextMessageContent(TEXT),
                 new ToolCallMessageContent("call-native", "lookup", "lookup", "{}"),
                 new ToolCallMessageContent(
-                    "call-legacy", "bash", "bash", "{\"cmd\":\"ls\"}", "run bash")));
+                    "call-unbound", "bash", "bash", "{\"cmd\":\"ls\"}", "run bash")));
     AgentMessage nativeResult =
         new AgentMessage(
             AgentMessageRole.TOOL,
@@ -151,7 +151,7 @@ class AssistantHistoryFallbackWireTest {
                     false,
                     "{}")));
 
-    // 当前 request 无 bash binding，旧调用及其 arguments 仍须保留为原生调用。
+    // 当前 request 没有 bash binding，历史中的调用及其参数仍须保留为原生调用。
     List<ProviderMessage> projected =
         new ProviderMessageProjector()
             .projectSources(
@@ -178,7 +178,7 @@ class AssistantHistoryFallbackWireTest {
     String text = wire.toString();
     assertTrue(text.contains("lookup"), "native call must survive into the wire: " + text);
     assertTrue(text.contains(TEXT), "assistant text must survive into the wire");
-    assertTrue(text.contains("call-legacy"), "historical tool-call identity must be preserved");
+    assertTrue(text.contains("call-unbound"), "historical tool-call identity must be preserved");
     assertTrue(text.contains("bash"), "historical tool name must be preserved");
     assertTrue(text.contains("ls"), "historical tool arguments must be preserved");
   }

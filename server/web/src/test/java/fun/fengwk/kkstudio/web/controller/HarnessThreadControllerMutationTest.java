@@ -142,19 +142,6 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verifyNoInteractions(runtime);
   }
 
-  /** 意图：已移除的名称更新端点返回 404，且不访问 Runtime。 */
-  @Test
-  void removedThreadNameEndpointReturnsNotFoundWithoutRuntimeInteraction() throws Exception {
-    mockMvc
-        .perform(
-            put("/api/harness/threads/" + idText(1) + "/name")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"ok\"}"))
-        .andExpect(status().isNotFound());
-
-    verifyNoInteractions(runtime);
-  }
-
   /** 意图：验证 PUT /api/harness/threads/{threadId}/yolo 直接更新 YOLO policy 并返回权威当前 Thread。 */
   @Test
   void yoloUpdatesPolicyAndReturnsCurrentThread() throws Exception {

@@ -75,9 +75,9 @@ class InputValidatorTest {
         () -> InputValidator.validate("{\"name\":\"ok\",\"tags\":[],\"state\":\"ok\"}", schema));
   }
 
-  /** Existing one- and two-argument schema constructors keep strings and arrays unbounded. */
+  /** Strings and arrays without declared bounds accept any length. */
   @Test
-  void preservesUnboundedLegacySchemas() {
+  void acceptsAnyLengthWithoutBounds() {
     InputSchema schema =
         new InputSchema(
             "unbounded",

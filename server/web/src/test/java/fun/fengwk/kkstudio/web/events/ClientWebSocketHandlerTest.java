@@ -395,8 +395,8 @@ class ClientWebSocketHandlerTest {
         .sendBinary(any(), any());
     doAnswer(
             invocation -> {
-              // Observe at the close call itself: previously cleanup waited for the events-loop
-              // finally.
+              // Observe at the close call itself: cleanup must be done by then, not only in the
+              // events-loop finally.
               stateAtClose.complete(
                   released.get()
                       && identities.stream()

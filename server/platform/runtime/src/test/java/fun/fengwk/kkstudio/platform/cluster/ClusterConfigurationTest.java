@@ -45,7 +45,7 @@ class ClusterConfigurationTest {
       assertNotNull(context.getBean(ClusterNodeRegistry.class));
       assertNotNull(context.getBean(ClusterInternalAuthentication.class));
       HttpClient client = context.getBean("clusterInternalHttpClient", HttpClient.class);
-      // Previously the selector was absent, so routing inherited the JVM default proxy.
+      // Without an explicit selector, node traffic would inherit the JVM default proxy.
       assertEquals(
           List.of(Proxy.NO_PROXY),
           client.proxy().orElseThrow().select(URI.create("https://cluster-node.example")));

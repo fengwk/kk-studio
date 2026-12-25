@@ -161,8 +161,6 @@ class ConfigSyncExporterTest {
     assertEquals(List.of("tool"), builtinEntry.get("tools"));
     assertEquals(List.of("skill"), builtinEntry.get("skills"));
     assertFalse(builtinEntry.containsKey("useProjectSkills"));
-    assertFalse(builtinEntry.containsKey("execution"));
-    assertFalse(builtinEntry.containsKey("config"));
 
     Map<String, Object> localEntry = agents.get(1);
     assertEquals("local", localEntry.get("driver"));
@@ -176,8 +174,6 @@ class ConfigSyncExporterTest {
     assertEquals(true, localEntry.get("useProjectSkills"));
     assertFalse(localEntry.containsKey("environmentId"));
     assertFalse(localEntry.containsKey("defaultModelName"));
-    assertFalse(localEntry.containsKey("execution"));
-    assertFalse(localEntry.containsKey("config"));
   }
 
   @Test
@@ -193,13 +189,19 @@ class ConfigSyncExporterTest {
     @SuppressWarnings("unchecked")
     Map<String, Object> providerEntry =
         ((List<Map<String, Object>>) document.get("providers")).get(0);
-    assertFalse(providerEntry.containsKey("credential"));
-    assertFalse(providerEntry.containsKey("id"));
-    assertFalse(providerEntry.containsKey("ownerUserId"));
+    assertEquals(
+        Set.of(
+            "name",
+            "providerType",
+            "baseUrl",
+            "modelCallTimeoutMillis",
+            "modelCallIdleTimeoutMillis"),
+        providerEntry.keySet());
 
     @SuppressWarnings("unchecked")
     Map<String, Object> environmentEntry =
         ((List<Map<String, Object>>) document.get("environments")).get(0);
+    assertEquals(Set.of("name", "note", "daemonConfig"), environmentEntry.keySet());
     assertEquals("env", environmentEntry.get("name"));
     Map<?, ?> daemonConfig = (Map<?, ?>) environmentEntry.get("daemonConfig");
     assertEquals(
@@ -211,10 +213,6 @@ class ConfigSyncExporterTest {
             "builtinAgentsMdPaths",
             "localAgent"),
         daemonConfig.keySet());
-    assertFalse(environmentEntry.containsKey("registrationToken"));
-    assertFalse(environmentEntry.containsKey("registrationTokenHash"));
-    assertFalse(environmentEntry.containsKey("id"));
-    assertFalse(environmentEntry.containsKey("version"));
     assertFalse(document.containsKey("settings"));
     assertFalse(text.contains("secret-key"));
     assertFalse(text.contains("token-env"));

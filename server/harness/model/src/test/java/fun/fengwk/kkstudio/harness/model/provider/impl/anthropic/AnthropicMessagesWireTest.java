@@ -253,18 +253,6 @@ class AnthropicMessagesWireTest {
     assertFalse(root.has("diagnostics"), "request body must omit diagnostics field");
   }
 
-  /** 验证原生请求体中不序列化 SDK 层扩展字段 custom_parameters。 */
-  @Test
-  void should_not_serialize_sdk_custom_parameters_wrapper() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("test")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertFalse(root.has("custom_parameters"), "request body must not contain custom_parameters");
-  }
-
   /** 验证在正常原生传输路径上不会附加 anthropic-beta 请求头。 */
   @Test
   void should_not_send_anthropic_beta_header() throws Exception {

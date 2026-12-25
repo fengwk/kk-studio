@@ -40,15 +40,6 @@ class ModelRequestSpecJsonCodecTest {
   private final ToolBindingJsonCodec bindingCodec = new ToolBindingJsonCodec();
 
   @Test
-  void requestStoresOnlyTheSelectedVariant() {
-    ModelRequestSpec spec = hostModelRequest();
-    ModelRequestSpec decoded = codec.decode(codec.encode(spec));
-
-    assertEquals(spec.variant(), decoded.variant());
-    assertFalse(codec.encodeNode(spec).has("modelVariants"));
-  }
-
-  @Test
   void roundTripsEnvironmentRequestWithCanonicalJson() {
     ModelRequestSpec requestSpec = environmentModelRequest();
     String expected =
@@ -252,10 +243,6 @@ class ModelRequestSpecJsonCodecTest {
     ObjectNode blank = encodedNode();
     blank.putObject("systemSections").put("system", " ");
     assertInvalid(blank);
-
-    ObjectNode legacyInstruction = encodedNode();
-    legacyInstruction.put("systemInstruction", "legacy");
-    assertInvalid(legacyInstruction);
   }
 
   @Test

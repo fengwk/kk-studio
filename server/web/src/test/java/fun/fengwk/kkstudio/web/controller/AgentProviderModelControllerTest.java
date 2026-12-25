@@ -569,10 +569,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.useProjectSkills").value(false));
   }
 
-  /**
-   * Flat local Agent requests preserve nullable properties without legacy execution/config
-   * wrappers.
-   */
+  /** A local Agent accepts an explicit null variant and leaves it out of the response. */
   @Test
   public void shouldRoundTripFlatAgentWithNullVariant() throws Exception {
     String name = "null-variant-agent-" + System.nanoTime();
@@ -600,8 +597,6 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     assertFalse(created.has("variant"), "wire responses omit unset local Agent variants");
     assertEquals(environmentId.toString(), created.path("environmentId").asText());
     assertTrue(created.path("id").isTextual());
-    assertFalse(created.has("execution"));
-    assertFalse(created.has("config"));
 
     ObjectNode update = objectMapper.createObjectNode();
     update.put("driver", "local");

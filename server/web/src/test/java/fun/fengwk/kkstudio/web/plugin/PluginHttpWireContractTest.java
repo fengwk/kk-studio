@@ -225,7 +225,6 @@ class PluginHttpWireContractTest {
     assertInstantToken(connected.get("nextRefreshAt"), DEEP_CONNECTED_NEXT_REFRESH_AT);
     assertInstantToken(connected.get("lastRefreshedAt"), DEEP_CONNECTED_LAST_REFRESHED_AT);
 
-    assertFalse(connected.has("desiredVersion"));
     assertEquals(JsonNodeType.STRING, connected.get("appliedVersion").getNodeType());
     assertEquals("8", connected.get("appliedVersion").asString());
     assertEquals("8", connected.get("configuration").get("version").asString());

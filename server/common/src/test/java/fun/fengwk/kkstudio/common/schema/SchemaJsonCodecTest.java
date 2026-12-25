@@ -90,11 +90,11 @@ class SchemaJsonCodecTest {
     assertEquals(original, codec.decode(json));
   }
 
-  /** Legacy constructors remain unbounded; bounded values reject negative bounds. */
+  /** Omitted bounds mean unbounded, and negative bounds are rejected. */
   @Test
-  void preservesUnboundedConstructorsAndRejectsNegativeBounds() {
-    assertNull(new StringSchema("legacy").minLength());
-    assertNull(new ArraySchema("legacy", new StringSchema(null)).maxItems());
+  void omittedBoundsAreUnboundedAndNegativeBoundsAreRejected() {
+    assertNull(new StringSchema("unbounded").minLength());
+    assertNull(new ArraySchema("unbounded", new StringSchema(null)).maxItems());
     assertThrows(IllegalArgumentException.class, () -> new StringSchema("invalid", -1));
     assertThrows(
         IllegalArgumentException.class,

@@ -64,7 +64,7 @@ class HarnessHttpDtoContractTest {
         () ->
             STRICT_MAPPER.readValue(
                 """
-                {"type": "TEXT", "text": "hi", "legacy": true}
+                {"type": "TEXT", "text": "hi", "bogus": true}
                 """,
                 HarnessUserMessageContentDTO.class));
   }

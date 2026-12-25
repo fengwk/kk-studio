@@ -75,7 +75,7 @@ class HarnessPlacementQueryPostgresTest {
     command(cancelled, actor, 1, 8, null, true);
     command(unrelated, otherActor, 1, 9, null, false);
 
-    // Applied commands no longer carry payload identity; only queued commands contribute here.
+    // Applied commands carry no payload identity, so only queued commands contribute here.
     assertEquals(List.of(queued, applied, branch, started), recentIds(actor, 50));
     assertEquals(List.of(queued), recentIds(actor, 1));
     assertEquals(List.of(), recentIds(UUID.randomUUID(), 50));

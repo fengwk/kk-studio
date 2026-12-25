@@ -20,10 +20,28 @@ import tools.jackson.databind.JsonNode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** PostgreSQL-backed HTTP tests for the Environment card resource, independent of config sync. */
 class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
+  /** 带备注且从未连接的卡片返回的全部字段：没有任何凭据，空的可选字段不出现。 */
+  private static final Set<String> CARD_FIELDS =
+      Set.of(
+          "id",
+          "name",
+          "note",
+          "relayOnly",
+          "daemonConfig",
+          "status",
+          "ready",
+          "statusExpiresAt",
+          "configurationProblems",
+          "capabilities",
+          "version",
+          "createdAt",
+          "updatedAt");
+
   @Autowired private JdbcTemplate jdbc;
 
   /** 在同一张卡片上验证陈旧 CAS、绑定码签发与先归档再删除的生命周期。 */
@@ -37,9 +55,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("/bin/bash", created.at("/daemonConfig/bashExecutable").asText());
     assertEquals("http://127.0.0.1:7890", created.at("/daemonConfig/proxyUrl").asText());
     assertEquals("jdtls", created.at("/daemonConfig/lsp/servers/jdtls/command/0").asText());
-    assertFalse(created.has("installConfig"));
-    assertFalse(created.has("registrationToken"));
-    assertFalse(created.has("daemonToken"));
+    assertEquals(CARD_FIELDS, Set.copyOf(created.propertyNames()));
     assertEquals("host note", storedNote(id));
     assertEquals(0, storedVersion(id));
     JsonNode stored = storedConfig(id);
@@ -49,12 +65,12 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     JsonNode read = getData(path);
     assertEquals("host note", read.path("note").asText());
     assertEquals(created.path("daemonConfig"), read.path("daemonConfig"));
-    assertFalse(read.has("registrationToken"));
+    assertEquals(CARD_FIELDS, Set.copyOf(read.propertyNames()));
 
     JsonNode listed = getData("/api/platform/environments").get(0);
     assertEquals(read.path("note"), listed.path("note"));
     assertEquals(read.path("daemonConfig"), listed.path("daemonConfig"));
-    assertFalse(listed.has("registrationToken"));
+    assertEquals(CARD_FIELDS, Set.copyOf(listed.propertyNames()));
 
     JsonNode updated = putData(path, update("0", "updated note", changedConfig()));
     assertEquals(1, updated.path("version").asInt());

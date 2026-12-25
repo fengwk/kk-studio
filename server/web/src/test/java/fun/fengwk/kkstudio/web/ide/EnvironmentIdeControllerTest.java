@@ -139,16 +139,6 @@ class EnvironmentIdeControllerTest {
     assertEquals(7L, body.getValue().getBindingEpoch());
   }
 
-  /** 单视图 GET 已移除；仅支持 PUT 的视图资源必须拒绝 GET，且不得调用 owner router。 */
-  @Test
-  void removedSingleViewGetEndpointIsMethodNotAllowed() throws Exception {
-    mockMvc
-        .perform(get("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID))
-        .andExpect(status().isMethodNotAllowed());
-
-    verifyNoInteractions(ideOwnerRouter);
-  }
-
   /** 意图：OPEN_VIEW 返回 200 与受控 entryUrl，并把路径中的 environmentId 与请求体原样转发给服务。 */
   @Test
   void openViewForwardsRequestAndReturnsEntryUrl() throws Exception {

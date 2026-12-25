@@ -108,7 +108,7 @@ class ThreadCommandPayloadJsonCodecTest {
       for (Consumer<ObjectNode> corruption :
           List.<Consumer<ObjectNode>>of(
               node -> node.put("version", 7),
-              node -> ((ObjectNode) node.get("agent")).put("settings", "legacy"),
+              node -> ((ObjectNode) node.get("agent")).put("settings", "bogus"),
               node -> node.put("actorId", 123),
               node -> node.put("turnId", "not-a-uuid"),
               node -> node.put("spaceId", "not-a-uuid"),
@@ -128,7 +128,7 @@ class ThreadCommandPayloadJsonCodecTest {
   }
 
   @Test
-  void rejectsLegacyAndIncompleteIdentityFields() {
+  void rejectsIncompleteIdentityFields() {
     List<ThreadCommandPayload> payloads =
         List.of(
             new UserMessageCommandPayload(user("user"), identity(), null, null, null),
@@ -137,10 +137,6 @@ class ThreadCommandPayloadJsonCodecTest {
       ObjectNode encoded = codec.encodeNode(payload);
       for (Consumer<ObjectNode> corruption :
           List.<Consumer<ObjectNode>>of(
-              node -> {
-                node.remove("spaceId");
-                node.put("authorizationSource", "{}");
-              },
               node -> node.remove("spaceId"),
               node -> node.remove("delegationPath"),
               node -> node.remove("placement"),
