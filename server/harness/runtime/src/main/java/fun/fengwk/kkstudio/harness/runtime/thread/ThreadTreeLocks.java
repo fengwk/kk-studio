@@ -12,7 +12,7 @@ import java.util.UUID;
  *
  * <p>经核实，{@code HarnessStore.Transaction#lockThread} 只对目标 {@code harness_thread} 行取 {@code FOR
  * UPDATE}，不会额外先取 Session {@code KEY SHARE}；单实体控制只需要这一把 own Thread 行锁，不要为补锁序而额外获取 Session 或祖先 Thread
- * 锁。
+ * 锁。例外是随后会写入外键引用 Session 的行：外键检查同样锁定 Session，必须在 Thread 之前先取其 {@code KEY SHARE}。
  */
 public final class ThreadTreeLocks {
 

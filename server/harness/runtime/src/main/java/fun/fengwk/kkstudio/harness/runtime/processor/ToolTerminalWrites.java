@@ -35,7 +35,8 @@ import java.util.UUID;
  * Tool execution 的 durable 终态写入：RUNNING 登记、retry 回退、成功结果物化与失败 / 取消 / 未知收敛。
  *
  * <p>每个写入都在自己的短事务内按本 Thread 行 -&gt; ToolInvocation -&gt; claimed Work 加锁，校验 status + attempt
- * 后写回；任一步不满足即完整 no-op（返回 false）。事务之外不做任何持久化，也绝不重放外部副作用。
+ * 后写回；任一步不满足即完整 no-op（返回 false）。成功写入会物化引用 Session 的行，因此在 Thread 之前先取 Session {@code KEY
+ * SHARE}。事务之外不做任何持久化，也绝不重放外部副作用。
  */
 @Slf4j
 final class ToolTerminalWrites {
@@ -162,6 +163,12 @@ final class ToolTerminalWrites {
           store.transaction(
               tx -> {
                 Instant now = tx.now();
+                // 未加锁的读取只用于定位不可变的 Session。
+                ThreadState located = tx.threads().find(threadId).orElse(null);
+                if (located == null
+                    || tx.sessions().lockForKeyShare(located.sessionId()).isEmpty()) {
+                  return false;
+                }
                 ThreadState thread = tx.threads().lock(threadId).orElse(null);
                 if (thread == null) {
                   return false;
