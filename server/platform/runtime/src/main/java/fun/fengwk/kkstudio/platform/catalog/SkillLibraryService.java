@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -311,21 +310,25 @@ public class SkillLibraryService {
     }
   }
 
-  /** 按 Blob ID 顺序更新引用，避免共享相同内容的并发保存互相死锁；同一 Blob 先保留后释放。 */
+  /** 先按数据库顺序一次锁定全部引用 Blob，再先保留后释放，避免共享相同内容的并发保存互相死锁。 */
   private void applyBlobChanges(List<BlobChange> changes) {
-    changes.stream()
-        .sorted(
-            Comparator.comparing(BlobChange::blobId)
-                .thenComparing(change -> change.uploadId() == null))
-        .forEach(
-            change -> {
-              if (change.uploadId() == null) {
-                blobs.release(change.blobId());
-              } else {
-                blobs.retain(change.blobId());
-                uploads.delete(change.uploadId());
-              }
-            });
+    blobs.lockBlobs(changes.stream().map(BlobChange::blobId).distinct().toList());
+    List<BlobChange> retained = new ArrayList<>();
+    List<BlobChange> released = new ArrayList<>();
+    for (BlobChange change : changes) {
+      if (change.uploadId() == null) {
+        released.add(change);
+      } else {
+        retained.add(change);
+      }
+    }
+    for (BlobChange change : retained) {
+      blobs.retain(change.blobId());
+      uploads.delete(change.uploadId());
+    }
+    for (BlobChange change : released) {
+      blobs.release(change.blobId());
+    }
   }
 
   private UUID stage(Candidate candidate) {
