@@ -357,8 +357,7 @@ class DeadlineBoundedBlobStreamTest {
 
   private void stubObject(StallingAbortableInputStream source, long contentLength) {
     when(s3StorageService.readObject(eq(KEY), any()))
-        .thenReturn(
-            new S3ObjectStream(source, new S3ObjectMetadata(contentLength, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(contentLength, "text/plain")));
   }
 
   private static ReadDeadline freshDeadline(long millis) {

@@ -125,7 +125,7 @@ public class S3StorageService {
     Assert.isTrue(
         contentLength != null && contentLength >= 0L,
         "S3 HEAD response must report a non-negative content length for key: " + normalizedKey);
-    return new S3ObjectMetadata(contentLength, response.contentType(), response.eTag());
+    return new S3ObjectMetadata(contentLength, response.contentType());
   }
 
   public S3ObjectMetadata headObjectWithChecksum(String key, ReadDeadline deadline) {
@@ -144,8 +144,7 @@ public class S3StorageService {
     Assert.isTrue(
         contentLength != null && contentLength >= 0L,
         "S3 HEAD response must report a non-negative content length for key: " + normalizedKey);
-    return new S3ObjectMetadata(
-        contentLength, response.contentType(), response.eTag(), response.checksumSHA256());
+    return new S3ObjectMetadata(contentLength, response.contentType(), response.checksumSHA256());
   }
 
   public void copyObject(String sourceKey, String targetKey, ReadDeadline deadline) {
@@ -192,9 +191,7 @@ public class S3StorageService {
           "S3 GET response must report a non-negative content length for key: " + normalizedKey);
     }
     return new S3ObjectStream(
-        response,
-        new S3ObjectMetadata(
-            contentLength, response.response().contentType(), response.response().eTag()));
+        response, new S3ObjectMetadata(contentLength, response.response().contentType()));
   }
 
   public void deleteObject(String key) {

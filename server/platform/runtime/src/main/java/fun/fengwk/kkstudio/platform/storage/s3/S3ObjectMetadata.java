@@ -8,11 +8,10 @@ package fun.fengwk.kkstudio.platform.storage.s3;
  *
  * @author fengwk
  */
-public record S3ObjectMetadata(
-    long contentLength, String contentType, String eTag, String checksumSha256) {
+public record S3ObjectMetadata(long contentLength, String contentType, String checksumSha256) {
 
-  public S3ObjectMetadata(long contentLength, String contentType, String eTag) {
-    this(contentLength, contentType, eTag, null);
+  public S3ObjectMetadata(long contentLength, String contentType) {
+    this(contentLength, contentType, null);
   }
 
   public S3ObjectMetadata {

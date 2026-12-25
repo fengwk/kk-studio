@@ -179,8 +179,7 @@ class PlatformCanvasFunctionBlobAccessTest {
       StallingStream content, long contentLength) {
     S3StorageService storage = mock(S3StorageService.class);
     when(storage.readObject(any(), any(ReadDeadline.class)))
-        .thenReturn(
-            new S3ObjectStream(content, new S3ObjectMetadata(contentLength, "image/png", null)));
+        .thenReturn(new S3ObjectStream(content, new S3ObjectMetadata(contentLength, "image/png")));
     return new PlatformCanvasFunctionBlobAccess(storage, mock(StorageBlobManager.class), BUDGET);
   }
 
