@@ -246,9 +246,6 @@ class EnvironmentCapabilityToolTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
             Instant.now(),
             TurnMediaCapabilities.NONE,
             Optional.of(boundEnv));

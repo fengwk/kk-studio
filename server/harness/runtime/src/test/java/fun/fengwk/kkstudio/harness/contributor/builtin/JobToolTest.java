@@ -36,15 +36,7 @@ class JobToolTest {
     var tool = new JobTool(cancel, () -> runtime);
     var context =
         new ToolExecutionContext(
-            UUID.randomUUID(),
-            thread,
-            thread,
-            thread,
-            thread,
-            UUID.randomUUID(),
-            now,
-            TurnMediaCapabilities.NONE,
-            Optional.empty());
+            UUID.randomUUID(), thread, thread, now, TurnMediaCapabilities.NONE, Optional.empty());
     var result =
         tool.execute(
                 new ToolExecutionRequest(

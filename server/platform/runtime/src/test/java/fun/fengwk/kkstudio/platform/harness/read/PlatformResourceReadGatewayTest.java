@@ -143,10 +143,7 @@ class PlatformResourceReadGatewayTest {
     return new ToolExecutionContext(
         UUID.fromString("33333333-4444-5555-6666-777777777777"),
         UUID.fromString("44444444-5555-6666-7777-888888888888"),
-        sessionId,
-        UUID.fromString("55555555-6666-7777-8888-999999999999"),
         rootSessionId,
-        UUID.fromString("66666666-7777-8888-9999-aaaaaaaaaaaa"),
         Instant.parse("2026-01-01T00:00:00Z"),
         TurnMediaCapabilities.NONE,
         Optional.empty());

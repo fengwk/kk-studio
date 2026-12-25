@@ -153,7 +153,7 @@ final class ToolPrepare {
   }
 
   /**
-   * 冻结本次执行的上下文事实：Thread 自身会话、不可变执行根与其会话、该调用的 assistant 分支入口，以及发起该调用的模型请求的消费者媒体能力。
+   * 冻结本次执行的上下文事实：Thread、不可变执行根的会话，以及发起该调用的模型请求的消费者媒体能力。
    *
    * <p>事实全部来自当前已锁定 Thread 与该调用 assistant path 的同一事务读取，因此 admission 与工具执行无需查询 Harness 存储。执行根会话
    * 从真实执行根 Thread 行读取，缺失时显式失败，绝不按当前 Thread 合成。
@@ -192,10 +192,7 @@ final class ToolPrepare {
         driverState.requireImageInputTier("tool invocation " + tool.id());
     return new ExecutionScope(
         thread.id(),
-        thread.sessionId(),
-        rootThreadId,
         rootSessionId,
-        tool.assistantEntryId(),
         driverState.mediaCapabilities(),
         identity.turnId(),
         tool.turnStartEntryId(),
