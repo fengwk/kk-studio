@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
-import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderer;
 import fun.fengwk.kkstudio.harness.tool.ToolOutcome;
@@ -86,9 +85,7 @@ public final class EnvironmentCapabilityTool implements Tool {
       throws InterruptedException {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(progress, "progress");
-    ToolExecutionContext context = request.context();
-    Optional<BoundEnvironment> environment =
-        context == null ? Optional.empty() : context.environment();
+    Optional<BoundEnvironment> environment = request.context().environment();
     if (environment.isEmpty()) {
       return new ToolOutcome(
           new ToolResult(

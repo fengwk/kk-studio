@@ -35,9 +35,6 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
       String uri = ToolArguments.text(arguments, "path");
       UUID fileId = parseFileResource(uri);
       ToolExecutionContext context = request.context();
-      if (context == null) {
-        return ToolResult.error(callId, "resource URI requires a tool execution context");
-      }
       var result =
           reader.readResource(
               context.rootSessionId(),

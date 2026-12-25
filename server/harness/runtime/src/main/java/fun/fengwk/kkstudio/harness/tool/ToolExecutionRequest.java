@@ -18,11 +18,6 @@ import java.util.Objects;
 public record ToolExecutionRequest(
     ToolDescriptor descriptor, ToolCall call, Duration timeout, ToolExecutionContext context) {
 
-  /** 无 invocation context 的直调请求。 */
-  public ToolExecutionRequest(ToolDescriptor descriptor, ToolCall call, Duration timeout) {
-    this(descriptor, call, timeout, null);
-  }
-
   public ToolExecutionRequest {
     descriptor = Objects.requireNonNull(descriptor, "descriptor");
     call = Objects.requireNonNull(call, "call");
@@ -31,5 +26,6 @@ public record ToolExecutionRequest(
     if (timeout.isNegative()) {
       throw new IllegalArgumentException("timeout must not be negative");
     }
+    context = Objects.requireNonNull(context, "context");
   }
 }

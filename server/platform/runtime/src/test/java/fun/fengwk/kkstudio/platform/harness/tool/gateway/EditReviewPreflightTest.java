@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.TestToolContexts;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
@@ -554,7 +555,11 @@ class EditReviewPreflightTest {
             "1080P")
         .execute(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_EDIT),
-            new ToolExecutionRequest(binding.descriptor(), replay.call(), Duration.ofSeconds(10)),
+            new ToolExecutionRequest(
+                binding.descriptor(),
+                replay.call(),
+                Duration.ofSeconds(10),
+                TestToolContexts.withoutEnvironment()),
             ignored -> {});
     assertEquals(List.of(VALID_PATH, VALID_PATH), paths);
     assertEquals(VALID_PATH, ask.editReview().expectedFile().path());

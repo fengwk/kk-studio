@@ -48,20 +48,6 @@ class PlatformResourceReadGatewayTest {
           Duration.ZERO);
 
   @Test
-  void returnsExplicitErrorForFileUriWithoutExecutionContext() {
-    PlatformResourceContentReader reader = mock(PlatformResourceContentReader.class);
-
-    ToolResult result = gateway(reader).read(request(RESOURCE_URI, null), ignored -> {});
-
-    assertTrue(result.error());
-    assertEquals(
-        "resource URI requires a tool execution context",
-        ((TextResultContent) result.contents().getFirst()).text());
-    verify(reader, never())
-        .readResource(any(), any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
-  }
-
-  @Test
   void rejectsMalformedResourceUriWithoutCallingReader() {
     PlatformResourceContentReader reader = mock(PlatformResourceContentReader.class);
 

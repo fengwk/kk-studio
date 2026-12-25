@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.harness.tool.TestToolContexts;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
@@ -148,7 +149,8 @@ class AskUserToolTest {
     ToolCall call = new ToolCall("call-1", AskUserTool.NAME, FROZEN_QUESTIONNAIRE);
     ToolOutcome outcome =
         tool.execute(
-            new ToolExecutionRequest(tool.descriptor(), call, Duration.ZERO),
+            new ToolExecutionRequest(
+                tool.descriptor(), call, Duration.ZERO, TestToolContexts.withoutEnvironment()),
             partial -> {
               throw new AssertionError("ask_user must not stream partial results");
             });

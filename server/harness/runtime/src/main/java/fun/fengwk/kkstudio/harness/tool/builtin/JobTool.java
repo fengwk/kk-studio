@@ -53,9 +53,6 @@ public final class JobTool implements Tool {
   @Override
   public ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress) {
     var context = request.context();
-    if (context == null) {
-      throw new IllegalArgumentException("background task tools require durable context");
-    }
     var input = HarnessJson.STRICT.readTree(request.call().argumentsJson());
     String text;
     if (!cancel) {

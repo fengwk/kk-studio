@@ -73,9 +73,6 @@ public final class TaskTool implements Tool {
   @Override
   public ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress) {
     Objects.requireNonNull(request, "request");
-    if (request.context() == null) {
-      throw new IllegalArgumentException("task requires durable ToolExecutionContext");
-    }
     String callId = request.call().id();
     SubagentTaskRequest taskRequest;
     try {

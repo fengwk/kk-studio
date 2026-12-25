@@ -97,21 +97,6 @@ class TaskToolTest {
   }
 
   @Test
-  void requiresDurableToolExecutionContext() {
-    TaskTool tool = taskTool(request -> acceptance());
-    ToolExecutionRequest request =
-        new ToolExecutionRequest(
-            tool.descriptor(),
-            new ToolCall(
-                "call-task",
-                BuiltinTools.TASK,
-                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\"}"),
-            Duration.ZERO);
-
-    assertThrows(IllegalArgumentException.class, () -> tool.execute(request, ignored -> {}));
-  }
-
-  @Test
   void validationRejectionExplainsThatTaskWasNotExecuted() {
     TaskTool tool =
         taskTool(

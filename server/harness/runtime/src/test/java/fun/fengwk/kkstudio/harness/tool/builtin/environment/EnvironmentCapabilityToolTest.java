@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
+import fun.fengwk.kkstudio.harness.tool.TestToolContexts;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
@@ -85,7 +86,7 @@ class EnvironmentCapabilityToolTest {
         IllegalArgumentException.class, () -> new EnvironmentCapabilityTool(badTimeout, FS_READ));
   }
 
-  /** 执行上下文缺失环境绑定时，安全返回错误结果而不是抛出未捕获异常。 */
+  /** 没有绑定环境时返回明确的未执行错误，而不是抛出异常。 */
   @Test
   void executeWithoutBoundEnvironmentReturnsErrorResult() throws Exception {
     ToolDescriptor descriptor =
@@ -98,13 +99,14 @@ class EnvironmentCapabilityToolTest {
             FS_READ.defaultTimeout());
     EnvironmentCapabilityTool tool = new EnvironmentCapabilityTool(descriptor, FS_READ);
 
-    ToolExecutionRequest requestWithoutContext =
+    ToolExecutionRequest request =
         new ToolExecutionRequest(
             descriptor,
             new ToolCall("call-1", "read", "{\"path\":\"/srv/repo/demo.txt\"}"),
-            Duration.ZERO);
+            Duration.ZERO,
+            TestToolContexts.withoutEnvironment());
 
-    ToolOutcome outcome = tool.execute(requestWithoutContext, partial -> {});
+    ToolOutcome outcome = tool.execute(request, partial -> {});
     assertTrue(outcome.result().error());
     String message = ((TextResultContent) outcome.result().contents().get(0)).text();
     // Environment capability 与 FileTool 对同一缺失环境使用一致的确定性未执行文案。
@@ -272,7 +274,12 @@ class EnvironmentCapabilityToolTest {
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
-            () -> new ToolExecutionRequest(bash.descriptor(), callWithoutWorkdir, Duration.ZERO));
+            () ->
+                new ToolExecutionRequest(
+                    bash.descriptor(),
+                    callWithoutWorkdir,
+                    Duration.ZERO,
+                    TestToolContexts.withoutEnvironment()));
     assertTrue(error.getMessage().contains("workdir is required"), error.getMessage());
   }
 
@@ -293,7 +300,12 @@ class EnvironmentCapabilityToolTest {
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
-            () -> new ToolExecutionRequest(descriptor, callWithUnknownField, Duration.ZERO));
+            () ->
+                new ToolExecutionRequest(
+                    descriptor,
+                    callWithUnknownField,
+                    Duration.ZERO,
+                    TestToolContexts.withoutEnvironment()));
     assertTrue(error.getMessage().contains("unknownField is not allowed"), error.getMessage());
   }
 }

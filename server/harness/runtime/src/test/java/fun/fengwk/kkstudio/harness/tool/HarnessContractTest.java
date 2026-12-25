@@ -152,7 +152,10 @@ class HarnessContractTest {
             new EnvironmentCapabilityId("fs.read"), SCHEMA, Duration.ofSeconds(10));
     ToolExecutionRequest req =
         new ToolExecutionRequest(
-            DESCRIPTOR, new ToolCall("call-1", "test_tool", "{\"path\":\"a.txt\"}"), Duration.ZERO);
+            DESCRIPTOR,
+            new ToolCall("call-1", "test_tool", "{\"path\":\"a.txt\"}"),
+            Duration.ZERO,
+            TestToolContexts.withoutEnvironment());
     ToolResult result = env.execute(cap, req, partial -> {});
     assertEquals("call-1", result.toolCallId());
   }
@@ -165,14 +168,17 @@ class HarnessContractTest {
   @Test
   void toolExecutionRequestKeepsTheCallAndResolvedTimeout() {
     ToolCall call = new ToolCall("call-1", "test_tool", "{\"offset\":20,\"path\":\"README.md\"}");
-    ToolExecutionRequest request = new ToolExecutionRequest(DESCRIPTOR, call, Duration.ZERO);
+    ToolExecutionContext context = TestToolContexts.withoutEnvironment();
+    ToolExecutionRequest request =
+        new ToolExecutionRequest(DESCRIPTOR, call, Duration.ZERO, context);
 
     assertEquals(call, request.call());
+    assertEquals(context, request.context());
     // timeout 是执行前解析完成的唯一结果：请求原样保存，0 表示没有 deadline。
     assertEquals(Duration.ZERO, request.timeout());
     assertEquals(
         Duration.ofSeconds(5),
-        new ToolExecutionRequest(DESCRIPTOR, call, Duration.ofSeconds(5)).timeout());
+        new ToolExecutionRequest(DESCRIPTOR, call, Duration.ofSeconds(5), context).timeout());
 
     // 默认 resolveTimeout 只返回 definition 默认值，不读取 arguments。
     Tool defaultTimeoutTool = tool(DESCRIPTOR, ToolRequirements.none());
@@ -181,7 +187,10 @@ class HarnessContractTest {
     // 拒绝负数超时
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ToolExecutionRequest(DESCRIPTOR, call, Duration.ofSeconds(-1)));
+        () -> new ToolExecutionRequest(DESCRIPTOR, call, Duration.ofSeconds(-1), context));
+    assertThrows(
+        NullPointerException.class,
+        () -> new ToolExecutionRequest(DESCRIPTOR, call, Duration.ZERO, null));
   }
 
   /** 构造仅覆盖 descriptor/requirements 的匿名 Tool，用于验证默认 SPI 行为。 */

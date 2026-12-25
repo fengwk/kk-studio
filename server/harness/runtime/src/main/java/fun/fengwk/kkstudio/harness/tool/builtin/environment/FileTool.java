@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
-import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderer;
 import fun.fengwk.kkstudio.harness.tool.ToolOutcome;
@@ -121,16 +120,11 @@ public final class FileTool implements Tool {
       return new ToolOutcome(resourceReadGateway.read(request, progress));
     }
 
-    Optional<BoundEnvironment> environment = environment(request);
+    Optional<BoundEnvironment> environment = request.context().environment();
     if (environment.isEmpty()) {
       return new ToolOutcome(noEnvironment(request));
     }
     return new ToolOutcome(withGuidance(environment.get().execute(capability, request, progress)));
-  }
-
-  private static Optional<BoundEnvironment> environment(ToolExecutionRequest request) {
-    ToolExecutionContext context = request.context();
-    return context == null ? Optional.empty() : context.environment();
   }
 
   /** 无环境时本地路径不派发，返回可理解的明确错误。 */
