@@ -4,20 +4,33 @@
     "type": "object",
     "description": "Audio understanding parameters.",
     "properties": {
-      "inputs": {
+      "audio_info": {
         "type": "array",
         "description": "Audio inputs to analyze, 1-10 entries.",
+        "maxItems": 10,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) audio URL or a resource://files/<uuid> audio resource of the current session."
+          "type": "object",
+          "description": "One audio input and its instruction.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "A public HTTP(S) audio URL or a resource://files/<uuid> audio resource of the current session."
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "Media type of the audio input, for example audio/mpeg."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Optional question or instruction for this input."
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
         }
-      },
-      "prompt": {
-        "type": "string",
-        "description": "Optional question or instruction applied to every input."
       }
     },
-    "required": ["inputs"],
+    "required": ["audio_info"],
     "additionalProperties": false
   }
 }

@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "properties": {
+    "queries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "task_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "prompt",
+          "task_name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "serper"
+        ]
+      }
+    }
+  },
+  "required": [
+    "queries"
+  ],
+  "additionalProperties": false
+}

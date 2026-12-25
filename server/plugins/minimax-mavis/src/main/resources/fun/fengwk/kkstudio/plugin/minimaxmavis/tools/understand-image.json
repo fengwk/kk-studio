@@ -4,20 +4,33 @@
     "type": "object",
     "description": "Image understanding parameters.",
     "properties": {
-      "inputs": {
+      "image_info": {
         "type": "array",
         "description": "Images to analyze, 1-10 entries.",
+        "maxItems": 10,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+          "type": "object",
+          "description": "One image input and its instruction.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "Media type of the image input, for example image/png."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Question or instruction for this image."
+            }
+          },
+          "required": ["url", "prompt"],
+          "additionalProperties": false
         }
-      },
-      "prompt": {
-        "type": "string",
-        "description": "Optional question or instruction applied to every image."
       }
     },
-    "required": ["inputs"],
+    "required": ["image_info"],
     "additionalProperties": false
   }
 }

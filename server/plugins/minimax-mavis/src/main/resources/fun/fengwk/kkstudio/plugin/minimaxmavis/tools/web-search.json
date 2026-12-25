@@ -14,13 +14,8 @@
       },
       "freshness": {
         "type": "string",
-        "description": "Time window of the results; omit for no limit.",
-        "enum": ["noLimit", "day", "week", "month", "semiyear", "year"]
-      },
-      "search_type": {
-        "type": "string",
-        "description": "Kind of results to return.",
-        "enum": ["search", "videos", "places", "news", "shopping"]
+        "description": "Publication recency window; omit to return results regardless of publication date.",
+        "enum": ["day", "week", "month", "semiyear", "year"]
       }
     },
     "required": ["query"],

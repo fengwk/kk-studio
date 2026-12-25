@@ -1,23 +1,31 @@
 {
-  "description": "Transcribe one audio input verbatim through the MiniMax Mavis gateway. An empty transcription is reported as a failure rather than an empty success.",
+  "description": "Transcribe one audio input verbatim through the MiniMax Mavis gateway and return the transcription JSON.",
   "inputSchema": {
     "type": "object",
     "description": "Single audio transcription parameters.",
     "properties": {
-      "input": {
-        "type": "string",
-        "description": "Audio to transcribe: a public HTTP(S) audio URL or a resource://files/<uuid> audio resource of the current session."
-      },
-      "prompt": {
-        "type": "string",
-        "description": "Optional transcription hint, for example keeping product names or proper nouns verbatim."
-      },
-      "language": {
-        "type": "string",
-        "description": "Optional expected language code."
+      "audio_info": {
+        "type": "object",
+        "description": "Audio to transcribe.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Audio to transcribe: a public HTTP(S) audio URL or a resource://files/<uuid> audio resource of the current session."
+          },
+          "mime_type": {
+            "type": "string",
+            "description": "Media type of the audio input, for example audio/mpeg."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Optional transcription hint, for example keeping product names or proper nouns verbatim; defaults to transcribing verbatim."
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
       }
     },
-    "required": ["input"],
+    "required": ["audio_info"],
     "additionalProperties": false
   }
 }

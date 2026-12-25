@@ -161,7 +161,7 @@ class MiniMaxMavisToolFailureTest {
         tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "malformed-resource", "{\"image\":\"" + uri + "\"}", SESSION_ID);
+        execute(tool, "malformed-resource", "{\"image_url\":\"" + uri + "\"}", SESSION_ID);
 
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
@@ -358,7 +358,8 @@ class MiniMaxMavisToolFailureTest {
     PluginTool tool =
         tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, new Semaphore(0));
 
-    PluginTool.Result result = execute(tool, "no-permit", "{\"prompt\":\"cat\"}", null);
+    PluginTool.Result result =
+        execute(tool, "no-permit", "{\"requests\":[{\"prompt\":\"cat\"}]}", null);
 
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
@@ -404,7 +405,7 @@ class MiniMaxMavisToolFailureTest {
             new FailingStageGateway(new PluginResourceUnavailableException("staging rejected")),
             permits);
     PluginTool.Result result =
-        execute(resourceFailure, "stage-resource", "{\"prompt\":\"x\"}", null);
+        execute(resourceFailure, "stage-resource", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
 
@@ -414,7 +415,7 @@ class MiniMaxMavisToolFailureTest {
             validCredentialAccess(),
             new FailingStageGateway(new IllegalStateException("boom")),
             permits);
-    result = execute(runtimeFailure, "stage-runtime", "{\"prompt\":\"x\"}", null);
+    result = execute(runtimeFailure, "stage-runtime", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
   }
@@ -431,7 +432,8 @@ class MiniMaxMavisToolFailureTest {
                 + "\"https://cdn.example.com/a.png\",\"https://cdn.example.com/b.png\"]}"));
     PluginTool tool = tool(MavisCapability.GENERATE_IMAGE, credentials, gateway, permits);
 
-    PluginTool.Result result = execute(tool, "media", "{\"prompt\":\"cat\"}", null);
+    PluginTool.Result result =
+        execute(tool, "media", "{\"requests\":[{\"prompt\":\"cat\"}]}", null);
 
     assertFalse(result.error());
     assertEquals(2, result.contents().size());
@@ -459,7 +461,8 @@ class MiniMaxMavisToolFailureTest {
                 + "\"https://cdn.example.com/3.png\"]}"));
     PluginTool tool = tool(MavisCapability.GENERATE_IMAGE, credentials, gateway, permits);
 
-    PluginTool.Result result = execute(tool, "media-revoke", "{\"prompt\":\"x\"}", null);
+    PluginTool.Result result =
+        execute(tool, "media-revoke", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
 
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_CREDENTIAL_REAUTH_REQUIRED"));
@@ -475,7 +478,7 @@ class MiniMaxMavisToolFailureTest {
         tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "no-media", "{\"image\":\"https://example.com/cat.jpg\"}", null);
+        execute(tool, "no-media", "{\"image_url\":\"https://example.com/cat.jpg\"}", null);
 
     assertFalse(result.error());
     assertTrue(gateway.stagedBeforeRequests().isEmpty());
@@ -492,7 +495,7 @@ class MiniMaxMavisToolFailureTest {
         tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "bad-media-url", "{\"image\":\"https://example.com/cat.jpg\"}", null);
+        execute(tool, "bad-media-url", "{\"image_url\":\"https://example.com/cat.jpg\"}", null);
 
     assertFalse(result.error());
     assertEquals(1, gateway.stagedBeforeRequests().size());
@@ -514,7 +517,7 @@ class MiniMaxMavisToolFailureTest {
         tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "capped-media", "{\"image\":\"https://example.com/cat.jpg\"}", null);
+        execute(tool, "capped-media", "{\"image_url\":\"https://example.com/cat.jpg\"}", null);
 
     assertFalse(result.error());
     assertEquals(8, gateway.stagedBeforeRequests().size());
@@ -600,15 +603,15 @@ class MiniMaxMavisToolFailureTest {
   }
 
   private static String resourceArguments() {
-    return "{\"image\":\"resource://files/" + BLOB_UUID + "\"}";
+    return "{\"image_url\":\"resource://files/" + BLOB_UUID + "\"}";
   }
 
   private static String arguments(MavisCapability capability) {
     return switch (capability) {
       case TTS -> "{\"text\":\"Hello\"}";
       case TTS_BATCH -> "{\"requests\":[{\"text\":\"Hello\"}]}";
-      case GENERATE_IMAGE -> "{\"prompt\":\"cat\"}";
-      case GENERATE_MUSIC -> "{\"prompt\":\"music\"}";
+      case GENERATE_IMAGE -> "{\"requests\":[{\"prompt\":\"cat\"}]}";
+      case GENERATE_MUSIC -> "{\"requests\":[{\"prompt\":\"music\"}]}";
       default -> throw new IllegalArgumentException("Unexpected capability " + capability);
     };
   }

@@ -1,20 +1,33 @@
 {
-  "description": "Search images by keyword through the MiniMax Mavis gateway. Results are grouped per query and contain the image URL, the page it came from and its source.",
+  "description": "Search images by keyword through the MiniMax Mavis gateway. The gateway JSON result is returned as-is, grouped per query with image URLs, source pages, titles and sources; images are not downloaded.",
   "inputSchema": {
     "type": "object",
     "description": "Keyword image search parameters.",
     "properties": {
       "queries": {
         "type": "array",
-        "description": "Search queries, 1-10 entries.",
+        "description": "Image search tasks, 1-10 entries.",
+        "maxItems": 10,
         "items": {
-          "type": "string",
-          "description": "Image search keywords."
+          "type": "object",
+          "description": "One image search task.",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Image search keywords."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Relevance filter applied to the returned images."
+            },
+            "task_name": {
+              "type": "string",
+              "description": "Task label echoed in the result."
+            }
+          },
+          "required": ["query", "prompt", "task_name"],
+          "additionalProperties": false
         }
-      },
-      "prompt": {
-        "type": "string",
-        "description": "Optional relevance filter applied to every query, for example which images to keep."
       }
     },
     "required": ["queries"],

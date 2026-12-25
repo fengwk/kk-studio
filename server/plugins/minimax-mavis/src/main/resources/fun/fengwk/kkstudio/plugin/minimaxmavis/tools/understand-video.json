@@ -4,20 +4,33 @@
     "type": "object",
     "description": "Video understanding parameters.",
     "properties": {
-      "inputs": {
+      "video_info": {
         "type": "array",
         "description": "Video inputs to analyze, 1-10 entries.",
+        "maxItems": 10,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) video URL or a resource://files/<uuid> video resource of the current session."
+          "type": "object",
+          "description": "One video input and its instruction.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "A public HTTP(S) video URL or a resource://files/<uuid> video resource of the current session."
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "Media type of the video input, for example video/mp4."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Optional question or instruction for this input."
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
         }
-      },
-      "prompt": {
-        "type": "string",
-        "description": "Optional question or instruction applied to every input."
       }
     },
-    "required": ["inputs"],
+    "required": ["video_info"],
     "additionalProperties": false
   }
 }

@@ -1,5 +1,5 @@
 {
-  "description": "Synthesize up to 10 speech audio files in one MiniMax Mavis request. Every request is reported separately: a partial failure must not be reported as full success, and the whole batch must not be replayed after an uncertain failure.",
+  "description": "Synthesize up to 10 speech audio files in one MiniMax Mavis request. Successful items are returned as audio resources in request order, and any failed items are listed in a JSON content after them, so a partial failure is not reported as full success. Generation is non-idempotent, so a batch whose outcome is uncertain must not be replayed.",
   "inputSchema": {
     "type": "object",
     "description": "Batch speech synthesis parameters.",
@@ -7,6 +7,7 @@
       "requests": {
         "type": "array",
         "description": "Speech items to synthesize, 1-10 entries.",
+        "maxItems": 10,
         "items": {
           "type": "object",
           "description": "One speech synthesis item.",
@@ -34,7 +35,7 @@
             "emotion": {
               "type": "string",
               "description": "Emotion of the synthesized speech.",
-              "enum": ["angry", "disgusted", "fearful", "happy", "neutral", "sad", "surprised"]
+              "enum": ["happy", "sad", "angry", "fearful", "disgusted", "surprised", "neutral"]
             }
           },
           "required": ["text"],

@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string"
+    },
+    "voice_id": {
+      "type": "string"
+    },
+    "speed": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 2
+    },
+    "volume": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "pitch": {
+      "type": "integer",
+      "minimum": -12,
+      "maximum": 12
+    },
+    "emotion": {
+      "type": "string",
+      "enum": [
+        "happy",
+        "sad",
+        "angry",
+        "fearful",
+        "disgusted",
+        "surprised",
+        "neutral"
+      ]
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "additionalProperties": false
+}
