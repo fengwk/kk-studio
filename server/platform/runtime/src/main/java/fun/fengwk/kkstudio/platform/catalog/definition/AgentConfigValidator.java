@@ -75,17 +75,12 @@ public final class AgentConfigValidator {
     if (names == null) {
       throw DomainException.validation("agent", "agent config subagents is required");
     }
-    Set<String> seen = new HashSet<>();
     for (String name : names) {
       try {
         SubagentNames.require(name);
       } catch (IllegalArgumentException error) {
         // 长度与字符集规则由 SubagentNames 单点定义；这里只把失败分类成 domain validation。
         throw DomainException.validation("agent", error.getMessage(), error);
-      }
-      if (!seen.add(name)) {
-        throw DomainException.validation(
-            "agent", "agent config subagents must not contain duplicates: " + name);
       }
     }
   }
