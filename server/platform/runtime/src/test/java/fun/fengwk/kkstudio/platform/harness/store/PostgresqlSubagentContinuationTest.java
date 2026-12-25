@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -348,17 +347,10 @@ class PostgresqlSubagentContinuationTest {
   private AcceptCommandsCommand resume(UUID childId, NewThreadCommand prompt) {
     ThreadSnapshot snapshot = snapshot(childId);
     ThreadState child = snapshot.thread();
-    BranchSettings settings = snapshot.entryState().baseSettings();
-    // 与 SubagentTaskRunner.appendCommand 一致：只发送子线程允许的设置，再追加任务输入。
+    // 向既有子 Thread 追加任务输入。
     return new AcceptCommandsCommand(
         new AcceptCommandsTarget.Thread(childId, child.headEntryId(), child.nextCommandSequence()),
-        List.of(
-            new NewThreadCommand(
-                new SetExecutionCommandPayload(settings.execution()),
-                UUID.randomUUID(),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new SetExecutionCommandPayload(settings.execution()))),
-            prompt));
+        List.of(prompt));
   }
 
   private Ticket joinRequest(UUID invocation, UUID parentId) {

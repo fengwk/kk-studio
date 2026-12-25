@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -18,6 +18,9 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -186,7 +189,13 @@ class PostgresqlStopReceiptTest {
                 receipt.threadId(),
                 sequence++,
                 UUID.randomUUID(),
-                new SetExecutionCommandPayload(StoreTestSupport.branchSettings().execution())));
+                new NotificationCommandPayload(
+                    new NotificationPayload(
+                        UUID.randomUUID(),
+                        NotificationKind.TASK_BUDGET,
+                        receipt.threadId(),
+                        null,
+                        new TaskBudget(1, 10)))));
       }
       tx.commands().insert(commands);
       List<ThreadCommand> cancelled = new ArrayList<>(commands.size());
