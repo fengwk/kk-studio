@@ -5,19 +5,20 @@
 HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试在
 [server/web/src/test/java/fun/fengwk/kkstudio/web/generated/](../../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/)。
 
-生成器以 `@RestController` 处理方法的 `@RequestBody` 参数（请求方向）、返回值（响应方向）和错误响应上下文里的
-结构化载荷为根，沿属性闭包收集 share、Canvas 与 IDE 契约包下的 DTO 与枚举：
+生成器以 `@RestController` 处理方法的 `@RequestBody`、路径及查询参数（请求方向）、返回值（响应方向）和错误响应上下文里的
+结构化载荷为根，沿属性闭包收集 `fun.fengwk.kkstudio` 包下的 DTO 与枚举：
 
-- 属性名、顺序与枚举 wire 值来自真实 mapper；未标 jspecify `@Nullable` 的属性必填且非空。
+- 属性名、顺序与枚举 wire 值来自真实 mapper；除下文列出的存在性序列化器外，未标 jspecify `@Nullable` 的属性必填且非空。
 - 写出方向 `@JsonInclude(ALWAYS)` 的可空属性写作 `T | null`，其它可空属性写作 `?: T | null`。
-- Java `long`/`Long` 在响应中是十进制字符串，只读入的请求属性写作 `number`；`Instant` 是 epoch 毫秒整数。
+- Java `long`/`Long` 在所有 HTTP 方向都写作十进制字符串；`Instant` 是 epoch 毫秒整数。
 - `@JsonTypeInfo` 密封类型生成带判别字面量的子类型与联合。
 - 会改变写出形态的定制（未登记的自定义序列化器、格式化、unwrapped、any getter、契约包外的对象类型）直接失败，
-  不回退成 `unknown`。登记的序列化器只有两个：`DecimalStringSerializer` 把价格 decimal 写作 `string`，
-  `ModelRatePatchDTOSerializer` 只省略未声明的字段，因此该 DTO 的全部属性可选。
+  不回退成 `unknown`。登记的序列化器包括：属性级 `DecimalStringSerializer` 把价格 decimal 写作 `string`；
+  类级 `ModelRatePatchDTOSerializer` 只省略未声明的字段，因此该 DTO 的全部属性可选；类级
+  `ModelPricingRuleDTOSerializer` 按 `type` 条件写出字段，因此该 DTO 只有 `type` 必填，其余字段可选。
 
-Java 侧是带 `type` 字段的扁平类（如 Harness 命令、交互、上传）时，前端在 `shared/api/contracts/*` 以同名判别联合
-细化；其余代码直接从生成物导入，不手改生成物。
+Java 侧是 `@JsonTypeInfo` 密封接口（如交互、上传）时，生成器直接生成带判别字面量的子类型与联合；
+`shared/api/contracts/*` 只保存生成物之外的客户端辅助别名、视图、工厂与事件载荷，其余代码直接从生成物导入，不手改生成物。
 
 控制协议源文件位于 [protocol/](../../../../server/platform/daemon-server/src/main/protocol/)：`control.proto` 定义基座和 Envelope，`host.proto` 定义能力宿主共享消息，`host_configuration.proto` 定义能力配置请求与结果，其余文件由各能力拥有。Java 由 Maven 的官方 protoc 在编译期生成；同一组 proto 生成 Go 与浏览器 TypeScript 模块。`environment/scripts/check-generated.sh` 用相同生成器重跑并比较
 生成结果；Go golden round-trip 测试校验所有 Envelope 样例。原始注册握手 protobuf 样例位于
@@ -34,7 +35,7 @@ Capability JSON Schema 以 Java classpath 资源为唯一来源，
 scripts/dev/verify/generated-contracts/check.sh
 ```
 
-校验能力 schema、Go protobuf 生成物、原始注册握手 protobuf golden 和前端 HTTP 契约；缺文件、类型变化或产物被手改都会失败。
+校验能力 schema、能力版本清单、本地运行时清单、Go 与浏览器 TypeScript protobuf 生成物、protobuf golden（原始注册握手、Local 回合和基础环境配置）和前端 HTTP 契约；缺文件、类型变化或产物被手改都会失败。
 
 ## 更新
 
@@ -42,7 +43,7 @@ scripts/dev/verify/generated-contracts/check.sh
 scripts/dev/verify/generated-contracts/write.sh
 ```
 
-重写前端 HTTP 契约、Go protobuf、原始注册握手 protobuf golden 和能力 schema 副本。提交前必须人工审阅 diff，并同步更新依赖它们的前端细化、解码器与测试。
+重写前端 HTTP 契约、Go 与浏览器 TypeScript protobuf 生成物、protobuf golden（原始注册握手、Local 回合和基础环境配置）、能力 schema 副本、能力版本清单和本地运行时生成物。提交前必须人工审阅 diff，并同步更新依赖它们的前端细化、解码器与测试。
 
 两个入口都需要 JDK 21（`JAVA_HOME_21`，回退 `JAVA_HOME`），并且只运行 `-f server/pom.xml -pl web -am` 的定向 reactor，
 不替代全量验证。Go 协议生成还需要仓库要求版本的 `protoc` 与 `protoc-gen-go`。浏览器生成还需要 `protoc`、前端依赖提供的

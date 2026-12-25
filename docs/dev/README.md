@@ -22,7 +22,7 @@ flowchart TD
 | --- | --- |
 | **JDK 21** | 确保 `JAVA_HOME` 指向 JDK 21（`maven.compiler.release=21`）；多 JDK 环境下可额外设置 `JAVA_HOME_21` 覆盖，仓库脚本统一优先读取 `JAVA_HOME_21` 并回退 `JAVA_HOME` |
 | **Go** | `1.27.4`（[`environment/go.mod`](../../environment/go.mod)），编译协议需 `protoc` 与 `protoc-gen-go` |
-| **Node / npm** | [`client/web/package-lock.json`](../../client/web/package-lock.json) 锁定依赖；CI 与容器构建统一使用 Node `v24.21.0`；运行分布式/可靠性栈前执行 `npm --prefix client/web ci` |
+| **Node / npm** | [`client/web/package-lock.json`](../../client/web/package-lock.json) 锁定依赖；CI 与容器构建统一使用 Node `v24.21.0`；运行 E2E（含分布式/UI 用例）前执行 `npm --prefix client/web ci` |
 | **Git** | Server 读取技能仓库需要支持 `http.curloptResolve` 的 HTTPS Git（可用 `git help --config` 确认）；技能来源集成测试还需要 `git http-backend`。 |
 | **Docker & 工具** | Docker + Compose v2、`curl`、`jq`、`lsof`；数据库维护脚本需要 PostgreSQL 客户端工具；其测试要求 PostgreSQL 17 或更高且各工具主版本一致的客户端 |
 | **宿主媒体探针** | 运行媒体探针/上传测试时 `PATH` 须包含 `ffprobe` 与编译自 [`kk-studio-heif-probe.c`](../../deploy/local/media/kk-studio-heif-probe.c) 的 `kk-studio-heif-probe` |
@@ -66,7 +66,7 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 [`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh) 让本机应用连接已有部署的 PostgreSQL 和 S3。**关闭本机迁移与 Harness 后台执行不等于只读。** 登录、修改配置或提交消息仍可能写入共享数据。先取得数据所有者授权，需要隔离时使用本地独立栈。
 
 - **本机进程角色**：预览脚本自动设置 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`。直接调用 `app.sh` 并指定 `SHARED_PREVIEW_ENV_FILE` 时，必须自行设置这三项；否则脚本在执行任何子命令前报错，不会停止或启动服务。
-- **配置文件要求**：默认读取 `0600` owner-only 非符号链接文件 `$HOME/.config/kk-studio/shared-preview.env`（模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）；
+- **配置文件要求**：默认读取 owner-only（无 group/other 权限位；模板以 `0600` 创建）非符号链接文件 `$HOME/.config/kk-studio/shared-preview.env`（模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）；
 - **切换本机 Daemon 地址**：从对应环境卡片复制最新安装命令覆盖安装以更换 Studio 地址并保留工作区数据。
 
 ## 编码、格式与安全约定
@@ -126,7 +126,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 | 参数 / 约束 | 说明 |
 | --- | --- |
 | 模式 | `--dry-run`（仅预览计划）、`--yes`（跳过交互确认）、`--work-dir`（默认 `${XDG_STATE_HOME:-$HOME/.local/state}/kk-studio/maintenance/backup`）、`--cleanup-snapshots` |
-| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；要求目标库 owner + `CREATEDB` + `SET ROLE` + 全表可读，客户端为 PostgreSQL 17 |
+| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；要求目标库 owner + `CREATEDB` + `SET ROLE` + 全表可读，客户端工具主版本一致且不低于 17 |
 | 行为与测试 | 在仓库外生成并校验逻辑备份，将旧库改名冻结为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁连，按原元数据建空库（不执行 Flyway）；脚本测试：`node --test scripts/ops/tests/*.test.mjs` |
 
 新库验收稳定后，使用 `--cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库；开发栈临时卷与容器清理按运维文档执行。
