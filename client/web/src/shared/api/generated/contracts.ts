@@ -3432,10 +3432,6 @@ export interface ApiRoutes {
     query: { modelId: string; providerName: string }
     response: ModelCapabilitiesDTO
   }
-  'GET /api/platform/models/{*name}': {
-    path: { name: string }
-    response: ModelDTO
-  }
   'GET /api/platform/providers': {
     response: ProviderDTO[]
   }

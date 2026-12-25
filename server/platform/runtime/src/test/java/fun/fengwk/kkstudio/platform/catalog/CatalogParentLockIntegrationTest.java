@@ -290,7 +290,12 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
       var frozen = result.get(15, TimeUnit.SECONDS);
       assertEquals(m1.getId(), BuiltinExecution.parse(frozen.executionOverride()).modelId());
       assertEquals(m1.getId(), frozen.model().id());
-      var committed = (ModelGroupDTO) modelService.getModel(ownerId, group.getName());
+      var committed =
+          (ModelGroupDTO)
+              modelService.listModels(ownerId).stream()
+                  .filter(model -> model.getName().equals(group.getName()))
+                  .findFirst()
+                  .orElseThrow();
       assertEquals(group.getVersion() + 1, committed.getVersion());
       assertEquals(
           List.of(m2.getName(), m1.getName()),

@@ -67,13 +67,6 @@ public class ModelController {
     return modelService.createModel(principal.userId(), createDTO);
   }
 
-  @GetMapping("/{*name}")
-  public ModelDTO getModel(
-      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
-      @PathVariable("name") String name) {
-    return modelService.getModel(principal.userId(), stripLeadingSlash(name));
-  }
-
   @PutMapping("/{*name}")
   public ModelDTO updateModel(
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
