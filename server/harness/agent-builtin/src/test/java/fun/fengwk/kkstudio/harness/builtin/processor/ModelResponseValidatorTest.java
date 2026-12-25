@@ -4,17 +4,44 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.util.List;
 import java.util.Map;
 
 /** ModelResponseValidator 直接单元测试：只校验所有调用共享的 canonical response 不变量。 */
 class ModelResponseValidatorTest {
+
+  @Test
+  void rejectsOpaqueProviderDataContainingNul() {
+    ProviderBlockData opaque =
+        new ProviderBlockData(
+            ProviderReplayFormat.OPENAI_RESPONSES,
+            new ProviderReplayAffinity(ProviderType.OPENAI_RESPONSES, "openai", "model"),
+            JsonNodeFactory.instance
+                .objectNode()
+                .set("native", JsonNodeFactory.instance.stringNode("n\u0000v")));
+    ProviderResponse response =
+        new ProviderResponse(
+            List.of(new ProviderTextBlock("visible", opaque)),
+            GenerationStopReason.COMPLETE,
+            new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L),
+            null,
+            null,
+            List.of(),
+            null);
+    assertThrows(IllegalArgumentException.class, () -> ModelResponseValidator.validate(response));
+  }
 
   @Test
   void acceptsValidToolCallsResponse() {

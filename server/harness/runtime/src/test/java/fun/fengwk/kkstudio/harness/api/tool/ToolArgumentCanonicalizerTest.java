@@ -7,10 +7,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -204,6 +206,95 @@ class ToolArgumentCanonicalizerTest {
                 .argumentsJson());
     assertFalse(foreground.has("title"));
     assertEquals(120, foreground.path("timeout_seconds").asInt());
+  }
+
+  @Test
+  void rejectsNulInShellAndTaskArgumentsAsInvalidToolArguments() {
+    var shellSchema =
+        new InputSchema(
+            "shell",
+            Map.of(
+                "command", new StringSchema("command"),
+                "title", new StringSchema("title"),
+                "background", new BooleanSchema("background")),
+            Set.of("command"),
+            false);
+    ToolBinding shell =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "shell",
+                    "shell",
+                    "shell",
+                    shellSchema,
+                    ToolSideEffect.READ_ONLY,
+                    Duration.ofSeconds(120)),
+                ToolVisibility.SELECTABLE),
+            new ContributorBinding("builtin", "shell"),
+            EnvironmentSupport.REQUIRED,
+            EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+            "dev",
+            "/repo/src");
+
+    String shellArgs =
+        HarnessJson.STRICT
+            .createObjectNode()
+            .put("command", "echo\u0000x")
+            .put("background", true)
+            .toString();
+    var shellDeclaration =
+        new ToolDeclarationPlanner()
+            .plan(new ToolCall("shell-call", "shell", shellArgs), List.of(shell));
+    assertFalse(shellDeclaration.valid());
+    assertEquals(ToolDeclarationPlanner.INVALID_TOOL_ARGUMENTS, shellDeclaration.error().kind());
+    assertTrue(shellDeclaration.error().message().contains("$.command must not contain NUL"));
+    assertTrue(shellDeclaration.error().message().contains("Correct the arguments"));
+
+    var taskSchema =
+        new InputSchema(
+            "task",
+            Map.of(
+                "title", new StringSchema("title"),
+                "subagent_type", new StringSchema("subagent_type"),
+                "prompt", new StringSchema("prompt")),
+            Set.of("title", "subagent_type", "prompt"),
+            false);
+    ToolBinding task =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "task", "task", "task", taskSchema, ToolSideEffect.READ_ONLY, Duration.ZERO),
+                ToolVisibility.SELECTABLE),
+            new ContributorBinding("builtin", "subagent"),
+            EnvironmentSupport.NONE,
+            null,
+            null,
+            null);
+    String taskArgs =
+        HarnessJson.STRICT
+            .createObjectNode()
+            .put("title", "t")
+            .put("subagent_type", "worker")
+            .put("prompt", "p\u0000q")
+            .toString();
+    var taskDeclaration =
+        new ToolDeclarationPlanner()
+            .plan(new ToolCall("task-call", "task", taskArgs), List.of(task));
+    assertFalse(taskDeclaration.valid());
+    assertEquals(ToolDeclarationPlanner.INVALID_TOOL_ARGUMENTS, taskDeclaration.error().kind());
+    assertTrue(taskDeclaration.error().message().contains("$.prompt must not contain NUL"));
+
+    String cleanTaskArgs =
+        HarnessJson.STRICT
+            .createObjectNode()
+            .put("title", "t")
+            .put("subagent_type", "worker")
+            .put("prompt", "clean")
+            .toString();
+    assertTrue(
+        new ToolDeclarationPlanner()
+            .plan(new ToolCall("task-clean", "task", cleanTaskArgs), List.of(task))
+            .valid());
   }
 
   @Test

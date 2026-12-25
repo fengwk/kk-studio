@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
@@ -56,7 +57,7 @@ final class ToolErrorClassifier {
 
   /** 肯定未执行且不可重试的执行体异常结果。 */
   static ToolGateway.Completion fail(ToolInvocationError error) {
-    return new ToolGateway.Failed(error, false);
+    return new ToolGateway.Failed(sanitize(error), false);
   }
 
   /**
@@ -66,17 +67,25 @@ final class ToolErrorClassifier {
    */
   static ToolGateway.Completion cancelled() {
     return new ToolGateway.Cancelled(
-        new ToolInvocationError(
+        error(
             CANCELLED_KIND,
             ToolErrorGuidance.message(
                 CANCELLED_MESSAGE, ExecutionFact.UNCERTAIN, VERIFY_EFFECT_NEXT_ACTION)));
+  }
+
+  private static ToolInvocationError error(String kind, String message) {
+    return new ToolInvocationError(kind, NullCharacters.replace(message));
+  }
+
+  private static ToolInvocationError sanitize(ToolInvocationError error) {
+    return new ToolInvocationError(error.kind(), NullCharacters.replace(error.message()));
   }
 
   /** 无法分类或无法确认结果的失败：原始 message 只进日志，模型只看到固定文案。 */
   static ToolGateway.Completion unknown(String toolName, Throwable failure, String whatFailed) {
     log.warn("tool gateway unknown outcome for tool {}: {}", toolName, failure.getMessage());
     return new ToolGateway.Unknown(
-        new ToolInvocationError(
+        error(
             EXECUTION_FAILED_KIND,
             ToolErrorGuidance.message(
                 whatFailed, ExecutionFact.UNCERTAIN, VERIFY_EFFECT_NEXT_ACTION)));
@@ -87,7 +96,7 @@ final class ToolErrorClassifier {
     if (error instanceof EnvironmentCapabilityCancelledException cancelled) {
       // 取消可能发生在副作用之后：只能声明结果未确认，绝不能声称未执行。
       return new ToolGateway.Cancelled(
-          new ToolInvocationError(
+          error(
               CANCELLED_KIND,
               ToolErrorGuidance.message(
                   failureMessage(cancelled, CANCELLED_MESSAGE),
@@ -96,7 +105,7 @@ final class ToolErrorClassifier {
     }
     if (error instanceof EnvironmentCapabilityFailedException failed) {
       return new ToolGateway.Failed(
-          new ToolInvocationError(
+          error(
               EXECUTION_FAILED_KIND,
               ToolErrorGuidance.message(
                   failureMessage(failed, "Tool execution failed"),
@@ -106,7 +115,7 @@ final class ToolErrorClassifier {
     }
     if (error instanceof EnvironmentCapabilitySendUncertainException uncertain) {
       return new ToolGateway.Unknown(
-          new ToolInvocationError(
+          error(
               REMOTE_UNCERTAIN_KIND,
               ToolErrorGuidance.message(
                   failureMessage(uncertain, "Remote tool outcome is uncertain"),
@@ -115,12 +124,12 @@ final class ToolErrorClassifier {
     }
     if (error instanceof EnvironmentCapabilityDisabledException disabled) {
       return new ToolGateway.Failed(
-          new ToolInvocationError(CAPABILITY_UNAVAILABLE_KIND, disabled.getMessage()), false);
+          error(CAPABILITY_UNAVAILABLE_KIND, disabled.getMessage()), false);
     }
     if (error instanceof EnvironmentCapabilityUnavailableException unavailable) {
       // transport 契约：unavailable 时调用肯定未执行。
       return new ToolGateway.Failed(
-          new ToolInvocationError(
+          error(
               UNAVAILABLE_KIND,
               ToolErrorGuidance.message(
                   failureMessage(unavailable, "Tool is unavailable"),
@@ -130,7 +139,7 @@ final class ToolErrorClassifier {
     }
     if (error instanceof EnvironmentCapabilityBusyException busy) {
       return new ToolGateway.Failed(
-          new ToolInvocationError(
+          error(
               UNAVAILABLE_KIND,
               ToolErrorGuidance.message(
                   failureMessage(busy, "Tool is busy"),
@@ -143,14 +152,14 @@ final class ToolErrorClassifier {
 
   /** 终态结果本身不满足契约。 */
   static ToolInvocationError invalidResult(String whatFailed) {
-    return new ToolInvocationError(
+    return error(
         ToolResultFinalizer.INVALID_RESULT_KIND,
         ToolErrorGuidance.message(
             whatFailed, ExecutionFact.UNCERTAIN, DETERMINISTIC_REJECTION_NEXT_ACTION));
   }
 
   static ToolInvocationError invalidPartial(String whatFailed) {
-    return new ToolInvocationError(
+    return error(
         INVALID_PARTIAL_KIND,
         ToolErrorGuidance.message(
             whatFailed, ExecutionFact.UNCERTAIN, DETERMINISTIC_REJECTION_NEXT_ACTION));

@@ -116,6 +116,7 @@ public final class ConfigSyncYaml {
       if (!(entry.getKey() instanceof String key)) {
         throw DomainException.validation(RESOURCE, "config yaml keys must be strings");
       }
+      requireNoNul(key, key);
       document.put(key, normalize(entry.getValue(), key));
     }
     return document;
@@ -180,7 +181,11 @@ public final class ConfigSyncYaml {
   }
 
   private Object normalize(Object value, String path) {
-    if (value == null || value instanceof String || value instanceof Boolean) {
+    if (value instanceof String text) {
+      requireNoNul(text, path);
+      return value;
+    }
+    if (value == null || value instanceof Boolean) {
       return value;
     }
     if (value instanceof Number) {
@@ -192,6 +197,7 @@ public final class ConfigSyncYaml {
         if (!(entry.getKey() instanceof String key)) {
           throw DomainException.validation(RESOURCE, path + " keys must be strings");
         }
+        requireNoNul(key, path + "." + key);
         normalized.put(key, normalize(entry.getValue(), path + "." + key));
       }
       return normalized;
@@ -205,6 +211,12 @@ public final class ConfigSyncYaml {
     }
     // SafeConstructor 理论上不会产生其它类型；出现即视为非法输入。
     throw DomainException.validation(RESOURCE, path + " has an unsupported YAML value");
+  }
+
+  private static void requireNoNul(String value, String path) {
+    if (value.indexOf('\0') >= 0) {
+      throw DomainException.validation(RESOURCE, path + " must not contain NUL");
+    }
   }
 
   private Object clean(JavaType type, Object node, String path, List<String> removed) {

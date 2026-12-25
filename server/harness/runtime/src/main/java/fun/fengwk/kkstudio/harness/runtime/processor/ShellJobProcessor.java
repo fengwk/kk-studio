@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -38,6 +39,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.harness.tool.ToolResultSanitizer;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
 import java.time.Duration;
@@ -450,11 +452,12 @@ public final class ShellJobProcessor implements AutoCloseable {
                 : ShellJobStatus.SUCCEEDED;
           };
       ToolResult value =
-          new ToolResult(
-              prepared.job().id().toString(),
-              result.contents(),
-              result.error(),
-              result.detailsJson());
+          ToolResultSanitizer.replaceNul(
+              new ToolResult(
+                  prepared.job().id().toString(),
+                  result.contents(),
+                  result.error(),
+                  result.detailsJson()));
       if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(value, MAX_RESULT_BYTES)) {
         fail(
             ShellJobStatus.FAILED,
@@ -481,7 +484,10 @@ public final class ShellJobProcessor implements AutoCloseable {
 
     void fail(ShellJobStatus status, Throwable failure) {
       String text =
-          failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+          NullCharacters.replace(
+              failure.getMessage() == null
+                  ? failure.getClass().getSimpleName()
+                  : failure.getMessage());
       if (text.length() > 16384) {
         text = text.substring(0, 16384);
       }

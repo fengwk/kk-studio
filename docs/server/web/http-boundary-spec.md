@@ -37,6 +37,7 @@
 
 - **载荷上限**：公开 JSON 请求单次有界流式解析上限 **32 MiB**；超限返回 **413 `validation`** 固定文案且不回显输入。
 - **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳统一 epoch 毫秒，`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。
+- **NUL 拒绝**：请求体 JSON 树中任意字符串值或对象键含 `U+0000` 时返回 **400 `validation`**，`detail` 为完整字段路径加 `must not contain NUL`（与必填校验同一路径格式，例如 `contents[0].text must not contain NUL`、`answer.response.note must not contain NUL`），不静默修改提交内容。该检查仅作用于公开 HTTP JSON 请求体；内部节点通道不经此转换器。
 - **并发与前置条件**：常规平台与协作空间资源写接口使用 `expectedVersion`（冲突返回 **409 `version_conflict`**），ChatSpace 画布重命名与删除使用 `expectedRevision`（冲突返回 **409 `version_conflict`**）。Canvas 命令批（`/api/canvas/canvases/{canvasId}/commands`）采用命令级字段前置条件（冲突返回 **409 `conflict`**，`reason = CANVAS_COMMAND_CONFLICT`），Function 运行以 `expectedVersion` 校验定义指纹（冲突返回 **409 `conflict`**）。
 
 ## 统一错误响应（RFC 9457）

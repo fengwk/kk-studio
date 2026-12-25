@@ -4,13 +4,16 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
+import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderResponseJsonCodec;
 
 import java.util.HashSet;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -28,6 +31,8 @@ import java.util.Set;
 final class ModelResponseValidator {
 
   private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT;
+  private static final ProviderResponseJsonCodec RESPONSE_JSON_CODEC =
+      new ProviderResponseJsonCodec();
 
   private ModelResponseValidator() {}
 
@@ -52,7 +57,15 @@ final class ModelResponseValidator {
     if (response.stopReason() == GenerationStopReason.FILTERED && !response.toolCalls().isEmpty()) {
       throw new IllegalArgumentException("FILTERED responses must not contain tool calls");
     }
+    requireNoResidualNul(response);
     return response;
+  }
+
+  private static void requireNoResidualNul(ProviderResponse response) {
+    Optional<String> path = NullCharacters.firstNullPath(RESPONSE_JSON_CODEC.encodeNode(response));
+    if (path.isPresent()) {
+      throw new IllegalArgumentException("provider response must not contain NUL at " + path.get());
+    }
   }
 
   private static void requireJsonObject(String value, String name) {

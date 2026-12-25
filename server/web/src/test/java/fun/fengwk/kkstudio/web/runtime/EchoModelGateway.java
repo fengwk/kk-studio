@@ -166,6 +166,42 @@ public final class EchoModelGateway extends SingleModelGateway {
       return new ProviderResponse(
           null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null);
     }
+    if (input.startsWith("FG_SHELL|") && !toolReturned) {
+      return new ProviderResponse(
+          null,
+          null,
+          List.of(
+              new ProviderToolCall(
+                  "fg-shell",
+                  "shell",
+                  HarnessJson.STRICT
+                      .createObjectNode()
+                      .put("command", input.substring("FG_SHELL|".length()))
+                      .toString())),
+          GenerationStopReason.COMPLETE,
+          usage(),
+          null,
+          null,
+          null);
+    }
+    if (input.startsWith("FG_ERROR|") && !toolReturned) {
+      return new ProviderResponse(
+          null,
+          null,
+          List.of(
+              new ProviderToolCall(
+                  "fg-error",
+                  "shell",
+                  HarnessJson.STRICT
+                      .createObjectNode()
+                      .put("command", input.substring("FG_ERROR|".length()))
+                      .toString())),
+          GenerationStopReason.COMPLETE,
+          usage(),
+          null,
+          null,
+          null);
+    }
     if (input.startsWith("BG_SHELL|") && !toolReturned) {
       List<ProviderToolCall> calls = new ArrayList<>();
       for (String command : input.substring("BG_SHELL|".length()).split("\\|")) {

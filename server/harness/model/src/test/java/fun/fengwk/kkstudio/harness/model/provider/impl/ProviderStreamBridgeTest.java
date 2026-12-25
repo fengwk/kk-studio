@@ -2,20 +2,33 @@ package fun.fengwk.kkstudio.harness.model.provider.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -199,6 +212,95 @@ class ProviderStreamBridgeTest {
     bridge.emitError(new ProviderException(ProviderErrorKind.TRANSIENT, "late transport error"));
     assertEquals(0, completedCount.get());
     assertEquals(0, errorCount.get());
+  }
+
+  @Test
+  void sanitizesReadOnlyModelOutputAndPreservesArgumentsAndOpaqueData() {
+    List<ProviderStreamEvent> events = new ArrayList<>();
+    List<ProviderCompletion> completions = new ArrayList<>();
+    ProviderStreamBridge bridge =
+        new ProviderStreamBridge(
+            new ProviderStreamHandler() {
+              @Override
+              public void onEvent(ProviderStreamEvent event) {
+                events.add(event);
+              }
+
+              @Override
+              public void onComplete(ProviderCompletion completion) {
+                completions.add(completion);
+              }
+
+              @Override
+              public void onError(ProviderException error) {}
+            });
+
+    String rawArguments = "{\"k\":\"a\u0000b\"}";
+    bridge.emitEvent(new ProviderStreamEvent.TextDelta("a\u0000b"));
+    bridge.emitEvent(new ProviderStreamEvent.ThinkingDelta("t\u0000h"));
+    bridge.emitEvent(
+        new ProviderStreamEvent.ToolCallDelta(0, "id\u0000x", "na\u0000me", rawArguments));
+    assertEquals(new ProviderStreamEvent.TextDelta("a\uFFFDb"), events.get(0));
+    assertEquals(new ProviderStreamEvent.ThinkingDelta("t\uFFFDh"), events.get(1));
+    assertEquals(
+        new ProviderStreamEvent.ToolCallDelta(0, "id\uFFFDx", "na\uFFFDme", rawArguments),
+        events.get(2));
+
+    JsonNodeFactory nodes = JsonNodeFactory.instance;
+    ProviderBlockData blockData =
+        new ProviderBlockData(
+            ProviderReplayFormat.OPENAI_RESPONSES,
+            new ProviderReplayAffinity(ProviderType.OPENAI_RESPONSES, "openai", "model"),
+            "sig\u0000",
+            "enc\u0000",
+            "item\u0000",
+            "type\u0000",
+            "ct\u0000",
+            false,
+            null,
+            true,
+            nodes.objectNode().set("native", nodes.stringNode("n\u0000v")));
+    ProviderToolCall call = new ProviderToolCall("id\u0000x", "na\u0000me", rawArguments);
+    ProviderToolCallDiagnostic diagnostic =
+        new ProviderToolCallDiagnostic(1, "d\u0000id", "d\u0000name", "p\u0000a", "m\u0000sg");
+    ProviderResponse response =
+        new ProviderResponse(
+            List.of(
+                new ProviderTextBlock("a\u0000b", blockData),
+                new ProviderThinkingBlock("t\u0000h", blockData),
+                new ProviderToolCallBlock(call, blockData),
+                new ProviderRedactedThinkingBlock("red\u0000data", blockData),
+                new ProviderOpaqueBlock("opaque\u0000type", blockData)),
+            GenerationStopReason.COMPLETE,
+            new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L),
+            "req\u0000id",
+            "tier\u0000x",
+            List.of(diagnostic),
+            null);
+    bridge.emitComplete(new ProviderCompletion(response));
+
+    ProviderResponse sanitized = completions.getFirst().response();
+    assertEquals("a\uFFFDb", ((ProviderTextBlock) sanitized.blocks().get(0)).text());
+    assertSame(blockData, ((ProviderTextBlock) sanitized.blocks().get(0)).providerBlockData());
+    assertEquals("t\uFFFDh", ((ProviderThinkingBlock) sanitized.blocks().get(1)).thinking());
+    ProviderToolCall sanitizedCall = ((ProviderToolCallBlock) sanitized.blocks().get(2)).toolCall();
+    assertEquals("id\uFFFDx", sanitizedCall.id());
+    assertEquals("na\uFFFDme", sanitizedCall.name());
+    assertEquals(rawArguments, sanitizedCall.argumentsJson());
+    ProviderRedactedThinkingBlock redacted =
+        (ProviderRedactedThinkingBlock) sanitized.blocks().get(3);
+    assertEquals("red\u0000data", redacted.data());
+    assertSame(blockData, redacted.providerBlockData());
+    ProviderOpaqueBlock opaque = (ProviderOpaqueBlock) sanitized.blocks().get(4);
+    assertEquals("opaque\u0000type", opaque.blockType());
+    assertSame(blockData, opaque.providerBlockData());
+    assertEquals("req\uFFFD" + "id", sanitized.requestId());
+    assertEquals("tier\uFFFDx", sanitized.serviceTier());
+    ProviderToolCallDiagnostic sanitizedDiagnostic = sanitized.toolCallDiagnostics().getFirst();
+    assertEquals("d\uFFFD" + "id", sanitizedDiagnostic.id());
+    assertEquals("d\uFFFDname", sanitizedDiagnostic.name());
+    assertEquals("p\u0000a", sanitizedDiagnostic.partialArguments());
+    assertEquals("m\uFFFDsg", sanitizedDiagnostic.message());
   }
 
   private static ProviderCompletion dummyCompletion() {

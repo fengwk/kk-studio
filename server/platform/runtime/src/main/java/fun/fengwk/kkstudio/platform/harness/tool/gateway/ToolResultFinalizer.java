@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.harness.tool.ToolResultSanitizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -103,6 +104,7 @@ public final class ToolResultFinalizer {
     if (maxOutputBytes <= 0) {
       throw new IllegalStateException("tool output size limit must be positive");
     }
+    result = ToolResultSanitizer.replaceNul(result);
     TerminalResultPlan.Plan plan;
     try {
       plan = TerminalResultPlan.plan(toolName, result, maxOutputBytes);

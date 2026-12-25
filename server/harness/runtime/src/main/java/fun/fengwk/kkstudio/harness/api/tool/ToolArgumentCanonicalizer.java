@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.schema.InputNormalizer;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
@@ -74,6 +75,7 @@ public final class ToolArgumentCanonicalizer {
     boolean builtin = BuiltinTools.CONTRIBUTOR_ID.equals(binding.contributor().contributorId());
     boolean pathTool = builtin && PATH_TOOLS.contains(raw.toolName());
     boolean shell = builtin && "shell".equals(raw.toolName());
+    boolean task = builtin && "task".equals(raw.toolName());
     InputSchema schema = binding.descriptor().inputSchema();
     ObjectNode args = (ObjectNode) JsonValues.readTree(raw.argumentsJson());
     if (schema.properties().containsKey("path") && !args.has("path")) {
@@ -136,6 +138,14 @@ public final class ToolArgumentCanonicalizer {
         args.remove("workdir");
       } else if (cwd != null) {
         args.put("workdir", cwd);
+      }
+    }
+    if (shell || task) {
+      String path = NullCharacters.firstNullPath(args).orElse(null);
+      if (path != null) {
+        String field = path.isEmpty() ? "$" : "$." + path;
+        throw new IllegalArgumentException(
+            "argumentsJson does not match inputSchema: " + field + " must not contain NUL");
       }
     }
     return new ToolCall(raw.id(), raw.toolName(), JsonValues.write(args));

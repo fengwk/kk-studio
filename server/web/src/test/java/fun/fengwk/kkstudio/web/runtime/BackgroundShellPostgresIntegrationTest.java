@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -53,6 +54,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
@@ -256,6 +258,47 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitWaiting();
     echoGateway.release("inspect");
     awaitIdleWith(2);
+  }
+
+  @Test
+  void foregroundShellNulOutputIsReplacedBeforeHistoryWriteAndReadBack() {
+    transport.foregroundOutput("fg-output", "a\u0000b");
+    start("FG_SHELL|fg-output", true);
+    awaitTrue(
+        () ->
+            runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE
+                && echoGateway.calls() >= 2,
+        "foreground shell result is written to history and the turn advances",
+        20);
+    assertTrue(toolResultTexts().contains("a\uFFFDb"), toolResultTexts().toString());
+    assertFalse(toolResultTexts().contains("\u0000"), toolResultTexts().toString());
+  }
+
+  @Test
+  void foregroundShellNulFailureMessageIsReplacedBeforeHistoryWriteAndReadBack() {
+    transport.foregroundFailure("fg-error", "boom\u0000err");
+    start("FG_ERROR|fg-error", true);
+    awaitTrue(
+        () ->
+            runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE
+                && echoGateway.calls() >= 2,
+        "foreground shell failure is written to history and the turn advances",
+        20);
+    assertTrue(
+        toolResultTexts().stream().anyMatch(text -> text.contains("boom\uFFFDerr")),
+        toolResultTexts().toString());
+    assertFalse(toolResultTexts().contains("\u0000"), toolResultTexts().toString());
+  }
+
+  @Test
+  void backgroundShellNulOutputIsReplacedBeforeJobResultWriteAndReadBack() {
+    start("BG_SHELL|build", true);
+    awaitWaiting();
+    UUID jobId = onlyJob();
+    transport.exit(jobId, 0, "a\u0000b");
+    awaitIdleWith(1, 20);
+    assertEquals("a\uFFFDb", receipts().getFirst().report());
+    assertFalse(receipts().getFirst().report().contains("\u0000"));
   }
 
   @Test
@@ -586,12 +629,31 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
+  private List<String> toolResultTexts() {
+    return runtime.getThreadHistory(parentId).path().entries().stream()
+        .map(Entry::payload)
+        .filter(MessagePayload.class::isInstance)
+        .map(MessagePayload.class::cast)
+        .flatMap(message -> message.message().contents().stream())
+        .filter(ToolResultMessageContent.class::isInstance)
+        .map(ToolResultMessageContent.class::cast)
+        .flatMap(content -> content.contents().stream())
+        .filter(TextMessageContent.class::isInstance)
+        .map(content -> ((TextMessageContent) content).text())
+        .toList();
+  }
+
   private void awaitIdleWith(int results) {
+    awaitIdleWith(results, AWAIT_SECONDS);
+  }
+
+  private void awaitIdleWith(int results, long seconds) {
     awaitTrue(
         () ->
             receipts().size() == results
                 && runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
-        "conversation converges after " + results + " results");
+        "conversation converges after " + results + " results",
+        seconds);
   }
 
   private UUID onlyJob() {
@@ -646,6 +708,18 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     private record Call(JsonNode arguments, EnvironmentCapabilityExecutionListener listener) {}
 
     private final Map<UUID, Handle> handles = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, String> foregroundOutputs =
+        Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, String> foregroundFailures =
+        Collections.synchronizedMap(new LinkedHashMap<>());
+
+    void foregroundOutput(String callId, String output) {
+      foregroundOutputs.put(callId, output);
+    }
+
+    void foregroundFailure(String callId, String message) {
+      foregroundFailures.put(callId, message);
+    }
 
     boolean cancelled(UUID id) {
       return handles.get(id).isCancelled();
@@ -697,7 +771,25 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         EnvironmentId environmentId,
         EnvironmentCapabilityExecutionRequest request,
         EnvironmentCapabilityExecutionListener listener) {
-      UUID job = UUID.fromString(request.call().id());
+      String callId = request.call().id();
+      String command =
+          HarnessJson.STRICT.readTree(request.call().argumentsJson()).path("command").asString();
+      if (foregroundOutputs.containsKey(command) || foregroundFailures.containsKey(command)) {
+        String failure = foregroundFailures.get(command);
+        if (failure != null) {
+          listener.onError(new EnvironmentCapabilityFailedException(failure));
+        } else {
+          listener.onComplete(
+              new EnvironmentCapabilityResult(
+                  callId,
+                  List.of(new TextResultContent(foregroundOutputs.get(command))),
+                  false,
+                  "{\"process\":{\"outcome\":\"EXITED\",\"exitCode\":0}}"));
+        }
+        listener.onExitConfirmed();
+        return new Handle();
+      }
+      UUID job = UUID.fromString(callId);
       var previous =
           calls.putIfAbsent(
               job, new Call(HarnessJson.STRICT.readTree(request.call().argumentsJson()), listener));
@@ -814,7 +906,11 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static void awaitTrue(BooleanSupplier condition, String message) {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
+    awaitTrue(condition, message, AWAIT_SECONDS);
+  }
+
+  private static void awaitTrue(BooleanSupplier condition, String message, long seconds) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
     while (System.nanoTime() < deadline) {
       if (condition.getAsBoolean()) {
         return;
