@@ -541,8 +541,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   /**
    * 测试意图：主动释放必须把租约截止点写为不晚于释放语句时刻，重复 release 立即被围栏拒绝，其他节点立即 tryAcquire 成功。
    *
-   * <p>循环数百次放大 {@code timestamptz(3)} 的毫秒舍入窗口：修复前只要某次释放被向上取整到未来，重复 release 就会被接受或接管被阻塞； 修复后每次都必须
-   * 通过。
+   * <p>循环数百次放大 {@code timestamptz(3)} 的毫秒舍入窗口：释放时刻一旦被向上取整到未来，重复 release 就会被接受，或接管被阻塞。
    */
   @Test
   void releasedLeaseIsImmediatelyExpiredForRepeatReleaseAndOtherNodeTakeover() {

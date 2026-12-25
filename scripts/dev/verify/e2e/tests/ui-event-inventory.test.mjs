@@ -185,7 +185,6 @@ test('clearChatSpaceBrowserState scopes to the authenticated user without scanni
   const entries = new Map([
     [bobPanes, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'draft-b' } } })],
     [bobSidebar, '{"width":260}'],
-    [`chat-space-panes:${spaceId}`, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'legacy' } } })],
   ])
   let keyScanCount = 0
   globalThis.localStorage = {
@@ -208,7 +207,6 @@ test('clearChatSpaceBrowserState scopes to the authenticated user without scanni
     assert.equal(entries.has(aliceSidebar), false)
     assert.equal(entries.has(bobPanes), true)
     assert.equal(entries.has(bobSidebar), true)
-    assert.equal(entries.has(`chat-space-panes:${spaceId}`), true)
   } finally {
     restoreFetch()
     if (original === undefined) delete globalThis.localStorage

@@ -102,7 +102,7 @@ function InteractionComposer({
   )
 }
 
-/** 超过旧实现 120 码点截断阈值的长失败原因，用来验证 toast 展示完整原因。 */
+/** 很长的失败原因，用来验证 toast 展示完整原因。 */
 const LONG_UPLOAD_REASON =
   '413 Payload Too Large: storage gateway rejected this object because it exceeds the per-object limit configured for the target environment'
 

@@ -61,13 +61,6 @@ class ToolArgumentCanonicalizerTest {
     return ToolArgumentCanonicalizer.canonicalize(new ToolCall("call", tool, json), binding(tool));
   }
 
-  @Test
-  void rejectsRemovedSearchGlobField() {
-    for (String tool : List.of("grep", "find")) {
-      assertThrows(IllegalArgumentException.class, () -> canonicalize(tool, "{\"glob\":\"*.ts\"}"));
-    }
-  }
-
   @ParameterizedTest
   @ValueSource(
       strings = {

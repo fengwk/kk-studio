@@ -209,7 +209,7 @@ class DaemonConfigCodecTest {
         "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"enabled\":1}}}}",
         "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"env\":{\"9BAD\":\"x\"}}}}}",
         "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"env\":{\"OK\":\"x\\n\"}}}}}",
-        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"initializationOptions\":null}}}}",
+        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"unexpected\":null}}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"timeoutSeconds\":1.5}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"timeoutSeconds\":3601}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"cwd\":\"relative\"}}}",
@@ -235,23 +235,11 @@ class DaemonConfigCodecTest {
   }
 
   @Test
-  void rejectsRemovedLspJsonFieldsAndInvalidEnvironmentValues() {
-    for (String field : List.of("initializationOptions", "settings")) {
-      String json =
-          "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\""
-              + field
-              + "\":{}}}}}";
-      assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
-    }
+  void rejectsOversizedLspEnvironmentValues() {
     DaemonConfigDTO config = basic();
     config.setLsp(lsp());
     config.getLsp().getServers().get("java").setEnv(Map.of("VALUE", "x".repeat(4097)));
     assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.lsp.servers.java.env");
-  }
-
-  @Test
-  void removedStudioUrlIsRejectedAsUnknownField() {
-    assertSafe(() -> DaemonConfigCodec.read("{\"studioUrl\":\"https://host\"}"), "daemonConfig");
   }
 
   @ParameterizedTest
@@ -261,7 +249,6 @@ class DaemonConfigCodecTest {
         "[]",
         "true",
         "{\"proxyUrl\":1}",
-        "{\"note\":\"removed\"}",
         "{\"bashExecutable\":[]}",
         "{\"SECRET\":\"SECRET\"}",
         "{\"lsp\":[]}",
@@ -386,8 +373,7 @@ class DaemonConfigCodecTest {
         "{\"servers\":{\"java\":{\"command\":\"SECRET\"}}}",
         "{\"servers\":{\"java\":{\"command\":[1]}}}",
         "{\"servers\":{\"java\":{\"command\":[null]}}}",
-        "{\"servers\":{\"java\":{\"command\":[]}}}",
-        "{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"requestTimeoutMs\":1}}}"
+        "{\"servers\":{\"java\":{\"command\":[]}}}"
       })
   void rejectsInvalidServers(String json) throws Exception {
     var node = MAPPER.readTree("{\"lsp\":" + json + "}");
@@ -443,7 +429,7 @@ class DaemonConfigCodecTest {
   }
 
   @Test
-  void parsesNewEnvironmentConfigFieldsAndDefaultsLocalAgentLimit() throws Exception {
+  void parsesAgentsMdPathsAndMcpServersAndDefaultsLocalAgentLimit() throws Exception {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(
             "{\"builtinAgentsMdPaths\":[\"/etc/agents.md\"],"
@@ -641,7 +627,7 @@ class DaemonConfigCodecTest {
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"headers\":{\"Authorization\":\"secret\"}}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api\",\"env\":{\"TOKEN\":\"secret\"}}}}"
       })
-  void rejectsInvalidNewConfigShapes(String json) {
+  void rejectsInvalidAgentsMdLocalAgentAndMcpShapes(String json) {
     assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
   }
 

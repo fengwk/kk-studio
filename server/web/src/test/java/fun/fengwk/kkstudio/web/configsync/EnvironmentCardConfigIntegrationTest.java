@@ -105,7 +105,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   }
 
   @Test
-  void invalidBodiesAndRemovedHttpFieldsFailWithoutMutation() throws Exception {
+  void invalidBodiesAndUnknownFieldsFailWithoutMutation() throws Exception {
     JsonNode created = create("invalid-env", "initial note");
     String id = created.path("id").asText();
     String path = "/api/platform/environments/" + id;
@@ -117,10 +117,9 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
         List.of(
             "{\"expectedVersion\":\"0\",\"relayOnly\":false}",
             "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":null}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"unexpected\":\"x\"}}",
             "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":{\"servers\":[]}}}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{},\"installConfig\":{\"operatingSystem\":\"linux\"}}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{},\"operatingSystem\":\"linux\"}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{},\"unexpected\":\"x\"}",
             "{\"expectedVersion\":\" 0\",\"relayOnly\":false,\"daemonConfig\":{}}",
             "{\"relayOnly\":false,\"daemonConfig\":{}}",
             "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"note\":\"bad\\u0000note\",\"daemonConfig\":{}}")) {
@@ -146,10 +145,9 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
     for (String json :
         List.of(
-            "{\"name\":\"old-create\"}",
-            "{\"name\":\"old-create\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
-            "{\"name\":\"old-create\",\"installConfig\":{\"operatingSystem\":\"linux\"}}",
-            "{\"name\":\"old-create\",\"operatingSystem\":\"linux\"}")) {
+            "{\"name\":\"invalid-create\"}",
+            "{\"name\":\"invalid-create\",\"daemonConfig\":{\"unexpected\":\"x\"}}",
+            "{\"name\":\"invalid-create\",\"daemonConfig\":{},\"unexpected\":\"x\"}")) {
       perform(
           post("/api/platform/environments").contentType(MediaType.APPLICATION_JSON).content(json),
           400);

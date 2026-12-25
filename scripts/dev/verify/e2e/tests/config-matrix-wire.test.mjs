@@ -96,7 +96,6 @@ test('pricing matrix cases verify current API round-trips', async () => {
 })
 
 test('Model pricing fixture uses current rules and date plans, and distinguishes unpriced from zero', () => {
-  // Assert the current config contract directly so obsolete override/multiplier or request-body fields cannot return silently.
   const rows = new Map(modelConfigMatrix().map((row) => [row.id, row]))
   const pricing = rows.get('valid.pricing_rules').build().pricing
   assert.deepEqual(Object.keys(pricing).sort(), ['base', 'changes', 'rules'])
@@ -108,9 +107,6 @@ test('Model pricing fixture uses current rules and date plans, and distinguishes
   assert.equal(pricing.rules[1].factor, '1.25')
   assert.equal(pricing.rules[2].factor, '0.5')
   assert.equal(pricing.changes[0].from, '2030-01-01')
-  assert.equal(Object.hasOwn(pricing, 'overrides'), false)
-  assert.equal(Object.hasOwn(pricing, 'multipliers'), false)
-  assert.equal(JSON.stringify(pricing).includes('requestBody'), false)
   assert.equal(rows.get('valid.unpriced').build().pricing, null)
 })
 

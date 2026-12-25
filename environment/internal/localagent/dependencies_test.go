@@ -491,7 +491,7 @@ func TestUnknownAnswerAndAbortRetainUncertainty(t *testing.T) {
 	}
 }
 
-func TestLocalJournalRejectsObsoleteFields(t *testing.T) {
+func TestLocalJournalRejectsUnknownFields(t *testing.T) {
 	runtime := newDependencyRuntime(t, nil)
 	tr := runtime.run(t.TempDir(), nil, "", true)
 	dir := runtime.checkpoint()
@@ -501,11 +501,11 @@ func TestLocalJournalRejectsObsoleteFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = bytes.TrimSpace(body)
-	body = append(body[:len(body)-1], []byte(`,"TempHoldsRecorded":true}`)...)
+	body = append(body[:len(body)-1], []byte(`,"Unexpected":true}`)...)
 	if err := native.WritePrivateFile(file, body); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopenDependencyService(t, nil, dir); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), `unknown field "TempHoldsRecorded"`) {
-		t.Fatalf("obsolete journal accepted or not identified: %v", err)
+	if _, err := reopenDependencyService(t, nil, dir); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), `unknown field "Unexpected"`) {
+		t.Fatalf("journal with an unknown field accepted or not identified: %v", err)
 	}
 }

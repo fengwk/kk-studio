@@ -1465,9 +1465,9 @@ class OpenCliCanvasFunctionAdaptersTest {
     validateRealCliArgv(argv.getAllValues().get(1));
   }
 
-  /** 真实 OpenCLI commands.json：拒绝旧下划线参数，且适配器读取的结果列必须在命令列中声明。 */
+  /** 真实 OpenCLI commands.json：选项名使用连字符，且适配器读取的结果列必须在命令列中声明。 */
   @Test
-  void realOpenCliCommandsCatalogRejectsLegacyUnderscoreOptionsAndDeclaresReadColumns() {
+  void realOpenCliCommandsCatalogRejectsUnderscoreOptionsAndDeclaresReadColumns() {
     assertTrue(realCliColumns("jimeng-agent/status").containsAll(List.of("status", "downloaded")));
     assertTrue(realCliColumns("jimeng-agent/video").contains("submitted"));
 

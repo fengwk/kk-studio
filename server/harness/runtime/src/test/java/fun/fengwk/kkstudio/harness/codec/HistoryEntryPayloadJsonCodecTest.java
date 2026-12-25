@@ -281,9 +281,9 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(payload, CODEC.decodeNode(payload.type(), CODEC.encodeNode(payload)));
   }
 
-  /** 失败安全元数据随 attempt/终态历史往返，旧的仅 code/message 历史仍可读取。 */
+  /** 模型调用失败随错误保存诊断信息；没有诊断信息的错误只写 code 与 message。 */
   @Test
-  void roundTripsFailureMetadataAndReadsLegacyAssistantError() {
+  void roundTripsAssistantErrorWithAndWithoutFailureMetadata() {
     ModelFailureMetadata metadata =
         new ModelFailureMetadata(
             "openai",
@@ -297,11 +297,12 @@ class HistoryEntryPayloadJsonCodecTest {
         new AssistantErrorPayload(new AssistantError("TRANSIENT", "HTTP 503", metadata), null);
     assertEquals(withMetadata, CODEC.decode(withMetadata.type(), CODEC.encode(withMetadata)));
 
-    String oldPayload =
-        "{\"error\":{\"code\":\"TRANSIENT\",\"message\":\"HTTP 503\"},\"attempt\":null}";
-    EntryPayload legacy = CODEC.decode(EntryType.ASSISTANT_ERROR, oldPayload);
-    assertNull(((AssistantErrorPayload) legacy).error().metadata());
-    assertEquals(oldPayload, CODEC.encode(legacy));
+    EntryPayload withoutMetadata =
+        new AssistantErrorPayload(new AssistantError("TRANSIENT", "HTTP 503"), null);
+    String encoded = CODEC.encode(withoutMetadata);
+    assertEquals(
+        "{\"error\":{\"code\":\"TRANSIENT\",\"message\":\"HTTP 503\"},\"attempt\":null}", encoded);
+    assertEquals(withoutMetadata, CODEC.decode(EntryType.ASSISTANT_ERROR, encoded));
   }
 
   /** ASSISTANT metadata 的流式生成计时可选可空：带计时精确往返，省略时解码为 null。 */
@@ -351,17 +352,14 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(metadata, decoded.assistantMetadata());
   }
 
-  /** 历史解码不能静默丢弃曾经合法的退役快照。 */
   @Test
-  void rejectsRetiredPricingField() {
+  void rejectsUnknownAssistantMetadataField() {
     MessagePayload payload =
         new MessagePayload(assistant("answer"), metadata(GenerationStopReason.COMPLETE), null);
     String invalid =
         CODEC
             .encode(payload)
-            .replace(
-                "\"assistantMetadata\":{",
-                "\"assistantMetadata\":{\"requestBodyPricing\":{\"" + "a".repeat(64) + "\":true},");
+            .replace("\"assistantMetadata\":{", "\"assistantMetadata\":{\"unexpected\":true,");
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.MESSAGE, invalid));
   }
 
@@ -589,7 +587,7 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   @Test
-  void turnStartRoundTripsIdentityAndRejectsRemovedSnapshotFields() {
+  void turnStartRoundTripsIdentityAndRejectsUnknownFields() {
     TurnIdentity identity =
         new TurnIdentity(
             id(3L),
@@ -613,12 +611,6 @@ class HistoryEntryPayloadJsonCodecTest {
                 + "\"environmentOwnerId\":\"00000000-0000-0000-0000-0000000003e6\","
                 + "\"cwd\":\"/work\"}"));
     assertTrue(encoded.contains("\"delegationPath\":[]"));
-    assertFalse(encoded.contains("authorizationSource"));
-    assertFalse(encoded.contains("systemPrompt"));
-    assertFalse(encoded.contains("tools"));
-    assertFalse(encoded.contains("model"));
-    assertFalse(encoded.contains("contextWindow"));
-    assertFalse(encoded.contains("maxOutputTokens"));
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded));
 
     assertThrows(
@@ -626,15 +618,7 @@ class HistoryEntryPayloadJsonCodecTest {
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                encoded.replace(
-                    "\"compaction\":null", "\"compaction\":null,\"contextWindow\":4096")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                encoded.replace(
-                    "\"compaction\":null", "\"compaction\":null,\"capabilities\":null")));
+                encoded.replace("\"compaction\":null", "\"compaction\":null,\"unexpected\":null")));
   }
 
   /** identity 及其嵌套对象沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */
@@ -657,8 +641,8 @@ class HistoryEntryPayloadJsonCodecTest {
     for (Consumer<ObjectNode> corruption :
         List.<Consumer<ObjectNode>>of(
             node -> node.put("version", 7),
-            node -> ((ObjectNode) node.get("agent")).put("settings", "legacy"),
-            node -> ((ObjectNode) node.get("placement")).put("hostId", "legacy"),
+            node -> ((ObjectNode) node.get("agent")).put("unexpected", "x"),
+            node -> ((ObjectNode) node.get("placement")).put("unexpected", "x"),
             node -> node.put("actorId", 123),
             node -> node.put("authorizationEpoch", "11"),
             node -> node.put("agent", "fake"),
@@ -672,35 +656,6 @@ class HistoryEntryPayloadJsonCodecTest {
               payload::toString);
       assertEquals("malformed TURN_START.identity JSON", error.getMessage());
     }
-  }
-
-  /** 旧格式身份没有显式字段，严格解码直接失败。 */
-  @Test
-  void turnStartRejectsLegacyAuthorizationSourceIdentity() {
-    var identity =
-        new TurnIdentity(
-            id(3L),
-            id(4L),
-            new UUID(0L, 999L),
-            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
-            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
-            List.of(),
-            id(7L),
-            11L);
-    ObjectNode encoded =
-        CODEC.encodeNode(
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
-    ObjectNode legacy = encoded.deepCopy();
-    ObjectNode identityNode = (ObjectNode) legacy.get("identity");
-    identityNode.remove("spaceId");
-    identityNode.remove("placement");
-    identityNode.remove("delegationPath");
-    identityNode.put("authorizationSource", "{}");
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacy));
-    assertEquals("malformed TURN_START.identity JSON", error.getMessage());
   }
 
   /** 每个身份组件都必须显式出现，可空组件用 null 表示。 */

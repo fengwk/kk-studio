@@ -118,7 +118,7 @@ describe('HTTP client', () => {
     expect(isNotFoundError(null)).toBe(false)
   })
 
-  // 旧实现把代理返回的 HTML 或其他非 JSON 成功体当作 DTO，直到调用方使用时才出错。
+  // 代理可能用成功状态返回 HTML 等非 JSON 内容，不能当作业务数据交给调用方。
   it.each([
     ['text/html; charset=UTF-8', '<html>Proxy response</html>'],
     ['application/octet-stream', 'bytes'],

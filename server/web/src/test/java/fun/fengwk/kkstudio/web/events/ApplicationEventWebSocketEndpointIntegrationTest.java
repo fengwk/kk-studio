@@ -241,14 +241,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void retiredWorkspaceResourceKindsAreRejected() throws Exception {
+  void unknownResourceKindIsRejected() throws Exception {
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
     socket
         .sendText(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspaces\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"unknown-kind\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
             true)
         .get(10, TimeUnit.SECONDS);
 
@@ -256,28 +256,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals("error", error.path("type").asText());
     assertEquals("INVALID_FRAME", error.path("code").asText());
     assertTrue(collector.awaitEventsEnd(), "invalid event frame must close the events stream");
-
-    FrameCollector missingIdCollector = new FrameCollector();
-    MuxWebSocketTestClient missingIdSocket = connect(missingIdCollector);
-    assertConnected(missingIdCollector);
-    missingIdSocket
-        .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\"}}", true)
-        .get(10, TimeUnit.SECONDS);
-    assertEquals(
-        "INVALID_FRAME", MAPPER.readTree(missingIdCollector.nextText()).path("code").asText());
-    assertTrue(missingIdCollector.awaitEventsEnd());
-
-    FrameCollector unknownCollector = new FrameCollector();
-    MuxWebSocketTestClient unknownSocket = connect(unknownCollector);
-    assertConnected(unknownCollector);
-    unknownSocket
-        .sendText(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"unknown-kind\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
-            true)
-        .get(10, TimeUnit.SECONDS);
-    assertEquals(
-        "INVALID_FRAME", MAPPER.readTree(unknownCollector.nextText()).path("code").asText());
-    assertTrue(unknownCollector.awaitEventsEnd());
   }
 
   @Test

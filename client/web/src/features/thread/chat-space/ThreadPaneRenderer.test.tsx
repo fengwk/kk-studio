@@ -161,7 +161,7 @@ function renderThreadPane({
   if (seedSnapshot) {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), idleThreadWithSentMessage())
   }
-  // Thread tree bootstrap is seeded explicitly; these renderer tests do not mock its retired HTTP endpoint.
+  // The thread tree is filled by realtime events; these renderer tests seed it directly.
   if (queryClient.getQueryData(queryKeys.threads.tree(threadId)) == null) {
     queryClient.setQueryData(queryKeys.threads.tree(threadId), [treeNode(threadId)])
   }

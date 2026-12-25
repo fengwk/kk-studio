@@ -383,14 +383,12 @@ exec "${realMv}" "$@"
       }))
   }
 
-  it('rejects obsolete configuration and token options before network access', () =>
+  it('names an unknown option before network access', () =>
     withInstall(({ fixture }) => {
       const log = path.join(fixture.state, 'update-curl')
       for (const args of [
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--config-file', '/tmp/daemon.json'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--token-file', '/tmp/daemon.token'],
-        ['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--config-file', '/tmp/daemon.json'],
-        ['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--token-file', '/tmp/daemon.token'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--unexpected', 'x'],
+        ['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--unexpected', 'x'],
       ]) {
         const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: log, KK_STUDIO_BIND_CODE: 'validation-code' } })
         assert.notEqual(result.status, 0, JSON.stringify(args))
@@ -625,20 +623,16 @@ exec "${realMv}" "$@"
       assert.ok(!existsSync(path.join(root, 'lib/kk-cli')))
     }))
 
-  it('rejects duplicate, unknown, malformed and obsolete inputs before network access', () =>
+  it('rejects duplicate, missing and malformed inputs before network access', () =>
     withInstall(({ fixture, status, uninstall }) => {
       const log = path.join(fixture.state, 'invalid-curl')
       for (const args of [
         ['install', '--env', ENVIRONMENT_ID, '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--unknown-option', 'x'],
         ['install', '--env', 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA', '--version', '1.1.1', '--studio', 'https://studio.example.com'],
         ['install', '--env', '../bad', '--version', '1.1.1', '--studio', 'https://studio.example.com'],
         ['install', '--env', ENVIRONMENT_ID, '--version', '../bad', '--studio', 'https://studio.example.com'],
         ['install', '--env', ENVIRONMENT_ID, '--version', '', '--studio', 'https://studio.example.com'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--bind-code', 'obsolete'],
         ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--config-file', '/tmp/daemon.json'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--token-file', '/tmp/daemon.token'],
         ['update', '--env', ENVIRONMENT_ID],
         ['update', '--env', ENVIRONMENT_ID, '--version', 'x', '--version', 'y'],
         ['status', '--env', ENVIRONMENT_ID, '--version', '1'],

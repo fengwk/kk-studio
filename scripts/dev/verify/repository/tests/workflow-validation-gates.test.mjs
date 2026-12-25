@@ -422,8 +422,7 @@ test('the frontend quality gate and both Playwright shards run independently wit
 })
 
 test('main CI stages and smokes the Daemon release; the tag release verifies and publishes that artifact', () => {
-  // Staging moved out of the tag workflow: the tag run used to rebuild all five archives (about 5 minutes)
-  // and smoke them again after main had already validated the same commit.
+  // The tag run publishes the archives that main already built and smoked for the same commit.
   const stage = daemonJob('release_stage')
   const smoke = daemonJob('test')
   assert.match(stage, /^    name: stage daemon release\n    if: github\.ref_name == 'main' \|\| github\.event_name == 'workflow_dispatch'\n/)

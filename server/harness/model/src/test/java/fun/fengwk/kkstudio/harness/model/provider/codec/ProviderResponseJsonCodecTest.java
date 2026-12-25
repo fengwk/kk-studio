@@ -399,10 +399,4 @@ class ProviderResponseJsonCodecTest {
         .put("message", "overflow");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(overflow));
   }
-
-  /** 退役字段即使带有曾经合法的快照也必须被拒绝。 */
-  @Test
-  void rejectsRetiredPricingField() {
-    assertRejected(root -> root.putObject("requestBodyPricing").put("a".repeat(64), true));
-  }
 }

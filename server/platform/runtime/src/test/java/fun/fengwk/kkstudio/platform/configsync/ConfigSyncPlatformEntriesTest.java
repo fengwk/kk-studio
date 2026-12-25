@@ -83,36 +83,39 @@ class ConfigSyncPlatformEntriesTest {
                 new ArrayList<>(),
                 new ArrayList<>()));
 
-    for (String field : List.of("studioUrl", "builtinAgentsMdPath")) {
-      Map<String, Object> nestedConfig = new LinkedHashMap<>();
-      nestedConfig.put(field, "https://studio.example.com");
-      Map<String, Object> withUnknownConfigField = validEntry();
-      withUnknownConfigField.put("daemonConfig", nestedConfig);
-      assertThrows(
-          DomainException.class,
-          () ->
-              entries.parseEnvironment(
-                  new ConfigSyncEntry(withUnknownConfigField, "environments[0]"),
-                  new ArrayList<>(),
-                  new ArrayList<>()));
-    }
-    for (String field : List.of("initializationOptions", "settings")) {
-      Map<String, Object> lspServer = new LinkedHashMap<>();
-      lspServer.put("command", List.of("jdtls"));
-      lspServer.put("extensions", List.of(".java"));
-      lspServer.put(field, Map.of());
-      Map<String, Object> daemonConfig =
-          Map.of("lsp", Map.of("servers", Map.of("java", lspServer)));
-      Map<String, Object> withRemovedLspField = validEntry();
-      withRemovedLspField.put("daemonConfig", daemonConfig);
-      assertThrows(
-          DomainException.class,
-          () ->
-              entries.parseEnvironment(
-                  new ConfigSyncEntry(withRemovedLspField, "environments[0]"),
-                  new ArrayList<>(),
-                  new ArrayList<>()));
-    }
+    Map<String, Object> withUnknownConfigField = validEntry();
+    withUnknownConfigField.put("daemonConfig", Map.of("unexpected", "x"));
+    assertThrows(
+        DomainException.class,
+        () ->
+            entries.parseEnvironment(
+                new ConfigSyncEntry(withUnknownConfigField, "environments[0]"),
+                new ArrayList<>(),
+                new ArrayList<>()));
+
+    Map<String, Object> withUnknownLspField = validEntry();
+    withUnknownLspField.put(
+        "daemonConfig",
+        Map.of(
+            "lsp",
+            Map.of(
+                "servers",
+                Map.of(
+                    "java",
+                    Map.of(
+                        "command",
+                        List.of("jdtls"),
+                        "extensions",
+                        List.of(".java"),
+                        "unexpected",
+                        Map.of())))));
+    assertThrows(
+        DomainException.class,
+        () ->
+            entries.parseEnvironment(
+                new ConfigSyncEntry(withUnknownLspField, "environments[0]"),
+                new ArrayList<>(),
+                new ArrayList<>()));
 
     Map<String, Object> explicitNullConfig = new LinkedHashMap<>();
     explicitNullConfig.put("builtinAgentsMdPaths", null);

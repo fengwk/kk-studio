@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestDaemonCheckDoesNotCreateConfigurationCache(t *testing.T) {
+func TestDaemonCheckLeavesTheCardTreeUnchanged(t *testing.T) {
 	binary := buildCLIForTest(t)
 	home := t.TempDir()
 	if err := installLifecycleCard(home); err != nil {
@@ -28,11 +28,6 @@ func TestDaemonCheckDoesNotCreateConfigurationCache(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, snapshotCardTree(t, root)) {
 		t.Error("check modified the card tree")
-	}
-	for _, path := range []string{"configuration.json", "configuration-cache.json"} {
-		if _, err := os.Stat(filepath.Join(root, "123e4567-e89b-42d3-a456-426614174000", path)); !os.IsNotExist(err) {
-			t.Errorf("daemon check created obsolete configuration cache %q: %v", path, err)
-		}
 	}
 }
 

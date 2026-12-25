@@ -72,11 +72,11 @@ func TestLoadConfigurationCacheRejectsInvalidDocuments(t *testing.T) {
 		{"non-canonical version", strings.Replace(base, `"version":"0"`, `"version":"01"`, 1), "configuration cache version is invalid"},
 		{"invalid environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1), wrongEnvironment},
 		{"different environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"123e4567-e89b-42d3-a456-426614174001"`, 1), wrongEnvironment},
-		{"obsolete envelope", strings.Replace(base, `"configuration":`, `"daemonConfig":`, 1), invalidCache},
+		{"missing configuration", strings.Replace(base, `,"configuration":{"proxyUrl":"http://proxy.example:8080"}`, "", 1), invalidSnapshot},
 		{"unknown envelope member", strings.TrimSuffix(base, `}`) + `,"extra":true}`, invalidCache},
 		{"duplicate environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000",`, `"environmentId":"123e4567-e89b-42d3-a456-426614174000","environmentId":"123e4567-e89b-42d3-a456-426614174000",`, 1), invalidCache},
 		{"invalid proxy snapshot", strings.Replace(base, `http://proxy.example:8080`, `https://proxy.example:8080`, 1), "proxyUrl is invalid"},
-		{"unknown snapshot member", strings.Replace(base, `"proxyUrl":"http://proxy.example:8080"`, `"removedCapability":true`, 1), invalidSnapshot},
+		{"unknown snapshot member", strings.Replace(base, `"proxyUrl":"http://proxy.example:8080"`, `"unexpected":true`, 1), invalidSnapshot},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
