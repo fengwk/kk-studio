@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
@@ -373,13 +374,13 @@ class LocalAppendPostgresqlTest {
     assertEquals(
         ThreadRuntimeStatus.EXIT_PENDING,
         runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
-    String checkpoint =
+    JsonNode checkpoint =
         store.readSnapshot(
             tx ->
                 HarnessJson.STRICT_DECIMAL
                     .readTree(privateStore(tx).find(run).orElseThrow().journal())
                     .path("checkpoint")
-                    .asString());
+                    .deepCopy());
     frames(
         "\"type\":\"text\",\"step\":1,\"text\":\"must not appear\"",
         "\"type\":\"ended\",\"outcome\":{\"kind\":\"aborted\"}");
@@ -393,8 +394,7 @@ class LocalAppendPostgresqlTest {
             tx ->
                 HarnessJson.STRICT_DECIMAL
                     .readTree(privateStore(tx).find(run).orElseThrow().journal())
-                    .path("checkpoint")
-                    .asString()));
+                    .path("checkpoint")));
     assertEquals(
         (long) sequence,
         store.<Long>readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().cursor()));
@@ -963,6 +963,51 @@ class LocalAppendPostgresqlTest {
     assertTrue(store.<Boolean>readSnapshot(tx -> privateStore(tx).find(run).isEmpty()));
     assertTrue(
         store.<Boolean>readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).isEmpty()));
+  }
+
+  @Test
+  void nulInQuestionFrameIsReplacedInStoredJournalQuestionAndCheckpoint() {
+    frames(
+        "\"type\":\"question\",\"requestId\":\"q-1\",\"question\":{\"questions\":[{\"id\":\"name\",\"question\":\"Q\\u0000?\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}");
+    var stored = store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow());
+    var journal = HarnessJson.STRICT_DECIMAL.readTree(stored.journal());
+    assertEquals(
+        "Q\uFFFD?",
+        journal
+            .path("question")
+            .path("question")
+            .path("questions")
+            .get(0)
+            .path("question")
+            .asString());
+    var checkpoint = LocalStepCheckpoint.fromJournal(journal, false, stored.nativeSessionId());
+    assertEquals(
+        "Q\uFFFD?",
+        HarnessJson.STRICT_DECIMAL
+            .readTree(checkpoint.question().questionJson())
+            .path("questions")
+            .get(0)
+            .path("question")
+            .asString());
+  }
+
+  @Test
+  void nulInFrameTextIsReplacedBeforeJournalAndHistoryWrite() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"a\\u0000b\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    var assistantTexts =
+        history().stream()
+            .map(Entry::payload)
+            .filter(MessagePayload.class::isInstance)
+            .map(MessagePayload.class::cast)
+            .filter(message -> message.message().role() == AgentMessageRole.ASSISTANT)
+            .flatMap(message -> message.message().contents().stream())
+            .filter(TextMessageContent.class::isInstance)
+            .map(content -> ((TextMessageContent) content).text())
+            .toList();
+    assertEquals(List.of("a\uFFFDb"), assistantTexts);
   }
 
   @Test

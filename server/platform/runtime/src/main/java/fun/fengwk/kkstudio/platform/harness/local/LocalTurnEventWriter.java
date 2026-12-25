@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
@@ -73,9 +74,9 @@ final class LocalTurnEventWriter {
               work.data.set(
                   "sessionCapabilities",
                   HarnessJson.STRICT_DECIMAL.valueToTree(session.capabilities()));
-            } else if (frame instanceof LocalStepFrame.Question) {
+            } else if (frame instanceof LocalStepFrame.Question question) {
               work.answers().closeQuestion();
-              work.data.set("question", HarnessJson.STRICT_DECIMAL.readTree(event.json()));
+              work.data.set("question", questionFrame(question));
               work.data.put("questionInteractionId", work.tx.nextId().toString());
               work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
             }
@@ -122,6 +123,16 @@ final class LocalTurnEventWriter {
     if (exited) {
       work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
     }
+  }
+
+  private static ObjectNode questionFrame(LocalStepFrame.Question question) {
+    ObjectNode frame = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    frame.put("type", "question");
+    frame.put("streamEpoch", question.streamEpoch());
+    frame.put("seq", question.seq());
+    frame.put("requestId", question.requestId());
+    frame.set("question", HarnessJson.STRICT_DECIMAL.readTree(question.questionJson()));
+    return frame;
   }
 
   static Map<String, String> pendingInputs(LocalTurnWork work, List<LocalStepAction> actions) {

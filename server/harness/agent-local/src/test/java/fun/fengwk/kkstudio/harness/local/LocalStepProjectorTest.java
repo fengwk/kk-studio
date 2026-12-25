@@ -38,7 +38,13 @@ class LocalStepProjectorTest {
     var projector = new LocalStepProjector(EXECUTION, "pi");
     for (String receipt : List.of("DELIVERED", "DELIVERY_UNKNOWN")) {
       var checkpoint = projector.includePendingInputs(start(), Map.of("steer:1", receipt));
-      checkpoint = LocalStepCheckpoint.fromJson(checkpoint.toJson());
+      checkpoint =
+          LocalStepCheckpoint.fromJson(
+              checkpoint.toJson(),
+              false,
+              checkpoint.nativeSession() == null
+                  ? null
+                  : checkpoint.nativeSession().nativeSessionId());
       var failed =
           projector.terminate(checkpoint, new LocalStepFrame.Outcome("completed", null, null));
       var open = (LocalStepAction.OpenStep) failed.actions().getFirst();
@@ -115,7 +121,12 @@ class LocalStepProjectorTest {
       var y = new LocalStepProjector(EXECUTION, "pi").apply(b, f);
       assertEquals(x, y);
       a = x.checkpoint();
-      b = LocalStepCheckpoint.fromJson(y.checkpoint().toJson());
+      var reloaded = y.checkpoint();
+      b =
+          LocalStepCheckpoint.fromJson(
+              reloaded.toJson(),
+              false,
+              reloaded.nativeSession() == null ? null : reloaded.nativeSession().nativeSessionId());
       assertEquals(a, b);
       actions.addAll(x.actions());
     }
@@ -271,14 +282,30 @@ class LocalStepProjectorTest {
         ((TextMessageContent) LocalStepProjector.contents(c.openStep()).getFirst())
             .text()
             .length());
-    assertEquals(c, LocalStepCheckpoint.fromJson(c.toJson()));
+    assertEquals(
+        c,
+        LocalStepCheckpoint.fromJson(
+            c.toJson(),
+            false,
+            c.nativeSession() == null ? null : c.nativeSession().nativeSessionId()));
   }
 
   @Test
   void reservedActionsAndOpeningCheckpointRoundTrip() {
     var c = LocalStepCheckpoint.initial();
-    assertEquals(c, LocalStepCheckpoint.fromJson(c.toJson()));
-    assertEquals(c.hashCode(), LocalStepCheckpoint.fromJson(c.toJson()).hashCode());
+    assertEquals(
+        c,
+        LocalStepCheckpoint.fromJson(
+            c.toJson(),
+            false,
+            c.nativeSession() == null ? null : c.nativeSession().nativeSessionId()));
+    assertEquals(
+        c.hashCode(),
+        LocalStepCheckpoint.fromJson(
+                c.toJson(),
+                false,
+                c.nativeSession() == null ? null : c.nativeSession().nativeSessionId())
+            .hashCode());
     var outcome = new LocalStepFrame.Outcome("completed", null, null);
     assertEquals(outcome, new LocalStepAction.Finish(outcome).outcome());
     assertEquals(1, new LocalStepAction.EnterWaiting(1).jobs());

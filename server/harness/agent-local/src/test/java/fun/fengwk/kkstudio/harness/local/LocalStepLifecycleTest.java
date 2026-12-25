@@ -93,7 +93,12 @@ class LocalStepLifecycleTest {
       b = PROJECTOR.apply(restored, frame);
       assertEquals(a, b);
       direct = a.checkpoint();
-      restored = LocalStepCheckpoint.fromJson(b.checkpoint().toJson());
+      var reloaded = b.checkpoint();
+      restored =
+          LocalStepCheckpoint.fromJson(
+              reloaded.toJson(),
+              reloaded.ended(),
+              reloaded.nativeSession() == null ? null : reloaded.nativeSession().nativeSessionId());
       assertEquals(direct, restored);
       actions.addAll(a.actions());
     }
@@ -311,6 +316,43 @@ class LocalStepLifecycleTest {
     assertNull(run(question, step(1, false)).checkpoint().question());
     assertNull(run(question, end("completed")).checkpoint().question());
     assertTrue(run(question).actions().isEmpty());
+  }
+
+  @Test
+  void checkpointShapeIsNestedObjectWithoutEndedOrTopLevelWaiting() {
+    var ended = run(text(1), step(1, false), end("completed")).checkpoint();
+    var node = ended.toJson();
+    assertFalse(node.has("ended"));
+    var journal = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    ended.writeTo(journal);
+    assertTrue(journal.get("checkpoint").isObject());
+    assertFalse(journal.has("waiting"));
+    assertFalse(journal.has("ended"));
+    assertFalse(journal.get("checkpoint").has("ended"));
+    assertEquals(node, journal.get("checkpoint"));
+    assertTrue(LocalStepCheckpoint.fromJournal(journal, true, "s").ended());
+    assertFalse(LocalStepCheckpoint.fromJournal(journal, false, "s").ended());
+    assertFalse(node.path("nativeSession").has("nativeSessionId"));
+    assertEquals(
+        "s",
+        LocalStepCheckpoint.fromJournal(journal, false, "s").nativeSession().nativeSessionId());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> LocalStepCheckpoint.fromJournal(journal, false, null));
+    assertTrue(
+        LocalStepCheckpoint.fromJournal(HarnessJson.STRICT_DECIMAL.createObjectNode(), false, null)
+            .equals(LocalStepCheckpoint.initial()));
+    for (String invalid : List.of("null", "\"text\"", "[]")) {
+      var bad = HarnessJson.STRICT_DECIMAL.readTree("{\"checkpoint\":" + invalid + "}");
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> LocalStepCheckpoint.fromJournal(bad, false, null),
+          invalid);
+    }
+    var finished = ended.toJson().deepCopy();
+    ((ObjectNode) finished).remove("lastSeq");
+    assertThrows(
+        IllegalArgumentException.class, () -> LocalStepCheckpoint.fromJson(finished, false, "s"));
   }
 
   @Test

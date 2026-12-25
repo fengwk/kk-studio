@@ -136,16 +136,16 @@ class LocalJobStopPostgresqlTest {
                           + "\",\"kind\":\"SUBAGENT\",\"status\":\"RUNNING\",\"title\":\"Task\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}"))
               .checkpoint();
     }
-    var checkpointNode = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(cp.toJson());
+    var checkpointNode = cp.toJson();
     checkpointNode.put("waiting", waiting);
-    final String checkpoint = checkpointNode.toString();
     store.transaction(
         tx -> {
           tx.threads().lock(seed.threadId()).orElseThrow();
           var row = privateStore(tx).lock(run).orElseThrow();
           var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(row.journal());
-          data.put("checkpoint", checkpoint);
+          data.set("checkpoint", checkpointNode);
           privateStore(tx).journal(run, data.toString());
+          setNativeSessionId(tx, run, "native");
           return null;
         });
     var unsupported =
@@ -159,7 +159,12 @@ class LocalJobStopPostgresqlTest {
           var row = privateStore(tx).lock(run).orElseThrow();
           var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(row.journal());
           data.withObjectProperty("sessionCapabilities").put("stopJob", true);
-          data.put("checkpoint", checkpoint.replace("\"stoppable\":true", "\"stoppable\":false"));
+          var disabled = checkpointNode.deepCopy();
+          disabled.put("waiting", waiting);
+          for (var job : disabled.path("liveJobs")) {
+            ((ObjectNode) job).put("stoppable", false);
+          }
+          data.set("checkpoint", disabled);
           privateStore(tx).journal(run, data.toString());
           return null;
         });
@@ -176,8 +181,9 @@ class LocalJobStopPostgresqlTest {
           tx.threads().lock(seed.threadId()).orElseThrow();
           var row = privateStore(tx).lock(run).orElseThrow();
           var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(row.journal());
-          data.put("checkpoint", checkpoint);
+          data.set("checkpoint", checkpointNode);
           privateStore(tx).journal(run, data.toString());
+          setNativeSessionId(tx, run, "native");
           return null;
         });
     assertThrows(

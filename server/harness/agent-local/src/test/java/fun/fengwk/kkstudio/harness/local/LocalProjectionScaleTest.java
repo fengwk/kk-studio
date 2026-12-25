@@ -24,7 +24,7 @@ class LocalProjectionScaleTest {
         tools += close.results().size();
       }
     }
-    int bytes = checkpoint.toJson().getBytes(StandardCharsets.UTF_8).length;
+    int bytes = checkpoint.toJson().toString().getBytes(StandardCharsets.UTF_8).length;
     maxJson = Math.max(maxJson, bytes);
     assertTrue(bytes < limit, "checkpoint exceeded fixed bound");
   }
@@ -74,7 +74,7 @@ class LocalProjectionScaleTest {
         256 * 1024);
     assertEquals(401, actions);
     assertEquals(2000, tools);
-    assertTrue(checkpoint.toJson().length() < 2048);
+    assertTrue(checkpoint.toJson().toString().length() < 2048);
     assertTrue(maxJson > 1000);
   }
 
@@ -87,7 +87,14 @@ class LocalProjectionScaleTest {
     for (int i = 0; i < 500; i++) {
       tool(1, i, 3 * 1024 * 1024);
     }
-    assertEquals(checkpoint, LocalStepCheckpoint.fromJson(checkpoint.toJson()));
+    assertEquals(
+        checkpoint,
+        LocalStepCheckpoint.fromJson(
+            checkpoint.toJson(),
+            false,
+            checkpoint.nativeSession() == null
+                ? null
+                : checkpoint.nativeSession().nativeSessionId()));
     accept(
         new LocalStepFrame.Step("e", ++seq, 1, false, null, null, null, null, null, null, null),
         3 * 1024 * 1024);
@@ -96,6 +103,6 @@ class LocalProjectionScaleTest {
         3 * 1024 * 1024);
     assertEquals(3, actions);
     assertEquals(500, tools);
-    assertTrue(checkpoint.toJson().length() < 2048);
+    assertTrue(checkpoint.toJson().toString().length() < 2048);
   }
 }

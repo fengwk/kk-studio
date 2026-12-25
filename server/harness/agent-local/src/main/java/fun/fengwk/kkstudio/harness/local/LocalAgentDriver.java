@@ -77,7 +77,8 @@ public final class LocalAgentDriver implements AgentDriver {
         .map(
             turn -> {
               var journal = JSON.readTree(turn.journal());
-              var checkpoint = checkpoint(journal);
+              var checkpoint =
+                  checkpoint(journal, turn.terminalStatus() != null, turn.nativeSessionId());
               return new DriverExecution(
                   turn.id(),
                   turn.startEntryId(),
@@ -96,7 +97,10 @@ public final class LocalAgentDriver implements AgentDriver {
     var turn = local.lock(candidate.id()).orElseThrow();
     var journal = (ObjectNode) JSON.readTree(turn.journal());
     var job =
-        LocalStepView.from(checkpoint(journal)).jobs().stream()
+        LocalStepView.from(
+                checkpoint(journal, turn.terminalStatus() != null, turn.nativeSessionId()))
+            .jobs()
+            .stream()
             .filter(j -> j.jobId().equals(jobId))
             .findFirst()
             .orElse(null);
@@ -616,7 +620,7 @@ public final class LocalAgentDriver implements AgentDriver {
     }
     for (var run : runs) {
       var journal = JSON.readTree(run.journal());
-      var checkpoint = checkpoint(journal);
+      var checkpoint = checkpoint(journal, run.terminalStatus() != null, run.nativeSessionId());
       if (checkpoint.ended() || checkpoint.openStep() == null || journal.path("stop").asBoolean()) {
         continue;
       }
@@ -666,10 +670,9 @@ public final class LocalAgentDriver implements AgentDriver {
     return new State(null);
   }
 
-  private static LocalStepCheckpoint checkpoint(JsonNode journal) {
-    return journal.has("checkpoint")
-        ? LocalStepCheckpoint.fromJson(journal.path("checkpoint").asString())
-        : LocalStepCheckpoint.initial();
+  private static LocalStepCheckpoint checkpoint(
+      JsonNode journal, boolean ended, String nativeSessionId) {
+    return LocalStepCheckpoint.fromJournal(journal, ended, nativeSessionId);
   }
 
   @Override
@@ -702,7 +705,7 @@ public final class LocalAgentDriver implements AgentDriver {
       if (journal.path("stop").asBoolean()) {
         continue;
       }
-      var checkpoint = checkpoint(journal);
+      var checkpoint = checkpoint(journal, run.terminalStatus() != null, run.nativeSessionId());
       var first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
       var projector = new LocalStepProjector(run.id(), decodePlan(run.plan()).runtime());
       var queued = tx.commands().listQueued(thread.id());
@@ -725,10 +728,9 @@ public final class LocalAgentDriver implements AgentDriver {
                       .orElseThrow(),
               stopRequestId,
               reason);
-      journal.put("checkpoint", projection.checkpoint().toJson());
+      projection.checkpoint().writeTo(journal);
       journal.remove("jobStops");
       journal.remove("jobStopAttempts");
-      journal.put("waiting", false);
       journal.put("stop", true);
       journal.remove("question");
       local.journal(run.id(), journal.toString());

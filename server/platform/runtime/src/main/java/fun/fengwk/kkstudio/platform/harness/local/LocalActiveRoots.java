@@ -36,7 +36,7 @@ public class LocalActiveRoots implements DriverActivity {
     return """
       select thread_id from local_turn_execution
       where terminal_status is null and journal ->> 'stop' is distinct from 'true'
-        and journal ->> 'waiting' = 'true'
+        and journal #>> '{checkpoint,waiting}' = 'true'
       """;
   }
 }

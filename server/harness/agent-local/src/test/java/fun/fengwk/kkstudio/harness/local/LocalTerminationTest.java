@@ -21,7 +21,11 @@ class LocalTerminationTest {
       var p = LocalStepGapViewTest.P.apply(c, LocalStepGapViewTest.end(4, kind));
       var recovered =
           LocalStepGapViewTest.P.apply(
-              LocalStepCheckpoint.fromJson(c.toJson()), LocalStepGapViewTest.end(4, kind));
+              LocalStepCheckpoint.fromJson(
+                  c.toJson(),
+                  false,
+                  c.nativeSession() == null ? null : c.nativeSession().nativeSessionId()),
+              LocalStepGapViewTest.end(4, kind));
       assertEquals(p, recovered);
       assertEquals(
           new LocalStepAction.Opening.SteerInputs(List.of("steer:1", "steer:2")),
@@ -51,7 +55,13 @@ class LocalTerminationTest {
           new LocalStepFrame.Outcome(kind, "LOCAL_PROTOCOL_ERROR", "Invalid native frame.");
       var p = LocalStepGapViewTest.P.terminate(c, outcome);
       assertEquals(
-          p, LocalStepGapViewTest.P.terminate(LocalStepCheckpoint.fromJson(c.toJson()), outcome));
+          p,
+          LocalStepGapViewTest.P.terminate(
+              LocalStepCheckpoint.fromJson(
+                  c.toJson(),
+                  false,
+                  c.nativeSession() == null ? null : c.nativeSession().nativeSessionId()),
+              outcome));
       assertEquals(c.lastSeq(), p.checkpoint().lastSeq());
       assertEquals(c.streamEpoch(), p.checkpoint().streamEpoch());
       assertFalse(p.checkpoint().gapSeen());

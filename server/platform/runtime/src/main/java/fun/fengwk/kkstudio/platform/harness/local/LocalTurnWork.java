@@ -207,9 +207,8 @@ final class LocalTurnWork {
   }
 
   LocalStepCheckpoint checkpoint() {
-    return data.has("checkpoint")
-        ? LocalStepCheckpoint.fromJson(data.path("checkpoint").asString())
-        : LocalStepCheckpoint.initial();
+    return LocalStepCheckpoint.fromJournal(
+        data, turn.terminalStatus() != null, turn.nativeSessionId());
   }
 
   LocalStepProjector projector() {
@@ -252,8 +251,7 @@ final class LocalTurnWork {
         }
       }
     }
-    data.put("checkpoint", projection.checkpoint().toJson());
-    data.put("waiting", projection.checkpoint().waiting());
+    projection.checkpoint().writeTo(data);
     if (projection.checkpoint().ended()) {
       data.remove("jobStops");
       data.remove("jobStopAttempts");
