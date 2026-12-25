@@ -46,6 +46,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 - **个人配置导出（`kk-studio-user-config-v1`）**：在单一只读快照事务中按依赖顺序（`Provider → Model → Agent / Environment / Plugin` 及 `Agent → Subagent`）自动补齐关联闭包，按业务名称导出 YAML。**绝不导出**内部 UUID、运行态、Provider 密钥、Environment 注册令牌、MCP 秘密或插件凭据。
 - **两步预检与确认导入**：先调用 `/check-import` 在只读快照上归类 `created`、`conflicts`、`skipped` 与 `credentialsRequired`，再由用户确认提交 `/import`。同名冲突默认不覆盖（需显式 `keepExisting: true` 与精确冲突清单），存在跳过项需显式 `allowPartial: true`；提交导入前，宿主在事务外对启用插件配置声明的目标解析并检查出站策略，不连接目标，再以原子事务提交导入。
 - **管理员系统设置迁移（`kk-studio-system-settings-v1`）**：通过管理员独立端点 `/api/platform/config-sync/system-settings` 导入导出，始终剔除 `backendNetwork`，保留目标部署环境的本地出站策略。
+- **YAML 边界**：配置同步 YAML 中任意字符串值或键名含 U+0000 时，解析阶段按配置校验错误拒绝并报告字段路径，不进入导入写库。
 
 ## 参考文档
 
