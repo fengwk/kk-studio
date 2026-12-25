@@ -295,7 +295,7 @@ block-beta
 | `config` | `jsonb` | `NOT NULL` | 该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威 |
 | `bind_code_hash` | `char(64)` | 可空 | 一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空 |
 | `bind_code_expires_at` | `timestamptz(3)` | 可空 | 绑定 code 的数据库时间失效点（有效期 30 分钟） |
-| `deleted_at` | `timestamptz(3)` | 可空 | 软删除时间；为空表示活跃卡片，非空时仅保留历史会话与存储外键引用并释放名称唯一约束 |
+| `deleted_at` | `timestamptz(3)` | 可空 | 软删除时间；为空表示活跃卡片。仍被其他记录引用或仍有待执行任务要求该环境时改为软删除，并释放名称唯一约束 |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
@@ -540,7 +540,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `invocation_id` | `uuid` | PK，FK `harness_tool_invocation` | 无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐） |
+| `invocation_id` | `uuid` | PK | 无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐） |
 | `request_hash` | `char(64)` | `NOT NULL` | 创建请求指纹（64 位小写 SHA-256） |
 | `parent_thread_id` | `uuid` | 可空 | 父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息） |
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |

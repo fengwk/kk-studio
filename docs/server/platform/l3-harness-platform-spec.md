@@ -57,7 +57,7 @@
 | 子域 | 精确限额与契约 |
 | --- | --- |
 | **模型图片物化** | 支持 `720P` / `1080P` / `ORIGINAL` 档位；单文件原始字节 ≤ **100 MiB**；单请求累计 data URI 字符数（含 MIME 前缀与 Base64 载荷）≤ **160 MiB** |
-| **受管文件窗口读** | `TextReadWindow` 单次读取 `resource://files/<uuid>` ≤ **2000 行** / **60000 码点**，自动判定二进制 |
+| **受管文件窗口读** | `TextReadWindow` 单次读取 `resource://files/<uuid>` ≤ **2000 行**且正文 ≤ **51200** 个 UTF-8 字节，自动判定二进制 |
 | **跨节点实时缓冲** | 载荷 UTF-8 > **7900 字节**时暂存产生节点缓冲（单事件 ≤ **2 MiB**、总计 ≤ **64 MiB**、TTL **30 秒**），发紧凑 `REFERENCE` 经 `NodeRpc` 回拉，失败退化为 `RESYNC`。每个接收节点最多同时处理 **32** 个对话分支的回拉，另可排队 **1024** 个分支；队列满时拒绝新分支的回拉（`RESOLVER_REJECTED`），仅对该分支触发 `RESYNC`。 |
 | **Relay / P2P 授权** | Connection grant 与 `file` / `exec` / `ide-data` stream grant 租期 **10 分钟**，每 **60 秒**续期 |
 | **事件撤权顺序** | 源事务提交后，Harness 撤权处理以 **`@Order(40)`** 入本机队列。同一事件的 Harness 处理晚于 Canvas（`@Order(30)`），由专用线程调用 Harness 自身的短事务，以 `ACCESS_REVOKED` 停止失权运行 |

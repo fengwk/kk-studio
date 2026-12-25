@@ -32,7 +32,7 @@ L1 `cluster` 只维护节点自身事实：注册、心跳、注销、回收与 
 | --- | --- | --- |
 | `UserDisabled` | L2 账号服务 | `userId`；刷新空间访问状态，停止已失去资格的执行。环境节点直接订阅 `studio_account_disabled` 并复核本机连接 |
 | `PlatformAccountEnabledEvent` | L2 账号服务 | `userId`；刷新空间访问状态。排期到期时自行校验资格，停用和恢复均保留闹钟 |
-| `AssetUnavailable` | L2 环境 / 目录服务 | `type`（`ENVIRONMENT` / `AGENT`）、`assetId`、`ownerId` |
+| `AssetUnavailable` | L2 环境 / 目录服务 | `type`（`ENVIRONMENT` / `AGENT`）、`assetId`、`ownerId`、`sharedSpaceIds`（Agent 删除前被共享到的空间，用于刷新这些空间的技能；环境删除时为空） |
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
 | `ScopeAccessChanged` | ChatSpace | `scopeId`、可空的 `removedMemberId` 和 `assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
 

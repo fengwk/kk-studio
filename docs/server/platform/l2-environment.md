@@ -56,7 +56,7 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 - **免登录脚本端点**：
   - 安装脚本（`GET /api/platform/environments/{id}/install-script?os=`）：仅在 HTTPS 或回环 HTTP 下生成下载官方安装器的命令（绑定码通过 `KK_STUDIO_BIND_CODE` 环境变量传递，不进入 URL 或脚本正文）；非回环 HTTP 返回含错误退出提示的拒装脚本（`200 OK`）。
   - 卸载脚本（`GET /api/platform/environments/{id}/uninstall-script?os=&deleteCardData=`）：按需附加删除本机卡片目录开关，在统一外层操作锁 `~/.kk-studio/environments/install.lock` 保护下干净停服并移除目录。
-- **受管在线升级**：`POST /api/platform/environments/{id}/update-daemon` 下发与当前 Server 版本一致的官方 GitHub Release（校验五平台归档与 SHA-256）；安装器在完成 **120 秒**就绪检查与 **60 秒**稳定在线验证后才提交，失败自动回滚。
+- **受管在线升级**：`POST /api/platform/environments/{id}/update-daemon` 下发与当前 Server 版本一致的官方 GitHub Release。下发前确认目标平台的归档、校验文件、平台元数据与许可证文件齐全；安装器校验归档的 SHA-256，在完成 **120 秒**就绪检查与 **60 秒**稳定在线验证后才提交，失败自动回滚。
 
 ## `platform-daemon-server` 协议核心边界
 
