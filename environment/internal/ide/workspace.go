@@ -13,22 +13,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const longMax = uint64(1<<63 - 1)
 
 // ValidateViewID accepts only canonical lowercase UUID strings.
 func ValidateViewID(value string) (string, error) {
-	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+	if !uuid.Canonical(value) {
 		return "", NewError("viewId must be a canonical lowercase UUID", "UNAVAILABLE")
-	}
-	for i, c := range value {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			continue
-		}
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return "", NewError("viewId must be a canonical lowercase UUID", "UNAVAILABLE")
-		}
 	}
 	return value, nil
 }
