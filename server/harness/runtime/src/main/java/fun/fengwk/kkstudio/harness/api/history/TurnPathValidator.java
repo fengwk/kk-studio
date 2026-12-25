@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * package-private EntryPath turn-sequence validation state（KISS：非通用 workflow/state-machine）。
@@ -29,7 +28,6 @@ final class TurnPathValidator {
 
   private Entry openTurnStart;
   private TurnStartReason openReason;
-  private UUID openOwnerThreadId;
   private boolean pendingNotificationInput;
   private boolean inputSeen;
   private boolean assistantSeen;
@@ -119,7 +117,6 @@ final class TurnPathValidator {
     }
     openTurnStart = entry;
     openReason = start.reason();
-    openOwnerThreadId = start.ownerThreadId();
     requireCompactionBranchInstructionOrder();
     inputSeen = openReason == TurnStartReason.INPUT && pendingNotificationInput;
     if (openReason == TurnStartReason.INPUT) {
@@ -179,7 +176,6 @@ final class TurnPathValidator {
       }
     }
     openTurnStart = null;
-    openOwnerThreadId = null;
   }
 
   private void requireCompletedOutcome(TurnEndPayload end) {
@@ -459,7 +455,6 @@ final class TurnPathValidator {
     requireCancelBarrier(barrier);
     requireCompleteToolResults("stopped");
     openTurnStart = null;
-    openOwnerThreadId = null;
   }
 
   /** STOP barrier 必须是稳定 CANCELLED code；其它 error code 属于模型失败，不属于显式停止。 */
