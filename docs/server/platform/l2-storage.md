@@ -16,6 +16,7 @@ flowchart TD
 ## 正式 Blob 生命周期与去重
 
 - **引用计数与内容去重**：`storage_blob.ref_count` 是正式 Blob 存活的唯一权威——大于 0 表示可用，归零即进入异步墓碑清理且永不复活。正引用行按 `(sha256, size_bytes)` 去重复用底层对象；去重只省存储空间，访问权限仍按各自的会话或画布持有边独立校验。
+- **引用变更的锁序**：同一事务可能改动多条存储行时，先取得业务行锁，再按 ID 升序一次锁定全部上传行，最后按 ID 升序一次锁定全部 Blob 行，之后才逐条增减引用。Blob 集合包含原图的派生视图，因为原图引用归零会连带释放视图。Blob 行使用 `for no key update`，与计数更新强度一致，不阻塞引用行的外键检查。业务行锁都在 Blob 行锁之前取得。
 - **上传与取消（前缀 `/api/platform/storage`）**：
   - `POST /uploads`：预约上传，返回待上传状态（`PENDING` + 短期预签名 PUT）或已就绪状态（`READY` + `blobId`）；
   - `POST /uploads/{uploadId}/complete`：服务端核验实际字节数、SHA-256 与媒体探针后再绑定 Blob，不符返回 **`409 STORAGE_VERIFICATION`**；
