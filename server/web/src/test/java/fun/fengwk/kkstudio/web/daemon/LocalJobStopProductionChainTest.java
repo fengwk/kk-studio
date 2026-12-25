@@ -113,9 +113,7 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
           () -> {
             var view = request(thread, null, null, 200);
             if (view.path("thread").path("status").asString().equals("IDLE")) {
-              throw new AssertionError(
-                  request("/api/harness/sessions/" + root.session() + "/entries", null, null, 200)
-                      .toString());
+              throw new AssertionError(view.toString());
             }
             return view.path("jobs").size() == 2 ? view : null;
           },
@@ -127,9 +125,10 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
           204);
       await(
           () -> {
-            var page =
-                request("/api/harness/sessions/" + root.session() + "/entries", null, null, 200);
-            return page.toString().contains("CANCELLED") ? page : null;
+            var view = request(thread, null, null, 200);
+            return view.path("entries").toString().contains("CANCELLED")
+                ? view.path("entries")
+                : null;
           },
           "native cancellation receipt");
       var settled =
@@ -144,8 +143,7 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
           json.writeValueAsString(Map.of("turnId", turn)),
           null,
           404);
-      var history =
-          request("/api/harness/sessions/" + root.session() + "/entries", null, null, 200);
+      var history = request(thread, null, null, 200).path("entries");
       assertEquals(1, receipts(history, "job-1", "CANCELLED"));
       assertEquals(1, receipts(history, "job-2", "COMPLETED"));
       request(
@@ -162,9 +160,8 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
           200);
       await(
           () -> {
-            var page =
-                request("/api/harness/sessions/" + root.session() + "/entries", null, null, 200);
-            return page.toString().contains("PONG") ? page : null;
+            var view = request(thread, null, null, 200);
+            return view.path("entries").toString().contains("PONG") ? view.path("entries") : null;
           },
           "native session continues after Job stop");
     } finally {

@@ -283,7 +283,10 @@ class HarnessRuntimeSetYoloTest {
     ThreadState thread = store.transaction(tx -> tx.threads().lock(threadId).orElseThrow());
     assertEquals(
         1,
-        runtime.listSessionEntryPage(thread.sessionId(), null, Integer.MAX_VALUE).entries().size());
+        store
+            .transaction(
+                tx -> tx.entries().loadPageBySession(thread.sessionId(), null, Integer.MAX_VALUE))
+            .size());
     boolean noWork =
         store.transaction(
             tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, threadId)).isEmpty());

@@ -1671,12 +1671,6 @@ export interface HarnessSessionEntryDTO {
   usageCost: HarnessUsageCostDTO | null
 }
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO */
-export interface HarnessSessionEntryPageDTO {
-  items: HarnessSessionEntryDTO[]
-  nextCursor: string | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO */
 export interface HarnessStoppedThreadReceiptDTO {
   threadId: string
@@ -3363,11 +3357,6 @@ export interface ApiRoutes {
   'GET /api/harness/interactions': {
     query: { cursor?: string; limit?: number; rootThreadId?: string }
     response: InteractionPageDTO
-  }
-  'GET /api/harness/sessions/{sessionId}/entries': {
-    path: { sessionId: string }
-    query: { cursor?: string; limit?: number }
-    response: HarnessSessionEntryPageDTO
   }
   'GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}': {
     path: { entryId: string; section: string; sessionId: string }

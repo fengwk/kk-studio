@@ -145,7 +145,8 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
                   .POST(HttpRequest.BodyPublishers.ofString(body)),
               200);
       UUID session = UUID.fromString(created.required("sessionId").asString());
-      var items = awaitTerminalHistory(client, session);
+      String thread = created.required("threadId").asString();
+      var items = awaitTerminalHistory(client, thread);
       var end = entry(items, "TURN_END");
       assertNotNull(end, () -> items.toString());
       assertEquals("FAILED", end.required("payload").required("outcome").asString());
@@ -235,12 +236,12 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
     hooks.readyDaemon.set(null);
   }
 
-  private JsonNode awaitTerminalHistory(HttpClient client, UUID session) throws Exception {
-    String path = "/api/harness/sessions/" + session + "/entries";
+  private JsonNode awaitTerminalHistory(HttpClient client, String thread) throws Exception {
+    String path = "/api/harness/threads/" + thread;
     long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
     JsonNode items;
     do {
-      items = send(client, request(path).GET(), 200).required("items");
+      items = send(client, request(path).GET(), 200).required("entries");
       if (entry(items, "TURN_END") != null) {
         return items;
       }

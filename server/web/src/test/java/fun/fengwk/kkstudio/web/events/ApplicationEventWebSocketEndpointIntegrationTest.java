@@ -967,14 +967,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, delta.statusCode());
     assertEquals(MAPPER.readTree(delta.body()), snapshot.path("data"));
-    HttpResponse<String> history =
-        http.send(
-            adminRequest(uri("/api/harness/sessions/" + sessionId + "/entries?cursor=" + rootId))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, history.statusCode());
-    assertEquals(entriesView, MAPPER.readTree(history.body()).path("items"));
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
 
