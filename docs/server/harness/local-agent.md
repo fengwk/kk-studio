@@ -11,7 +11,7 @@ title: LOCAL_TURN 对账流程
 flowchart TD
   Prep["认领 LOCAL_TURN<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
   Attach -- "首次且明确未启动" --> Start["落盘标记<br>发单次 START"]
-  Attach -- "运行中或已结束" --> Live["下发 Steer / Abort / Answer<br>消费 ≤ 128 事件并 ACK"]
+  Attach -- "运行中或已结束" --> Live["下发 StopJob / Steer / Abort / Answer<br>消费 ≤ 128 事件并 ACK"]
   Start & Live --> Yield["挂起复查<br>500ms 或指数退避"]
 ```
 
@@ -20,20 +20,20 @@ flowchart TD
 整体协作覆盖纯协议驱动（[`server/harness/agent-local`](../../../server/harness/agent-local/pom.xml)）、Platform 持久化对账、Protobuf 协议（[`local_agent.proto`](../../../server/platform/daemon-server/src/main/protocol/local_agent.proto)）与 Daemon Bridge（[`environment/localagent-bridge`](../../../environment/localagent-bridge/README.md)）：
 
 - **环境绑定**：Agent 必须指定环境，执行目标必须与绑定一致。可选类型见 [Bridge 接入目录](../../../environment/localagent-bridge/runtime-ids.json)。主机实际安装、版本、工作目录和握手决定本次可用能力；不跨环境替换同名程序。
-- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding`，与最近可复用原生会话分开存储。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`），只计入尚未终止的存活运行。
+- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding` 的 `preparation` 列；同一行的其他列记录最近可复用的原生会话及其历史位置。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`），只计入尚未终止的存活运行。
 - **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。
 
-本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli plugin list` 查询。
+本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli mcp list`、`kk-cli plugin list` 查询。
 
 项目技能在前，随后是按选择顺序排列的非同名平台技能，一起组装为 `appendSystemPrompt`，不改写用户消息、项目规则或原生系统提示词。`codebuddy` 和 `devin` 不接受平台技能。Kimi 必须支持 KAP，Antigravity 由原生握手决定。清单变更使原生复用指纹失效；断线重连不能重新投递输入。
 
 ## 至多一次 `START` 与断线对账机制
 
-Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Steer`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
+Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Steer`、`StopJob`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
 
 1. **先 `ATTACH` 对账、至多一次 `START`**：Worker 连上目标 Environment 后先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、授权/实例/路由代次完全匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则在原路由上发 `ATTACH(seal=true)`，要求阻止迟到的启动请求并核对未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
 2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_TURN` 物理退出；用户点停止时驱动会**刻意保留 `LOCAL_TURN` 任务**持续对账，直到拿到真实退出证明。
-3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时** / **128** 条记录，未 ACK 预算 **1 MiB**，单记录硬上限 **4 MiB**，单回合并发请求上限 **32**。
+3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时**，每台宿主最多 **128** 次运行；每次运行的未 ACK 事件 ≤ **1 MiB**，记录 ≤ **4 MiB**，累计受理的控制请求 ≤ **32** 个（停止另留一个名额）。
 
 ## 流式投影、历史交接与原生交互
 
@@ -54,7 +54,7 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 | **步骤事件与事务** | bridge v5 帧经纯投影器转为步骤动作。每批最多 128 条事件或 1 MiB，在一个事务中写历史、检查点和游标，提交后 ACK 最后游标。主模型每次响应分别写 TURN_START、助手消息、顺序工具结果和 TURN_END；任务回执写 JOB_RESULT，不创建命令或请求 Work |
 | **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、准备结果与配置指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。配置变化后不续接旧会话；历史头节点或配置变化后不能压缩旧会话。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符；任务结果与步数预算通知按内置 Agent 的模型输入文本计入，`history.md` 同样包含）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
 | **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
-| **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `turnId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 读取、提交或拒绝问卷，并定位请求回执。服务端通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
+| **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `turnId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 读取、提交或拒绝问卷，并定位请求回执。服务端通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每次运行最多 **32** 个作答请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
 
 ## 平台说明与消息结构
 
