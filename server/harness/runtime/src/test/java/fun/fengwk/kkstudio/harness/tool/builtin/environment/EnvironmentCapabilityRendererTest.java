@@ -176,7 +176,7 @@ class EnvironmentCapabilityRendererTest {
         Optional.of("search for TODO in src"),
         renderer.render(request("fs_grep", "{\"pattern\":\"TODO\",\"path\":\"src\"}")));
 
-    // 含换行的 pattern 逐字渲染：跨行匹配不再有独立开关。
+    // 含换行的 pattern 逐字渲染：跨行匹配没有独立开关。
     assertEquals(
         Optional.of("search for TODO\nFIXME"),
         renderer.render(request("fs_grep", "{\"pattern\":\"TODO\\nFIXME\"}")));

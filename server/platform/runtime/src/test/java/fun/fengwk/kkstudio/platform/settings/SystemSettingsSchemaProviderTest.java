@@ -44,7 +44,7 @@ class SystemSettingsSchemaProviderTest {
   @Test
   void sectionOrderMatchesTheBaselineSettingsTabs() {
     // 基线 settings-tabs 顺序（General 在前端本地）：aiRuntime -> tool -> environment
-    // -> backendNetwork -> storageMedia -> mux -> advanced；精确顺序断言防止重构破坏 tabs 布局。
+    // -> backendNetwork -> storageMedia -> mux -> advanced；页签按这个顺序展示。
     assertEquals(
         List.of(
             "aiRuntime",

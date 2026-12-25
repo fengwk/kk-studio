@@ -6,7 +6,7 @@ import { fileLines, relativeFromRoot, walkFiles, walkRepositoryFiles } from './s
 
 /**
  * web 是唯一应用组合根：生产源码只可接触公开的 Harness 契约包与声明过的组合根类型；Plugin 实现必须保持 runtime 可选，
- * Controller 不得接触 Harness runtime processor。约束在仓库级检查中维护，模块内不再写重复的架构测试。
+ * Controller 不得接触 Harness runtime processor。约束只在仓库级检查中维护，模块内不写重复的架构测试。
  */
 const webMainJavaRoot = 'server/web/src/main/java'
 const webHarnessAllowedPrefixes = [

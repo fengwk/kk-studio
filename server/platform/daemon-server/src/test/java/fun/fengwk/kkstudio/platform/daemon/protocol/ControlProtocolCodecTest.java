@@ -1544,7 +1544,7 @@ class ControlProtocolCodecTest {
                     .build()));
   }
 
-  /** 预签名 PUT 头部的上限按 UTF-8 字节计：Java 不再放行 Daemon(Go) 会拒绝的非 ASCII 头部。 */
+  /** 预签名 PUT 头部的上限按 UTF-8 字节计：Java 不放行 Daemon(Go) 会拒绝的非 ASCII 头部。 */
   @Test
   void boundsPresignedPutHeadersByUtf8Bytes() {
     assertDoesNotThrow(

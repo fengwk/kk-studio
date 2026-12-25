@@ -522,7 +522,7 @@ export async function stopThreadForCleanup(
   let lastError = null
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const snapshot = await getThreadSnapshot(ctx, threadId)
-    // STOPPED 只表示停止已请求；cleanup 不把请求当作物理退出，也不再重复发 stop。
+    // STOPPED 只表示停止已请求；cleanup 不把请求当作物理退出，也不重复发 stop。
     if (snapshot.thread.executionControl === 'STOPPED' || snapshot.activeTurnId == null) {
       return
     }

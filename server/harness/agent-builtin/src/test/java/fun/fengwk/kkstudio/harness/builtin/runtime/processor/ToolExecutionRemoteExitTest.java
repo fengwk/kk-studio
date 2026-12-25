@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 回归：远端退出确认必须使用 {@code tryStart} 已持久化的远端事实及其数据库登记时间。
+ * 远端退出确认必须使用 {@code tryStart} 已持久化的远端事实及其数据库登记时间。
  *
  * <p>Studio 时钟可能落后于数据库时钟；若确认时改用本地 TOOL 的 registeredAt，journal 会固化一个早于远端登记时间的 proof，之后永远无法应用。
  */

@@ -246,7 +246,7 @@ class OpenAiResponsesModelProviderTest {
     assertFalse(req.headers().firstValue("x-client-request-id").isPresent());
   }
 
-  /** 验证 SHORT 只发会话 key 与两个同值身份头，且不再发送旧 retention。 */
+  /** 验证 SHORT 只发会话 key 与两个同值身份头，不发送 retention。 */
   @Test
   void shortCacheUsesSessionHeadersWithoutRetention() throws Exception {
     String sessionId = "33333333-3333-3333-3333-333333333333";
@@ -423,7 +423,7 @@ class OpenAiResponsesModelProviderTest {
     assertEquals("", handler.protocolEvents.get(3).data());
     assertEquals("[DONE]", handler.protocolEvents.get(4).data());
     assertEquals(completed, handler.protocolEvents.get(6).data());
-    // normalized 行为不回归：completed 仍完成，未识别的官方事件仍不产生规范化增量
+    // completed 正常完成；未识别的官方事件不产生规范化增量
     assertNotNull(handler.completion);
     assertEquals(GenerationStopReason.COMPLETE, handler.completion.response().stopReason());
     assertTrue(handler.events.isEmpty());

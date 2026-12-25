@@ -579,8 +579,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             HttpResponse.BodyHandlers.ofString());
     assertEquals(204, logout.statusCode(), logout.body());
 
-    // A new ide-use triggers real session lookup. A stream-only error used to leave the
-    // same WebSocket (and therefore sibling Mux streams) alive after logout.
+    // A new ide-use looks the session up again; after logout the whole WebSocket must close, and
+    // with
+    // it every sibling Mux stream.
     socket.sendText(ideUseFrame(browserSessionId, environmentId, viewId, claimId));
     assertTrue(collector.awaitEventsEnd());
     assertEquals(
@@ -1182,7 +1183,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   /**
-   * 测试意图：真实 Jetty + PG 上，超出本连接单帧 UTF-8 预算的 Thread 快照不再拖垮 socket，而是改发带真实 DTO version 的 {@code
+   * 测试意图：真实 Jetty + PG 上，超出本连接单帧 UTF-8 预算的 Thread 快照不拖垮 socket，而是改发带真实 DTO version 的 {@code
    * snapshot-ref}；同一物理连接随后仍能收到另一资源的健康快照。
    */
   @Test

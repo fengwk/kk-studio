@@ -240,7 +240,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   /**
    * 测试意图：服务端 stage 的 spool 必须落在 kk-studio.storage.media.temp-dir（这里配置为独立于 java.io.tmpdir 的目录），
-   * 并在成功返回前被清理。修复前 Files.createTempFile 缺少目录参数，spool 落在进程级 java.io.tmpdir。
+   * 并在成功返回前被清理。
    */
   @Test
   void serverStageSpoolsUnderConfiguredMediaTempDirAndDeletesSpoolAfterSuccess() throws Exception {
@@ -277,8 +277,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /**
-   * 测试意图：stage 的写窗口锁必须早于 upload 行登记 —— 用 spied repository 把线程停在「行已提交、写窗口还没开始」的 精确窗口（修复前 GC
-   * 正是从这里抢先删掉锚点）：登记语句执行时锁已持有，登记提交后立刻把行改成过期事实并触发后台回收， 回收必须整轮跳过该行且不产生任何对象删除，随后 stage 仍能正常完成。
+   * 测试意图：stage 的写窗口锁必须早于 upload 行登记 —— 用 spied repository 把线程停在「行已提交、写窗口还没开始」的
+   * 精确窗口：登记语句执行时锁已持有，登记提交后立刻把行改成过期事实并触发后台回收， 回收必须整轮跳过该行且不产生任何对象删除，随后 stage 仍能正常完成。
    */
   @Test
   void stageRegistersTheUploadRowInsideTheOperationLock() throws Exception {
@@ -2051,7 +2051,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     return assertInstanceOf(StorageUploadPendingDTO.class, upload);
   }
 
-  /** 当前进程级 java.io.tmpdir：修复前 stage spool 落在那里。 */
+  /** 进程级临时目录；stage spool 不得落在这里。 */
   private static Path javaIoTmpDir() {
     return Path.of(System.getProperty("java.io.tmpdir"));
   }

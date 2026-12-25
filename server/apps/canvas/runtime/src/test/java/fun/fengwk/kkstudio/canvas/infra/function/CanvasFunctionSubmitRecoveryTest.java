@@ -35,7 +35,7 @@ import java.util.UUID;
 @Import(CanvasFunctionRuntimeTestSupport.FoundationConfiguration.class)
 class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport {
 
-  /** 验收证据 1：提交意图在外部提交前持久化（SUBMITTING -> SUBMITTED -> SUCCEEDED），成功后原子挂接唯一资源并释放全部 pin。 */
+  /** 提交意图在外部提交前持久化（SUBMITTING -> SUBMITTED -> SUCCEEDED），成功后原子挂接唯一资源并释放全部 pin。 */
   @Test
   void submitIntentPersistedBeforeExternalSubmitAndHappyPathReleasesPins() {
     UUID canvasId = addDocument();
@@ -159,7 +159,7 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals(beforeCancel + 1, version(canvasId));
   }
 
-  /** 验收证据 2：SUBMITTING 崩溃恢复后收敛为 UNKNOWN 且保留 pin 与目标；resolve(RESUME) 回到 READY 且不再重新提交。 */
+  /** SUBMITTING 崩溃恢复后收敛为 UNKNOWN 且保留 pin 与目标；resolve(RESUME) 回到 READY 且不再重新提交。 */
   @Test
   void resumedSubmittingRunConvergesToUnknownAndResumingAllowsQueryExecution() {
     UUID canvasId = addDocument();
@@ -259,7 +259,7 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertTrue(pinRepository.findByRun(canvasId, targetNodeId, resumed.requestId()).isEmpty());
   }
 
-  /** 验收证据 3：UNKNOWN 状态 resolve 为 FAILED/CANCELLED：终态落库、释放 pin、丢弃未挂接目标并持久化核查文本；重复 resolve 冲突。 */
+  /** UNKNOWN 状态 resolve 为 FAILED/CANCELLED：终态落库、释放 pin、丢弃未挂接目标并持久化核查文本；重复 resolve 冲突。 */
   @Test
   void resolveUnknownTerminalReleasesPinsAndDiscardsUnownedTarget() {
     UUID canvasId = addDocument();

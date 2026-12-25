@@ -119,7 +119,7 @@ class HttpBoundaryConfigurationTest {
 
   @Test
   void strictInputDoesNotChangeInjectedMapper() {
-    // 非 HTTP 使用者仍保留原来的 coercion 行为。
+    // 非 HTTP 使用者保留 mapper 默认的 coercion 行为。
     assertEquals(1, shared.readValue("{\"number\":\"1\"}", ProbeDto.class).number);
     JacksonException error =
         assertThrows(

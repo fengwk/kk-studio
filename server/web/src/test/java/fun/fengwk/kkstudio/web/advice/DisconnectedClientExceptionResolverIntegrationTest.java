@@ -15,8 +15,7 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 /**
  * 真实 Spring MVC resolver 链上的客户端断连/已提交响应异常隔离集成测试。
  *
- * <p>复现基线：static resource handler 与返回 {@code Result} 的 handler 在响应已 commit 或客户端断连时，仍会 被既有 Result
- * 异常翻译链构造并写出 JSON body（即 “Broken pipe 后 JSON 二次写入”）。验证修复后这两类边界 以“无 body”结束，而不影响普通 API 错误翻译。
+ * <p>响应已提交或客户端已断连时，异常翻译不得再写 JSON body；普通 API 错误仍正常翻译。
  */
 @AutoConfigureMockMvc
 class DisconnectedClientExceptionResolverIntegrationTest extends WebPostgresTestSupport {

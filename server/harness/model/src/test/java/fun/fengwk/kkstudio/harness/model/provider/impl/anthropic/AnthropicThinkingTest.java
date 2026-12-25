@@ -579,7 +579,7 @@ class AnthropicThinkingTest {
   }
 
   /**
-   * 验证当 ProviderBlockData 的模型亲和性（affinity）与当前请求模型不匹配时：不再 fail closed，而是按 durable 语义回退投影。
+   * 验证当 ProviderBlockData 的模型亲和性（affinity）与当前请求模型不匹配时，按 durable 语义回退投影。
    *
    * <p>测试意图：跨模型复用思考块时不得把 native 事实（signature 等）发给上游；回退阶段把 thinking 降级为普通 text、text 原样保留，且不因存在
    * replay 而拒绝请求。
@@ -642,7 +642,7 @@ class AnthropicThinkingTest {
    * 验证 replay 只与 affinity 绑定：即使 system 指令与更早的历史都发生变化（跨系统/跨时间复用），携带 thinking signature 的 native
    * payload 仍必须原样回放，signature 绝不丢失。
    *
-   * <p>测试意图：证明 replay 不再依赖任何前缀哈希，system 改动与历史增长都不影响原生事实回放。
+   * <p>测试意图：证明 replay 不依赖前缀内容，system 改动与历史增长都不影响原生事实回放。
    */
   @Test
   void replaysNativeThinkingAcrossChangedSystemAndHistory() throws IOException {

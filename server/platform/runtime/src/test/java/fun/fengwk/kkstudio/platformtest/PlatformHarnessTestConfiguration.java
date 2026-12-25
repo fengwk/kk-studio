@@ -24,8 +24,8 @@ import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 /**
  * Platform 测试宿主的能力目录与 Harness 装配基座。
  *
- * <p>生产 {@link EnvironmentSessionListener} 由 web 组合根（dispatcher wake）提供；platform 不再是组合根后， 测试上下文用
- * no-op 桥接满足 {@code EnvironmentDaemonGateway} 的构造依赖。Thread 快照失效源同样由 web 组合根提供；本测试上下文提供不产生信号的
+ * <p>生产 {@link EnvironmentSessionListener} 由 web 组合根（dispatcher wake）提供；platform 不是组合根，测试上下文用 no-op
+ * 桥接满足 {@code EnvironmentDaemonGateway} 的构造依赖。Thread 快照失效源同样由 web 组合根提供；本测试上下文提供不产生信号的
  * 占位源满足构造依赖——platform 测试从不真正等待任务完成。
  *
  * <p>Harness 目录由测试宿主冻结已注册贡献，生产目录仍只由 web 组合根提供。

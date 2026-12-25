@@ -115,8 +115,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /**
-   * F01 回归：写会话在服务端 COPY 飞行中死亡（advisory lock 随会话释放），后台回收删掉上传事实并登记带 {@code retirable_at} 的清理墓碑； 截止前迟到
-   * COPY 落盘后仍会被后续清扫删除；截止后执行确认删除时墓碑行被干净移除。
+   * 写会话在服务端 COPY 飞行中死亡（advisory lock 随会话释放），后台回收删掉上传事实并登记带 {@code retirable_at} 的清理墓碑； 截止前迟到 COPY
+   * 落盘后仍会被后续清扫删除；截止后执行确认删除时墓碑行被干净移除。
    */
   @Test
   void sessionDeathMidCopyConvergesBeforeRetireAfterAndRetiresAfterDeadline() throws Exception {

@@ -143,9 +143,8 @@ class CanvasUnknownResolutionIntegrationTest extends WebPostgresTestSupport {
   }
 
   /**
-   * Real revocation leaves a submitted Run and its unpublished output awaiting verification. The
-   * old implementation rejects the editor's terminal decision with “only the FunctionRun actor can
-   * change its execution”, leaving both the pin and editing/deletion blocked.
+   * Revocation leaves a submitted Run and its unpublished output awaiting verification. Any editor
+   * may settle it, which releases the pin and unblocks editing and deletion.
    */
   @ParameterizedTest
   @CsvSource({"REMOVE_MEMBER, FAILED", "DISABLE_ACCOUNT, CANCELLED"})

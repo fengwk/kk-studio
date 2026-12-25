@@ -282,7 +282,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
   }
 
   /**
-   * 验收证据：定义 fingerprint 不匹配（同名函数换了定义）时 409，且不新增 Run/pin、不推进版本、不触发 adapter 外部调用。
+   * 定义 fingerprint 不匹配（同名函数换了定义）时 409，且不新增 Run/pin、不推进版本、不触发 adapter 外部调用。
    *
    * <p>围栏必须在 pin、Run 写入与 preflight 之前生效，否则一次过期请求就会留下执行事实或付费副作用。
    */
@@ -318,7 +318,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
   }
 
   /**
-   * 验收证据：目录已移除该函数时，旧客户端版本得到 409 版本冲突，而不是「未知函数」400。
+   * 目录已移除该函数时，客户端持有的版本得到 409 版本冲突，而不是「未知函数」400。
    *
    * <p>「函数被移除」不能被误报为请求非法，否则客户端会去改请求而不是刷新目录。
    */
@@ -354,7 +354,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
   }
 
   /**
-   * 验收证据：目录变化后，精确 requestId 重放仍命中已接受结果，不重新取租用、pin 或提交。
+   * 目录变化后，精确 requestId 重放仍命中已接受结果，不重新取租用、pin 或提交。
    *
    * <p>重放优先于版本校验与按名绑定，因此即使函数已被移除，已接受的执行事实也原样返回、不会被二次冻结。
    */
@@ -544,7 +544,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     assertEquals(3L, version(canvasId), "start, claim and terminal swap each bump once");
   }
 
-  /** 验收证据 5：args Schema 校验在 start 阶段拦截未知字段、类型错误与缺失必填，合法输入补齐默认值并冻结到计划中。 */
+  /** args Schema 校验在 start 阶段拦截未知字段、类型错误与缺失必填，合法输入补齐默认值并冻结到计划中。 */
   @Test
   void argsValidationRejectsMalformedAndFillsDefaultsAtStart() {
     UUID canvasId = addDocument();

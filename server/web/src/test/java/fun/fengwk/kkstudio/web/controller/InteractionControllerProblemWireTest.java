@@ -46,7 +46,7 @@ class InteractionControllerProblemWireTest {
           .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
           .build();
 
-  /** ANSWER 子类型的必填字段由边界拒绝，不触达服务，也不再依赖控制器的宽泛 catch。 */
+  /** ANSWER 子类型的必填字段由边界拒绝，不触达服务。 */
   @Test
   void answerSubtypeRequiresSubmissionIdAndAnswers() throws Exception {
     String answer =

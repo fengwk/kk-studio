@@ -590,7 +590,7 @@ class EnvironmentDaemonServerTest {
   }
 
   /**
-   * 测试意图（C05）：并发 receive 下回调顺序仍由连接的 gate 决定。首条 PROGRESS 的回调在锁外阻塞时，第二条 receive 的 COMPLETED
+   * 测试意图：并发 receive 下回调顺序仍由连接的 gate 决定。首条 PROGRESS 的回调在锁外阻塞时，第二条 receive 的 COMPLETED
    * 只能完成状态推进与批次入队，不得抢先投递终态；释放后观察顺序必须仍是 partial -> terminal。
    */
   @Test
@@ -623,7 +623,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(List.of("partial:chunk", "complete:done"), listener.events());
   }
 
-  /** 测试意图（C05）：callback 在核心锁外执行，因此回调内重入同一连接的 receive 不得死锁；重入产生的批次由同一 drainer 依次补投。 */
+  /** 测试意图：callback 在核心锁外执行，因此回调内重入同一连接的 receive 不得死锁；重入产生的批次由同一 drainer 依次补投。 */
   @Test
   void reentrantReceiveInsideCallbackDoesNotDeadlock() {
     Fixture fixture = new Fixture();
@@ -650,7 +650,7 @@ class EnvironmentDaemonServerTest {
   }
 
   /**
-   * 测试意图（C05）：单个 listener 抛异常不得阻断同一批次中其余 invocation 的终态投递，也不得让 drain 所有权滞留。
+   * 测试意图：单个 listener 抛异常不得阻断同一批次中其余 invocation 的终态投递，也不得让 drain 所有权滞留。
    *
    * <p>接管帧会在同一批次里依次回收两个在途调用：先投递的 listener 抛异常后，第二个调用仍须收到唯一终态；之后的帧仍能正常收敛。
    */
@@ -700,7 +700,7 @@ class EnvironmentDaemonServerTest {
   }
 
   /**
-   * 测试意图（C05 跨代际边界）：新进程接管时，旧连接队列中「尚未开始」的 partial 必须在 drain 时被丢弃，不得在新连接的 terminal 之后投递给同一 listener。
+   * 测试意图：新进程接管时，旧连接队列中「尚未开始」的 partial 必须在 drain 时被丢弃，不得在新连接的 terminal 之后投递给同一 listener。
    *
    * <p>已经在旧连接上进入 listener 的 partial（阻塞中的 chunk-1）是既成事实，本测试不对其做任何撤销承诺；它只精确断言旧连接 drain 期间排队的第二个
    * partial 不会在接管终态之后出现。单连接 FIFO 顺序域加上 drain 时刻的活动性复核即可保证这一点，无需跨连接排序机制。
@@ -748,9 +748,7 @@ class EnvironmentDaemonServerTest {
         listener.events());
   }
 
-  /**
-   * 测试意图（C05）：等待执行的回调批次达到每连接上界时必须 fail-closed —— 关闭连接，并把仍在途的调用一次性回收为结果不确定且不再随重连重放， 而不是让回调积压无界增长。
-   */
+  /** 测试意图：等待执行的回调批次达到每连接上界时必须 fail-closed —— 关闭连接，并把仍在途的调用一次性回收为结果不确定且不再随重连重放， 而不是让回调积压无界增长。 */
   @Test
   void callbackBacklogOverflowClosesConnectionAndReclaimsInvocations() {
     Fixture fixture = new Fixture();
@@ -1135,8 +1133,8 @@ class EnvironmentDaemonServerTest {
   }
 
   /**
-   * 测试意图（C03 反证）：`expire` 与 daemon 终态帧在同一 inventory 临界区竞争时，至多产生 0 或 1 个 listener 终态回调； 已经收敛的
-   * invocation 其后续重放终态既不得再触发回调，也不得被判为协议错误关闭连接。
+   * 测试意图：`expire` 与 daemon 终态帧在同一 inventory 临界区竞争时，至多产生 0 或 1 个 listener 终态回调； 已经收敛的 invocation
+   * 其后续重放终态既不得再触发回调，也不得被判为协议错误关闭连接。
    *
    * <p>32 轮真实并发：barrier 同时放行 `expire(handle)`（调用方放弃路径）与 COMPLETED 帧（远端终态路径），覆盖两种胜者。
    */
@@ -4044,7 +4042,7 @@ class EnvironmentDaemonServerTest {
     assertFalse(channel.lastEnvelope().getInvoke().getExpectedFile().hasSha256());
   }
 
-  /** 测试意图：fs.read 必须携带冻结档位；缺失时拒绝，不再默认为 P1080。 */
+  /** 测试意图：fs.read 必须携带冻结档位；缺失时拒绝，没有默认档位。 */
   @Test
   void fsReadInvokeRequiresExplicitImageInputTier() {
     Fixture fixture = new Fixture();

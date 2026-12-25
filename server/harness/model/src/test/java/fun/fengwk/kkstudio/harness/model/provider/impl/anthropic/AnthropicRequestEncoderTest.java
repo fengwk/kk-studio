@@ -560,8 +560,8 @@ class AnthropicRequestEncoderTest {
   }
 
   /**
-   * 意图：cacheControl 只表达留存档位，不需要（也不再接受）显式断点集合；SHORT 会话请求在 tools/system/当前对话尾部写入 ephemeral 标记且不带
-   * ttl，会话 key 不进入请求体。
+   * 意图：cacheControl 只表达留存档位，不接受显式断点集合；SHORT 会话请求在 tools/system/当前对话尾部写入 ephemeral 标记且不带 ttl，会话 key
+   * 不进入请求体。
    */
   @Test
   void appliesFixedCacheMarkersForSessionRetention() throws IOException {

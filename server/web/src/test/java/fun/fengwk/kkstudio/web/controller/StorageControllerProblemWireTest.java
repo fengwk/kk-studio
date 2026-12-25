@@ -77,7 +77,7 @@ class StorageControllerProblemWireTest {
     verifyNoInteractions(uploads);
   }
 
-  /** 领域校验保留类别，未知运行时故障保持 500：HTTP 边界不再把宽泛 IllegalArgumentException 映射成 400。 */
+  /** 领域校验保留类别，未知运行时故障（包括 IllegalArgumentException）保持 500。 */
   @Test
   void domainValidationAndUnexpectedFailuresKeepTheirCategories() throws Exception {
     when(uploads.reserve(any(), eq(ACTOR.userId())))

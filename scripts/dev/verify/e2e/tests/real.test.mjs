@@ -458,7 +458,7 @@ test('assertProviderUsageAlgebra 按当前 ModelUsage 语义校验四大厂商�
   }
   assert.doesNotThrow(() => assertProviderUsageAlgebra(validGemini, 'google'))
   assert.doesNotThrow(() => assertAssistantUsage(validGemini, { providerType: 'google' }))
-  // 独立 total 回归：原生 totalTokenCount 独立于分类之和（例如附加 hosted 工具调用消耗或服务端开销）
+  // 独立 total：原生 totalTokenCount 独立于分类之和（例如附加 hosted 工具调用消耗或服务端开销）
   assert.doesNotThrow(
     () => assertProviderUsageAlgebra({ ...validGemini, providerTotalTokens: 240 }, 'google'),
   )
@@ -516,7 +516,7 @@ test('assertProviderUsageAlgebra 按当前 ModelUsage 语义校验四大厂商�
   }
   assert.doesNotThrow(() => assertProviderUsageAlgebra(validAnthropic, 'anthropic'))
   assert.doesNotThrow(() => assertAssistantUsage(validAnthropic, { providerType: 'anthropic' }))
-  // 回归：官方支持可选 output_tokens_details.thinking_tokens（输出含 thinking 一次，reasoningTokens 非 null 且 <= outputTokens）
+  // 官方支持可选 output_tokens_details.thinking_tokens（输出含 thinking 一次，reasoningTokens 非 null 且 <= outputTokens）
   assert.doesNotThrow(
     () => assertProviderUsageAlgebra({ ...validAnthropic, reasoningTokens: 0 }, 'anthropic'),
   )

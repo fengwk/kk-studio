@@ -557,7 +557,7 @@ class OpenAiChatRequestEncoderTest {
         MAPPER.readTree(encoder.encode(reqShort, customDescriptor).bodyUtf8Bytes());
     assertFalse(customShort.has("prompt_cache_key"));
     assertFalse(customShort.has("prompt_cache_retention"));
-    // 不再改写 content 形态或注入 breakpoint
+    // 不改写 content 形态，也不注入 breakpoint
     assertEquals("User prompt", rootShort.path("messages").get(1).path("content").asString(""));
 
     // Unsupported LONG intent must fail instead of silently dropping its TTL.

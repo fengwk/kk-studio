@@ -491,7 +491,7 @@ class StorageBlobContentServiceTest {
     verify(s3StorageService, never()).readObject(any(), any());
   }
 
-  /** 测试意图：0 和负数上限都被拒绝，不再表示不限大小。 */
+  /** 测试意图：0 和负数上限都被拒绝，不表示不限大小。 */
   @Test
   void rejectsNonPositiveMaximumSize() {
     UUID blobId = UUID.randomUUID();

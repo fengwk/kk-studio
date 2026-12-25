@@ -77,7 +77,7 @@ class EventStreamSenderTest {
   @Test
   @Timeout(10)
   void writesOneLengthPrefixedEventInOneDataFrame() throws Exception {
-    // Separate prefix and payload writes used to emit two DATA frames for this one event.
+    // The length prefix and its payload share one write.
     ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
     when(scheduler.schedule(any(Runnable.class), eq(10_000L), eq(TimeUnit.MILLISECONDS)))
         .thenReturn(mock(ScheduledFuture.class));

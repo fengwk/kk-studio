@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 @Import(CanvasFunctionRuntimeTestSupport.FoundationConfiguration.class)
 class CanvasFunctionTerminalWritebackTest extends CanvasFunctionRuntimeTestSupport {
 
-  /** 验收证据 4：结果列表不匹配（空或多元素）直接失败且不发布目标；过期租约写回被拒绝。 */
+  /** 结果列表不匹配（空或多元素）直接失败且不发布目标；过期租约写回被拒绝。 */
   @Test
   void completeSuccessRejectsMismatchAndStaleTokens() {
     UUID canvasId = addDocument();

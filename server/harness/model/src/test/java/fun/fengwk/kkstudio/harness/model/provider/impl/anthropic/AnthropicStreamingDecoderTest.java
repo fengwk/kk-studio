@@ -123,8 +123,8 @@ class AnthropicStreamingDecoderTest {
 
   /**
    * 测试意图：上游模型若下发未知类型的 content block（如未来扩展）， 流式解析器不得抛异常炸流，必须平稳忽略该 block 的 normalized
-   * 语义、保留已知语义内容，并把未知 block 的 raw 形态原样保留在 block data 中（opaque replay）。未知 block 的 delta 不再按猜测性 merge
-   * 合并：只有可保真组装的 {@code input_json_delta} 被接受，其余 delta 明确失败。
+   * 语义、保留已知语义内容，并把未知 block 的 raw 形态原样保留在 block data 中（opaque replay）。未知 block 的 delta 不猜测合并方式：
+   * 只有可保真组装的 {@code input_json_delta} 被接受，其余 delta 明确失败。
    */
   @Test
   void should_deserialize_content_with_unknown_type() {
