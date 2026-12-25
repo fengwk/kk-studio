@@ -122,7 +122,6 @@ const dynamicKeys = new Set([
   ...["agents", "models", "providers"].map(value => `settings.sections.${value}`),
   ...["REACHABLE", "UNREACHABLE", "NOT_CHECKED", "INDETERMINATE"].map(value => `plugins.connectionCheck.reachability.${value}`),
   ...["ACCEPTED", "REJECTED", "UNAVAILABLE", "NOT_CHECKED"].map(value => `plugins.connectionCheck.authentication.${value}`),
-  ...["UNKNOWN"].map(value => `plugins.connectionCheck.browserSession.${value}`),
   ...["format", "duplicate", "limit", "length"].map(value => `ai.environment.form.agentsPathError.${value}`),
   ...["extensions", "rootMarkers", "firstMatchMarkers"].map(value => `ai.environment.lsp.${value}`),
   ...['includeTools', 'excludeTools', 'headers'].map(value => `ai.environment.mcp.${value}`),

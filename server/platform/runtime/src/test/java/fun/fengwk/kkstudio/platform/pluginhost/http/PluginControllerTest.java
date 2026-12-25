@@ -118,7 +118,6 @@ class PluginControllerTest {
     result.setCheckedAt(Instant.parse("2026-03-01T12:00:00Z"));
     result.setReachability(PluginConnectionCheckDTO.Reachability.REACHABLE);
     result.setAuthentication(PluginConnectionCheckDTO.Authentication.ACCEPTED);
-    result.setBrowserSession(PluginConnectionCheckDTO.BrowserSession.UNKNOWN);
     when(pluginManagementService.checkConnection(OWNER_ID, "my-plugin", 8L)).thenReturn(result);
 
     PluginConnectionCheckRequestDTO request = new PluginConnectionCheckRequestDTO();

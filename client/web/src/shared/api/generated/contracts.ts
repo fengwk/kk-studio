@@ -2420,13 +2420,6 @@ export const PLUGIN_CONNECTION_CHECK_AUTHENTICATION_VALUES: readonly PluginConne
   'NOT_CHECKED',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.BrowserSession */
-export type PluginConnectionCheckBrowserSession = 'UNKNOWN'
-
-export const PLUGIN_CONNECTION_CHECK_BROWSER_SESSION_VALUES: readonly PluginConnectionCheckBrowserSession[] = [
-  'UNKNOWN',
-]
-
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO */
 export interface PluginConnectionCheckDTO {
   pluginId: string
@@ -2434,7 +2427,6 @@ export interface PluginConnectionCheckDTO {
   checkedAt: number
   reachability: PluginConnectionCheckReachability
   authentication: PluginConnectionCheckAuthentication
-  browserSession: PluginConnectionCheckBrowserSession
 }
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.Reachability */

@@ -564,7 +564,6 @@ describe('PluginsTab', () => {
       checkedAt: 1772366400000,
       reachability: 'REACHABLE',
       authentication: 'ACCEPTED',
-      browserSession: 'UNKNOWN',
       ...overrides,
     }
   }
@@ -688,15 +687,12 @@ describe('PluginsTab', () => {
       expect(within(dialog).getByTestId('plugin-check-reachability')).toHaveTextContent('可达')
     })
     expect(within(dialog).getByTestId('plugin-check-authentication')).toHaveTextContent('凭据已接受')
-    expect(within(dialog).getByTestId('plugin-check-browser-session')).toHaveTextContent(
-      '未知；本检查不核验浏览器登录态',
-    )
     expect(within(dialog).getByTestId('plugin-check-checked-at')).toHaveTextContent(
       formatBackendDate(1772366400000),
     )
-    // 三个维度各自独立呈现，绝不把认证结论说成浏览器登录。
+    // 两个维度各自独立呈现，认证结论不冒充浏览器登录。
     expect(within(dialog).getByTestId('plugin-check-authentication')).not.toHaveTextContent('浏览器')
-    expect(within(dialog).getByTestId('plugin-check-browser-session')).not.toHaveTextContent('已登录')
+    expect(within(dialog).queryByTestId('plugin-check-browser-session')).not.toBeInTheDocument()
     expect(client.checkConnection).toHaveBeenCalledTimes(1)
   })
 
