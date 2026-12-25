@@ -70,6 +70,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 class PluginCallOperationTest {
   private static final UUID INPUT_UPLOAD = UUID.fromString("11111111-1111-4111-8111-111111111111");
@@ -198,24 +199,48 @@ class PluginCallOperationTest {
   }
 
   @Test
-  void omitsPluginErrorPayloadFromTheCliEnvelope() throws Exception {
+  void returnsToolFailureTextInErrorEnvelope() throws Exception {
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
     when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
-    when(tool.execute(any()))
-        .thenReturn(
-            new PluginTool.Result(
-                List.of(new TextResultContent("safe text")),
-                true,
-                "{\"providerSecret\":\"do-not-echo\"}"));
+    when(tool.execute(any())).thenReturn(PluginTool.Result.failure("sign in again"));
 
     var result =
         operation(registry("my.plugin"))
             .execute(execution(), List.of("my.plugin.run", "--args", "{}"));
 
-    assertEquals("{\"error\":true}", result.getResultJson());
-    assertFalse(result.getResultJson().contains("do-not-echo"));
+    assertEquals(
+        json.readTree(
+            "{\"contents\":[{\"type\":\"text\",\"text\":\"sign in again\"}],\"error\":true}"),
+        json.readTree(result.getResultJson()));
+  }
+
+  @Test
+  void rejectsFailureResultWhenPermissionWasRevokedAfterToolReturned() throws Exception {
+    when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
+    when(lease.snapshot()).thenReturn(snapshot);
+    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
+    var authorized = new AtomicBoolean(true);
+    when(tool.execute(any()))
+        .thenAnswer(
+            invocation -> {
+              authorized.set(false);
+              return PluginTool.Result.failure("failed");
+            });
+
+    var result =
+        operation(registry("my.plugin"))
+            .execute(
+                execution(),
+                List.of("my.plugin.run", "--args", "{}"),
+                "control-invocation-id",
+                null,
+                null,
+                authorized::get);
+
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, result.getErrorCode());
   }
 
   @Test
@@ -558,7 +583,9 @@ class PluginCallOperationTest {
     transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
     var result =
         transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE);
-    assertEquals("{\"error\":true}", result.getResultJson());
+    assertEquals(
+        json.readTree("{\"contents\":[{\"type\":\"text\",\"text\":\"failed\"}],\"error\":true}"),
+        json.readTree(result.getResultJson()));
     assertEquals(
         result,
         transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS));

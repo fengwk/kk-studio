@@ -281,16 +281,17 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
           logToolFailure(pluginId, tool, operationId, failure);
           return new Outcome(unknown(), true);
         }
-        if (result.error()) {
-          return new Outcome(success(Map.of("error", true)), false);
-        }
         if (!authorized.getAsBoolean()) {
           return new Outcome(
               ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN), false);
         }
         return new Outcome(
             success(
-                Map.of("contents", storage.project(execution.session(), result), "error", false)),
+                Map.of(
+                    "contents",
+                    storage.project(execution.session(), result),
+                    "error",
+                    result.error())),
             false);
       } catch (RuntimeException failure) {
         return new Outcome(issue("plugin result could not be materialized"), false);

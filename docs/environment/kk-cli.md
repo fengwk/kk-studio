@@ -149,7 +149,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
   - 整体 JSON 形式：`--args '<json-object>'` 或 `--args -`（从 stdin 读入 ≤ 1 MiB UTF-8 JSON 对象）；使用 `--args` 时不得混用其他键值参数。
 - **输出与错误格式**：
   - 短文本直接打印至 stdout；内联图片/音频/二进制、超过 64 KiB 的文本及插件下载物原子落盘到 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` 并输出绝对路径。
-  - 工具级错误与参数错误统一输出结构化 JSON `{"target":"...","tool":"...","issue":"..."}` 至 stdout 并以退出码 `1` 退出；调用发出后断连无法确认结果时，固定报告结果未知且不自动重放。
+  - 工具调用失败与参数错误统一输出结构化 JSON `{"target":"...","tool":"...","issue":"..."}` 至 stdout 并以退出码 `1` 退出。`issue` 是工具或 Studio 给出的失败说明（工具正文为空时为 `tool execution failed`，调用发出后断连无法确认结果时为 `tool result is unknown; call was not retried`）；失败结果中超过 64 KiB 的文本与二进制同样写入 Temp 并输出绝对路径。
 
 ---
 

@@ -77,11 +77,9 @@ func runToolCall(ctx context.Context, group string, op executionipc.Operation, o
 		return ipcToolError(target, name, true, callErr)
 	}
 	rendered, err := toolcli.RenderCall(result)
-	if errors.Is(err, toolcli.ErrToolResultUnknown) {
-		return toolError(target, name, toolcli.ToolResultUnknown)
-	}
-	if errors.Is(err, toolcli.ErrToolFailed) {
-		return toolError(target, name, "tool execution failed")
+	var toolErr *toolcli.ToolError
+	if errors.As(err, &toolErr) {
+		return toolError(target, name, toolErr.Issue)
 	}
 	if err != nil {
 		return toolError(target, name, "invalid tool call response")

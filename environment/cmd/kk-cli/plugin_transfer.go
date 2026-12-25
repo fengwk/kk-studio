@@ -109,7 +109,7 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 		}
 		if err := putPluginFile(ctx, networks, opened[i], upload); err != nil {
 			bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
-			return json.RawMessage(`{"error":true}`), nil
+			return json.RawMessage(`{"issue":"plugin input file upload failed; the tool was not executed"}`), nil
 		}
 	}
 	if err := ctx.Err(); err != nil {

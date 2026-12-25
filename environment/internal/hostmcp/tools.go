@@ -175,9 +175,6 @@ func allowedTool(server *protocol.McpServer, name string) bool {
 }
 
 func encodeResult(result *mcp.CallToolResult) (json.RawMessage, error) {
-	if result.IsError {
-		return json.RawMessage(`{"error":true}`), nil
-	}
 	contents := make([]content, 0, len(result.Content))
 	for _, item := range result.Content {
 		switch value := item.(type) {
@@ -213,7 +210,7 @@ func encodeResult(result *mcp.CallToolResult) (json.RawMessage, error) {
 	return json.Marshal(struct {
 		Contents []content `json:"contents"`
 		Error    bool      `json:"error"`
-	}{Contents: contents})
+	}{Contents: contents, Error: result.IsError})
 }
 
 func binary(data []byte, mimeType string) content {

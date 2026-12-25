@@ -329,7 +329,8 @@ func literalType(raw json.RawMessage) string {
 	return "unknown"
 }
 
-// RenderCall returns plain text with one output per line. Tool error payloads are never returned.
+// RenderCall returns plain text with one output per line. A failed call returns a *ToolError
+// carrying the tool-supplied explanation or the Studio issue.
 func RenderCall(result json.RawMessage) (string, error) {
 	var envelope struct {
 		Issue    json.RawMessage   `json:"issue"`
@@ -339,11 +340,12 @@ func RenderCall(result json.RawMessage) (string, error) {
 	if json.Unmarshal(result, &envelope) != nil {
 		return "", errors.New("invalid tool call result")
 	}
-	if string(envelope.Issue) == `"`+ToolResultUnknown+`"` {
-		return "", ErrToolResultUnknown
-	}
-	if len(envelope.Issue) > 0 || envelope.Error != nil && *envelope.Error {
-		return "", ErrToolFailed
+	if len(envelope.Issue) > 0 {
+		var issue string
+		if json.Unmarshal(envelope.Issue, &issue) != nil || issue == "" {
+			return "", errors.New("invalid tool call result")
+		}
+		return "", &ToolError{Issue: issue}
 	}
 	if envelope.Error == nil || envelope.Contents == nil {
 		return "", errors.New("invalid tool call result")
@@ -359,15 +361,22 @@ func RenderCall(result json.RawMessage) (string, error) {
 		}
 		lines = append(lines, entry.Text)
 	}
-	return strings.Join(lines, "\n"), nil
+	text := strings.Join(lines, "\n")
+	if *envelope.Error {
+		if text == "" {
+			text = "tool execution failed"
+		}
+		return "", &ToolError{Issue: text}
+	}
+	return text, nil
 }
 
-// ErrToolFailed signals a tool-level failure without retaining the untrusted error payload.
-var ErrToolFailed = errors.New("tool execution failed")
+// ToolError reports a failed tool call with the explanation shown to the caller.
+type ToolError struct{ Issue string }
+
+func (e *ToolError) Error() string { return e.Issue }
 
 const ToolResultUnknown = "tool result is unknown; call was not retried"
-
-var ErrToolResultUnknown = errors.New(ToolResultUnknown)
 
 type materializedContent struct {
 	Type     string `json:"type"`
@@ -377,25 +386,24 @@ type materializedContent struct {
 }
 
 // Materialize replaces binary content and long UTF-8 text with text entries containing only
-// the path returned by write. Other envelope fields and short text entries are preserved.
+// the path returned by write. An issue is returned unchanged; other envelope fields such as
+// error are preserved.
 func Materialize(result json.RawMessage, write func(content []byte, suffix string) (string, error)) (json.RawMessage, error) {
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal(result, &envelope) != nil || envelope == nil {
 		return nil, errors.New("invalid tool result")
 	}
-	if issue, exists := envelope["issue"]; exists {
-		if string(issue) == `"`+ToolResultUnknown+`"` {
-			return json.RawMessage(`{"issue":"` + ToolResultUnknown + `"}`), nil
+	if issueRaw, exists := envelope["issue"]; exists {
+		var issue string
+		if json.Unmarshal(issueRaw, &issue) != nil || issue == "" {
+			return nil, errors.New("invalid tool issue")
 		}
-		return json.RawMessage(`{"issue":"tool execution failed"}`), nil
+		return result, nil
 	}
 	var failed bool
 	rawError, exists := envelope["error"]
 	if !exists || json.Unmarshal(rawError, &failed) != nil {
 		return nil, errors.New("invalid tool error field")
-	}
-	if failed {
-		return json.RawMessage(`{"issue":"tool execution failed"}`), nil
 	}
 	if write == nil {
 		return nil, errors.New("a Temp materializer is required")

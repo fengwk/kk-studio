@@ -102,6 +102,55 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 	}
 }
 
+func TestPluginCallReportsUploadFailureWithoutExecutingTool(t *testing.T) {
+	data := []byte("file payload\n")
+	filePath := filepath.Join(t.TempDir(), "private-upload.txt")
+	if err := os.WriteFile(filePath, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	policy, err := transport.NewProxyPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
+	defer networks.close()
+	var aborted bool
+	forward := func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+		if request.Operation != executionipc.PluginList {
+			t.Fatalf("unexpected forward request %+v", request)
+		}
+		return json.RawMessage(`{"tools":[{"target":"team.server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string"}}}}}]}`), nil
+	}
+	transfer := func(_ context.Context, _ executionipc.Identity, _ executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
+		if phase.OperationId == "" {
+			phase.OperationId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+		}
+		switch phase.Phase {
+		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE:
+			return json.RawMessage(`{"uploads":[{"key":"file","url":"` + server.URL + `","headers":{}}]}`), nil
+		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_ABORT:
+			aborted = true
+			return nil, nil
+		default:
+			t.Fatalf("unexpected transfer phase %s", phase.Phase)
+			return nil, nil
+		}
+	}
+	request := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"team.server.send", "file=@" + filePath}, Files: map[string]string{"file": filePath}}
+	result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, request, forward, transfer, networks)
+	if err != nil || string(result) != `{"issue":"plugin input file upload failed; the tool was not executed"}` {
+		t.Fatalf("upload failure result = %s, %v", result, err)
+	}
+	if !aborted {
+		t.Fatal("upload failure did not abort the plugin transfer")
+	}
+}
+
 func TestPluginCallStringFileReadsTextWithoutLeakingPath(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "private.txt")
 	if err := os.WriteFile(filePath, []byte("actual string input\n"), 0600); err != nil {

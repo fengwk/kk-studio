@@ -40,7 +40,7 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 		if request.Operation == executionipc.PluginCall {
 			result, err = downloadPluginResult(ctx, networks, storage, identity.CWD, result)
 			if err != nil {
-				return json.RawMessage(`{"error":true}`), nil
+				return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil
 			}
 		}
 		return toolcli.Materialize(result, func(data []byte, suffix string) (string, error) {
