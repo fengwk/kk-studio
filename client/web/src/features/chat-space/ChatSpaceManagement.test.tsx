@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { ApplicationEventProvider } from '@/platform/app-events'
@@ -221,6 +221,23 @@ it('shows no other accounts only after the owner directory successfully returns 
 })
 
 // Only owned Agents expose share controls in the space list.
+it('stops offering loaded accounts once the server rejects the directory read', async () => {
+  let rejected = false
+  const client = mount(memberView('alex'), async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path.endsWith('/members')) return json([owner, member])
+    if (path.endsWith('/user-directory')) return rejected ? json({}, 403) : json([{ id: 'kim', username: 'Kim' }])
+    return empty()
+  })
+  await screen.findByRole('button', { name: 'Add member' })
+
+  rejected = true
+  await act(() => client.invalidateQueries({ queryKey: chatSpaceKeys.space(space.id) }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
+  expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
+  expect(screen.getByText('Sam')).toBeVisible()
+})
+
 it('renders owned and shared Agent metadata and manages an owned Agent share with confirmation and invalidation', async () => {
   let agentShared = false
   let agentListCalls = 0

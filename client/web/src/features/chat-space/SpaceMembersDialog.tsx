@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isConflictReason } from '@/shared/api/client'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import type { ChatSpaceDTO, ChatSpaceMemberDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -30,7 +31,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   const owner = self?.role === 'OWNER'
   const lastOwner = owner && members.data?.filter(member => member.role === 'OWNER').length === 1
   const users = useQuery({ queryKey: [...chatSpaceKeys.space(space.id), 'users'], enabled: owner,
-    queryFn: ({ signal }) => listChatSpaceUserDirectory(space.id, signal) })
+    queryFn: dropDataOnRejection(signal => listChatSpaceUserDirectory(space.id, signal)) })
   const [selection, setSelection] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [confirm, setConfirm] = useState<{ kind: 'archive' | 'leave' } | { kind: 'remove'; member: ChatSpaceMemberDTO }>()

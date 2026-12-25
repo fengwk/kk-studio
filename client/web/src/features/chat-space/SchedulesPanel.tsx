@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
 import { apiErrorDetail, isConflictError, isConflictReason, request } from '@/shared/api/client'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
 import type {
   ChatSpaceMemberDTO, ChatSpaceScheduleDTO, ChatSpaceScheduleDraftDTO, ChatSpaceSchedulePatchDTO,
@@ -13,6 +14,7 @@ import { formatBackendDate } from '@/shared/lib/date-format'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
+import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { chatSpaceKeys, chatSpaceMembersQuery } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
 import { listChatSpaceSchedules } from './chat-space-api'
@@ -44,7 +46,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId),
-    queryFn: ({ signal }) => listChatSpaceSchedules(spaceId, signal) })
+    queryFn: dropDataOnRejection(signal => listChatSpaceSchedules(spaceId, signal)) })
   const { data, dataUpdatedAt, errorUpdatedAt, fetchStatus, refetch } = schedules
   let earliest = Infinity
   for (const { enabled, nextDueAt } of data ?? []) {
@@ -224,7 +226,11 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
       </Button>
     </div>
     {schedules.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
-    {(schedules.isError || members.isError) && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
+    {(schedules.isError || members.isError) && <StateBlock tone="danger" title={t('shared.requestFailed')}
+      action={<Button onClick={() => {
+        if (schedules.isError) void schedules.refetch()
+        if (members.isError) void members.refetch()
+      }}>{t('shared.retry')}</Button>} />}
     {schedules.isSuccess && schedules.data.length === 0 && <p className="chat-space-section-note">{t('chatSpace.scheduleEmpty')}</p>}
     {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} busy={busy} retryRun={pendingRuns?.has(item.id) ?? false}
       onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} onOpenThread={onOpenThread} />)}
@@ -242,9 +248,9 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, on
   const [showHistory, setShowHistory] = useState(false)
   const runs = useInfiniteQuery({
     queryKey: [...chatSpaceKeys.schedules(spaceId), item.id, 'runs'], enabled: showHistory, initialPageParam: undefined as string | undefined,
-    queryFn: ({ signal, pageParam }) => request('GET /api/chat-spaces/{spaceId}/schedules/{id}/runs', {
-      path: { spaceId, id: item.id }, query: pageParam ? { before: pageParam } : {},
-    }, { signal }), getNextPageParam: page => page.olderCursor ?? undefined,
+    queryFn: context => dropDataOnRejection(signal => request('GET /api/chat-spaces/{spaceId}/schedules/{id}/runs', {
+      path: { spaceId, id: item.id }, query: context.pageParam ? { before: context.pageParam } : {},
+    }, { signal }))(context), getNextPageParam: page => page.olderCursor ?? undefined,
   })
   return <article className="chat-space-schedule-row">
     <div className="chat-space-space-asset"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('chatSpace.scheduleNext')} ${formatBackendDate(item.nextDueAt)}` : ''}</span><span>{t(item.enabled ? 'chatSpace.scheduleEnabled' : 'chatSpace.schedulePaused')}</span></div>

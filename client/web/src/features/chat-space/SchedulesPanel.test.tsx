@@ -5,6 +5,7 @@ import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
+import { chatSpaceKeys } from './queries'
 import { SchedulesPanel } from './SchedulesPanel'
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -16,7 +17,7 @@ function renderPanel(tree: ChatSpaceTreeDTO, onOpenThread = vi.fn()) {
   const panel = (id = spaceId, collapsed = false) => <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
     <QueryClientProvider client={query}><SchedulesPanel spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} onOpenThread={onOpenThread} /></QueryClientProvider>
   </MemoryRouter>
-  return { ...render(panel()), panel }
+  return { ...render(panel()), panel, query }
 }
 
 const emptyTree = { treeVersion: '0', groups: [], items: [] }
@@ -364,6 +365,41 @@ describe('SchedulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Source branch' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
     expect(screen.getByRole('button', { name: 'Source branch' })).toHaveAttribute('data-value', id(15))
+  })
+
+  it.each([
+    ['schedules', 404, 'Daily', false],
+    ['schedules', 503, 'Daily', true],
+    ['runs', 404, 'Skipped', false],
+    ['runs', 503, 'Skipped', true],
+  ] as const)('after rereading %s fails with %s, keeps loaded rows only when the failure is temporary', async (list, status, row, kept) => {
+    let failing = false
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+      const { pathname } = new URL(String(input), 'http://localhost')
+      if (failing && pathname.endsWith(`/${list}`)) return json({}, status)
+      if (pathname.endsWith('/schedules')) return json([dailySchedule])
+      if (pathname.endsWith('/runs')) {
+        return json({ items: [{ id: id(21), scheduledAt: 1700000000000, actorUserId: userId, result: 'SKIPPED', reason: 'BUSY' }] })
+      }
+      return json([])
+    }))
+    const { query } = renderPanel(emptyTree)
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+    await screen.findByText('Skipped')
+
+    failing = true
+    await act(() => query.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
+    expect(screen.queryAllByText(row)).toHaveLength(kept ? 1 : 0)
+
+    failing = false
+    if (list === 'schedules') {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    } else {
+      await act(() => query.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }))
+    }
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByText('Daily')).toBeVisible()
   })
 
   it('explains runs without internal codes, opens their session and loads older pages', async () => {
