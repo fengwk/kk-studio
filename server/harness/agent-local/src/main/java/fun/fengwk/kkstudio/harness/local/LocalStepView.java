@@ -13,8 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Immutable snapshot projection; no history writes or native scheduling. */
-public record LocalStepView(
-    List<Content> contents, List<JobView> jobs, boolean waiting, LocalStepFrame.Question question) {
+public record LocalStepView(List<Content> contents, List<JobView> jobs) {
   public LocalStepView {
     contents = List.copyOf(contents);
     jobs = List.copyOf(jobs);
@@ -80,7 +79,6 @@ public record LocalStepView(
         }
       }
     }
-    return new LocalStepView(
-        contents, checkpoint.liveJobs(), checkpoint.waiting(), checkpoint.question());
+    return new LocalStepView(contents, checkpoint.liveJobs());
   }
 }

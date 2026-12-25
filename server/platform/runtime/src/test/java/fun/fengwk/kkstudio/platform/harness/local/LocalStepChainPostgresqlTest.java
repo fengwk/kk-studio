@@ -468,7 +468,7 @@ class LocalStepChainPostgresqlTest {
           journal.recordSteer(
               claim,
               route,
-              new LocalTurnWorker.Steer(1, "steer:1", null, false),
+              new LocalTurnWorker.Steer("steer:1", null, false),
               new Snapshot(
                   State.RUNNING,
                   History.COMPLETE,

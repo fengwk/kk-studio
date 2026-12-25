@@ -385,7 +385,7 @@ class LocalStepLifecycleTest {
   @Test
   void redundantCountsAndUnknownReceiptsAtEnd() {
     var p = run(job("b", "RUNNING"), job("a", "RUNNING"), waiting(99), end("completed"));
-    assertEquals(2, ((LocalStepAction.EnterWaiting) p.actions().getFirst()).jobs());
+    assertInstanceOf(LocalStepAction.EnterWaiting.class, p.actions().getFirst());
     assertEquals(List.of("a", "b"), receipts(p).stream().map(r -> r.receipt().jobId()).toList());
     assertTrue(receipts(p).stream().allMatch(r -> r.receipt().status().name().equals("UNKNOWN")));
     assertTrue(p.checkpoint().liveJobs().isEmpty());

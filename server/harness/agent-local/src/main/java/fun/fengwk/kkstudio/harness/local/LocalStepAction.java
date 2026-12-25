@@ -32,21 +32,18 @@ public sealed interface LocalStepAction {
     STOPPED
   }
 
-  record OpenStep(int step, Opening opening) implements LocalStepAction {}
+  record OpenStep(Opening opening) implements LocalStepAction {}
 
   record ToolOutcome(
       UUID invocationId, ToolResultStatus status, ToolResultMessageContent content) {}
 
   record CloseStep(
-      int step,
       List<AgentMessageContent> contents,
       List<ToolOutcome> results,
-      String model,
       String effort,
       NativeStepMetadata nativeStep,
       ModelUsage usage,
       Long decodeMillis,
-      boolean truncated,
       boolean continues,
       StepOutcome outcome,
       String errorCode,
@@ -62,7 +59,7 @@ public sealed interface LocalStepAction {
 
   record WriteCompaction(LocalStepFrame.Compaction frame) implements LocalStepAction {}
 
-  record EnterWaiting(int jobs) implements LocalStepAction {}
+  record EnterWaiting() implements LocalStepAction {}
 
   record Resume() implements LocalStepAction {}
 

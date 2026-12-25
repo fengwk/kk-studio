@@ -254,7 +254,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
   public record JobStop(String jobId, String requestId) {}
 
-  public record Steer(long sequence, String requestId, Input input, boolean offered) {}
+  public record Steer(String requestId, Input input, boolean offered) {}
 
   /** Write operations are lease-fenced; host I/O never runs in a database transaction. */
   public interface Journal {

@@ -157,7 +157,7 @@ public final class LocalStepProjector {
           throw protocol("Non-contiguous step");
         }
         if (state.open == null) {
-          actions.add(new LocalStepAction.OpenStep(number, state.opening()));
+          actions.add(new LocalStepAction.OpenStep(state.opening()));
           boolean gapBefore = state.allowJump;
           state.allowJump = false;
           state.inputs.clear();
@@ -199,7 +199,7 @@ public final class LocalStepProjector {
             throw protocol("Waiting after continuing step");
           }
           state.waiting = true;
-          actions.add(new LocalStepAction.EnterWaiting(state.jobs.size()));
+          actions.add(new LocalStepAction.EnterWaiting());
         } else if (frame instanceof LocalStepFrame.Resumed) {
           state.waiting = false;
           actions.add(new LocalStepAction.Resume());
@@ -278,7 +278,6 @@ public final class LocalStepProjector {
       int number = state.closed + 1;
       actions.add(
           new LocalStepAction.OpenStep(
-              number,
               unanswered
                   ? new LocalStepAction.Opening.SteerInputs(state.inputs)
                   : state.closed == 0
@@ -295,16 +294,13 @@ public final class LocalStepProjector {
       boolean stopped = unanswered && ending.kind().equals("aborted");
       actions.add(
           new LocalStepAction.CloseStep(
-              number,
               stopped ? List.of(new TextMessageContent("")) : List.of(),
               List.of(),
-              null,
               null,
               new NativeStepMetadata(
                   runtime, null, null, null, null, null, null, false, state.allowJump),
               null,
               null,
-              false,
               false,
               stopped ? LocalStepAction.StepOutcome.STOPPED : LocalStepAction.StepOutcome.FAILED,
               stopped
@@ -513,7 +509,6 @@ public final class LocalStepProjector {
       LocalStepFrame.Step value,
       LocalStepFrame.Session session,
       LocalStepAction.StepOutcome outcome) {
-    int number = open.number();
     var contents = contents(open);
     if (contents.isEmpty()) {
       contents = List.of(new TextMessageContent(""));
@@ -567,15 +562,12 @@ public final class LocalStepProjector {
                 usage.reasoning(),
                 null);
     return new LocalStepAction.CloseStep(
-        number,
         contents,
         results,
-        model,
         effort,
         nativeStep,
         mappedUsage,
         value.decodeMillis(),
-        Boolean.TRUE.equals(value.truncated()),
         value.continues(),
         outcome,
         null,
