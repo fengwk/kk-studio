@@ -322,19 +322,17 @@ type creditKey struct {
 	flags uint8
 }
 
-func (s *Session) credit(id uint32, flags uint8, n int) bool {
+func (s *Session) credit(id uint32, flags uint8, n int) {
 	key := creditKey{id, flags}
 	if pending := s.updates[key]; pending != nil {
 		b := pending.Payload
 		binary.BigEndian.PutUint32(b, binary.BigEndian.Uint32(b)+uint32(n))
-		return true
+		return
 	}
 	c := &control{Frame: Frame{Type: WindowUpdate, StreamID: id, Flags: flags, Payload: encodeUint32(uint32(n))}}
-	if s.queue(c) == nil {
-		return false
+	if s.queue(c) != nil {
+		s.updates[key] = &c.Frame
 	}
-	s.updates[key] = &c.Frame
-	return true
 }
 
 func (s *Session) startDrain(code Code, limited bool) {
@@ -346,7 +344,7 @@ func (s *Session) startDrain(code Code, limited bool) {
 	}
 	s.sentGoAway = true
 	s.stopOpening(&Error{RefusedStream, "session is draining"})
-	if !s.enqueue(goAwayFrame(0, code)) {
+	if !s.enqueue(goAwayFrame(code)) {
 		return
 	}
 	for _, st := range s.streams {
@@ -371,7 +369,7 @@ func (s *Session) failProtocol(err *Error) {
 	s.controls.Init()
 	clear(s.updates)
 	s.setStopTime(s.clock.Now().Add(drainTimeout))
-	s.enqueue(goAwayFrame(0, err.Code))
+	s.enqueue(goAwayFrame(err.Code))
 }
 
 func newStream(s *Session, id uint32, local bool, name string, params []byte, priority uint8) *Stream {
@@ -443,8 +441,10 @@ func streamInitiator(local bool) string {
 
 func encodeUint32(n uint32) []byte { return binary.BigEndian.AppendUint32(nil, n) }
 func decodeError(p []byte) *Error  { return &Error{Code(binary.BigEndian.Uint32(p)), string(p[4:])} }
-func goAwayFrame(id uint32, code Code) Frame {
-	return Frame{Type: GoAway, Payload: binary.BigEndian.AppendUint32(encodeUint32(id), uint32(code))}
+
+// goAwayFrame leaves the last accepted stream ID zero; a session writer fills it in when sending.
+func goAwayFrame(code Code) Frame {
+	return Frame{Type: GoAway, Payload: binary.BigEndian.AppendUint32(encodeUint32(0), uint32(code))}
 }
 
 func (s *Session) localID(id uint32) bool { return (id&1 != 0) == s.initiator }

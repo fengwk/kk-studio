@@ -81,7 +81,7 @@ func runWindowsJobProtocolWithAPI(stateDir string, job windows.Handle, process w
 		publishQuietly(stateDir, errorFile, "helper-windows-failure")
 		return 1
 	}
-	ownerClosed, ok := awaitWindowsPermit(stateDir, job, ownerInput, api)
+	ownerClosed, ok := awaitWindowsPermit(stateDir, ownerInput)
 	if !ok {
 		return shutdownWindowsJobWithAPI(stateDir, job, api)
 	}
@@ -111,7 +111,7 @@ func runWindowsJobProtocolWithAPI(stateDir string, job windows.Handle, process w
 	}
 }
 
-func awaitWindowsPermit(stateDir string, job windows.Handle, ownerInput io.Reader, api windowsJobProtocolAPI) (<-chan struct{}, bool) {
+func awaitWindowsPermit(stateDir string, ownerInput io.Reader) (<-chan struct{}, bool) {
 	ownerClosed := make(chan struct{})
 	go func() { _, _ = io.Copy(io.Discard, ownerInput); close(ownerClosed) }()
 	timer := time.NewTimer(windowsPrepareBudget)

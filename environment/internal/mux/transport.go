@@ -263,7 +263,7 @@ func authenticate(ctx context.Context, w wire, cfg Config, initiator bool, peer 
 	if err != nil {
 		var problem *Error
 		if errors.As(err, &problem) {
-			_ = w.write(goAwayFrame(0, problem.Code))
+			_ = w.write(goAwayFrame(problem.Code))
 		}
 		return nil, err
 	}
@@ -280,7 +280,7 @@ func authenticate(ctx context.Context, w wire, cfg Config, initiator bool, peer 
 		return nil, ctx.Err()
 	}
 	if err != nil {
-		_ = w.write(goAwayFrame(0, Unauthorized))
+		_ = w.write(goAwayFrame(Unauthorized))
 		return nil, &Error{Unauthorized, "authentication rejected"}
 	}
 	return nil, w.write(Frame{Type: AuthAck, Payload: ack})

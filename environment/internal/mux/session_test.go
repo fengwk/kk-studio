@@ -394,7 +394,9 @@ func TestSessionReceivesGoAwayCutoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	unknownGoAwayCode := Code(0xfedcba98)
-	if err := raw.write(goAwayFrame(accepted.ID(), unknownGoAwayCode)); err != nil {
+	goAway := goAwayFrame(unknownGoAwayCode)
+	binary.BigEndian.PutUint32(goAway.Payload, accepted.ID())
+	if err := raw.write(goAway); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := refused.WaitOpen(ctx); !protocolErrorCode(err, RefusedStream) {

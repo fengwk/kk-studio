@@ -436,7 +436,9 @@ func TestProfileAuthGateValidatesGoAwayCutoff(t *testing.T) {
 				t.Fatalf("first frame = %#v, %v; want AUTH", f, err)
 			}
 			// Before AUTH_ACK no stream ID has been allocated; only cutoff zero is valid.
-			if err := peer.write(goAwayFrame(tt.cutoff, Unauthorized)); err != nil {
+			goAway := goAwayFrame(Unauthorized)
+			binary.BigEndian.PutUint32(goAway.Payload, tt.cutoff)
+			if err := peer.write(goAway); err != nil {
 				t.Fatal(err)
 			}
 			response, err := peer.read()
