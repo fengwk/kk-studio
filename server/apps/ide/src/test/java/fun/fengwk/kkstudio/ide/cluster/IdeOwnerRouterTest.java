@@ -63,8 +63,7 @@ import java.util.concurrent.CompletableFuture;
 class IdeOwnerRouterTest {
 
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(
-          UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), "alice", StudioRole.USER);
+      new StudioPrincipal(UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), StudioRole.USER);
   private static final EnvironmentId ENV =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final UUID NODE_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");

@@ -37,8 +37,7 @@ class InteractionServiceTest {
     return new UUID(0L, value);
   }
 
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(id(1), "alice", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(id(1), StudioRole.USER);
 
   private ObjectProvider<HarnessRuntime> runtimes;
   private HarnessRuntime runtime;

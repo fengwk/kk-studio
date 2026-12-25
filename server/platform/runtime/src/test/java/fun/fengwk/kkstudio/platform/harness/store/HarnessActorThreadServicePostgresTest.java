@@ -292,8 +292,7 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private List<HarnessActorThreadDTO> list() {
-    return reads.execute(
-        ignored -> service.list(new StudioPrincipal(actor, "actor", StudioRole.USER)));
+    return reads.execute(ignored -> service.list(new StudioPrincipal(actor, StudioRole.USER)));
   }
 
   private void assertStatus(

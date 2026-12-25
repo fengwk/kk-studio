@@ -34,7 +34,7 @@ class InteractionControllerProblemWireTest {
   private static final UUID TURN = new UUID(0L, 102);
   private static final UUID SUBMISSION = new UUID(0L, 103);
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 1), "tester", StudioRole.USER);
+      new StudioPrincipal(new UUID(0L, 1), StudioRole.USER);
 
   private final InteractionQueryService queryService = mock(InteractionQueryService.class);
   private final InteractionService interactionService = mock(InteractionService.class);

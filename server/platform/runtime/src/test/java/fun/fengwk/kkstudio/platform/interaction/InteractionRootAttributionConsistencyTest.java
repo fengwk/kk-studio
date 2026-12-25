@@ -52,7 +52,7 @@ class InteractionRootAttributionConsistencyTest {
   }
 
   private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(new UUID(0, 1), "tester", StudioRole.ADMIN);
+      new StudioPrincipal(new UUID(0, 1), StudioRole.ADMIN);
   private HarnessTurnAuthorization turnAuthorization;
   private HarnessVisibility visibility;
   private EnvironmentService environmentService;

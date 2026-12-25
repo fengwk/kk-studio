@@ -247,7 +247,7 @@ class EnvironmentControllerTest {
   }
 
   private static StudioPrincipal principal() {
-    return new StudioPrincipal(OWNER, "owner", StudioRole.USER);
+    return new StudioPrincipal(OWNER, StudioRole.USER);
   }
 
   private static EnvironmentDTO environment(String name) {

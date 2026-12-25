@@ -61,8 +61,7 @@ class HarnessTurnControllerTest {
   private static final UUID TURN = id(13);
   private static final UUID KEY = id(14);
   private static final UUID ACTOR_ID = id(20);
-  private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(ACTOR_ID, "tester", StudioRole.USER);
+  private static final StudioPrincipal ACTOR = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
 
   private HarnessRuntime runtime;
   private HarnessTurnAuthorization authorization;

@@ -23,8 +23,7 @@ import java.util.UUID;
 class ProviderControllerTest {
 
   private final UUID ownerUserId = UUID.randomUUID();
-  private final StudioPrincipal principal =
-      new StudioPrincipal(ownerUserId, "provider-owner", StudioRole.USER);
+  private final StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
   private final ProviderService providerService = mock(ProviderService.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(new ProviderController(providerService))

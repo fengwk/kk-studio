@@ -4,4 +4,4 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 
 import java.util.UUID;
 
-public record StudioPrincipal(UUID userId, String username, StudioRole role) {}
+public record StudioPrincipal(UUID userId, StudioRole role) {}

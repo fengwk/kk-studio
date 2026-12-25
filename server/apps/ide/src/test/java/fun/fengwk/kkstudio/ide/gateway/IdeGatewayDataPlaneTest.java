@@ -86,8 +86,7 @@ class IdeGatewayDataPlaneTest {
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER_ID, "test", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
 

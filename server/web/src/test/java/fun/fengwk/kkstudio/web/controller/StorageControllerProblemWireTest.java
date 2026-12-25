@@ -30,7 +30,7 @@ import java.util.UUID;
 class StorageControllerProblemWireTest {
 
   private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(UUID.randomUUID(), "storage-test", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
 
   private static final String RESERVE_BODY =
       """

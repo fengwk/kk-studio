@@ -49,7 +49,7 @@ class CanvasFunctionServiceTest {
   private static final UUID REQUEST = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-02-03T04:05:06.123Z");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
 
   /** start 提交 READY 状态并直接返回事务结果。 */
   @Test

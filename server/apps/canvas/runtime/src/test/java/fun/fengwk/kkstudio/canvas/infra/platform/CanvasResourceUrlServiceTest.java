@@ -36,8 +36,7 @@ class CanvasResourceUrlServiceTest {
   private static final UUID CANVAS = new UUID(0, 1);
   private static final UUID USER = new UUID(0, 2);
   private static final UUID BLOB = new UUID(0, 3);
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER, "user", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER, StudioRole.USER);
   private final CanvasQueryService query = mock(CanvasQueryService.class);
   private final StorageBlobRepository blobRepository = mock(StorageBlobRepository.class);
   private final StorageBlobManager blobs = mock(StorageBlobManager.class);

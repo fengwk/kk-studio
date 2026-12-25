@@ -75,7 +75,7 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
   private static final String TOKEN = "standalone-test-session";
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
-          UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "test", StudioRole.ADMIN);
+          UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), StudioRole.ADMIN);
   private static final UUID INTERACTION_ROOT =
       UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();

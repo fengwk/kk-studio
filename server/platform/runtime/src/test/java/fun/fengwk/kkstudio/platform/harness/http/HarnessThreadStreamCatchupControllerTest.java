@@ -19,7 +19,7 @@ class HarnessThreadStreamCatchupControllerTest {
     HarnessStreamCatchupService service = mock(HarnessStreamCatchupService.class);
     HarnessThreadStreamCatchupController controller =
         new HarnessThreadStreamCatchupController(service);
-    StudioPrincipal principal = new StudioPrincipal(new UUID(0L, 1L), "alice", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(new UUID(0L, 1L), StudioRole.USER);
     UUID threadId = new UUID(0L, 2L);
     UUID invocationId = new UUID(0L, 3L);
     HarnessThreadStreamCatchupDTO request = new HarnessThreadStreamCatchupDTO();

@@ -122,7 +122,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
       version = new CanvasFunctionVersion(CanvasFunctionCatalog.definitionFingerprint(definition));
     }
 
-    actor = new StudioPrincipal(actorId, "canvas-revoke-actor", StudioRole.USER);
+    actor = new StudioPrincipal(actorId, StudioRole.USER);
   }
 
   /** In-flight submission remains UNKNOWN after the notification has fenced stale worker writes. */
@@ -173,7 +173,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
                     transactions.start(
                         canvasId, nodeId, UUID.randomUUID().toString(), version, actor))
             .reason());
-    StudioPrincipal owner = new StudioPrincipal(ownerId, "canvas-revoke-owner", StudioRole.USER);
+    StudioPrincipal owner = new StudioPrincipal(ownerId, StudioRole.USER);
     DomainException rejected =
         assertThrows(
             DomainException.class,

@@ -37,7 +37,7 @@ class EnvironmentLocalInventoryControllerTest {
 
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "studio-user", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
   private EnvironmentAccessQuery access;
   private EnvironmentHostQueries hostQueries;
   private HostStamp stamp;

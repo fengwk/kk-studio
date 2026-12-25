@@ -351,7 +351,7 @@ class LocalTurnCleanupPostgresqlTest {
             DomainException.class,
             () ->
                 questionService.answer(
-                    new StudioPrincipal(fixture.seed.actor(), "fixture", StudioRole.USER),
+                    new StudioPrincipal(fixture.seed.actor(), StudioRole.USER),
                     fixture.seed.threadId(),
                     fixture.turnId,
                     UUID.randomUUID(),

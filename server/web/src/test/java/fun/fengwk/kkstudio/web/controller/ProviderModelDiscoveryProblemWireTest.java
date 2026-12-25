@@ -56,8 +56,7 @@ class ProviderModelDiscoveryProblemWireTest {
     upstream.start();
     try (HttpClient client = HttpClient.newHttpClient()) {
       UUID ownerUserId = UUID.randomUUID();
-      StudioPrincipal principal =
-          new StudioPrincipal(ownerUserId, "provider-owner", StudioRole.USER);
+      StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
       ProviderRepository repository = mock(ProviderRepository.class);
       when(repository.getByName(ownerUserId, "fixture"))
           .thenReturn(

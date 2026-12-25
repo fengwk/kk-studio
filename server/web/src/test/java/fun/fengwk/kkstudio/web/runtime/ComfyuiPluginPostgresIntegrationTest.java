@@ -356,8 +356,7 @@ class ComfyuiPluginPostgresIntegrationTest {
                           get("/api/me/plugins/" + COMFYUI)
                               .requestAttr(
                                   StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                                  new StudioPrincipal(
-                                      OWNER_USER_ID, "plugin-test", StudioRole.USER)))
+                                  new StudioPrincipal(OWNER_USER_ID, StudioRole.USER)))
                       .andReturn()
                       .getResponse();
 
@@ -443,7 +442,7 @@ class ComfyuiPluginPostgresIntegrationTest {
                   nodeId,
                   requestId.toString(),
                   version,
-                  new StudioPrincipal(OWNER_USER_ID, "function-test", StudioRole.USER));
+                  new StudioPrincipal(OWNER_USER_ID, StudioRole.USER));
               ClaimedRun claim =
                   workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
               context.getBean(CanvasFunctionWorker.class).run(claim);

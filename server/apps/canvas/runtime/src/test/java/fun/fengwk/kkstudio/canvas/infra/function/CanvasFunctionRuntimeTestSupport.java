@@ -66,8 +66,7 @@ import java.util.UUID;
  */
 abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestSupport {
 
-  static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(ACTOR_USER_ID, "function-test", StudioRole.USER);
+  static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR_USER_ID, StudioRole.USER);
   static final String REQUEST_1 = "00000000-0000-0000-0000-000000000101";
   static final String REQUEST_2 = "00000000-0000-0000-0000-000000000102";
   static final CanvasTransform TRANSFORM = new CanvasTransform(0, 0, 100, 80);

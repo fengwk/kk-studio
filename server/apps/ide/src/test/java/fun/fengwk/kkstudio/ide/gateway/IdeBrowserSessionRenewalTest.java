@@ -106,7 +106,7 @@ class IdeBrowserSessionRenewalTest {
   void openSession() {
     when(clock.instant()).thenReturn(START);
     when(accounts.authenticateByDigest(DIGEST))
-        .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(USER, StudioRole.USER)));
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
     when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
     snapshots.accept(
@@ -220,7 +220,7 @@ class IdeBrowserSessionRenewalTest {
     verifyNoInteractions(browserUse);
 
     when(accounts.authenticateByDigest(DIGEST))
-        .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(USER, StudioRole.USER)));
     when(clock.instant()).thenReturn(START.plus(TTL));
     assertRejected(handle(request("POST")), 401);
     verifyNoInteractions(browserUse);
@@ -295,8 +295,7 @@ class IdeBrowserSessionRenewalTest {
     request.setServerPort(443);
     request.addHeader("Origin", STUDIO_ORIGIN);
     request.setAttribute(
-        StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-        new StudioPrincipal(USER, "test", StudioRole.USER));
+        StudioBrowserSession.PRINCIPAL_ATTRIBUTE, new StudioPrincipal(USER, StudioRole.USER));
     request.setCookies(new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, token));
     return request;
   }

@@ -143,7 +143,7 @@ class StudioAccountServiceTest {
 
   @Test
   void changePasswordRequiresValidCurrentSessionAndPasswordThenRevokesOtherSessions() {
-    StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(USER_ID, StudioRole.USER);
     StudioAccountRepository.User user =
         user("alice", hasher.encode("old-password"), StudioRole.USER, true);
     when(repository.lockById(USER_ID)).thenReturn(Optional.of(user));
@@ -177,7 +177,7 @@ class StudioAccountServiceTest {
     var notifications = mock(NotificationBus.class);
     service =
         new StudioAccountService(repository, notifications, mock(ApplicationEventPublisher.class));
-    StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(USER_ID, StudioRole.USER);
     StudioAccountRepository.User user =
         user("alice", hasher.encode("old-password"), StudioRole.USER, true);
     byte[] revokedHash = new byte[32];
@@ -295,7 +295,7 @@ class StudioAccountServiceTest {
 
   @Test
   void meReturnsTheCurrentUserAndReportsDeletedAccountsAsNotFound() {
-    StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(USER_ID, StudioRole.USER);
     when(repository.byId(USER_ID))
         .thenReturn(Optional.of(user("alice", "hash", StudioRole.USER, true)));
 

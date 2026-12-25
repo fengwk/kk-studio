@@ -1121,7 +1121,7 @@ class PostgresqlLocalTurnStorageTest {
     var response =
         HarnessJson.STRICT_DECIMAL.readTree(
             "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"fixture\"}}}");
-    var actor = new StudioPrincipal(fixture.actor(), "fixture", StudioRole.USER);
+    var actor = new StudioPrincipal(fixture.actor(), StudioRole.USER);
 
     // Hold the actual execution-tree advisory lock while the production answer transaction enters.
     // PostgreSQL must show that service connection blocked by this holder before row locks are

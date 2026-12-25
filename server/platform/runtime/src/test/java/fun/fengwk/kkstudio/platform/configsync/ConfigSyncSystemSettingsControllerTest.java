@@ -21,7 +21,7 @@ class ConfigSyncSystemSettingsControllerTest {
   void rejectsNonAdminExportAndImport() {
     var service = mock(ConfigSyncSystemSettingsSync.class);
     var controller = new ConfigSyncSystemSettingsController(service);
-    var user = new StudioPrincipal(ConfigSyncFixtures.OWNER_USER_ID, "user", StudioRole.USER);
+    var user = new StudioPrincipal(ConfigSyncFixtures.OWNER_USER_ID, StudioRole.USER);
 
     var exportError = assertThrows(DomainException.class, () -> controller.export(user));
     assertEquals(DomainErrorCode.FORBIDDEN, exportError.code());

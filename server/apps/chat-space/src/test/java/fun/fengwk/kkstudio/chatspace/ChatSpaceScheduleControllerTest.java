@@ -23,7 +23,7 @@ class ChatSpaceScheduleControllerTest {
     ChatSpaceSchedules service = mock(ChatSpaceSchedules.class);
     ChatSpaceScheduleDispatcher dispatcher = mock(ChatSpaceScheduleDispatcher.class);
     ChatSpaceScheduleController controller = new ChatSpaceScheduleController(service, dispatcher);
-    StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
+    StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
     UUID spaceId = UUID.randomUUID();
     UUID scheduleId = UUID.randomUUID();
     ChatSpaceScheduleDraftDTO draft = null;

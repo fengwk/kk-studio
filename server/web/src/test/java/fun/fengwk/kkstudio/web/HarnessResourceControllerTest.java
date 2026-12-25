@@ -50,7 +50,7 @@ class HarnessResourceControllerTest {
   private static final UUID SESSION_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
   private static final UUID RESOURCE_ID = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0, 1), "user", StudioRole.USER);
+      new StudioPrincipal(new UUID(0, 1), StudioRole.USER);
 
   private SessionBlobRefManager refManager;
   private StorageBlobRepository blobRepository;

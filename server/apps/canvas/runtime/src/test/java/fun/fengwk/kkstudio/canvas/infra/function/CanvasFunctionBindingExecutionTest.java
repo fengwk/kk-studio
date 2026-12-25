@@ -53,7 +53,7 @@ class CanvasFunctionBindingExecutionTest {
   private static final UUID REQUEST = UUID.randomUUID();
   private static final UUID TARGET = UUID.randomUUID();
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
 
   /** worker 在整个 execute 期间持有目录租用，结束后释放。 */
   @Test

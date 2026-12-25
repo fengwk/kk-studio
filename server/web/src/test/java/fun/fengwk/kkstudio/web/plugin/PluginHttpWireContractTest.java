@@ -89,8 +89,7 @@ class PluginHttpWireContractTest {
 
   private static final String GOLDEN_DIR = "fun/fengwk/kkstudio/web/plugin/";
   private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
-  private static final StudioPrincipal OWNER =
-      new StudioPrincipal(OWNER_ID, "owner", StudioRole.USER);
+  private static final StudioPrincipal OWNER = new StudioPrincipal(OWNER_ID, StudioRole.USER);
   private static final String SECRET_FIELD = "apiKey";
   private static final String SECRET_DESCRIPTION = "plugin API key issued by the provider";
   private static final String DEFAULTS_JSON = "{\"mode\":\"FAST\",\"limits\":{\"maxTokens\":4096}}";

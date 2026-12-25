@@ -42,8 +42,7 @@ class HarnessAcceptanceProblemWireTest {
   private final UUID thread = UUID.randomUUID();
   private final UUID turn = UUID.randomUUID();
   private final UUID key = UUID.randomUUID();
-  private final StudioPrincipal actor =
-      new StudioPrincipal(UUID.randomUUID(), "wire-test", StudioRole.USER);
+  private final StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
   private HarnessRuntime runtime;
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private MockMvc mvc;

@@ -182,7 +182,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private static final String ACTOR = "local-user";
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
-          UUID.fromString("00000000-0000-0000-0000-000000000001"), "test", StudioRole.ADMIN);
+          UUID.fromString("00000000-0000-0000-0000-000000000001"), StudioRole.ADMIN);
   private static final int MAX_TURNS = 5;
   private static final int MAX_DEPTH = 3;
   private static final int MAX_CONCURRENT_CHILDREN = 2;
@@ -403,7 +403,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void interactionPagesMatchPerSessionVisibility() {
     var viewerId = accounts.create("page-viewer", "interaction-page-test", StudioRole.USER).id();
-    var viewer = new StudioPrincipal(viewerId, "page-viewer", StudioRole.USER);
+    var viewer = new StudioPrincipal(viewerId, StudioRole.USER);
     var archived = seedStandaloneRoot(false, "{}", true, true, false);
     UUID archivedSpace = bindChatSpace(archived.sessionId());
     chatSpaces.putMember(PRINCIPAL.userId(), archivedSpace, viewerId, Role.MEMBER);
@@ -864,7 +864,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var otherMember =
         accounts.create("another-answerer", "workspace-interaction-test", StudioRole.USER);
     chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, otherMember.id(), Role.MEMBER);
-    var otherPrincipal = new StudioPrincipal(otherMember.id(), "another-answerer", StudioRole.USER);
+    var otherPrincipal = new StudioPrincipal(otherMember.id(), StudioRole.USER);
     DomainException otherActor =
         assertThrows(
             DomainException.class,

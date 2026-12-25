@@ -62,8 +62,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
 
   private static final CanvasTransform TRANSFORM = new CanvasTransform(10, 20, 100, 80);
   private static final UUID USER_ID = UUID.randomUUID();
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER_ID, "user", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
 
   @Autowired private CanvasCommandService commandService;
   @Autowired private CanvasDocuments documents;

@@ -33,8 +33,7 @@ import java.util.stream.IntStream;
 
 class HarnessVisibilityTest {
   private static final UUID ACTOR = id(1);
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(ACTOR, "actor", StudioRole.ADMIN);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
   private static final UUID ROOT = id(2);
   private static final UUID SESSION = id(3);
   private static final UUID CHILD = id(4);

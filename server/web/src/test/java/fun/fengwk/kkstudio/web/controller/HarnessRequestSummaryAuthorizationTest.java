@@ -29,8 +29,7 @@ class HarnessRequestSummaryAuthorizationTest {
 
   private static final UUID THREAD_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(
-          UUID.fromString("22222222-2222-2222-2222-222222222222"), "alice", StudioRole.USER);
+      new StudioPrincipal(UUID.fromString("22222222-2222-2222-2222-222222222222"), StudioRole.USER);
 
   private final RequestSummaryService service = mock(RequestSummaryService.class);
   private final HarnessVisibility visibility = mock(HarnessVisibility.class);

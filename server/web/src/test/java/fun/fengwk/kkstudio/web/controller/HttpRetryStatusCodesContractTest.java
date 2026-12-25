@@ -61,7 +61,7 @@ class HttpRetryStatusCodesContractTest {
   void setUp() {
     providerService = mock(ProviderService.class);
     settingsService = mock(SystemSettingsService.class);
-    principal = new StudioPrincipal(UUID.randomUUID(), "retry-contract-owner", StudioRole.USER);
+    principal = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new ProviderController(providerService),

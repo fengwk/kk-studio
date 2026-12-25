@@ -85,7 +85,7 @@ class CanvasFunctionActorRevocationSingleConnectionPostgresIntegrationTest
       var definition = lease.catalog().find("fake-image").orElseThrow().function();
       version = new CanvasFunctionVersion(CanvasFunctionCatalog.definitionFingerprint(definition));
     }
-    var actor = new StudioPrincipal(actorId, "canvas-pool-actor", StudioRole.USER);
+    var actor = new StudioPrincipal(actorId, StudioRole.USER);
     transactions.start(canvasId, nodeId, UUID.randomUUID().toString(), version, actor);
 
     chatSpaces.removeMember(ownerId, spaceId, actorId);

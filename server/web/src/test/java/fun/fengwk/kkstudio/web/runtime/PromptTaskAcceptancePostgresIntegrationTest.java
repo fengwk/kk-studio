@@ -219,7 +219,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
       canvasFunctionVersion =
           new CanvasFunctionVersion(CanvasFunctionCatalog.definitionFingerprint(definition));
     }
-    StudioPrincipal actor = new StudioPrincipal(actorUserId, "kkstudio", StudioRole.ADMIN);
+    StudioPrincipal actor = new StudioPrincipal(actorUserId, StudioRole.ADMIN);
     CanvasFunctionRun accepted =
         canvasRuns
             .start(canvasId, nodeId, requestId.toString(), canvasFunctionVersion, actor)
@@ -548,7 +548,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 unrelatedNodeId,
                 unrelatedRequestId.toString(),
                 canvasFunctionVersion,
-                new StudioPrincipal(actorUserId, "kkstudio", StudioRole.ADMIN))
+                new StudioPrincipal(actorUserId, StudioRole.ADMIN))
             .run();
     assertEquals(CanvasFunctionRunStatus.READY, unrelatedRun.status());
     assertEquals(

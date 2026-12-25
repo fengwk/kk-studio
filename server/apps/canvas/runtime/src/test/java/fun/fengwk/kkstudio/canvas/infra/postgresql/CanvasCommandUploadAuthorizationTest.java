@@ -47,7 +47,7 @@ class CanvasCommandUploadAuthorizationTest {
     PostgresqlCanvasStore canvasStore = mock(PostgresqlCanvasStore.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
     SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
-    StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(userId, StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
     when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);
@@ -103,7 +103,7 @@ class CanvasCommandUploadAuthorizationTest {
         mock(PostgresqlCanvasFunctionRunRepository.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
     SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
-    StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(userId, StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
     when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);

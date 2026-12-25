@@ -95,8 +95,7 @@ class IdeViewServiceTest {
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
   private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER_ID, "test", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final UUID ATTACHMENT_ID = UUID.fromString("abcdefab-cdef-4abc-8def-abcdefabcdef");
   private static final UUID ATTACHMENT_SESSION_ID =
       UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
@@ -326,8 +325,7 @@ class IdeViewServiceTest {
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
     assertEquals(2, browserUse.admissions.size());
 
-    StudioPrincipal otherPrincipal =
-        new StudioPrincipal(UUID.randomUUID(), "other", StudioRole.USER);
+    StudioPrincipal otherPrincipal = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
     assertThrows(
         DomainException.class,
         () -> openView(VIEW.toString(), createRequest(null), otherPrincipal));
@@ -1489,7 +1487,7 @@ class IdeViewServiceTest {
   void failoverRecoversAuthenticatedOwnerAndEvictsClosedOrFailedBindings() {
     StudioPrincipal otherPrincipal =
         new StudioPrincipal(
-            UUID.fromString("99999999-9999-4999-8999-999999999999"), "other", StudioRole.USER);
+            UUID.fromString("99999999-9999-4999-8999-999999999999"), StudioRole.USER);
 
     // 1. 创建被 Daemon 拒绝（如容量满且未出现在快照中）时，临时预留的 userBinding 必须被清理。
     transport.replies.add(

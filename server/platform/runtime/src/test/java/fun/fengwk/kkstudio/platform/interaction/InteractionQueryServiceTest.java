@@ -56,8 +56,7 @@ class InteractionQueryServiceTest {
 
   private static final UUID ZERO_UUID = new UUID(0L, 0L);
   private static final UUID SPACE = id(9000);
-  private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(id(1), "tester", StudioRole.ADMIN);
+  private static final StudioPrincipal ACTOR = new StudioPrincipal(id(1), StudioRole.ADMIN);
 
   private static UUID id(long value) {
     return new UUID(0L, value);

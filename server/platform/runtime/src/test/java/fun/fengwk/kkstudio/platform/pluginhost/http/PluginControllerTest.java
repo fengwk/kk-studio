@@ -37,8 +37,7 @@ class PluginControllerTest {
 
   private static final String VALUES_JSON = "{\"enabled\":true}";
   private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
-  private static final StudioPrincipal OWNER =
-      new StudioPrincipal(OWNER_ID, "owner", StudioRole.USER);
+  private static final StudioPrincipal OWNER = new StudioPrincipal(OWNER_ID, StudioRole.USER);
 
   private PluginManagementService pluginManagementService;
   private PluginController controller;

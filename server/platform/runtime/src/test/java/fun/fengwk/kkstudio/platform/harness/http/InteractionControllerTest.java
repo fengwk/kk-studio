@@ -44,8 +44,7 @@ class InteractionControllerTest {
   private static final UUID THREAD = new UUID(0L, 101);
   private static final UUID INVOCATION = new UUID(0L, 100);
   private static final UUID ACTOR = new UUID(0L, 1);
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(ACTOR, "tester", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR, StudioRole.USER);
   private static final UUID SUBMISSION = new UUID(0L, 102);
   private static final UUID TURN = new UUID(0L, 103);
 
@@ -165,7 +164,7 @@ class InteractionControllerTest {
                         .formatted(SUBMISSION, TURN, INVOCATION))
                 .requestAttr(
                     StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                    new StudioPrincipal(ACTOR, "alice", StudioRole.USER)))
+                    new StudioPrincipal(ACTOR, StudioRole.USER)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.threadId").value(THREAD.toString()))
         .andExpect(jsonPath("$.toolInvocationId").value(INVOCATION.toString()))
@@ -176,7 +175,7 @@ class InteractionControllerTest {
     ArgumentCaptor<TurnToolInputSubmissionCommand> captor =
         ArgumentCaptor.forClass(TurnToolInputSubmissionCommand.class);
     verify(interactionService)
-        .submitInput(eq(new StudioPrincipal(ACTOR, "alice", StudioRole.USER)), captor.capture());
+        .submitInput(eq(new StudioPrincipal(ACTOR, StudioRole.USER)), captor.capture());
     TurnToolInputSubmissionCommand command = captor.getValue();
     assertEquals(THREAD, command.threadId());
     assertEquals(INVOCATION, command.questionId());
@@ -212,7 +211,7 @@ class InteractionControllerTest {
                         .formatted(SUBMISSION, TURN))
                 .requestAttr(
                     StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                    new StudioPrincipal(ACTOR, "alice", StudioRole.USER)))
+                    new StudioPrincipal(ACTOR, StudioRole.USER)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.actor").value(ACTOR.toString()))
         .andExpect(jsonPath("$.materialized").value(true));
@@ -220,7 +219,7 @@ class InteractionControllerTest {
     ArgumentCaptor<TurnToolInputSubmissionCommand> captor =
         ArgumentCaptor.forClass(TurnToolInputSubmissionCommand.class);
     verify(interactionService)
-        .submitInput(eq(new StudioPrincipal(ACTOR, "alice", StudioRole.USER)), captor.capture());
+        .submitInput(eq(new StudioPrincipal(ACTOR, StudioRole.USER)), captor.capture());
     TurnToolInputSubmissionCommand command = captor.getValue();
     assertTrue(command.declined());
     assertEquals(List.of(), command.answers());

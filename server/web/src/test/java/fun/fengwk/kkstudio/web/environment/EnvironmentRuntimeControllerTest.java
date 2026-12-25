@@ -48,7 +48,7 @@ class EnvironmentRuntimeControllerTest {
 
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "studio-user", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
   private EnvironmentAccessQuery access;
   private EnvironmentUpdateService environmentUpdateService;
   private EnvironmentOwnerRoutes clusterNodeRegistry;
@@ -162,7 +162,7 @@ class EnvironmentRuntimeControllerTest {
   /** Even a Studio administrator cannot read or update another user's Environment. */
   @Test
   void deniesCrossOwnerDiagnosticsAndUpdate() throws Exception {
-    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), "admin", StudioRole.ADMIN);
+    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN);
     mockMvc
         .perform(
             get("/api/platform/environments/" + ENV_ID + "/runtime")

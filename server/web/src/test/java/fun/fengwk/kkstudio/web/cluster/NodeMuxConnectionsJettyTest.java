@@ -225,7 +225,7 @@ class NodeMuxConnectionsJettyTest {
     StudioSessionDigest digest = new StudioSessionDigest("0123456789abcdef".repeat(4));
     String studioOrigin = "https://studio.example.com";
     String ideOrigin = "https://ide.example.com";
-    StudioPrincipal principal = new StudioPrincipal(userId, "alice", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(userId, StudioRole.USER);
     b.ownerRoutes.setRoute(environment, ClusterOwnerRoute.local(NODE_B));
     a.ownerRoutes.setRoute(environment, ClusterOwnerRoute.remote(NODE_B));
 

@@ -89,7 +89,7 @@ class CanvasControllerTest {
   private static final UUID COMMAND = new UUID(0L, 8L);
   private static final UUID REQUEST = new UUID(0L, 9L);
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 10L), "user", StudioRole.USER);
+      new StudioPrincipal(new UUID(0L, 10L), StudioRole.USER);
 
   private MockMvc mockMvc;
   private JsonMapper objectMapper;

@@ -88,8 +88,8 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
     UUID secondUserId = UUID.randomUUID();
     insertUser(firstUserId, "actor-plugin-first");
     insertUser(secondUserId, "actor-plugin-second");
-    StudioPrincipal firstPrincipal = new StudioPrincipal(firstUserId, "first", StudioRole.USER);
-    StudioPrincipal secondPrincipal = new StudioPrincipal(secondUserId, "second", StudioRole.USER);
+    StudioPrincipal firstPrincipal = new StudioPrincipal(firstUserId, StudioRole.USER);
+    StudioPrincipal secondPrincipal = new StudioPrincipal(secondUserId, StudioRole.USER);
 
     try (PluginRuntime plugins = new PluginRuntime()) {
       plugins.configurations.insertIfMissing(
@@ -239,7 +239,7 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
   void submittedRunsNeverReachAnInstanceWithChangedConfiguration() {
     UUID userId = UUID.randomUUID();
     insertUser(userId, "reconfigured-plugin");
-    StudioPrincipal principal = new StudioPrincipal(userId, "owner", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(userId, StudioRole.USER);
     String original = "{\"tenant\":\"original\"}";
     String changed = "{\"tenant\":\"changed\"}";
 

@@ -93,7 +93,7 @@ class EnvironmentIdeControllerTest {
   private static final StudioSessionDigest STUDIO_SESSION_DIGEST =
       new StudioSessionDigest("55c511f19413b58cb21e0304f468ea644a7edd003698b3e51ddf85e44888d2a0");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "ide-test", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
   private static final ObjectMapper OBJECT_MAPPER = StrictHttpJsonMapperTestSupport.strictHttp();
 
   private IdeOwnerRouter ideOwnerRouter;

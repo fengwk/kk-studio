@@ -44,7 +44,7 @@ class EnvironmentLocalResourcesControllerTest {
 
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "studio-user", StudioRole.USER);
+      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
   private static final HostStamp STAMP = new HostStamp(EnvironmentId.of(ENV_ID), UUID.randomUUID());
 
   private EnvironmentAccessQuery access;
@@ -116,7 +116,7 @@ class EnvironmentLocalResourcesControllerTest {
 
   @Test
   void crossOwnerAndAdministratorCannotReadRuntimes() throws Exception {
-    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), "admin", StudioRole.ADMIN);
+    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN);
     when(access.find(ENV_ID))
         .thenReturn(Optional.of(new AssetAccessState(PRINCIPAL.userId(), false, true)));
 

@@ -69,8 +69,7 @@ class ChatSpaceControllerTest {
       UUID.fromString("00000000-0000-0000-0000-000000000005");
   private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000006");
   private static final UUID ENTRY_ID = UUID.fromString("00000000-0000-0000-0000-000000000007");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(ACTOR_ID, "alice", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
 
   private MockMvc mvc;
   private ChatSpaceService spaces;

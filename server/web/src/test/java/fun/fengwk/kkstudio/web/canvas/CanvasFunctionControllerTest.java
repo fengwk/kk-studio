@@ -73,7 +73,7 @@ class CanvasFunctionControllerTest {
   private static final UUID REQUEST = new UUID(0L, 3L);
   private static final String VERIFICATION = "checked the provider console";
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 9L), "function-test", StudioRole.USER);
+      new StudioPrincipal(new UUID(0L, 9L), StudioRole.USER);
 
   private static final String RUN_PATH =
       "/api/canvas/canvases/" + CANVAS + "/nodes/" + NODE + "/function-run";

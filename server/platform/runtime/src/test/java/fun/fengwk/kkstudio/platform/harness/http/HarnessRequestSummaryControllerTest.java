@@ -50,8 +50,7 @@ class HarnessRequestSummaryControllerTest {
   private static final UUID ENTRY_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(
-          UUID.fromString("44444444-4444-4444-4444-444444444444"), "alice", StudioRole.USER);
+      new StudioPrincipal(UUID.fromString("44444444-4444-4444-4444-444444444444"), StudioRole.USER);
 
   private final RequestSummaryService service = mock(RequestSummaryService.class);
   private final HarnessVisibility visibility = mock(HarnessVisibility.class);

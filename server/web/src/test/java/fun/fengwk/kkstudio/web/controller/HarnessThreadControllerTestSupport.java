@@ -64,8 +64,7 @@ abstract class HarnessThreadControllerTestSupport {
   protected TurnIdentity activeTurn;
   protected PlatformTransactionManager transactionManager;
   protected MockMvc mockMvc;
-  protected static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(id(1), "alice", StudioRole.USER);
+  protected static final StudioPrincipal PRINCIPAL = new StudioPrincipal(id(1), StudioRole.USER);
 
   @BeforeEach
   void setUpThreadController() {

@@ -114,7 +114,7 @@ class IdeBrowserSessionRegistryTest {
   @Test
   void provenSessionChecksLiveAccountSessionIdeAuthorityAndViewCookie() {
     StudioAccountService accounts = mock(StudioAccountService.class);
-    StudioPrincipal principal = new StudioPrincipal(USER_ID, "test", StudioRole.USER);
+    StudioPrincipal principal = new StudioPrincipal(USER_ID, StudioRole.USER);
     when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.of(principal));
     IdeBrowserSessionRegistry registry =
         new IdeBrowserSessionRegistry(

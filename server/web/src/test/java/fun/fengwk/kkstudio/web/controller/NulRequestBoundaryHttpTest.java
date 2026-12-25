@@ -43,7 +43,7 @@ class NulRequestBoundaryHttpTest {
   private static final UUID TURN = UUID.fromString("00000000-0000-0000-0000-000000000104");
   private static final UUID KEY = UUID.fromString("00000000-0000-0000-0000-000000000105");
   private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(new UUID(0L, 1), "tester", StudioRole.USER);
+      new StudioPrincipal(new UUID(0L, 1), StudioRole.USER);
 
   private HarnessTurnSubmissionService turnService;
   private LocalQuestionService questionService;

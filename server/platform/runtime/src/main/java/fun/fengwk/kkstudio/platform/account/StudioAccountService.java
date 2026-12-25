@@ -134,7 +134,7 @@ public class StudioAccountService {
     }
     return repository
         .sessionPrincipal(HexFormat.of().parseHex(digest.value()))
-        .map(u -> new StudioPrincipal(u.id(), u.username(), u.role()));
+        .map(u -> new StudioPrincipal(u.id(), u.role()));
   }
 
   @Transactional(readOnly = true)

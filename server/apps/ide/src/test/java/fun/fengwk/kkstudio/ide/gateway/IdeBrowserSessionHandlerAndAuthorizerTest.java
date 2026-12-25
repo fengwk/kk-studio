@@ -60,8 +60,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final String PUBLIC_KEY = "A".repeat(43);
   private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER_ID, "test", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final String STUDIO_ORIGIN = "https://studio.example.com";

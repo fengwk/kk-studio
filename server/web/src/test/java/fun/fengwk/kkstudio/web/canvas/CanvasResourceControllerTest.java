@@ -46,8 +46,7 @@ class CanvasResourceControllerTest {
   private static final UUID CANVAS = new UUID(0L, 1L);
   private static final UUID BLOB = new UUID(0L, 3L);
   private static final UUID USER = new UUID(0L, 9L);
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER, "user", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER, StudioRole.USER);
 
   private MockMvc mockMvc;
   private CanvasQueryService queryService;

@@ -37,7 +37,7 @@ import java.util.UUID;
 class HarnessThreadStreamCatchupControllerTest {
 
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 5L), "tester", StudioRole.USER);
+      new StudioPrincipal(new UUID(0L, 5L), StudioRole.USER);
   private static final UUID THREAD = new UUID(0L, 1L);
   private static final UUID INVOCATION = new UUID(0L, 2L);
   private static final String THREAD_TEXT = THREAD.toString();

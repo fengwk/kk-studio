@@ -71,7 +71,7 @@ class HarnessStreamCatchupServiceTest {
   private static final UUID OTHER_INVOCATION = new UUID(0L, 4L);
   private static final int ATTEMPT = 3;
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 5L), "tester", StudioRole.USER);
+      new StudioPrincipal(new UUID(0L, 5L), StudioRole.USER);
 
   private HarnessRuntime runtime;
   private ModelCheckpointRequester modelProcessor;

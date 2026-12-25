@@ -144,7 +144,7 @@ class OpenCliPluginPostgresIntegrationTest {
   private static final String OPENCLI_PACKAGE_PREFIX = "fun.fengwk.kkstudio.plugin.";
   private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(OWNER_USER_ID, "function-test", StudioRole.USER);
+      new StudioPrincipal(OWNER_USER_ID, StudioRole.USER);
   private static final String OPENCLI_AUTO_CONFIGURATION_NAME =
       OPENCLI_PACKAGE_PREFIX + "opencli.OpenCliAutoConfiguration";
   private static final String HTTP_GOLDEN = "fun/fengwk/kkstudio/web/plugin/opencli-http.json";

@@ -80,8 +80,7 @@ class IdeGatewayJettyIntegrationTest {
   private static final UUID OWNER_NODE = UUID.randomUUID();
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-owner");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(USER, "test", StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER, StudioRole.USER);
   private static final StudioSessionDigest SESSION_DIGEST = new StudioSessionDigest("a".repeat(64));
 
   private static Server ingressServer;

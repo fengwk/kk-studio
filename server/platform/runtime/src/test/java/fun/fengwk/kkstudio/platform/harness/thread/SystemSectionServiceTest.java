@@ -57,7 +57,7 @@ class SystemSectionServiceTest {
               case ENVIRONMENT -> envOwner;
             };
         for (UUID viewer : List.of(actor, agentOwner, envOwner, UUID.randomUUID())) {
-          var principal = new StudioPrincipal(viewer, "viewer", StudioRole.USER);
+          var principal = new StudioPrincipal(viewer, StudioRole.USER);
           if (owner.equals(viewer)) {
             assertEquals(
                 "saved text",
@@ -85,7 +85,7 @@ class SystemSectionServiceTest {
   @Test
   void absentWrongTypeAndMissingProvenanceFailClosed() {
     var root = HarnessRuntimeTestFixtures.rootEntry();
-    var viewer = new StudioPrincipal(actor, "actor", StudioRole.USER);
+    var viewer = new StudioPrincipal(actor, StudioRole.USER);
     when(runtime.getSessionEntryPath(root.sessionId(), root.id()))
         .thenReturn(new EntryPath(List.of(root)));
     assertThrows(
@@ -118,7 +118,7 @@ class SystemSectionServiceTest {
 
   @Test
   void nonMemberIsRejectedBeforeAnyEntryOrIdentityRead() {
-    var principal = new StudioPrincipal(actor, "actor", StudioRole.USER);
+    var principal = new StudioPrincipal(actor, StudioRole.USER);
     UUID session = UUID.randomUUID();
     doThrow(HarnessVisibility.notFound()).when(visibility).requireSession(principal, session);
     assertThrows(

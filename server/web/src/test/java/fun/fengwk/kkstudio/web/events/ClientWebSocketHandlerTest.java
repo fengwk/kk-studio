@@ -249,7 +249,7 @@ class ClientWebSocketHandlerTest {
         .thenReturn(List.of());
     threadTreePublisher =
         new ThreadTreeEventPublisher(treeThreadService, JsonMapper.builder().build());
-    var principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+    var principal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
     chatSpaceAccess = mock(SpaceAccess.class);
     harnessVisibility = mock(HarnessVisibility.class);
@@ -292,7 +292,7 @@ class ClientWebSocketHandlerTest {
   }
 
   private ClientEventConnection openEvents() {
-    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
     return openEvents("test-session", principal, recorder);
   }
 
@@ -375,7 +375,7 @@ class ClientWebSocketHandlerTest {
                 StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
                 "test-session",
                 StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN)));
+                new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN)));
     doAnswer(
             invocation -> {
               handler.handleBinaryMessage(
@@ -553,10 +553,8 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenReturn(subscribed(0L, brokenSubscription));
     UUID healthyUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    StudioPrincipal brokenPrincipal =
-        new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
-    StudioPrincipal healthyPrincipal =
-        new StudioPrincipal(healthyUserId, "healthy-user", StudioRole.USER);
+    StudioPrincipal brokenPrincipal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
+    StudioPrincipal healthyPrincipal = new StudioPrincipal(healthyUserId, StudioRole.USER);
     when(accounts.authenticate("broken-session")).thenReturn(Optional.of(brokenPrincipal));
     when(accounts.authenticate("healthy-session")).thenReturn(Optional.of(healthyPrincipal));
 
@@ -631,7 +629,7 @@ class ClientWebSocketHandlerTest {
     verify(releaseEnvironments, never()).run();
 
     when(accounts.authenticate("test-session"))
-        .thenReturn(Optional.of(new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(EVENT_NODE, StudioRole.USER)));
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
     handler.heartbeatTick();
     verify(releaseInteractions, never()).close();
@@ -1760,7 +1758,7 @@ class ClientWebSocketHandlerTest {
   }
 
   private ClientEventConnection openEventsFor(SentRecorder sentRecorder) {
-    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
     return openEvents("test-session", principal, sentRecorder);
   }
 

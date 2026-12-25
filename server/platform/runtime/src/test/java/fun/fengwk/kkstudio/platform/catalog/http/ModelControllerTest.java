@@ -29,8 +29,7 @@ import java.util.UUID;
 class ModelControllerTest {
 
   private final UUID ownerUserId = UUID.randomUUID();
-  private final StudioPrincipal principal =
-      new StudioPrincipal(ownerUserId, "model-owner", StudioRole.USER);
+  private final StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
   private final ModelService modelService = mock(ModelService.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(

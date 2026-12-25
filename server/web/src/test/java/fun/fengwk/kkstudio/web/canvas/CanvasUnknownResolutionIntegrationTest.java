@@ -289,7 +289,7 @@ class CanvasUnknownResolutionIntegrationTest extends WebPostgresTestSupport {
 
   private StudioPrincipal createUser(String username) {
     return new StudioPrincipal(
-        accounts.create(username, "password-123", StudioRole.USER).id(), username, StudioRole.USER);
+        accounts.create(username, "password-123", StudioRole.USER).id(), StudioRole.USER);
   }
 
   enum Revocation {

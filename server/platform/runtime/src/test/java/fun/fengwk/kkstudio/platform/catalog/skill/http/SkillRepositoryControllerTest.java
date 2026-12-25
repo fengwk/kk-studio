@@ -50,7 +50,7 @@ class SkillRepositoryControllerTest {
               get("/")
                   .requestAttr(
                       StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                      new StudioPrincipal(owner, "skill-owner", StudioRole.USER)))
+                      new StudioPrincipal(owner, StudioRole.USER)))
           .build();
 
   @Test

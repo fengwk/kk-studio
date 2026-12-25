@@ -134,7 +134,7 @@ class StudioAccountFilterTest {
   @CsvSource({"GET", "HEAD"})
   void allowsAuthenticatedUserToReadOnlyImageInputSettings(String method) throws Exception {
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.USER)));
     var request = new MockHttpServletRequest(method, "/api/platform/settings/image-input");
     var response = new MockHttpServletResponse();
 
@@ -146,7 +146,7 @@ class StudioAccountFilterTest {
   @Test
   void fullSystemSettingsRemainAdminOnly() throws Exception {
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.USER)));
     var request = new MockHttpServletRequest("GET", "/api/platform/settings");
     var response = new MockHttpServletResponse();
 
@@ -168,7 +168,7 @@ class StudioAccountFilterTest {
     var request = new MockHttpServletRequest("GET", "/api/platform/settings");
     var response = new MockHttpServletResponse();
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.USER)));
 
     filter.doFilter(request, response, (req, res) -> fail("Expected rejection"));
 
@@ -185,7 +185,7 @@ class StudioAccountFilterTest {
 
   @Test
   void signedInUserCanManageOwnPluginsWithoutAdminRole() throws Exception {
-    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
+    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
     when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
     String[][] routes = {
       {"/api/me/plugins", "GET"},
@@ -214,7 +214,7 @@ class StudioAccountFilterTest {
 
   @Test
   void signedInUserCanManageOwnEnvironmentsWithoutAdminRole() throws Exception {
-    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
+    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
     when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
     for (String path :
         new String[] {
@@ -269,6 +269,6 @@ class StudioAccountFilterTest {
 
   private void authorizeAdmin() {
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "admin", StudioRole.ADMIN)));
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN)));
   }
 }

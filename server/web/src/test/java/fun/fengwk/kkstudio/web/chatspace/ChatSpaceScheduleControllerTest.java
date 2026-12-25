@@ -57,7 +57,7 @@ class ChatSpaceScheduleControllerTest {
 
   private final ChatSpaceSchedules schedules = mock(ChatSpaceSchedules.class);
   private final ChatSpaceScheduleDispatcher dispatcher = mock(ChatSpaceScheduleDispatcher.class);
-  private final StudioPrincipal actor = new StudioPrincipal(ACTOR_ID, "owner", StudioRole.USER);
+  private final StudioPrincipal actor = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
   private final ChatSpaceScheduleDTO schedule =
       new ChatSpaceScheduleDTO(
           SCHEDULE_ID,
