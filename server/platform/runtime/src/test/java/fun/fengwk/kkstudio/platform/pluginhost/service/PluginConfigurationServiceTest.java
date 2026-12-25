@@ -41,6 +41,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -86,7 +89,10 @@ class PluginConfigurationServiceTest {
             credentials,
             authAttempts,
             new PluginContextFactory(
-                mock(PluginCredentialStore.class), () -> null, () -> null, () -> null),
+                mock(PluginCredentialStore.class),
+                mock(PluginResourceGateway.class),
+                () -> mock(PluginPromptTasks.class),
+                mock(PluginPromptResources.class)),
             agentDependencies,
             new InMemoryTransactionManager(),
             notificationBus);

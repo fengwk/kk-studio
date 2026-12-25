@@ -16,7 +16,10 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
@@ -143,7 +146,12 @@ class MavisCredentialRevocationPostgresIntegrationTest {
                 "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""))
             .withBean(
                 PluginContextFactory.class,
-                () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
+                () ->
+                    new PluginContextFactory(
+                        credentialStore,
+                        mock(PluginResourceGateway.class),
+                        () -> mock(PluginPromptTasks.class),
+                        mock(PluginPromptResources.class)))
             .withBean(PluginConfigurationRepository.class, () -> configurationRepository),
         handler);
   }

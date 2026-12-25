@@ -486,14 +486,7 @@ class ComfyuiCanvasFunctionDirectTest {
     PluginPromptTasks promptTasks = mock(PluginPromptTasks.class);
     PluginPromptResources promptResources = mock(PluginPromptResources.class);
     ComfyuiCanvasFunctionAdapter adapter =
-        new ComfyuiCanvasFunctionAdapter(
-            settings,
-            h3,
-            client,
-            new H3MediaPreflight(),
-            new H3PromptRequestBuilder(),
-            promptTasks,
-            promptResources);
+        new ComfyuiCanvasFunctionAdapter(settings, h3, client, promptTasks, promptResources);
 
     RecordingContext context = new RecordingContext();
     CanvasFunctionFrozenRun frozen =
@@ -634,7 +627,11 @@ class ComfyuiCanvasFunctionDirectTest {
   private static ComfyuiCanvasFunctionAdapter directAdapter(
       ComfyuiSettings settings, StandardComfyuiClient client) {
     return new ComfyuiCanvasFunctionAdapter(
-        settings, settings.workflows().get(0), client, null, null, null, null);
+        settings,
+        settings.workflows().get(0),
+        client,
+        mock(PluginPromptTasks.class),
+        mock(PluginPromptResources.class));
   }
 
   private static ComfyuiSettings directSettings(

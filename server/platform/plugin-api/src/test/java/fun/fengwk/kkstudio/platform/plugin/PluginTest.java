@@ -4,14 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /** Plugin 定义与实例分离：可选认证默认缺席，configure 产出由 Plugin 拥有的可关闭实例。 */
@@ -91,7 +93,10 @@ class PluginTest {
     Plugin plugin = new MinimalPlugin();
     PluginContext context =
         new PluginContext(
-            new NoopCredentialAccess(), Optional.empty(), Optional.empty(), Optional.empty());
+            new NoopCredentialAccess(),
+            mock(PluginResourceGateway.class),
+            mock(PluginPromptTasks.class),
+            mock(PluginPromptResources.class));
 
     EmptyInstance instance =
         (EmptyInstance) plugin.configure(new PluginConfig(0, SCHEMA.defaultsJson()), context);

@@ -47,7 +47,7 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 
 ## 宿主受控端口（`PluginContext`）
 
-插件经 `PluginContext` 使用宿主服务，不直接访问数据库和对象存储。凭据访问绑定当前用户和插件；`resourceGateway`、`promptTasks`、`promptResources` 由部署按需提供。对应接口缺失时，依赖它的调用必须明确失败。`support` 包还提供禁止自动重定向的 HTTP 接口、带总截止时间的响应流和脱敏工具。
+插件经 `PluginContext` 使用宿主服务，不直接访问数据库和对象存储。凭据访问绑定当前用户和插件；`resourceGateway`、`promptTasks`、`promptResources` 始终可用。`support` 包还提供禁止自动重定向的 HTTP 接口、带总截止时间的响应流和脱敏工具。
 
 - **凭据访问端口**：按当前作用域读取隔离存储的凭据快照或作废已用快照（凭据与普通配置分表隔离、不提供应用层加密保证，接口绝不回显），秘密材料默认隐藏 `toString` 输出。刷新与调用异常明确区分「认证被拒」「未发出续期」与「凭据不可用原因」。
 - **资源网关端口**：解析会话资源时校验会话持有并签发短期 HTTPS 下载地址；拉取远端媒体时按媒体类型有界流式暂存，强制执行出站策略且不跟随重定向。

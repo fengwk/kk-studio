@@ -27,6 +27,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
@@ -749,7 +752,10 @@ class PluginCatalogRuntimeTest {
 
   private static PluginContext context() {
     return new PluginContext(
-        mock(PluginCredentialAccess.class), Optional.empty(), Optional.empty(), Optional.empty());
+        mock(PluginCredentialAccess.class),
+        mock(PluginResourceGateway.class),
+        mock(PluginPromptTasks.class),
+        mock(PluginPromptResources.class));
   }
 
   private FakeProductCatalog productCatalog(PluginCatalogSnapshot snapshot) {

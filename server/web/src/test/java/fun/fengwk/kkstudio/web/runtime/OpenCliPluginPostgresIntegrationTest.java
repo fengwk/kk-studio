@@ -89,6 +89,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentic
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Reachability;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
@@ -1107,7 +1110,12 @@ class OpenCliPluginPostgresIntegrationTest {
             SystemSettingsSnapshot.class, OpenCliPluginPostgresIntegrationTest::outboundSettings)
         .withBean(
             PluginContextFactory.class,
-            () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
+            () ->
+                new PluginContextFactory(
+                    credentialStore,
+                    mock(PluginResourceGateway.class),
+                    () -> mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)))
         .withBean(PluginConfigurationRepository.class, () -> configurationRepository);
   }
 

@@ -77,6 +77,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
@@ -466,7 +469,12 @@ class ComfyuiPluginPostgresIntegrationTest {
         .withConfiguration(AutoConfigurations.of(autoConfiguration()))
         .withBean(
             PluginContextFactory.class,
-            () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
+            () ->
+                new PluginContextFactory(
+                    credentialStore,
+                    mock(PluginResourceGateway.class),
+                    () -> mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)))
         .withBean(
             "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""))
         .withBean(

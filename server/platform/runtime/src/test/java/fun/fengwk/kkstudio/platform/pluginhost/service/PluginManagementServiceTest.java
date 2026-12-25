@@ -35,6 +35,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -111,9 +114,9 @@ class PluginManagementServiceTest {
             (ownerUserId, plugin, config) ->
                 new PluginContext(
                     mock(PluginCredentialAccess.class),
-                    Optional.empty(),
-                    Optional.empty(),
-                    Optional.empty()),
+                    mock(PluginResourceGateway.class),
+                    mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)),
             snapshot -> new Object(),
             8,
             Duration.ofMinutes(5),
@@ -545,9 +548,9 @@ class PluginManagementServiceTest {
             (ownerUserId, plugin, config) ->
                 new PluginContext(
                     mock(PluginCredentialAccess.class),
-                    Optional.empty(),
-                    Optional.empty(),
-                    Optional.empty()),
+                    mock(PluginResourceGateway.class),
+                    mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)),
             snapshot -> new Object(),
             8,
             Duration.ofMinutes(5),

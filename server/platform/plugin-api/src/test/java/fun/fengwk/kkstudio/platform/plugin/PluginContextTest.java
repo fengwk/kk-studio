@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.plugin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,35 +15,23 @@ import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
-/**
- * {@link PluginContext} 的四端口形状契约。
- *
- * <p>测试意图：宿主端口以 {@code Optional} 表达「部署是否绑定」，但四个字段本身都不可为 null；缺失端口只能由 {@code Optional.empty()}
- * 表达，绝不静默降级成 null。
- */
 class PluginContextTest {
 
   @Test
-  void keepsAllFourHostPortsAndAllowsUnboundDeployments() {
+  void keepsAllFourHostPorts() {
     PluginCredentialAccess access = new NoopCredentialAccess();
     PluginPromptTasks tasks = new NoopPromptTasks();
     PluginPromptResources resources = new NoopPromptResources();
 
-    PluginContext bound =
-        new PluginContext(access, Optional.empty(), Optional.of(tasks), Optional.of(resources));
+    PluginResourceGateway gateway = mock(PluginResourceGateway.class);
+    PluginContext bound = new PluginContext(access, gateway, tasks, resources);
     assertSame(access, bound.credentialAccess());
-    assertTrue(bound.resourceGateway().isEmpty());
-    assertSame(tasks, bound.promptTasks().orElseThrow());
-    assertSame(resources, bound.promptResources().orElseThrow());
-
-    PluginContext unbound =
-        new PluginContext(access, Optional.empty(), Optional.empty(), Optional.empty());
-    assertTrue(unbound.promptTasks().isEmpty());
-    assertTrue(unbound.promptResources().isEmpty());
+    assertSame(gateway, bound.resourceGateway());
+    assertSame(tasks, bound.promptTasks());
+    assertSame(resources, bound.promptResources());
   }
 
   @Test
@@ -52,14 +40,25 @@ class PluginContextTest {
 
     assertThrows(
         NullPointerException.class,
-        () -> new PluginContext(null, Optional.empty(), Optional.empty(), Optional.empty()));
-    assertThrows(NullPointerException.class, () -> new PluginContext(access, null, null, null));
+        () ->
+            new PluginContext(
+                null,
+                mock(PluginResourceGateway.class),
+                new NoopPromptTasks(),
+                new NoopPromptResources()));
     assertThrows(
         NullPointerException.class,
-        () -> new PluginContext(access, Optional.empty(), null, Optional.empty()));
+        () -> new PluginContext(access, null, new NoopPromptTasks(), new NoopPromptResources()));
     assertThrows(
         NullPointerException.class,
-        () -> new PluginContext(access, Optional.empty(), Optional.empty(), null));
+        () ->
+            new PluginContext(
+                access, mock(PluginResourceGateway.class), null, new NoopPromptResources()));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new PluginContext(
+                access, mock(PluginResourceGateway.class), new NoopPromptTasks(), null));
   }
 
   private static final class NoopCredentialAccess implements PluginCredentialAccess {

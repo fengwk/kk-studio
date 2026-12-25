@@ -18,11 +18,10 @@ import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 final class ComfyuiWorkflowBinder {
 
   private final ComfyuiWorkflow workflow;
-  private final H3MediaPreflight mediaPreflight;
+  private final H3MediaPreflight mediaPreflight = new H3MediaPreflight();
 
-  ComfyuiWorkflowBinder(ComfyuiWorkflow workflow, H3MediaPreflight mediaPreflight) {
+  ComfyuiWorkflowBinder(ComfyuiWorkflow workflow) {
     this.workflow = workflow;
-    this.mediaPreflight = mediaPreflight;
   }
 
   void preflight(CanvasFunctionFrozenRun run) {

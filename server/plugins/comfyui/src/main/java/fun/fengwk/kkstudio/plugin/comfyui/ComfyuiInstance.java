@@ -5,8 +5,6 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.time.Duration;
@@ -47,43 +45,11 @@ final class ComfyuiInstance implements PluginInstance {
             mapper,
             context.credentialAccess(),
             httpClient);
-    boolean h3 =
-        settings.workflows().stream()
-            .anyMatch(workflow -> workflow.strategy() == ComfyuiWorkflow.Strategy.H3);
-    H3MediaPreflight mediaPreflight = null;
-    H3PromptRequestBuilder promptBuilder = null;
-    PluginPromptTasks promptTasks = null;
-    PluginPromptResources promptResources = null;
-    if (h3) {
-      // H3 策略只能在绑定 Prompt 任务与媒体端口的部署里装配；未绑定即确定性失败，不做静默降级。
-      promptTasks =
-          context
-              .promptTasks()
-              .orElseThrow(
-                  () ->
-                      new IllegalStateException(
-                          "ComfyUI H3 workflows require the Prompt task port"));
-      promptResources =
-          context
-              .promptResources()
-              .orElseThrow(
-                  () ->
-                      new IllegalStateException(
-                          "ComfyUI H3 workflows require the Prompt media port"));
-      mediaPreflight = new H3MediaPreflight();
-      promptBuilder = new H3PromptRequestBuilder();
-    }
     List<CanvasFunctionAdapter> adapters = new ArrayList<>(settings.workflows().size());
     for (ComfyuiWorkflow workflow : settings.workflows()) {
       adapters.add(
           new ComfyuiCanvasFunctionAdapter(
-              settings,
-              workflow,
-              client,
-              mediaPreflight,
-              promptBuilder,
-              promptTasks,
-              promptResources));
+              settings, workflow, client, context.promptTasks(), context.promptResources()));
     }
     return new ComfyuiInstance(List.copyOf(adapters));
   }

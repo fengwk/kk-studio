@@ -13,9 +13,11 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Verifies the instance freezes ordered PluginTool contributions and stays inert during setup. */
@@ -74,7 +76,11 @@ class MiniMaxMavisInstanceTest {
   }
 
   private static PluginContext context(PluginCredentialAccess credentials) {
-    return new PluginContext(credentials, Optional.empty(), Optional.empty(), Optional.empty());
+    return new PluginContext(
+        credentials,
+        mock(PluginResourceGateway.class),
+        mock(PluginPromptTasks.class),
+        mock(PluginPromptResources.class));
   }
 
   private static final class CountingCredentialAccess implements PluginCredentialAccess {

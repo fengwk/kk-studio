@@ -33,6 +33,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -113,9 +116,9 @@ class PluginAgentDependencyPostgresIntegrationTest {
             authAttemptRepository,
             new PluginContextFactory(
                 new DatabasePluginCredentialStore(credentialRepository, Clock.systemUTC()),
-                () -> null,
-                () -> null,
-                () -> null),
+                mock(PluginResourceGateway.class),
+                () -> mock(PluginPromptTasks.class),
+                mock(PluginPromptResources.class)),
             dependencies,
             transactionManager,
             notificationBus);

@@ -24,13 +24,13 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -169,7 +169,11 @@ class ComfyuiPluginTest {
     when(access.resolve())
         .thenThrow(new AssertionError("credentials must not be resolved while disabled"));
     PluginContext context =
-        new PluginContext(access, Optional.empty(), Optional.empty(), Optional.empty());
+        new PluginContext(
+            access,
+            mock(PluginResourceGateway.class),
+            mock(PluginPromptTasks.class),
+            mock(PluginPromptResources.class));
 
     PluginInstance instance =
         plugin.configure(new PluginConfig(1L, JsonValues.write(defaults)), context);
@@ -207,7 +211,7 @@ class ComfyuiPluginTest {
 
   /** An enabled direct workflow builds without Prompt ports or outbound policy checks. */
   @Test
-  void enabledDirectWorkflowContributesOneOwnedAdapterWithoutPromptPorts()
+  void enabledDirectWorkflowContributesOneOwnedAdapter()
       throws PluginHttpClient.DestinationException {
     PluginConfig config =
         pluginConfig(
@@ -231,33 +235,11 @@ class ComfyuiPluginTest {
     instance.close();
   }
 
-  /** H3 策略只能在绑定 Prompt 任务与媒体端口的部署里装配：未绑定即确定性失败，绝不静默降级。 */
-  @Test
-  void enabledH3WorkflowWithoutPromptPortsFailsDeterministically() {
-    PluginConfig config = pluginConfig(true, ComfyuiWorkflowFixtures.h3WorkflowsArray());
-    assertThrows(IllegalStateException.class, () -> plugin.configure(config, context()));
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            plugin.configure(
-                config, context(Optional.of(mock(PluginPromptTasks.class)), Optional.empty())));
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            plugin.configure(
-                config, context(Optional.empty(), Optional.of(mock(PluginPromptResources.class)))));
-  }
-
-  /** 绑定 Prompt 端口后 H3 预置装配出唯一 adapter；实例关闭不释放注入的宿主客户端。 */
+  /** H3 预置装配出唯一 adapter；实例关闭不释放注入的宿主客户端。 */
   @Test
   void enabledH3WorkflowWithPromptPortsAssemblesOneAdapter() {
     PluginConfig config = pluginConfig(true, ComfyuiWorkflowFixtures.h3WorkflowsArray());
-    PluginInstance instance =
-        plugin.configure(
-            config,
-            context(
-                Optional.of(mock(PluginPromptTasks.class)),
-                Optional.of(mock(PluginPromptResources.class))));
+    PluginInstance instance = plugin.configure(config, context());
 
     List<CanvasFunctionAdapter> adapters = instance.contributions(CanvasFunctionAdapter.class);
     assertEquals(1, adapters.size());
@@ -323,12 +305,10 @@ class ComfyuiPluginTest {
   }
 
   private static PluginContext context() {
-    return context(Optional.empty(), Optional.empty());
-  }
-
-  private static PluginContext context(
-      Optional<PluginPromptTasks> promptTasks, Optional<PluginPromptResources> promptResources) {
     return new PluginContext(
-        mock(PluginCredentialAccess.class), Optional.empty(), promptTasks, promptResources);
+        mock(PluginCredentialAccess.class),
+        mock(PluginResourceGateway.class),
+        mock(PluginPromptTasks.class),
+        mock(PluginPromptResources.class));
   }
 }

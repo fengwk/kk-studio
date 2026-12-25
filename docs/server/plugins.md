@@ -31,7 +31,7 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
   - 多模态理解：`mavis_understand_image`、`mavis_understand_audio`、`mavis_understand_video`；
   - 语音与音色：`mavis_asr`、`mavis_tts`、`mavis_tts_batch`、`mavis_list_voices`；
   - 内容生成：`mavis_generate_image`、`mavis_generate_music`、`mavis_submit_video`、`mavis_query_video`；
-  - 返回结果：图片搜索与以图搜图返回网关 JSON，不下载图片。语音、图片、音乐生成和已完成的视频查询把媒体转存为会话资源；视频未完成时返回网关 JSON。批量工具按顺序转存全部成功项，有失败项时在资源之后附上 `failed_items`。成功项超过 10 个、媒体地址缺失或不是 HTTPS 时返回错误。部署没有资源网关时，生成类工具不发送请求。
+  - 返回结果：图片搜索与以图搜图返回网关 JSON，不下载图片。语音、图片、音乐生成和已完成的视频查询把媒体转存为会话资源；视频未完成时返回网关 JSON。批量工具按顺序转存全部成功项，有失败项时在资源之后附上 `failed_items`。成功项超过 10 个、媒体地址缺失或不是 HTTPS 时返回错误。
 - **OpenCLI（`opencli`）**：`apiKey`（修改 `baseUrl` 须清除旧凭据）与可选受保护 `instanceId` 仅经 Secret API 管理。支持只读连接检查、固定 IP 直连、单调总截止时间与看门狗关流，以及响应与 Header 全程脱敏：
   - 提交：Hub 返回 HTTP 2xx 与 `success: true` 信封即为受理，响应体 `status` / `code` 不作为判定条件。请求没有发出、凭据缺失或 Hub 以 4xx 拒绝时记为 `FAILED`，其他失败转为 `UNKNOWN`；
   - GPT Image：受理后等待 Hub 执行结束并取回图片。执行没有成功，或没有恰好返回一张图片时记为 `FAILED`；

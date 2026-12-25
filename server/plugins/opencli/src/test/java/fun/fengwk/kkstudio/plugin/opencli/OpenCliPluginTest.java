@@ -22,10 +22,12 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.net.URI;
-import java.util.Optional;
 import java.util.Set;
 
 /** {@link OpenCliPlugin} 安装期定义、受控配置 Schema、静态认证契约与零出网配置装配测试。 */
@@ -88,7 +90,11 @@ class OpenCliPluginTest {
       throws PluginHttpClient.DestinationException {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+        new PluginContext(
+            credentialAccess,
+            mock(PluginResourceGateway.class),
+            mock(PluginPromptTasks.class),
+            mock(PluginPromptResources.class));
 
     PluginConfig config =
         new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://example.com\"}");
@@ -113,7 +119,11 @@ class OpenCliPluginTest {
   void configureValidationErrors() {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+        new PluginContext(
+            credentialAccess,
+            mock(PluginResourceGateway.class),
+            mock(PluginPromptTasks.class),
+            mock(PluginPromptResources.class));
     PluginConfig validConfig = new PluginConfig(0, plugin.configurationSchema().defaultsJson());
 
     assertThatThrownBy(() -> plugin.configure(null, context))

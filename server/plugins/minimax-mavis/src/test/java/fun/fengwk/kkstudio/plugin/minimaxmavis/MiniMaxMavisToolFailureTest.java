@@ -97,33 +97,6 @@ class MiniMaxMavisToolFailureTest {
     assertTrue(transport.requests().get(0).url().endsWith("/mavis/api/v1/mcp/tools"));
   }
 
-  @ParameterizedTest
-  @EnumSource(
-      value = MavisCapability.class,
-      names = {"TTS", "TTS_BATCH", "GENERATE_IMAGE", "GENERATE_MUSIC"})
-  void nonIdempotentGenerationRequiresGatewayBeforeAnyRequest(MavisCapability capability)
-      throws InterruptedException {
-    PluginTool tool = tool(capability, validCredentialAccess(), null, permits);
-
-    PluginTool.Result result = execute(tool, "no-gateway", arguments(capability), null);
-
-    assertTrue(result.error());
-    assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
-    assertTrue(transport.requests().isEmpty());
-  }
-
-  @Test
-  void sessionResourceWithoutGatewayFailsBeforeTransport() throws InterruptedException {
-    PluginTool tool = tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), null, permits);
-
-    PluginTool.Result result =
-        execute(tool, "resource-no-gateway", resourceArguments(), SESSION_ID);
-
-    assertTrue(result.error());
-    assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
-    assertTrue(transport.requests().isEmpty());
-  }
-
   @Test
   void sessionResourceWithGatewayIsResolvedAndSessionIdIsPassed() throws InterruptedException {
     PluginTool tool =
@@ -781,44 +754,6 @@ class MiniMaxMavisToolFailureTest {
   }
 
   @Test
-  void queryVideoRunningNeedsNoGateway() throws InterruptedException {
-    transport.setInvokeResponse(
-        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"status\":\"running\"}"));
-    PluginTool tool = tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), null, permits);
-
-    PluginTool.Result result =
-        execute(
-            tool,
-            "video-running-no-gateway",
-            "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}",
-            null);
-
-    assertFalse(result.error());
-    assertInstanceOf(JsonResultContent.class, result.contents().get(0));
-  }
-
-  @Test
-  void queryVideoSucceededWithoutGatewayFailsWithResourceUnavailable() throws InterruptedException {
-    transport.setInvokeResponse(
-        new MavisHttpResponse(
-            200,
-            "{\"base_resp\":{\"status_code\":0},\"status\":\"succeeded\","
-                + "\"video_url\":\"https://cdn.example.com/video.mp4\"}"));
-    PluginTool tool = tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), null, permits);
-
-    PluginTool.Result result =
-        execute(
-            tool,
-            "video-succeeded-no-gateway",
-            "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}",
-            null);
-
-    assertTrue(result.error());
-    assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
-    assertEquals(2, transport.requests().size());
-  }
-
-  @Test
   void queryVideoSucceededReturnsStagedVideoResource() throws InterruptedException {
     transport.setInvokeResponse(
         new MavisHttpResponse(
@@ -997,16 +932,6 @@ class MiniMaxMavisToolFailureTest {
 
   private static String resourceArguments() {
     return "{\"image_url\":\"resource://files/" + BLOB_UUID + "\"}";
-  }
-
-  private static String arguments(MavisCapability capability) {
-    return switch (capability) {
-      case TTS -> "{\"text\":\"Hello\"}";
-      case TTS_BATCH -> "{\"requests\":[{\"text\":\"Hello\"}]}";
-      case GENERATE_IMAGE -> "{\"requests\":[{\"prompt\":\"cat\"}]}";
-      case GENERATE_MUSIC -> "{\"requests\":[{\"prompt\":\"music\"}]}";
-      default -> throw new IllegalArgumentException("Unexpected capability " + capability);
-    };
   }
 
   private static PluginCredentialSnapshot snapshot() {
