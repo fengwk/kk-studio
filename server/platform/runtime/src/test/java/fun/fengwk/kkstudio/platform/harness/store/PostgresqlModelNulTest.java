@@ -77,7 +77,6 @@ class PostgresqlModelNulTest {
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             "req\u0000id",
             "tier\u0000x",
-            "{}",
             List.of(),
             null);
     bridge.emitComplete(new ProviderCompletion(raw));

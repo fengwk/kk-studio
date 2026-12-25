@@ -275,7 +275,6 @@ class ProviderStreamBridgeTest {
             new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L),
             "req\u0000id",
             "tier\u0000x",
-            "{}",
             List.of(diagnostic),
             null);
     bridge.emitComplete(new ProviderCompletion(response));

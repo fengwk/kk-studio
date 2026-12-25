@@ -76,7 +76,6 @@ public final class ProviderStreamBridge {
             response.usage(),
             requestId,
             serviceTier,
-            response.rawUsageJson(),
             diagnostics,
             response.decodeDurationMillis()));
   }

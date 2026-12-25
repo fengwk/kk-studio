@@ -38,7 +38,6 @@ class ModelResponseValidatorTest {
             new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L),
             null,
             null,
-            "{}",
             List.of(),
             null);
     assertThrows(IllegalArgumentException.class, () -> ModelResponseValidator.validate(response));
