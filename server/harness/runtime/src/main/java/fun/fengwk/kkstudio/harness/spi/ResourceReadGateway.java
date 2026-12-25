@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.harness.spi;
 
-import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
+import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.util.function.Consumer;

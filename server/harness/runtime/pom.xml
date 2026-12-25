@@ -118,8 +118,8 @@
                                         <include>fun.fengwk.kkstudio.harness.tool.codec.AgentToolDefinitionJsonCodec</include>
                                         <include>fun.fengwk.kkstudio.harness.tool.codec.ToolDescriptorJsonCodec</include>
                                         <include>fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec</include>
-                                        <include>fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog</include>
-                                        <include>fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinToolCatalog</include>
+                                        <include>fun.fengwk.kkstudio.harness.tool.HarnessCatalog</include>
+                                        <include>fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog</include>
                                         <include>fun.fengwk.kkstudio.harness.prompt.PromptRenderer</include>
                                     </includes>
                                     <limits>

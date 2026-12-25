@@ -62,13 +62,12 @@ const appArtifactProducts = {
 const pluginImportPrefixes = [
   'fun.fengwk.kkstudio.platform.plugin.',
   'fun.fengwk.kkstudio.canvas.function.',
-  'fun.fengwk.kkstudio.harness.contributor.api.',
   'fun.fengwk.kkstudio.harness.tool.',
   'fun.fengwk.kkstudio.common.',
 ]
 
 /** 内核里的 SPI 与内置工具包只依赖契约，绝不触碰 runtime 内部实现。 */
-const kernelContractPackages = ['api', 'tool', 'contributor', 'prompt']
+const kernelContractPackages = ['api', 'tool', 'prompt']
 
 function extractPomModules(context, pomRelativePath) {
   const source = context.read(pomRelativePath)
@@ -201,12 +200,12 @@ export function checkModuleBoundaries(context) {
     }
   }
 
-  // 内置工具实现只由目录注册；Harness 核心其余包按 api.tool.BuiltinTools 的身份识别，不依赖实现。
+  // 内置工具实现只由目录装配；Harness 核心其余包按 api.tool.BuiltinTools 的工具名识别，不依赖实现。
   const harnessCore = 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness'
   for (const { file, imported } of javaImports(context, path.join(context.root, harnessCore))) {
     if (
-      imported.startsWith('fun.fengwk.kkstudio.harness.contributor.builtin.') &&
-      !isWithin(file, `${harnessCore}/contributor/builtin`)
+      imported.startsWith('fun.fengwk.kkstudio.harness.tool.builtin.') &&
+      !isWithin(file, `${harnessCore}/tool/builtin`)
     ) {
       context.addError(`${file}: Harness core must not import builtin tool implementations (${imported})`)
     }

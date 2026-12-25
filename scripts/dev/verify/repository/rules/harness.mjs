@@ -11,8 +11,6 @@ const harnessPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.api.',
   'fun.fengwk.kkstudio.harness.spi.',
   'fun.fengwk.kkstudio.harness.codec.',
-  'fun.fengwk.kkstudio.harness.contributor.api.',
-  'fun.fengwk.kkstudio.harness.contributor.builtin.',
   'fun.fengwk.kkstudio.harness.tool.',
   'fun.fengwk.kkstudio.harness.prompt.',
   'fun.fengwk.kkstudio.harness.environment.',

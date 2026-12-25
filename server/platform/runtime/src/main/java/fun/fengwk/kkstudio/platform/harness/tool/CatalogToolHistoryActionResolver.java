@@ -3,12 +3,12 @@ package fun.fengwk.kkstudio.platform.harness.tool;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderRequest;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderer;
 import fun.fengwk.kkstudio.harness.spi.ToolHistoryActionResolver;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.harness.tool.ToolContribution;
+import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderRequest;
+import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderer;
 import fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier;
 import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
 

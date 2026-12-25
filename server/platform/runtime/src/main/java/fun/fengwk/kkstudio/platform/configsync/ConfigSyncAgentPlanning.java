@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.configsync.BuiltinConfigSyncAdapter.VariantIssue;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
