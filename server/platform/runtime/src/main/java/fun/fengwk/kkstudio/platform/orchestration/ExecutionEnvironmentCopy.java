@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
@@ -92,9 +93,9 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (args.size() != 6) {
       return ExecutionOperations.invalid();
     }
-    UUID id = ExecutionOperations.parseId(args.get(1));
-    UUID from = ExecutionOperations.parseId(args.get(2));
-    UUID to = ExecutionOperations.parseId(args.get(3));
+    UUID id = Uuids.parseCanonicalOrNull(args.get(1));
+    UUID from = Uuids.parseCanonicalOrNull(args.get(2));
+    UUID to = Uuids.parseCanonicalOrNull(args.get(3));
     if (id == null || from == null || to == null || from.equals(to)) {
       return ExecutionOperations.invalid();
     }

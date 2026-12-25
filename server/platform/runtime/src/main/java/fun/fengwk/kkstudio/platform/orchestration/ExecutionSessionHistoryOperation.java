@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -82,28 +83,26 @@ class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation 
     for (int i = 0; i < args.size(); i++) {
       String arg = args.get(i);
       if (arg.startsWith("--thread=")) {
-        if (thread != null
-            || (thread = ExecutionSessionHistory.parseCanonicalUuid(arg.substring(9))) == null) {
+        if (thread != null || (thread = Uuids.parseCanonicalOrNull(arg.substring(9))) == null) {
           return null;
         }
       } else if ("--thread".equals(arg)) {
         if (thread != null || ++i >= args.size()) {
           return null;
         }
-        thread = ExecutionSessionHistory.parseCanonicalUuid(args.get(i));
+        thread = Uuids.parseCanonicalOrNull(args.get(i));
         if (thread == null) {
           return null;
         }
       } else if (arg.startsWith("--cursor=")) {
-        if (cursor != null
-            || (cursor = ExecutionSessionHistory.parseCanonicalUuid(arg.substring(9))) == null) {
+        if (cursor != null || (cursor = Uuids.parseCanonicalOrNull(arg.substring(9))) == null) {
           return null;
         }
       } else if ("--cursor".equals(arg)) {
         if (cursor != null || ++i >= args.size()) {
           return null;
         }
-        cursor = ExecutionSessionHistory.parseCanonicalUuid(args.get(i));
+        cursor = Uuids.parseCanonicalOrNull(args.get(i));
         if (cursor == null) {
           return null;
         }

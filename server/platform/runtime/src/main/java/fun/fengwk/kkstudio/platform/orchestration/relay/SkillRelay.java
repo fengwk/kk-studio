@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -663,7 +664,7 @@ public class SkillRelay implements EnvironmentSkillSync {
       return DomainException.conflict(
           INSTALL_FAILED, "The Environment Daemon could not synchronize its skills: " + code);
     }
-    UUID id = canonicalUuid(result.getFailedId());
+    UUID id = Uuids.parseCanonicalOrNull(result.getFailedId());
     if (id == null) {
       throw invalidInventory();
     }
@@ -692,7 +693,7 @@ public class SkillRelay implements EnvironmentSkillSync {
   private static Map<UUID, Installed> installed(SkillInventory inventory) {
     Map<UUID, Installed> installed = new LinkedHashMap<>();
     for (SkillPackage item : inventory.getInstalledList()) {
-      UUID id = canonicalUuid(item.getId());
+      UUID id = Uuids.parseCanonicalOrNull(item.getId());
       if (id == null
           || !item.getUnknownFields().asMap().isEmpty()
           || !validMetadata(item.getName(), item.getSha256(), item.getSize())
@@ -742,15 +743,6 @@ public class SkillRelay implements EnvironmentSkillSync {
   private static DomainException invalidInventory() {
     return DomainException.unavailable(
         UNAVAILABLE, "The Environment Daemon returned an invalid skill inventory");
-  }
-
-  private static UUID canonicalUuid(String value) {
-    try {
-      UUID parsed = UUID.fromString(value);
-      return parsed.toString().equals(value) ? parsed : null;
-    } catch (IllegalArgumentException invalid) {
-      return null;
-    }
   }
 
   /** Separates a broken Daemon stream from a failed storage read inside the blob callback. */

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.orchestration.relay;
 import com.google.protobuf.InvalidProtocolBufferException;
 import lombok.extern.slf4j.Slf4j;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -82,8 +83,8 @@ public final class RelayRouter {
         stream.reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
         return;
       }
-      UUID environmentId = canonicalUuid(open.getEnvironmentId());
-      UUID instanceId = canonicalUuid(open.getDaemonInstanceId());
+      UUID environmentId = Uuids.parseCanonicalOrNull(open.getEnvironmentId());
+      UUID instanceId = Uuids.parseCanonicalOrNull(open.getDaemonInstanceId());
       if (environmentId == null || instanceId == null) {
         stream.reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
         return;
@@ -198,15 +199,6 @@ public final class RelayRouter {
       return null;
     }
     return refreshed;
-  }
-
-  private static UUID canonicalUuid(String value) {
-    try {
-      UUID parsed = UUID.fromString(value);
-      return parsed.toString().equals(value) ? parsed : null;
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      return null;
-    }
   }
 
   private static void resetAdmission(MuxStream stream, RelayTarget.AdmissionFailure failure)
