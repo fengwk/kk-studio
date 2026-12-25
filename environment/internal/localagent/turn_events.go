@@ -13,11 +13,7 @@ import (
 const bodyBackpressureGrace = 2 * time.Second
 
 func terminalEvent(kind string) bool {
-	switch kind {
-	case "ended":
-		return true
-	}
-	return false
+	return kind == "ended"
 }
 
 func (s *Service) observe(id string, r *journalRecord, e Event) {
@@ -180,15 +176,9 @@ func terminalFact(e Event) *p.LocalTurnTerminal {
 	body, _ := json.Marshal(e)
 	_ = json.Unmarshal(body, &fields)
 	_ = json.Unmarshal(fields.Outcome, &outcome)
-	if len(outcome.Kind) > 64 {
-		outcome.Kind = truncateUTF8(outcome.Kind, 64)
-	}
-	if len(outcome.Message) > 4096 {
-		outcome.Message = truncateUTF8(outcome.Message, 4096)
-	}
-	if len(outcome.Code) > 256 {
-		outcome.Code = truncateUTF8(outcome.Code, 256)
-	}
+	outcome.Kind = truncateUTF8(outcome.Kind, 64)
+	outcome.Message = truncateUTF8(outcome.Message, 4096)
+	outcome.Code = truncateUTF8(outcome.Code, 256)
 	fact, _ := json.Marshal(struct {
 		Type        string `json:"type"`
 		StreamEpoch string `json:"streamEpoch"`
