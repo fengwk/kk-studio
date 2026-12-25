@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -170,8 +169,8 @@ public final class RelayGrants implements AutoCloseable {
         || !daemonSupports(target, "exec")) {
       return null;
     }
-    ExecScope scope = new ExecScope(executionId, execution.turnId(), operationId, workdir);
-    if (!execRegistered(scope, source.environmentId(), target)) {
+    if (!execRegistered(
+        executionId, execution.turnId(), operationId, source.environmentId(), target)) {
       return null;
     }
     Grant grant =
@@ -773,12 +772,13 @@ public final class RelayGrants implements AutoCloseable {
     return daemon.equals(readyDaemon(daemon.environmentId()));
   }
 
-  private boolean execRegistered(ExecScope scope, UUID source, Daemon target) {
+  private boolean execRegistered(
+      UUID executionId, UUID turnId, UUID operationId, UUID source, Daemon target) {
     return operationLedger
-        .authorized(scope.operationId())
+        .authorized(operationId)
         .filter(
             op ->
-                op.matches(Kind.EXEC, scope.executionId(), source, scope.turnId())
+                op.matches(Kind.EXEC, executionId, source, turnId)
                     && op.host().equals(target.environmentId())
                     && op.instance().equals(target.instanceId()))
         .isPresent();
