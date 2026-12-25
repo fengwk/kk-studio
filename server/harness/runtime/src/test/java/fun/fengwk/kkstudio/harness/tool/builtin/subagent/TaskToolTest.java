@@ -195,10 +195,9 @@ class TaskToolTest {
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(
-        text(result)
-            .contains(
-                "Task not started: the subagent concurrency limit is reached; start it again after another task finishes."));
+    assertEquals(
+        "Task not started: the subagent concurrency limit is reached; start it again after another task finishes.",
+        text(result));
   }
 
   @Test
@@ -231,8 +230,9 @@ class TaskToolTest {
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(text(result).contains("The tool was not executed."));
-    assertFalse(text(result).contains("Whether the tool took effect cannot be confirmed."));
+    assertEquals(
+        "parent Agent is no longer available. The tool was not executed. Start a task with title, subagent_type and prompt; send input to an existing subagent with thread_id and prompt, omitting subagent_type.",
+        text(result));
   }
 
   @Test
@@ -246,8 +246,9 @@ class TaskToolTest {
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(text(result).contains("The tool was not executed."));
-    assertFalse(text(result).contains("Whether the tool took effect cannot be confirmed."));
+    assertEquals(
+        "domain rejected input. The tool was not executed. Start a task with title, subagent_type and prompt; send input to an existing subagent with thread_id and prompt, omitting subagent_type.",
+        text(result));
   }
 
   @Test
@@ -261,9 +262,9 @@ class TaskToolTest {
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(text(result).contains("subagent failed unexpectedly"));
-    assertTrue(text(result).contains("Whether the tool took effect cannot be confirmed."));
-    assertFalse(text(result).contains("The tool was not executed."));
+    assertEquals(
+        "subagent failed unexpectedly. Whether the tool took effect cannot be confirmed. Start a task with title, subagent_type and prompt; send input to an existing subagent with thread_id and prompt, omitting subagent_type.",
+        text(result));
   }
 
   @Test
