@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
@@ -82,11 +81,6 @@ public final class DriverWorkCommits {
 
     public EntryPath loadPath(UUID head) {
       return tx.entries().loadPath(head);
-    }
-
-    public boolean isOwnerSettledJoin() {
-      return tx.joins().loadIncomplete(requireThread().id()).stream()
-          .anyMatch(join -> join.delivery() == JoinDelivery.SETTLE_OWNER_TURN);
     }
 
     public boolean lockClaim() {

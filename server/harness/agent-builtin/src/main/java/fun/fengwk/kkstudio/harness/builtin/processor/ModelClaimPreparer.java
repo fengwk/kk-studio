@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
@@ -96,9 +97,8 @@ final class ModelClaimPreparer {
     // 运行前确保 lease 有完整 margin：剩余不足以撑到首次 heartbeat 时立即 renew。
     tx.renew(leaseConfig.leaseDuration());
     requireTurnStart(tx, model);
-    // 摘要特有的完整性校验只属于「本线程当前直接持有 SETTLE_OWNER_TURN 票据」的执行；约束只读本行执行语义，绝不据此推断用途，
-    // 否则普通子代理继承 allowAutoCompaction=false 时会被误当成摘要 Agent。票据查询只读本线程，不回溯父历史或祖先。
-    boolean ownerSettledSummary = tx.isOwnerSettledJoin();
+    // 摘要特有的完整性校验只读本线程 kind，不回溯父历史或祖先。
+    boolean ownerSettledSummary = thread.kind() == ThreadKind.COMPACTION;
     if (group != null && memberIndex != progress.memberIndex()) {
       // 跳过冷却成员：新游标在运行前落库，执行身份与审计都来自该成员。
       progress = new ModelGroupProgress(memberIndex, 0);

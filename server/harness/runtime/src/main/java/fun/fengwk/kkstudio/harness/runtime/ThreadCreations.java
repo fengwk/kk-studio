@@ -3,16 +3,13 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.Names;
@@ -22,8 +19,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -92,93 +87,6 @@ final class ThreadCreations {
         false,
         now);
     return tx.threads().find(threadId).orElseThrow();
-  }
-
-  /** Creates a ticketed COMPACTION branch sharing its owner's Session and closed-cut prefix. */
-  static ThreadState createSameSessionBranchWithThread(
-      HarnessStore.Transaction tx,
-      SpawnRequest request,
-      String creationRequestHash,
-      AcceptancePreflight preflight,
-      boolean userRequestedCompaction,
-      DriverRegistry driverRegistry) {
-    SpawnRequest.SameSessionBranch branch = request.sameSessionBranch();
-    ThreadState parent =
-        tx.threads()
-            .find(request.parentThreadId())
-            .orElseThrow(() -> new IllegalArgumentException("join parent does not exist"));
-    if (parent.kind() == ThreadKind.COMPACTION) {
-      throw new IllegalArgumentException("COMPACTION threads cannot spawn children");
-    }
-    if (parent.executionControl().isStopped()
-        && !(userRequestedCompaction
-            && ExecutionActivity.read(tx, parent, driverRegistry).converged())) {
-      throw new IllegalArgumentException("join parent is stopped");
-    }
-    if (!parent.sessionId().equals(request.sessionId())) {
-      throw new IllegalArgumentException("same-session branch must reuse its owner's Session");
-    }
-    if (tx.threads().listChildren(parent.id()).stream()
-        .filter(child -> child.kind() == ThreadKind.COMPACTION)
-        .anyMatch(
-            child ->
-                tx.joins().loadIncomplete(child.id()).stream()
-                    .anyMatch(join -> join.delivery() == JoinDelivery.SETTLE_OWNER_TURN))) {
-      throw new IllegalArgumentException("a compaction branch is already active for this Thread");
-    }
-    Entry cutEntry =
-        tx.entries()
-            .find(branch.startEntryId())
-            .orElseThrow(() -> new IllegalArgumentException("compaction cut entry does not exist"));
-    if (!cutEntry.sessionId().equals(request.sessionId())) {
-      throw new IllegalArgumentException("compaction cut entry belongs to a different Session");
-    }
-    boolean cutOnParentPath =
-        tx.entries().loadPath(parent.headEntryId()).entries().stream()
-            .anyMatch(entry -> entry.id().equals(branch.startEntryId()));
-    if (!cutOnParentPath) {
-      throw new IllegalArgumentException("compaction cut entry is not on the owner's current path");
-    }
-    Instant now = tx.now();
-    UUID settingsEntryId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                settingsEntryId,
-                request.sessionId(),
-                branch.startEntryId(),
-                new SettingsPayload(request.settings(), request.threadId()),
-                now));
-    ThreadState thread =
-        new ThreadState(
-            request.threadId(),
-            request.sessionId(),
-            parent.id(),
-            settingsEntryId,
-            creationRequestHash,
-            "Compaction",
-            parent.rootThreadId(),
-            null,
-            ThreadKind.COMPACTION,
-            request.constraints().merge(parent.constraints()),
-            ThreadExecutionControl.RUNNABLE,
-            0L,
-            1L,
-            0,
-            now,
-            now);
-    tx.threads().insert(thread);
-    ThreadCommandPayload prepared = prepareInput(preflight, session(tx, thread), request.command());
-    ThreadInputs.accept(
-        tx,
-        thread,
-        prepared,
-        request.command().idempotencyKey(),
-        request.command().requestHash(),
-        null,
-        false,
-        now);
-    return tx.threads().find(request.threadId()).orElseThrow();
   }
 
   static ThreadState insertIdleRoot(
@@ -281,9 +189,5 @@ final class ThreadCreations {
       throw new IllegalStateException("command preflight returned null");
     }
     return prepared;
-  }
-
-  private static Session session(HarnessStore.Transaction tx, ThreadState thread) {
-    return tx.sessions().find(thread.sessionId()).orElseThrow();
   }
 }

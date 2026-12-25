@@ -67,7 +67,6 @@ public final class ThreadCreationRequestHash {
     return digest(envelope);
   }
 
-  /** Computes the identity of an internal COMPACTION child forked within its owner's Session. */
   public static String forSameSessionBranch(
       UUID sessionId,
       UUID startEntryId,
@@ -76,7 +75,8 @@ public final class ThreadCreationRequestHash {
       BranchSettings settings,
       ThreadKind kind,
       ThreadConstraints constraints,
-      NewThreadCommand command) {
+      UUID commandIdempotencyKey,
+      String commandRequestHash) {
     ObjectNode envelope = envelope("SAME_SESSION_BRANCH");
     envelope.put("sessionId", requireId(sessionId, "sessionId").toString());
     envelope.put("startEntryId", requireId(startEntryId, "startEntryId").toString());
@@ -85,7 +85,10 @@ public final class ThreadCreationRequestHash {
     envelope.set("settings", rootNode(settings));
     envelope.put("kind", requireNonNull(kind, "kind").name());
     envelope.set("constraints", constraintsNode(constraints));
-    envelope.set("command", commandNode(command));
+    ObjectNode command = NODES.objectNode();
+    command.put("idempotencyKey", commandIdempotencyKey.toString());
+    command.put("requestHash", commandRequestHash);
+    envelope.set("command", command);
     return digest(envelope);
   }
 

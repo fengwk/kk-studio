@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -69,32 +68,6 @@ public final class AgentSpawner {
       SpawnRequest request,
       AcceptancePreflight preflight,
       DriverRegistry driverRegistry) {
-    return spawn(tx, request, preflight, driverRegistry, false);
-  }
-
-  /** Runtime 压缩子执行入口；通用 spawn 不接受维护压缩准入信息。 */
-  public static ThreadState spawnCompactionChild(
-      HarnessStore.Transaction tx,
-      SpawnRequest request,
-      DriverRegistry driverRegistry,
-      CompactionTrigger trigger) {
-    if (request.sameSessionBranch() == null) {
-      throw new IllegalArgumentException("compaction child requires a same-session branch");
-    }
-    return spawn(
-        tx,
-        request,
-        AcceptancePreflight.IDENTITY,
-        driverRegistry,
-        trigger == CompactionTrigger.USER_REQUEST);
-  }
-
-  private static ThreadState spawn(
-      HarnessStore.Transaction tx,
-      SpawnRequest request,
-      AcceptancePreflight preflight,
-      DriverRegistry driverRegistry,
-      boolean userRequestedCompaction) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(preflight, "preflight");
@@ -106,26 +79,6 @@ public final class AgentSpawner {
     if (request.continuation() == null && request.settings().execution() != null) {
       driverRegistry.validate(request.settings().execution());
     }
-    if (request.sameSessionBranch() != null) {
-      SpawnRequest.SameSessionBranch branch = request.sameSessionBranch();
-      String creationRequestHash =
-          ThreadCreationRequestHash.forSameSessionBranch(
-              request.sessionId(),
-              branch.startEntryId(),
-              request.threadId(),
-              request.parentThreadId(),
-              request.settings(),
-              request.kind(),
-              request.constraints(),
-              command);
-      SpawnTickets.admit(tx, request, true);
-      ThreadState thread =
-          ThreadCreations.createSameSessionBranchWithThread(
-              tx, request, creationRequestHash, preflight, userRequestedCompaction, driverRegistry);
-      SpawnTickets.register(tx, request, thread.id(), thread.nextCommandSequence() - 1);
-      return thread;
-    }
-
     return request.continuation() == null
         ? spawnNew(tx, request, command, preflight)
         : spawnOnExisting(tx, request, command, preflight, driverRegistry);
