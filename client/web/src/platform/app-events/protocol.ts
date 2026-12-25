@@ -7,7 +7,7 @@
  * - {"type":"subscribe","resource":{"kind":"chat-space","id":"<UUID>"}}
  * - {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<UUID>"},"afterTreeVersion":"<canonical>"}
  * - {"type":"unsubscribe","resource":{...}}
- * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<UUID>"} | {"kind":"chat-spaces"}}（已订阅资源的快照或失效提示）
+ * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<UUID>"}}（已订阅资源的最新完整快照）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>","publicKey":"<base64url>",
  *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
  * - {"type":"file-grant","requestId":"<UUID>","publicKey":"<base64url>",...FileGrantIntent}

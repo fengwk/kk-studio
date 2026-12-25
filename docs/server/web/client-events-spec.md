@@ -16,7 +16,7 @@
   - **带 ID（5 类）**：`thread`、`canvas`、`thread-tree`、`chat-space`、`chat-space-tree`（`thread` 可带 `afterEntryId`；两种树按用户隔离有界增量缓存，`chat-space-tree` 用 `afterTreeVersion`，`thread-tree` 用 `afterTreeCursor`）；
   - **无 ID（4 类）**：`actor-threads`、`interactions`、`environments`、`chat-spaces`。
 - **树增量基线**：空间目录游标为 `treeVersion` 的规范非负十进制字符串；执行树游标为当前用户可见节点列表规范 JSON 的 SHA-256 小写十六进制串，增量以 `fromCursor` 标明起点，携带 `nodes` 和 `removedThreadIds`。
-- **5 类 `refresh` 动作**：支持对已订阅的 `thread`、`thread-tree`、`chat-space`、`chat-space-tree` 与 `chat-spaces` 主动索取最新完整快照。
+- **`refresh` 动作**：支持对已订阅的 `thread`、`thread-tree` 主动索取最新完整快照；其它资源回 `INVALID_REFRESH_RESOURCE`，未订阅资源回 `RESOURCE_NOT_SUBSCRIBED`。
 
 ## 背压、租约与授权契约
 
