@@ -2,9 +2,9 @@ package fun.fengwk.kkstudio.harness.local;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.lang.reflect.ParameterizedType;
@@ -13,9 +13,7 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -60,9 +58,9 @@ public final class LocalStepProtocol {
 
   /** Decodes a complete strictly typed fact, rejecting unknown fields recursively. */
   public static LocalStepFrame decode(String json) {
-    JsonNode frame = parseEnvelope(json);
-    rejectIdentifiers(frame);
-    replaceNul(frame);
+    JsonNode envelope = parseEnvelope(json);
+    rejectIdentifiers(envelope);
+    JsonNode frame = NullCharacters.replace(envelope);
     String type = frame.path("type").asString();
     Class<? extends LocalStepFrame> target =
         switch (type) {
@@ -278,37 +276,6 @@ public final class LocalStepProtocol {
     JsonNode value = scope.get(field);
     if (value != null && value.isString() && value.asString().indexOf('\0') >= 0) {
       throw new ProtocolException("Invalid identifier: " + field);
-    }
-  }
-
-  private static void replaceNul(JsonNode node) {
-    if (node.isObject()) {
-      ObjectNode object = (ObjectNode) node;
-      List<String> names = new ArrayList<>();
-      object.propertyNames().forEach(names::add);
-      for (String name : names) {
-        String replacedName = name.replace('\0', '\uFFFD');
-        JsonNode child = object.remove(name);
-        if (child.isString()) {
-          object.put(replacedName, child.asString().replace('\0', '\uFFFD'));
-        } else {
-          replaceNul(child);
-          object.set(replacedName, child);
-        }
-      }
-    } else if (node.isArray()) {
-      ArrayNode array = (ArrayNode) node;
-      for (int i = 0; i < array.size(); i++) {
-        JsonNode child = array.get(i);
-        if (child.isString()) {
-          String text = child.asString();
-          if (text.indexOf('\0') >= 0) {
-            array.set(i, text.replace('\0', '\uFFFD'));
-          }
-        } else {
-          replaceNul(child);
-        }
-      }
     }
   }
 

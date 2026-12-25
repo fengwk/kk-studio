@@ -44,6 +44,8 @@ import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.util.List;
 import java.util.Map;
@@ -498,6 +500,43 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(cleared.path("version"), mapper.readTree(afterStaleBody).path("version"));
     assertEquals(
         cleared.path("daemonConfig"), mapper.readTree(afterStaleBody).path("daemonConfig"));
+  }
+
+  /** 真实服务器上，路径与查询参数中的 NUL 在进入控制器前被拒绝，不会到达 PostgreSQL。 */
+  @Test
+  void nulInPathOrQueryIsRejectedBeforeReachingTheDatabase() throws Exception {
+    String session = sessionCookie(login(ADMIN, PASSWORD));
+    try (var client = HttpClient.newHttpClient()) {
+      for (var expected :
+          Map.of(
+                  "/api/platform/models/capabilities?providerName=a%00b&modelId=x",
+                  "providerName must not contain NUL",
+                  "/api/platform/models/capabilities?providerName=a&modelId=x%00",
+                  "modelId must not contain NUL")
+              .entrySet()) {
+        var response = send(client, session, expected.getKey());
+        assertEquals(400, response.statusCode(), expected.getKey() + " " + response.body());
+        JsonNode problem = mapper.readTree(response.body());
+        assertEquals("validation", problem.path("code").asString());
+        assertEquals(expected.getValue(), problem.path("detail").asString());
+      }
+      for (String path :
+          List.of(
+              "/api/platform/models/a%00b",
+              "/api/platform/providers/a%00b/remote-models", "/api/platform/plugins/a%00b")) {
+        var response = send(client, session, path);
+        assertEquals(400, response.statusCode(), path + " " + response.body());
+      }
+    }
+  }
+
+  private HttpResponse<String> send(HttpClient client, String session, String path)
+      throws Exception {
+    return client.send(
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header("Cookie", "studio_session=" + session)
+            .build(),
+        HttpResponse.BodyHandlers.ofString());
   }
 
   private static void assertMcpValuesNotReturned(String response, String... secretValues) {

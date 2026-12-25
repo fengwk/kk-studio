@@ -3,11 +3,10 @@ package fun.fengwk.kkstudio.platform.harness.task;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -325,10 +324,9 @@ public class TurnPreparation {
           "platformPrompt",
           PromptRenderer.render(REMINDER, prepared.collaboration().localValues()).stripTrailing());
       local.put("skillsPrompt", Objects.requireNonNullElse(prepared.localSkillsPrompt(), ""));
-      replaceNul(local);
     }
     try {
-      return HarnessJson.STRICT_DECIMAL.writeValueAsString(root);
+      return HarnessJson.STRICT_DECIMAL.writeValueAsString(NullCharacters.replace(root));
     } catch (RuntimeException failure) {
       throw new IllegalStateException("cannot encode turn preparation", failure);
     }
@@ -339,36 +337,6 @@ public class TurnPreparation {
       node.putNull(key);
     } else {
       node.put(key, value);
-    }
-  }
-
-  private static void replaceNul(ObjectNode node) {
-    List<String> names = new ArrayList<>();
-    node.propertyNames().forEach(names::add);
-    for (String name : names) {
-      String replacedName = name.replace('\0', '\uFFFD');
-      JsonNode child = node.remove(name);
-      if (child.isString()) {
-        node.put(replacedName, child.asString().replace('\0', '\uFFFD'));
-      } else {
-        replaceNul(child);
-        node.set(replacedName, child);
-      }
-    }
-  }
-
-  private static void replaceNul(JsonNode node) {
-    if (node.isObject()) {
-      replaceNul((ObjectNode) node);
-    } else if (node.isArray()) {
-      for (int i = 0; i < node.size(); i++) {
-        JsonNode child = node.get(i);
-        if (child.isString()) {
-          ((ArrayNode) node).set(i, child.asString().replace('\0', '\uFFFD'));
-        } else {
-          replaceNul(child);
-        }
-      }
     }
   }
 
