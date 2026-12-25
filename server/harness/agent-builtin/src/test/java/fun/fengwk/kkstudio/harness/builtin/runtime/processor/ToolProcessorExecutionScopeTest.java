@@ -46,9 +46,9 @@ import java.util.function.Function;
  */
 class ToolProcessorExecutionScopeTest {
 
-  /** 执行根上的 Tool：会话就是自身会话，执行根指向自身，媒体能力来自该 Turn 冻结的 TURN_START。 */
+  /** 执行根上的 Tool：rootSessionId 为自身会话，媒体能力来自该 Turn 冻结的 TURN_START。 */
   @Test
-  void rootExecutionScopeCarriesFrozenThreadSessionRootAndMediaCapabilities() {
+  void rootExecutionScopeCarriesRootSessionAndMediaCapabilities() {
     Fixture fixture = ToolProcessorTestSupport.fixture();
     ToolProcessorTestSupport.toApproved(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
@@ -64,19 +64,13 @@ class ToolProcessorExecutionScopeTest {
     ThreadState thread =
         ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId());
     assertEquals(thread.id(), scope.threadId());
-    assertEquals(thread.sessionId(), scope.sessionId());
-    assertEquals(thread.rootThreadId(), scope.rootThreadId());
     assertEquals(thread.sessionId(), scope.rootSessionId());
-    // assistant 入口就是该 Tool 调用冻结的真实调用位置，平台据此装配执行上下文而不查询 Harness 存储。
-    assertEquals(
-        ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).assistantEntryId(),
-        scope.assistantEntryId());
     // 媒体能力唯一来源是该调用 TURN_START 的冻结快照，而不是实时模型。
     assertTrue(scope.mediaCapabilities().declares(ModelInputModality.IMAGE));
     assertTrue(scope.mediaCapabilities().acceptsProtocolPosition(ModelInputModality.IMAGE));
   }
 
-  /** 子代理 Tool：执行根与其会话来自真实根 Thread 行，与本 Thread 自身的会话不同，绝不按当前 Thread 合成。 */
+  /** 子代理 Tool：rootSessionId 来自真实根 Thread 行，与本 Thread 自身的会话不同，绝不按当前 Thread 合成。 */
   @Test
   void childExecutionScopeUsesRealRootThreadAndRootSession() {
     Fixture fixture = ToolProcessorTestSupport.childFixture(false, 1);
@@ -94,23 +88,17 @@ class ToolProcessorExecutionScopeTest {
     ThreadState root =
         fixture.store.transaction(tx -> tx.threads().find(child.rootThreadId()).orElseThrow());
     assertEquals(child.id(), scope.threadId());
-    assertEquals(child.sessionId(), scope.sessionId());
-    assertEquals(root.id(), scope.rootThreadId());
     assertEquals(root.sessionId(), scope.rootSessionId());
     assertNotEquals(
-        scope.sessionId(),
+        child.sessionId(),
         scope.rootSessionId(),
         "subagent runs in its own session while the execution root keeps the origin session");
-    assertEquals(
-        ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).assistantEntryId(),
-        scope.assistantEntryId(),
-        "child scope keeps the call's own assistant entry, not the root thread's");
     assertNotNull(scope.mediaCapabilities());
   }
 
   /**
-   * 远端重新挂接只连接既有远端执行：挂接描述只带所属 Thread id，prepare 事务不读取分支视图、TURN_START 或执行根，绝不因为无关的上下文事实而 卡住恢复；attempt
-   * 不变、绝不重发 INVOKE。子代理 Thread 复用同一路径：若仍按 admission 那样冻结上下文事实，这里的执行根读取就会出现在事务里。
+   * 远端重新挂接只连接既有远端执行：prepare 事务不读取分支视图、TURN_START 或执行根，绝不因为无关的上下文事实而卡住恢复；attempt 不变、绝不重发 INVOKE。子代理
+   * Thread 复用同一路径：若仍按 admission 那样冻结上下文事实，这里的执行根读取就会出现在事务里。
    */
   @Test
   void reattachAttachesExistingRemoteExecutionWithoutReadingScopeFacts() throws Exception {
@@ -161,7 +149,6 @@ class ToolProcessorExecutionScopeTest {
     }
 
     ToolGateway.ReattachExecution reattach = fixture.gateway.reattachExecutions.getFirst();
-    assertEquals(fixture.baseline.threadId(), reattach.threadId());
     assertEquals(1, fixture.gateway.reattachCalls, "must reattach once");
     assertEquals(0, fixture.gateway.admitCalls, "must never admit/invoke again");
     assertEquals(
