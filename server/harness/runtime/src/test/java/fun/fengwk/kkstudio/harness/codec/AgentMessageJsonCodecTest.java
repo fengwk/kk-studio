@@ -14,8 +14,6 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.AudioMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ImageMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
@@ -24,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
@@ -374,31 +371,6 @@ class AgentMessageJsonCodecTest {
     assertTrue(encoded.contains("\"originalWidth\":4032"), encoded);
     assertTrue(encoded.contains("\"displayHeight\":960"), encoded);
     assertEquals(image, decode(encoded));
-  }
-
-  @Test
-  void rejectsTransientMediaFormsOnEncode() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            encode(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(new ImageMessageContent("image/png", "data:image/png;base64,AA==")))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            encode(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(new AudioMessageContent("audio/wav", "https://example.test/a.wav")))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            encode(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(new VideoMessageContent("video/mp4", "https://example.test/v.mp4")))));
   }
 
   @Test

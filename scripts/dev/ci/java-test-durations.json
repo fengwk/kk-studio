@@ -409,7 +409,6 @@
   "fun.fengwk.kkstudio.harness.runtime.session.ResourceMessageContentTest": 0.018,
   "fun.fengwk.kkstudio.harness.runtime.session.SessionTest": 0.006,
   "fun.fengwk.kkstudio.harness.runtime.session.ToolCallMessageContentTest": 0.003,
-  "fun.fengwk.kkstudio.harness.runtime.session.VideoMessageContentTest": 0.005,
   "fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryEntryCurrentReadTest": 0.022,
   "fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessLocksTest": 0.003,
   "fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriverTest": 0.005,

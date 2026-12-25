@@ -29,15 +29,12 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
-import fun.fengwk.kkstudio.harness.api.session.AudioMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ImageMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
@@ -265,9 +262,9 @@ class CompactionPlannerTest {
 
   @Test
   void estimatesStructuredAndMediaContentsDeterministically() {
-    AgentMessageContent image = new ImageMessageContent("image/png", "image-source");
-    AgentMessageContent audio = new AudioMessageContent("audio/mpeg", "audio-source");
-    AgentMessageContent video = new VideoMessageContent("video/mp4", "video-source");
+    AgentMessageContent image = ResourceMessageContent.media(id(201L), "image.png");
+    AgentMessageContent audio = ResourceMessageContent.media(id(202L), "audio.mp3");
+    AgentMessageContent video = ResourceMessageContent.media(id(203L), "video.mp4");
     AgentMessageContent resource =
         ResourceMessageContent.media(id(200L), "resource.bin", "preview", null);
     Entry assistant =

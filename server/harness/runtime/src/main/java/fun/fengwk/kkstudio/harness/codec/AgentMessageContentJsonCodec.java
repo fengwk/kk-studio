@@ -16,8 +16,6 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.AudioMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ImageMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
@@ -28,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderBlockDataJsonCodec;
@@ -100,12 +97,6 @@ final class AgentMessageContentJsonCodec {
         node.put("text", value.text());
         ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
-      case ImageMessageContent value -> throw new IllegalArgumentException(
-          "image content is transient (provider projection only) and must never be persisted");
-      case AudioMessageContent value -> throw new IllegalArgumentException(
-          "audio content is transient (provider projection only) and must never be persisted");
-      case VideoMessageContent value -> throw new IllegalArgumentException(
-          "video content is transient (provider projection only) and must never be persisted");
       case NativeAssistantBlockContent value -> {
         node.put("type", "provider_native");
         node.put("blockType", value.blockType());

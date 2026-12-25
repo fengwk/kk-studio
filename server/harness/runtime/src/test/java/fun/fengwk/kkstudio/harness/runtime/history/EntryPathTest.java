@@ -49,11 +49,11 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -289,7 +289,7 @@ class EntryPathTest {
   }
 
   @Test
-  void acceptsStructuredVideoUserMessageInInputTurn() {
+  void acceptsMediaResourceUserMessageInInputTurn() {
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
     Entry videoUser =
@@ -302,8 +302,7 @@ class EntryPathTest {
                     AgentMessageRole.USER,
                     List.of(
                         new TextMessageContent("animate this"),
-                        new VideoMessageContent(
-                            "video/mp4", "https://example.test/reference.mp4"))),
+                        ResourceMessageContent.media(id(9L), "reference.mp4"))),
                 null,
                 null),
             time(id(3L)));

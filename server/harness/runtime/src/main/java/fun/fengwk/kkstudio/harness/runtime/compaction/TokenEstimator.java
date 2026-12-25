@@ -12,15 +12,12 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.AudioMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ImageMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.history.ToolResultModelContents;
 
 import java.util.Arrays;
@@ -162,10 +159,7 @@ public final class TokenEstimator {
         chars += call.toolName().length() + call.argumentsJson().length();
       } else if (content instanceof ToolResultMessageContent result) {
         chars += contentChars(ToolResultModelContents.contentsOf(result));
-      } else if (content instanceof ImageMessageContent
-          || content instanceof AudioMessageContent
-          || content instanceof VideoMessageContent
-          || content instanceof ResourceMessageContent) {
+      } else if (content instanceof ResourceMessageContent) {
         chars += ESTIMATED_MEDIA_CHARS;
       }
     }
@@ -179,10 +173,7 @@ public final class TokenEstimator {
         chars += text.text().length();
       } else if (content instanceof JsonMessageContent json) {
         chars += json.json().length();
-      } else if (content instanceof ImageMessageContent
-          || content instanceof AudioMessageContent
-          || content instanceof VideoMessageContent
-          || content instanceof ResourceMessageContent) {
+      } else if (content instanceof ResourceMessageContent) {
         chars += ESTIMATED_MEDIA_CHARS;
       }
     }
