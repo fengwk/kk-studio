@@ -28,9 +28,7 @@ class RealtimePayloadBufferTest {
     UUID payloadId = buffer.put(THREAD, canonical).orElseThrow();
 
     assertEquals(17, buffer.totalBytes(), "UTF-8 bytes, not UTF-16 chars, must be counted");
-    RealtimePayloadBuffer.Payload payload = buffer.get(payloadId).orElseThrow();
-    assertEquals(THREAD, payload.threadId());
-    assertEquals(canonical, payload.canonicalJson());
+    assertEquals(canonical, buffer.get(payloadId).orElseThrow());
   }
 
   @Test
@@ -71,8 +69,8 @@ class RealtimePayloadBufferTest {
     UUID third = buffer.put(THREAD, "three").orElseThrow();
 
     assertTrue(buffer.get(first).isEmpty());
-    assertEquals("two", buffer.get(second).orElseThrow().canonicalJson());
-    assertEquals("three", buffer.get(third).orElseThrow().canonicalJson());
+    assertEquals("two", buffer.get(second).orElseThrow());
+    assertEquals("three", buffer.get(third).orElseThrow());
     assertEquals(2, buffer.size());
   }
 
@@ -85,7 +83,7 @@ class RealtimePayloadBufferTest {
     UUID second = buffer.put(THREAD, "bbbbbb").orElseThrow();
 
     assertTrue(buffer.get(first).isEmpty());
-    assertEquals("bbbbbb", buffer.get(second).orElseThrow().canonicalJson());
+    assertEquals("bbbbbb", buffer.get(second).orElseThrow());
     assertEquals(6, buffer.totalBytes());
   }
 
