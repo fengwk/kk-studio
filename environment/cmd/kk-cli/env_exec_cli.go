@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -35,15 +36,17 @@ func runEnvExec(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err == nil {
 		switch result.Status {
 		case executionipc.ExecExited, executionipc.ExecTerminated:
-			if result.ExitCode != nil {
-				if *result.ExitCode != 0 {
-					return &remoteExitError{code: *result.ExitCode}
-				}
+			switch {
+			case result.ExitCode != nil && *result.ExitCode == 0:
 				return nil
-			}
-			if result.Status == executionipc.ExecTerminated {
+			case result.ExitCode != nil && *result.ExitCode > 255 && runtime.GOOS != "windows":
+				// A POSIX exit status keeps only the low 8 bits, which would turn 256 into success.
+				err = fmt.Errorf("remote command exited with status %d", *result.ExitCode)
+			case result.ExitCode != nil:
+				return &remoteExitError{code: *result.ExitCode}
+			case result.Status == executionipc.ExecTerminated:
 				err = errors.New("remote command was terminated without an exit code")
-			} else {
+			default:
 				err = errors.New("remote command exited without an exit code")
 			}
 		case executionipc.ExecNotStarted:

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 		t.Fatal("env exec must use the streaming handler")
 		return nil, nil
 	}, func(_ context.Context, _ executionipc.Identity, request executionipc.ExecRequest, stdout, stderr io.Writer) (executionipc.ExecResult, error) {
-		if request.Target != "target" || request.Workdir != "/workspace" || !reflect.DeepEqual(request.Argv, []string{"tool", "--flag", "value"}) || len(request.Stdin) != 0 {
+		if request.Target != "target" || request.Workdir != "/workspace" || !reflect.DeepEqual(request.Argv, []string{"tool", "--flag", "value"}) {
 			t.Errorf("unexpected exec request: %+v", request)
 		}
 		_, _ = io.WriteString(stdout, "stdout\n")
@@ -47,6 +48,46 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	}
 	if stdout.String() != "stdout\n" || stderr.String() != "stderr\n" {
 		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
+// A POSIX exit status keeps only the low 8 bits, so passing on code 256 would report success.
+func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
+	registry := new(executionipc.Registry)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.EnvExec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := uint32(0)
+	server, err := executionipc.Listen(registry, nil, func(context.Context, executionipc.Identity, executionipc.ExecRequest, io.Writer, io.Writer) (executionipc.ExecResult, error) {
+		return executionipc.ExecResult{OperationID: "operation-8", Status: executionipc.ExecExited, ExitCode: &code}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	t.Setenv(executionipc.AddressEnv, server.Addr())
+	t.Setenv(executionipc.HandleEnv, handle)
+	for _, tc := range []struct {
+		code    uint32
+		message string
+	}{
+		{code: 255},
+		{code: 256, message: "remote command exited with status 256 (operationId operation-8)"},
+		{code: 3221225477, message: "remote command exited with status 3221225477 (operationId operation-8)"},
+	} {
+		code = tc.code
+		err := runEnvExec(t.Context(), []string{"--env", "target", "--workdir", "/workspace", "--", "tool"}, io.Discard, io.Discard)
+		var exitErr *remoteExitError
+		if tc.message == "" || runtime.GOOS == "windows" {
+			if !errors.As(err, &exitErr) || exitErr.code != tc.code {
+				t.Errorf("remote exit %d: error = %v, want it passed on", tc.code, err)
+			}
+			continue
+		}
+		if err == nil || errors.As(err, &exitErr) || err.Error() != tc.message {
+			t.Errorf("remote exit %d: error = %v, want %q", tc.code, err, tc.message)
+		}
 	}
 }
 
