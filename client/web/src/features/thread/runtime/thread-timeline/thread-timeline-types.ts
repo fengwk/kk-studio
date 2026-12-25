@@ -22,7 +22,6 @@ type EntryEventKind =
   | 'settings_change'
   | 'invalid_settings'
   | 'notification'
-  | 'fork'
   | 'compaction'
   | 'compaction_separator'
   | 'empty_message'
@@ -230,16 +229,6 @@ export interface EntryNotification {
   sourceThreadId: string | null
 }
 
-/**
- * FORK Entry 的来源事实：mode 为 BRANCH 或 SESSION，sourceEntryId 为切点 Entry，
- * sourceThreadId 仅在 SESSION fork 时非 null。
- */
-interface EntryFork {
-  mode: string
-  sourceEntryId: string | null
-  sourceThreadId: string | null
-}
-
 /** 压缩卡的四个持久状态：只由压缩回合的真实 Entry 事实推导。 */
 export type CompactionCardState = 'running' | 'compacted' | 'failed' | 'stopped'
 
@@ -266,19 +255,13 @@ interface EntryEventBase extends BaseDialogueMessage {
 export interface EntryAuditMessage extends EntryEventBase {
   systemContext?: { sessionId: string; baseline: boolean; sections: { name: string; bytes: number }[]; removedSections: string[]; addedTools: number; removedTools: number }
 
-  kind: Exclude<EntryEventKind, 'notification' | 'fork' | 'compaction'>
+  kind: Exclude<EntryEventKind, 'notification' | 'compaction'>
 }
 
 /** NOTIFICATION Entry：kind 与来源保留原文，原始 payload 不再进入会话时间线。 */
 export interface EntryNotificationMessage extends EntryEventBase {
   kind: 'notification'
   notification: EntryNotification
-}
-
-/** FORK Entry：真实复制模式与来源切点。 */
-export interface EntryForkMessage extends EntryEventBase {
-  kind: 'fork'
-  fork: EntryFork
 }
 
 /** 压缩卡：回合事实由压缩回合投影始终填满。 */
@@ -291,12 +274,11 @@ export interface EntryCompactionMessage extends EntryEventBase {
  * 持久 Entry 的独立投影，其语义并非对话回合。
  *
  * 让该形态独立于 Harness DTO，可被任何能提供稳定 timeline 契约的调用方复用 transcript。
- * 三种携带结构化事实的 Entry 各自成一支，消费方按 kind 收窄后直接读取事实。
+ * 两种携带结构化事实的 Entry 各自成一支，消费方按 kind 收窄后直接读取事实。
  */
 export type EntryEventDialogueMessage =
   | EntryAuditMessage
   | EntryNotificationMessage
-  | EntryForkMessage
   | EntryCompactionMessage
 
 export type DialogueMessage =

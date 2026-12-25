@@ -22,7 +22,7 @@ export function CompactionBranchView({
   onBack,
 }: {
   threadId: string
-  /** 分支 FORK 之前的切点。 */
+  /** 切点：分支自己的 Entry 从它之后开始。 */
   afterEntryId: string
   onBack: () => void
 }) {

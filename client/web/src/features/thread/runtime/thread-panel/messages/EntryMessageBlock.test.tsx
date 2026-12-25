@@ -1,11 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { EntryMessageBlock } from '@/features/thread/runtime/thread-panel/messages/EntryMessageBlock'
 import { MessageList } from '@/features/thread/runtime/thread-panel/messages/MessageList'
 import type {
   DialogueMessage,
   EntryAuditMessage,
-  EntryForkMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
 function event(
@@ -21,24 +20,6 @@ function event(
     subjectEntryId: `entry-${kind}`,
     createdAt: 1785232800000,
     status: 'done',
-  }
-}
-
-function forkEvent(
-  title: string,
-  fork: EntryForkMessage['fork'],
-  text: string,
-): EntryForkMessage {
-  return {
-    id: 'entry-fork',
-    role: 'entry',
-    kind: 'fork',
-    title,
-    text,
-    subjectEntryId: 'entry-fork',
-    createdAt: 1785232800000,
-    status: 'done',
-    fork,
   }
 }
 
@@ -106,27 +87,5 @@ describe('EntryMessageBlock', () => {
     )
 
     expect(screen.getByText('无法识别消息 Entry 的摘要')).toBeInTheDocument()
-  })
-
-  it('renders FORK entries as collapsible system message cards with the fixed English notice', () => {
-    const notice = 'This thread was forked. Earlier tool calls and background tasks will not resume or report here. Subagent thread IDs inherited from history are no longer valid.'
-    const { container } = render(
-      <EntryMessageBlock
-        message={forkEvent(
-          '已从历史切点复制为新会话',
-          { mode: 'SESSION', sourceEntryId: 'e-cut', sourceThreadId: 't-src' },
-          notice,
-        )}
-      />,
-    )
-
-    const card = container.querySelector('[data-entry-kind="fork"]')
-    expect(card).toBeInTheDocument()
-    expect(card).toHaveAttribute('data-fork-mode', 'SESSION')
-    expect(screen.getByText('已从历史切点复制为新会话')).toBeInTheDocument()
-    // 系统消息正文默认 0 行，展开后才显示固定英文提示。
-    expect(screen.queryByText(notice)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '展开详情' }))
-    expect(screen.getByText(notice)).toBeInTheDocument()
   })
 })

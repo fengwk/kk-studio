@@ -1,7 +1,6 @@
 import { CircleDot, FileWarning } from 'lucide-react'
 import { CompactionEntryBlock } from '@/features/thread/runtime/thread-panel/messages/CompactionEntryBlock'
 import { NotificationEntryBlock } from '@/features/thread/runtime/thread-panel/messages/NotificationEntryBlock'
-import { SystemMessageCard } from '@/features/thread/runtime/thread-panel/messages/SystemMessageCard'
 import type { EntryEventDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { SystemContextBlock } from '@/features/thread/runtime/thread-panel/messages/SystemContextBlock'
 
@@ -29,20 +28,6 @@ export function EntryMessageBlock({ message }: { message: EntryEventDialogueMess
         message={message}
         notification={message.notification}
       />
-    )
-  }
-  if (message.kind === 'fork') {
-    return (
-      <SystemMessageCard
-        className="thread-notification thread-fork-entry"
-        data-entry-kind="fork"
-        data-fork-mode={message.fork.mode}
-        title={message.title}
-      >
-        <div className="thread-notification-body thread-notification-text">
-          {message.text}
-        </div>
-      </SystemMessageCard>
     )
   }
   const singleLine = message.kind === 'root'

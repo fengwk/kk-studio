@@ -2,7 +2,6 @@ import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { parseJobReceipt, parseTaskBudget } from './job-facts'
 import type {
   EntryAuditMessage,
-  EntryForkMessage,
   EntryNotificationMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { formatExecutionModelLabel } from '@/features/catalog'
@@ -151,44 +150,6 @@ export function projectUnknownEntry(entry: HarnessSessionEntryDTO): EntryAuditMe
 const NOTIFICATION_TITLE_KEYS: Record<string, TranslationKey> = {
   JOB_RESULT: 'ai.runtime.notification.entry.JOB_RESULTTitle',
   TASK_BUDGET: 'ai.runtime.notification.entry.TASK_BUDGETTitle',
-}
-
-/**
- * FORK Entry 的模型可见固定英文通知正文（与后端 ForkPayload.NOTICE 保持逐字一致）。
- * 只陈述事实，不包含行为引导，也不是更高权限的 system 指令。
- */
-const FORK_NOTICE_TEXT =
-  'This thread was forked. Earlier tool calls and background tasks will not resume or report here. Subagent thread IDs inherited from history are no longer valid.'
-
-const FORK_TITLE_KEYS: Record<string, TranslationKey> = {
-  BRANCH: 'ai.runtime.entry.forkBranchTitle',
-  SESSION: 'ai.runtime.entry.forkSessionTitle',
-}
-
-/**
- * fork 事实节点（FORK Entry）：呈现固定英文通知正文与真实 mode/sourceEntryId/sourceThreadId，
- * 与平台系统通知一样使用独立系统外观，绝不伪装成人类输入，也不进入可编辑草稿。
- */
-export function projectForkEntry(
-  entry: HarnessSessionEntryDTO,
-  payload: unknown,
-): EntryForkMessage {
-  const record = payload != null && typeof payload === 'object' && !Array.isArray(payload)
-    ? payload as Record<string, unknown>
-    : {}
-  const mode = typeof record.mode === 'string' ? record.mode : ''
-  const sourceEntryId = typeof record.sourceEntryId === 'string' && record.sourceEntryId
-    ? record.sourceEntryId
-    : null
-  const sourceThreadId = typeof record.sourceThreadId === 'string' && record.sourceThreadId
-    ? record.sourceThreadId
-    : null
-  const titleKey = FORK_TITLE_KEYS[mode] ?? 'ai.runtime.entry.forkTitle'
-  return {
-    ...eventFields(entry, translate(titleKey), FORK_NOTICE_TEXT),
-    kind: 'fork',
-    fork: { mode, sourceEntryId, sourceThreadId },
-  }
 }
 
 /**

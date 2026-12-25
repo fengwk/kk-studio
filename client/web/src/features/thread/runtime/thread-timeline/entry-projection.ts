@@ -14,7 +14,6 @@ import type {
 import { contentText } from '@/features/thread/runtime/thread-timeline/content-utils'
 import { createModelAttemptFailureMessage } from '@/features/thread/runtime/thread-timeline/model-attempt-failure'
 import {
-  projectForkEntry,
   projectInvalidSettings,
   projectRootSettings,
   projectSettingsChanges,
@@ -73,10 +72,6 @@ export function projectDurableEntry(
   }
   if (entryType === 'NOTIFICATION') {
     messages.push(projectNotificationEntry(entry, payload))
-    return
-  }
-  if (entryType === 'FORK') {
-    messages.push(projectForkEntry(entry, payload))
     return
   }
   if (entryType === 'SYSTEM') {

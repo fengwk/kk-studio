@@ -35,9 +35,8 @@ function assistant(
 
 describe('compaction branch projection', () => {
   it('loads the instruction, inherited amount, model calls and disabled tool results', () => {
-    // 分支自己的 Entry：FORK 锚点 + 指令 + 工具循环 + 摘要结果；继承量取首次调用的输入估算。
+    // 分支自己的 Entry：指令 + 工具循环 + 摘要结果；继承量取首次调用的输入估算。
     const branch = projectCompactionBranch([
-      entry('fork', 'FORK', { mode: 'BRANCH', sourceEntryId: 'cut-1', sourceThreadId: null }),
       entry('instruction', 'CUSTOM_MESSAGE', {
         message: { role: 'USER', contents: [{ type: 'text', text: INSTRUCTION }] },
       }),
