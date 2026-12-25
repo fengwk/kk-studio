@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,7 +23,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
@@ -44,9 +42,6 @@ import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 
@@ -807,78 +802,6 @@ class ToolExecutionGatewayRunTest {
     assertEquals("INVALID_RESULT", failed.error().kind());
   }
 
-  /** 目录租用关闭失败时并发配额仍被释放，关闭失败原样抛出。 */
-  @Test
-  void catalogCloseFailureStillReleasesTheQuota() {
-    ToolGatewayTestSupport.FakeTool tool = new ToolGatewayTestSupport.FakeTool(DESCRIPTOR);
-    tool.body = (request, progress) -> new ToolOutcome(result("call-1"));
-    IllegalStateException closeFailure = new IllegalStateException("catalog close failed");
-    RuntimeToolCatalogSource failingClose =
-        failingCloseCatalogSource(
-            TestRuntimeToolCatalogSource.of(ToolGatewayTestSupport.defaultCatalog(tool)),
-            closeFailure);
-    ConcurrencyAdmission admission = new ConcurrencyAdmission(1);
-    ToolExecutionGateway gateway =
-        ToolGatewayTestSupport.gateway(
-            failingClose,
-            new ToolGatewayTestSupport.FakeTransport(),
-            store,
-            ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
-            ToolGatewayTestSupport.settings(PermissionAction.ALLOW),
-            admission);
-    ToolGateway.Run run =
-        ToolGatewayTestSupport.admitted(
-            gateway, ToolGatewayTestSupport.hostRequest("call-1", DESCRIPTOR));
-    assertInstanceOf(ToolGateway.Succeeded.class, run.execute(partial -> {}));
-
-    assertSame(closeFailure, assertThrows(IllegalStateException.class, run::close));
-    admission.tryAcquire().orElseThrow().close();
-  }
-
-  /**
-   * 故障对照：执行中主断言失败后仍须实际 join worker 并调用 Run.close；关闭失败只能作为 suppressed 保留在原始 AssertionError
-   * 上。仅覆盖该窗口，不声称完整故障矩阵。
-   */
-  @Test
-  void primaryAssertionFailureSurvivesWorkerExitAndRunCloseFailure() {
-    AssertionError primary = new AssertionError("primary fixture failure");
-    IllegalStateException closeFailure = new IllegalStateException("catalog close failed");
-    ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
-    ToolExecutionGateway gateway =
-        ToolGatewayTestSupport.gateway(
-            failingCloseCatalogSource(
-                TestRuntimeToolCatalogSource.of(ToolGatewayTestSupport.defaultCatalog()),
-                closeFailure),
-            transport,
-            store,
-            ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
-            ToolGatewayTestSupport.settings(PermissionAction.ALLOW),
-            new ConcurrencyAdmission(1));
-    AtomicReference<ToolGateway.Completion> completion = new AtomicReference<>();
-
-    AssertionError thrown =
-        assertThrows(
-            AssertionError.class,
-            () -> {
-              try (ToolGateway.Run run =
-                  ToolGatewayTestSupport.admitted(
-                      gateway,
-                      ToolGatewayTestSupport.environmentRequest(
-                          "call-1", ToolGatewayTestSupport.ENV_A))) {
-                Thread worker =
-                    Thread.ofVirtual().start(() -> completion.set(run.execute(partial -> {})));
-                try (AutoCloseable workerExit = joinOnClose(worker)) {
-                  awaitInvocation(transport);
-                  throw primary;
-                }
-              }
-            });
-
-    assertSame(primary, thrown);
-    assertArrayEquals(new Throwable[] {closeFailure}, thrown.getSuppressed());
-    assertInstanceOf(ToolGateway.Cancelled.class, completion.get());
-  }
-
   private ToolGateway.Completion runEnvironmentThen(
       ToolGatewayTestSupport.FakeTransport transport,
       Consumer<EnvironmentCapabilityExecutionListener> terminal)
@@ -919,31 +842,6 @@ class ToolExecutionGatewayRunTest {
     return () -> {
       worker.interrupt();
       assertTrue(worker.join(Duration.ofSeconds(5)), "remote adapter must exit in cleanup");
-    };
-  }
-
-  /** 包装真实目录租约：委托关闭后抛出固定失败，用于验证 Run 关闭错误不会覆盖主失败。 */
-  private static RuntimeToolCatalogSource failingCloseCatalogSource(
-      RuntimeToolCatalogSource delegate, RuntimeException closeFailure) {
-    return () -> {
-      RuntimeToolCatalogSource.Lease lease = delegate.acquire();
-      return new RuntimeToolCatalogSource.Lease() {
-        @Override
-        public RuntimeToolCatalog catalog() {
-          return lease.catalog();
-        }
-
-        @Override
-        public ToolContribution require(ToolBinding binding) {
-          return lease.require(binding);
-        }
-
-        @Override
-        public void close() {
-          lease.close();
-          throw closeFailure;
-        }
-      };
     };
   }
 

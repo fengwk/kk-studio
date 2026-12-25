@@ -6,9 +6,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
@@ -40,7 +40,7 @@ public class HarnessToolGatewayConfiguration {
   @Bean
   @ConditionalOnMissingBean(ToolGateway.class)
   public ToolExecutionGateway toolExecutionGateway(
-      RuntimeToolCatalogSource runtimeToolCatalogSource,
+      HarnessCatalog harnessCatalog,
       EnvironmentCapabilityTransport capabilityTransport,
       PermissionEvaluator permissionEvaluator,
       ToolSettingsProvider toolSettingsProvider,
@@ -51,7 +51,7 @@ public class HarnessToolGatewayConfiguration {
     IntSupplier outputLimitBytes =
         () -> Math.multiplyExact(systemSettingsSnapshot.get().tool().maxOutputMib(), 1_048_576);
     return new ToolExecutionGateway(
-        runtimeToolCatalogSource,
+        harnessCatalog,
         capabilityTransport,
         permissionEvaluator,
         toolSettingsProvider,

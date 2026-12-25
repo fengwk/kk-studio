@@ -6,15 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.job.JobOperations;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
@@ -41,135 +38,54 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * BuiltinHarnessContributor 的全面目录冻结与完整能力清单测试。
+ * {@link BuiltinToolCatalog} 工厂产出的固定目录测试。
  *
- * <p>验证 exact inventory (13 tools: 5 file + 4 environment + 1 selectable task + 1 ask_user + 2
- * internal job tools), visibility/requirements/capability 映射, 稳定模型可见 name 和全局唯一性。
+ * <p>验证精确 13 个工具清单（5 文件 + 4 环境能力 + task + ask_user + 2 内部 job 工具）、顺序、可见性、环境需求与能力映射。
  */
-class BuiltinHarnessContributorTest {
+class BuiltinToolCatalogTest {
 
   @Test
-  void contributorDescriptorMatchesSpecification() {
-    BuiltinHarnessContributor contributor =
-        new BuiltinHarnessContributor(
-            stubFileTools(),
-            stubTool("task", ToolRequirements.none()),
-            () -> {
-              throw new UnsupportedOperationException("job execution not used in this fixture");
-            });
-    ContributorDescriptor descriptor = contributor.descriptor();
-
-    assertEquals(new ContributorId("builtin"), descriptor.id());
-    assertEquals("Built-in", descriptor.name());
-    assertTrue(descriptor.requires().isEmpty());
-  }
-
-  @Test
-  void nullConstructorArgumentsAreRejected() {
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new BuiltinHarnessContributor(
-                null,
-                stubTool("task", ToolRequirements.none()),
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                }));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new BuiltinHarnessContributor(
-                stubFileTools(),
-                null,
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                }));
-  }
-
-  @Test
-  void constructorRejectsIncorrectOrSwappedTools() {
-    // 文件工具顺序与名字必须与冻结的 5 项清单一致：把 read 换成别的名字即被拒绝
-    List<Tool> wrongFileTools =
-        List.of(
-            stubTool("other", ToolRequirements.routed()),
-            stubTool("write", ToolRequirements.routed()),
-            stubTool("edit", ToolRequirements.routed()),
-            stubTool("grep", ToolRequirements.routed()),
-            stubTool("find", ToolRequirements.routed()));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new BuiltinHarnessContributor(
-                wrongFileTools,
-                stubTool("task", ToolRequirements.none()),
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                }));
-
-    // 文件工具数量不足同样被拒绝
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new BuiltinHarnessContributor(
-                List.of(stubTool("read", ToolRequirements.routed())),
-                stubTool("task", ToolRequirements.none()),
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                }));
-
-    // 传错 taskTool 名字
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new BuiltinHarnessContributor(
-                stubFileTools(),
-                stubTool("other", ToolRequirements.none()),
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                }));
-
-    // taskTool descriptor 为 null
-    Tool nullDescTask = mock(Tool.class);
-    when(nullDescTask.descriptor()).thenReturn(null);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new BuiltinHarnessContributor(
-                stubFileTools(),
-                nullDescTask,
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                }));
-  }
-
-  @Test
-  void catalogFreezesExactInventoryOf12ToolsAndAssociatedCapabilities() {
-    List<Tool> fileTools = stubFileTools();
-    Tool task = stubTool("task", ToolRequirements.none());
-    BuiltinHarnessContributor contributor =
-        new BuiltinHarnessContributor(
-            fileTools,
-            task,
-            () -> {
-              throw new UnsupportedOperationException("job execution not used in this fixture");
-            });
-
-    HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
-
-    assertEquals(new ContributorId("builtin"), contributor.descriptor().id());
-
-    // Tools inventory: exactly 13 tools（含 2 个内部后台任务工具）
+  void createProducesExactInventoryInFixedOrder() {
+    HarnessCatalog catalog = catalog();
     List<ToolContribution> tools = catalog.tools();
-    assertEquals(13, tools.size(), "exact total 13 tools expected");
+    assertEquals(13, tools.size());
 
-    // Selectable tools: 5 file + 4 environment + task + ask_user; job tools remain internal.
-    List<ToolContribution> selectables = catalog.selectableTools();
-    assertEquals(11, selectables.size(), "exact 11 selectable tools expected");
+    assertEquals(
+        List.of(
+            "ask_user",
+            "edit",
+            "lsp_goto_definition",
+            "lsp_java_decompile",
+            "lsp_workspace_symbols",
+            "shell",
+            "find",
+            "grep",
+            "read",
+            "job_cancel",
+            "job_list",
+            "task",
+            "write"),
+        names(tools));
+    assertEquals(
+        List.of(
+            "ask_user",
+            "edit",
+            "lsp_goto_definition",
+            "lsp_java_decompile",
+            "lsp_workspace_symbols",
+            "shell",
+            "find",
+            "grep",
+            "read",
+            "task",
+            "write"),
+        names(catalog.selectableTools()));
+    assertEquals(11, catalog.selectableTools().size());
 
-    // 5 个文件工具（SELECTABLE, localName=name；read 为 ROUTED，其余为 REQUIRED）
     assertFileTool(
         catalog,
         "read",
@@ -206,72 +122,75 @@ class BuiltinHarnessContributorTest {
         Duration.ofSeconds(15),
         ToolRequirements.environment());
 
-    // 4 个只能在环境执行的工具（SELECTABLE, REQUIRED, EnvironmentCapabilityTool 实例）
     assertEnvironmentTool(
         catalog,
         "shell",
-        "environment.shell",
         EnvironmentCapabilityIds.PROCESS_EXEC,
         ToolSideEffect.NON_IDEMPOTENT,
         Duration.ofSeconds(120));
     assertEnvironmentTool(
         catalog,
         "lsp_goto_definition",
-        "environment.lsp-goto-definition",
         EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
         ToolSideEffect.READ_ONLY,
         Duration.ofMinutes(3));
     assertEnvironmentTool(
         catalog,
         "lsp_workspace_symbols",
-        "environment.lsp-workspace-symbols",
         EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
         ToolSideEffect.READ_ONLY,
         Duration.ofMinutes(3));
     assertEnvironmentTool(
         catalog,
         "lsp_java_decompile",
-        "environment.lsp-java-decompile",
         EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
         ToolSideEffect.READ_ONLY,
         Duration.ofMinutes(3));
 
-    // task can be enabled explicitly from the Agent configuration.
-    assertSelectableTool(catalog, "task", "runtime.task", ToolRequirements.none());
-    assertInternalTool(catalog, "job_list", "runtime.job-list", ToolRequirements.none());
-    assertInternalTool(catalog, "job_cancel", "runtime.job-cancel", ToolRequirements.none());
-
-    // 人工输入工具：Runtime 的 provenance 判据是 (contributor=builtin, name=ask_user)，因此身份必须在目录里冻结。
+    assertVisibilityAndRequirements(
+        catalog, "task", ToolVisibility.SELECTABLE, ToolRequirements.none());
+    assertVisibilityAndRequirements(
+        catalog, "job_list", ToolVisibility.INTERNAL, ToolRequirements.none());
+    assertVisibilityAndRequirements(
+        catalog, "job_cancel", ToolVisibility.INTERNAL, ToolRequirements.none());
     assertAskUserTool(catalog);
 
-    // Ensure all model-visible tool names and ContributionIds are unique
     Set<String> names = new HashSet<>();
-    Set<ContributionId> contributionIds = new HashSet<>();
-    for (ToolContribution toolContribution : tools) {
-      assertTrue(names.add(toolContribution.definition().descriptor().name()));
-      assertTrue(contributionIds.add(toolContribution.id()));
+    for (ToolContribution contribution : tools) {
+      assertTrue(names.add(contribution.definition().descriptor().name()));
     }
   }
 
-  /**
-   * 验证内置 contributor 的模型工具面恰好是 5 个文件工具加 4 个环境专用工具。
-   *
-   * <p>文件工具按每次调用的路径在平台资源读取与 BoundEnvironment 之间路由。
-   */
+  @Test
+  void nullFactoryArgumentsAreRejected() {
+    List<Tool> files = stubFileTools();
+    Tool task = stubTool("task", ToolRequirements.none());
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            BuiltinToolCatalog.create(
+                null, files.get(1), files.get(2), files.get(3), files.get(4), task, runtime()));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            BuiltinToolCatalog.create(
+                files.get(0),
+                files.get(1),
+                files.get(2),
+                files.get(3),
+                files.get(4),
+                null,
+                runtime()));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            BuiltinToolCatalog.create(
+                files.get(0), files.get(1), files.get(2), files.get(3), files.get(4), task, null));
+  }
+
   @Test
   void builtinToolsAreExactlyTheFiveFileToolsPlusFourHostCapabilities() {
-    List<Tool> fileTools = stubFileTools();
-    Tool task = stubTool("task", ToolRequirements.none());
-    BuiltinHarnessContributor contributor =
-        new BuiltinHarnessContributor(
-            fileTools,
-            task,
-            () -> {
-              throw new UnsupportedOperationException("job execution not used in this fixture");
-            });
-
-    HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
-
+    HarnessCatalog catalog = catalog();
     Set<EnvironmentCapabilityId> expectedHostCapabilityIds =
         Set.of(
             EnvironmentCapabilityIds.PROCESS_EXEC,
@@ -285,25 +204,19 @@ class BuiltinHarnessContributorTest {
             .filter(EnvironmentCapabilityTool.class::isInstance)
             .map(EnvironmentCapabilityTool.class::cast)
             .toList();
+    assertEquals(4, envTools.size());
+    assertEquals(
+        expectedHostCapabilityIds,
+        envTools.stream().map(tool -> tool.capability().id()).collect(Collectors.toSet()));
 
-    assertEquals(4, envTools.size(), "Environment capability backed tools count must be exactly 4");
-
-    Set<EnvironmentCapabilityId> registeredCapabilityIds =
-        envTools.stream().map(tool -> tool.capability().id()).collect(Collectors.toSet());
-
-    assertEquals(expectedHostCapabilityIds, registeredCapabilityIds);
-
-    // 2. 文件工具的模型可见 name 集合恰好是五个文件工具
     Set<String> expectedFileToolNames = Set.of("read", "write", "edit", "grep", "find");
-    Set<String> registeredFileToolNames =
+    assertEquals(
+        expectedFileToolNames,
         catalog.tools().stream()
             .filter(t -> t.tool() instanceof FileTool)
             .map(t -> t.definition().descriptor().name())
-            .collect(Collectors.toSet());
+            .collect(Collectors.toSet()));
 
-    assertEquals(expectedFileToolNames, registeredFileToolNames);
-
-    // 3. 两类工具合起来是 9 个带宿主能力语义的工具（5 + 4）
     Set<String> expectedToolNames =
         Set.of(
             "read",
@@ -315,14 +228,44 @@ class BuiltinHarnessContributorTest {
             "lsp_goto_definition",
             "lsp_workspace_symbols",
             "lsp_java_decompile");
-    Set<String> registeredToolNames =
+    assertEquals(
+        expectedToolNames,
         catalog.tools().stream()
             .filter(
                 t -> t.tool() instanceof EnvironmentCapabilityTool || t.tool() instanceof FileTool)
             .map(t -> t.definition().descriptor().name())
-            .collect(Collectors.toSet());
+            .collect(Collectors.toSet()));
+  }
 
-    assertEquals(expectedToolNames, registeredToolNames);
+  @Test
+  void shellPromptDescribesConfiguredShellWithoutTemplatePlaceholders() {
+    String description =
+        catalog().findTool("shell").orElseThrow().definition().descriptor().description();
+    assertFalse(description.contains("${"), "环境工具提示词不得残留占位符：" + description);
+    assertTrue(description.contains("`bash -lc`"), description);
+    assertTrue(description.contains("configured shell"), description);
+  }
+
+  private static HarnessCatalog catalog() {
+    List<Tool> files = stubFileTools();
+    return BuiltinToolCatalog.create(
+        files.get(0),
+        files.get(1),
+        files.get(2),
+        files.get(3),
+        files.get(4),
+        stubTool("task", ToolRequirements.none()),
+        runtime());
+  }
+
+  private static Supplier<JobOperations> runtime() {
+    return () -> {
+      throw new UnsupportedOperationException("job execution not used in this fixture");
+    };
+  }
+
+  private static List<String> names(List<ToolContribution> tools) {
+    return tools.stream().map(t -> t.definition().descriptor().name()).toList();
   }
 
   private static void assertFileTool(
@@ -334,11 +277,7 @@ class BuiltinHarnessContributorTest {
       ToolRequirements expectedRequirements) {
     ToolContribution tool = catalog.findTool(toolName).orElseThrow();
     assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
-    assertEquals(new ContributionId(new ContributorId("builtin"), toolName), tool.id());
-    assertEquals(expectedRequirements, tool.requirements());
-    assertEquals(
-        expectedRequirements.environmentSupport(), tool.requirements().environmentSupport());
-
+    assertEquals(expectedRequirements, tool.tool().requirements());
     assertInstanceOf(FileTool.class, tool.tool());
 
     ToolDescriptor descriptor = tool.definition().descriptor();
@@ -354,7 +293,6 @@ class BuiltinHarnessContributorTest {
     assertFalse(descriptor.description().isBlank());
     assertTrue(descriptor.description().contains("workdir"));
     if ("read".equals(toolName)) {
-      // read 的模型提示词必须声明平台共享文件资源。
       assertTrue(descriptor.description().contains("resource://files/<uuid>"));
     }
   }
@@ -362,15 +300,13 @@ class BuiltinHarnessContributorTest {
   private static void assertEnvironmentTool(
       HarnessCatalog catalog,
       String toolName,
-      String localName,
       EnvironmentCapabilityId capabilityId,
       ToolSideEffect sideEffect,
       Duration defaultTimeout) {
     ToolContribution tool = catalog.findTool(toolName).orElseThrow();
     assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
-    assertEquals(new ContributionId(new ContributorId("builtin"), localName), tool.id());
-    assertEquals(ToolRequirements.environment(), tool.requirements());
-    assertEquals(EnvironmentSupport.REQUIRED, tool.requirements().environmentSupport());
+    assertEquals(ToolRequirements.environment(), tool.tool().requirements());
+    assertEquals(EnvironmentSupport.REQUIRED, tool.tool().requirements().environmentSupport());
 
     assertInstanceOf(EnvironmentCapabilityTool.class, tool.tool());
     EnvironmentCapabilityTool envCapabilityTool = (EnvironmentCapabilityTool) tool.tool();
@@ -390,47 +326,27 @@ class BuiltinHarnessContributorTest {
       assertTrue(descriptor.description().contains("workdir"));
       assertTrue(descriptor.inputSchema().properties().containsKey("workdir"));
       assertFalse(descriptor.inputSchema().required().contains("workdir"));
-    }
-
-    if (!"shell".equals(toolName)) {
       assertEquals(
           ToolArgumentCanonicalizer.modelSchema(toolName, capability.inputSchema()),
           descriptor.inputSchema());
     }
-    assertEquals(capability.defaultTimeout(), descriptor.defaultTimeout());
     assertEquals(capability, envCapabilityTool.capability());
-
-    // Lookup by model-visible name and ContributionId
   }
 
-  private static void assertSelectableTool(
+  private static void assertVisibilityAndRequirements(
       HarnessCatalog catalog,
       String toolName,
-      String localName,
-      ToolRequirements expectedRequirements) {
+      ToolVisibility visibility,
+      ToolRequirements requirements) {
     ToolContribution tool = catalog.findTool(toolName).orElseThrow();
-    assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
-    assertEquals(new ContributionId(new ContributorId("builtin"), localName), tool.id());
-    assertEquals(expectedRequirements, tool.requirements());
+    assertEquals(visibility, tool.definition().visibility());
+    assertEquals(requirements, tool.tool().requirements());
   }
 
-  private static void assertInternalTool(
-      HarnessCatalog catalog,
-      String toolName,
-      String localName,
-      ToolRequirements expectedRequirements) {
-    ToolContribution tool = catalog.findTool(toolName).orElseThrow();
-    assertEquals(ToolVisibility.INTERNAL, tool.definition().visibility());
-    assertEquals(new ContributionId(new ContributorId("builtin"), localName), tool.id());
-    assertEquals(expectedRequirements, tool.requirements());
-  }
-
-  /** 人工输入工具：稳定身份 + NONE requirements + READ_ONLY 且没有执行 deadline（真正的等待由 Runtime 冻结）。 */
   private static void assertAskUserTool(HarnessCatalog catalog) {
     ToolContribution tool = catalog.findTool("ask_user").orElseThrow();
     assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
-    assertEquals(new ContributionId(new ContributorId("builtin"), "ask-user"), tool.id());
-    assertEquals(ToolRequirements.none(), tool.requirements());
+    assertEquals(ToolRequirements.none(), tool.tool().requirements());
     assertInstanceOf(AskUserTool.class, tool.tool());
 
     ToolDescriptor descriptor = tool.definition().descriptor();
@@ -441,33 +357,6 @@ class BuiltinHarnessContributorTest {
     assertFalse(descriptor.description().isBlank());
   }
 
-  /**
-   * bash 提示词必须描述宿主配置的 shell（{@code bash -lc <command>}），不得残留未渲染的模板占位符。
-   *
-   * <p>提示词中的占位符必须完全渲染，不得以字面量进入模型指令。
-   */
-  @Test
-  void shellPromptDescribesConfiguredShellWithoutTemplatePlaceholders() {
-    HarnessCatalog catalog =
-        HarnessCatalog.from(
-            List.of(
-                new BuiltinHarnessContributor(
-                    stubFileTools(),
-                    stubTool("task", ToolRequirements.none()),
-                    () -> {
-                      throw new UnsupportedOperationException(
-                          "job execution not used in this fixture");
-                    })));
-
-    String description =
-        catalog.findTool("shell").orElseThrow().definition().descriptor().description();
-
-    assertFalse(description.contains("${"), "环境工具提示词不得残留占位符：" + description);
-    assertTrue(description.contains("`bash -lc`"), description);
-    assertTrue(description.contains("configured shell"), description);
-  }
-
-  /** 五个真实 FileTool：名字、顺序与 capability 绑定必须与 Contributor 冻结的清单一致。 */
   private static List<Tool> stubFileTools() {
     ResourceReadGateway resourceReadGateway = mock(ResourceReadGateway.class);
     return List.of(
@@ -530,7 +419,7 @@ class BuiltinHarnessContributorTest {
 
       @Override
       public ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress) {
-        return new ToolOutcome(new ToolResult(request.call().id(), List.of(), false, "{}"));
+        return new ToolOutcome(new ToolResult("call-1", List.of(), false, "{}"));
       }
     };
   }

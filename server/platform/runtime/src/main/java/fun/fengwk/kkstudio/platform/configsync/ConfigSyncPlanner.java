@@ -2,10 +2,9 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
@@ -39,17 +38,17 @@ import java.util.UUID;
 @Component
 public final class ConfigSyncPlanner {
 
-  private final RuntimeToolCatalogSource toolCatalogSource;
+  private final HarnessCatalog harnessCatalog;
   private final ConfigSyncModelPlanning modelPlanning;
   private final ConfigSyncAgentPlanning agentPlanning = new ConfigSyncAgentPlanning();
   private final PluginAgentDependencies pluginAgentDependencies;
 
   public ConfigSyncPlanner(
-      RuntimeToolCatalogSource toolCatalogSource,
+      HarnessCatalog harnessCatalog,
       ModelRuntimeConfigParser configParser,
       ModelGroupConfigCodec groupConfigCodec,
       PluginAgentDependencies pluginAgentDependencies) {
-    this.toolCatalogSource = toolCatalogSource;
+    this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.modelPlanning = new ConfigSyncModelPlanning(configParser, groupConfigCodec);
     this.pluginAgentDependencies = pluginAgentDependencies;
   }
@@ -58,21 +57,18 @@ public final class ConfigSyncPlanner {
   public ConfigSyncPlan plan(
       UUID ownerUserId, ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
-    // 一次租用包住完整规划：工具 schema 与可选择性来自同一份目录快照。
-    try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
-      return plan(document, snapshot, lease.catalog());
-    }
+    return plan(document, snapshot, harnessCatalog);
   }
 
   /**
-   * 在给定快照与同一次租用的运行时目录上校验并构建可写入计划。
+   * 在给定快照与固定运行时目录上校验并构建可写入计划。
    *
    * <p>步骤按配置类别顺序执行，每步只读取前序步骤产出的可用池；跳过条目与导入引用按同一次序累积到计划中。
    */
   private ConfigSyncPlan plan(
       ConfigSyncParser.ParsedDocument document,
       ConfigSyncSnapshot snapshot,
-      RuntimeToolCatalog toolCatalog) {
+      HarnessCatalog toolCatalog) {
     List<ConfigSyncSkipped> skipped = new ArrayList<>(document.skipped());
     List<ConfigSyncRef> imported = new ArrayList<>();
 

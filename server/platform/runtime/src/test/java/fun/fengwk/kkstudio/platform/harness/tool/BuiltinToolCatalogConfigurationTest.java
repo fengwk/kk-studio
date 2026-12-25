@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.tool;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -14,8 +13,8 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
+import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfigProvider;
@@ -38,12 +37,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * 验证 {@link BuiltinHarnessContributorConfiguration#subagentConfigProvider} 把 {@code
+ * 验证 {@link BuiltinToolCatalogConfiguration#subagentConfigProvider} 把 {@code
  * SystemSettings.AiRuntime} 的 subagent 字段完整映射为 {@link SubagentConfig}，以及 Contributor 装配。
  */
-class BuiltinHarnessContributorConfigurationTest {
+class BuiltinToolCatalogConfigurationTest {
 
   @Test
   void subagentConfigMapsAllAiRuntimeFields() {
@@ -62,7 +62,7 @@ class BuiltinHarnessContributorConfigurationTest {
             SystemSettingsTestFixture.AI_RUNTIME.modelHttpRetryStatusCodes());
 
     SubagentConfig config =
-        new BuiltinHarnessContributorConfiguration()
+        new BuiltinToolCatalogConfiguration()
             .subagentConfigProvider(new SystemSettingsSnapshot(customSettings(aiRuntime)))
             .subagentConfig();
 
@@ -86,17 +86,14 @@ class BuiltinHarnessContributorConfigurationTest {
   }
 
   @Test
-  void builtinHarnessContributorRegistersTaskAndFileTools() {
+  void harnessCatalogBeanRegistersTaskAndFileTools() {
     TaskTool task = mock(TaskTool.class);
     when(task.descriptor()).thenReturn(descriptor("task"));
     when(task.requirements()).thenReturn(ToolRequirements.none());
 
-    BuiltinHarnessContributor contributor =
-        new BuiltinHarnessContributorConfiguration()
-            .builtinHarnessContributor(
-                BuiltinFileToolsTestSupport.fileTools(), task, mock(ObjectProvider.class));
-
-    HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
+    HarnessCatalog catalog =
+        new BuiltinToolCatalogConfiguration()
+            .harnessCatalog(mock(ResourceReadGateway.class), task, mock(ObjectProvider.class));
     assertEquals(
         ToolVisibility.SELECTABLE,
         catalog.findTool(BuiltinTools.TASK).orElseThrow().definition().visibility());
@@ -116,21 +113,28 @@ class BuiltinHarnessContributorConfigurationTest {
     SubagentConfigProvider configProvider = () -> new SubagentConfig(3, 4, 0, 10);
 
     SubagentRunner runner =
-        new BuiltinHarnessContributorConfiguration()
+        new BuiltinToolCatalogConfiguration()
             .subagentRunner(runtimeProvider, agentTasks, admission, configProvider);
 
     assertInstanceOf(SubagentTaskRunner.class, runner);
   }
 
   @Test
-  void fileToolBeanInstantiatesExactlyTheFiveFileTools() {
-    List<Tool> tools =
-        new BuiltinHarnessContributorConfiguration()
-            .builtinFileTools(mock(ResourceReadGateway.class));
+  void harnessCatalogContainsExactlyTheFiveFileTools() {
+    TaskTool task = mock(TaskTool.class);
+    when(task.descriptor()).thenReturn(descriptor("task"));
+    HarnessCatalog catalog =
+        new BuiltinToolCatalogConfiguration()
+            .harnessCatalog(mock(ResourceReadGateway.class), task, mock(ObjectProvider.class));
+    List<Tool> fileTools =
+        catalog.tools().stream()
+            .map(ToolContribution::tool)
+            .filter(FileTool.class::isInstance)
+            .toList();
+    assertEquals(5, fileTools.size());
     assertEquals(
-        List.of("read", "write", "edit", "grep", "find"),
-        tools.stream().map(tool -> tool.descriptor().name()).toList());
-    assertTrue(tools.stream().allMatch(FileTool.class::isInstance));
+        Set.of("read", "write", "edit", "grep", "find"),
+        fileTools.stream().map(tool -> tool.descriptor().name()).collect(Collectors.toSet()));
   }
 
   private static ToolDescriptor descriptor(String name) {

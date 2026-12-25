@@ -1,35 +1,9 @@
 /**
- * 受信任 Java Contributor 的启动期汇集、注册 SPI 与不可变目录冻结机制。
+ * 工具执行 SPI、执行上下文与进程内不可变工具目录。
  *
- * <p>本包提供 Harness 扩展点接入体系：
+ * <p>本包提供 {@link fun.fengwk.kkstudio.harness.contributor.api.Tool} 及其执行请求、结果与历史动作渲染契约，以及按工具名唯一索引的
+ * {@link fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog}。
  *
- * <ul>
- *   <li>{@link fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor} 与 {@link
- *       fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor}： 声明贡献者身份、展示元数据与 {@code
- *       requires} 依赖 DAG；
- *   <li>{@link fun.fengwk.kkstudio.harness.contributor.api.HarnessRegistrar}： 类型化注册统一 {@link
- *       fun.fengwk.kkstudio.harness.contributor.api.Tool}；
- *   <li>{@link fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog}： 验证 requires DAG
- *       无环无缺失，按拓扑序收集贡献，冻结为不可变目录；
- *   <li>{@link fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome}： 工具终态结果。
- * </ul>
- *
- * <p>依赖与边界：
- *
- * <ul>
- *   <li>仅依赖 {@code harness-tool} 与 {@code harness-environment} 的值模型契约；
- *   <li>不暴露 Runtime Store、gateway、transaction、lock、调度状态机、Spring 或 JDBC；
- *   <li>不负责运行时动态安装、卸载、reload 或 classloader 隔离；Tool 无法直接写入 Entry、Thread、Invocation 或 Work。
- * </ul>
- *
- * <p>关键不变量：
- *
- * <ul>
- *   <li>全局唯一性：{@link fun.fengwk.kkstudio.harness.contributor.api.ContributorId} 与模型可见 Tool name
- *       全局唯一； 贡献 {@code localName} 在所属 Contributor 内唯一；
- *   <li>执行与结果：{@link fun.fengwk.kkstudio.harness.contributor.api.Tool#execute} 为阻塞 SPI，取消即对执行线程
- *       interrupt；结果只携带模型可见 {@code ToolResult}；
- *   <li>冻结不可变性：冻结后各扩展点按 requires 传递偏序、priority 降序、ContributionId 字典序排序，目录完全不可变。
- * </ul>
+ * <p>仅依赖工具与 Environment 的值模型契约，不暴露 Runtime Store、gateway、transaction、lock、调度状态机、Spring 或 JDBC。
  */
 package fun.fengwk.kkstudio.harness.contributor.api;

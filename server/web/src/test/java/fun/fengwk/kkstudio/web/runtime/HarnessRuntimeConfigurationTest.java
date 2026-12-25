@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -32,7 +33,6 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessDispatcherProperties;
@@ -42,7 +42,6 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStore;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 
@@ -130,7 +129,7 @@ class HarnessRuntimeConfigurationTest {
   @Autowired private HarnessWorkDispatcher harnessWorkDispatcher;
   @Autowired private AgentDriver agentDriver;
   @Autowired private HarnessDispatcherProperties harnessDispatcherProperties;
-  @Autowired private RuntimeToolCatalogSource runtimeToolCatalogSource;
+  @Autowired private HarnessCatalog harnessCatalog;
   @Autowired private ApplicationContext applicationContext;
 
   @Autowired private PostgresNotificationBus notificationBus;
@@ -177,7 +176,7 @@ class HarnessRuntimeConfigurationTest {
     assertNotNull(harnessWorkDispatcher);
     assertNotNull(shellJobProcessor);
     assertNotNull(harnessDispatcherProperties);
-    assertInstanceOf(PluginRuntimeToolCatalogSource.class, runtimeToolCatalogSource);
+    assertNotNull(harnessCatalog.findTool("read").orElse(null));
     assertEquals(7, harnessDispatcherProperties.getMaxDispatchTasks());
     assertEquals(Duration.ofSeconds(45), harnessDispatcherProperties.getLeaseDuration());
     assertEquals(Duration.ofSeconds(2), harnessDispatcherProperties.getPollInterval());

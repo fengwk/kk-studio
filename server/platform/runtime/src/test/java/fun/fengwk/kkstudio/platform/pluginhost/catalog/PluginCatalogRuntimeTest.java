@@ -175,8 +175,6 @@ class PluginCatalogRuntimeTest {
           lease.snapshot().configuredPlugins().stream()
               .map(configured -> configured.descriptor().pluginId())
               .toList());
-      assertThrows(IllegalStateException.class, lease.snapshot()::harnessCatalog);
-      assertThrows(IllegalStateException.class, lease.snapshot()::providers);
       assertEquals(List.of(owner), contextOwners);
       assertEquals(0, secondPlugin.instances.size());
     }
@@ -726,7 +724,6 @@ class PluginCatalogRuntimeTest {
         new PluginRegistry(plugins),
         repository,
         pluginContexts,
-        List.of(),
         this::productCatalog,
         maxEntries,
         IDLE_TIMEOUT,
@@ -739,7 +736,6 @@ class PluginCatalogRuntimeTest {
         registry,
         repository,
         this::createContext,
-        List.of(),
         this::productCatalog,
         maxEntries,
         idleTimeout,

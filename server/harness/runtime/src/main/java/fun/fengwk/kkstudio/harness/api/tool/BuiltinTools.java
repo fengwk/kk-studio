@@ -7,9 +7,6 @@ package fun.fengwk.kkstudio.harness.api.tool;
  */
 public final class BuiltinTools {
 
-  /** 内置 Contributor 标识，在目录内全局唯一，模型与客户端都无法改写。 */
-  public static final String CONTRIBUTOR_ID = "builtin";
-
   /** 统一读取工具。 */
   public static final String READ = "read";
 

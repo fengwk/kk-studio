@@ -7,16 +7,12 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
@@ -38,8 +34,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
@@ -113,31 +107,26 @@ final class ToolGatewayTestSupport {
     return new FakeTool(hostDescriptor("task"));
   }
 
-  static BuiltinHarnessContributor builtinContributor() {
-    return new BuiltinHarnessContributor(
-        dummyFileTools(),
+  static HarnessCatalog builtinCatalog() {
+    List<Tool> files = dummyFileTools();
+    return BuiltinToolCatalog.create(
+        files.get(0),
+        files.get(1),
+        files.get(2),
+        files.get(3),
+        files.get(4),
         dummyTaskTool(),
         () -> {
           throw new UnsupportedOperationException("job execution not used in this fixture");
         });
   }
 
-  static HarnessCatalog defaultCatalog(Tool... tools) {
-    List<HarnessContributor> list = new ArrayList<>();
-    list.add(builtinContributor());
-    if (tools.length > 0) {
-      list.add(
-          TestHarnessContributors.of(
-              new ContributorDescriptor(new ContributorId("test"), "Test", Set.of()),
-              registrar -> {
-                for (int i = 0; i < tools.length; i++) {
-                  Tool tool = tools[i];
-                  registrar.registerTool(
-                      "host-tool" + (i == 0 ? "" : "-" + i), tool, ToolVisibility.SELECTABLE, 0);
-                }
-              }));
+  static HarnessCatalog defaultCatalog(Tool... extraTools) {
+    List<ToolContribution> list = new ArrayList<>(builtinCatalog().tools());
+    for (Tool tool : extraTools) {
+      list.add(ToolContribution.of(tool, ToolVisibility.SELECTABLE));
     }
-    return HarnessCatalog.from(list);
+    return new HarnessCatalog(list);
   }
 
   static ToolDescriptor hostDescriptor(String name) {
@@ -235,41 +224,8 @@ final class ToolGatewayTestSupport {
       int outputLimitBytes,
       ToolSettings settings,
       ConcurrencyAdmission admission) {
-    return gateway(
-        TestRuntimeToolCatalogSource.of(catalog),
-        transport,
-        store,
-        outputLimitBytes,
-        settings,
-        admission);
-  }
-
-  static ToolExecutionGateway gateway(
-      HarnessCatalog catalog,
-      FakeTransport transport,
-      FakeResourceStager store,
-      ConcurrencyAdmission admission) {
     return new ToolExecutionGateway(
-        TestRuntimeToolCatalogSource.of(catalog),
-        transport,
-        new PermissionEvaluator(new BashSurfaceAnalyzer()),
-        new FixedToolSettingsProvider(settings(PermissionAction.ALLOW)),
-        store,
-        () -> RESOURCE_MAX_BYTES,
-        OVERLOAD_RETRY_DELAY,
-        TEST_CLOCK,
-        admission);
-  }
-
-  static ToolExecutionGateway gateway(
-      RuntimeToolCatalogSource toolCatalogSource,
-      FakeTransport transport,
-      FakeResourceStager store,
-      int outputLimitBytes,
-      ToolSettings settings,
-      ConcurrencyAdmission admission) {
-    return new ToolExecutionGateway(
-        toolCatalogSource,
+        catalog,
         transport,
         new PermissionEvaluator(new BashSurfaceAnalyzer()),
         new FixedToolSettingsProvider(settings),
@@ -278,6 +234,15 @@ final class ToolGatewayTestSupport {
         OVERLOAD_RETRY_DELAY,
         TEST_CLOCK,
         admission);
+  }
+
+  static ToolExecutionGateway gateway(
+      HarnessCatalog catalog,
+      FakeTransport transport,
+      FakeResourceStager store,
+      ConcurrencyAdmission admission) {
+    return gateway(
+        catalog, transport, store, RESOURCE_MAX_BYTES, settings(PermissionAction.ALLOW), admission);
   }
 
   /** admit 并断言 Admitted，返回可执行的 run。 */

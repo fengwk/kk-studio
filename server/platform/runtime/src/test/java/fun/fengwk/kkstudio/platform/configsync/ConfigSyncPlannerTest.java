@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
@@ -25,11 +26,9 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,11 +41,11 @@ class ConfigSyncPlannerTest {
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
   private final ConfigSyncSnapshotReader snapshotReader = mock(ConfigSyncSnapshotReader.class);
-  private final RuntimeToolCatalog toolCatalog = mock(RuntimeToolCatalog.class);
+  private final HarnessCatalog toolCatalog = mock(HarnessCatalog.class);
 
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
-          TestCatalogSources.singleLease(toolCatalog),
+          toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           ConfigSyncFixtures.agentDependencies());
@@ -68,7 +67,7 @@ class ConfigSyncPlannerTest {
 
   private ConfigSyncPlanner pluginPlanner() {
     return new ConfigSyncPlanner(
-        TestCatalogSources.singleLease(toolCatalog),
+        toolCatalog,
         ConfigSyncFixtures.MODEL_CONFIG_PARSER,
         ConfigSyncFixtures.GROUP_CONFIG_CODEC,
         ConfigSyncFixtures.agentDependencies(syntheticPlugin()));
@@ -620,7 +619,7 @@ class ConfigSyncPlannerTest {
                 List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 1L, "{}"))));
     ConfigSyncPlanner failingPlanner =
         new ConfigSyncPlanner(
-            TestCatalogSources.singleLease(toolCatalog),
+            toolCatalog,
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,
             ConfigSyncFixtures.agentDependencies(

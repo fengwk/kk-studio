@@ -2,13 +2,6 @@ package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
-import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderKind;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
@@ -28,7 +21,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * 一次 configure 出的 Plugin 快照：每个已安装 Plugin 的实例与工具，以及冻结的产品目录视图。宿主 Harness 工具目录只存在于独立宿主快照。
+ * 一次 configure 出的 Plugin 快照：每个已安装 Plugin 的实例与工具，以及冻结的产品目录视图。
  *
  * <p>平台只拥有宿主快照中的 Harness 目录；插件配置快照与聚合插件视图不复制它。产品目录（例如 Canvas 的函数目录）由对应产品模块提供的 {@link Function}
  * 构建并冻结，平台随后只用 {@link #productCatalog(Class)} 按类型读取，不 import
@@ -40,8 +33,6 @@ import java.util.function.Function;
 public final class PluginCatalogSnapshot implements AutoCloseable {
 
   private final List<ConfiguredPlugin> configuredPlugins;
-  private final HostToolCatalog hostToolCatalog;
-
   private final Map<String, List<PluginTool>> toolsByPlugin;
 
   /** 构建期由产品目录投影一次性冻结，快照发布前完成赋值，此后只读。 */
@@ -52,20 +43,16 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   private boolean borrowed;
 
   private PluginCatalogSnapshot(
-      List<ConfiguredPlugin> configuredPlugins,
-      HostToolCatalog hostToolCatalog,
-      Map<String, List<PluginTool>> toolsByPlugin) {
+      List<ConfiguredPlugin> configuredPlugins, Map<String, List<PluginTool>> toolsByPlugin) {
     this.configuredPlugins = configuredPlugins;
-    this.hostToolCatalog = hostToolCatalog;
     this.toolsByPlugin = Map.copyOf(toolsByPlugin);
   }
 
   /**
-   * 按每个已安装 Plugin 的当前配置装配一次快照；只有传入宿主 contributors 时才构建宿主工具目录。
+   * 按每个已安装 Plugin 的当前配置装配一次快照。
    *
    * @param configurations 必须覆盖全部已安装 pluginId
    * @param contexts 按插件及解析后的配置提供 scoped {@link PluginContext}
-   * @param builtins 宿主 Harness contributors；{@code null} 表示插件配置快照，不装配宿主工具目录
    * @param productCatalog 由产品模块提供的目录投影：输入是本次已配置好的快照，输出是该产品唯一冻结的目录视图
    * @throws IllegalStateException 配置缺失、configure 失败或任一目录（含产品目录）校验失败时（只带 stage 与 pluginId）
    */
@@ -73,21 +60,10 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       PluginRegistry registry,
       Map<String, PluginConfig> configurations,
       BiFunction<Plugin, PluginConfig, PluginContext> contexts,
-      List<HarnessContributor> builtins,
       Function<PluginCatalogSnapshot, ?> productCatalog) {
     Objects.requireNonNull(productCatalog, "productCatalog");
     List<ConfiguredPlugin> configured = new ArrayList<>();
     Map<String, List<PluginTool>> toolsByPlugin = new LinkedHashMap<>();
-    Map<ContributorId, ToolProviderDTO> providers = new LinkedHashMap<>();
-    for (HarnessContributor builtin : builtins == null ? List.<HarnessContributor>of() : builtins) {
-      ContributorDescriptor descriptor = builtin.descriptor();
-      ToolProviderKind kind =
-          BuiltinHarnessContributor.ID.equals(descriptor.id())
-              ? ToolProviderKind.BUILTIN
-              : ToolProviderKind.APP;
-      providers.put(
-          descriptor.id(), new ToolProviderDTO(kind, descriptor.id().value(), descriptor.name()));
-    }
     String stage = "configure";
     String activeId = null;
     try {
@@ -121,10 +97,8 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       }
       stage = "catalog";
       activeId = null;
-      HostToolCatalog hostToolCatalog =
-          builtins == null ? null : new HostToolCatalog(HarnessCatalog.from(builtins), providers);
       PluginCatalogSnapshot candidate =
-          new PluginCatalogSnapshot(List.copyOf(configured), hostToolCatalog, toolsByPlugin);
+          new PluginCatalogSnapshot(List.copyOf(configured), toolsByPlugin);
       candidate.productCatalog =
           Objects.requireNonNull(productCatalog.apply(candidate), "product catalog view");
       return candidate;
@@ -158,7 +132,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       configured.addAll(plugin.configuredPlugins);
       tools.putAll(plugin.toolsByPlugin);
     }
-    var view = new PluginCatalogSnapshot(List.copyOf(configured), null, tools);
+    var view = new PluginCatalogSnapshot(List.copyOf(configured), tools);
     view.borrowed = true;
     view.productCatalog = Objects.requireNonNull(productCatalog.apply(view));
     return view;
@@ -172,23 +146,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   /** 按声明顺序读取某插件冻结的工具；实例只在当前快照的租用期间可执行。 */
   public List<PluginTool> pluginTools(String pluginId) {
     return toolsByPlugin.getOrDefault(pluginId, List.of());
-  }
-
-  /** 仅宿主工具目录快照可读取 Harness catalog；插件实例快照不持有该共享目录。 */
-  public HarnessCatalog harnessCatalog() {
-    return requireHostToolCatalog().harnessCatalog();
-  }
-
-  /** 构建期冻结的宿主 contributor 来源。 */
-  public Map<ContributorId, ToolProviderDTO> providers() {
-    return requireHostToolCatalog().providers();
-  }
-
-  private HostToolCatalog requireHostToolCatalog() {
-    if (hostToolCatalog == null) {
-      throw new IllegalStateException("plugin catalog snapshot has no host tool catalog");
-    }
-    return hostToolCatalog;
   }
 
   /**
@@ -240,16 +197,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
     }
     if (fatal != null) {
       throw fatal;
-    }
-  }
-
-  /** Host-only Harness catalog used by the shared RuntimeToolCatalogSource path. */
-  private record HostToolCatalog(
-      HarnessCatalog harnessCatalog, Map<ContributorId, ToolProviderDTO> providers) {
-
-    private HostToolCatalog {
-      Objects.requireNonNull(harnessCatalog, "harnessCatalog");
-      providers = Map.copyOf(providers);
     }
   }
 

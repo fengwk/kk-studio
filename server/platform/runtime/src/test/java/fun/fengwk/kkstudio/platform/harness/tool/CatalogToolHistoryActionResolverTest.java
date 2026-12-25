@@ -16,8 +16,7 @@ import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderRequest;
@@ -30,53 +29,31 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * {@link CatalogToolHistoryActionResolver} 单元测试。
- *
- * <p>测试意图：
- *
- * <ul>
- *   <li>验证构造器与 resolve 方法的入参非空契约（NPE 防护）；
- *   <li>验证贡献身份与完整冻结定义匹配且 renderer 存在时正确返回其渲染文本；
- *   <li>验证 renderer 返回 empty 时 resolver 原样返回 empty；
- *   <li>验证贡献身份不匹配（contributorId 不同或 localName 不同）时返回 empty 且绝不调用 renderer；
- *   <li>验证工具不在目录中时返回 empty；
- *   <li>验证目录读取与渲染器的未分类失败原样上抛；
- *   <li>验证目录返回的贡献未提供 renderer（Tool.historyRenderer() 返回 empty）时返回 empty；
- *   <li>验证传递给 ToolHistoryRenderRequest 的 call 与 binding 冻结的 environmentName（含 null 与非 null）完全保真。
- * </ul>
- */
+/** {@link CatalogToolHistoryActionResolver} 单元测试：直接经过真实 {@link HarnessCatalog} 与冻结绑定校验。 */
 class CatalogToolHistoryActionResolverTest {
 
-  private static final String CONTRIBUTOR_ID = "builtin.environment";
-  private static final String LOCAL_NAME = "read";
   private static final String TOOL_NAME = "read";
   private static final EnvironmentId ENV_ID = new EnvironmentId(UUID.randomUUID());
 
   @Test
-  void constructorRequiresNonNullStaticToolCatalog() {
-    // 验证构造器非空约束
+  void constructorRequiresNonNullCatalog() {
     assertThrows(NullPointerException.class, () -> new CatalogToolHistoryActionResolver(null));
   }
 
   @Test
   void resolveRequiresNonNullBindingAndCall() {
-    // 验证 resolve 方法参数非空约束
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
     ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
+    CatalogToolHistoryActionResolver resolver =
+        new CatalogToolHistoryActionResolver(new HarnessCatalog(List.of()));
+    ToolBinding binding = binding(descriptor, EnvironmentSupport.NONE, null, null);
     ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
 
     assertThrows(NullPointerException.class, () -> resolver.resolve(null, call));
@@ -84,130 +61,58 @@ class CatalogToolHistoryActionResolverTest {
   }
 
   @Test
-  void matchingContributionWithRendererReturnsRenderedText() {
-    // 验证贡献身份完全匹配且 renderer 返回有效动作时，resolver 原样返回
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
+  void matchingToolWithRendererReturnsRenderedText() {
     ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
     when(renderer.render(any())).thenReturn(Optional.of("read the project board"));
-
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-
-    ToolContribution contribution =
-        createContribution(CONTRIBUTOR_ID, LOCAL_NAME, tool, descriptor, requirements);
-    fixture.requireReturns(contribution);
-
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
     ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
 
-    Optional<String> action = resolver.resolve(binding, call);
+    Optional<String> action =
+        resolver.resolve(binding(tool.descriptor(), EnvironmentSupport.NONE, null, null), call);
 
-    assertTrue(action.isPresent());
-    assertEquals("read the project board", action.get());
+    assertEquals(Optional.of("read the project board"), action);
   }
 
   @Test
-  void matchingContributionWhenRendererReturnsEmptyReturnsEmpty() {
-    // 验证贡献身份匹配但 renderer 返回 empty 时，resolver 返回 empty
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
+  void matchingToolWhenRendererReturnsEmptyReturnsEmpty() {
     ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
     when(renderer.render(any())).thenReturn(Optional.empty());
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
 
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-
-    ToolContribution contribution =
-        createContribution(CONTRIBUTOR_ID, LOCAL_NAME, tool, descriptor, requirements);
-    fixture.requireReturns(contribution);
-
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
-
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isEmpty());
+    assertTrue(
+        resolver
+            .resolve(
+                binding(tool.descriptor(), EnvironmentSupport.NONE, null, null),
+                new ToolCall("call-1", TOOL_NAME, "{}"))
+            .isEmpty());
   }
 
-  /** 渲染器失败不在 resolver 的降级范围内：异常原样上抛，由 Runtime 的统一边界处理。 */
   @Test
   void rendererFailurePropagates() {
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
-    IllegalStateException failure = new IllegalStateException("renderer failed");
     ToolHistoryRenderer renderer =
         request -> {
-          throw failure;
+          throw new IllegalStateException("renderer failed");
         };
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-    ToolContribution contribution =
-        createContribution(CONTRIBUTOR_ID, LOCAL_NAME, tool, descriptor, requirements);
-    fixture.requireReturns(contribution);
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
+    ToolBinding binding = binding(tool.descriptor(), EnvironmentSupport.NONE, null, null);
 
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
-
-    assertSame(
-        failure, assertThrows(IllegalStateException.class, () -> resolver.resolve(binding, call)));
+    IllegalStateException error =
+        assertThrows(
+            IllegalStateException.class,
+            () -> resolver.resolve(binding, new ToolCall("call-1", TOOL_NAME, "{}")));
+    assertEquals("renderer failed", error.getMessage());
   }
 
-  @Test
-  void mismatchedRequirementsReturnsEmptyAndNeverCallsRenderer() {
-    // 验证环境需求不一致时返回 empty，绝不触发 renderer
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
-    ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
-
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-
-    fixture.requireFails(
-        new ToolBindingMismatchException(
-            ToolBindingMismatchException.Reason.REQUIREMENTS, "requirements mismatch"));
-
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
-
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isEmpty());
-    verify(renderer, never()).render(any());
-  }
-
-  /** 冻结定义与目录定义不一致时不得用新渲染器重新解释旧参数。 */
   @Test
   void mismatchedDefinitionReturnsEmptyAndNeverCallsRenderer() {
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor frozenDescriptor = testDescriptor(TOOL_NAME);
-    ToolDescriptor currentDescriptor =
+    ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
+    Tool currentTool =
+        tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(currentTool);
+    ToolDescriptor changed =
         new ToolDescriptor(
             TOOL_NAME,
             "changed description",
@@ -215,168 +120,137 @@ class CatalogToolHistoryActionResolverTest {
             new InputSchema("{}", Map.of(), Set.of(), false),
             ToolSideEffect.READ_ONLY,
             Duration.ofSeconds(30));
+    ToolBinding frozen = binding(changed, EnvironmentSupport.NONE, null, null);
+
+    assertTrue(resolver.resolve(frozen, new ToolCall("call-1", TOOL_NAME, "{}")).isEmpty());
+    verify(renderer, never()).render(any());
+  }
+
+  @Test
+  void mismatchedRequirementsReturnsEmptyAndNeverCallsRenderer() {
     ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
-    ToolRequirements requirements = ToolRequirements.none();
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(currentDescriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-    fixture.requireFails(
-        new ToolBindingMismatchException(
-            ToolBindingMismatchException.Reason.DEFINITION, "definition mismatch"));
+    Tool tool =
+        tool(testDescriptor(TOOL_NAME), ToolRequirements.environment(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
+    ToolBinding binding = binding(tool.descriptor(), EnvironmentSupport.NONE, null, null);
 
-    ToolBinding binding =
-        createBinding(
-            CONTRIBUTOR_ID, LOCAL_NAME, frozenDescriptor, EnvironmentSupport.NONE, null, null);
-    Optional<String> action = resolver.resolve(binding, new ToolCall("call-1", TOOL_NAME, "{}"));
-
-    assertTrue(action.isEmpty());
+    assertTrue(resolver.resolve(binding, new ToolCall("call-1", TOOL_NAME, "{}")).isEmpty());
     verify(renderer, never()).render(any());
   }
 
   @Test
   void toolNotFoundInCatalogReturnsEmpty() {
-    // 验证工具在 catalog 中不存在时返回 empty
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
+    ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver =
+        new CatalogToolHistoryActionResolver(new HarnessCatalog(List.of()));
 
-    fixture.requireFails(
-        new ToolBindingMismatchException(
-            ToolBindingMismatchException.Reason.NOT_FOUND, "tool is not registered"));
+    assertTrue(
+        resolver
+            .resolve(
+                binding(tool.descriptor(), EnvironmentSupport.NONE, null, null),
+                new ToolCall("call-1", TOOL_NAME, "{}"))
+            .isEmpty());
+    verify(renderer, never()).render(any());
+  }
 
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
+  @Test
+  void callNameDiffersFromBindingNameReturnsEmptyAndNeverCallsRenderer() {
+    ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
 
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isEmpty());
+    assertTrue(
+        resolver
+            .resolve(
+                binding(tool.descriptor(), EnvironmentSupport.NONE, null, null),
+                new ToolCall("call-1", "other_tool", "{}"))
+            .isEmpty());
+    verify(renderer, never()).render(any());
   }
 
   @Test
   void unclassifiedCatalogFailurePropagates() {
-    // 只有 binding 不一致可降级：目录读取的其他失败原样上抛，不被静默吞掉。
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
+    IllegalStateException failure = new IllegalStateException("requirements read failed");
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.empty());
+    when(tool.requirements()).thenThrow(failure);
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
+    ToolBinding binding = binding(tool.descriptor(), EnvironmentSupport.NONE, null, null);
 
-    RuntimeException failure = new RuntimeException("Catalog lookup failed");
-    fixture.requireFails(failure);
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
-
-    assertSame(
-        failure, assertThrows(RuntimeException.class, () -> resolver.resolve(binding, call)));
+    IllegalStateException thrown =
+        assertThrows(
+            IllegalStateException.class,
+            () -> resolver.resolve(binding, new ToolCall("call-1", TOOL_NAME, "{}")));
+    assertSame(failure, thrown);
   }
 
   @Test
   void toolWithoutHistoryRendererReturnsEmpty() {
-    // 验证贡献存在且身份匹配，但 Tool 未提供 historyRenderer（返回 empty）时，resolver 返回 empty
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.empty());
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
 
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
-
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.empty());
-
-    ToolContribution contribution =
-        createContribution(CONTRIBUTOR_ID, LOCAL_NAME, tool, descriptor, requirements);
-    fixture.requireReturns(contribution);
-
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
-
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isEmpty());
+    assertTrue(
+        resolver
+            .resolve(
+                binding(tool.descriptor(), EnvironmentSupport.NONE, null, null),
+                new ToolCall("call-1", TOOL_NAME, "{}"))
+            .isEmpty());
   }
 
   @Test
   void renderRequestReceivesExactCallAndFrozenEnvironmentName() {
-    // 验证传递给 ToolHistoryRenderRequest 的 call 与 binding 冻结的 environmentName 完全保真
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
     ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
-    when(renderer.render(any())).thenReturn(Optional.of("read file test.txt"));
+    when(renderer.render(any())).thenReturn(Optional.of("action"));
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.routed(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
+    ToolCall call = new ToolCall("call-9", TOOL_NAME, "{}");
 
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-
-    ToolContribution contribution =
-        createContribution(CONTRIBUTOR_ID, LOCAL_NAME, tool, descriptor, requirements);
-    fixture.requireReturns(contribution);
-
-    String envName = "production-cluster";
-    ToolBinding binding =
-        createBinding(
-            CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.REQUIRED, ENV_ID, envName);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{\"path\":\"/workspace/test.txt\"}");
-
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isPresent());
-    assertEquals("read file test.txt", action.get());
+    resolver.resolve(binding(tool.descriptor(), EnvironmentSupport.ROUTED, ENV_ID, "dev"), call);
 
     ArgumentCaptor<ToolHistoryRenderRequest> captor =
         ArgumentCaptor.forClass(ToolHistoryRenderRequest.class);
     verify(renderer).render(captor.capture());
-
-    ToolHistoryRenderRequest request = captor.getValue();
-    assertEquals(call, request.call());
-    assertEquals(envName, request.environmentName());
+    assertEquals(call, captor.getValue().call());
+    assertEquals("dev", captor.getValue().environmentName());
   }
 
   @Test
   void renderRequestReceivesNullEnvironmentNameWhenBindingHasNoEnvironment() {
-    // 验证当 binding 未绑定环境时，传递给 ToolHistoryRenderRequest 的 environmentName 为 null
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
     ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
-    when(renderer.render(any())).thenReturn(Optional.of("read file test.txt"));
-
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-
-    ToolContribution contribution =
-        createContribution(CONTRIBUTOR_ID, LOCAL_NAME, tool, descriptor, requirements);
-    fixture.requireReturns(contribution);
-
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
+    when(renderer.render(any())).thenReturn(Optional.of("action"));
+    Tool tool = tool(testDescriptor(TOOL_NAME), ToolRequirements.none(), Optional.of(renderer));
+    CatalogToolHistoryActionResolver resolver = resolverWith(tool);
     ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
 
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isPresent());
+    resolver.resolve(binding(tool.descriptor(), EnvironmentSupport.NONE, null, null), call);
 
     ArgumentCaptor<ToolHistoryRenderRequest> captor =
         ArgumentCaptor.forClass(ToolHistoryRenderRequest.class);
     verify(renderer).render(captor.capture());
-
-    ToolHistoryRenderRequest request = captor.getValue();
-    assertEquals(call, request.call());
-    assertNull(request.environmentName());
+    assertEquals(call, captor.getValue().call());
+    assertNull(captor.getValue().environmentName());
   }
 
-  private ToolDescriptor testDescriptor(String name) {
+  private static CatalogToolHistoryActionResolver resolverWith(Tool tool) {
+    return new CatalogToolHistoryActionResolver(
+        new HarnessCatalog(
+            List.of(
+                new ToolContribution(
+                    new AgentToolDefinition(tool.descriptor(), ToolVisibility.SELECTABLE), tool))));
+  }
+
+  private static Tool tool(
+      ToolDescriptor descriptor,
+      ToolRequirements requirements,
+      Optional<ToolHistoryRenderer> renderer) {
+    Tool tool = mock(Tool.class);
+    when(tool.descriptor()).thenReturn(descriptor);
+    when(tool.requirements()).thenReturn(requirements);
+    when(tool.historyRenderer()).thenReturn(renderer);
+    return tool;
+  }
+
+  private static ToolDescriptor testDescriptor(String name) {
     return new ToolDescriptor(
         name,
         "description",
@@ -386,53 +260,16 @@ class CatalogToolHistoryActionResolverTest {
         Duration.ofSeconds(30));
   }
 
-  private ToolContribution createContribution(
-      String contributorId,
-      String localName,
-      Tool tool,
-      ToolDescriptor descriptor,
-      ToolRequirements requirements) {
-    ContributionId id = new ContributionId(new ContributorId(contributorId), localName);
-    AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
-    return new ToolContribution(id, definition, tool, requirements, 0);
-  }
-
-  private ToolBinding createBinding(
-      String contributorId,
-      String localName,
+  private static ToolBinding binding(
       ToolDescriptor descriptor,
       EnvironmentSupport environmentSupport,
       EnvironmentId environmentId,
       String environmentName) {
-    AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
     return new ToolBinding(
-        definition,
+        new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
         environmentSupport,
         environmentId,
         environmentName,
-        (environmentId) == null ? null : "/workspace");
-  }
-
-  /** 单租用替身：resolver 只按 binding 冻结 epoch 取租用并严格取回贡献，因此测试只需固定 {@code require} 的事实。 */
-  private static final class SourceFixture {
-
-    private final RuntimeToolCatalogSource source = mock(RuntimeToolCatalogSource.class);
-    private final RuntimeToolCatalogSource.Lease lease = mock(RuntimeToolCatalogSource.Lease.class);
-
-    SourceFixture() {
-      when(source.acquire()).thenReturn(lease);
-    }
-
-    CatalogToolHistoryActionResolver resolver() {
-      return new CatalogToolHistoryActionResolver(source);
-    }
-
-    void requireReturns(ToolContribution contribution) {
-      when(lease.require(any())).thenReturn(contribution);
-    }
-
-    void requireFails(RuntimeException failure) {
-      when(lease.require(any())).thenThrow(failure);
-    }
+        environmentId == null ? null : "/workspace");
   }
 }

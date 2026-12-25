@@ -1,35 +1,26 @@
 package fun.fengwk.kkstudio.harness.contributor.api;
 
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.util.Objects;
 
 /**
- * 冻结后的单一 Tool 贡献契约。
+ * 目录中的一项工具。
  *
- * @param id 贡献的全局唯一 ContributionId
- * @param definition 模型可见的工具统一定义
- * @param tool 底层可执行 Tool 实现
- * @param requirements 声明的执行前置需求
- * @param priority 排序优先级
+ * @param definition 模型可见的工具定义（描述与可见性）
+ * @param tool 可执行工具实现
  */
-public record ToolContribution(
-    ContributionId id,
-    AgentToolDefinition definition,
-    Tool tool,
-    ToolRequirements requirements,
-    int priority) {
+public record ToolContribution(AgentToolDefinition definition, Tool tool) {
 
   public ToolContribution {
-    id = Objects.requireNonNull(id, "id");
     definition = Objects.requireNonNull(definition, "definition");
     tool = Objects.requireNonNull(tool, "tool");
-    requirements = Objects.requireNonNull(requirements, "requirements");
-    if (!definition.descriptor().equals(tool.descriptor())) {
-      throw new IllegalArgumentException("tool definition descriptor must match tool descriptor");
-    }
-    if (!requirements.equals(tool.requirements())) {
-      throw new IllegalArgumentException("tool requirements must match tool.requirements()");
-    }
+  }
+
+  /** 以工具自身的 descriptor 与给定可见性构造目录项。 */
+  public static ToolContribution of(Tool tool, ToolVisibility visibility) {
+    Tool checked = Objects.requireNonNull(tool, "tool");
+    return new ToolContribution(new AgentToolDefinition(checked.descriptor(), visibility), checked);
   }
 }

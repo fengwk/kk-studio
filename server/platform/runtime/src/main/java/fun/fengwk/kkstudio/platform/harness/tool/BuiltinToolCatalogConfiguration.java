@@ -6,8 +6,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfigProvider;
@@ -26,19 +27,16 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import java.util.List;
 
 /**
- * 装配第一方内置工具（5 个逐调用路由的文件工具与 {@code task}）并暴露唯一 {@link BuiltinHarnessContributor} bean。
+ * 装配第一方内置工具（5 个逐调用路由的文件工具与 {@code task}）并暴露进程内唯一的 {@link HarnessCatalog} bean。
  *
  * <p>核心内置装配为无条件装配（不使用 {@code @ConditionalOnBean}），确保缺失必要依赖时在启动期明确失败， 而不会静默降级并丢失最小功能集。
  *
  * <p>异步 task 的 {@link SubagentTaskRunner} 只负责校验并调用 Runtime 的原子接受；匹配与交付由 Runtime 负责。
  */
 @Configuration(proxyBeanMethods = false)
-public class BuiltinHarnessContributorConfiguration {
+public class BuiltinToolCatalogConfiguration {
 
-  /** 五个文件工具：{@code resource://} 由平台读取，本地路径交给所选 Environment。 */
-  @Bean
-  @ConditionalOnMissingBean(name = "builtinFileTools")
-  public List<Tool> builtinFileTools(ResourceReadGateway resourceReadGateway) {
+  private static List<Tool> fileTools(ResourceReadGateway resourceReadGateway) {
     return List.of(
         new FileTool(
             "read",
@@ -112,11 +110,18 @@ public class BuiltinHarnessContributorConfiguration {
   }
 
   @Bean
-  @ConditionalOnMissingBean
-  public BuiltinHarnessContributor builtinHarnessContributor(
-      List<Tool> builtinFileTools,
+  public HarnessCatalog harnessCatalog(
+      ResourceReadGateway resourceReadGateway,
       TaskTool taskTool,
       ObjectProvider<HarnessRuntime> runtimeProvider) {
-    return new BuiltinHarnessContributor(builtinFileTools, taskTool, runtimeProvider::getObject);
+    List<Tool> files = fileTools(resourceReadGateway);
+    return BuiltinToolCatalog.create(
+        files.get(0),
+        files.get(1),
+        files.get(2),
+        files.get(3),
+        files.get(4),
+        taskTool,
+        runtimeProvider::getObject);
   }
 }

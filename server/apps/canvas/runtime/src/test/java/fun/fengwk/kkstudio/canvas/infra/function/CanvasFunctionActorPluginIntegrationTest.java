@@ -346,7 +346,6 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
             new PluginRegistry(List.of(new TestPlugin(adapters))),
             configurations,
             (owner, definition, config) -> testPluginContext(),
-            List.of(),
             snapshot -> PluginCanvasFunctionCatalog.from(snapshot, List.of()),
             8,
             Duration.ofMinutes(5),

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -9,160 +8,58 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolCatalogEntryDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderKind;
-import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * {@link ToolCatalogQueryService} 单元测试： 验证对 {@link RuntimeToolCatalog} 的委托并正确映射为 {@link
- * ToolCatalogEntryDTO}，含 BUILTIN 与 APP provider。
- */
+/** {@link ToolCatalogQueryService} 单元测试：验证直接读取固定目录并映射可选择工具名称与描述。 */
 class ToolCatalogQueryServiceTest {
 
   @Test
-  void listToolsMapsSelectableToolsToDto() {
-    // 意图：验证 listTools 从 RuntimeToolCatalog 获取可选工具并忠实转换为 ToolCatalogEntryDTO
-    ToolContribution t1 = dummyContribution("read", "read files");
-    ToolContribution t2 = dummyContribution("search", "search web");
-    SelectableTool s1 =
-        new SelectableTool(
-            t1, new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", "Built-in"));
-    SelectableTool s2 =
-        new SelectableTool(
-            t2, new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", "Built-in"));
+  void listToolsMapsSelectableToolsInCatalogOrder() {
+    ToolContribution t1 = contribution("read", "read files", ToolVisibility.SELECTABLE);
+    ToolContribution internal = contribution("job_list", "list jobs", ToolVisibility.INTERNAL);
+    ToolContribution t2 = contribution("write", "write files", ToolVisibility.SELECTABLE);
+    HarnessCatalog catalog = new HarnessCatalog(List.of(t1, internal, t2));
 
-    RuntimeToolCatalog catalog = mock(RuntimeToolCatalog.class);
-    when(catalog.selectableTools()).thenReturn(List.of(s1, s2));
-
-    ToolCatalogQueryService service =
-        new ToolCatalogQueryService(TestCatalogSources.singleLease(catalog));
-    List<ToolCatalogEntryDTO> dtos = service.listTools();
+    List<ToolCatalogEntryDTO> dtos = new ToolCatalogQueryService(catalog).listTools();
 
     assertEquals(2, dtos.size());
     assertEquals("read", dtos.get(0).getName());
     assertEquals("read files", dtos.get(0).getDescription());
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", "Built-in"),
-        dtos.get(0).getProvider());
-
-    assertEquals("search", dtos.get(1).getName());
-    assertEquals("search web", dtos.get(1).getDescription());
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", "Built-in"),
-        dtos.get(1).getProvider());
-  }
-
-  /** Provider follows the contributor source frozen into the Harness catalog. */
-  @Test
-  void listToolsExposesBuiltinAndAppProvidersFromTheFrozenCatalog() {
-    HarnessCatalog harnessCatalog =
-        HarnessCatalog.from(List.of(builtinContributor(), hostContributor("project.app")));
-    TestRuntimeToolCatalogSource source =
-        TestRuntimeToolCatalogSource.of(
-            harnessCatalog,
-            Map.of(
-                new ContributorId("project.app"),
-                new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project")));
-    ToolCatalogQueryService service = new ToolCatalogQueryService(source);
-
-    Map<String, ToolCatalogEntryDTO> byName = new LinkedHashMap<>();
-    for (ToolCatalogEntryDTO dto : service.listTools()) {
-      byName.put(dto.getName(), dto);
-    }
-
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", BuiltinHarnessContributor.NAME),
-        byName.get("read").getProvider());
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project"),
-        byName.get("app_tool").getProvider());
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", BuiltinHarnessContributor.NAME),
-        byName.get("task").getProvider());
-    assertNull(byName.get("job_list"), "internal tools never appear on the selectable surface");
+    assertEquals("write", dtos.get(1).getName());
+    assertEquals("write files", dtos.get(1).getDescription());
   }
 
   @Test
   void nullCheckOnConstructor() {
-    // 意图：验证构造器参数非空检查
     assertThrows(NullPointerException.class, () -> new ToolCatalogQueryService(null));
   }
 
-  private static HarnessContributor builtinContributor() {
-    Tool task = mock(Tool.class);
-    when(task.descriptor()).thenReturn(descriptor("task", "delegate"));
-    when(task.requirements()).thenReturn(ToolRequirements.none());
-    // BuiltinHarnessContributor 要求 5 个文件工具齐全；这里全部用桩工具，只关心 provider 判定。
-    return new BuiltinHarnessContributor(
-        List.of(
-            selectable("read", "read files"),
-            selectable("write", "write files"),
-            selectable("edit", "edit files"),
-            selectable("grep", "grep files"),
-            selectable("find", "find files")),
-        task,
-        () -> {
-          throw new UnsupportedOperationException("job execution not used in this fixture");
-        });
-  }
-
-  private static HarnessContributor hostContributor(String id) {
-    return TestHarnessContributors.of(
-        new ContributorDescriptor(new ContributorId(id), "Project", Set.of()),
-        registrar ->
-            registrar.registerTool(
-                "app.tool", selectable("app_tool", "app tool"), ToolVisibility.SELECTABLE, 0));
-  }
-
-  private static Tool selectable(String name, String description) {
+  private static ToolContribution contribution(
+      String name, String description, ToolVisibility visibility) {
+    ToolDescriptor descriptor =
+        new ToolDescriptor(
+            name,
+            description,
+            name,
+            new InputSchema("{}", Map.of(), Set.of(), false),
+            ToolSideEffect.READ_ONLY,
+            Duration.ofSeconds(5));
     Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor(name, description));
+    when(tool.descriptor()).thenReturn(descriptor);
     when(tool.requirements()).thenReturn(ToolRequirements.none());
-    return tool;
-  }
-
-  private static ToolDescriptor descriptor(String name, String description) {
-    return new ToolDescriptor(
-        name,
-        description,
-        "renderer",
-        new InputSchema("{}", Map.of(), Set.of(), false),
-        ToolSideEffect.READ_ONLY,
-        Duration.ofSeconds(5));
-  }
-
-  private static ToolContribution dummyContribution(String modelName, String description) {
-    ToolDescriptor descriptor = descriptor(modelName, description);
-    AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
-    Tool executable = mock(Tool.class);
-    when(executable.descriptor()).thenReturn(descriptor);
-    when(executable.requirements()).thenReturn(ToolRequirements.none());
-    return new ToolContribution(
-        new ContributionId(new ContributorId("contributor"), "local-" + modelName),
-        definition,
-        executable,
-        ToolRequirements.none(),
-        0);
+    return new ToolContribution(new AgentToolDefinition(descriptor, visibility), tool);
   }
 }

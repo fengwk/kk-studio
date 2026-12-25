@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -16,10 +15,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
@@ -34,7 +30,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 
@@ -44,7 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * {@link ToolExecutionGateway#admit}：纯本地 admission——容量 Busy、确定性 Rejected、Admitted 持有资源并由 {@code
@@ -306,39 +300,6 @@ class ToolExecutionGatewayAdmitTest {
     admission.tryAcquire().orElseThrow().close();
   }
 
-  /** 目录租用失败（admit 抛出）：释放并发配额，异常原样传播，没有任何资源残留。 */
-  @Test
-  void catalogAcquisitionFailureReleasesQuotaAndPropagates() {
-    ConcurrencyAdmission admission = new ConcurrencyAdmission(1);
-    AtomicInteger acquires = new AtomicInteger();
-    RuntimeToolCatalogSource failing =
-        new RuntimeToolCatalogSource() {
-          @Override
-          public Lease acquire() {
-            acquires.incrementAndGet();
-            throw new IllegalStateException("catalog unavailable");
-          }
-        };
-    ToolExecutionGateway gateway =
-        ToolGatewayTestSupport.gateway(
-            failing,
-            new ToolGatewayTestSupport.FakeTransport(),
-            new ToolGatewayTestSupport.FakeResourceStager(),
-            ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
-            ToolGatewayTestSupport.settings(PermissionAction.ALLOW),
-            admission);
-
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            gateway.admit(
-                ToolGatewayTestSupport.execution(
-                    ToolGatewayTestSupport.hostRequest("call-1", DESCRIPTOR))));
-
-    assertEquals(1, acquires.get());
-    admission.tryAcquire().orElseThrow().close();
-  }
-
   /** 必需的 edit 审批没有有效 review：确定性拒绝，transport 不被触达，租约释放。 */
   @Test
   void requiredEditWithoutReviewIsRejectedWithoutTouchingTransport() {
@@ -479,13 +440,7 @@ class ToolExecutionGatewayAdmitTest {
     ToolGatewayTestSupport.FakeTool hostEdit =
         new ToolGatewayTestSupport.FakeTool(hostEditDescriptor);
     HarnessCatalog catalog =
-        HarnessCatalog.from(
-            List.of(
-                TestHarnessContributors.of(
-                    new ContributorDescriptor(
-                        new ContributorId("host-contrib"), "HostContrib", Set.of()),
-                    registrar ->
-                        registrar.registerTool("edit", hostEdit, ToolVisibility.SELECTABLE, 0))));
+        new HarnessCatalog(List.of(ToolContribution.of(hostEdit, ToolVisibility.SELECTABLE)));
     ToolContribution contribution = catalog.findTool("edit").orElseThrow();
     ToolInvocationRequest request =
         new ToolInvocationRequest(

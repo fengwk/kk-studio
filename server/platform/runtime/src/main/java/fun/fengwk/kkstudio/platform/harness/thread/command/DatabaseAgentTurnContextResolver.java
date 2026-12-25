@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -17,8 +18,6 @@ import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
@@ -45,15 +44,15 @@ import java.util.UUID;
 @Component
 public final class DatabaseAgentTurnContextResolver {
 
-  private final RuntimeToolCatalogSource toolCatalogSource;
+  private final HarnessCatalog harnessCatalog;
   private final AgentPromptComposer promptComposer;
   private final EnvironmentRepository environments;
 
   public DatabaseAgentTurnContextResolver(
-      RuntimeToolCatalogSource toolCatalogSource,
+      HarnessCatalog harnessCatalog,
       AgentPromptComposer promptComposer,
       EnvironmentRepository environments) {
-    this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
+    this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.promptComposer = Objects.requireNonNull(promptComposer, "promptComposer");
     this.environments = Objects.requireNonNull(environments, "environments");
   }
@@ -269,17 +268,12 @@ public final class DatabaseAgentTurnContextResolver {
     if (tools.isEmpty()) {
       return List.of();
     }
-    try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
-      return resolveTools(
-          lease.catalog(),
-          environment,
-          placement,
-          resolveToolNames(lease.catalog(), tools, subagents));
-    }
+    return resolveTools(
+        harnessCatalog, environment, placement, resolveToolNames(harnessCatalog, tools, subagents));
   }
 
   private List<String> resolveToolNames(
-      RuntimeToolCatalog catalog, List<String> tools, List<String> subagents) {
+      HarnessCatalog catalog, List<String> tools, List<String> subagents) {
     boolean hasSubagents = !subagents.isEmpty();
     LinkedHashSet<String> validated = new LinkedHashSet<>();
     for (String toolName : AgentTools.configured(tools, hasSubagents)) {
@@ -301,7 +295,7 @@ public final class DatabaseAgentTurnContextResolver {
   }
 
   private List<ToolBinding> resolveTools(
-      RuntimeToolCatalog catalog,
+      HarnessCatalog catalog,
       CurrentEnvironmentContext environment,
       TurnIdentity.Placement placement,
       List<String> toolNames) {
@@ -313,7 +307,8 @@ public final class DatabaseAgentTurnContextResolver {
       if (contribution == null) {
         throw rejection("tool not found: " + toolName);
       }
-      EnvironmentSupport environmentSupport = contribution.requirements().environmentSupport();
+      EnvironmentSupport environmentSupport =
+          contribution.tool().requirements().environmentSupport();
       EnvironmentId boundEnvironmentId =
           environmentSupport == EnvironmentSupport.NONE ? null : environmentId;
       String boundEnvironmentName =

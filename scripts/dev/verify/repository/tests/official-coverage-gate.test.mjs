@@ -46,7 +46,7 @@ const RUNTIME_CRITICAL_CLASSES = [
   'fun.fengwk.kkstudio.harness.tool.codec.ToolDescriptorJsonCodec',
   'fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec',
   'fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog',
-  'fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor',
+  'fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinToolCatalog',
   'fun.fengwk.kkstudio.harness.prompt.PromptRenderer',
 ]
 

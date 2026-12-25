@@ -3,12 +3,13 @@ package fun.fengwk.kkstudio.platform.harness.tool;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderer;
 import fun.fengwk.kkstudio.harness.spi.ToolHistoryActionResolver;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier;
 import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
 
 import java.util.Objects;
@@ -23,21 +24,21 @@ import java.util.Optional;
 @Component
 public class CatalogToolHistoryActionResolver implements ToolHistoryActionResolver {
 
-  private final RuntimeToolCatalogSource toolCatalogSource;
+  private final HarnessCatalog harnessCatalog;
 
-  public CatalogToolHistoryActionResolver(RuntimeToolCatalogSource toolCatalogSource) {
-    this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
+  public CatalogToolHistoryActionResolver(HarnessCatalog harnessCatalog) {
+    this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
   }
 
   @Override
   public Optional<String> resolve(ToolBinding binding, ToolCall call) {
     Objects.requireNonNull(binding, "binding");
     Objects.requireNonNull(call, "call");
-    try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
-      if (!call.toolName().equals(binding.descriptor().name())) {
-        return Optional.empty();
-      }
-      ToolContribution contribution = lease.require(binding);
+    if (!call.toolName().equals(binding.descriptor().name())) {
+      return Optional.empty();
+    }
+    try {
+      ToolContribution contribution = FrozenToolBindingVerifier.require(harnessCatalog, binding);
       Optional<ToolHistoryRenderer> renderer = contribution.tool().historyRenderer();
       if (renderer.isEmpty()) {
         return Optional.empty();

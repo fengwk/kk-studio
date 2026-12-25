@@ -31,10 +31,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Contributor API 统一定义、Tool 契约、执行请求与上下文测试。 */
+/** Tool 契约、执行请求与上下文测试。 */
 class HarnessContractTest {
 
-  private static final ContributorId CID = new ContributorId("acme");
   private static final InputSchema SCHEMA =
       new InputSchema(
           "Test schema",
@@ -51,44 +50,6 @@ class HarnessContractTest {
           SCHEMA,
           ToolSideEffect.READ_ONLY,
           Duration.ofSeconds(30));
-
-  /** 验证 ContributionId 校验规则、字典序比较与字符串格式化。 */
-  @Test
-  void contributionIdValidatesAndCompares() {
-    ContributionId c1 = new ContributionId(CID, "create");
-    ContributionId c2 = new ContributionId(CID, "create");
-    ContributionId c3 = new ContributionId(CID, "delete");
-    ContributionId c4 = new ContributionId(new ContributorId("aaa"), "create");
-
-    assertEquals("acme:create", c1.toString());
-    assertEquals(c1, c2);
-    assertEquals(c1.hashCode(), c2.hashCode());
-    assertTrue(c1.compareTo(c3) < 0);
-    assertTrue(c1.compareTo(c4) > 0);
-
-    assertThrows(NullPointerException.class, () -> new ContributionId(null, "create"));
-    assertThrows(NullPointerException.class, () -> new ContributionId(CID, null));
-    assertThrows(IllegalArgumentException.class, () -> new ContributionId(CID, "Create"));
-    assertThrows(IllegalArgumentException.class, () -> new ContributionId(CID, "create_notes"));
-  }
-
-  /** 验证 ContributorDescriptor 依赖校验，包括拒绝自依赖与自动排序。 */
-  @Test
-  void contributorDescriptorValidatesRequires() {
-    ContributorDescriptor desc =
-        new ContributorDescriptor(CID, "Acme Contributor", Set.of(new ContributorId("core")));
-    assertEquals(CID, desc.id());
-    assertEquals("Acme Contributor", desc.name());
-    assertEquals(Set.of(new ContributorId("core")), desc.requires());
-
-    assertThrows(
-        NullPointerException.class, () -> new ContributorDescriptor(null, "Name", Set.of()));
-    assertThrows(
-        IllegalArgumentException.class, () -> new ContributorDescriptor(CID, "", Set.of()));
-    assertThrows(NullPointerException.class, () -> new ContributorDescriptor(CID, "Name", null));
-    assertThrows(
-        IllegalArgumentException.class, () -> new ContributorDescriptor(CID, "Name", Set.of(CID)));
-  }
 
   /**
    * 验证 ToolRequirements 的环境关系声明。
@@ -251,14 +212,11 @@ class HarnessContractTest {
     };
   }
 
-  /** 验证 ToolContribution 单一 record 构造与契约校验（descriptor 与 requirements 一致性）。 */
+  /** ToolContribution 只保存定义与可执行工具，非空组件校验。 */
   @Test
-  void toolContributionValidatesDescriptorAndRequirements() {
-    ContributionId id = new ContributionId(CID, "my-tool");
+  void toolContributionStoresDefinitionAndTool() {
     AgentToolDefinition definition = new AgentToolDefinition(DESCRIPTOR, ToolVisibility.SELECTABLE);
-    ToolRequirements requirements = ToolRequirements.none();
-
-    Tool matchingTool =
+    Tool tool =
         new Tool() {
           @Override
           public ToolDescriptor descriptor() {
@@ -266,53 +224,24 @@ class HarnessContractTest {
           }
 
           @Override
-          public ToolRequirements requirements() {
-            return requirements;
-          }
-
-          @Override
           public ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress) {
             return dummyOutcome();
           }
         };
 
-    ToolContribution contribution =
-        new ToolContribution(id, definition, matchingTool, requirements, 10);
-    assertEquals(id, contribution.id());
+    ToolContribution contribution = new ToolContribution(definition, tool);
     assertEquals(definition, contribution.definition());
-    assertEquals(matchingTool, contribution.tool());
-    assertEquals(requirements, contribution.requirements());
-    assertEquals(10, contribution.priority());
+    assertEquals(tool, contribution.tool());
 
-    // descriptor 不匹配抛异常
-    Tool mismatchedDescriptorTool =
-        new Tool() {
-          @Override
-          public ToolDescriptor descriptor() {
-            return new ToolDescriptor(
-                "other", "other tool", "other", SCHEMA, ToolSideEffect.READ_ONLY, Duration.ZERO);
-          }
+    ToolContribution viaFactory = ToolContribution.of(tool, ToolVisibility.INTERNAL);
+    assertEquals(
+        new AgentToolDefinition(DESCRIPTOR, ToolVisibility.INTERNAL), viaFactory.definition());
+    assertEquals(tool, viaFactory.tool());
 
-          @Override
-          public ToolRequirements requirements() {
-            return requirements;
-          }
-
-          @Override
-          public ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress) {
-            return dummyOutcome();
-          }
-        };
-
+    assertThrows(NullPointerException.class, () -> new ToolContribution(null, tool));
+    assertThrows(NullPointerException.class, () -> new ToolContribution(definition, null));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> new ToolContribution(id, definition, mismatchedDescriptorTool, requirements, 0));
-
-    // requirements 不匹配抛异常
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolContribution(id, definition, matchingTool, ToolRequirements.environment(), 0));
+        NullPointerException.class, () -> ToolContribution.of(null, ToolVisibility.INTERNAL));
   }
 
   private static ToolOutcome dummyOutcome() {

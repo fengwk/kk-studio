@@ -11,13 +11,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
@@ -58,17 +54,6 @@ public class PlatformHarnessTestConfiguration {
   @Bean
   public NotificationInvalidationSource threadSnapshotInvalidationSource() {
     return new NotificationInvalidationHub();
-  }
-
-  @Bean
-  public HarnessCatalog harnessCatalog(ObjectProvider<HarnessContributor> contributors) {
-    return HarnessCatalog.from(contributors.orderedStream().toList());
-  }
-
-  /** Platform 测试宿主只冻结测试上下文中注册的 Harness 工具。 */
-  @Bean
-  public RuntimeToolCatalogSource runtimeToolCatalogSource(HarnessCatalog harnessCatalog) {
-    return () -> TestRuntimeToolCatalogSource.of(harnessCatalog).acquire();
   }
 
   /**

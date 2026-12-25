@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
@@ -115,7 +114,7 @@ class ToolExecutionGatewayPreflightTest {
 
   @Test
   void preflightIgnoresRulesKeyedByContributionLocalName() {
-    // 工具的唯一身份是模型可见 name；以 ContributionId localName 为 key 的规则不得影响该工具的求值结果。
+    // 工具的唯一身份是模型可见 name，工具目录按 name 查找。
     ToolSettings settings =
         new ToolSettings(
             Map.of(
@@ -140,7 +139,7 @@ class ToolExecutionGatewayPreflightTest {
         new ToolGatewayTestSupport.FakeResourceStager();
     ToolExecutionGateway gateway =
         new ToolExecutionGateway(
-            TestRuntimeToolCatalogSource.of(catalog),
+            catalog,
             new ToolGatewayTestSupport.FakeTransport(),
             evaluator,
             new ToolGatewayTestSupport.FixedToolSettingsProvider(

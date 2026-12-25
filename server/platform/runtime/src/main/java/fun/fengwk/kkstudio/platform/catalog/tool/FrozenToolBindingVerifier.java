@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 
@@ -16,7 +17,8 @@ public final class FrozenToolBindingVerifier {
    *
    * @throws ToolBindingMismatchException 任一冻结事实与 binding 不一致时
    */
-  public static ToolContribution require(RuntimeToolCatalog catalog, ToolBinding binding) {
+  public static ToolContribution require(HarnessCatalog catalog, ToolBinding binding) {
+    Objects.requireNonNull(catalog, "catalog");
     Objects.requireNonNull(binding, "binding");
     String toolName = binding.descriptor().name();
     ToolContribution contribution = catalog.findTool(toolName).orElse(null);
@@ -30,7 +32,7 @@ public final class FrozenToolBindingVerifier {
           ToolBindingMismatchException.Reason.DEFINITION,
           "Frozen tool definition " + toolName + " does not match its catalog definition");
     }
-    ToolRequirements requirements = contribution.requirements();
+    ToolRequirements requirements = contribution.tool().requirements();
     if (binding.environmentSupport() != requirements.environmentSupport()) {
       throw new ToolBindingMismatchException(
           ToolBindingMismatchException.Reason.REQUIREMENTS,

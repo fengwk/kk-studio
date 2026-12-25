@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.BuiltinConfigSyncAdapter.VariantIssue;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -25,7 +25,7 @@ final class ConfigSyncAgentPlanning {
       ConfigSyncSnapshot snapshot,
       Set<String> availableModelKeys,
       Set<String> availableEnvironmentNames,
-      RuntimeToolCatalog toolCatalog,
+      HarnessCatalog toolCatalog,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
     Set<String> skippedAgents = new LinkedHashSet<>();
@@ -113,7 +113,7 @@ final class ConfigSyncAgentPlanning {
   private record AgentDependencies(
       Set<String> availableModelKeys,
       Set<String> availableEnvironmentNames,
-      RuntimeToolCatalog toolCatalog) {
+      HarnessCatalog toolCatalog) {
 
     String unsatisfiedReason(Set<String> agentPool, AgentSpec spec) {
       var selection = spec.builtinModel();

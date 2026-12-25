@@ -20,8 +20,8 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckRequestDTO;
@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.time.Instant;
 import java.util.List;
@@ -64,10 +63,10 @@ class ConfigSyncServiceTest {
   private final ConfigSyncOutboundValidation outboundValidation =
       mock(ConfigSyncOutboundValidation.class);
   private final PluginRegistry pluginRegistry = ConfigSyncFixtures.registry();
-  private final RuntimeToolCatalog toolCatalog = mock(RuntimeToolCatalog.class);
+  private final HarnessCatalog toolCatalog = mock(HarnessCatalog.class);
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
-          TestCatalogSources.singleLease(toolCatalog),
+          toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           ConfigSyncFixtures.agentDependencies());
@@ -395,7 +394,7 @@ class ConfigSyncServiceTest {
     var testParser = ConfigSyncFixtures.parser(yaml, pluginRegistry);
     var testPlanner =
         new ConfigSyncPlanner(
-            TestCatalogSources.singleLease(toolCatalog),
+            toolCatalog,
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,
             agentDependencies);

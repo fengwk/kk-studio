@@ -633,7 +633,7 @@ class ToolResultFinalizerTest {
   /** 终态化器按模型可见 name 识别可信内置 read；该 name 与内置 read 工具常量一致，是加宽预算的唯一入口。 */
   @Test
   void builtinReadIdentityIsTheTrustedNameTheFinalizerWidens() {
-    // 工具身份就是模型可见 name：CompositeRuntimeToolCatalog 对跨源/同源同名 fail-closed，
+    // 工具身份就是模型可见 name：进程内固定目录保证工具名唯一，
     // 因此 "read" 只能解析到内置 read 工具，任意 MCP 同名工具无法借此放宽预算。
     assertEquals("read", FileTool.READ_NAME);
   }
