@@ -291,30 +291,6 @@ export function projectEntryRecord(
         ], entry.createdAt),
       }
     }
-    case 'FORK': {
-      const mode = getString(payload.mode)
-      const sourceEntryId = getString(payload.sourceEntryId)
-      const sourceThreadId = getString(payload.sourceThreadId)
-      return {
-        ...base,
-        kind: 'FORK',
-        status: 'completed',
-        title: 'FORK',
-        summary: [mode, sourceEntryId].filter(Boolean).join(' · '),
-        details: withTime([
-          ...base.details,
-          ...(mode
-            ? [{ label: translate('ai.runtime.event.detail.forkMode'), value: mode }]
-            : []),
-          ...(sourceEntryId
-            ? [{ label: translate('ai.runtime.event.detail.sourceEntryId'), value: sourceEntryId }]
-            : []),
-          ...(sourceThreadId
-            ? [{ label: translate('ai.runtime.notification.entry.source'), value: sourceThreadId }]
-            : []),
-        ], entry.createdAt),
-      }
-    }
     case 'MESSAGE': {
       const message = asRecord(payload.message)
       const role = getString(message.role)

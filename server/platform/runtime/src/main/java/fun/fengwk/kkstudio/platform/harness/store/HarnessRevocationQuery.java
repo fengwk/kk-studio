@@ -36,7 +36,7 @@ public class HarnessRevocationQuery {
           from candidate_threads t join harness_entry e on e.id = t.head_entry_id
           union all
           select p.thread_id, e.parent_entry_id, e.kind, e.payload,
-                 p.passed_non_control or p.kind not in ('NOTIFICATION','SETTINGS','FORK','NATIVE_COMPACTION')
+                 p.passed_non_control or p.kind not in ('NOTIFICATION','SETTINGS','NATIVE_COMPACTION')
           from head_path p join harness_entry e on e.id = p.parent_entry_id
           where p.kind not in ('TURN_START','TURN_END','ROOT')
       ), active as (

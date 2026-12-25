@@ -1,1 +1,0 @@
-This conversation was forked into a new conversation. Earlier tool calls and background tasks will not resume or report here. Subagent thread IDs inherited from history are no longer valid. The new conversation starts with the copied message context; earlier actions remain only in the source conversation.

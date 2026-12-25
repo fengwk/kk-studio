@@ -83,13 +83,7 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
         outcome: 'COMPLETED',
         continueModel: true,
       }, '00000000-0000-4000-8000-000000000013'),
-      entry('00000000-0000-4000-8000-000000000014', 'FORK', {
-        mode: 'BRANCH',
-        sourceEntryId: CUT_ID,
-        sourceThreadId: null,
-      }, CUT_ID),
-      entry(TURN_START_ID, 'TURN_START', { reason: 'INPUT' },
-        '00000000-0000-4000-8000-000000000014'),
+      entry(TURN_START_ID, 'TURN_START', { reason: 'INPUT' }, CUT_ID),
       entry('00000000-0000-4000-8000-000000000015', 'CUSTOM_MESSAGE', {
         message: {
           role: 'USER',

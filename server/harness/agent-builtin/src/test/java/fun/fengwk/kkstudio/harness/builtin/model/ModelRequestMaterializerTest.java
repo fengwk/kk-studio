@@ -32,8 +32,6 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.ForkMode;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -132,74 +130,64 @@ class ModelRequestMaterializerTest {
   private static final ModelRequestSpecJsonCodec CODEC = new ModelRequestSpecJsonCodec();
 
   @Test
-  void localCloudLocalBaselinesDoNotLeakIntoCloudRequestsIncludingBranchHistory() {
+  void localCloudLocalBaselinesDoNotLeakIntoCloudRequests() {
     var local =
         new BranchSettings(
             UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
             new ExecutionSelection("local", "{}"));
-    for (boolean branch : List.of(false, true)) {
-      List<Entry> entries = new ArrayList<>();
-      entries.add(entry(1, 0, new RootPayload(local)));
-      entries.add(
-          entry(
-              2,
-              1,
-              new SystemPayload(
-                  Map.of("platform", "PRIVATE_LOCAL_PLATFORM", "4-skills", "PRIVATE_LOCAL_SKILLS"),
-                  List.of(),
-                  List.of(),
-                  true)));
-      entries.add(entry(3, 2, start(TurnStartReason.INPUT, local, OWNER, null)));
-      entries.add(entry(4, 3, user("local question")));
-      entries.add(entry(5, 4, assistant("local answer")));
-      entries.add(
-          entry(6, 5, new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null, null)));
-      long head = 6;
-      if (branch) {
-        entries.add(entry(7, head, ForkPayload.branch(id(6))));
-        head = 7;
-      }
-      entries.add(
-          entry(
-              8,
-              head,
-              new SystemPayload(Map.of("agent", "CLOUD_ROLE"), List.of(), List.of(), true)));
-      entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
-      entries.add(entry(10, 9, user("cloud question")));
-      var cloudPath = new EntryPath(entries);
-      assertTrue(cloudPath.systemContext("local").isEmpty());
-      var request =
-          MATERIALIZER.materialize(
-              cloudPath,
-              spec(
-                  ProviderType.OPENAI,
-                  descriptor(),
-                  variant(),
-                  1024,
-                  "CLOUD_ROLE",
-                  List.of(),
-                  List.of()));
-      assertEquals("CLOUD_ROLE", request.systemInstruction());
-      String snapshot = request.systemInstruction() + request.messages();
-      assertFalse(snapshot.contains("PRIVATE_LOCAL_PLATFORM"));
-      assertFalse(snapshot.contains("PRIVATE_LOCAL_SKILLS"));
-      assertTrue(snapshot.contains("local answer"));
-      entries.add(entry(11, 10, assistant("cloud answer")));
-      entries.add(
-          entry(12, 11, new TurnEndPayload(id(9), TurnEndOutcome.COMPLETED, false, null, null)));
-      entries.add(
-          entry(
-              13,
-              12,
-              new SystemPayload(
-                  Map.of("platform", "NEW_LOCAL_PLATFORM"), List.of(), List.of(), true)));
-      entries.add(entry(14, 13, start(TurnStartReason.INPUT, local, OWNER, null)));
-      var localPath = new EntryPath(entries);
-      assertTrue(localPath.systemContext("builtin").isEmpty());
-      assertEquals(
-          Map.of("platform", "NEW_LOCAL_PLATFORM"),
-          localPath.systemContext("local").orElseThrow().sections());
-    }
+    List<Entry> entries = new ArrayList<>();
+    entries.add(entry(1, 0, new RootPayload(local)));
+    entries.add(
+        entry(
+            2,
+            1,
+            new SystemPayload(
+                Map.of("platform", "PRIVATE_LOCAL_PLATFORM", "4-skills", "PRIVATE_LOCAL_SKILLS"),
+                List.of(),
+                List.of(),
+                true)));
+    entries.add(entry(3, 2, start(TurnStartReason.INPUT, local, OWNER, null)));
+    entries.add(entry(4, 3, user("local question")));
+    entries.add(entry(5, 4, assistant("local answer")));
+    entries.add(
+        entry(6, 5, new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(
+        entry(8, 6, new SystemPayload(Map.of("agent", "CLOUD_ROLE"), List.of(), List.of(), true)));
+    entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(10, 9, user("cloud question")));
+    var cloudPath = new EntryPath(entries);
+    assertTrue(cloudPath.systemContext("local").isEmpty());
+    var request =
+        MATERIALIZER.materialize(
+            cloudPath,
+            spec(
+                ProviderType.OPENAI,
+                descriptor(),
+                variant(),
+                1024,
+                "CLOUD_ROLE",
+                List.of(),
+                List.of()));
+    assertEquals("CLOUD_ROLE", request.systemInstruction());
+    String snapshot = request.systemInstruction() + request.messages();
+    assertFalse(snapshot.contains("PRIVATE_LOCAL_PLATFORM"));
+    assertFalse(snapshot.contains("PRIVATE_LOCAL_SKILLS"));
+    assertTrue(snapshot.contains("local answer"));
+    entries.add(entry(11, 10, assistant("cloud answer")));
+    entries.add(
+        entry(12, 11, new TurnEndPayload(id(9), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(
+        entry(
+            13,
+            12,
+            new SystemPayload(
+                Map.of("platform", "NEW_LOCAL_PLATFORM"), List.of(), List.of(), true)));
+    entries.add(entry(14, 13, start(TurnStartReason.INPUT, local, OWNER, null)));
+    var localPath = new EntryPath(entries);
+    assertTrue(localPath.systemContext("builtin").isEmpty());
+    assertEquals(
+        Map.of("platform", "NEW_LOCAL_PLATFORM"),
+        localPath.systemContext("local").orElseThrow().sections());
   }
 
   /** 成员切换使用各自冻结的留存档位及实际 Session 身份，之后变更配置来源不影响快照。 */
@@ -968,7 +956,7 @@ class ModelRequestMaterializerTest {
         null);
   }
 
-  /** 切点前 assistant 所在的完整历史 + FORK + 分支 instruction。 */
+  /** 切点前 assistant 所在的完整历史 + 分支 instruction。 */
   private static List<Entry> branchPath(Instant instructionAt, AssistantMessageMetadata metadata) {
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
@@ -989,16 +977,9 @@ class ModelRequestMaterializerTest {
         entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
     entries.add(
         new Entry(
-            id(6L),
-            id(100L),
-            id(5L),
-            new ForkPayload(ForkMode.BRANCH, id(4L), id(99L)),
-            instructionAt));
-    entries.add(
-        new Entry(
             id(7L),
             id(100L),
-            id(6L),
+            id(5L),
             new SettingsPayload(
                 new BranchSettings(
                     UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
@@ -1397,9 +1378,8 @@ class ModelRequestMaterializerTest {
     entries.add(entry(15, 14, new CompactionPayload("summary-of-A", null)));
     entries.add(
         entry(16, 15, new TurnEndPayload(id(14L), TurnEndOutcome.COMPLETED, true, null, null)));
-    // Second compaction child branch forked at first compaction turn end (id(16))
-    entries.add(entry(17, 16, ForkPayload.branch(id(16L))));
-    entries.add(entry(18, 17, new SettingsPayload(SETTINGS, OWNER)));
+    // Second compaction child branch cut at first compaction turn end (id(16))
+    entries.add(entry(18, 16, new SettingsPayload(SETTINGS, OWNER)));
     entries.add(entry(19, 18, resolvedStart(TurnStartReason.COMPACTION_BRANCH_INPUT, null)));
     entries.add(
         entry(
@@ -1416,27 +1396,26 @@ class ModelRequestMaterializerTest {
         MATERIALIZER.materialize(new EntryPath(entries), liveSpec(bashBinding()));
     List<ProviderMessage> messages = request.messages();
 
-    assertEquals(7, messages.size());
+    assertEquals(6, messages.size());
     assertEquals(CompactionPrompts.compactedContext("summary-of-A"), textOf(messages.get(0)));
     assertEquals("turn-B-user", textOf(messages.get(1)));
     assertEquals("turn-B-reply", textOf(messages.get(2)));
     assertEquals("turn-C-user", textOf(messages.get(3)));
     assertEquals("turn-C-reply", textOf(messages.get(4)));
-    assertEquals(ForkPayload.NOTICE, textOf(messages.get(5)));
-    assertEquals(CompactionBranchPrompts.instruction(1024), textOf(messages.get(6)));
+    assertEquals(CompactionBranchPrompts.instruction(1024), textOf(messages.get(5)));
     assertFalse(messages.stream().anyMatch(m -> textOf(m).contains("turn-A")));
   }
 
   /**
-   * 测试意图：增量 SYSTEM 变更遇到 CustomMessagePayload、NotificationPayload 与 ForkPayload 等用户侧输入时，均按 USER ->
-   * SYSTEM -> ASSISTANT 顺序紧随用户侧消息之后排空，且可被 Anthropic 请求编码器正常编码。
+   * 测试意图：增量 SYSTEM 变更遇到自定义消息、系统通知与用户消息等用户侧输入时，均按 USER -> SYSTEM -> ASSISTANT 顺序紧随用户侧消息之后排空，且可被
+   * Anthropic 请求编码器正常编码。
    */
   @Test
   void userSidePayloadsDrainIncrementalSystemChangesInUserThenSystemOrder() throws Exception {
     ToolBinding baselineTool = bashBinding();
     ToolBinding toolAfterCustom = toolBinding("grep");
     ToolBinding toolAfterNotification = toolBinding("find");
-    ToolBinding toolAfterFork = toolBinding("edit");
+    ToolBinding toolAfterUser = toolBinding("edit");
 
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
@@ -1495,16 +1474,15 @@ class ModelRequestMaterializerTest {
     entries.add(
         entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null, null)));
 
-    // 3) ForkPayload + Incremental SYSTEM + TurnStart(INPUT) + USER + ASSISTANT
-    entries.add(entry(18, 16, ForkPayload.branch(id(16L))));
+    // 3) Incremental SYSTEM + USER + ASSISTANT
     entries.add(
         entry(
             17,
-            18,
-            new SystemPayload(Map.of(), List.of(definitionOf(toolAfterFork)), List.of(), false)));
+            16,
+            new SystemPayload(Map.of(), List.of(definitionOf(toolAfterUser)), List.of(), false)));
     entries.add(entry(19, 17, resolvedStart(TurnStartReason.INPUT, null)));
-    entries.add(entry(20, 19, user("after fork")));
-    entries.add(entry(21, 20, assistant("fork reply")));
+    entries.add(entry(20, 19, user("user input")));
+    entries.add(entry(21, 20, assistant("user reply")));
 
     ModelRequestSpec spec =
         spec(
@@ -1520,7 +1498,7 @@ class ModelRequestMaterializerTest {
                 true),
             variant(),
             1024,
-            List.of(baselineTool, toolAfterCustom, toolAfterNotification, toolAfterFork),
+            List.of(baselineTool, toolAfterCustom, toolAfterNotification, toolAfterUser),
             List.of(),
             null,
             Map.of("agent", "[agent] base"));
@@ -1537,12 +1515,10 @@ class ModelRequestMaterializerTest {
             ProviderMessageRole.SYSTEM,
             ProviderMessageRole.ASSISTANT,
             ProviderMessageRole.USER,
-            ProviderMessageRole.USER,
             ProviderMessageRole.SYSTEM,
             ProviderMessageRole.ASSISTANT),
         request.messages().stream().map(ProviderMessage::role).toList());
-    assertEquals(ForkPayload.NOTICE, textOf(request.messages().get(8)));
-    assertEquals("after fork", textOf(request.messages().get(9)));
+    assertEquals("user input", textOf(request.messages().get(8)));
 
     ProviderDescriptor provider =
         new ProviderDescriptor(

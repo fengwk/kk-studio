@@ -17,7 +17,7 @@ import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 setLocale('zh-CN')
 
-/** 分支视图只从这些规范 UUID 加载：切点是分支 FORK 的父 Entry。 */
+/** 分支视图只从这些规范 UUID 加载：切点是分支第一条 Entry 的父 Entry。 */
 const RUNNING_CHILD_ID = '00000000-0000-4000-8000-000000000010'
 const RUNNING_CUT_ID = '00000000-0000-4000-8000-000000000011'
 const RETAINED_USER_ID = '00000000-0000-4000-8000-000000000002'

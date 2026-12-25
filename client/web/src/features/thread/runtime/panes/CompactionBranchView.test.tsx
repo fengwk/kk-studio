@@ -88,7 +88,7 @@ function snapshot(
     },
     entries: [
       entry(ROOT_ENTRY_ID, 'ROOT', {}, null, null),
-      entry(CUT_ID, 'FORK', { mode: 'BRANCH', sourceEntryId: ROOT_ENTRY_ID, sourceThreadId: ROOT_ID }, null, ROOT_ENTRY_ID),
+      entry(CUT_ID, 'TURN_END', { turnStartEntryId: ROOT_ENTRY_ID, outcome: 'COMPLETED', continueModel: false }, null, ROOT_ENTRY_ID),
       entry(INSTRUCTION_ID, 'CUSTOM_MESSAGE', {
         message: { role: 'USER', contents: [{ type: 'text', text: INSTRUCTION }] },
       }, null, CUT_ID),

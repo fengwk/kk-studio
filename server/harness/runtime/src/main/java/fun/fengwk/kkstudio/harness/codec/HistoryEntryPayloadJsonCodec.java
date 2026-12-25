@@ -24,8 +24,6 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
-import fun.fengwk.kkstudio.harness.api.history.ForkMode;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.JsonObjects;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
@@ -101,8 +99,6 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> COMPACTION_FIELDS =
       orderedSet("summaryText", "assistantMetadata");
   private static final Set<String> SETTINGS_FIELDS = orderedSet("settings", "ownerThreadId");
-  private static final Set<String> FORK_FIELDS =
-      orderedSet("mode", "sourceEntryId", "sourceThreadId");
   private static final Set<String> TURN_END_FIELDS =
       orderedSet("turnStartEntryId", "outcome", "continueModel", "reason", "closeRequestId");
   private static final Set<String> ERROR_FIELDS = orderedSet("code", "message");
@@ -155,7 +151,6 @@ public final class HistoryEntryPayloadJsonCodec {
       case TurnEndPayload value -> encodeTurnEnd(value);
       case NotificationPayload value -> encodeNotification(value);
       case SettingsPayload value -> encodeSettings(value);
-      case ForkPayload value -> encodeFork(value);
     };
   }
 
@@ -197,7 +192,6 @@ public final class HistoryEntryPayloadJsonCodec {
       case TURN_END -> decodeTurnEnd(value);
       case NOTIFICATION -> decodeNotification(value);
       case SETTINGS -> decodeSettings(value);
-      case FORK -> decodeFork(value);
     };
   }
 
@@ -365,18 +359,6 @@ public final class HistoryEntryPayloadJsonCodec {
     ObjectNode node = NODES.objectNode();
     node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
     node.put("ownerThreadId", value.ownerThreadId().toString());
-    return node;
-  }
-
-  private static ObjectNode encodeFork(ForkPayload value) {
-    ObjectNode node = NODES.objectNode();
-    node.put("mode", value.mode().name());
-    node.put("sourceEntryId", value.sourceEntryId().toString());
-    if (value.sourceThreadId() == null) {
-      node.putNull("sourceThreadId");
-    } else {
-      node.put("sourceThreadId", value.sourceThreadId().toString());
-    }
     return node;
   }
 
@@ -646,15 +628,6 @@ public final class HistoryEntryPayloadJsonCodec {
     return new SettingsPayload(
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "SETTINGS.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "SETTINGS"));
-  }
-
-  private static ForkPayload decodeFork(JsonNode value) {
-    ObjectNode node = object(value, "FORK");
-    JsonCodecSupport.requireFields(node, FORK_FIELDS, "FORK");
-    return new ForkPayload(
-        readEnum(ForkMode.class, JsonCodecSupport.text(node, "mode"), "FORK.mode"),
-        HistoryValueCodecs.requiredPositiveId(node, "sourceEntryId", "FORK"),
-        HistoryValueCodecs.nullablePositiveId(node, "sourceThreadId", "FORK"));
   }
 
   private static AssistantError decodeError(JsonNode value) {

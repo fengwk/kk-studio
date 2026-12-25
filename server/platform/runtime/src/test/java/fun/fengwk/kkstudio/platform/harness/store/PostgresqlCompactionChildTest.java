@@ -55,7 +55,6 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
@@ -613,7 +612,7 @@ class PostgresqlCompactionChildTest {
     // 父线程没有 ModelInvocation
     assertTrue(findModelInvocationByTurn(parentId, compactionStartEntry.id()).isEmpty());
 
-    // 子 Thread 复用主 Session 与共享切点前缀，只追加 FORK / SETTINGS，不创建 ROOT 或复制 Entry。
+    // 子 Thread 复用主 Session 与共享切点前缀，只追加 SETTINGS，不创建 ROOT 或复制 Entry。
     store.transaction(
         tx -> {
           ThreadState parentThread = tx.threads().lock(parentId).orElseThrow();
@@ -631,9 +630,7 @@ class PostgresqlCompactionChildTest {
           assertEquals(
               ownerPath.entries().subList(0, cutIndex + 1),
               childPath.entries().subList(0, cutIndex + 1));
-          assertInstanceOf(ForkPayload.class, childPath.entries().get(cutIndex + 1).payload());
-          ForkPayload fork = (ForkPayload) childPath.entries().get(cutIndex + 1).payload();
-          assertEquals(compaction.cutEntryId(), fork.sourceEntryId());
+          assertEquals(cutIndex + 2, childPath.entries().size());
           assertEquals(
               childThreadId, ((SettingsPayload) childPath.head().payload()).ownerThreadId());
 
@@ -806,6 +803,30 @@ class PostgresqlCompactionChildTest {
       }
     }
     return text.toString();
+  }
+
+  /** 摘要交还给原 Thread，那里的后台任务与子代理仍然有效；压缩请求只在切点前的历史之后追加压缩指令。 */
+  @Test
+  void compactionRequestAppendsOnlyTheInstructionToTheHistory() {
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
+    UUID parentId = baseline.threadId();
+    seedUserCommand(parentId, "queued input");
+    requestThreadWork(parentId);
+    processNext(parentId);
+    UUID childThreadId = compactionChildOf(parentId).childThreadId();
+    processNext(childThreadId);
+
+    ProviderRequest request =
+        new ModelRequestMaterializer()
+            .materialize(
+                path(childThreadId), findModel(openChildModel(childThreadId)).requestSpec());
+
+    assertEquals(
+        List.of(
+            "historical user " + "h".repeat(50_000),
+            "historical assistant " + "a".repeat(50_000),
+            CompactionBranchPrompts.instruction(frozenOutputBudget(parentId))),
+        request.messages().stream().map(PostgresqlCompactionChildTest::messageText).toList());
   }
 
   /** Session 深删闭包同时删除同 Session 的 COMPACTION 分支，不残留 Thread 或 Entry。 */

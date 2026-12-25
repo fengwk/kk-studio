@@ -1117,18 +1117,6 @@ export const chatCatalog = {
     'en-US': 'Earlier messages are summarized above',
     'zh-CN': '以上内容已压缩为摘要',
   },
-  'ai.runtime.entry.forkTitle': {
-    'en-US': 'Thread forked',
-    'zh-CN': '已从历史切点分叉',
-  },
-  'ai.runtime.entry.forkBranchTitle': {
-    'en-US': 'Branched from history',
-    'zh-CN': '已从历史切点创建分支',
-  },
-  'ai.runtime.entry.forkSessionTitle': {
-    'en-US': 'Forked to new session',
-    'zh-CN': '已从历史切点复制为新会话',
-  },
   'ai.runtime.event.list': {
     'en-US': 'Events',
     'zh-CN': '事件',
@@ -1393,14 +1381,6 @@ export const chatCatalog = {
   'ai.runtime.event.detail.cost': {
     'en-US': 'Cost',
     'zh-CN': '费用',
-  },
-  'ai.runtime.event.detail.forkMode': {
-    'en-US': 'Fork mode',
-    'zh-CN': '分叉模式',
-  },
-  'ai.runtime.event.detail.sourceEntryId': {
-    'en-US': 'Source entry ID',
-    'zh-CN': '来源 Entry ID',
   },
   'ai.runtime.event.status.PENDING': {
     'en-US': 'Pending',

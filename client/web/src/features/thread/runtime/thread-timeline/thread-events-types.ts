@@ -21,7 +21,6 @@ type ThreadEventKind =
   | 'TOOL_CALL'
   | 'TOOL_RESULT'
   | 'NOTIFICATION'
-  | 'FORK'
   | 'MODEL_ATTEMPT_FAILURE'
   | 'ASSISTANT_ERROR'
   | 'ASSISTANT_ABORTED'

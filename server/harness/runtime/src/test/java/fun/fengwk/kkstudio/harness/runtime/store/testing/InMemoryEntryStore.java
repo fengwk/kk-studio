@@ -9,9 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -129,7 +127,7 @@ final class InMemoryEntryStore implements EntryStore {
     UUID cursor = headEntryId;
     while (cursor != null) {
       Entry entry = tx.requireExistingEntry(cursor);
-      if (nonControl == null && !isControl(entry)) {
+      if (nonControl == null && !entry.payload().type().isControl()) {
         nonControl = entry;
         referencedResolved = !(entry.payload() instanceof TurnEndPayload);
       }
@@ -198,12 +196,6 @@ final class InMemoryEntryStore implements EntryStore {
       cursor = entry.payload().type().isRoot() ? null : entry.parentEntryId();
     }
     return false;
-  }
-
-  private static boolean isControl(Entry entry) {
-    return entry.payload() instanceof NotificationPayload
-        || entry.payload() instanceof SettingsPayload
-        || entry.payload() instanceof ForkPayload;
   }
 
   private static BranchSettings settingsOf(Entry entry) {
