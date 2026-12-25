@@ -19,9 +19,6 @@ export type IdeReconcileReason =
   | 'focus'
   | 'connection'
   | 'restore'
-  | 'queued'
-  | 'read-stale'
-  | 'outcome-unknown'
   | 'directory'
   | 'retry'
 

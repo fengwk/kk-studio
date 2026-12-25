@@ -21,7 +21,7 @@ interface IdeViewCommandsOptions {
   ) => IdeViewState | null
   commitViews: (next: Record<string, IdeViewState>) => void
   /** 关闭成功后丢弃该视图的快照记录。 */
-  forgetView: (daemonInstanceId: string, viewId: string) => void
+  forgetView: (viewId: string) => void
   writeSession: () => boolean
   registerUsageNow: (override: {
     environmentId: string
@@ -46,6 +46,7 @@ export function useIdeCloseCommands({
   async function closeView(viewId: string, discard: boolean): Promise<IdeCloseResult> {
     const view = viewsRef.current[viewId]
     if (view == null) {
+      forgetView(viewId)
       return { ok: true, requiresForceConfirmation: false }
     }
     if (
@@ -58,6 +59,7 @@ export function useIdeCloseCommands({
     ) {
       const next = { ...viewsRef.current }
       delete next[viewId]
+      forgetView(viewId)
       commitViews(next)
       writeSession()
       registerUsageQuiet()
@@ -102,7 +104,7 @@ export function useIdeCloseCommands({
       }
       const next = { ...viewsRef.current }
       delete next[viewId]
-      forgetView(view.daemonInstanceId, view.viewId)
+      forgetView(view.viewId)
       commitViews(next)
       writeSession()
       registerUsageQuiet()

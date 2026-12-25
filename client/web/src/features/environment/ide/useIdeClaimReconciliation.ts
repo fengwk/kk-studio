@@ -143,11 +143,7 @@ export function useIdeClaimReconciliation({
   const lastSessionStatusRef = useRef(session.status)
   const lastIdentityRef = useRef<string | null>(null)
   const lastEnvironmentReadyRef = useRef(new Map<string, boolean>())
-  const actionsRef = useRef<{
-    reconcileAll: () => void
-    withdrawUsage: () => void
-    restoreUsage: () => void
-  } | null>(null)
+  const actionsRef = useRef<{ reconcileAll: () => void } | null>(null)
 
   const { views, viewsRef, commitViews, updateView, startAttempt } =
     useIdeViewStore(mountedRef, initial)
@@ -235,25 +231,16 @@ export function useIdeClaimReconciliation({
   const { startTiming, beginClaimTiming, recordAckTiming, recordOpenTiming, clearTiming,
     clearWorkbenchTimeout, clearAllWorkbenchTimeouts, armWorkbenchTimeout,
     handleIframeLoaded, handleIframeError, handleWorkbenchReady } = readiness
-  const { closeView: closeEnvironmentRaw, dismissCloseError } = useIdeCloseCommands({
+  const { closeView: closeEnvironment, dismissCloseError } = useIdeCloseCommands({
     viewsRef,
     sessionRef,
     updateView,
     commitViews,
-    forgetView: (_daemonInstanceId, viewId) => {
-      discardViewResources(viewId)
-    },
+    forgetView: discardViewResources,
     writeSession,
     registerUsageNow,
     registerUsageQuiet,
   })
-  const closeEnvironment: typeof closeEnvironmentRaw = async (viewId, discard) => {
-    const result = await closeEnvironmentRaw(viewId, discard)
-    if (result.ok) {
-      discardViewResources(viewId)
-    }
-    return result
-  }
   const { changeDirectory } = useIdeDirectoryCommand({
     viewsRef,
     sessionRef,
@@ -1100,11 +1087,7 @@ export function useIdeClaimReconciliation({
   }
 
   // eslint-disable-next-line react-hooks/refs -- 渲染期闭包镜像，供父组件挂载的生命周期引用使用
-  actionsRef.current = {
-    reconcileAll,
-    withdrawUsage,
-    restoreUsage,
-  }
+  actionsRef.current = { reconcileAll }
 
   useEffect(() => {
     invalidateOperations()
