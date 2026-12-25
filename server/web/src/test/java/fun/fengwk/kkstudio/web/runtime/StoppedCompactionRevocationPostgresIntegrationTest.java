@@ -397,7 +397,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   }
 
   @Test
-  void idleManualCompactionUsesBranchModelOverrideWhenDefaultModelIsUnavailable() throws Exception {
+  void idleManualCompactionUsesBranchModelOverrideWhenDefaultModelIsTooSmall() throws Exception {
     UUID defaultModelId =
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
@@ -439,7 +439,10 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     submitTurn(threadId, "word ".repeat(8_000), overrideModelId);
     await(() -> closedInputTurns(threadId) == 2, "second override source turn");
     stopDispatcherAndAwaitWork(threadId);
-    jdbc.update("update model set config = '{}'::jsonb where id = ?", defaultModelId);
+    jdbc.update(
+        "update model set config = config || '{\"limit\": {\"context\": 1000, \"output\": 100}}'::jsonb"
+            + " where id = ?",
+        defaultModelId);
 
     UUID expectedHead = threadHead(threadId);
     mvc.perform(

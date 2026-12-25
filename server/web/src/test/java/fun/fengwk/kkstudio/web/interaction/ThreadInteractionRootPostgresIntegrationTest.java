@@ -73,6 +73,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -178,6 +179,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private static final String AGENT = "default-assistant";
   private static final String HASH = "a".repeat(64);
   private static final String ACTOR = "local-user";
+  private static final String MODEL_IDENTITY =
+      new FrozenModelIdentity(UUID.randomUUID(), UUID.randomUUID()).encode();
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
           UUID.fromString("00000000-0000-0000-0000-000000000001"), StudioRole.ADMIN);
@@ -1892,7 +1895,14 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        "provider",
+        MODEL_IDENTITY,
+        "model",
+        Set.of(ModelInputModality.TEXT),
+        true,
+        true,
+        false,
+        false);
   }
 
   // ------------------------------------------------------------------ reads / helpers
