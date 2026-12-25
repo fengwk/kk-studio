@@ -276,7 +276,8 @@ public class OpenCliHubClient implements AutoCloseable {
                 OpenCliHubProtocol.optionalNullableText(item, "downloadUrl")));
       }
     }
-    return new Execution(id, status, stdout, stderr, List.copyOf(resources));
+    boolean started = data.hasNonNull("startedAt");
+    return new Execution(id, status, stdout, stderr, List.copyOf(resources), started);
   }
 
   private static String firstText(String first, String second) {
@@ -348,7 +349,8 @@ public class OpenCliHubClient implements AutoCloseable {
       ExecutionStatus status,
       String stdout,
       String stderr,
-      List<ExecutionResource> resources) {}
+      List<ExecutionResource> resources,
+      boolean started) {}
 
   public record ExecutionResource(
       String fileName, String mimeType, long size, String contentUrl, String downloadUrl) {}

@@ -128,6 +128,7 @@ class OpenCliHubClientContractTest {
     assertEquals("/api/opencli/execute", requests.get(0).uri().getPath());
     assertEquals("e1", execution.id());
     assertEquals(ExecutionStatus.PENDING, execution.status());
+    assertFalse(execution.started());
     assertEquals("", execution.stdout());
     assertEquals("", execution.stderr());
     assertEquals(List.of(), execution.resources());
@@ -143,6 +144,19 @@ class OpenCliHubClientContractTest {
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(request -> jsonResponse(200, legacy)));
     assertEquals("exec-1", legacyClient.getExecution("exec-1", 0).id());
+  }
+
+  /** startedAt 只用于判定 Hub 是否曾启动执行；存在非空即视为已启动，null/缺失即未启动。 */
+  @Test
+  void parsesStartedAtPresenceForNeverStartedEvidence() {
+    for (String fields : List.of("\"startedAt\":null", "\"startedAt\":\"2026-01-01T00:00:00\"")) {
+      OpenCliHubClient client = clientReturning(jsonResponse(200, envelope(executionData(fields))));
+      Execution execution = client.getExecution("exec-1", 0);
+      assertEquals(fields.contains("2026"), execution.started());
+    }
+    OpenCliHubClient missingClient =
+        clientReturning(jsonResponse(200, envelope(executionData("\"resources\":[]"))));
+    assertFalse(missingClient.getExecution("exec-1", 0).started());
   }
 
   @Test

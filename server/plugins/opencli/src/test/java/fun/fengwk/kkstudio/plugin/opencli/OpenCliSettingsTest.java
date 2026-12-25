@@ -38,6 +38,7 @@ class OpenCliSettingsTest {
     assertFalse(s.seedance().enabled());
     assertNull(s.seedance().workspaceId());
     assertEquals(0, s.seedance().retry());
+    assertNull(s.seedance().maxCredits());
     assertEquals(600000L, s.seedance().hubExecutionTimeoutMillis());
     assertEquals(30000L, s.seedance().statusPollIntervalMillis());
     assertEquals(1800000L, s.seedance().maxWaitMillis());
@@ -53,7 +54,7 @@ class OpenCliSettingsTest {
             60000L,
             150000L,
             new OpenCliSettings.GptImage2(true, 600, 700000L, 1000000L),
-            new OpenCliSettings.Seedance(true, "ws-1", 2, 500000L, 20000L, 1000000L));
+            new OpenCliSettings.Seedance(true, "ws-1", 2, null, 500000L, 20000L, 1000000L));
 
     assertTrue(settings.enabled());
     assertEquals("https://hub.example.com", settings.baseUrl());
@@ -120,24 +121,36 @@ class OpenCliSettingsTest {
 
   @Test
   void seedanceValidation() {
-    assertThatThrownBy(() -> new OpenCliSettings.Seedance(true, null, 0, 600000L, 30000L, 1800000L))
+    assertThatThrownBy(
+            () -> new OpenCliSettings.Seedance(true, null, 0, null, 600000L, 30000L, 1800000L))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("seedance.workspaceId is required when seedance is enabled");
 
     for (String invalidWs : List.of("", "a".repeat(257), " ws ")) {
       assertThatThrownBy(
-              () -> new OpenCliSettings.Seedance(false, invalidWs, 0, 600000L, 30000L, 1800000L))
+              () ->
+                  new OpenCliSettings.Seedance(
+                      false, invalidWs, 0, null, 600000L, 30000L, 1800000L))
           .isInstanceOf(IllegalArgumentException.class);
     }
     assertDoesNotThrow(
-        () -> new OpenCliSettings.Seedance(false, "a".repeat(256), 0, 600000L, 30000L, 1800000L));
+        () ->
+            new OpenCliSettings.Seedance(
+                false, "a".repeat(256), 0, null, 600000L, 30000L, 1800000L));
+    assertDoesNotThrow(
+        () -> new OpenCliSettings.Seedance(false, null, 0, 0, 600000L, 30000L, 1800000L));
+    assertThatThrownBy(
+            () -> new OpenCliSettings.Seedance(false, null, 0, -1, 600000L, 30000L, 1800000L))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("maxCredits must be between 0 and 2147483647");
 
     assertBound(0L, 5L, "retry", r -> seed(r, 0));
     assertBound(1000L, 1800000L, "hubExecutionTimeoutMillis", e -> seed(e, 1));
     assertBound(1L, 300000L, "statusPollIntervalMillis", p -> seed(p, 2));
     assertBound(1000L, 14400000L, "maxWaitMillis", w -> seed(w, 3));
 
-    assertThatThrownBy(() -> new OpenCliSettings.Seedance(false, null, 0, 600000L, 50000L, 50000L))
+    assertThatThrownBy(
+            () -> new OpenCliSettings.Seedance(false, null, 0, null, 600000L, 50000L, 50000L))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("seedance.statusPollIntervalMillis must be less than maxWaitMillis");
   }
@@ -149,7 +162,10 @@ class OpenCliSettingsTest {
         .put("baseUrl", "https://hub.kkstudio.fun")
         .put("connectTimeoutMillis", 6000L);
     ((ObjectNode) node.get("gptImage2")).put("paidEnabled", true);
-    ((ObjectNode) node.get("seedance")).put("enabled", true).put("workspaceId", "ws-prod");
+    ((ObjectNode) node.get("seedance"))
+        .put("enabled", true)
+        .put("workspaceId", "ws-prod")
+        .put("maxCredits", 15);
 
     OpenCliSettings settings = OpenCliSettings.parse(node.toString());
     assertTrue(settings.enabled());
@@ -158,11 +174,13 @@ class OpenCliSettingsTest {
     assertTrue(settings.gptImage2().paidEnabled());
     assertTrue(settings.seedance().enabled());
     assertEquals("ws-prod", settings.seedance().workspaceId());
+    assertEquals(15, settings.seedance().maxCredits());
 
     OpenCliSettings defaultResolved = OpenCliSettings.parse(defaultJsonNode().toString());
     assertFalse(defaultResolved.enabled());
     assertNull(defaultResolved.baseUrl());
     assertNull(defaultResolved.seedance().workspaceId());
+    assertNull(defaultResolved.seedance().maxCredits());
   }
 
   @Test
@@ -226,6 +244,7 @@ class OpenCliSettingsTest {
         false,
         null,
         idx == 0 ? (int) v : 0,
+        null,
         idx == 1 ? v : 600000L,
         idx == 2 ? v : 1L,
         idx == 3 ? v : 1800000L);

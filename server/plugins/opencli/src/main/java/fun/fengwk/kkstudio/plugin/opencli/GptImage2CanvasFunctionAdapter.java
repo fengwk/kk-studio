@@ -135,12 +135,7 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
   public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     preflight(run);
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
-    OpenCliAdapterState.bindSubmission(run, state, hubOrigin);
-    String executionId =
-        OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
-    if (executionId != null) {
-      return;
-    }
+    OpenCliAdapterState.bindSubmission(state, hubOrigin);
     OpenCliReferenceUploader.UploadResult uploadResult = uploader.uploadAll(context, run, state);
     List<OpenCliAdapterState.UploadedInput> uploads = uploadResult.uploads();
     state = uploadResult.state();
@@ -154,8 +149,7 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
       log.warn("GPT Image submission outcome unknown type={}", failure.getClass().getSimpleName());
       throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
     }
-    executionId = submitted.id();
-    state.put(OpenCliAdapterState.EXECUTION_ID, executionId);
+    state.put(OpenCliAdapterState.EXECUTION_ID, submitted.id());
     context.checkpoint("GPT_IMAGE_POLLING", state);
   }
 

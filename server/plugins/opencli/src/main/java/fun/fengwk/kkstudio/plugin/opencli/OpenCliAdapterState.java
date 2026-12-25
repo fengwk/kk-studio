@@ -29,13 +29,17 @@ final class OpenCliAdapterState {
     return new LinkedHashMap<>(source);
   }
 
-  /** 仅全新的提交可绑定当前 Hub；不能给旧外部引用补猜来源。 */
-  static void bindSubmission(CanvasFunctionFrozenRun run, Map<String, Object> state, URI origin) {
-    if (origin != null && !run.submitted() && state.isEmpty()) {
-      state.put(HUB_ORIGIN, origin.toString());
-    } else {
-      requireOrigin(state, origin);
+  /** 仅全新的提交可绑定当前 Hub；已有状态不能再绑定或猜测来源。 */
+  static void bindSubmission(Map<String, Object> state, URI origin) {
+    if (origin == null) {
+      throw new CanvasFunctionUnknownException(
+          "OpenCLI Hub origin could not be verified; verify the external result manually");
     }
+    if (!state.isEmpty()) {
+      requireOrigin(state, origin);
+      return;
+    }
+    state.put(HUB_ORIGIN, origin.toString());
   }
 
   static boolean matchesOrigin(Map<String, Object> state, URI origin) {

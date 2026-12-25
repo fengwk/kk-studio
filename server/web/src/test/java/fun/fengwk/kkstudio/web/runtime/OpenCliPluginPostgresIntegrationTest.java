@@ -754,7 +754,7 @@ class OpenCliPluginPostgresIntegrationTest {
               transactions.start(canvasId, nodeId, requestId.toString(), version, PRINCIPAL);
               ClaimedRun original =
                   workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
-              // 只持久化旧提交的执行 ID，未确认的提交由生产 RESUME 推进为 SUBMITTED。
+              // 持久化提交前已写入的资产编号与原执行 ID；未确认的提交由生产 RESUME 推进为 SUBMITTED。
               transactions.beginSubmit(
                   codec.decode(original.run().stateJson()), original.leaseToken());
               transactions.checkpoint(
@@ -763,7 +763,10 @@ class OpenCliPluginPostgresIntegrationTest {
                   requestId,
                   original.leaseToken(),
                   "SEEDANCE_SUBMISSION_POLLING",
-                  Map.of("hubOrigin", hubOrigin, "executionId", executionId));
+                  Map.of(
+                      "hubOrigin", hubOrigin,
+                      "executionId", executionId,
+                      "assetId", assetId));
               assertTrue(
                   transactions.markUnknown(
                       nodeId, requestId, original.leaseToken(), "Submission outcome unknown"));
@@ -786,10 +789,14 @@ class OpenCliPluginPostgresIntegrationTest {
               assertEquals(CanvasFunctionSubmitState.SUBMITTED, frozen.submitState());
               assertEquals("SUBMITTED", frozen.stage());
               assertEquals(executionId, frozen.adapterState().get("executionId"));
+              assertEquals(assetId, frozen.adapterState().get("assetId"));
               context.getBean(CanvasFunctionWorker.class).run(resumed);
 
               assertEquals(
-                  List.of("GET /api/executions/" + executionId, "POST /api/opencli/execute"),
+                  List.of(
+                      "GET /api/executions/" + executionId,
+                      "POST /api/opencli/execute",
+                      "GET /api/executions/seedance-status-query"),
                   requests.stream()
                       .map(request -> request.method() + " " + request.path())
                       .toList());
@@ -802,6 +809,8 @@ class OpenCliPluginPostgresIntegrationTest {
               assertEquals(CanvasFunctionRunStatus.FAILED, terminal.status());
               assertEquals(
                   assetId, codec.decode(terminal.stateJson()).adapterState().get("assetId"));
+              assertFalse(
+                  codec.decode(terminal.stateJson()).adapterState().containsKey("executionId"));
             });
   }
 
@@ -823,32 +832,46 @@ class OpenCliPluginPostgresIntegrationTest {
                     body);
             requests.add(request);
             String responseId;
+            String responseStatus;
+            String startedAt;
             String stdout;
+            int httpStatus = 200;
             if (requests.size() == 1
                 && "GET".equals(request.method())
                 && ("/api/executions/" + executionId).equals(request.path())) {
               responseId = executionId;
-              stdout =
-                  "{\"status\":\"submitted\",\"submitted\":true,\"assetId\":\"" + assetId + "\"}";
+              responseStatus = "FAILED";
+              startedAt = "\"2026-01-01T00:00:00\"";
+              stdout = "\"\"";
             } else if (requests.size() == 2
                 && "POST".equals(request.method())
                 && "/api/opencli/execute".equals(request.path())
                 && isSeedanceStatusRequest(body, assetId)) {
               responseId = "seedance-status-query";
-              stdout = "{\"status\":\"cancelled\"}";
+              responseStatus = "PENDING";
+              startedAt = "null";
+              stdout = "null";
+              httpStatus = 202;
+            } else if (requests.size() == 3
+                && "GET".equals(request.method())
+                && "/api/executions/seedance-status-query".equals(request.path())) {
+              responseId = "seedance-status-query";
+              responseStatus = "SUCCEEDED";
+              startedAt = "\"2026-01-01T00:00:01\"";
+              stdout = HTTP_MAPPER.writeValueAsString("[{\"status\":\"cancelled\"}]");
             } else {
               exchange.sendResponseHeaders(400, -1);
               return;
             }
             byte[] response =
                 """
-            {"status":200,"code":"OK","success":true,"data":{"id":"%s","status":"SUCCEEDED",
-             "stdoutTruncated":false,"stderrTruncated":false,"stdout":%s,"resources":[]}}
+            {"status":200,"code":"OK","success":true,"data":{"id":"%s","status":"%s","stdoutTruncated":false,"stderrTruncated":false,"startedAt":%s,"stdout":%s,"resources":[]}}
             """
-                    .formatted(responseId, HTTP_MAPPER.writeValueAsString(stdout))
+                    .formatted(
+                        responseId, responseStatus, startedAt, stdout.isEmpty() ? "null" : stdout)
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, response.length);
+            exchange.sendResponseHeaders(httpStatus, response.length);
             exchange.getResponseBody().write(response);
           }
         });
@@ -863,9 +886,9 @@ class OpenCliPluginPostgresIntegrationTest {
       return false;
     }
     List<String> argv = args.valueStream().map(JsonNode::asString).toList();
-    int searchKey = argv.indexOf("--search_key");
+    int searchKey = argv.indexOf("--search-key");
     return searchKey >= 2
-        && searchKey == argv.lastIndexOf("--search_key")
+        && searchKey == argv.lastIndexOf("--search-key")
         && searchKey + 1 < argv.size()
         && argv.subList(0, 2).equals(List.of("jimeng-agent", "status"))
         && assetId.equals(argv.get(searchKey + 1))
