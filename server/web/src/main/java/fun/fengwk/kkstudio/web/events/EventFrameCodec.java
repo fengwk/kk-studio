@@ -117,10 +117,6 @@ final class EventFrameCodec {
     SubscriptionFrame(SubscriptionType type, ResourceKey resource) {
       this(type, resource, null, null, null);
     }
-
-    SubscriptionFrame(SubscriptionType type, ResourceKey resource, UUID afterEntryId) {
-      this(type, resource, afterEntryId, null, null);
-    }
   }
 
   record RefreshFrame(ResourceKey resource) implements ClientFrame {}

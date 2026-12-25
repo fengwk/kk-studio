@@ -144,7 +144,9 @@ class EventFrameCodecTest {
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE,
             THREAD_KEY,
-            UUID.fromString("00000000-0000-0000-0000-000000000007")),
+            UUID.fromString("00000000-0000-0000-0000-000000000007"),
+            null,
+            null),
         CODEC.decode(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
                 + THREAD

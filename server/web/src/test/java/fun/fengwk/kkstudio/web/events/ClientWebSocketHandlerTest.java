@@ -1255,11 +1255,15 @@ class ClientWebSocketHandlerTest {
   void heartbeatEnqueuesApplicationEventAndStopsAfterStreamClose() {
     connection = openEvents();
 
-    handler.heartbeat();
-
+    handler.heartbeatTick();
+    assertTrue(recorder.sent.isEmpty());
+    nowNanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(TEST_HEARTBEAT_INTERVAL_MILLIS));
+    handler.heartbeatTick();
     assertEquals(List.of("{\"type\":\"heartbeat\"}"), recorder.sent);
+
     connection.close();
-    handler.heartbeat();
+    nowNanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(TEST_HEARTBEAT_INTERVAL_MILLIS));
+    handler.heartbeatTick();
     assertEquals(1, recorder.sent.size());
   }
 
