@@ -90,7 +90,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
     ArgumentCaptor<TurnToolApprovalCommand> captor =
         ArgumentCaptor.forClass(TurnToolApprovalCommand.class);
     verify(interactionService, times(1)).decideApproval(eq(PRINCIPAL), captor.capture());
-    assertEquals(ToolApprovalDecision.DENIED, captor.getValue().decision());
+    assertEquals(ToolApprovalDecision.DENIED, captor.getValue().approval().decision());
     assertEquals("denied", captor.getValue().approval().reason());
     verifyNoInteractions(runtime);
   }
@@ -149,7 +149,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
     ArgumentCaptor<TurnToolApprovalCommand> captor =
         ArgumentCaptor.forClass(TurnToolApprovalCommand.class);
     verify(interactionService).decideApproval(eq(PRINCIPAL), captor.capture());
-    assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().decision());
+    assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().approval().decision());
     // 审批 actor 只能来自认证主体 userId，请求体不携带身份。
     assertEquals(PRINCIPAL.userId().toString(), captor.getValue().approval().actor());
   }
@@ -186,8 +186,8 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
         ArgumentCaptor.forClass(TurnToolApprovalCommand.class);
     verify(interactionService).decideApproval(eq(PRINCIPAL), captor.capture());
     assertEquals(childThreadId, captor.getValue().approval().threadId());
-    assertEquals(toolInvocationId, captor.getValue().invocationId());
-    assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().decision());
+    assertEquals(toolInvocationId, captor.getValue().approval().toolInvocationId());
+    assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().approval().decision());
     assertEquals(PRINCIPAL.userId().toString(), captor.getValue().approval().actor());
   }
 }
