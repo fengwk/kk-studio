@@ -10,7 +10,7 @@ import java.util.function.Function;
 /**
  * 子代理任务准入所需的、无法从 {@link SubagentTaskRequest} 推出的事实：父 head、目标 Agent、软预算、准入上限与最终输入构造器。
  *
- * <p>{@code input} 在目标 Thread 写入或锁定后恰好调用一次；重放与幂等回放不会调用它。
+ * <p>{@code input} 只在开始新任务时于目标 Thread 写入或锁定后调用一次；重放和追加都不调用它。
  */
 public record SubagentTaskStart(
     SubagentTaskRequest request,

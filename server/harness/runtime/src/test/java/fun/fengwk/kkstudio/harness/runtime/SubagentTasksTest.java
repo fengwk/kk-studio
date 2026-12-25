@@ -126,7 +126,7 @@ class SubagentTasksTest {
     SubagentTaskRequest appendReq =
         resumeRequest(TestIds.id(201), parent.threadId(), "more", null, initial.threadId());
 
-    SubagentTaskReceipt appended = runtime.appendSubagentTask(start(appendReq)).orElseThrow();
+    SubagentTaskReceipt appended = runtime.appendSubagentTask(appendReq).orElseThrow();
     assertTrue(appended.appended());
     assertEquals(initial.jobId(), appended.jobId());
     assertEquals(initial.threadId(), appended.threadId());
@@ -135,7 +135,7 @@ class SubagentTasksTest {
 
     assertEquals(appended, runtime.findSubagentTask(appendReq).orElseThrow());
     assertEquals(appended, runtime.startSubagentTask(start(appendReq)));
-    assertEquals(appended, runtime.appendSubagentTask(start(appendReq)).orElseThrow());
+    assertEquals(appended, runtime.appendSubagentTask(appendReq).orElseThrow());
     assertEquals(
         3L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
     assertEquals(
@@ -147,7 +147,7 @@ class SubagentTasksTest {
     UUID childId = seedIdleSubagent(parent.threadId());
     SubagentTaskRequest appendReq =
         resumeRequest(TestIds.id(301), parent.threadId(), "next", null, childId);
-    assertTrue(runtime.appendSubagentTask(start(appendReq)).isEmpty());
+    assertTrue(runtime.appendSubagentTask(appendReq).isEmpty());
 
     SubagentTaskStart create =
         new SubagentTaskStart(
@@ -182,8 +182,7 @@ class SubagentTasksTest {
     SubagentTaskRequest wrongParent =
         resumeRequest(TestIds.id(401), TestIds.id(999), "more", null, initial.threadId());
     assertThrows(
-        SubagentTaskRejectedException.class,
-        () -> runtime.appendSubagentTask(start(wrongParent, parent.rootEntryId(), 5, 5, 5)));
+        SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(wrongParent));
 
     SubagentTaskRequest explicitMaxTurns =
         resumeRequest(TestIds.id(402), parent.threadId(), "more", 4, initial.threadId());

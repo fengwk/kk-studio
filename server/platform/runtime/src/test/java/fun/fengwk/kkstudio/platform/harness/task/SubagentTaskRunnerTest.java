@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -208,12 +207,7 @@ class SubagentTaskRunnerTest {
     verify(admission, never()).prepare(any(), any(), any(), any(), any());
     verify(runtime, never()).startSubagentTask(any());
 
-    ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
-    verify(runtime).appendSubagentTask(captor.capture());
-    ThreadState childState = threadState(childId, UUID.randomUUID(), UUID.randomUUID());
-    UserMessageCommandPayload payload = captor.getValue().input().apply(childState);
-    assertEquals(
-        "do the work", ((TextMessageContent) payload.message().contents().getFirst()).text());
+    verify(runtime).appendSubagentTask(request);
   }
 
   @Test

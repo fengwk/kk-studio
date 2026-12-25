@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -68,17 +69,18 @@ final class SubagentTasks {
             original.childThreadId(), original.invocationId(), original.title(), true));
   }
 
-  /** 树锁内：先重放；子 Thread 上有本父运行中的任务就追加；否则返回空。 */
+  /** 树锁内：先重放；续用子 Thread 上有本父运行中的任务就追加；否则返回空。 */
   static Optional<SubagentTaskReceipt> append(
       HarnessStore.Transaction tx,
-      SubagentTaskStart start,
+      SubagentTaskRequest request,
       Map<UUID, ThreadState> locked,
       DriverRegistry drivers) {
-    Optional<SubagentTaskReceipt> replayed = replay(tx, start.request());
+    Optional<SubagentTaskReceipt> replayed = replay(tx, request);
     if (replayed.isPresent()) {
       return replayed;
     }
-    return appendRunning(tx, start, locked, drivers);
+    ThreadState child = resolveResumeChild(request, locked);
+    return appendRunning(tx, request, child, locked, drivers);
   }
 
   /** 锁内依次尝试重放、追加；都不适用时开始新任务。 */
@@ -87,32 +89,41 @@ final class SubagentTasks {
       SubagentTaskStart start,
       Map<UUID, ThreadState> locked,
       DriverRegistry drivers) {
-    Optional<SubagentTaskReceipt> replayed = replay(tx, start.request());
+    SubagentTaskRequest request = start.request();
+    Optional<SubagentTaskReceipt> replayed = replay(tx, request);
     if (replayed.isPresent()) {
       return replayed.get();
     }
-    Optional<SubagentTaskReceipt> appended = appendRunning(tx, start, locked, drivers);
+    ThreadState child = resolveResumeChild(request, locked);
+    Optional<SubagentTaskReceipt> appended = appendRunning(tx, request, child, locked, drivers);
     if (appended.isPresent()) {
       return appended.get();
     }
-    return startNew(tx, start, locked, drivers);
+    return startNew(tx, start, child, locked, drivers);
+  }
+
+  private static ThreadState resolveResumeChild(
+      SubagentTaskRequest request, Map<UUID, ThreadState> locked) {
+    if (request.resumeThreadId() == null) {
+      return null;
+    }
+    ThreadState child = locked.get(request.resumeThreadId());
+    if (child == null) {
+      throw new SubagentTaskRejectedException("subagent thread does not exist");
+    }
+    requireOwnedSubagent(child, request.parentThreadId());
+    return child;
   }
 
   private static Optional<SubagentTaskReceipt> appendRunning(
       HarnessStore.Transaction tx,
-      SubagentTaskStart start,
+      SubagentTaskRequest request,
+      ThreadState child,
       Map<UUID, ThreadState> locked,
       DriverRegistry drivers) {
-    SubagentTaskRequest request = start.request();
-    UUID resumeId = request.resumeThreadId();
-    if (resumeId == null) {
-      return Optional.empty();
-    }
-    ThreadState child = locked.get(resumeId);
     if (child == null) {
       return Optional.empty();
     }
-    requireOwnedSubagent(child, request.parentThreadId());
 
     var live =
         tx.joins().loadIncomplete(child.id()).stream()
@@ -144,10 +155,9 @@ final class SubagentTasks {
           "subagent execution is stopped or its identity is inactive; wait for convergence before continuing");
     }
 
-    UserMessageCommandPayload built =
-        Objects.requireNonNull(start.input().apply(child), "input payload");
     UserMessageCommandPayload payload =
-        new UserMessageCommandPayload(built.message(), active, active.turnId(), null, null);
+        new UserMessageCommandPayload(
+            AgentMessage.user(request.prompt()), active, active.turnId(), null, null);
     String commandHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     Instant now = tx.now();
     ThreadInputs.accept(tx, child, payload, request.invocationId(), commandHash, null, false, now);
@@ -158,6 +168,7 @@ final class SubagentTasks {
   private static SubagentTaskReceipt startNew(
       HarnessStore.Transaction tx,
       SubagentTaskStart start,
+      ThreadState resumed,
       Map<UUID, ThreadState> locked,
       DriverRegistry drivers) {
     SubagentTaskRequest request = start.request();
@@ -173,18 +184,12 @@ final class SubagentTasks {
       throw new SubagentTaskRejectedException("join parent no longer accepts this invocation");
     }
 
-    boolean creating = request.resumeThreadId() == null;
-    if (!creating) {
-      ThreadState existing = locked.get(request.childThreadId());
-      if (existing == null) {
-        throw new SubagentTaskRejectedException("subagent thread does not exist");
-      }
-      requireOwnedSubagent(existing, parentId);
-      if (existing.executionControl().isStopped()
-          && !ExecutionActivity.read(tx, existing, drivers).converged()) {
-        throw new SubagentTaskRejectedException(
-            "subagent thread is stopped and its exit or child joins are not converged");
-      }
+    boolean creating = resumed == null;
+    if (resumed != null
+        && resumed.executionControl().isStopped()
+        && !ExecutionActivity.read(tx, resumed, drivers).converged()) {
+      throw new SubagentTaskRejectedException(
+          "subagent thread is stopped and its exit or child joins are not converged");
     }
 
     if (tx.joins().countIncompleteChildren(parentId) + 1 > start.maxConcurrentChildren()) {
@@ -235,7 +240,7 @@ final class SubagentTasks {
               now);
       tx.threads().insert(thread);
     } else {
-      thread = locked.get(request.childThreadId());
+      thread = resumed;
       title =
           request.title() != null
               ? request.title()

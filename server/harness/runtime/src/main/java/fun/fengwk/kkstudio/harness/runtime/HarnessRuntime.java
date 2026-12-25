@@ -244,16 +244,16 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 树锁内先重放；续用子 Thread 上有本父运行中的任务时追加并返回回执，否则返回空。 */
-  public Optional<SubagentTaskReceipt> appendSubagentTask(SubagentTaskStart start) {
-    Objects.requireNonNull(start, "start");
-    if (start.request().resumeThreadId() == null) {
+  public Optional<SubagentTaskReceipt> appendSubagentTask(SubagentTaskRequest request) {
+    Objects.requireNonNull(request, "request");
+    if (request.resumeThreadId() == null) {
       return Optional.empty();
     }
     return store.transaction(
         tx -> {
           Map<UUID, ThreadState> locked =
-              ThreadTreeLocking.lockTreeAndAncestors(tx, start.request().resumeThreadId());
-          return SubagentTasks.append(tx, start, locked, driverRegistry);
+              ThreadTreeLocking.lockTreeAndAncestors(tx, request.resumeThreadId());
+          return SubagentTasks.append(tx, request, locked, driverRegistry);
         });
   }
 

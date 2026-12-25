@@ -1630,8 +1630,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 null,
                 "bad");
         assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> runtime.appendSubagentTask(appendTaskStart(badBudget)));
+            SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(badBudget));
         SubagentTaskRequest notMine =
             new SubagentTaskRequest(
                 UUID.randomUUID(),
@@ -1643,8 +1642,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 null,
                 "bad");
         assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> runtime.appendSubagentTask(appendTaskStart(notMine)));
+            SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(notMine));
         assertEquals(
             1,
             jdbc.queryForObject(
@@ -2303,18 +2301,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,
         thread -> childInput(thread, prompt, invocationId));
-  }
-
-  private SubagentTaskStart appendTaskStart(SubagentTaskRequest request) {
-    return new SubagentTaskStart(
-        request,
-        UUID.randomUUID(),
-        frozenAgent.agentId(),
-        null,
-        MAX_DEPTH,
-        MAX_CONCURRENT_CHILDREN,
-        MAX_CONCURRENT_THREADS,
-        thread -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
   }
 
   private UserMessageCommandPayload childInput(

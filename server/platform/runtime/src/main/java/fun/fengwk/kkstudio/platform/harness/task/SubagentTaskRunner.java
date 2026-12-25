@@ -94,17 +94,7 @@ public class SubagentTaskRunner implements SubagentRunner {
 
     if (request.resumeThreadId() != null) {
       admission.validate(rootThreadId, identity, target.agentId(), target.name(), turnTarget);
-      var appendStart =
-          new SubagentTaskStart(
-              request,
-              parentHeadEntryId,
-              target.agentId(),
-              null,
-              config.maxDepth(),
-              config.maxConcurrency(),
-              maxConcurrentGlobal,
-              thread -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
-      var appended = runtime.appendSubagentTask(appendStart);
+      var appended = runtime.appendSubagentTask(request);
       if (appended.isPresent()) {
         return appended.get();
       }

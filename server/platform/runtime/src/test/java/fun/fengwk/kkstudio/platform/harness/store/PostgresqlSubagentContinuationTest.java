@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -161,7 +160,7 @@ class PostgresqlSubagentContinuationTest {
             childId,
             null,
             "append-call");
-    var accepted = runtime.appendSubagentTask(appendStart(request, childId)).orElseThrow();
+    var accepted = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(delegation.firstJoin(), accepted.jobId());
     ThreadSnapshot queued = snapshot(childId);
     assertEquals(running.generation().generationId(), queued.generation().generationId());
@@ -170,7 +169,7 @@ class PostgresqlSubagentContinuationTest {
     var input = (UserMessageCommandPayload) queued.queuedCommands().getFirst().payload();
     assertEquals(AgentMessage.user("second task"), input.message());
     assertEquals(input.identity().turnId(), input.appendToTurnId());
-    assertEquals(accepted, runtime.appendSubagentTask(appendStart(request, childId)).orElseThrow());
+    assertEquals(accepted, runtime.appendSubagentTask(request).orElseThrow());
     assertEquals(1, snapshot(childId).queuedCommands().size());
     assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
   }
@@ -189,7 +188,7 @@ class PostgresqlSubagentContinuationTest {
             childId,
             null,
             "append-call");
-    var accepted = runtime.appendSubagentTask(appendStart(request, childId)).orElseThrow();
+    var accepted = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(delegation.firstJoin(), accepted.jobId());
     finishModel(childId, "first answer");
     processNext(childId);
@@ -206,7 +205,7 @@ class PostgresqlSubagentContinuationTest {
             .findFirst()
             .orElseThrow();
     assertNull(applied.payload());
-    var replay = runtime.appendSubagentTask(appendStart(request, childId)).orElseThrow();
+    var replay = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(accepted, replay);
     assertEquals(delegation.firstJoin(), replay.jobId());
     int countBefore = commands(childId).size();
@@ -220,11 +219,7 @@ class PostgresqlSubagentContinuationTest {
             childId,
             null,
             "append-call");
-    assertEquals(
-        accepted,
-        runtime
-            .appendSubagentTask(appendStart(sameInvocationDifferentPrompt, childId))
-            .orElseThrow());
+    assertEquals(accepted, runtime.appendSubagentTask(sameInvocationDifferentPrompt).orElseThrow());
     assertEquals(countBefore, commands(childId).size());
   }
 
@@ -257,7 +252,7 @@ class PostgresqlSubagentContinuationTest {
               () -> {
                 barrier.await(10, TimeUnit.SECONDS);
                 try {
-                  return runtime.appendSubagentTask(appendStart(append, childId));
+                  return runtime.appendSubagentTask(append);
                 } catch (SubagentTaskRejectedException rejected) {
                   return Optional.<SubagentTaskReceipt>empty();
                 }
@@ -399,22 +394,6 @@ class PostgresqlSubagentContinuationTest {
 
   private static UserMessageCommandPayload prompt(String text) {
     return new UserMessageCommandPayload(AgentMessage.user(text));
-  }
-
-  private SubagentTaskStart appendStart(SubagentTaskRequest request, UUID childId) {
-    TurnIdentity active = TurnControlCommands.identity(runtime, childId);
-    UUID parentHead = snapshot(request.parentThreadId()).thread().headEntryId();
-    return new SubagentTaskStart(
-        request,
-        parentHead,
-        active.agent().agentId(),
-        null,
-        5,
-        5,
-        5,
-        thread ->
-            new UserMessageCommandPayload(
-                AgentMessage.user(request.prompt()), active, active.turnId(), null, null));
   }
 
   private Ticket joinRequest(UUID invocation, UUID parentId) {
