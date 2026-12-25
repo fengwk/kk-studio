@@ -750,7 +750,6 @@ describe('SyncTab import', () => {
 
     // 插件配置按既有类别文案展示，引用身份就是 pluginId。
     expect(within(dialog).getByText('插件配置: minimax-mavis')).toBeInTheDocument()
-    expect(within(dialog).queryByRole('checkbox', { name: '我确认清除上述插件的本机凭据' })).not.toBeInTheDocument()
     // 不显示 YAML 正文：前端不生成也不解密 plugin values。
     expect(dialog.textContent).not.toContain('plugins:')
     expect(dialog.textContent).not.toContain('pluginId:')

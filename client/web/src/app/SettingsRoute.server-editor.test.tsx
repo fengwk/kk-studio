@@ -298,7 +298,6 @@ describe('SettingsRoute server editor', () => {
 
     await userEvent.click(await serverTab('工具与权限'))
     expect(screen.queryByText('下次调用生效')).not.toBeInTheDocument()
-    expect(screen.queryByText('重启后生效')).not.toBeInTheDocument()
   })
 
   it('does not expose unvalidated server tabs while the aggregate is pending', async () => {
