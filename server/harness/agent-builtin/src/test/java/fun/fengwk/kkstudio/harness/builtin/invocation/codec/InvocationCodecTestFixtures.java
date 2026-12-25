@@ -125,6 +125,6 @@ public final class InvocationCodecTestFixtures {
   }
 
   private static ModelPricing pricing() {
-    return ModelPricing.ZERO;
+    return new ModelPricing(ModelPricing.RateSet.ZERO, List.of(), List.of());
   }
 }

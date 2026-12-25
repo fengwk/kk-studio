@@ -121,7 +121,7 @@ class OpenAiResponsesDurableReplayTest {
                 + "]}}"));
 
     List<AgentMessageContent> durableContents = new ArrayList<>();
-    for (ProviderContentBlock block : accumulator.response().blocks()) {
+    for (ProviderContentBlock block : accumulator.finish().response().blocks()) {
       if (block instanceof ProviderThinkingBlock thinking) {
         durableContents.add(
             new ThinkingMessageContent(thinking.thinking(), thinking.providerBlockData()));
@@ -210,7 +210,7 @@ class OpenAiResponsesDurableReplayTest {
             ]}}
             """));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals("Check the weather", response.thinking());
     assertFalse(
         response.thinking().contains("private draft"),
@@ -365,7 +365,7 @@ class OpenAiResponsesDurableReplayTest {
 
     MessagePayload payload =
         new BuiltinHistoryPayloadMapper()
-            .assistantPayload(accumulator.response(), List.of(), null, null, null);
+            .assistantPayload(accumulator.finish().response(), List.of(), null, null, null);
     HistoryEntryPayloadJsonCodec codec = new HistoryEntryPayloadJsonCodec();
     MessagePayload durable =
         (MessagePayload) codec.decode(EntryType.MESSAGE, codec.encode(payload));

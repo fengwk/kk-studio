@@ -25,8 +25,6 @@ public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> chan
   public static final int MAX_DECIMAL_PRECISION = 64;
   public static final int MAX_DECIMAL_SCALE = 18;
 
-  public static final ModelPricing ZERO = new ModelPricing(RateSet.ZERO, List.of(), List.of());
-
   public ModelPricing {
     base = Objects.requireNonNull(base, "base");
     rules = sortedRules(rules);

@@ -100,7 +100,7 @@ class OpenAiResponsesThinkingTest {
         MAPPER.readTree(
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_th\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
 
-    ProviderResponse resp = acc.response();
+    ProviderResponse resp = acc.finish().response();
     assertEquals("Step 1: analyze", resp.thinking());
     assertEquals(1, events.size());
     assertTrue(events.get(0) instanceof ProviderStreamEvent.ThinkingDelta);
@@ -122,7 +122,7 @@ class OpenAiResponsesThinkingTest {
         MAPPER.readTree(
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_th\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
 
-    ProviderResponse resp = acc.response();
+    ProviderResponse resp = acc.finish().response();
     assertEquals("", resp.thinking());
     assertEquals("Just answer", resp.text());
   }
@@ -178,7 +178,7 @@ class OpenAiResponsesThinkingTest {
         MAPPER.readTree(
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_enc\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
 
-    ProviderResponse resp = acc.response();
+    ProviderResponse resp = acc.finish().response();
     assertEquals(2, resp.blocks().size());
     ProviderOpaqueBlock reasoning = (ProviderOpaqueBlock) resp.blocks().get(0);
     assertEquals("reasoning", reasoning.providerBlockData().itemType());
@@ -256,7 +256,7 @@ class OpenAiResponsesThinkingTest {
         MAPPER.readTree(
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2tools\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
 
-    ProviderResponse response = acc.response();
+    ProviderResponse response = acc.finish().response();
     assertEquals(3, response.blocks().size());
     ProviderOpaqueBlock reasoning = (ProviderOpaqueBlock) response.blocks().get(0);
     assertEquals("reasoning", reasoning.providerBlockData().itemType());
@@ -343,7 +343,7 @@ class OpenAiResponsesThinkingTest {
                 + "{\"type\":\"function_call\",\"id\":\"fc_asym\",\"call_id\":\"call_asym\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}"
                 + "]}}"));
 
-    ProviderResponse resp = acc.response();
+    ProviderResponse resp = acc.finish().response();
     assertEquals("Deliberating deeply", resp.thinking());
     assertEquals(1, resp.toolCalls().size());
     assertEquals("call_asym", resp.toolCalls().get(0).id());

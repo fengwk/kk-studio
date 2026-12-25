@@ -145,7 +145,7 @@ class AnthropicPerTurnEffortTest {
     messages.add(message("assistant"));
     messages.add(message("assistant"));
     ArrayNode result =
-        AnthropicRequestEncoder.applyMessageLevelEffort(
+        AnthropicReasoningEffort.applyMessageLevelEffort(
             messages, Arrays.asList(null, null, "low", null), "low", "high");
 
     assertEquals(4, result.size());

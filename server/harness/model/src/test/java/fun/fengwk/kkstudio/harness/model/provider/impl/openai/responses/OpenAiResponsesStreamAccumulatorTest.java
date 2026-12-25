@@ -114,7 +114,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"output_tokens_details\":{\"reasoning_tokens\":20}}}}";
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals("Hello World", resp.text());
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("resp_123", resp.requestId());
@@ -183,7 +183,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"refusal\","
                 + "\"refusal\":\"I cannot help with that.\"}]}]}}"));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals("I cannot help with that.", response.text());
     assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
     assertEquals(2, emittedEvents.size());
@@ -263,7 +263,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     accumulator.processEvent(
         MAPPER.readTree(
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
-    assertEquals("{\"x\":1}", accumulator.response().toolCalls().get(0).argumentsJson());
+    assertEquals("{\"x\":1}", accumulator.finish().response().toolCalls().get(0).argumentsJson());
 
     OpenAiResponsesStreamAccumulator conflicting =
         new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
@@ -311,7 +311,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "},\"output_tokens_details\":{\"reasoning_tokens\":"
                 + reasoning
                 + "}}}}"));
-    return accumulator.response();
+    return accumulator.finish().response();
   }
 
   /** 意图：验证如果未收到终态事件而过早结束流，finish 明确抛出 INVALID_RESPONSE。 */
@@ -349,7 +349,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
                 + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp.stopReason());
     assertEquals(1, resp.toolCallDiagnostics().size());
     assertEquals("call_abc", resp.toolCallDiagnostics().get(0).id());
@@ -372,7 +372,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"incomplete_details\":{\"reason\":\"content_filter\"},"
                 + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.FILTERED, resp.stopReason());
     assertTrue(resp.toolCalls().isEmpty());
     assertTrue(resp.toolCallDiagnostics().isEmpty());
@@ -443,7 +443,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"output_tokens_details\":{\"reasoning_tokens\":5}}}}";
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals("Done", resp.text());
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
 
@@ -612,7 +612,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"usage\":{\"input_tokens\":80,\"output_tokens\":40,\"snapshot_version\":2}}}";
     accumulator.processEvent(MAPPER.readTree(snapshot2));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     ModelUsage usage = resp.usage();
     assertEquals(80L, usage.inputTokens());
     assertEquals(40L, usage.outputTokens());
@@ -712,7 +712,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
                 + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp.stopReason());
     assertTrue(
         resp.toolCalls().isEmpty(), "malformed tool call must not be synthesized into toolCalls");
@@ -744,7 +744,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\","
                 + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals(1, resp.toolCalls().size());
     assertEquals("{}", resp.toolCalls().get(0).argumentsJson());
@@ -766,7 +766,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_1\",\"name\":\"get_time\",\"arguments\":\"{}\"}]}}";
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals(1, resp.toolCalls().size());
     assertEquals("call_term_1", resp.toolCalls().get(0).id());
@@ -945,7 +945,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_trunc\",\"name\":\"search\",\"arguments\":\"{\\\"query\\\": \\\"part\"}]}}";
     accumulator.processEvent(MAPPER.readTree(incompleteEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp.stopReason());
     assertTrue(
         resp.toolCalls().isEmpty(), "truncated tool call must not be synthesized into toolCalls");
@@ -976,7 +976,8 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"usage\":null}}";
     accumulator.processEvent(MAPPER.readTree(snapshot2));
 
-    ProviderException ex = assertThrows(ProviderException.class, accumulator::response);
+    ProviderException ex =
+        assertThrows(ProviderException.class, () -> accumulator.finish().response());
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     assertTrue(ex.getMessage().contains("missing complete usage"));
   }
@@ -1010,7 +1011,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Final text without tools\"}]}]}}";
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("Final text without tools", resp.text());
     assertTrue(
@@ -1049,7 +1050,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"output\":[{\"type\":\"function_call\",\"id\":\"item_2\",\"call_id\":\"call_2\",\"name\":\"new_tool\",\"arguments\":\"{}\"}]}}";
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals(1, resp.toolCalls().size());
     assertEquals("call_2", resp.toolCalls().get(0).id());
@@ -1189,7 +1190,7 @@ class OpenAiResponsesStreamAccumulatorTest {
         emittedEvents.size(),
         "processing terminal output must not emit duplicate stream events");
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("Authoritative final answer", resp.text());
     assertEquals("Authoritative final thinking", resp.thinking());
@@ -1238,7 +1239,7 @@ class OpenAiResponsesStreamAccumulatorTest {
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_clear_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},\"output\":[]}}";
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("", resp.text(), "streamed draft text must be cleared by terminal empty output");
     assertEquals(
@@ -1292,7 +1293,7 @@ class OpenAiResponsesStreamAccumulatorTest {
         """;
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("Replacement message only", resp.text());
     assertEquals(
@@ -1348,7 +1349,7 @@ class OpenAiResponsesStreamAccumulatorTest {
         """;
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("Hello streamed world", resp.text());
 
@@ -1400,7 +1401,7 @@ class OpenAiResponsesStreamAccumulatorTest {
         """;
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("Pure streamed delta", resp.text());
 
@@ -1436,7 +1437,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             }
             """));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals("Final answer", response.text());
     assertEquals("Condensed reasoning", response.thinking());
 
@@ -1511,7 +1512,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals("search", toolDeltas.get(0).name());
     assertEquals("{\"query\": \"paris\"}", toolDeltas.get(1).argumentsJson());
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals(1, resp.toolCalls().size(), "final response must contain the streamed tool call");
     assertEquals("call_1", resp.toolCalls().get(0).id());
@@ -1578,7 +1579,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals("call_1", toolDeltas.get(0).id());
     assertEquals("call_2", toolDeltas.get(1).id());
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals(2, resp.toolCalls().size());
     assertEquals("call_1", resp.toolCalls().get(0).id());
@@ -1620,7 +1621,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"s1\"}]}]}}"));
 
     ProviderThinkingBlock thinkingBlock =
-        (ProviderThinkingBlock) accumulator.response().blocks().get(0);
+        (ProviderThinkingBlock) accumulator.finish().response().blocks().get(0);
     assertEquals("enc_terminal", thinkingBlock.providerBlockData().encryptedContent());
     assertEquals("rs_1", thinkingBlock.providerBlockData().itemId());
     assertEquals("reasoning", thinkingBlock.providerBlockData().itemType());
@@ -1647,7 +1648,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\","
                 + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"terminal summary\"}]}]}}"));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals("terminal summary", resp.thinking());
     ProviderThinkingBlock thinkingBlock = (ProviderThinkingBlock) resp.blocks().get(0);
     assertEquals("terminal summary", thinkingBlock.thinking());
@@ -1679,7 +1680,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"term summary\"}]}]}}"));
 
     ProviderThinkingBlock thinkingBlock =
-        (ProviderThinkingBlock) accumulator.response().blocks().get(0);
+        (ProviderThinkingBlock) accumulator.finish().response().blocks().get(0);
     assertEquals("term summary", thinkingBlock.thinking());
     assertEquals("rs_terminal", thinkingBlock.providerBlockData().itemId());
     assertEquals("reasoning", thinkingBlock.providerBlockData().itemType());
@@ -1705,7 +1706,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
                 + "\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"authoritative final text\"}]}]}}"));
 
-    ProviderResponse resp = accumulator.response();
+    ProviderResponse resp = accumulator.finish().response();
     assertEquals("authoritative final text", resp.text());
   }
 
@@ -1797,8 +1798,8 @@ class OpenAiResponsesStreamAccumulatorTest {
         """;
     accumulator.processEvent(MAPPER.readTree(completedEvent));
 
-    assertEquals("sunny", accumulator.response().text());
-    List<?> blocks = accumulator.response().blocks();
+    assertEquals("sunny", accumulator.finish().response().text());
+    List<?> blocks = accumulator.finish().response().blocks();
     // Ordered native item details stay on their owning assistant blocks.
     assertEquals(5, blocks.size());
     ProviderOpaqueBlock webSearch = (ProviderOpaqueBlock) blocks.get(0);
@@ -1867,7 +1868,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_stream_opaque\",\"status\":\"completed\","
                 + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals(1, response.blocks().size());
     ProviderOpaqueBlock codeInterpreter = (ProviderOpaqueBlock) response.blocks().get(0);
     assertEquals("code_interpreter_call", codeInterpreter.providerBlockData().itemType());
@@ -1918,7 +1919,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_slots\",\"status\":\"completed\","
                 + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals(2, response.blocks().size());
     ProviderOpaqueBlock completedSearch = (ProviderOpaqueBlock) response.blocks().get(0);
     assertEquals("web_search_call", completedSearch.providerBlockData().itemType());
@@ -1969,7 +1970,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_msg_added\",\"status\":\"completed\","
                 + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals("streamed", response.text());
     assertEquals(1, response.blocks().size());
     ProviderTextBlock textBlock = (ProviderTextBlock) response.blocks().get(0);

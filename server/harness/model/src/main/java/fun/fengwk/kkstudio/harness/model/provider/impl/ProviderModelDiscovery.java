@@ -7,12 +7,10 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.List;
@@ -35,10 +33,6 @@ public final class ProviderModelDiscovery {
 
   private final HttpRequestSender requestSender;
   private final Duration timeout;
-
-  public ProviderModelDiscovery(HttpClient httpClient, Duration timeout) {
-    this(new JdkHttpRequestSender(httpClient), timeout);
-  }
 
   public ProviderModelDiscovery(HttpRequestSender requestSender, Duration timeout) {
     this.requestSender = Objects.requireNonNull(requestSender, "requestSender");

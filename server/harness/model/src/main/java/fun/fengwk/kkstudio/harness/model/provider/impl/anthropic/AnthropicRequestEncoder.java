@@ -206,13 +206,6 @@ public final class AnthropicRequestEncoder {
     }
   }
 
-  /** 声明历史中存储的每个 effort 变化，并把当前等级放在请求前缀末尾。 */
-  static ArrayNode applyMessageLevelEffort(
-      ArrayNode messages, List<String> efforts, String currentEffort, String topLevelEffort) {
-    return AnthropicReasoningEffort.applyMessageLevelEffort(
-        messages, efforts, currentEffort, topLevelEffort);
-  }
-
   /** 拒绝 native options 覆盖运行时所有权字段：错误只报字段名，绝不回显 value。 */
   private static void rejectRuntimeOwnedOptions(ObjectNode options) {
     for (String field : RUNTIME_OWNED_OPTION_FIELDS) {

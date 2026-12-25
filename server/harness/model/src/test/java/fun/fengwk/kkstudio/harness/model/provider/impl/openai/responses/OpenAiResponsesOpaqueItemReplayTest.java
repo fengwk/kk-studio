@@ -297,7 +297,7 @@ class OpenAiResponsesOpaqueItemReplayTest {
             ]}}
             """));
 
-    ProviderResponse response = accumulator.response();
+    ProviderResponse response = accumulator.finish().response();
     assertEquals("attached ", response.text());
     assertEquals(2, response.blocks().size());
 

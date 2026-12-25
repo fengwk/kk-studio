@@ -16,9 +16,6 @@ final class TrackedPart {
   /** part 级 thought=true。 */
   final boolean thought;
 
-  /** 非空白 thoughtSignature；null 表示该 part 不携带签名。 */
-  final String signature;
-
   /** 原生 part 是否声明了 text 字段。 */
   final boolean hasText;
 
@@ -33,10 +30,9 @@ final class TrackedPart {
   JsonNode functionCallArgs = null;
   boolean functionCallEmitted = false;
 
-  TrackedPart(ObjectNode rawPart, String signature, boolean thought) {
+  TrackedPart(ObjectNode rawPart, boolean thought) {
     this.rawPart = rawPart;
     this.thought = thought;
-    this.signature = signature;
     this.hasText = GeminiPartAccumulator.hasPartText(rawPart);
     this.plainShape = GeminiPartAccumulator.isPlainPartShape(rawPart);
   }

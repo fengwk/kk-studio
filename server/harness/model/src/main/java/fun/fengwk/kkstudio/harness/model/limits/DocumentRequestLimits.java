@@ -24,9 +24,4 @@ public record DocumentRequestLimits(Long singleRawBytes, Long totalRawBytes) {
       throw new IllegalArgumentException(name + " must be positive when present");
     }
   }
-
-  /** 全部字段都未知时返回 {@code true}。 */
-  public boolean unknown() {
-    return singleRawBytes == null && totalRawBytes == null;
-  }
 }

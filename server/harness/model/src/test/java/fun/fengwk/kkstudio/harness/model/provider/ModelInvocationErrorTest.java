@@ -81,14 +81,15 @@ class ModelInvocationErrorTest {
   void providerErrorCodeIsPreservedVerbatimForDiagnostics() {
     ModelInvocationError error =
         new ModelInvocationError(
-            ProviderErrorKind.CONTEXT_LIMIT, "too long", 400, "context_length_exceeded");
+            ProviderErrorKind.CONTEXT_LIMIT, "too long", 400, "context_length_exceeded", null);
     assertEquals("context_length_exceeded", error.providerErrorCode());
 
     assertNull(new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m").providerErrorCode());
     assertNull(
-        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m", null, "  ").providerErrorCode());
+        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m", null, "  ", null)
+            .providerErrorCode());
     assertNull(
-        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m", null, "unsafe\ncode")
+        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m", null, "unsafe\ncode", null)
             .providerErrorCode());
   }
 
@@ -96,7 +97,7 @@ class ModelInvocationErrorTest {
   void providerErrorCodeIsTruncatedAtDiagnosticBound() {
     String longCode = "x".repeat(ModelInvocationError.MAX_PROVIDER_CODE_LENGTH + 10);
     ModelInvocationError error =
-        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m", null, longCode);
+        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "m", null, longCode, null);
     assertEquals(ModelInvocationError.MAX_PROVIDER_CODE_LENGTH, error.providerErrorCode().length());
   }
 }

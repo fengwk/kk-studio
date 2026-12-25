@@ -82,7 +82,7 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(request, descriptor, event -> {});
     accumulator.processEvent(MAPPER.readTree(responseEvent));
-    return accumulator.response();
+    return accumulator.finish().response();
   }
 
   /**

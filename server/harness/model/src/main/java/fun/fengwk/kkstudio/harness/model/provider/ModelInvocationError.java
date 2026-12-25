@@ -53,11 +53,6 @@ public record ModelInvocationError(
     this(kind, message, httpStatus, null, null);
   }
 
-  public ModelInvocationError(
-      ProviderErrorKind kind, String message, Integer httpStatus, String providerErrorCode) {
-    this(kind, message, httpStatus, providerErrorCode, null);
-  }
-
   /**
    * 该错误是否可能被重试的统一候选判定：明确 {@code retryable:false}、认证终态、HTTP 402、非 HTTP BILLING、{@link
    * ProviderErrorKind#CONTEXT_LIMIT}、{@link ProviderErrorKind#REQUEST_BODY_LIMIT}、{@link
