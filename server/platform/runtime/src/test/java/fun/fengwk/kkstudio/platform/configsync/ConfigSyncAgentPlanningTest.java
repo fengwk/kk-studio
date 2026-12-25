@@ -64,7 +64,7 @@ class ConfigSyncAgentPlanningTest {
 
   // Only selectable catalog tools satisfy dependencies; an absent tools list is allowed.
   @Test
-  void requiresSelectableToolsButAllowsSelectableContributions() {
+  void requiresSelectableCatalogTools() {
     HarnessCatalog tools = mock(HarnessCatalog.class);
     ToolContribution hiddenContribution = contribution(ToolVisibility.INTERNAL);
     ToolContribution selectableContribution = contribution(ToolVisibility.SELECTABLE);

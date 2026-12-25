@@ -113,7 +113,7 @@ class ToolExecutionGatewayPreflightTest {
   }
 
   @Test
-  void preflightIgnoresRulesKeyedByContributionLocalName() {
+  void preflightEvaluatesRulesByToolName() {
     // 工具的唯一身份是模型可见 name，工具目录按 name 查找。
     ToolSettings settings =
         new ToolSettings(

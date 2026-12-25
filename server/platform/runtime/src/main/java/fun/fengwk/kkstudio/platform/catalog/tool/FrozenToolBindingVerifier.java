@@ -13,9 +13,9 @@ public final class FrozenToolBindingVerifier {
   private FrozenToolBindingVerifier() {}
 
   /**
-   * 在给定冻结目录上取回 binding 声明的贡献。
+   * 按工具名在当前目录取回工具并核对冻结定义与环境需求。
    *
-   * @throws ToolBindingMismatchException 任一冻结事实与 binding 不一致时
+   * @throws ToolBindingMismatchException 工具不存在，或冻结定义、环境需求与当前目录不一致时
    */
   public static ToolContribution require(HarnessCatalog catalog, ToolBinding binding) {
     Objects.requireNonNull(catalog, "catalog");
