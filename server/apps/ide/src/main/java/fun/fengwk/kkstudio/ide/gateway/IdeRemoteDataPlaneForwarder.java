@@ -79,7 +79,7 @@ public class IdeRemoteDataPlaneForwarder {
         return;
       }
       Map<String, List<String>> headers =
-          new LinkedHashMap<>(IdeDataHeaderPolicy.forwardRequestHeaders(request, false));
+          new LinkedHashMap<>(IdeDataHeaderPolicy.forwardRequestHeaders(request));
       String cookie = IdeBrowserSessionRegistry.sessionCookie(request);
       if (cookie != null) {
         headers.put("Cookie", List.of(IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + cookie));

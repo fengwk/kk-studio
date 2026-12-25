@@ -181,8 +181,7 @@ class IdeGatewayJettyIntegrationTest {
                 request,
                 response,
                 environmentId,
-                viewId,
-                false);
+                viewId);
             response.getOutputStream().write("owner-response".getBytes(StandardCharsets.UTF_8));
           }
         };

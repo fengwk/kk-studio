@@ -218,8 +218,7 @@ public class IdeGatewayDataPlane {
                     .provenSession(environmentId, viewId, proof)
                     .filter(binding::equals)
                     .isPresent();
-    Map<String, List<String>> forwardHeaders =
-        IdeDataHeaderPolicy.forwardRequestHeaders(request, false);
+    Map<String, List<String>> forwardHeaders = IdeDataHeaderPolicy.forwardRequestHeaders(request);
     dispatchLocalHttp(
         tunnel.get(),
         rawPathAndQuery,
@@ -282,8 +281,7 @@ public class IdeGatewayDataPlane {
           request,
           response,
           environmentId,
-          viewId,
-          false);
+          viewId);
       if ("HEAD".equalsIgnoreCase(request.getMethod())
           || tunnelResponse.getStatus() == 204
           || tunnelResponse.getStatus() == 304) {
