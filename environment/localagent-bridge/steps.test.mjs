@@ -99,6 +99,21 @@ test('a new model after a native boundary cannot relabel the previous step', () 
   assert.deepEqual(frames.filter(f => f.type === 'step').map(f => f.model), ['first', 'second']);
 });
 
+test('tool input events stream accumulated input without reopening ended calls', () => {
+  const { steps, frames } = harness();
+  steps.tool({ kind: 'tool_call_started', callId: 'a', tool: 'bash' });
+  steps.event({ kind: 'tool_call_input_delta', callId: 'a', delta: '{"command":' });
+  steps.event({ kind: 'tool_call_input_delta', callId: 'a', delta: '"ls"}' });
+  steps.event({ kind: 'tool_call_progress', callId: 'a', output: 'partial' });
+  steps.tool({ kind: 'tool_call_ended', callId: 'a', result: 'ok', content: [] });
+  steps.event({ kind: 'tool_call_progress', callId: 'a', outputDelta: 'late' });
+  const tools = frames.filter(f => f.type === 'tool');
+  assert.deepEqual(tools.map(f => f.state), ['started', 'started', 'started', 'ended']);
+  assert.equal(tools.at(-1).input, '{"command":"ls"}');
+  assert.equal(tools.at(-1).action.command, 'ls');
+  assert.equal(tools.at(-1).output.text, '');
+});
+
 test('tool input replacement does not charge cumulative snapshots as new content', () => {
   const { steps, frames } = harness();
   steps.tool({ kind: 'tool_call_started', callId: 'a', tool: 'read', input: '{}' });
