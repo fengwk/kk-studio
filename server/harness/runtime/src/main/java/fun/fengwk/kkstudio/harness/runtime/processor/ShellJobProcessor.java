@@ -287,22 +287,10 @@ public final class ShellJobProcessor implements AutoCloseable {
     return true;
   }
 
-  /** 不调用 cancel/terminate；Transport listener 只确认退出，不写任务结果。 */
-  public void drain(Duration timeout) {
-    Objects.requireNonNull(timeout);
-    if (timeout.isNegative()) {
-      throw new IllegalArgumentException("drain timeout must not be negative");
-    }
-    for (Execution execution : executions.activeExecutions()) {
-      execution.abandon();
-      store.transaction(tx -> tx.work().release(execution.claim));
-    }
-    executions.close();
-  }
-
+  /** 移交给其他节点重新接回：不调用 cancel/terminate；Transport listener 只确认退出，不写任务结果。 */
   @Override
   public void close() {
-    drain(Duration.ZERO);
+    executions.handover();
   }
 
   private final class Execution

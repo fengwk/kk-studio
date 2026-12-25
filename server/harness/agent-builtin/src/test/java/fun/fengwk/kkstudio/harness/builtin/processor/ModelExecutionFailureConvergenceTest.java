@@ -349,11 +349,6 @@ class ModelExecutionFailureConvergenceTest {
       }
 
       @Override
-      public LocalExecutionDrain drain(Duration timeout) {
-        return delegate.drain(timeout);
-      }
-
-      @Override
       public void close() {
         delegate.close();
       }

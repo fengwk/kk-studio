@@ -26,7 +26,8 @@ import java.util.UUID;
  * {@link TurnIdentity.AgentRef#driverId()} 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver
  * 私有状态类型。
  *
- * <p>所有方法都在调用方已有事务内执行：不得开启新事务、不得执行外部 I/O、不得执行工具或绕过历史校验。
+ * <p>除 {@link #cancelWork} 与 {@link #handoverWork} 外，所有方法都在调用方已有事务内执行：不得开启新事务、不得执行外部
+ * I/O、不得执行工具或绕过历史校验。
  */
 public interface AgentDriver {
 
@@ -65,6 +66,13 @@ public interface AgentDriver {
    * no-op。
    */
   default void cancelWork(UUID executionId) {}
+
+  /**
+   * 停机时在事务外调用：不再接收 Work，放弃本节点仍在运行的执行并释放 claim，由接手的节点恢复。
+   *
+   * <p>放弃后本节点不再写入这些执行的任何结果。幂等；默认没有跨越 Work 处理器返回的本地执行。
+   */
+  default void handoverWork() {}
 
   /**
    * Thread 深删第一阶段：按 Driver 锁阶梯锁定私有行，返回这些行持有的 Work target。

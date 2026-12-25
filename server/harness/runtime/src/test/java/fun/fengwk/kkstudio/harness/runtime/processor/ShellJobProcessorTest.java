@@ -242,7 +242,7 @@ public class ShellJobProcessorTest {
   void uncertainSendOnlyAttachesAfterHandover() {
     remote.startFailure = new EnvironmentCapabilitySendUncertainException("uncertain");
     processor.process(claim());
-    processor.drain(Duration.ZERO);
+    processor.close();
     processor = newProcessor();
     releaseDelay();
     processor.process(claim());
@@ -262,10 +262,10 @@ public class ShellJobProcessorTest {
   }
 
   @Test
-  void drainTransfersWithoutCancellingRemote() {
+  void closeHandsOverWithoutCancellingRemote() {
     processor.process(claim());
     FakeHandle original = remote.handle;
-    processor.drain(Duration.ZERO);
+    processor.close();
     assertFalse(original.cancelled);
     assertFalse(original.terminated);
     processor = newProcessor();
@@ -280,7 +280,7 @@ public class ShellJobProcessorTest {
   void cancellationSurvivesNodeHandoverWithoutStartingAgain() {
     processor.process(claim());
     var original = remote.handle;
-    processor.drain(Duration.ZERO);
+    processor.close();
     cancelJob();
     assertFalse(original.cancelled);
     nodeId = replacementNode();
@@ -297,7 +297,7 @@ public class ShellJobProcessorTest {
   @Test
   void recoverNotFoundIsUnknownAndDoesNotReplay() {
     processor.process(claim());
-    processor.drain(Duration.ZERO);
+    processor.close();
     processor = newProcessor();
     processor.process(claim());
     remote.listener.onError(new EnvironmentCapabilitySendUncertainException("not found"));
@@ -482,7 +482,7 @@ public class ShellJobProcessorTest {
   void oldNodeCannotOverwriteNewNodesResult() {
     processor.process(claim());
     EnvironmentCapabilityExecutionListener old = remote.listener;
-    processor.drain(Duration.ZERO);
+    processor.close();
     processor = newProcessor();
     processor.process(claim());
     old.onComplete(new EnvironmentCapabilityResult("call", List.of(), true, "{}"));
@@ -495,7 +495,7 @@ public class ShellJobProcessorTest {
   @Test
   void attachingWhileOfflineKeepsRunning() {
     processor.process(claim());
-    processor.drain(Duration.ZERO);
+    processor.close();
     processor = newProcessor();
     remote.attachFailure = new EnvironmentCapabilityUnavailableException("offline");
     assertEquals(ProcessResult.RESCHEDULED, processor.process(claim()));
@@ -568,7 +568,7 @@ public class ShellJobProcessorTest {
     ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
     sweep.sweep();
     assertEquals(ShellJobStatus.RUNNING, job().status());
-    processor.drain(Duration.ZERO);
+    processor.close();
     sweep.sweep();
     remote.result(0, "EXITED");
     assertEquals(ShellJobStatus.UNKNOWN, job().status());
@@ -584,7 +584,7 @@ public class ShellJobProcessorTest {
     Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
     if (started) {
       processor.process(claim());
-      processor.drain(Duration.ZERO);
+      processor.close();
     }
     ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
     new ShellJobSweep(store, new ShellJobs(new ShellJobDelivery())).sweep();

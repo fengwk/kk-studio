@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
 
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
@@ -27,10 +28,10 @@ import java.util.function.Supplier;
  *
  * <ol>
  *   <li>停止 claim 派发（{@link HarnessWorkDispatcher#stop()}）；
- *   <li>等待本地物理执行自然完成至 {@code drainTimeout}，超时后由生命周期端口请求取消；
- *   <li>在隔离虚拟线程中执行 daemon 排空与 Tool handover，协调线程只等待同一个单调 deadline；超时或中断时请求中断后台清理，但不把它当成物理退出或 REMOTE
- *       ACK；
- *   <li>继续以剩余预算等待被取消的本地 body 结束并落盘退出证明，再关闭物理生命周期；仍无法证明时保留 journal 锁到 JVM 退出。
+ *   <li>等待本地物理执行自然完成至 {@code drainTimeout}，期间不取消任何执行；
+ *   <li>在隔离虚拟线程中把剩余工作移交给其他节点：各处理器先放弃所有权再中断本地 body，因此中断不会被当作任务结果。协调线程只等待同一个单调
+ *       deadline；超时或中断时请求中断后台移交，但不把它当成物理退出或 REMOTE ACK；
+ *   <li>以剩余预算等待被中断的本地 body 结束并落盘退出证明，再关闭物理生命周期；仍无法证明时保留 journal 锁到 JVM 退出。
  * </ol>
  */
 @Slf4j
@@ -39,6 +40,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
   private final boolean workersEnabled;
   private final HarnessWorkDispatcher dispatcher;
   private final LocalExecutionLifecycle executionLifecycle;
+  private final DriverRegistry drivers;
   private final ToolProcessor toolProcessor;
   private final ShellJobProcessor shellJobProcessor;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServerProvider;
@@ -54,6 +56,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
       boolean workersEnabled,
       HarnessWorkDispatcher dispatcher,
       LocalExecutionLifecycle executionLifecycle,
+      DriverRegistry drivers,
       ToolProcessor toolProcessor,
       ShellJobProcessor shellJobProcessor,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
@@ -62,6 +65,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
     this.workersEnabled = workersEnabled;
     this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher");
     this.executionLifecycle = Objects.requireNonNull(executionLifecycle, "executionLifecycle");
+    this.drivers = Objects.requireNonNull(drivers, "drivers");
     this.toolProcessor = Objects.requireNonNull(toolProcessor, "toolProcessor");
     this.shellJobProcessor = Objects.requireNonNull(shellJobProcessor);
     this.daemonServerProvider =
@@ -129,26 +133,27 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
         recordFailure(stopFailure, "await local execution drain", failure);
       }
 
-      Thread cleanupThread =
+      Thread handoverThread =
           Thread.ofVirtual()
-              .name("harness-runtime-remote-cleanup")
+              .name("harness-runtime-handover")
               .start(
                   () -> {
                     try {
+                      drivers.handoverWork();
                       daemonServerProvider.ifAvailable(EnvironmentDaemonServer::drain);
-                      shellJobProcessor.drain(remainingUntil(deadlineNanos));
+                      shellJobProcessor.close();
                       toolProcessor.drain(remainingUntil(deadlineNanos));
                     } catch (Throwable failure) {
-                      recordFailure(stopFailure, "remote cleanup", failure);
+                      recordFailure(stopFailure, "handover", failure);
                     }
                   });
 
-      awaitRemoteCleanup(cleanupThread, deadlineNanos);
+      awaitHandover(handoverThread, deadlineNanos);
 
       try {
-        executionLifecycle.drain(remainingUntil(deadlineNanos));
+        executionLifecycle.awaitDrain(remainingUntil(deadlineNanos));
       } catch (Throwable failure) {
-        recordFailure(stopFailure, "local execution drain after remote cleanup", failure);
+        recordFailure(stopFailure, "await local execution drain after handover", failure);
       }
       try {
         executionLifecycle.close();
@@ -166,27 +171,27 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
     }
   }
 
-  /** 协调线程只等待后台 cleanup 到同一单调 deadline；超时或中断后请求中断，不阻塞。 */
-  private void awaitRemoteCleanup(Thread cleanupThread, long deadlineNanos) {
+  /** 协调线程只等待后台移交到同一单调 deadline；超时或中断后请求中断，不阻塞。 */
+  private void awaitHandover(Thread handoverThread, long deadlineNanos) {
     Duration remaining = remainingUntil(deadlineNanos);
     try {
-      cleanupThread.join(remaining);
+      handoverThread.join(remaining);
     } catch (InterruptedException interruption) {
       Thread.currentThread().interrupt();
       log.warn(
-          "harness runtime remote cleanup wait interrupted; phase=RUNTIME_REMOTE_CLEANUP;"
-              + " remaining={}; the background cleanup is being interrupted",
+          "harness runtime handover wait interrupted; phase=RUNTIME_HANDOVER;"
+              + " remaining={}; the background handover is being interrupted",
           remaining);
-      cleanupThread.interrupt();
+      handoverThread.interrupt();
       return;
     }
-    if (cleanupThread.isAlive()) {
+    if (handoverThread.isAlive()) {
       log.warn(
-          "harness runtime remote cleanup exceeded the shutdown deadline;"
-              + " phase=RUNTIME_REMOTE_CLEANUP; remaining={}; the background cleanup is being"
+          "harness runtime handover exceeded the shutdown deadline;"
+              + " phase=RUNTIME_HANDOVER; remaining={}; the background handover is being"
               + " interrupted",
           remaining);
-      cleanupThread.interrupt();
+      handoverThread.interrupt();
     }
   }
 
