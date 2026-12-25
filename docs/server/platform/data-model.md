@@ -447,7 +447,7 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 节点实例 UUID（PK），与 environment_connection.cluster_node_id 对应 |
-| `internal_url` | `varchar(512)` | `NOT NULL` | 该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发 |
+| `internal_url` | `varchar(512)` | `NOT NULL` | 该节点对外可达的 HTTPS origin，仅用于内部单跳转发 |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 注册租约到期时间（毫秒精度），过期节点的路由不被选中 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），注册和心跳时维护 |

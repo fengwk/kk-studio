@@ -358,9 +358,9 @@ create table cluster_node (
 create index idx_cluster_node_lease_until
     on cluster_node (lease_until, id);
 
-comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTP(S) origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
+comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTPS origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
 comment on column cluster_node.id is '节点实例 UUID（PK），与 environment_connection.cluster_node_id 对应';
-comment on column cluster_node.internal_url is '该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发';
+comment on column cluster_node.internal_url is '该节点对外可达的 HTTPS origin，仅用于内部单跳转发';
 comment on column cluster_node.lease_until is '注册租约到期时间（毫秒精度），过期节点的路由不被选中';
 comment on column cluster_node.created_at is '创建时间（毫秒精度）';
 comment on column cluster_node.updated_at is '最后更新时间（毫秒精度），注册和心跳时维护';
