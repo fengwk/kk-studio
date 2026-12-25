@@ -154,8 +154,8 @@ final class AgentMessageContentJsonCodec {
         node.put("type", "resource");
         node.put("blobId", value.blobId().toString());
         putNullableText(node, "name", value.name());
-        putNullableLong(node, "totalBytes", value.totalBytes());
-        putNullableLong(node, "totalLines", value.totalLines());
+        CodecFieldSupport.putNullableLong(node, "totalBytes", value.totalBytes());
+        CodecFieldSupport.putNullableLong(node, "totalLines", value.totalLines());
         putNullableText(node, "preview", value.preview());
         putNullableText(node, "imageTier", wireName(value.imageTier()));
         putNullableInt(node, "originalWidth", value.originalWidth());
@@ -188,9 +188,10 @@ final class AgentMessageContentJsonCodec {
       case "temp_file" -> {
         requireFields(node, orderedSet("type", "receiptId", "name", "relativePath"), "content");
         yield new TempFileMessageContent(
-            Uuids.parseCanonical(requiredText(node, "receiptId", "content"), "content.receiptId"),
-            requiredText(node, "name", "content"),
-            requiredText(node, "relativePath", "content"));
+            Uuids.parseCanonical(
+                CodecFieldSupport.requiredText(node, "receiptId", "content"), "content.receiptId"),
+            CodecFieldSupport.requiredText(node, "name", "content"),
+            CodecFieldSupport.requiredText(node, "relativePath", "content"));
       }
       case "text" -> {
         requireContentFields(node, TEXT_FIELDS, TEXT_NATIVE_FIELDS);
@@ -214,7 +215,7 @@ final class AgentMessageContentJsonCodec {
       case "provider_native" -> {
         requireFields(node, NATIVE_BLOCK_FIELDS, "content");
         yield new NativeAssistantBlockContent(
-            requiredText(node, "blockType", "content"),
+            CodecFieldSupport.requiredText(node, "blockType", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "json" -> {
@@ -225,9 +226,9 @@ final class AgentMessageContentJsonCodec {
       case "tool_call" -> {
         requireContentFields(node, TOOL_CALL_FIELDS, TOOL_CALL_NATIVE_FIELDS);
         yield new ToolCallMessageContent(
-            requiredText(node, "toolCallId", "content"),
-            requiredText(node, "toolName", "content"),
-            requiredText(node, "rendererKey", "content"),
+            CodecFieldSupport.requiredText(node, "toolCallId", "content"),
+            CodecFieldSupport.requiredText(node, "toolName", "content"),
+            CodecFieldSupport.requiredText(node, "rendererKey", "content"),
             requiredStrictJsonObjectString(node, "argumentsJson", "content"),
             nullableText(node, "historyAction", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
@@ -241,11 +242,11 @@ final class AgentMessageContentJsonCodec {
           nestedContents.add(decodeContent(element));
         }
         yield new ToolResultMessageContent(
-            requiredText(node, "toolCallId", "content"),
-            requiredText(node, "toolName", "content"),
-            requiredText(node, "rendererKey", "content"),
+            CodecFieldSupport.requiredText(node, "toolCallId", "content"),
+            CodecFieldSupport.requiredText(node, "toolName", "content"),
+            CodecFieldSupport.requiredText(node, "rendererKey", "content"),
             nestedContents,
-            requiredBoolean(node, "error", "content"),
+            CodecFieldSupport.requiredBoolean(node, "error", "content"),
             requiredStrictJsonObjectString(node, "detailsJson", "content"));
       }
       case "resource" -> {
@@ -286,13 +287,13 @@ final class AgentMessageContentJsonCodec {
   }
 
   static String requiredStrictJsonObjectString(ObjectNode node, String field, String context) {
-    String raw = requiredText(node, field, context);
+    String raw = CodecFieldSupport.requiredText(node, field, context);
     validateStrictJsonObject(raw, context + "." + field);
     return raw;
   }
 
   static String requiredStrictJsonValueString(ObjectNode node, String field, String context) {
-    String raw = requiredText(node, field, context);
+    String raw = CodecFieldSupport.requiredText(node, field, context);
     validateStrictJsonValue(raw, context + "." + field);
     return raw;
   }
@@ -311,39 +312,10 @@ final class AgentMessageContentJsonCodec {
     return parsed;
   }
 
-  static String text(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(field + " must be text");
-    }
-    return value.stringValue();
-  }
-
-  static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    return requiredText(value, field, context);
-  }
-
-  static String requiredText(JsonNode value, String field, String context) {
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    String text = value.stringValue();
-    if (text.isBlank()) {
-      throw new IllegalArgumentException(context + "." + field + " must not be blank");
-    }
-    return text;
-  }
-
-  static boolean requiredBoolean(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException(context + "." + field + " must be boolean");
-    }
-    return value.booleanValue();
-  }
-
-  /** 与 {@link #requiredText} 类似，但允许空字符串（仅 non-null 约束，如 {@link TextMessageContent#text}）。 */
+  /**
+   * 与 {@link CodecFieldSupport#requiredText} 类似，但允许空字符串（仅 non-null 约束，如 {@link
+   * TextMessageContent#text}）。
+   */
   static String requiredTextAllowEmpty(ObjectNode node, String field, String context) {
     JsonNode value = node.get(field);
     if (!value.isString()) {
@@ -380,14 +352,6 @@ final class AgentMessageContentJsonCodec {
   }
 
   static void putNullableText(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  static void putNullableLong(ObjectNode node, String field, Long value) {
     if (value == null) {
       node.putNull(field);
     } else {

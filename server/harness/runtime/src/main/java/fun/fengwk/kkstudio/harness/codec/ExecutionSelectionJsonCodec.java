@@ -44,7 +44,7 @@ public final class ExecutionSelectionJsonCodec {
   public static ExecutionSelection decode(JsonNode value, String context) {
     ObjectNode node = JsonCodecSupport.object(value, context);
     JsonCodecSupport.requireFields(node, FIELDS, context);
-    String driver = requiredText(node, "driver", context);
+    String driver = CodecFieldSupport.text(node, "driver", context);
     JsonNode settingsNode = node.get("settings");
     if (settingsNode == null || !settingsNode.isObject()) {
       throw new IllegalArgumentException(context + ".settings must be a JSON object");
@@ -56,13 +56,5 @@ public final class ExecutionSelectionJsonCodec {
       throw new IllegalArgumentException(context + ".settings could not be written as JSON", error);
     }
     return new ExecutionSelection(driver, settingsJson);
-  }
-
-  private static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    return value.stringValue();
   }
 }

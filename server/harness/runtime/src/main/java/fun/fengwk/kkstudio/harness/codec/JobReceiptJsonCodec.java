@@ -42,10 +42,10 @@ final class JobReceiptJsonCodec {
         "job");
     String child = HistoryValueCodecs.nullableText(n, "childThreadId");
     return new JobReceipt(
-        HistoryValueCodecs.text(n, "jobId"),
-        JobKind.valueOf(HistoryValueCodecs.text(n, "kind")),
-        JobStatus.valueOf(HistoryValueCodecs.text(n, "status")),
-        HistoryValueCodecs.text(n, "title"),
+        CodecFieldSupport.text(n, "jobId"),
+        JobKind.valueOf(CodecFieldSupport.text(n, "kind")),
+        JobStatus.valueOf(CodecFieldSupport.text(n, "status")),
+        CodecFieldSupport.text(n, "title"),
         HistoryValueCodecs.nullableText(n, "toolCallId"),
         child == null ? null : UUID.fromString(child),
         HistoryValueCodecs.nullableText(n, "report"),

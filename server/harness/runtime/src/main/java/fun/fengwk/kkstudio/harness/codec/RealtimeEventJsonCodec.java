@@ -134,7 +134,7 @@ public final class RealtimeEventJsonCodec {
   public RealtimeEvent decodeNode(JsonNode value) {
     Objects.requireNonNull(value, "value");
     ObjectNode node = object(value, "realtimeEvent");
-    String typeName = requiredText(node, "type", "realtimeEvent");
+    String typeName = CodecFieldSupport.text(node, "type", "realtimeEvent");
     RealtimeEventType type = readEnum(RealtimeEventType.class, typeName, "realtimeEvent.type");
     requireFields(
         node,
@@ -146,7 +146,7 @@ public final class RealtimeEventJsonCodec {
         "realtimeEvent");
 
     UUID threadId = requiredCanonicalUuid(node, "threadId", "realtimeEvent");
-    String subjectKindName = requiredText(node, "subjectKind", "realtimeEvent");
+    String subjectKindName = CodecFieldSupport.text(node, "subjectKind", "realtimeEvent");
     RealtimeEvent.SubjectKind subjectKind =
         readEnum(RealtimeEvent.SubjectKind.class, subjectKindName, "realtimeEvent.subjectKind");
     UUID subjectId = requiredCanonicalUuid(node, "subjectId", "realtimeEvent");
@@ -156,7 +156,7 @@ public final class RealtimeEventJsonCodec {
         && (payloadNode == null || !payloadNode.isObject())) {
       throw new IllegalArgumentException("realtimeEvent.payload must be a JSON object");
     }
-    String createdAtText = requiredText(node, "createdAt", "realtimeEvent");
+    String createdAtText = CodecFieldSupport.text(node, "createdAt", "realtimeEvent");
     Instant createdAt;
     try {
       createdAt = Instant.parse(createdAtText);
@@ -284,16 +284,17 @@ public final class RealtimeEventJsonCodec {
       case TEXT_DELTA -> {
         requireFields(node, TEXT_PAYLOAD_FIELDS, "realtimeEvent.payload");
         yield new ProviderStreamEvent.TextDelta(
-            requiredText(node, "text", "realtimeEvent.payload"));
+            CodecFieldSupport.text(node, "text", "realtimeEvent.payload"));
       }
       case THINKING_DELTA -> {
         requireFields(node, THINKING_PAYLOAD_FIELDS, "realtimeEvent.payload");
         yield new ProviderStreamEvent.ThinkingDelta(
-            requiredText(node, "text", "realtimeEvent.payload"));
+            CodecFieldSupport.text(node, "text", "realtimeEvent.payload"));
       }
       case TOOL_CALL_DELTA -> {
         requireFields(node, TOOL_CALL_PAYLOAD_FIELDS, "realtimeEvent.payload");
-        int index = requiredNonNegativeInt(node, "index", "realtimeEvent.payload");
+        int index =
+            CodecFieldSupport.requiredNonNegativeInt(node, "index", "realtimeEvent.payload");
         JsonNode idNode = node.get("id");
         String id = decodeNullableText(idNode, "id", "realtimeEvent.payload");
         JsonNode nameNode = node.get("name");
@@ -308,14 +309,6 @@ public final class RealtimeEventJsonCodec {
   }
 
   // ---------- 工具方法 ----------
-
-  private static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    return value.stringValue();
-  }
 
   private static String decodeNullableText(JsonNode value, String field, String context) {
     if (value == null || value.isNull()) {
@@ -357,14 +350,6 @@ public final class RealtimeEventJsonCodec {
     JsonNode value = node.get(field);
     if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
       throw new IllegalArgumentException(context + "." + field + " must be a positive integer");
-    }
-    return value.intValue();
-  }
-
-  private static int requiredNonNegativeInt(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a non-negative integer");
     }
     return value.intValue();
   }

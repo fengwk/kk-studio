@@ -101,10 +101,7 @@ public final class AgentMessageJsonCodec {
     ObjectNode node = object(value, "message");
     requireFields(node, MESSAGE_FIELDS, "message");
     AgentMessageRole role =
-        readEnum(
-            AgentMessageRole.class,
-            AgentMessageContentJsonCodec.text(node, "role"),
-            "message.role");
+        readEnum(AgentMessageRole.class, CodecFieldSupport.text(node, "role"), "message.role");
     ArrayNode contentsNode = array(node.get("contents"), "message.contents");
     List<AgentMessageContent> contents = new ArrayList<>(contentsNode.size());
     for (JsonNode element : contentsNode) {
