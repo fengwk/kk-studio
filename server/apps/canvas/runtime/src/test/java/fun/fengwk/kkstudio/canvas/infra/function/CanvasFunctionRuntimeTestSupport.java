@@ -372,7 +372,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
           case AUDIO -> "audio/mp4";
           case TEXT -> "text/plain";
         };
-    blobAccess.put(new BlobFacts(blobId, mediaType, 3L, 1L, 1L, null));
+    blobAccess.put(blobId, new BlobFacts(mediaType, 3L, 1L, 1L, null));
     jdbc.update(
         "insert into storage_blob "
             + "(id, sha256, size_bytes, media_type, width, height, ref_count) "

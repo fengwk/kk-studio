@@ -29,8 +29,8 @@ public final class TestBlobAccess {
             }
           });
 
-  public void put(BlobFacts value) {
-    facts.put(value.blobId(), value);
+  public void put(UUID blobId, BlobFacts value) {
+    facts.put(blobId, value);
   }
 
   public PlatformCanvasFunctionBlobAccess access() {

@@ -59,7 +59,7 @@ class PlatformCanvasFunctionBlobAccessTest {
         new PlatformCanvasFunctionBlobAccess(mock(S3StorageService.class), manager, BUDGET);
 
     assertEquals(
-        new BlobFacts(BLOB, "image/png", 3L, 1L, 2L, null), access.findFacts(BLOB).orElseThrow());
+        new BlobFacts("image/png", 3L, 1L, 2L, null), access.findFacts(BLOB).orElseThrow());
   }
 
   @Test

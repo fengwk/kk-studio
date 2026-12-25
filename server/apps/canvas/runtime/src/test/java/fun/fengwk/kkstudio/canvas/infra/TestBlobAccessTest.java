@@ -17,13 +17,13 @@ class TestBlobAccessTest {
   void exposesStoredFactsAndRejectsOriginalIo() {
     TestBlobAccess fake = new TestBlobAccess();
     UUID id = UUID.randomUUID();
-    BlobFacts first = new BlobFacts(id, "image/png", 3L, 1L, 1L, null);
-    BlobFacts updated = new BlobFacts(id, "image/png", 4L, 2L, 2L, null);
+    BlobFacts first = new BlobFacts("image/png", 3L, 1L, 1L, null);
+    BlobFacts updated = new BlobFacts("image/png", 4L, 2L, 2L, null);
 
     assertTrue(fake.access().findFacts(id).isEmpty());
-    fake.put(first);
+    fake.put(id, first);
     assertEquals(first, fake.access().findFacts(id).orElseThrow());
-    fake.put(updated);
+    fake.put(id, updated);
     assertEquals(updated, fake.access().findFacts(id).orElseThrow());
     assertThrows(UnsupportedOperationException.class, () -> fake.access().openOriginal(id, 4L));
   }
