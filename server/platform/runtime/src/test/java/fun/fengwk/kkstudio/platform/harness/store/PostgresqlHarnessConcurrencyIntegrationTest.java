@@ -9,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
-import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
@@ -83,7 +83,7 @@ class PostgresqlHarnessConcurrencyIntegrationTest {
           tx.threads().lockTree(baseline.threadId());
           tx.sessions().lockForUpdate(baseline.sessionId()).orElseThrow();
           tx.threads().lock(baseline.threadId()).orElseThrow();
-          tx.threads().delete(List.of(baseline.threadId()), DriverThreadDeletion.NONE);
+          tx.threads().delete(List.of(baseline.threadId()), new DriverRegistry());
           tx.entries().delete(baseline.sessionId());
           tx.sessions().delete(baseline.sessionId());
           return null;

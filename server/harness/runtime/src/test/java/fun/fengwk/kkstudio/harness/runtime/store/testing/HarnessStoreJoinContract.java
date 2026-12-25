@@ -13,7 +13,6 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.turnStartEntry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
-import static fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion.NONE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,6 +37,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -986,7 +986,7 @@ public abstract class HarnessStoreJoinContract {
                 tx -> {
                   tx.threads().lockTree(baseline.threadId());
                   tx.threads().lock(childId);
-                  tx.threads().delete(List.of(childId), NONE);
+                  tx.threads().delete(List.of(childId), new DriverRegistry());
                 }));
 
     // 直接尝试 deleteThreads 删除 parent 线程也抛异常
@@ -998,7 +998,7 @@ public abstract class HarnessStoreJoinContract {
                 tx -> {
                   tx.threads().lockTree(baseline.threadId());
                   tx.threads().lock(baseline.threadId());
-                  tx.threads().delete(List.of(baseline.threadId()), NONE);
+                  tx.threads().delete(List.of(baseline.threadId()), new DriverRegistry());
                 }));
 
     // 匹配并交付 Join
@@ -1019,7 +1019,7 @@ public abstract class HarnessStoreJoinContract {
                 tx -> {
                   tx.threads().lockTree(baseline.threadId());
                   tx.threads().lock(childId);
-                  tx.threads().delete(List.of(childId), NONE);
+                  tx.threads().delete(List.of(childId), new DriverRegistry());
                 }));
 
     // 显式清理 Join 后，deleteThreads 成功删除 childId，父线程保留
@@ -1029,7 +1029,7 @@ public abstract class HarnessStoreJoinContract {
           tx.threads().lockTree(baseline.threadId());
           tx.threads().lock(childId);
           tx.joins().deleteForThreads(List.of(childId));
-          tx.threads().delete(List.of(childId), NONE);
+          tx.threads().delete(List.of(childId), new DriverRegistry());
         });
 
     assertTrue(store.transaction(tx -> tx.threads().find(childId)).isEmpty());
@@ -1051,7 +1051,7 @@ public abstract class HarnessStoreJoinContract {
                 tx -> {
                   tx.threads().lockTree(rootId);
                   tx.threads().lock(rootId);
-                  tx.threads().delete(List.of(rootId), NONE);
+                  tx.threads().delete(List.of(rootId), new DriverRegistry());
                 }));
 
     assertTrue(store.transaction(tx -> tx.threads().find(rootId)).isPresent());
@@ -1063,7 +1063,7 @@ public abstract class HarnessStoreJoinContract {
         tx -> {
           tx.threads().lockTree(rootId);
           tx.threads().lock(childId);
-          tx.threads().delete(List.of(childId), NONE);
+          tx.threads().delete(List.of(childId), new DriverRegistry());
         });
     assertTrue(store.transaction(tx -> tx.threads().find(childId)).isEmpty());
     assertTrue(store.transaction(tx -> tx.threads().find(rootId)).isPresent());
@@ -1073,7 +1073,7 @@ public abstract class HarnessStoreJoinContract {
         tx -> {
           tx.threads().lockTree(rootId);
           tx.threads().lock(rootId);
-          tx.threads().delete(List.of(rootId), NONE);
+          tx.threads().delete(List.of(rootId), new DriverRegistry());
         });
     assertTrue(store.transaction(tx -> tx.threads().find(rootId)).isEmpty());
   }
@@ -1517,7 +1517,7 @@ public abstract class HarnessStoreJoinContract {
         tx -> {
           tx.threads().lockTree(threadId);
           tx.threads().lock(threadId);
-          assertEquals(1, tx.threads().delete(List.of(threadId), NONE));
+          assertEquals(1, tx.threads().delete(List.of(threadId), new DriverRegistry()));
           return null;
         });
     assertTrue(store.transaction(tx -> tx.exits().find(local.executionId())).isEmpty());
@@ -1767,7 +1767,8 @@ public abstract class HarnessStoreJoinContract {
               for (UUID threadId : allHierarchyThreads) {
                 tx.threads().lock(threadId);
               }
-              return tx.threads().delete(List.of(rootId, childId, grandChildId), NONE);
+              return tx.threads()
+                  .delete(List.of(rootId, childId, grandChildId), new DriverRegistry());
             });
     assertEquals(3, deleted);
 
@@ -1839,10 +1840,10 @@ public abstract class HarnessStoreJoinContract {
           assertEquals(2, tx.joins().deleteForThreads(List.of(childA1, childA2)));
 
           // 删除子线程
-          assertEquals(2, tx.threads().delete(List.of(childA1, childA2), NONE));
+          assertEquals(2, tx.threads().delete(List.of(childA1, childA2), new DriverRegistry()));
 
           // 删除父线程
-          assertEquals(1, tx.threads().delete(List.of(rootA), NONE));
+          assertEquals(1, tx.threads().delete(List.of(rootA), new DriverRegistry()));
 
           // 删除 Session A 的 entries
           assertTrue(tx.entries().delete(sessionA) > 0);
@@ -2413,7 +2414,7 @@ public abstract class HarnessStoreJoinContract {
                 store,
                 tx -> {
                   tx.threads().lock(childA);
-                  tx.threads().delete(List.of(childA), NONE);
+                  tx.threads().delete(List.of(childA), new DriverRegistry());
                 }));
 
     // 2. 持有错误 tree 的 lock（rootB 而非 rootA）：抛出 IllegalStateException
@@ -2425,7 +2426,7 @@ public abstract class HarnessStoreJoinContract {
                 tx -> {
                   tx.threads().lockTree(rootB);
                   tx.threads().lock(childA);
-                  tx.threads().delete(List.of(childA), NONE);
+                  tx.threads().delete(List.of(childA), new DriverRegistry());
                 }));
 
     // 3. 正确持有 rootA 的 tree lock：成功删除 childA
@@ -2434,7 +2435,7 @@ public abstract class HarnessStoreJoinContract {
             tx -> {
               tx.threads().lockTree(rootA);
               tx.threads().lock(childA);
-              return tx.threads().delete(List.of(childA), NONE);
+              return tx.threads().delete(List.of(childA), new DriverRegistry());
             });
     assertEquals(1, deleted);
     assertTrue(store.transaction(tx -> tx.threads().find(childA)).isEmpty());
@@ -2461,7 +2462,7 @@ public abstract class HarnessStoreJoinContract {
                   tx.threads().lockTree(smallerRoot);
                   tx.threads().lock(smallerRoot);
                   tx.threads().lock(largerRoot);
-                  tx.threads().delete(List.of(smallerRoot, largerRoot), NONE);
+                  tx.threads().delete(List.of(smallerRoot, largerRoot), new DriverRegistry());
                 }));
 
     // 2. 跨树批次按 UuidOrder 锁定两棵树及两个线程：成功删除 2 个根线程
@@ -2472,7 +2473,7 @@ public abstract class HarnessStoreJoinContract {
               tx.threads().lockTree(largerRoot);
               tx.threads().lock(smallerRoot);
               tx.threads().lock(largerRoot);
-              return tx.threads().delete(List.of(smallerRoot, largerRoot), NONE);
+              return tx.threads().delete(List.of(smallerRoot, largerRoot), new DriverRegistry());
             });
     assertEquals(2, deleted);
     assertTrue(store.transaction(tx -> tx.threads().find(rootA)).isEmpty());

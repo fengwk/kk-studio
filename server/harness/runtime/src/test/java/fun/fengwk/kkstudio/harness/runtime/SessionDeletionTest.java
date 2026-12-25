@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
-import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
@@ -162,7 +161,7 @@ class SessionDeletionTest {
               List.of(owned.sessionId()),
               deleteRelations,
               releaseRefs,
-              DriverThreadDeletion.NONE,
+              new DriverRegistry(),
               new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
@@ -226,7 +225,7 @@ class SessionDeletionTest {
                             throw new AssertionError(
                                 "releaseRefs must not run when relations fail");
                           },
-                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -259,7 +258,7 @@ class SessionDeletionTest {
                             released.add(ids);
                             throw new IllegalStateException("blob ref release failed");
                           },
-                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -296,7 +295,7 @@ class SessionDeletionTest {
                             throw new AssertionError(
                                 "releaseRefs must not run after closure drift");
                           },
-                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -338,7 +337,7 @@ class SessionDeletionTest {
                           List.of(owned.sessionId(), id(999L)),
                           ids -> received.add(ids),
                           ids -> received.add(ids),
-                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -365,7 +364,7 @@ class SessionDeletionTest {
               List.of(owned.sessionId(), owned.sessionId()),
               ids -> received.add(ids),
               ids -> received.add(ids),
-              DriverThreadDeletion.NONE,
+              new DriverRegistry(),
               new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
@@ -394,7 +393,7 @@ class SessionDeletionTest {
               List.of(owned.sessionId()),
               ids -> received.add(ids),
               ids -> received.add(ids),
-              DriverThreadDeletion.NONE,
+              new DriverRegistry(),
               new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
