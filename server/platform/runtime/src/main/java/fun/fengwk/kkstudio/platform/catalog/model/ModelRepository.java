@@ -10,8 +10,10 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** User-scoped JDBC persistence for stable Model identities and normalized group membership. */
 @Repository
@@ -100,34 +102,29 @@ public class ModelRepository {
         .list();
   }
 
-  /** Batched ordered group member facts for context-window projection. */
-  public List<GroupMemberRow> listGroupMemberRows(Collection<UUID> groupIds) {
+  /** Batched member configurations per group for context-window projection. */
+  public Map<UUID, List<String>> groupMemberConfigs(Collection<UUID> groupIds) {
     if (groupIds.isEmpty()) {
-      return List.of();
+      return Map.of();
     }
     return jdbcClient
         .sql(
             """
-            select gm.group_model_id, m.name, gm.variant, m.kind, m.config
+            select gm.group_model_id, m.config
             from model_group_member gm
             join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
             where gm.group_model_id in (:groups)
-            order by gm.group_model_id, gm.position
             """)
         .param("groups", groupIds)
         .query(
             (rs, rowNum) ->
-                new GroupMemberRow(
-                    rs.getObject("group_model_id", UUID.class),
-                    rs.getString("name"),
-                    rs.getString("variant"),
-                    ModelKind.valueOf(rs.getString("kind")),
-                    rs.getString("config")))
-        .list();
+                Map.entry(rs.getObject("group_model_id", UUID.class), rs.getString("config")))
+        .list()
+        .stream()
+        .collect(
+            Collectors.groupingBy(
+                Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
   }
-
-  public record GroupMemberRow(
-      UUID groupId, String name, String variant, ModelKind kind, String config) {}
 
   public Model getById(UUID ownerUserId, UUID id) {
     return findById(ownerUserId, id, "");

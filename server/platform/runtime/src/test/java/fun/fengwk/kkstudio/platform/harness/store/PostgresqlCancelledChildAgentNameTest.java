@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
@@ -107,8 +106,7 @@ class PostgresqlCancelledChildAgentNameTest {
             new AgentAccessQuery(JdbcClient.create(dataSource)),
             mock(ModelRepository.class),
             new HarnessThreadTreeActorQuery(JdbcClient.create(dataSource)),
-            new ModelRuntimeConfigParser(JsonMapper.builder().build()),
-            new ModelGroupConfigCodec(JsonMapper.builder().build()));
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()));
     var snapshot = runtime.getThreadSnapshot(parent.threadId());
 
     var lookup = catalog.lookup(List.of(), snapshot.entrySlice().entries(), List.of(childThread));

@@ -302,7 +302,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
             }
           }
         }
-      } catch (TurnRejection | IllegalArgumentException unusable) {
+      } catch (TurnRejection unusable) {
         // The previous reply's model is not a usable compaction fallback.
       }
     }

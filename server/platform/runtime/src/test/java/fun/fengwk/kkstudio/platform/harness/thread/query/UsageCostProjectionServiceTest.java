@@ -384,28 +384,21 @@ class UsageCostProjectionServiceTest {
     verifyNoMoreInteractions(modelRepository);
   }
 
+  /** 记录的型号无法解码属于数据损坏：显示为「未计价」会让用户误以为这次调用没有费用。 */
   @Test
-  void doesNotPriceMatchingLogicalNames() {
-    stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
-    stubModel(
-        "member-provider", "member-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
-    Map<UUID, HarnessUsageCostDTO> costs =
-        service.project(
-            List.of(
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
-                assistant(
-                    ASSISTANT_A_ID,
-                    TURN_A_ID,
-                    new ModelSelection("model-a", "default"),
-                    oneMillionInputTokens()),
-                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("group-provider", "model-group")),
-                assistant(
-                    ASSISTANT_B_ID,
-                    TURN_B_ID,
-                    new ModelSelection("member-a", "default"),
-                    oneMillionInputTokens())));
+  void failsClosedWhenTheRecordedModelIsNotAFrozenIdentity() {
+    List<Entry> entries =
+        List.of(
+            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            assistant(
+                ASSISTANT_A_ID,
+                TURN_A_ID,
+                new ModelSelection("model-a", "default"),
+                oneMillionInputTokens()));
 
-    assertEquals(Map.of(), costs);
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> service.project(entries));
+    assertEquals("invalid frozen model identity", error.getMessage());
     verifyNoInteractions(modelRepository);
   }
 

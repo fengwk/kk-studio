@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseli
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
@@ -166,15 +165,13 @@ class PostgresqlSubagentJobsTest {
 
   private String shownModel(UUID child) {
     var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
-    var mapper = JsonMapper.builder().build();
     var snapshot = runtime.getThreadSnapshot(root.threadId());
     var lookup =
         new HarnessResponseCatalog(
                 new AgentAccessQuery(jdbc),
                 new ModelRepository(jdbc),
                 new HarnessThreadTreeActorQuery(jdbc),
-                new ModelRuntimeConfigParser(mapper),
-                new ModelGroupConfigCodec(mapper))
+                new ModelRuntimeConfigParser(JsonMapper.builder().build()))
             .lookup(List.of(), List.of(), List.of(child));
     var job =
         HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of(), lookup).getJobs().getFirst();

@@ -91,12 +91,8 @@ public final class RequestSummaryService {
     if (metadata == null || metadata.model() == null) {
       return null;
     }
-    try {
-      FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
-      Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
-      return model == null ? null : model.name();
-    } catch (IllegalArgumentException invalid) {
-      return null;
-    }
+    FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
+    Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
+    return model == null ? null : model.name();
   }
 }

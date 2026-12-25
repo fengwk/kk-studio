@@ -87,12 +87,7 @@ public class UsageCostProjectionService {
         }
         continue;
       }
-      FrozenModelIdentity identity;
-      try {
-        identity = FrozenModelIdentity.decode(metadata.model().modelName());
-      } catch (IllegalArgumentException invalidIdentity) {
-        continue;
-      }
+      FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
       if (!pricingByModel.containsKey(identity)) {
         pricingByModel.put(identity, pricing(identity));
       }

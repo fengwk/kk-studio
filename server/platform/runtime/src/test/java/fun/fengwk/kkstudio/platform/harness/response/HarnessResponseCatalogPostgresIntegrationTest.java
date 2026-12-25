@@ -14,10 +14,10 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog.BranchView;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 
 import java.sql.Connection;
@@ -72,14 +72,12 @@ class HarnessResponseCatalogPostgresIntegrationTest {
         .update();
     model = insertModel(owner, provider, "model-a", MODEL_CONFIG);
     agent = insertAgent(owner, "agent-a", "builtin", model, null);
-    var mapper = JsonMapper.builder().build();
     catalog =
         new HarnessResponseCatalog(
             new AgentAccessQuery(jdbc),
             new ModelRepository(jdbc),
             new HarnessThreadTreeActorQuery(jdbc),
-            new ModelRuntimeConfigParser(mapper),
-            new ModelGroupConfigCodec(mapper));
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()));
   }
 
   @Test
@@ -87,10 +85,8 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     BranchSettings branch = new BranchSettings(agent, null);
     HarnessResponseCatalog.Lookup initial = lookup(branch);
     assertEquals("agent-a", initial.agentName(agent));
-    assertEquals("builtin", initial.branchDriver(branch));
-    assertEquals("model-a", initial.branchModelName(branch));
-    assertEquals("default", initial.branchVariant(branch));
-    assertEquals(128000, initial.contextWindow(branch));
+    assertEquals(
+        new BranchView("builtin", "model-a", "default", null, 128000), initial.branch(branch));
 
     jdbc.sql("update agent set name=:name where id=:id")
         .param("name", "agent-renamed")
@@ -102,24 +98,22 @@ class HarnessResponseCatalogPostgresIntegrationTest {
         .update();
     HarnessResponseCatalog.Lookup renamed = lookup(branch);
     assertEquals("agent-renamed", renamed.agentName(agent));
-    assertEquals("model-renamed", renamed.branchModelName(branch));
+    BranchView renamedView = new BranchView("builtin", "model-renamed", "default", null, 128000);
+    assertEquals(renamedView, renamed.branch(branch));
 
     jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
         .param("id", owner)
         .update();
     HarnessResponseCatalog.Lookup disabledOwner = lookup(branch);
     assertEquals("agent-renamed", disabledOwner.agentName(agent));
-    assertEquals("model-renamed", disabledOwner.branchModelName(branch));
-    assertEquals(128000, disabledOwner.contextWindow(branch));
+    assertEquals(renamedView, disabledOwner.branch(branch));
 
     jdbc.sql("update agent set deleted_at=current_timestamp,default_model_id=null where id=:id")
         .param("id", agent)
         .update();
     HarnessResponseCatalog.Lookup deletedAgent = lookup(branch);
     assertNull(deletedAgent.agentName(agent));
-    assertNull(deletedAgent.branchDriver(branch));
-    assertNull(deletedAgent.branchModelName(branch));
-    assertNull(deletedAgent.contextWindow(branch));
+    assertEquals(new BranchView(null, null, null, null, null), deletedAgent.branch(branch));
   }
 
   @Test
@@ -127,24 +121,52 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     UUID deletedModel = insertModel(owner, provider, "deleted-model", MODEL_CONFIG);
     BranchSettings override =
         new BranchSettings(agent, BuiltinExecution.of(deletedModel, "default"));
-    assertEquals("deleted-model", lookup(override).executionModelName(override));
-    assertEquals(128000, lookup(override).contextWindow(override));
+    assertEquals(
+        new BranchView("builtin", "deleted-model", "default", "deleted-model", 128000),
+        lookup(override).branch(override));
     jdbc.sql("delete from model where id=:id").param("id", deletedModel).update();
-    HarnessResponseCatalog.Lookup deleted = lookup(override);
-    assertEquals("builtin", deleted.branchDriver(override));
-    assertNull(deleted.executionModelName(override));
-    assertNull(deleted.branchModelName(override));
-    assertNull(deleted.contextWindow(override));
+    assertEquals(
+        new BranchView("builtin", null, "default", null, null), lookup(override).branch(override));
 
     UUID environment = insertEnvironment(owner, "local-env");
     UUID localAgent = insertLocalAgent(owner, environment, "local-agent", "pi", "claude", "high");
     BranchSettings localBranch = new BranchSettings(localAgent, null);
     HarnessResponseCatalog.Lookup local = lookup(localBranch);
     assertEquals("local-agent", local.agentName(localAgent));
-    assertEquals("local", local.branchDriver(localBranch));
-    assertEquals("claude", local.branchModelName(localBranch));
-    assertEquals("high", local.branchVariant(localBranch));
-    assertNull(local.contextWindow(localBranch));
+    assertEquals(new BranchView("local", "claude", "high", null, null), local.branch(localBranch));
+  }
+
+  @Test
+  void limitsAGroupByItsSmallestMemberContext() {
+    UUID small =
+        insertModel(
+            owner,
+            provider,
+            "small-model",
+            MODEL_CONFIG.replace("\"context\":128000", "\"context\":64000"));
+    UUID group = UUID.randomUUID();
+    jdbc.sql(
+            "insert into model(id,owner_user_id,name,kind,config) values"
+                + " (:id,:owner,'group-a','GROUP','{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}')")
+        .param("id", group)
+        .param("owner", owner)
+        .update();
+    int position = 0;
+    for (UUID member : List.of(model, small)) {
+      jdbc.sql(
+              "insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)"
+                  + " values (:group,:position,:owner,:member,'default')")
+          .param("group", group)
+          .param("position", position++)
+          .param("owner", owner)
+          .param("member", member)
+          .update();
+    }
+    BranchSettings override = new BranchSettings(agent, BuiltinExecution.of(group, null));
+
+    assertEquals(
+        new BranchView("builtin", "group-a", null, "group-a", 64000),
+        lookup(override).branch(override));
   }
 
   private HarnessResponseCatalog.Lookup lookup(BranchSettings branch) {

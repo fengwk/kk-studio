@@ -110,12 +110,14 @@ public final class HarnessRuntimeResponseMapper {
     dto.setParentThreadId(
         node.thread().parentThreadId() == null ? null : node.thread().parentThreadId().toString());
     dto.setName(node.thread().name());
-    dto.setAgentId(node.branchSettings().agentId().toString());
-    dto.setAgentName(lookup.agentName(node.branchSettings().agentId()));
-    dto.setExecution(toExecutionSelectionDto(node.branchSettings(), lookup));
-    dto.setDriver(lookup.branchDriver(node.branchSettings()));
-    dto.setModelName(lookup.branchModelName(node.branchSettings()));
-    dto.setVariant(lookup.branchVariant(node.branchSettings()));
+    BranchSettings settings = node.branchSettings();
+    dto.setAgentId(settings.agentId().toString());
+    dto.setAgentName(lookup.agentName(settings.agentId()));
+    dto.setExecution(toExecutionSelectionDto(settings, lookup));
+    HarnessResponseCatalog.BranchView view = lookup.branch(settings);
+    dto.setDriver(view.driver());
+    dto.setModelName(view.modelName());
+    dto.setVariant(view.variant());
     dto.setStatus(node.status());
     dto.setExecutionControl(node.thread().executionControl());
     dto.setTurnCount(node.metrics().turnCount());
@@ -153,7 +155,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setExecutionControl(snapshot.thread().executionControl());
     BranchSettings settings = snapshot.entryState().baseSettings();
     dto.setBranchSettings(toBranchSettingsDto(settings, lookup));
-    dto.setContextWindow(lookup.contextWindow(settings));
+    dto.setContextWindow(lookup.branch(settings).contextWindow());
     dto.setCreatedAt(snapshot.thread().createdAt());
     dto.setUpdatedAt(snapshot.thread().updatedAt());
     return dto;
@@ -166,9 +168,10 @@ public final class HarnessRuntimeResponseMapper {
     dto.setAgentId(settings.agentId().toString());
     dto.setAgentName(lookup.agentName(settings.agentId()));
     dto.setExecution(toExecutionSelectionDto(settings, lookup));
-    dto.setDriver(lookup.branchDriver(settings));
-    dto.setModelName(lookup.branchModelName(settings));
-    dto.setVariant(lookup.branchVariant(settings));
+    HarnessResponseCatalog.BranchView view = lookup.branch(settings);
+    dto.setDriver(view.driver());
+    dto.setModelName(view.modelName());
+    dto.setVariant(view.variant());
     return dto;
   }
 
@@ -185,7 +188,7 @@ public final class HarnessRuntimeResponseMapper {
             VisibleHistory.publicSelection(selection).settingsJson(),
             JsonNode.class,
             "execution.settings"));
-    dto.setModelName(lookup.executionModelName(settings));
+    dto.setModelName(lookup.branch(settings).executionModelName());
     return dto;
   }
 
@@ -295,7 +298,7 @@ public final class HarnessRuntimeResponseMapper {
               VisibleHistory.publicSelection(selection).settingsJson(),
               JsonNode.class,
               "execution.settings"));
-      String modelName = lookup.executionModelName(settings);
+      String modelName = lookup.branch(settings).executionModelName();
       if (modelName == null) {
         execution.putNull("modelName");
       } else {

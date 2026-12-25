@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.platform.harness.response;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -14,9 +16,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
@@ -29,7 +35,6 @@ import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -86,23 +91,17 @@ class HarnessResponseCatalogTest {
                     false)));
     Model model = model(MODEL_ID, OWNER_ID, "Current Model", ModelKind.MODEL, MODEL_CONFIG);
     when(models.listByIds(any())).thenReturn(List.of(model));
-    when(models.listGroupMemberRows(any())).thenReturn(List.of());
     HarnessResponseCatalog catalog = catalog(agents, models);
     BranchSettings branch = new BranchSettings(AGENT_ID, null);
 
     HarnessResponseCatalog.Lookup lookup = catalog.lookup(List.of(branch), List.of(), List.of());
 
     assertEquals("assistant", lookup.agentName(AGENT_ID));
-    assertEquals("Current Model", lookup.branchModelName(branch));
-    assertEquals("default", lookup.branchVariant(branch));
-    assertNull(lookup.executionModelName(branch));
-    assertEquals(128000, lookup.contextWindow(branch));
+    assertView(lookup, branch, "builtin", "Current Model", "default", null, 128000);
 
     when(models.listByIds(any())).thenReturn(List.of());
     HarnessResponseCatalog.Lookup deleted = catalog.lookup(List.of(branch), List.of(), List.of());
-    assertNull(deleted.branchModelName(branch));
-    assertNull(deleted.branchVariant(branch));
-    assertNull(deleted.contextWindow(branch));
+    assertView(deleted, branch, "builtin", null, null, null, null);
   }
 
   @Test
@@ -165,15 +164,10 @@ class HarnessResponseCatalogTest {
             .ownerUserId(OWNER_ID)
             .name("Group Model")
             .kind(ModelKind.GROUP)
-            .configJson("{}")
-            .groupConfigJson("{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}")
             .build();
     when(models.listByIds(any())).thenReturn(List.of(model, second, group));
-    when(models.listGroupMemberRows(any()))
-        .thenReturn(
-            List.of(
-                new ModelRepository.GroupMemberRow(
-                    GROUP_ID, "Current Model", "default", ModelKind.MODEL, MODEL_CONFIG)));
+    when(models.groupMemberConfigs(List.of(GROUP_ID)))
+        .thenReturn(Map.of(GROUP_ID, List.of(MODEL_CONFIG, SECOND_MODEL_CONFIG)));
     HarnessResponseCatalog catalog = catalog(agents, models);
 
     BranchSettings builtinDefault = new BranchSettings(defaultAgent, null);
@@ -208,17 +202,53 @@ class HarnessResponseCatalogTest {
             List.of(),
             List.of());
 
-    assertView(lookup, builtinDefault, "Current Model", "default", null, 128000);
+    assertView(lookup, builtinDefault, "builtin", "Current Model", "default", null, 128000);
+    for (BranchSettings override :
+        List.of(builtinOverrideDefaultVariant, builtinOverrideExplicitVariant)) {
+      assertView(lookup, override, "builtin", "Override Model", "fast", "Override Model", 64000);
+    }
+    assertView(lookup, builtinConfigured, "builtin", "Current Model", "fast", null, 128000);
+    assertView(lookup, builtinGroup, "builtin", "Group Model", null, null, 64000);
+    assertView(lookup, localDefault, "local", "claude", "high", null, null);
+    assertView(lookup, localEffortOnly, "local", "claude", "low", null, null);
+    assertView(lookup, localModelOnly, "local", "gpt-5", "high", "gpt-5", null);
+    assertView(lookup, localModelAndEffort, "local", "gpt-5", "low", "gpt-5", null);
+
+    // 模型组与成员分两次读取，其间组被删除时没有成员，也就没有上下文上限。
+    when(models.groupMemberConfigs(any())).thenReturn(Map.of());
     assertView(
-        lookup, builtinOverrideDefaultVariant, "Override Model", "fast", "Override Model", 64000);
-    assertView(
-        lookup, builtinOverrideExplicitVariant, "Override Model", "fast", "Override Model", 64000);
-    assertView(lookup, builtinConfigured, "Current Model", "fast", null, 128000);
-    assertView(lookup, builtinGroup, "Group Model", null, null, 128000);
-    assertView(lookup, localDefault, "claude", "high", null, null);
-    assertView(lookup, localEffortOnly, "claude", "low", null, null);
-    assertView(lookup, localModelOnly, "gpt-5", "high", "gpt-5", null);
-    assertView(lookup, localModelAndEffort, "gpt-5", "low", "gpt-5", null);
+        catalog.lookup(List.of(builtinGroup), List.of(), List.of()),
+        builtinGroup,
+        "builtin",
+        "Group Model",
+        null,
+        null,
+        null);
+  }
+
+  /** 历史只写入可解码的模型身份，解码失败说明数据已损坏，不能当作没有模型。 */
+  @Test
+  void rejectsHistoryWhoseModelIsNotAFrozenIdentity() {
+    AgentAccessQuery agents = mock(AgentAccessQuery.class);
+    ModelRepository models = mock(ModelRepository.class);
+    Entry failure =
+        entry(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new ModelAttemptFailurePayload(
+                new ModelAttemptSnapshot(1, 1L, "", ""),
+                ModelSelection.model("model-a", "default"),
+                Instant.EPOCH,
+                new AssistantError("RATE_LIMIT", "slow down"),
+                Instant.EPOCH));
+
+    assertEquals(
+        "invalid frozen model identity",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> catalog(agents, models).lookup(List.of(), List.of(failure), List.of()))
+            .getMessage());
+    verifyNoInteractions(agents, models);
   }
 
   @Test
@@ -251,7 +281,6 @@ class HarnessResponseCatalogTest {
                     "Other Model",
                     ModelKind.MODEL,
                     SECOND_MODEL_CONFIG)));
-    when(models.listGroupMemberRows(any())).thenReturn(List.of());
     HarnessResponseCatalog catalog = catalog(agents, models);
     UUID sessionId = UUID.randomUUID();
     BranchSettings rootSettings = new BranchSettings(AGENT_ID, null);
@@ -278,8 +307,8 @@ class HarnessResponseCatalogTest {
 
     assertEquals("assistant", lookup.agentName(AGENT_ID));
     assertEquals("other", lookup.agentName(secondAgent));
-    assertView(lookup, rootSettings, "Current Model", "default", null, 128000);
-    assertView(lookup, overrideSettings, "Other Model", "fast", "Other Model", 64000);
+    assertView(lookup, rootSettings, "builtin", "Current Model", "default", null, 128000);
+    assertView(lookup, overrideSettings, "builtin", "Other Model", "fast", "Other Model", 64000);
     @SuppressWarnings("unchecked")
     ArgumentCaptor<Collection<UUID>> agentIds = ArgumentCaptor.forClass(Collection.class);
     verify(agents, times(1)).findDisplayRows(agentIds.capture());
@@ -334,21 +363,16 @@ class HarnessResponseCatalogTest {
                     "Subagent Model",
                     ModelKind.MODEL,
                     MODEL_CONFIG)));
-    when(models.listGroupMemberRows(any())).thenReturn(List.of());
     HarnessResponseCatalog catalog =
         new HarnessResponseCatalog(
-            agents,
-            models,
-            treeActors,
-            new ModelRuntimeConfigParser(JsonMapper.builder().build()),
-            new ModelGroupConfigCodec(JsonMapper.builder().build()));
+            agents, models, treeActors, new ModelRuntimeConfigParser(JsonMapper.builder().build()));
     BranchSettings shared = new BranchSettings(sharedAgent, null);
 
     HarnessResponseCatalog.Lookup lookup =
         catalog.lookup(List.of(shared), List.of(), List.of(childThreadId));
 
     assertEquals("shared-agent", lookup.agentName(sharedAgent));
-    assertEquals("Shared Model", lookup.branchModelName(shared));
+    assertEquals("Shared Model", lookup.branch(shared).modelName());
     assertEquals("subagent", lookup.childAgentName(childThreadId));
     assertEquals("Subagent Model", lookup.childModelName(childThreadId));
     assertNull(lookup.childAgentName(UUID.randomUUID()));
@@ -361,14 +385,12 @@ class HarnessResponseCatalogTest {
     var actors = mock(HarnessThreadTreeActorQuery.class);
     when(actors.currentAgentIds(any())).thenReturn(Map.of(child, AGENT_ID));
     var agents = mock(AgentAccessQuery.class);
-    var mapper = JsonMapper.builder().build();
     var catalog =
         new HarnessResponseCatalog(
             agents,
             mock(ModelRepository.class),
             actors,
-            new ModelRuntimeConfigParser(mapper),
-            new ModelGroupConfigCodec(mapper));
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()));
     var receipt =
         new JobReceipt(
             "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "Review", "call", child, "done", null);
@@ -397,14 +419,15 @@ class HarnessResponseCatalogTest {
   private static void assertView(
       HarnessResponseCatalog.Lookup lookup,
       BranchSettings branch,
+      String driver,
       String modelName,
       String variant,
       String executionModelName,
       Integer contextWindow) {
-    assertEquals(modelName, lookup.branchModelName(branch));
-    assertEquals(variant, lookup.branchVariant(branch));
-    assertEquals(executionModelName, lookup.executionModelName(branch));
-    assertEquals(contextWindow, lookup.contextWindow(branch));
+    assertEquals(
+        new HarnessResponseCatalog.BranchView(
+            driver, modelName, variant, executionModelName, contextWindow),
+        lookup.branch(branch));
   }
 
   private static Entry entry(UUID sessionId, UUID parentId, EntryPayload payload) {
@@ -423,14 +446,10 @@ class HarnessResponseCatalogTest {
   }
 
   private static HarnessResponseCatalog catalog(AgentAccessQuery agents, ModelRepository models) {
-    var mapper = JsonMapper.builder().build();
-    HarnessThreadTreeActorQuery treeActors = mock(HarnessThreadTreeActorQuery.class);
-    when(treeActors.currentAgentIds(any())).thenReturn(Map.of());
     return new HarnessResponseCatalog(
         agents,
         models,
-        treeActors,
-        new ModelRuntimeConfigParser(mapper),
-        new ModelGroupConfigCodec(mapper));
+        mock(HarnessThreadTreeActorQuery.class),
+        new ModelRuntimeConfigParser(JsonMapper.builder().build()));
   }
 }

@@ -55,6 +55,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -817,7 +818,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                         GenerationStopReason.COMPLETE,
                         new ModelUsage(1, 1, 0, 0, Map.of(), null, null),
                         null,
-                        ModelSelection.model("test-model", "default"),
+                        ModelSelection.model(
+                            new FrozenModelIdentity(actor, UUID.randomUUID()).encode(), "default"),
                         null,
                         null),
                     null)),
