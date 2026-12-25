@@ -163,29 +163,13 @@ class BuiltinToolCatalogTest {
 
   @Test
   void nullFactoryArgumentsAreRejected() {
-    List<Tool> files = stubFileTools();
+    ResourceReadGateway gateway = mock(ResourceReadGateway.class);
     Tool task = stubTool("task", ToolRequirements.none());
     assertThrows(
-        NullPointerException.class,
-        () ->
-            BuiltinToolCatalog.create(
-                null, files.get(1), files.get(2), files.get(3), files.get(4), task, runtime()));
+        NullPointerException.class, () -> BuiltinToolCatalog.create(null, task, runtime()));
     assertThrows(
-        NullPointerException.class,
-        () ->
-            BuiltinToolCatalog.create(
-                files.get(0),
-                files.get(1),
-                files.get(2),
-                files.get(3),
-                files.get(4),
-                null,
-                runtime()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            BuiltinToolCatalog.create(
-                files.get(0), files.get(1), files.get(2), files.get(3), files.get(4), task, null));
+        NullPointerException.class, () -> BuiltinToolCatalog.create(gateway, null, runtime()));
+    assertThrows(NullPointerException.class, () -> BuiltinToolCatalog.create(gateway, task, null));
   }
 
   @Test
@@ -247,15 +231,8 @@ class BuiltinToolCatalogTest {
   }
 
   private static HarnessCatalog catalog() {
-    List<Tool> files = stubFileTools();
     return BuiltinToolCatalog.create(
-        files.get(0),
-        files.get(1),
-        files.get(2),
-        files.get(3),
-        files.get(4),
-        stubTool("task", ToolRequirements.none()),
-        runtime());
+        mock(ResourceReadGateway.class), stubTool("task", ToolRequirements.none()), runtime());
   }
 
   private static Supplier<JobOperations> runtime() {
@@ -355,46 +332,6 @@ class BuiltinToolCatalogTest {
     assertEquals(ToolSideEffect.READ_ONLY, descriptor.sideEffect());
     assertEquals(Duration.ZERO, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
-  }
-
-  private static List<Tool> stubFileTools() {
-    ResourceReadGateway resourceReadGateway = mock(ResourceReadGateway.class);
-    return List.of(
-        new FileTool(
-            "read",
-            FileTool.Operation.READ,
-            "read.md",
-            EnvironmentCapabilityIds.FS_READ,
-            ToolSideEffect.READ_ONLY,
-            resourceReadGateway),
-        new FileTool(
-            "write",
-            FileTool.Operation.WRITE,
-            "write.md",
-            EnvironmentCapabilityIds.FS_WRITE,
-            ToolSideEffect.IDEMPOTENT,
-            resourceReadGateway),
-        new FileTool(
-            "edit",
-            FileTool.Operation.EDIT,
-            "edit.md",
-            EnvironmentCapabilityIds.FS_EDIT,
-            ToolSideEffect.NON_IDEMPOTENT,
-            resourceReadGateway),
-        new FileTool(
-            "grep",
-            FileTool.Operation.GREP,
-            "grep.md",
-            EnvironmentCapabilityIds.FS_GREP,
-            ToolSideEffect.READ_ONLY,
-            resourceReadGateway),
-        new FileTool(
-            "find",
-            FileTool.Operation.FIND,
-            "find.md",
-            EnvironmentCapabilityIds.FS_FIND_FILES,
-            ToolSideEffect.READ_ONLY,
-            resourceReadGateway));
   }
 
   private static Tool stubTool(String name, ToolRequirements requirements) {

@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolContribution;
@@ -15,6 +16,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentPrompts;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.tool.builtin.input.AskUserTool;
 
 import java.util.ArrayList;
@@ -26,24 +28,20 @@ import java.util.function.Supplier;
  * 生成进程内固定内置工具目录的工厂。
  *
  * <p>集中产出 13 个工具：5 个文件工具、{@code shell}、3 个 LSP 宿主工具、可选择的 {@code task} 工具、{@code ask_user}，以及内部工具
- * {@code job_list} 与 {@code job_cancel}。列表顺序固定，其中可选工具顺序与既有工具目录 HTTP 输出一致。
+ * {@code job_list} 与 {@code job_cancel}。列表顺序固定，工具目录 HTTP 接口按它返回可选工具。
  */
 public final class BuiltinToolCatalog {
 
   private BuiltinToolCatalog() {}
 
   public static HarnessCatalog create(
-      Tool readTool,
-      Tool writeTool,
-      Tool editTool,
-      Tool grepTool,
-      Tool findTool,
+      ResourceReadGateway resourceReadGateway,
       Tool taskTool,
       Supplier<? extends JobOperations> runtime) {
     Objects.requireNonNull(runtime, "runtime");
     List<ToolContribution> tools = new ArrayList<>(13);
     tools.add(ToolContribution.of(new AskUserTool(), ToolVisibility.SELECTABLE));
-    tools.add(ToolContribution.of(editTool, ToolVisibility.SELECTABLE));
+    tools.add(fileTool(FileTool.Operation.EDIT, resourceReadGateway));
     tools.add(
         environmentTool(
             BuiltinTools.LSP_GOTO_DEFINITION,
@@ -64,14 +62,20 @@ public final class BuiltinToolCatalog {
             BuiltinTools.SHELL,
             EnvironmentCapabilityIds.PROCESS_EXEC,
             ToolSideEffect.NON_IDEMPOTENT));
-    tools.add(ToolContribution.of(findTool, ToolVisibility.SELECTABLE));
-    tools.add(ToolContribution.of(grepTool, ToolVisibility.SELECTABLE));
-    tools.add(ToolContribution.of(readTool, ToolVisibility.SELECTABLE));
+    tools.add(fileTool(FileTool.Operation.FIND, resourceReadGateway));
+    tools.add(fileTool(FileTool.Operation.GREP, resourceReadGateway));
+    tools.add(fileTool(FileTool.Operation.READ, resourceReadGateway));
     tools.add(ToolContribution.of(new JobTool(true, runtime), ToolVisibility.INTERNAL));
     tools.add(ToolContribution.of(new JobTool(false, runtime), ToolVisibility.INTERNAL));
     tools.add(ToolContribution.of(taskTool, ToolVisibility.SELECTABLE));
-    tools.add(ToolContribution.of(writeTool, ToolVisibility.SELECTABLE));
+    tools.add(fileTool(FileTool.Operation.WRITE, resourceReadGateway));
     return new HarnessCatalog(tools);
+  }
+
+  private static ToolContribution fileTool(
+      FileTool.Operation operation, ResourceReadGateway resourceReadGateway) {
+    return ToolContribution.of(
+        new FileTool(operation, resourceReadGateway), ToolVisibility.SELECTABLE);
   }
 
   private static ToolContribution environmentTool(

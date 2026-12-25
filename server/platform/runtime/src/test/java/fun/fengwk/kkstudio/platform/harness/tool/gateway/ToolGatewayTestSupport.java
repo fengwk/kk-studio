@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.mockito.Mockito.mock;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -35,7 +37,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
-import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
@@ -99,22 +100,13 @@ final class ToolGatewayTestSupport {
 
   private ToolGatewayTestSupport() {}
 
-  static List<Tool> dummyFileTools() {
-    return BuiltinFileToolsTestSupport.fileTools();
-  }
-
   static Tool dummyTaskTool() {
     return new FakeTool(hostDescriptor("task"));
   }
 
   static HarnessCatalog builtinCatalog() {
-    List<Tool> files = dummyFileTools();
     return BuiltinToolCatalog.create(
-        files.get(0),
-        files.get(1),
-        files.get(2),
-        files.get(3),
-        files.get(4),
+        mock(ResourceReadGateway.class),
         dummyTaskTool(),
         () -> {
           throw new UnsupportedOperationException("job execution not used in this fixture");

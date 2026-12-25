@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -139,12 +140,12 @@ public final class ToolResultFinalizer {
    * {@link #INLINE_MAX_UTF8_BYTES}。工具身份就是模型可见 name，同名冲突在运行时目录 fail-closed，因此该名称只能解析到内置 read。
    */
   static int inlineMaxUtf8Bytes(String toolName) {
-    return FileTool.READ_NAME.equals(toolName) ? READ_INLINE_MAX_UTF8_BYTES : INLINE_MAX_UTF8_BYTES;
+    return BuiltinTools.READ.equals(toolName) ? READ_INLINE_MAX_UTF8_BYTES : INLINE_MAX_UTF8_BYTES;
   }
 
   /** 返回该工具身份适用的文本投影内联物理行数上限；只有可信内置 {@code read} 身份使用加宽上限。 */
   static int inlineMaxLines(String toolName) {
-    return FileTool.READ_NAME.equals(toolName) ? READ_INLINE_MAX_LINES : INLINE_MAX_LINES;
+    return BuiltinTools.READ.equals(toolName) ? READ_INLINE_MAX_LINES : INLINE_MAX_LINES;
   }
 
   /** 终态化结果：Success 投递成功；Failed 确定性失败；StoreFailed 存储失败（收敛为 UNKNOWN）。 */

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.tool.Tool;
@@ -41,42 +42,41 @@ import java.util.function.Consumer;
  */
 public final class FileTool implements Tool {
 
-  /** 统一读取工具的稳定模型可见名：平台按它识别读取结果的内联上限。 */
-  public static final String READ_NAME = BuiltinTools.READ;
-
-  /** 五个文件工具各自调用的 Environment capability 操作。 */
+  /** 五个文件工具各自的模型可见名、调用的 Environment capability 与副作用。 */
   public enum Operation {
-    READ,
-    WRITE,
-    EDIT,
-    FIND,
-    GREP
+    READ(BuiltinTools.READ, EnvironmentCapabilityIds.FS_READ, ToolSideEffect.READ_ONLY),
+    WRITE(BuiltinTools.WRITE, EnvironmentCapabilityIds.FS_WRITE, ToolSideEffect.IDEMPOTENT),
+    EDIT(BuiltinTools.EDIT, EnvironmentCapabilityIds.FS_EDIT, ToolSideEffect.NON_IDEMPOTENT),
+    GREP(BuiltinTools.GREP, EnvironmentCapabilityIds.FS_GREP, ToolSideEffect.READ_ONLY),
+    FIND(BuiltinTools.FIND, EnvironmentCapabilityIds.FS_FIND_FILES, ToolSideEffect.READ_ONLY);
+
+    private final String toolName;
+    private final EnvironmentCapabilityId capabilityId;
+    private final ToolSideEffect sideEffect;
+
+    Operation(String toolName, EnvironmentCapabilityId capabilityId, ToolSideEffect sideEffect) {
+      this.toolName = toolName;
+      this.capabilityId = capabilityId;
+      this.sideEffect = sideEffect;
+    }
   }
 
-  private final String name;
   private final Operation operation;
   private final ResourceReadGateway resourceReadGateway;
   private final EnvironmentCapabilityDescriptor capability;
   private final ToolDescriptor descriptor;
 
-  public FileTool(
-      String name,
-      Operation operation,
-      String promptResource,
-      EnvironmentCapabilityId capabilityId,
-      ToolSideEffect sideEffect,
-      ResourceReadGateway resourceReadGateway) {
-    this.name = Objects.requireNonNull(name, "name");
+  public FileTool(Operation operation, ResourceReadGateway resourceReadGateway) {
     this.operation = Objects.requireNonNull(operation, "operation");
     this.resourceReadGateway = Objects.requireNonNull(resourceReadGateway, "resourceReadGateway");
-    this.capability = EnvironmentCapabilityCatalog.require(capabilityId);
+    this.capability = EnvironmentCapabilityCatalog.require(operation.capabilityId);
     this.descriptor =
         new ToolDescriptor(
-            name,
-            EnvironmentPrompts.load(promptResource),
-            name,
-            ToolArgumentCanonicalizer.modelSchema(name, capability.inputSchema()),
-            sideEffect,
+            operation.toolName,
+            EnvironmentPrompts.load(operation.toolName + ".md"),
+            operation.toolName,
+            ToolArgumentCanonicalizer.modelSchema(operation.toolName, capability.inputSchema()),
+            operation.sideEffect,
             capability.defaultTimeout());
   }
 
@@ -142,7 +142,9 @@ public final class FileTool implements Tool {
                 ToolErrorGuidance.message(
                     "This operation needs an Environment",
                     ExecutionFact.NOT_EXECUTED,
-                    "Select an Environment for the branch and call " + name + " again"))),
+                    "Select an Environment for the branch and call "
+                        + operation.toolName
+                        + " again"))),
         true,
         "{}");
   }
@@ -167,7 +169,9 @@ public final class FileTool implements Tool {
   }
 
   private String nextAction() {
-    return "Check the path under the selected Environment, then call " + name + " again";
+    return "Check the path under the selected Environment, then call "
+        + operation.toolName
+        + " again";
   }
 
   private String firstText(ToolResult result) {
@@ -176,6 +180,6 @@ public final class FileTool implements Tool {
         return text.text();
       }
     }
-    return name + " failed";
+    return operation.toolName + " failed";
   }
 }

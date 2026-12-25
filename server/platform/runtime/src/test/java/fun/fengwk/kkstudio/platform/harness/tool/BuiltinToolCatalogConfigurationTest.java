@@ -41,7 +41,7 @@ import java.util.stream.Collectors;
 
 /**
  * 验证 {@link BuiltinToolCatalogConfiguration#subagentConfigProvider} 把 {@code
- * SystemSettings.AiRuntime} 的 subagent 字段完整映射为 {@link SubagentConfig}，以及 Contributor 装配。
+ * SystemSettings.AiRuntime} 的 subagent 字段完整映射为 {@link SubagentConfig}，以及内置工具目录装配。
  */
 class BuiltinToolCatalogConfigurationTest {
 
@@ -102,7 +102,7 @@ class BuiltinToolCatalogConfigurationTest {
         catalog.findTool("job_list").orElseThrow().definition().visibility());
     assertEquals(
         ToolVisibility.SELECTABLE,
-        catalog.findTool(FileTool.READ_NAME).orElseThrow().definition().visibility());
+        catalog.findTool(BuiltinTools.READ).orElseThrow().definition().visibility());
   }
 
   @Test

@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
@@ -15,7 +14,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderRequest;
-import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 
@@ -28,14 +26,7 @@ class ToolHistoryActionsNulTest {
 
   @Test
   void renderedHistoryActionReplacesNulSoFrozenResponseRemainsValid() {
-    FileTool grep =
-        new FileTool(
-            "grep",
-            FileTool.Operation.GREP,
-            "grep.md",
-            EnvironmentCapabilityIds.FS_GREP,
-            ToolSideEffect.READ_ONLY,
-            (request, progress) -> null);
+    FileTool grep = new FileTool(FileTool.Operation.GREP, (request, progress) -> null);
     ToolBinding binding =
         new ToolBinding(
             new AgentToolDefinition(grep.descriptor(), ToolVisibility.SELECTABLE),

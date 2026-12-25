@@ -12,12 +12,12 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
-import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 
 import java.time.Duration;
 import java.util.List;
@@ -105,7 +105,6 @@ class AgentConfigValidatorTest {
   }
 
   private static HarnessCatalog catalog() {
-    List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
     Tool task = mock(Tool.class);
     when(task.descriptor())
         .thenReturn(
@@ -117,11 +116,7 @@ class AgentConfigValidatorTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(5)));
     return BuiltinToolCatalog.create(
-        files.get(0),
-        files.get(1),
-        files.get(2),
-        files.get(3),
-        files.get(4),
+        mock(ResourceReadGateway.class),
         task,
         () -> {
           throw new UnsupportedOperationException("job execution not used in this fixture");

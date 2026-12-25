@@ -83,7 +83,7 @@ class SystemSectionServiceTest {
   }
 
   @Test
-  void absentWrongTypeAndMissingProvenanceFailClosed() {
+  void absentWrongTypeAndMissingOwnerFailClosed() {
     var root = HarnessRuntimeTestFixtures.rootEntry();
     var viewer = new StudioPrincipal(actor, StudioRole.USER);
     when(runtime.getSessionEntryPath(root.sessionId(), root.id()))

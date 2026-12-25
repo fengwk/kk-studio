@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
@@ -99,7 +100,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
-import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
@@ -1293,15 +1293,10 @@ class DatabaseTurnResolverTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ZERO));
     when(internal.requirements()).thenReturn(ToolRequirements.none());
-    List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
     List<ToolContribution> contributions =
         new ArrayList<>(
             BuiltinToolCatalog.create(
-                    files.get(0),
-                    files.get(1),
-                    files.get(2),
-                    files.get(3),
-                    files.get(4),
+                    mock(ResourceReadGateway.class),
                     internalTaskTool(),
                     () -> {
                       throw new UnsupportedOperationException();
@@ -2063,13 +2058,8 @@ class DatabaseTurnResolverTest {
                   ToolSideEffect.NON_IDEMPOTENT,
                   Duration.ZERO));
       when(taskTool.requirements()).thenReturn(ToolRequirements.none());
-      List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
       return BuiltinToolCatalog.create(
-          files.get(0),
-          files.get(1),
-          files.get(2),
-          files.get(3),
-          files.get(4),
+          mock(ResourceReadGateway.class),
           taskTool,
           () -> {
             throw new UnsupportedOperationException("job execution not used");

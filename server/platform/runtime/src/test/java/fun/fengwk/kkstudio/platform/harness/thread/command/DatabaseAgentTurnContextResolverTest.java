@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -35,7 +36,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
-import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 
 import java.time.Duration;
 import java.util.List;
@@ -371,7 +371,6 @@ class DatabaseAgentTurnContextResolverTest {
   }
 
   private static HarnessCatalog builtinCatalog() {
-    List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
     Tool taskTool = mock(Tool.class);
     when(taskTool.descriptor())
         .thenReturn(
@@ -384,11 +383,7 @@ class DatabaseAgentTurnContextResolverTest {
                 Duration.ZERO));
     when(taskTool.requirements()).thenReturn(ToolRequirements.none());
     return BuiltinToolCatalog.create(
-        files.get(0),
-        files.get(1),
-        files.get(2),
-        files.get(3),
-        files.get(4),
+        mock(ResourceReadGateway.class),
         taskTool,
         () -> {
           throw new UnsupportedOperationException("job execution not used in this fixture");

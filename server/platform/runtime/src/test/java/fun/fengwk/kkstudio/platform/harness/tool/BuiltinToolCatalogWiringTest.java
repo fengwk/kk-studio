@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
@@ -28,7 +27,7 @@ class BuiltinToolCatalogWiringTest extends PostgresSpringTestSupport {
     assertEquals(1, context.getBeansOfType(ProviderResourceMaterializer.class).size());
     assertEquals(1, context.getBeansOfType(ToolResultHistoryMaterializer.class).size());
     assertEquals(1, context.getBeansOfType(HarnessCatalog.class).size());
-    assertTrue(harnessCatalog.findTool(FileTool.READ_NAME).isPresent());
+    assertTrue(harnessCatalog.findTool(BuiltinTools.READ).isPresent());
     assertTrue(harnessCatalog.findTool(BuiltinTools.TASK).isPresent());
   }
 
@@ -37,8 +36,8 @@ class BuiltinToolCatalogWiringTest extends PostgresSpringTestSupport {
     assertEquals(BuiltinTools.TASK, taskTool.descriptor().name());
     assertEquals(11, harnessCatalog.selectableTools().size());
     assertEquals(
-        FileTool.READ_NAME,
-        harnessCatalog.findTool(FileTool.READ_NAME).orElseThrow().definition().descriptor().name());
+        BuiltinTools.READ,
+        harnessCatalog.findTool(BuiltinTools.READ).orElseThrow().definition().descriptor().name());
     assertEquals(
         ToolVisibility.SELECTABLE,
         harnessCatalog.findTool(BuiltinTools.TASK).orElseThrow().definition().visibility());

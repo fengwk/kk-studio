@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
@@ -54,7 +53,7 @@ class FileToolTest {
 
   @Test
   void descriptorReusesCapabilitySchemaAndDeclaresOperationEnvironmentSupport() {
-    FileTool readTool = fileTool(FileTool.Operation.READ, EnvironmentCapabilityIds.FS_READ);
+    FileTool readTool = fileTool(FileTool.Operation.READ);
     ToolDescriptor descriptor = readTool.descriptor();
 
     assertEquals("read", descriptor.name());
@@ -72,38 +71,21 @@ class FileToolTest {
     // write、edit、grep、find 只能作用于环境路径，声明为 REQUIRED 以获得环境调度亲和与离线等待。
     assertEquals(
         EnvironmentSupport.REQUIRED,
-        fileTool(FileTool.Operation.WRITE, EnvironmentCapabilityIds.FS_WRITE)
-            .requirements()
-            .environmentSupport());
+        fileTool(FileTool.Operation.WRITE).requirements().environmentSupport());
     assertEquals(
         EnvironmentSupport.REQUIRED,
-        fileTool(FileTool.Operation.EDIT, EnvironmentCapabilityIds.FS_EDIT)
-            .requirements()
-            .environmentSupport());
+        fileTool(FileTool.Operation.EDIT).requirements().environmentSupport());
     assertEquals(
         EnvironmentSupport.REQUIRED,
-        fileTool(FileTool.Operation.GREP, EnvironmentCapabilityIds.FS_GREP)
-            .requirements()
-            .environmentSupport());
+        fileTool(FileTool.Operation.GREP).requirements().environmentSupport());
     assertEquals(
         EnvironmentSupport.REQUIRED,
-        fileTool(FileTool.Operation.FIND, EnvironmentCapabilityIds.FS_FIND_FILES)
-            .requirements()
-            .environmentSupport());
+        fileTool(FileTool.Operation.FIND).requirements().environmentSupport());
   }
 
   @Test
   void constructorRequiresGateway() {
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new FileTool(
-                "read",
-                FileTool.Operation.READ,
-                "read.md",
-                EnvironmentCapabilityIds.FS_READ,
-                ToolSideEffect.READ_ONLY,
-                null));
+    assertThrows(NullPointerException.class, () -> new FileTool(FileTool.Operation.READ, null));
   }
 
   /** read resource URI 时由平台资源网关执行，不要求 Environment。 */
@@ -112,14 +94,7 @@ class FileToolTest {
     ResourceReadGateway gateway = mock(ResourceReadGateway.class);
     ToolResult expected =
         new ToolResult("c1", List.of(new TextResultContent("resource")), false, "{}");
-    FileTool tool =
-        new FileTool(
-            "read",
-            FileTool.Operation.READ,
-            "read.md",
-            EnvironmentCapabilityIds.FS_READ,
-            ToolSideEffect.READ_ONLY,
-            gateway);
+    FileTool tool = new FileTool(FileTool.Operation.READ, gateway);
     ToolExecutionRequest request =
         request(tool, "{\"path\":\"resource://files/11111111-2222-3333-4444-555555555555\"}", null);
     when(gateway.read(same(request), any())).thenReturn(expected);
@@ -130,7 +105,7 @@ class FileToolTest {
   /** Resource URI 不允许通过 write/edit/find/grep 访问。 */
   @Test
   void resourceUrisAreReadOnly() throws Exception {
-    FileTool tool = fileTool(FileTool.Operation.WRITE, EnvironmentCapabilityIds.FS_WRITE);
+    FileTool tool = fileTool(FileTool.Operation.WRITE);
     ToolExecutionRequest request =
         request(
             tool,
@@ -148,14 +123,7 @@ class FileToolTest {
     BoundEnvironment environment = mock(BoundEnvironment.class);
     ToolResult expected =
         new ToolResult("c1", List.of(new TextResultContent("env result")), false, "{}");
-    FileTool tool =
-        new FileTool(
-            "read",
-            FileTool.Operation.READ,
-            "read.md",
-            EnvironmentCapabilityIds.FS_READ,
-            ToolSideEffect.READ_ONLY,
-            gateway);
+    FileTool tool = new FileTool(FileTool.Operation.READ, gateway);
     ToolExecutionRequest request = request(tool, "{\"path\":\"/srv/repo/a.txt\"}", environment);
     when(environment.execute(same(FS_READ), same(request), any())).thenReturn(expected);
 
@@ -169,14 +137,7 @@ class FileToolTest {
   void absolutePathsWithoutEnvironmentAreNotExecuted() throws Exception {
     ResourceReadGateway gateway = mock(ResourceReadGateway.class);
     BoundEnvironment environment = mock(BoundEnvironment.class);
-    FileTool tool =
-        new FileTool(
-            "write",
-            FileTool.Operation.WRITE,
-            "write.md",
-            EnvironmentCapabilityIds.FS_WRITE,
-            ToolSideEffect.IDEMPOTENT,
-            gateway);
+    FileTool tool = new FileTool(FileTool.Operation.WRITE, gateway);
     ToolExecutionRequest request =
         request(tool, "{\"path\":\"/srv/repo/a.txt\",\"content\":\"x\"}", null);
 
@@ -193,14 +154,7 @@ class FileToolTest {
   void environmentErrorsWithoutGuidanceAreWrappedAsUncertain() throws Exception {
     ResourceReadGateway gateway = mock(ResourceReadGateway.class);
     BoundEnvironment environment = mock(BoundEnvironment.class);
-    FileTool tool =
-        new FileTool(
-            "read",
-            FileTool.Operation.READ,
-            "read.md",
-            EnvironmentCapabilityIds.FS_READ,
-            ToolSideEffect.READ_ONLY,
-            gateway);
+    FileTool tool = new FileTool(FileTool.Operation.READ, gateway);
     ToolExecutionRequest request = request(tool, "{\"path\":\"/srv/repo/a.txt\"}", environment);
     when(environment.execute(any(), any(), any()))
         .thenReturn(ToolResult.error("c1", "path missing"));
@@ -214,21 +168,14 @@ class FileToolTest {
 
   @Test
   void executeRequiresNonNullArguments() {
-    FileTool tool = fileTool(FileTool.Operation.READ, EnvironmentCapabilityIds.FS_READ);
+    FileTool tool = fileTool(FileTool.Operation.READ);
     ToolExecutionRequest request = request(tool, "{\"path\":\"/srv/a.txt\"}", null);
     assertThrows(NullPointerException.class, () -> tool.execute(null, partial -> {}));
     assertThrows(NullPointerException.class, () -> tool.execute(request, null));
   }
 
-  private static FileTool fileTool(
-      FileTool.Operation operation, EnvironmentCapabilityId capabilityId) {
-    return new FileTool(
-        operation.name().toLowerCase(),
-        operation,
-        operation.name().toLowerCase() + ".md",
-        capabilityId,
-        ToolSideEffect.READ_ONLY,
-        mock(ResourceReadGateway.class));
+  private static FileTool fileTool(FileTool.Operation operation) {
+    return new FileTool(operation, mock(ResourceReadGateway.class));
   }
 
   private static ToolExecutionRequest request(

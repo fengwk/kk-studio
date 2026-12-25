@@ -101,14 +101,7 @@ class BuiltinHistoryRenderersTest {
     Tool envTool = new EnvironmentCapabilityTool(envToolDesc, fsReadDesc);
 
     // 构造 2: FileTool（read）
-    Tool readTool =
-        new FileTool(
-            FileTool.READ_NAME,
-            FileTool.Operation.READ,
-            "read.md",
-            EnvironmentCapabilityIds.FS_READ,
-            ToolSideEffect.READ_ONLY,
-            mock(ResourceReadGateway.class));
+    Tool readTool = new FileTool(FileTool.Operation.READ, mock(ResourceReadGateway.class));
 
     // 构造 3: TaskTool（依赖轻量接口，使用 mock 构造）
     Tool taskTool = new TaskTool(mock(SubagentRunner.class), JsonMapper.builder().build());

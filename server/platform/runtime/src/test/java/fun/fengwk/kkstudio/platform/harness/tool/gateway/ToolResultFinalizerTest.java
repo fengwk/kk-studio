@@ -13,8 +13,8 @@ import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
-import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
 import java.nio.charset.StandardCharsets;
@@ -543,14 +543,6 @@ class ToolResultFinalizerTest {
     assertTrue(store.puts.isEmpty());
   }
 
-  /** 终态化器按模型可见 name 识别可信内置 read；该 name 与内置 read 工具常量一致，是加宽预算的唯一入口。 */
-  @Test
-  void builtinReadIdentityIsTheTrustedNameTheFinalizerWidens() {
-    // 工具身份就是模型可见 name：进程内固定目录保证工具名唯一，
-    // 因此 "read" 只能解析到内置 read 工具，任意 MCP 同名工具无法借此放宽预算。
-    assertEquals("read", FileTool.READ_NAME);
-  }
-
   /** read 契约上限（2000 行、51200 UTF-8 字节 正文）加行号/header 后仍完整内联，不被 50 KiB 二次外化。 */
   @Test
   void inlinesBuiltinReadMaxWindowWithEmojiBodyAndLineNumbers() {
@@ -572,7 +564,7 @@ class ToolResultFinalizerTest {
             ToolResultFinalizer.Outcome.Success.class,
             finalizer(store)
                 .finalizeResult(
-                    FileTool.READ_NAME,
+                    BuiltinTools.READ,
                     new ToolResult(
                         "call-1", List.of(new TextResultContent(payload)), false, "{}")));
 
@@ -598,7 +590,7 @@ class ToolResultFinalizerTest {
               ToolResultFinalizer.Outcome.Success.class,
               finalizer(store)
                   .finalizeResult(
-                      FileTool.READ_NAME,
+                      BuiltinTools.READ,
                       new ToolResult(
                           "call-1", List.of(new TextResultContent(payload)), false, "{}")));
       assertTrue(store.puts.isEmpty());
@@ -617,7 +609,7 @@ class ToolResultFinalizerTest {
             ToolResultFinalizer.Outcome.Success.class,
             finalizer(byteStore)
                 .finalizeResult(
-                    FileTool.READ_NAME,
+                    BuiltinTools.READ,
                     new ToolResult(
                         "call-1", List.of(new TextResultContent(oversized)), false, "{}")));
     assertEquals(1, byteStore.puts.size());
@@ -634,7 +626,7 @@ class ToolResultFinalizerTest {
             ToolResultFinalizer.Outcome.Success.class,
             finalizer(lineStore)
                 .finalizeResult(
-                    FileTool.READ_NAME,
+                    BuiltinTools.READ,
                     new ToolResult(
                         "call-2", List.of(new TextResultContent(manyLines)), false, "{}")));
     assertEquals(1, lineStore.puts.size());
@@ -655,7 +647,7 @@ class ToolResultFinalizerTest {
         ToolResultFinalizer.Outcome.Success.class,
         finalizer(readStore)
             .finalizeResult(
-                FileTool.READ_NAME,
+                BuiltinTools.READ,
                 new ToolResult(
                     "call-1", List.of(new TextResultContent(overDefault)), false, "{}")));
     assertTrue(readStore.puts.isEmpty());
@@ -697,7 +689,7 @@ class ToolResultFinalizerTest {
     ToolResultFinalizer.Outcome.Failed failed =
         assertInstanceOf(
             ToolResultFinalizer.Outcome.Failed.class,
-            finalizer(store).finalizeResult(FileTool.READ_NAME, result));
+            finalizer(store).finalizeResult(BuiltinTools.READ, result));
 
     assertEquals(ToolResultFinalizer.INVALID_RESULT_KIND, failed.error().kind());
     assertTrue(store.puts.isEmpty());
@@ -713,7 +705,7 @@ class ToolResultFinalizerTest {
     ToolResultFinalizer.Outcome.Failed failed =
         assertInstanceOf(
             ToolResultFinalizer.Outcome.Failed.class,
-            finalizer(store, () -> 100).finalizeResult(FileTool.READ_NAME, oversized));
+            finalizer(store, () -> 100).finalizeResult(BuiltinTools.READ, oversized));
 
     assertEquals(ToolResultFinalizer.OUTPUT_TOO_LARGE_KIND, failed.error().kind());
     assertTrue(store.puts.isEmpty());
