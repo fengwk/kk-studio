@@ -14,6 +14,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -1311,6 +1313,37 @@ class AnthropicStreamAccumulatorTest {
     assertEquals(0L, completion.response().usage().inputTokens());
     assertEquals(0L, completion.response().usage().outputTokens());
     assertNull(completion.response().usage().providerTotalTokens());
+  }
+
+  /** diagnostics 只是厂商附带的诊断信息：无论内容是否符合预期，都不影响响应与用量。 */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"cache_miss_reason\":{\"type\":\"system_changed\",\"cache_missed_input_tokens\":120}}",
+        "{\"cache_miss_reason\":{\"type\":7}}",
+        "{\"cache_miss_reason\":\"system_changed\"}",
+        "{}",
+        "\"not_an_object\"",
+        "[1]"
+      })
+  void diagnosticsNeverAffectResponseOrUsage(String diagnostics) {
+    AnthropicStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        "message_start",
+        "{\"type\":\"message_start\",\"message\":{\"id\":\"msg-1\",\"diagnostics\":"
+            + diagnostics
+            + ",\"usage\":{\"input_tokens\":11,\"output_tokens\":1}}}");
+    accumulator.handleEvent(
+        "message_delta",
+        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
+            + "\"usage\":{\"output_tokens\":5}}");
+    accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
+
+    ProviderResponse response = accumulator.finish().response();
+    assertEquals("msg-1", response.requestId());
+    assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
+    assertEquals(11L, response.usage().inputTokens());
+    assertEquals(5L, response.usage().outputTokens());
   }
 
   @Test

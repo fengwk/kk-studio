@@ -174,4 +174,24 @@ class ProviderContractTest {
     assertEquals("req-1", response.requestId());
     assertEquals("default", response.serviceTier());
   }
+
+  /** 厂商没有报告的请求标识与服务档位只能是 null，空白文本不是合法事实。 */
+  @Test
+  void rejectsBlankRequestIdAndServiceTier() {
+    ModelUsage usage = new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L);
+    IllegalArgumentException requestId =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ProviderResponse(
+                    "", "", List.of(), GenerationStopReason.COMPLETE, usage, " ", null));
+    assertEquals("requestId must be null or non-blank", requestId.getMessage());
+    IllegalArgumentException serviceTier =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ProviderResponse(
+                    "", "", List.of(), GenerationStopReason.COMPLETE, usage, null, " "));
+    assertEquals("serviceTier must be null or non-blank", serviceTier.getMessage());
+  }
 }

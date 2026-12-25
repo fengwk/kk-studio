@@ -186,11 +186,9 @@ class ModelInvocationGroupTest {
   }
 
   @Test
-  void groupProgressCannotRegress() {
-    ModelInvocation ready = ready();
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> ready.withGroupProgress(new ModelGroupProgress(0, -1), CREATED.plusSeconds(1)));
+  void groupProgressRejectsNegativeCounters() {
+    assertThrows(IllegalArgumentException.class, () -> new ModelGroupProgress(-1, 0));
+    assertThrows(IllegalArgumentException.class, () -> new ModelGroupProgress(0, -1));
   }
 
   @Test
@@ -214,9 +212,14 @@ class ModelInvocationGroupTest {
       assertThrows(
           IllegalArgumentException.class, () -> budget.withGroupProgress(invalid, CREATED));
     }
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> next.withGroupProgress(new ModelGroupProgress(0, 2), CREATED));
+    // 不能回到前一个成员，无论它的预算是否已清零。
+    for (ModelGroupProgress invalid :
+        List.of(new ModelGroupProgress(0, 0), new ModelGroupProgress(0, 2))) {
+      IllegalArgumentException error =
+          assertThrows(
+              IllegalArgumentException.class, () -> next.withGroupProgress(invalid, CREATED));
+      assertEquals("group member index must not regress", error.getMessage());
+    }
     ModelInvocation running = initial.markRunning(CREATED);
     assertThrows(
         IllegalArgumentException.class,
