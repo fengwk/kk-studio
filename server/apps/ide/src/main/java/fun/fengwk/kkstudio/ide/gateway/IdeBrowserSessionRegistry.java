@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -35,56 +36,9 @@ import java.util.UUID;
 @Component
 public final class IdeBrowserSessionRegistry {
 
-  /** 一个浏览器 IDE cookie 会话；授权仍需匹配权威快照。 */
-  public record Session(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long bindingEpoch,
-      String workspacePath,
-      UUID userId,
-      @Nullable UUID chatSpaceId,
-      StudioSessionDigest studioSessionDigest,
-      String studioOrigin,
-      String ideOrigin) {
-
-    public Session {
-      identity = Objects.requireNonNull(identity, "identity");
-      viewId = Objects.requireNonNull(viewId, "viewId");
-      if (bindingEpoch <= 0) {
-        throw new IllegalArgumentException("bindingEpoch must be positive");
-      }
-      workspacePath = Objects.requireNonNull(workspacePath, "workspacePath");
-      userId = Objects.requireNonNull(userId, "userId");
-      Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-      studioOrigin = Objects.requireNonNull(studioOrigin, "studioOrigin");
-      ideOrigin = Objects.requireNonNull(ideOrigin, "ideOrigin");
-    }
-
-    @Override
-    public String toString() {
-      return "Session[identity="
-          + identity
-          + ", viewId="
-          + viewId
-          + ", bindingEpoch="
-          + bindingEpoch
-          + ", workspacePath="
-          + workspacePath
-          + ", userId="
-          + userId
-          + ", chatSpaceId="
-          + chatSpaceId
-          + ", studioSessionDigest=<redacted>, studioOrigin="
-          + studioOrigin
-          + ", ideOrigin="
-          + ideOrigin
-          + "]";
-    }
-  }
-
   record Timing(Instant serverTime, Instant expiresAt) {}
 
-  record ActiveSession(Session binding, Timing timing) {}
+  record ActiveSession(IdeBrowserSessionBinding binding, Timing timing) {}
 
   /** 浏览器证明中来自请求的部分，必须在请求线程读取；Servlet 容器在响应结束后会回收请求对象，后台复核只使用这份快照。 */
   record BrowserProof(@Nullable String origin, @Nullable String cookie) {
@@ -122,41 +76,24 @@ public final class IdeBrowserSessionRegistry {
   }
 
   /** 为已由权威快照确认的绑定签发/复用 view 作用域 cookie。 */
-  public String open(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long bindingEpoch,
-      String workspacePath,
-      UUID userId,
-      @Nullable UUID chatSpaceId,
-      StudioSessionDigest studioSessionDigest,
-      String studioOrigin,
-      String ideOrigin) {
-    Objects.requireNonNull(identity, "identity");
-    Objects.requireNonNull(viewId, "viewId");
-    Objects.requireNonNull(workspacePath, "workspacePath");
-    Objects.requireNonNull(userId, "userId");
-    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-    Objects.requireNonNull(studioOrigin, "studioOrigin");
-    Objects.requireNonNull(ideOrigin, "ideOrigin");
-    if (bindingEpoch <= 0) {
-      throw new IllegalArgumentException("bindingEpoch must be positive");
-    }
+  public String open(IdeBrowserSessionBinding binding) {
+    Objects.requireNonNull(binding, "binding");
     synchronized (lock) {
-      SessionKey key = new SessionKey(identity, viewId, bindingEpoch);
+      SessionKey key = new SessionKey(binding.identity(), binding.viewId(), binding.bindingEpoch());
       Instant now = clock.instant();
-      reclaim(identity, viewId, bindingEpoch, now);
+      reclaim(binding.identity(), binding.viewId(), binding.bindingEpoch(), now);
       String existingToken = tokenBySessionKey.get(key);
       SessionState existing = existingToken == null ? null : sessions.get(existingToken);
       if (existing != null) {
-        if (!Objects.equals(existing.binding.chatSpaceId(), chatSpaceId)
-            || !Objects.equals(existing.binding.studioSessionDigest(), studioSessionDigest)
-            || !Objects.equals(existing.binding.studioOrigin(), studioOrigin)
-            || !Objects.equals(existing.binding.ideOrigin(), ideOrigin)) {
+        if (!Objects.equals(existing.binding.chatSpaceId(), binding.chatSpaceId())
+            || !Objects.equals(
+                existing.binding.studioSessionDigest(), binding.studioSessionDigest())
+            || !Objects.equals(existing.binding.studioOrigin(), binding.studioOrigin())
+            || !Objects.equals(existing.binding.ideOrigin(), binding.ideOrigin())) {
           throw new IllegalStateException("IDE binding authorization scope cannot change");
         }
-        if (existing.binding.workspacePath().equals(workspacePath)
-            && existing.binding.userId().equals(userId)) {
+        if (existing.binding.workspacePath().equals(binding.workspacePath())
+            && existing.binding.userId().equals(binding.userId())) {
           existing.expiresAt = now.plus(sessionTtl);
           return existingToken;
         }
@@ -165,26 +102,15 @@ public final class IdeBrowserSessionRegistry {
         removeSession(existingToken);
       }
       String token = newToken();
-      SessionState session =
-          new SessionState(
-              new Session(
-                  identity,
-                  viewId,
-                  bindingEpoch,
-                  workspacePath,
-                  userId,
-                  chatSpaceId,
-                  studioSessionDigest,
-                  studioOrigin,
-                  ideOrigin),
-              now.plus(sessionTtl));
+      SessionState session = new SessionState(binding, now.plus(sessionTtl));
       sessions.put(token, session);
       tokenBySessionKey.put(key, token);
       return token;
     }
   }
 
-  public Optional<Session> lookup(String cookieValue, EnvironmentId environmentId, String viewId) {
+  public Optional<IdeBrowserSessionBinding> lookup(
+      String cookieValue, EnvironmentId environmentId, String viewId) {
     synchronized (lock) {
       SessionState state = sessions.get(cookieValue);
       if (state == null) {
@@ -207,7 +133,8 @@ public final class IdeBrowserSessionRegistry {
   }
 
   /** Validates the view cookie, IDE authority and stored live account session. */
-  Session provenSession(EnvironmentId environmentId, UUID viewId, BrowserProof proof) {
+  IdeBrowserSessionBinding provenSession(
+      EnvironmentId environmentId, UUID viewId, BrowserProof proof) {
     if (proof.origin() == null) {
       return null;
     }
@@ -215,7 +142,7 @@ public final class IdeBrowserSessionRegistry {
     if (active == null) {
       return null;
     }
-    Session binding = active.binding();
+    IdeBrowserSessionBinding binding = active.binding();
     if (!proof.origin().equals(binding.ideOrigin())) {
       return null;
     }
@@ -253,7 +180,7 @@ public final class IdeBrowserSessionRegistry {
   }
 
   /** 精确撤销仍关联预期绑定的 cookie；迟到的撤销不能删除同 token 的其它会话。 */
-  boolean invalidate(String cookieValue, Session expected) {
+  boolean invalidate(String cookieValue, IdeBrowserSessionBinding expected) {
     Objects.requireNonNull(expected, "expected");
     if (cookieValue == null) {
       return false;
@@ -269,7 +196,7 @@ public final class IdeBrowserSessionRegistry {
   }
 
   /** 核验凭据期间可能到期或已清除；续期只修改仍登记且未到期的原会话。 */
-  Optional<Timing> renew(String cookieValue, Session expected) {
+  Optional<Timing> renew(String cookieValue, IdeBrowserSessionBinding expected) {
     synchronized (lock) {
       SessionState state = sessions.get(cookieValue);
       Instant now = clock.instant();
@@ -323,10 +250,10 @@ public final class IdeBrowserSessionRegistry {
   private record SessionKey(DaemonConnectionIdentity identity, String viewId, long bindingEpoch) {}
 
   private static final class SessionState {
-    private final Session binding;
+    private final IdeBrowserSessionBinding binding;
     private Instant expiresAt;
 
-    private SessionState(Session binding, Instant expiresAt) {
+    private SessionState(IdeBrowserSessionBinding binding, Instant expiresAt) {
       this.binding = binding;
       this.expiresAt = expiresAt;
     }

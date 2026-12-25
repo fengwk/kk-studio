@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
@@ -124,16 +125,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
   }
 
   static UUID operationId(List<String> args) {
-    return args.size() == 2 ? parseId(args.get(1)) : null;
-  }
-
-  static UUID parseId(String text) {
-    try {
-      UUID id = UUID.fromString(text);
-      return id.toString().equals(text) ? id : null;
-    } catch (IllegalArgumentException invalid) {
-      return null;
-    }
+    return args.size() == 2 ? Uuids.parseCanonicalOrNull(args.get(1)) : null;
   }
 
   static ExecutionResult invalid() {

@@ -468,7 +468,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                         "systemPrompt",
                         "portable prompt",
                         "subagents",
-                        List.of("portable-child")),
+                        List.of(Map.of("name", "portable-child", "environment", "portable-env"))),
                     Map.of(
                         "name",
                         "portable-child",
@@ -537,7 +537,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                         "systemPrompt",
                         "colon prompt",
                         "subagents",
-                        List.of("colon-child")),
+                        List.of(Map.of("name", "colon-child", "environment", "colon-env"))),
                     Map.of(
                         "name",
                         "colon-child",

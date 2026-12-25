@@ -133,7 +133,7 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
             RealtimeNotificationCodec.Envelope.Event.class, awaitNotifications(1).getFirst());
     assertEquals(remoteWanted, notification.event());
 
-    remote.unregister(THREAD);
+    remote.unregister(THREAD, Runnable::run);
     useFreshPublisher();
     RealtimeEvent afterUnregister = modelDelta("after-unregister", 3);
     bus.append(afterUnregister);

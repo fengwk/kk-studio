@@ -162,7 +162,7 @@ class ThreadSnapshotHubIntegrationTest {
 
     verify(snapshotHandle.get()).close();
     verify(realtimeHandle).close();
-    verify(realtimeSubscriptions).unregister(THREAD);
+    verify(realtimeSubscriptions).unregister(eq(THREAD), any());
   }
 
   @Test
@@ -297,7 +297,7 @@ class ThreadSnapshotHubIntegrationTest {
         ignored -> {},
         ignored -> {},
         new ChatSpaceNotifications(),
-        realtimeSubscriptions::unregister);
+        threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 
   private static HarnessChangeSubscription subscribed(AutoCloseable closeable) {

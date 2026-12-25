@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -38,7 +39,7 @@ class ExecutionSessionExportOperation implements ExecutionOperations.Operation {
     if (args.isEmpty()) {
       sessionId = execution.session();
     } else if (args.size() == 1) {
-      sessionId = ExecutionSessionHistory.parseCanonicalUuid(args.getFirst());
+      sessionId = Uuids.parseCanonicalOrNull(args.getFirst());
       if (sessionId == null) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
       }

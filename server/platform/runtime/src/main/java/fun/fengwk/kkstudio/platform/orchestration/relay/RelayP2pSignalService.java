@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.orchestration.relay;
 import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.annotation.Qualifier;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -110,8 +111,8 @@ final class RelayP2pSignalService {
       sendFailure(source, signal.getSignalId(), "UNAUTHORIZED");
       return;
     }
-    UUID environmentId = parseCanonicalUuid(signal.getEnvironmentId());
-    UUID daemonInstanceId = parseCanonicalUuid(signal.getDaemonInstanceId());
+    UUID environmentId = Uuids.parseCanonicalOrNull(signal.getEnvironmentId());
+    UUID daemonInstanceId = Uuids.parseCanonicalOrNull(signal.getDaemonInstanceId());
     if (environmentId == null || daemonInstanceId == null) {
       sendFailure(source, signal.getSignalId(), "UNAUTHORIZED");
       return;
@@ -119,7 +120,7 @@ final class RelayP2pSignalService {
     offer(
         new RelayTarget.RelayAdmission(
             environmentId, daemonInstanceId, null, source.environmentId(), source.publicKey()),
-        parseCanonicalUuid(signal.getSignalId()),
+        Uuids.parseCanonicalOrNull(signal.getSignalId()),
         signal.getOffer(),
         answer -> connections.signal(source, answer));
   }
@@ -182,7 +183,7 @@ final class RelayP2pSignalService {
   }
 
   private Ack receiveOffer(UUID sourceNode, OfferRequest request) {
-    UUID signalId = parseCanonicalUuid(request.signalId());
+    UUID signalId = Uuids.parseCanonicalOrNull(request.signalId());
     if (signalId == null
         || request.admission() == null
         || request.offer() == null
@@ -257,7 +258,7 @@ final class RelayP2pSignalService {
   }
 
   private void answerFromDaemon(Daemon daemon, P2pSignal signal) {
-    UUID signalId = parseCanonicalUuid(signal.getSignalId());
+    UUID signalId = Uuids.parseCanonicalOrNull(signal.getSignalId());
     if (signalId == null
         || (!signal.hasAnswer() && !signal.hasFailure())
         || !signal.getEnvironmentId().isEmpty()
@@ -295,7 +296,7 @@ final class RelayP2pSignalService {
   }
 
   private Ack receiveAnswer(UUID targetNode, AnswerRequest request) {
-    UUID signalId = parseCanonicalUuid(request.signalId());
+    UUID signalId = Uuids.parseCanonicalOrNull(request.signalId());
     if (signalId == null
         || ((request.answer() == null) == (request.failure() == null))
         || (request.answer() != null
@@ -328,7 +329,7 @@ final class RelayP2pSignalService {
   }
 
   private void sendFailure(Daemon source, String signalIdText, String reason) {
-    UUID signalId = parseCanonicalUuid(signalIdText);
+    UUID signalId = Uuids.parseCanonicalOrNull(signalIdText);
     if (signalId != null) {
       connections.signal(source, failure(signalId, reason));
     }
@@ -342,14 +343,5 @@ final class RelayP2pSignalService {
 
   private static P2pSignal failure(UUID signalId, String reason) {
     return P2pSignal.newBuilder().setSignalId(signalId.toString()).setFailure(reason).build();
-  }
-
-  private static UUID parseCanonicalUuid(String value) {
-    try {
-      UUID parsed = UUID.fromString(value);
-      return parsed.toString().equals(value) ? parsed : null;
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      return null;
-    }
   }
 }

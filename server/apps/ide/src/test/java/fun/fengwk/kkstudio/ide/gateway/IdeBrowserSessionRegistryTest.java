@@ -15,6 +15,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -74,22 +75,31 @@ class IdeBrowserSessionRegistryTest {
       UUID userId,
       UUID chatSpaceId) {
     return registry.open(
-        identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
+        new IdeBrowserSessionBinding(
+            identity,
+            viewId,
+            epoch,
+            workspace,
+            userId,
+            chatSpaceId,
+            DIGEST,
+            STUDIO_ORIGIN,
+            IDE_ORIGIN));
   }
 
-  private static IdeBrowserSessionRegistry.Session session(
+  private static IdeBrowserSessionBinding binding(
       DaemonConnectionIdentity identity, String viewId, long epoch, String workspace, UUID userId) {
-    return session(identity, viewId, epoch, workspace, userId, null);
+    return binding(identity, viewId, epoch, workspace, userId, null);
   }
 
-  private static IdeBrowserSessionRegistry.Session session(
+  private static IdeBrowserSessionBinding binding(
       DaemonConnectionIdentity identity,
       String viewId,
       long epoch,
       String workspace,
       UUID userId,
       UUID chatSpaceId) {
-    return new IdeBrowserSessionRegistry.Session(
+    return new IdeBrowserSessionBinding(
         identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
 
@@ -110,20 +120,18 @@ class IdeBrowserSessionRegistryTest {
         new IdeBrowserSessionRegistry(
             new SecureRandom(), Clock.systemUTC(), Duration.ofHours(1), accounts);
     String token =
-        registry.open(
+        open(
+            registry,
             IDENTITY,
             "22222222-2222-4222-8222-222222222222",
             1L,
             "/workspace",
             USER_ID,
-            CHAT_SPACE_ID,
-            DIGEST,
-            "https://studio.example.com",
-            "https://ide.example.com");
+            CHAT_SPACE_ID);
     MockHttpServletRequest request =
         browserRequest("ide.example.com", "https://ide.example.com", token);
 
-    IdeBrowserSessionRegistry.Session expected =
+    IdeBrowserSessionBinding expected =
         registry.lookup(token, ENV, "22222222-2222-4222-8222-222222222222").orElseThrow();
     assertEquals(
         expected,
@@ -171,11 +179,11 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
-  void sessionRequiresDigestAndBothOrigins() {
+  void bindingRequiresDigestAndBothOrigins() {
     assertThrows(
         NullPointerException.class,
         () ->
-            new IdeBrowserSessionRegistry.Session(
+            new IdeBrowserSessionBinding(
                 IDENTITY,
                 UUID.randomUUID().toString(),
                 1L,
@@ -189,7 +197,7 @@ class IdeBrowserSessionRegistryTest {
     assertThrows(
         NullPointerException.class,
         () ->
-            new IdeBrowserSessionRegistry.Session(
+            new IdeBrowserSessionBinding(
                 IDENTITY,
                 UUID.randomUUID().toString(),
                 1L,
@@ -202,7 +210,7 @@ class IdeBrowserSessionRegistryTest {
     assertThrows(
         NullPointerException.class,
         () ->
-            new IdeBrowserSessionRegistry.Session(
+            new IdeBrowserSessionBinding(
                 IDENTITY,
                 UUID.randomUUID().toString(),
                 1L,
@@ -215,10 +223,10 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
-  void sessionRequiresPositiveBindingEpoch() {
+  void bindingRequiresPositiveBindingEpoch() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> session(IDENTITY, UUID.randomUUID().toString(), 0L, "/workspace", USER_ID),
+        () -> binding(IDENTITY, UUID.randomUUID().toString(), 0L, "/workspace", USER_ID),
         "cookie 会话不得接受非正 bindingEpoch");
   }
 
@@ -230,7 +238,7 @@ class IdeBrowserSessionRegistryTest {
 
     String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
     assertNotNull(token);
-    Optional<IdeBrowserSessionRegistry.Session> session = registry.lookup(token, ENV, viewId);
+    Optional<IdeBrowserSessionBinding> session = registry.lookup(token, ENV, viewId);
     assertTrue(session.isPresent());
     assertEquals(ENV, session.get().identity().environmentId());
     assertEquals("/workspace", session.get().workspacePath());
@@ -276,9 +284,9 @@ class IdeBrowserSessionRegistryTest {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
     String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
-    IdeBrowserSessionRegistry.Session binding = registry.lookup(token, ENV, viewId).orElseThrow();
-    IdeBrowserSessionRegistry.Session wrongBinding =
-        session(IDENTITY, viewId, 1L, "/workspace", UUID.randomUUID(), CHAT_SPACE_ID);
+    IdeBrowserSessionBinding binding = registry.lookup(token, ENV, viewId).orElseThrow();
+    IdeBrowserSessionBinding wrongBinding =
+        binding(IDENTITY, viewId, 1L, "/workspace", UUID.randomUUID(), CHAT_SPACE_ID);
 
     assertFalse(registry.invalidate(token, wrongBinding));
     assertTrue(registry.lookup(token, ENV, viewId).isPresent());
@@ -295,9 +303,9 @@ class IdeBrowserSessionRegistryTest {
     IdeBrowserSessionRegistry registry = registry(clock, ttl);
     String viewId = UUID.randomUUID().toString();
     String token = open(registry, IDENTITY, viewId, 2L, "/workspace", USER_ID);
-    var stale = session(IDENTITY, viewId, 1L, "/workspace", USER_ID);
-    var shared = session(IDENTITY, viewId, 2L, "/workspace", USER_ID, CHAT_SPACE_ID);
-    var current = session(IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    var stale = binding(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    var shared = binding(IDENTITY, viewId, 2L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    var current = binding(IDENTITY, viewId, 2L, "/workspace", USER_ID);
     Instant originalExpiry = clock.instant().plus(ttl);
     clock.advance(Duration.ofMinutes(30));
 

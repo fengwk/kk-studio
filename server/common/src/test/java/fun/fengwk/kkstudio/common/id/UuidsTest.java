@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.common.id;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -42,5 +43,15 @@ class UuidsTest {
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> Uuids.parseCanonical(null, "canvasId"));
     assertEquals("canvasId must not be null", error.getMessage());
+  }
+
+  // 解析入口对 null、非法形状和大写/短写一律返回 null。
+  @Test
+  void parseCanonicalOrNullReturnsNullForMissingMalformedAndNonCanonicalValues() {
+    UUID id = UUID.fromString(CANONICAL);
+    assertEquals(id, Uuids.parseCanonicalOrNull(CANONICAL));
+    assertNull(Uuids.parseCanonicalOrNull(null));
+    assertNull(Uuids.parseCanonicalOrNull("1234"));
+    assertNull(Uuids.parseCanonicalOrNull(CANONICAL.toUpperCase()));
   }
 }

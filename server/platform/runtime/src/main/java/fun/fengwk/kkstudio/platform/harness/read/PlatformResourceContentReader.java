@@ -98,7 +98,7 @@ public class PlatformResourceContentReader {
     }
     Objects.requireNonNull(deadline, "deadline must not be null");
     StorageBlob blob = metadataReads.execute(status -> requireAuthorizedBlob(sessionId, blobId));
-    ModelInputModality modality = mediaModality(blob.getMediaType());
+    ModelInputModality modality = ModelInputModality.fromMediaType(blob.getMediaType());
     if (modality == null) {
       return new ResourceRead.Text(
           readTextWindow(blobId, offset, limit, columnOffset, displayPath, deadline));
@@ -197,26 +197,6 @@ public class PlatformResourceContentReader {
       // 固定安全英文失败消息：S3/OS 原始错误只保留在 cause 异常链，绝不进入模型可见文本。
       throw new PlatformReadException("failed to read resource: " + blobId, e);
     }
-  }
-
-  /** 权威 MIME 到可送达模型的媒体模态；文本或任意其它类型返回 null（继续走文本窗口）。 */
-  private static ModelInputModality mediaModality(String mediaType) {
-    if (mediaType == null) {
-      return null;
-    }
-    if (mediaType.startsWith("image/")) {
-      return ModelInputModality.IMAGE;
-    }
-    if (mediaType.startsWith("audio/")) {
-      return ModelInputModality.AUDIO;
-    }
-    if (mediaType.startsWith("video/")) {
-      return ModelInputModality.VIDEO;
-    }
-    if ("application/pdf".equals(mediaType)) {
-      return ModelInputModality.DOCUMENT;
-    }
-    return null;
   }
 
   /** 媒体不受支持时的明确英文错误：只包含 Blob id、MIME 与原因，不回显任何内容。 */

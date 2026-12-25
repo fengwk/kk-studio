@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.ide.view;
 
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
@@ -20,7 +19,7 @@ import java.util.UUID;
 /** One-time bootstrap tickets bound to an IDE view and its authenticated Studio session. */
 public class IdeBootstrapTicketService {
 
-  private final OneTimeTicketStore<Ticket> store = new OneTimeTicketStore<>();
+  private final OneTimeTicketStore<IdeBrowserSessionBinding> store = new OneTimeTicketStore<>();
   private final SecretKeySpec signingKey = newSigningKey();
 
   public String issue(
@@ -33,16 +32,9 @@ public class IdeBootstrapTicketService {
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
-    Objects.requireNonNull(identity, "identity");
-    Objects.requireNonNull(viewId, "viewId");
-    Objects.requireNonNull(workspacePath, "workspacePath");
-    Objects.requireNonNull(userId, "userId");
-    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-    Objects.requireNonNull(studioOrigin, "studioOrigin");
-    Objects.requireNonNull(ideOrigin, "ideOrigin");
     String nonce =
         store.issue(
-            new Ticket(
+            new IdeBrowserSessionBinding(
                 identity,
                 viewId,
                 bindingEpoch,
@@ -55,7 +47,7 @@ public class IdeBootstrapTicketService {
     return nonce + "." + signature(nonce);
   }
 
-  public Optional<Ticket> consume(String ticket) {
+  public Optional<IdeBrowserSessionBinding> consume(String ticket) {
     if (ticket == null || !ticket.matches("[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}")) {
       return Optional.empty();
     }
@@ -94,10 +86,10 @@ public class IdeBootstrapTicketService {
       throw new IllegalArgumentException("bindingEpoch must be positive");
     }
     store.revoke(
-        ticket ->
-            ticket.identity().equals(identity)
-                && ticket.viewId().equals(viewId)
-                && ticket.bindingEpoch() == bindingEpoch);
+        binding ->
+            binding.identity().equals(identity)
+                && binding.viewId().equals(viewId)
+                && binding.bindingEpoch() == bindingEpoch);
   }
 
   /** Revoke only tickets for epochs strictly older than the current binding. */
@@ -109,63 +101,13 @@ public class IdeBootstrapTicketService {
       throw new IllegalArgumentException("currentBindingEpoch must be positive");
     }
     store.revoke(
-        ticket ->
-            ticket.identity().equals(identity)
-                && ticket.viewId().equals(viewId)
-                && ticket.bindingEpoch() < currentBindingEpoch);
+        binding ->
+            binding.identity().equals(identity)
+                && binding.viewId().equals(viewId)
+                && binding.bindingEpoch() < currentBindingEpoch);
   }
 
   int pendingCount() {
     return store.pendingCount();
-  }
-
-  public record Ticket(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long bindingEpoch,
-      String workspacePath,
-      UUID userId,
-      UUID chatSpaceId,
-      StudioSessionDigest studioSessionDigest,
-      String studioOrigin,
-      String ideOrigin) {
-
-    public Ticket {
-      Objects.requireNonNull(identity, "identity");
-      Objects.requireNonNull(viewId, "viewId");
-      Objects.requireNonNull(workspacePath, "workspacePath");
-      Objects.requireNonNull(userId, "userId");
-      Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-      Objects.requireNonNull(studioOrigin, "studioOrigin");
-      Objects.requireNonNull(ideOrigin, "ideOrigin");
-      if (bindingEpoch <= 0) {
-        throw new IllegalArgumentException("bindingEpoch must be positive");
-      }
-    }
-
-    @Override
-    public String toString() {
-      return "Ticket[identity="
-          + identity
-          + ", viewId="
-          + viewId
-          + ", bindingEpoch="
-          + bindingEpoch
-          + ", workspacePath="
-          + workspacePath
-          + ", userId="
-          + userId
-          + ", chatSpaceId="
-          + chatSpaceId
-          + ", studioSessionDigest=<redacted>, studioOrigin="
-          + studioOrigin
-          + ", ideOrigin="
-          + ideOrigin
-          + "]";
-    }
-
-    public EnvironmentId environmentId() {
-      return identity.environmentId();
-    }
   }
 }

@@ -4,6 +4,7 @@ import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
@@ -240,7 +241,7 @@ final class EnvironmentNodeRpcHandler {
           if (request.owner() == null
               || request.owner().userId() == null
               || request.owner().holderId() == null
-              || !isCanonicalUuid(request.daemonInstanceId())) {
+              || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null) {
             throw DomainException.validation("request", "Execution grant holder is invalid");
           }
           EnvironmentId environment = requireEnvironment(request.environmentId());
@@ -298,10 +299,10 @@ final class EnvironmentNodeRpcHandler {
         () -> {
           requireRequest(request);
           if (request.holderId() == null
-              || !isCanonicalUuid(request.daemonInstanceId())
+              || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null
               || request.streamType() == null
               || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
-              || !isCanonicalUuid(request.reference())) {
+              || Uuids.parseCanonicalOrNull(request.reference()) == null) {
             throw DomainException.validation("request", "Grant revocation is incomplete");
           }
           EnvironmentId environment = requireEnvironment(request.environmentId());
@@ -338,28 +339,17 @@ final class EnvironmentNodeRpcHandler {
 
   private static void validateGrantRequest(DaemonGrantRpc.UpsertRequest request) {
     if (request.environmentId() == null
-        || !isCanonicalUuid(request.daemonInstanceId())
+        || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null
         || request.owner() == null
         || request.owner().holderId() == null
         || request.subjectKey() == null
         || request.subjectKey().length != 32
         || request.streamType() == null
         || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
-        || !isCanonicalUuid(request.reference())
+        || Uuids.parseCanonicalOrNull(request.reference()) == null
         || request.params() == null
         || request.params().length > 40_000) {
       throw DomainException.validation("request", "Grant upsert is incomplete or out of bounds");
-    }
-  }
-
-  private static boolean isCanonicalUuid(String value) {
-    if (value == null) {
-      return false;
-    }
-    try {
-      return UUID.fromString(value).toString().equals(value);
-    } catch (IllegalArgumentException invalid) {
-      return false;
     }
   }
 

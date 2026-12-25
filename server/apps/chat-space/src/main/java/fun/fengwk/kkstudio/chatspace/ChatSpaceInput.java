@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 
 import java.util.UUID;
 
@@ -20,18 +21,11 @@ public final class ChatSpaceInput {
   }
 
   public static UUID uuid(String value) {
-    if (value == null) {
+    UUID parsed = Uuids.parseCanonicalOrNull(value);
+    if (parsed == null) {
       throw invalid("Expected a canonical UUID");
     }
-    try {
-      UUID parsed = UUID.fromString(value);
-      if (parsed.toString().equals(value)) {
-        return parsed;
-      }
-    } catch (IllegalArgumentException ex) {
-      throw invalid("Expected a canonical UUID");
-    }
-    throw invalid("Expected a canonical UUID");
+    return parsed;
   }
 
   private static DomainException invalid(String message) {

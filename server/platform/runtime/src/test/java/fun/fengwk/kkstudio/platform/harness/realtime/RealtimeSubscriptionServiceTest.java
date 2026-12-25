@@ -76,7 +76,7 @@ class RealtimeSubscriptionServiceTest {
     service.register(THREAD, () -> {});
     service.renewLocalSubscriptions();
     assertFalse(service.hasRemoteSubscription(THREAD));
-    service.unregister(THREAD);
+    service.unregister(THREAD, Runnable::run);
     service.releaseLocalSubscriptions();
 
     verifyNoInteractions(jdbc);
@@ -142,9 +142,9 @@ class RealtimeSubscriptionServiceTest {
     verify(upsert, times(2)).param("nodeInstanceId", LOCAL);
     verify(upsert, times(2)).param("leaseMillis", 45_000L);
 
-    service.unregister(THREAD);
+    service.unregister(THREAD, Runnable::run);
     verify(delete, never()).update();
-    service.unregister(THREAD);
+    service.unregister(THREAD, Runnable::run);
     verify(delete).param("threadId", THREAD);
     verify(delete).param("nodeInstanceId", LOCAL);
     verify(delete).update();
@@ -197,7 +197,7 @@ class RealtimeSubscriptionServiceTest {
           THREAD,
           () -> {
             callbackInvoked.set(true);
-            Future<?> unregister = executor.submit(() -> service.unregister(THREAD));
+            Future<?> unregister = executor.submit(() -> service.unregister(THREAD, Runnable::run));
             try {
               unregister.get(5, TimeUnit.SECONDS);
             } catch (InterruptedException error) {
@@ -342,7 +342,7 @@ class RealtimeSubscriptionServiceTest {
     try {
       Future<?> renewal = executor.submit(service::renewLocalSubscriptions);
       assertTrue(renewalEntered.await(5, TimeUnit.SECONDS));
-      Future<?> unregister = executor.submit(() -> service.unregister(THREAD));
+      Future<?> unregister = executor.submit(() -> service.unregister(THREAD, Runnable::run));
       assertThrows(
           TimeoutException.class,
           () -> unregister.get(100, TimeUnit.MILLISECONDS),
@@ -375,7 +375,7 @@ class RealtimeSubscriptionServiceTest {
     verify(deleteAll, times(1)).update();
 
     service.register(THREAD, () -> {});
-    service.unregister(THREAD);
+    service.unregister(THREAD, Runnable::run);
     service.renewLocalSubscriptions();
     verify(upsert, never()).update();
     verify(delete, never()).update();
