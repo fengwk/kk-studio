@@ -318,20 +318,6 @@ public final class ThreadProcessor {
       case ThreadContext.ToolActive pending -> ToolDispatch.dispatchQueuedTools(
           tx, claim, thread, pending.assistant());
       case ThreadContext.ContinuationDue ignored -> {
-        // compact 工具只排队：批次结束后的第一个安全边界按手动压缩规则整理同一历史，再消费后续输入。
-        CompactionPreparation compactRequest = compactionGate.compactTool(thread, path);
-        if (compactRequest != null) {
-          planStep(
-              tx,
-              claim,
-              thread,
-              path,
-              TurnStartReason.COMPACTION,
-              compactRequest,
-              executionIdentity(path),
-              now);
-          return;
-        }
         // 已关闭 turn 是安全边界：有序消费完整输入快照，让预算提醒、用户 steering 与 child completion
         // 不必等自动续作彻底停止。
         if (ThreadInputDemand.hasInputDemand(tx, thread)) {

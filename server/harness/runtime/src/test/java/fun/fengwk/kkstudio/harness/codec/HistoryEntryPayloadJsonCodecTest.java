@@ -804,7 +804,7 @@ class HistoryEntryPayloadJsonCodecTest {
     // TURN_START.
     CompactionStart start =
         new CompactionStart(
-            CompactionMode.SUMMARY, CompactionTrigger.MANUAL, 2048L, id(50L), id(3L), id(2L));
+            CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, 2048L, id(50L), id(3L), id(2L));
     TurnStartPayload payload =
         new TurnStartPayload(TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, start, null);
 
@@ -812,7 +812,7 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(payload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(payload)));
 
     // pending compaction start（run group 全 null）往返
-    CompactionStart pending = CompactionStart.pending(CompactionTrigger.MANUAL, id(4L));
+    CompactionStart pending = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
     TurnStartPayload pendingPayload =
         new TurnStartPayload(
             TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, pending, null);

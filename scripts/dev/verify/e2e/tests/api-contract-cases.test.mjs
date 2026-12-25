@@ -138,7 +138,7 @@ test('tool catalog case accepts its public fields and rejects extra fields', asy
     async call() { return { json: tools } },
   })
   await run(entries)
-  await assert.rejects(run([...entries, { ...entries[0], name: 'compact' }]), /incorrect tool visibility/)
+  await assert.rejects(run([...entries, { ...entries[0], name: 'job_list' }]), /incorrect tool visibility/)
   await assert.rejects(run([{ ...entries[0], unexpected: true }]), /fields must be/)
   await assert.rejects(
     run([{ ...entries[0], provider: { ...entries[0].provider, unexpected: true } }]),

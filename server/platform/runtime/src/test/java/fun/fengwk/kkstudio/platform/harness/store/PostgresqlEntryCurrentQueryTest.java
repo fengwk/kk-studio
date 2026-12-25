@@ -184,7 +184,7 @@ class PostgresqlEntryCurrentQueryTest {
                 TurnStartReason.COMPACTION,
                 settings("poison"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             4);
     fullPathCounter.set(0);
@@ -304,7 +304,7 @@ class PostgresqlEntryCurrentQueryTest {
                 TurnStartReason.COMPACTION,
                 settings("poison"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             9);
     UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
@@ -383,7 +383,7 @@ class PostgresqlEntryCurrentQueryTest {
                 TurnStartReason.COMPACTION,
                 settings("compaction"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             13);
     assertMetricsMatchFullPath(compaction, new EntryPathMetrics(1, 0));

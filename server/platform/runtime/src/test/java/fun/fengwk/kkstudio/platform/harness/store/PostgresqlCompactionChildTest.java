@@ -839,32 +839,6 @@ class PostgresqlCompactionChildTest {
     assertNull(store.transaction(tx -> tx.entries().find(parentPath.head().id()).orElse(null)));
   }
 
-  /** compact 工具的成功回执在 PostgreSQL 上排队 MANUAL 压缩：批次结束后的安全边界才创建分支。 */
-  @Test
-  void compactToolResultQueuesManualCompaction() {
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
-    compactionRequired.set(false);
-    seedCompactToolTurn(parentId, baseline);
-    requestThreadWork(parentId);
-
-    processNext(parentId);
-
-    EntryPath path = path(parentId);
-    TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, path.head().payload());
-    assertEquals(TurnStartReason.COMPACTION, start.reason());
-    assertEquals(CompactionTrigger.MANUAL, start.compaction().trigger());
-    UUID childThreadId = start.compaction().childThreadId();
-    store.transaction(
-        tx -> {
-          ThreadState parent = tx.threads().lock(parentId).orElseThrow();
-          ThreadState child = tx.threads().lock(childThreadId).orElseThrow();
-          assertEquals(parent.sessionId(), child.sessionId());
-          assertEquals(parentId, child.parentThreadId());
-          return null;
-        });
-  }
-
   /** 存储生命周期检查：可信内部命令夹具在 PostgreSQL 上原子提交 USER_REQUEST turn 与同 Session 分支，不覆盖生产 admission。 */
   @Test
   void manualCompactionCreatesSameSessionBranch() {
@@ -987,23 +961,22 @@ class PostgresqlCompactionChildTest {
     assertFalse(requestTexts.stream().anyMatch(text -> text.contains("historical assistant ")));
   }
 
-  /** 既有 compact 工具触发的 MANUAL 压缩仍以 COMPLETED + continueModel=true 结算，父模型以一条 CONTINUATION 回合续作。 */
+  /** 自动 THRESHOLD 压缩仍以 COMPLETED + continueModel=true 结算，父模型以一条 CONTINUATION 回合续作。 */
   @Test
-  void compactToolManualCompactionStillContinuesOwnerModel() {
+  void thresholdCompactionContinuesOwnerModel() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
     UUID parentId = baseline.threadId();
-    compactionRequired.set(false);
-    seedCompactToolTurn(parentId, baseline);
+    seedContinuingTurn(parentId, baseline);
     requestThreadWork(parentId);
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
     TurnStartPayload start = (TurnStartPayload) path(parentId).head().payload();
-    assertEquals(CompactionTrigger.MANUAL, start.compaction().trigger());
+    assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
 
     processNext(child.childThreadId());
     UUID childModelId = openChildModel(child.childThreadId());
-    runModelSuccess(childModelId, "manual compaction summary");
+    runModelSuccess(childModelId, "threshold compaction summary");
     processNext(child.childThreadId());
     assertEquals(List.of(childModelId), gateway.admittedInvocationIds());
     processNext(parentId);
@@ -1012,7 +985,7 @@ class PostgresqlCompactionChildTest {
     TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, settledPath.head().payload());
     assertEquals(child.turnStartEntryId(), end.turnStartEntryId());
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
-    assertTrue(end.continueModel(), "model-triggered MANUAL compaction continues the owner");
+    assertTrue(end.continueModel(), "automatic THRESHOLD compaction continues the owner");
 
     // 续作义务由父模型兑现：下一条回合是 CONTINUATION，且已规划出待执行的模型调用。
     processNext(parentId);
@@ -2196,8 +2169,8 @@ class PostgresqlCompactionChildTest {
     return new TurnStartPayload(TurnStartReason.INPUT, settings, ownerThreadId, null, identity);
   }
 
-  /** 在基线历史之后追加一个以 compact 成功回执结束、仍要求续作的普通 INPUT turn。 */
-  private void seedCompactToolTurn(UUID threadId, ClosedTurnBaseline baseline) {
+  /** 在基线历史之后追加一个仍要求续作的普通 INPUT turn。 */
+  private void seedContinuingTurn(UUID threadId, ClosedTurnBaseline baseline) {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
@@ -2217,7 +2190,7 @@ class PostgresqlCompactionChildTest {
                       user,
                       baseline.sessionId(),
                       turnStart,
-                      new MessagePayload(AgentMessage.user("please compact"), null, null),
+                      new MessagePayload(AgentMessage.user("continue working"), null, null),
                       T1));
           UUID assistant = tx.nextId();
           tx.entries()
@@ -2229,41 +2202,11 @@ class PostgresqlCompactionChildTest {
                       new MessagePayload(
                           new AgentMessage(
                               AgentMessageRole.ASSISTANT,
-                              List.of(
-                                  new ToolCallMessageContent(
-                                      "call-compact", "compact", "compact", "{}"))),
+                              List.of(new TextMessageContent("working"))),
                           new AssistantMessageMetadata(
                               GenerationStopReason.COMPLETE,
                               new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)),
                           null),
-                      T1));
-          UUID result = tx.nextId();
-          tx.entries()
-              .insert(
-                  new Entry(
-                      result,
-                      baseline.sessionId(),
-                      assistant,
-                      new MessagePayload(
-                          new AgentMessage(
-                              AgentMessageRole.TOOL,
-                              List.of(
-                                  new ToolResultMessageContent(
-                                      "call-compact",
-                                      "compact",
-                                      "compact",
-                                      List.of(new TextMessageContent("compaction queued")),
-                                      false,
-                                      "{}"))),
-                          null,
-                          new ToolResultMetadata(
-                              tx.nextId(),
-                              assistant,
-                              0,
-                              ToolResultStatus.SUCCEEDED,
-                              null,
-                              null,
-                              "compact")),
                       T1));
           UUID end = tx.nextId();
           tx.entries()
@@ -2271,7 +2214,7 @@ class PostgresqlCompactionChildTest {
                   new Entry(
                       end,
                       baseline.sessionId(),
-                      result,
+                      assistant,
                       new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, true, null, null),
                       T1));
           tx.threads().update(thread.advanceHead(end, T1));

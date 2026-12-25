@@ -190,10 +190,7 @@ class CompactionPlannerTest {
         CompactionTurns.latestComplete(fullPath).orElseThrow();
 
     for (CompactionTrigger trigger :
-        List.of(
-            CompactionTrigger.THRESHOLD,
-            CompactionTrigger.MANUAL,
-            CompactionTrigger.USER_REQUEST)) {
+        List.of(CompactionTrigger.THRESHOLD, CompactionTrigger.USER_REQUEST)) {
       UUID secondCutId =
           planner.prepare(fullPath, trigger, CONTEXT_WINDOW).orElseThrow().cutEntryId();
       assertEquals(firstCompactionTurnEndId, secondCutId);
@@ -409,7 +406,7 @@ class CompactionPlannerTest {
                   TurnStartReason.COMPACTION,
                   SETTINGS,
                   id(200L),
-                  CompactionStart.pending(CompactionTrigger.MANUAL, cutEntryId),
+                  CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId),
                   null),
               NOW));
       entries.add(

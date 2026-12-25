@@ -16,7 +16,7 @@ class CompactionStartTest {
 
   @Test
   void acceptsPendingAndResolvedRunGroup() {
-    CompactionStart pending = CompactionStart.pending(CompactionTrigger.MANUAL, id(4L));
+    CompactionStart pending = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
     assertNull(pending.outputBudget());
     assertNull(pending.childThreadId());
     assertNull(pending.joinInvocationId());
@@ -32,7 +32,7 @@ class CompactionStartTest {
 
     CompactionStart resolved =
         new CompactionStart(
-            CompactionMode.SUMMARY, CompactionTrigger.MANUAL, 4096L, id(4L), id(100L), id(101L));
+            CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, 4096L, id(4L), id(100L), id(101L));
 
     assertEquals(4096L, resolved.outputBudget());
     assertEquals(id(100L), resolved.childThreadId());
@@ -45,7 +45,7 @@ class CompactionStartTest {
         IllegalArgumentException.class,
         () ->
             new CompactionStart(
-                CompactionMode.NATIVE, CompactionTrigger.MANUAL, null, null, null, null));
+                CompactionMode.NATIVE, CompactionTrigger.THRESHOLD, null, null, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -60,7 +60,7 @@ class CompactionStartTest {
         () ->
             new CompactionStart(
                 CompactionMode.SUMMARY,
-                CompactionTrigger.MANUAL,
+                CompactionTrigger.THRESHOLD,
                 null,
                 id(4L),
                 id(100L),
@@ -69,6 +69,11 @@ class CompactionStartTest {
         IllegalArgumentException.class,
         () ->
             new CompactionStart(
-                CompactionMode.SUMMARY, CompactionTrigger.MANUAL, -1L, id(4L), id(100L), id(101L)));
+                CompactionMode.SUMMARY,
+                CompactionTrigger.THRESHOLD,
+                -1L,
+                id(4L),
+                id(100L),
+                id(101L)));
   }
 }

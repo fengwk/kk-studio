@@ -1,8 +1,8 @@
 # 内置工具与异步委派
 
-[Harness Runtime](../../../server/harness/runtime/pom.xml) 为 Builtin Agent 注册 12 项内置工具。除内部工具 `compact` 外，其余工具可在 Agent 中选配。工具参数使用 `snake_case`。
+[Harness Runtime](../../../server/harness/runtime/pom.xml) 为 Builtin Agent 注册 13 项工具：11 项可在 Agent 中选配，内部工具 `job_list` 与 `job_cancel` 不计入可选配置，仅在当前执行提供 `task` 或 `shell` 时自动附带。工具参数使用 `snake_case`。
 
-`read` 按路径路由（`ROUTED`）；其余文件、命令和 LSP 工具必须绑定执行环境（`REQUIRED`）。`task`、`ask_user` 和 `compact` 由 Runtime 处理，工具本身无需绑定环境（`NONE`）。
+`read` 按路径路由（`ROUTED`）；其余文件、命令和 LSP 工具必须绑定执行环境（`REQUIRED`）。`task` 与 `ask_user` 由 Runtime 处理，工具本身无需绑定环境（`NONE`）。
 
 ```mermaid
 ---
@@ -11,7 +11,7 @@ title: 内置工具路由
 block-beta
   columns 1
 
-  ToolCall["Builtin Agent（12 项内置工具）"]:::info
+  ToolCall["Builtin Agent（11 项可选工具）"]:::info
 
   block:daemon["Environment Daemon"]
     columns 3
@@ -23,10 +23,9 @@ block-beta
   Blob["Platform 对象存储<br>read resource://"]:::ok
 
   block:rt["Harness Runtime"]
-    columns 3
+    columns 2
     Task["子代理委派<br>task"]
     Ask["向用户提问<br>ask_user"]
-    Compact["上下文压缩<br>compact"]
   end
 
   ToolCall --> daemon
@@ -34,7 +33,7 @@ block-beta
   ToolCall --> rt
 ```
 
-## 12 项工具路由总览
+## 11 项工具路由总览
 
 | 工具 | 路径与输入要求 | 执行位置与核心特点 |
 | --- | --- | --- |
@@ -45,7 +44,6 @@ block-beta
 | `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机路径（绝对或相对，自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
 | `task` | 无需路径，继承当前 Environment 与独立子历史 | 登记持久 Join 后立即返回；结果自动投递给父执行 |
 | `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
-| `compact` | 无需环境（仅内部，不开放选配） | 工具批结束后排队触发上下文压缩 |
 
 ## 路径与执行参数
 

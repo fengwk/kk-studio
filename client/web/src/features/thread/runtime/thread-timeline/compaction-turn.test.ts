@@ -28,7 +28,7 @@ function turnStart(startEntryId: string, cutEntryId: string): HarnessSessionEntr
   return entry(startEntryId, 'TURN_START', {
     reason: 'COMPACTION',
     compaction: {
-      trigger: 'MANUAL',
+      trigger: 'THRESHOLD',
       execution: null,
       outputBudget: 1024,
       cutEntryId,

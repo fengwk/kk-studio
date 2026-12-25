@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessRegistrar;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.builtin.compact.CompactTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.EnvironmentPrompts;
 import fun.fengwk.kkstudio.harness.contributor.builtin.input.AskUserTool;
@@ -30,11 +29,12 @@ import java.util.function.Supplier;
 /**
  * 第一方内置功能包 Contributor。
  *
- * <p>集中注册 12 个内置工具：5 个文件工具、{@code shell}、3 个 LSP 宿主工具、可选择的 {@code task} 工具，以及 {@code ask_user} 与
- * {@code compact}。{@code read} 声明 {@link EnvironmentSupport#ROUTED}，{@code write}、{@code
- * edit}、{@code grep}、{@code find}、{@code shell} 与 LSP 工具声明 {@link
- * EnvironmentSupport#REQUIRED}，{@code task}、{@code ask_user} 与 {@code compact} 声明 {@link
- * EnvironmentSupport#NONE}。{@code ask_user} 的等待由 Runtime 在 dispatch 前冻结，本 Contributor 只提供它的模型可见契约。
+ * <p>集中注册 13 个工具：5 个文件工具、{@code shell}、3 个 LSP 宿主工具、可选择的 {@code task} 工具、{@code ask_user}，以及内部工具
+ * {@code job_list} 与 {@code job_cancel}。{@code read} 声明 {@link EnvironmentSupport#ROUTED}，{@code
+ * write}、{@code edit}、{@code grep}、{@code find}、{@code shell} 与 LSP 工具声明 {@link
+ * EnvironmentSupport#REQUIRED}，{@code task}、{@code ask_user}、{@code job_list} 与 {@code job_cancel}
+ * 声明 {@link EnvironmentSupport#NONE}。{@code ask_user} 的等待由 Runtime 在 dispatch 前冻结，本 Contributor
+ * 只提供它的模型可见契约。
  */
 public final class BuiltinHarnessContributor implements HarnessContributor {
 
@@ -134,9 +134,6 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
     // 人工输入工具：Runtime 在 dispatch 前按 provenance 把内置 ask_user 冻结为 WAITING_INPUT。
     registrar.registerTool("ask-user", new AskUserTool(), ToolVisibility.SELECTABLE, 0);
-
-    // 上下文整理请求：工具只返回排队回执，Runtime 在批次结束后的安全边界启动压缩。
-    registrar.registerTool("runtime.compact", new CompactTool(), ToolVisibility.INTERNAL, 0);
   }
 
   private static void registerEnvironment(

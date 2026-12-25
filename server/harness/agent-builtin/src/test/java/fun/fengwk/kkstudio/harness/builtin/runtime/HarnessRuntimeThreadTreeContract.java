@@ -728,7 +728,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
             TurnStartReason.COMPACTION,
             settings(),
             ownerThreadId,
-            CompactionStart.pending(CompactionTrigger.MANUAL, cutEntryId),
+            CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId),
             null),
         createdAt);
   }

@@ -17,9 +17,6 @@ public final class BuiltinTools {
   /** 人工输入工具。 */
   public static final String ASK_USER = "ask_user";
 
-  /** 会话压缩工具。 */
-  public static final String COMPACT = "compact";
-
   /** 命令执行工具，可在前台或后台运行。 */
   public static final String SHELL = "shell";
 

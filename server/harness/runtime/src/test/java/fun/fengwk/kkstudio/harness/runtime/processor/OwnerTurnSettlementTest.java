@@ -77,10 +77,10 @@ class OwnerTurnSettlementTest {
   private static final int MAX_OUTPUT_TOKENS = 16_384;
   private static final long OUTPUT_BUDGET = 4_096L;
 
-  /** 测试意图：内置 compact 触发的 MANUAL 压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
+  /** 测试意图：自动压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
   @Test
-  void manualCompactionContinuationRequestsTheNextModelWake() {
-    Fixture fixture = fixture(CompactionTrigger.MANUAL, ChildTerminal.COMPLETED);
+  void compactionContinuationRequestsTheNextModelWake() {
+    Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.COMPLETED);
 
     settle(fixture);
 
@@ -114,7 +114,7 @@ class OwnerTurnSettlementTest {
   /** 测试意图：子执行失败的不完整摘要落 ASSISTANT_ERROR，回合 FAILED 且绝不机械唤醒 owner。 */
   @Test
   void failedCompactionChildSettlesWithoutMechanicalWake() {
-    Fixture fixture = fixture(CompactionTrigger.MANUAL, ChildTerminal.FAILED);
+    Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.FAILED);
 
     settle(fixture);
 
@@ -130,7 +130,7 @@ class OwnerTurnSettlementTest {
   /** 测试意图：子执行被停止的压缩回合以 STOPPED 结算，closeRequestId 冻结票据身份，且不机械唤醒。 */
   @Test
   void cancelledCompactionChildSettlesWithoutMechanicalWake() {
-    Fixture fixture = fixture(CompactionTrigger.MANUAL, ChildTerminal.CANCELLED);
+    Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.CANCELLED);
 
     settle(fixture);
 
@@ -147,7 +147,7 @@ class OwnerTurnSettlementTest {
   /** 测试意图：票据尚未冻结时结算只完成 claim 继续等待，不写任何回合结果。 */
   @Test
   void unfrozenTicketCompletesTheClaimWithoutSettlingTheTurn() {
-    Fixture fixture = pendingFixture(CompactionTrigger.MANUAL);
+    Fixture fixture = pendingFixture(CompactionTrigger.THRESHOLD);
 
     settle(fixture);
 
@@ -159,11 +159,11 @@ class OwnerTurnSettlementTest {
   /** 测试意图：结算票据只属于 owner 自己持有的 COMPACTION Turn，其它 reason 或非 owner 历史都必须返回 null。 */
   @Test
   void ticketIdOnlyBelongsToTheOwnerCompactionTurn() {
-    Fixture fixture = fixture(CompactionTrigger.MANUAL, ChildTerminal.COMPLETED);
+    Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.COMPLETED);
     CompactionStart compaction =
         new CompactionStart(
             CompactionMode.SUMMARY,
-            CompactionTrigger.MANUAL,
+            CompactionTrigger.THRESHOLD,
             OUTPUT_BUDGET,
             id(1L),
             id(5_000L),

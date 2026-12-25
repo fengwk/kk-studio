@@ -125,7 +125,7 @@ class InMemoryEntryCurrentReadTest {
                 TurnStartReason.COMPACTION,
                 settings("poison"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             4);
     UUID summary =
