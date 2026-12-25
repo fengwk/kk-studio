@@ -5,15 +5,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -111,33 +107,6 @@ public record SubagentTaskRequest(
         ? UUID.nameUUIDFromBytes(
             (CHILD_THREAD_NAMESPACE + invocationId).getBytes(StandardCharsets.UTF_8))
         : resumeThreadId;
-  }
-
-  /**
-   * Request fingerprint matching the durable Join; omitted and explicit maxTurns remain distinct.
-   */
-  public String requestHash() {
-    MessageDigest digest = Sha256.newDigest();
-    List<String> parts =
-        List.of(
-            parentThreadId.toString(),
-            title == null ? "default-title" : "title:" + title,
-            subagentType == null ? "original-agent" : "agent:" + subagentType,
-            prompt,
-            maxTurns == null ? "default" : "explicit:" + maxTurns,
-            resumeThreadId == null ? "new" : "resume:" + resumeThreadId);
-    for (String part : parts) {
-      byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
-      digest.update(
-          new byte[] {
-            (byte) (bytes.length >>> 24),
-            (byte) (bytes.length >>> 16),
-            (byte) (bytes.length >>> 8),
-            (byte) bytes.length
-          });
-      digest.update(bytes);
-    }
-    return HexFormat.of().formatHex(digest.digest());
   }
 
   private static UUID optionalUuid(ObjectNode node, String field) {

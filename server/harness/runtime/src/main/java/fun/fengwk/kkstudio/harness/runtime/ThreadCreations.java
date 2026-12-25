@@ -3,22 +3,11 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.Names;
-import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -34,58 +23,6 @@ import java.util.stream.Stream;
 final class ThreadCreations {
 
   private ThreadCreations() {}
-
-  /** Creates a Session, ROOT Entry, Thread, and its initial command. */
-  static ThreadState createSessionWithThread(
-      HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
-      UUID parentThreadId,
-      UUID rootThreadId,
-      String threadName,
-      BranchSettings rootSettings,
-      ThreadKind kind,
-      String creationRequestHash,
-      NewThreadCommand command,
-      UUID submittedBy,
-      AcceptancePreflight preflight) {
-    Instant now = tx.now();
-    Session session = new Session(sessionId, initialSessionName(command, sessionId), now);
-    tx.sessions().insert(session);
-    UUID rootEntryId = tx.nextId();
-    tx.entries()
-        .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(rootSettings), now));
-    ThreadState thread =
-        new ThreadState(
-            threadId,
-            sessionId,
-            parentThreadId,
-            rootEntryId,
-            creationRequestHash,
-            threadName,
-            rootThreadId,
-            null,
-            kind,
-            kind == ThreadKind.COMPACTION ? 100 : null,
-            ThreadExecutionControl.RUNNABLE,
-            0L,
-            1L,
-            0,
-            now,
-            now);
-    tx.threads().insert(thread);
-    ThreadCommandPayload prepared = prepareInput(preflight, session, command);
-    ThreadInputs.accept(
-        tx,
-        thread,
-        prepared,
-        command.idempotencyKey(),
-        command.requestHash(),
-        submittedBy,
-        false,
-        now);
-    return tx.threads().find(threadId).orElseThrow();
-  }
 
   static ThreadState insertIdleRoot(
       HarnessStore.Transaction tx,
@@ -164,28 +101,5 @@ final class ThreadCreations {
                 DomainException.conflict(
                     HarnessConflictReason.INVALID_TURN_END.name(),
                     "entry is not a turn end on the source path"));
-  }
-
-  /** Derives the initial Session name from the user message's first nonblank text. */
-  static String initialSessionName(NewThreadCommand command, UUID sessionId) {
-    AgentMessage message = ((UserMessageCommandPayload) command.payload()).message();
-    for (AgentMessageContent content : message.contents()) {
-      if (content instanceof TextMessageContent text) {
-        String name = Names.sessionNameFromUserText(text.text());
-        if (name != null) {
-          return name;
-        }
-      }
-    }
-    return Names.defaultSessionName(sessionId);
-  }
-
-  static ThreadCommandPayload prepareInput(
-      AcceptancePreflight preflight, Session session, NewThreadCommand command) {
-    ThreadCommandPayload prepared = preflight.prepare(session, command.payload());
-    if (prepared == null) {
-      throw new IllegalStateException("command preflight returned null");
-    }
-    return prepared;
   }
 }

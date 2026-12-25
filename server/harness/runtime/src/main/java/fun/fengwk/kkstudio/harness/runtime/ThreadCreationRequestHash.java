@@ -8,7 +8,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -30,28 +29,6 @@ public final class ThreadCreationRequestHash {
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private ThreadCreationRequestHash() {}
-
-  /** 计算新建 Thread 创建请求的 creation request hash。 */
-  public static String forNewSession(
-      UUID sessionId,
-      UUID threadId,
-      BranchSettings rootSettings,
-      UUID parentThreadId,
-      ThreadKind kind,
-      NewThreadCommand command) {
-    ObjectNode envelope = envelope("NEW_SESSION");
-    envelope.put("sessionId", requireId(sessionId, "sessionId").toString());
-    envelope.put("threadId", requireId(threadId, "threadId").toString());
-    envelope.set("root", rootNode(rootSettings));
-    if (parentThreadId == null) {
-      envelope.putNull("parentThreadId");
-    } else {
-      envelope.put("parentThreadId", parentThreadId.toString());
-    }
-    envelope.put("kind", requireNonNull(kind, "kind").name());
-    envelope.set("command", commandNode(command));
-    return digest(envelope);
-  }
 
   static String forIdleRoot(
       UUID sourceThreadId, UUID turnEndEntryId, UUID sessionId, UUID threadId, String name) {
@@ -102,14 +79,6 @@ public final class ThreadCreationRequestHash {
     } catch (JacksonException error) {
       throw new IllegalStateException("cannot parse canonical root payload", error);
     }
-  }
-
-  private static ObjectNode commandNode(NewThreadCommand command) {
-    Objects.requireNonNull(command, "command");
-    ObjectNode entry = NODES.objectNode();
-    entry.put("idempotencyKey", command.idempotencyKey().toString());
-    entry.put("requestHash", command.requestHash());
-    return entry;
   }
 
   private static String digest(ObjectNode envelope) {

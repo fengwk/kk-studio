@@ -13,13 +13,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
@@ -65,7 +63,6 @@ class PostgresqlCancelledChildAgentNameTest {
             builtinRegistry(store, (threadId, sessionId, path, preparation, json) -> null),
             () -> new CompactionConfig(20_000));
     var parent = seedThreadBaseline(store);
-    UUID childThread = UUID.randomUUID();
     var identity =
         new TurnIdentity(
             UUID.randomUUID(),
@@ -77,19 +74,15 @@ class PostgresqlCancelledChildAgentNameTest {
             parent.rootEntryId(),
             0);
     var prompt =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                AgentMessage.user("child work"), identity, null, null, null),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    AgentMessage.user("child work"), identity, null, null, null)));
+        new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null, null);
+    UUID invocation = UUID.randomUUID();
+    UUID childThread = SpawnTestSupport.childThreadIdOf(invocation);
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new Child(UUID.randomUUID(), childThread, parent.threadId(), prompt),
         branchSettings(),
         Ticket.task(
-            UUID.randomUUID(),
+            invocation,
             parent.threadId(),
             parent.rootEntryId(),
             "c".repeat(64),

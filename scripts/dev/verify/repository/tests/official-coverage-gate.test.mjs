@@ -15,7 +15,7 @@ const REPOSITORY_ROOT = repositoryRoot()
 const RUNTIME_MODULE = 'server/harness/runtime'
 const BUILTIN_MODULE = 'server/harness/agent-builtin'
 
-/** 关键类及从中拆出的协作者按物理源码归属维护：runtime 30 项，builtin 12 项。 */
+/** 关键类及从中拆出的协作者按物理源码归属维护：runtime 26 项，builtin 12 项。 */
 const RUNTIME_CRITICAL_CLASSES = [
   'fun.fengwk.kkstudio.harness.runtime.ManualCompactionControl',
   'fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot',
@@ -27,14 +27,10 @@ const RUNTIME_CRITICAL_CLASSES = [
   'fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec',
   'fun.fengwk.kkstudio.harness.runtime.ThreadInputs',
   'fun.fengwk.kkstudio.harness.runtime.ThreadCreations',
+  'fun.fengwk.kkstudio.harness.runtime.SubagentTasks',
+  'fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart',
   'fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocking',
   'fun.fengwk.kkstudio.harness.runtime.TurnAdmission',
-  'fun.fengwk.kkstudio.harness.runtime.TaskAppends',
-  'fun.fengwk.kkstudio.harness.runtime.AgentSpawner',
-  'fun.fengwk.kkstudio.harness.api.SpawnRequest',
-  'fun.fengwk.kkstudio.harness.api.SpawnRequest.Continuation',
-  'fun.fengwk.kkstudio.harness.api.SpawnRequest.Budget',
-  'fun.fengwk.kkstudio.harness.runtime.SpawnTickets',
   'fun.fengwk.kkstudio.harness.runtime.CompactionChildSpawn',
   'fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner',
   'fun.fengwk.kkstudio.harness.api.join.ThreadJoin',
@@ -257,11 +253,11 @@ function withFixture(options, assertions) {
   }
 }
 
-test('the 42 critical classes are split into runtime 30 and builtin 12 without overlap', () => {
-  assert.equal(RUNTIME_CRITICAL_CLASSES.length, 30)
+test('the 38 critical classes are split into runtime 26 and builtin 12 without overlap', () => {
+  assert.equal(RUNTIME_CRITICAL_CLASSES.length, 26)
   assert.equal(BUILTIN_CRITICAL_CLASSES.length, 12)
   const all = [...RUNTIME_CRITICAL_CLASSES, ...BUILTIN_CRITICAL_CLASSES]
-  assert.equal(new Set(all).size, 42)
+  assert.equal(new Set(all).size, 38)
   assert.equal(
     RUNTIME_CRITICAL_CLASSES.filter((name) => BUILTIN_CRITICAL_CLASSES.includes(name)).length,
     0,
@@ -292,11 +288,10 @@ test('builtin native gate owns 12 builtin classes at 0.90', () => {
   )
 })
 
-test('SpawnRequest nested types use the dotted JaCoCo class names', () => {
-  // JaCoCo 把 `SpawnRequest$Continuation` 归一为 `SpawnRequest.Continuation` 后才会命中。
+test('nested types use the dotted JaCoCo class names', () => {
+  // JaCoCo 把 `TurnIdentity$AgentRef` 归一为 `TurnIdentity.AgentRef` 后才会命中。
   const { classes } = indexMainSources(path.join(REPOSITORY_ROOT, RUNTIME_MODULE))
-  assert.ok(classes.has('fun.fengwk.kkstudio.harness.api.SpawnRequest.Continuation'))
-  assert.ok(classes.has('fun.fengwk.kkstudio.harness.api.SpawnRequest.Budget'))
+  assert.ok(classes.has('fun.fengwk.kkstudio.harness.api.history.TurnIdentity.AgentRef'))
 })
 
 test('runtime and builtin publish test-jars for distinct test support', () => {

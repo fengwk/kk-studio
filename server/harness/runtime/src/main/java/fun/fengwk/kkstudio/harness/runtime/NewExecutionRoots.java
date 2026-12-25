@@ -233,7 +233,7 @@ final class NewExecutionRoots {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(input, "input");
     String name = Names.normalize(title);
-    ThreadTreeLocking.lockTreeAndAncestors(tx, taskId, false, null);
+    ThreadTreeLocking.lockTreeAndAncestors(tx, taskId);
     if (tx.joins().find(taskId).isPresent()) {
       return tx.threads().find(taskId).orElseThrow();
     }
@@ -303,7 +303,7 @@ final class NewExecutionRoots {
         .forEach(tx.threads()::lockTree);
   }
 
-  private static String hash(String kind, UUID threadId, OpeningTurn firstTurn, Object... values) {
+  static String hash(String kind, UUID threadId, OpeningTurn firstTurn, Object... values) {
     var json = HarnessJson.STRICT_DECIMAL.createArrayNode().add(kind).add(threadId.toString());
     for (Object value : values) {
       json.add(HarnessJson.STRICT_DECIMAL.valueToTree(value));

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -22,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -58,32 +56,18 @@ class UserMessageContentPreparerTest {
             mock(StorageUploadService.class),
             () -> ImageInputTier.P720,
             () -> 2);
-    NewThreadCommand command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(
-                        new TextMessageContent("Inspect these."),
-                        ResourceMessageContent.media(
-                            firstImage, "first.png", null, ImageInputTier.P720),
-                        ResourceMessageContent.media(
-                            secondImage, "second.png", null, ImageInputTier.P720),
-                        ResourceMessageContent.media(
-                            thirdImage, "third.png", null, ImageInputTier.P720)))),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    new AgentMessage(
-                        AgentMessageRole.USER,
-                        List.of(
-                            new TextMessageContent("Inspect these."),
-                            ResourceMessageContent.media(
-                                firstImage, "first.png", null, ImageInputTier.P720),
-                            ResourceMessageContent.media(
-                                secondImage, "second.png", null, ImageInputTier.P720),
-                            ResourceMessageContent.media(
-                                thirdImage, "third.png", null, ImageInputTier.P720))))));
+    UserMessageCommandPayload command =
+        new UserMessageCommandPayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(
+                    new TextMessageContent("Inspect these."),
+                    ResourceMessageContent.media(
+                        firstImage, "first.png", null, ImageInputTier.P720),
+                    ResourceMessageContent.media(
+                        secondImage, "second.png", null, ImageInputTier.P720),
+                    ResourceMessageContent.media(
+                        thirdImage, "third.png", null, ImageInputTier.P720))));
 
     AgentMessage prepared = preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), 1);
     List<AgentMessageContent> contents = prepared.contents();
@@ -117,30 +101,17 @@ class UserMessageContentPreparerTest {
             mock(StorageUploadService.class),
             () -> ImageInputTier.P720,
             () -> 2);
-    NewThreadCommand command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(
-                        ResourceMessageContent.media(
-                            firstImage, "first.png", null, ImageInputTier.P720),
-                        ResourceMessageContent.media(
-                            secondImage, "second.png", null, ImageInputTier.P720),
-                        ResourceMessageContent.media(
-                            thirdImage, "third.png", null, ImageInputTier.P720)))),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    new AgentMessage(
-                        AgentMessageRole.USER,
-                        List.of(
-                            ResourceMessageContent.media(
-                                firstImage, "first.png", null, ImageInputTier.P720),
-                            ResourceMessageContent.media(
-                                secondImage, "second.png", null, ImageInputTier.P720),
-                            ResourceMessageContent.media(
-                                thirdImage, "third.png", null, ImageInputTier.P720))))));
+    UserMessageCommandPayload command =
+        new UserMessageCommandPayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(
+                    ResourceMessageContent.media(
+                        firstImage, "first.png", null, ImageInputTier.P720),
+                    ResourceMessageContent.media(
+                        secondImage, "second.png", null, ImageInputTier.P720),
+                    ResourceMessageContent.media(
+                        thirdImage, "third.png", null, ImageInputTier.P720))));
 
     List<AgentMessageContent> contents =
         preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), null).contents();
@@ -180,11 +151,7 @@ class UserMessageContentPreparerTest {
                   ResourceMessageContent.media(held, "held.png", null, null),
                   new AttachmentMessageContent(upload, null),
                   reference));
-      var command =
-          new NewThreadCommand(
-              new UserMessageCommandPayload(message),
-              UUID.randomUUID(),
-              ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)));
+      var command = new UserMessageCommandPayload(message);
 
       assertThrows(
           DomainException.class, () -> preparer.prepare(user, session, messageOf(command), null));
@@ -203,21 +170,11 @@ class UserMessageContentPreparerTest {
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
             refs, blobs, mock(StorageUploadService.class), () -> ImageInputTier.P720, () -> 2);
-    NewThreadCommand command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(
-                        new TextMessageContent("See " + ResourceRef.sessionResourceUri(blobId))))),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    new AgentMessage(
-                        AgentMessageRole.USER,
-                        List.of(
-                            new TextMessageContent(
-                                "See " + ResourceRef.sessionResourceUri(blobId)))))));
+    UserMessageCommandPayload command =
+        new UserMessageCommandPayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(new TextMessageContent("See " + ResourceRef.sessionResourceUri(blobId)))));
 
     assertThrows(
         DomainException.class,
@@ -246,17 +203,10 @@ class UserMessageContentPreparerTest {
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
             refs, blobManager, uploads, () -> ImageInputTier.ORIGINAL, () -> 20);
-    NewThreadCommand command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER, List.of(new AttachmentMessageContent(uploadId, null)))),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    new AgentMessage(
-                        AgentMessageRole.USER,
-                        List.of(new AttachmentMessageContent(uploadId, null))))));
+    UserMessageCommandPayload command =
+        new UserMessageCommandPayload(
+            new AgentMessage(
+                AgentMessageRole.USER, List.of(new AttachmentMessageContent(uploadId, null))));
 
     AgentMessage prepared = preparer.prepare(userId, sessionId, messageOf(command), null);
 
@@ -288,18 +238,11 @@ class UserMessageContentPreparerTest {
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
             refs, blobManager, uploads, () -> ImageInputTier.P1080, () -> 20);
-    NewThreadCommand command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(new AttachmentMessageContent(uploadId, ImageInputTier.P720)))),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    new AgentMessage(
-                        AgentMessageRole.USER,
-                        List.of(new AttachmentMessageContent(uploadId, ImageInputTier.P720))))));
+    UserMessageCommandPayload command =
+        new UserMessageCommandPayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(new AttachmentMessageContent(uploadId, ImageInputTier.P720))));
 
     AgentMessage prepared = preparer.prepare(userId, sessionId, messageOf(command), null);
 
@@ -316,7 +259,7 @@ class UserMessageContentPreparerTest {
     assertEquals(ImageInputTier.P720, resource.imageTier());
   }
 
-  private static AgentMessage messageOf(NewThreadCommand command) {
-    return ((UserMessageCommandPayload) command.payload()).message();
+  private static AgentMessage messageOf(UserMessageCommandPayload command) {
+    return command.message();
   }
 }

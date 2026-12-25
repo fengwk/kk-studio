@@ -2,38 +2,32 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userCustomMessageCommand;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-/** STOPPED 且退出尚未确认时拒绝恢复输入；确认后的同一 Thread 可以恢复。 */
+/** STOPPED 且退出尚未收敛的子 Thread 拒绝恢复；退出确认后可恢复，已有 Join 重放优先于停止检查。 */
 class ExecutionExitResumeTest {
 
   @Test
@@ -45,18 +39,11 @@ class ExecutionExitResumeTest {
     UUID childId = seedChild(store, baseline);
     setStopped(store, childId);
     registerUnconfirmed(store, childId, TestIds.id(2));
-    ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
 
-    NewThreadCommand resume = userMessageCommand(TestIds.id(4), "resume");
-    DomainException rejected =
-        assertThrows(
-            DomainException.class,
-            () ->
-                runtime.spawn(
-                    continuation(childId, stopped, resume, TestIds.id(30)),
-                    AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
-    assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
+    SubagentTaskRequest request = resume(childId, baseline.threadId(), TestIds.id(30), "resume");
+    assertThrows(
+        SubagentTaskRejectedException.class,
+        () -> runtime.startSubagentTask(start(request, runtime)));
 
     store.transaction(
         tx -> {
@@ -65,15 +52,15 @@ class ExecutionExitResumeTest {
           tx.exits().confirm(stored, ExecutionExitState.STUDIO_EXITED, T0.plusMillis(1));
           return null;
         });
-    ThreadState accepted =
-        runtime.spawn(
-            continuation(childId, stopped, resume, TestIds.id(30)), AcceptancePreflight.IDENTITY);
+    SubagentTaskReceipt receipt = runtime.startSubagentTask(start(request, runtime));
+    assertEquals(childId, receipt.threadId());
+    ThreadState accepted = runtime.findThreadState(childId).orElseThrow();
     assertEquals(2L, accepted.nextCommandSequence());
     assertEquals(ThreadExecutionControl.RUNNABLE, accepted.executionControl());
   }
 
   @Test
-  void stoppedThreadRejectsTrustedCustomWhileItsExecutionIsUnconfirmed() {
+  void stoppedUnconvergedThreadRejectsWithoutWritingCommand() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
@@ -81,69 +68,58 @@ class ExecutionExitResumeTest {
     UUID childId = seedChild(store, baseline);
     setStopped(store, childId);
     registerUnconfirmed(store, childId, TestIds.id(2));
-    ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
 
-    DomainException rejected =
-        assertThrows(
-            DomainException.class,
-            () ->
-                runtime.spawn(
-                    continuation(
-                        childId,
-                        stopped,
-                        userCustomMessageCommand(TestIds.id(10), "custom steer"),
-                        TestIds.id(31)),
-                    AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
-    assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
-    assertTrue(
-        Boolean.TRUE.equals(store.transaction(tx -> tx.commands().listQueued(childId).isEmpty())));
+    SubagentTaskRequest request =
+        resume(childId, baseline.threadId(), TestIds.id(31), "custom steer");
+    assertThrows(
+        SubagentTaskRejectedException.class,
+        () -> runtime.startSubagentTask(start(request, runtime)));
+    assertEquals(0, store.<Integer>transaction(tx -> tx.commands().listQueued(childId).size()));
     assertEquals(
         ThreadExecutionControl.STOPPED,
         runtime.findThreadState(childId).orElseThrow().executionControl());
   }
 
   @Test
-  void exactReplayOfAcceptedTrustedInputTakesPrecedenceOverExitCheckAndKeepsStopped() {
+  void joinReplayTakesPrecedenceOverExitConvergenceCheckAndKeepsStopped() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     UUID childId = seedChild(store, baseline);
-    ThreadState initial = runtime.findThreadState(childId).orElseThrow();
-    NewThreadCommand original = userCustomMessageCommand(TestIds.id(20), "custom steer");
-    SpawnRequest accept = continuation(childId, initial, original, TestIds.id(32));
-    ThreadState accepted = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
-    assertEquals(2L, accepted.nextCommandSequence());
+    SubagentTaskRequest request =
+        resume(childId, baseline.threadId(), TestIds.id(32), "custom steer");
+    SubagentTaskReceipt accepted = runtime.startSubagentTask(start(request, runtime));
+    assertEquals(2L, runtime.findThreadState(childId).orElseThrow().nextCommandSequence());
 
     setStopped(store, childId);
     registerUnconfirmed(store, childId, TestIds.id(21));
     ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
 
-    ThreadState replay = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
-    assertEquals(stopped, replay);
+    assertEquals(accepted, runtime.startSubagentTask(start(request, runtime)));
+    assertEquals(stopped, runtime.findThreadState(childId).orElseThrow());
     var queued = store.transaction(tx -> tx.commands().listQueued(childId));
     assertEquals(1, queued.size());
-    assertEquals(original.idempotencyKey(), queued.getFirst().idempotencyKey());
+    assertEquals(request.invocationId(), queued.getFirst().idempotencyKey());
   }
 
-  private static SpawnRequest continuation(
-      UUID childId, ThreadState thread, NewThreadCommand command, UUID ticketId) {
-    return new SpawnRequest(
-        childId,
+  private static SubagentTaskRequest resume(
+      UUID childId, UUID parentId, UUID invocationId, String prompt) {
+    return new SubagentTaskRequest(
+        invocationId, parentId, prompt, null, null, childId, "Child resume", null);
+  }
+
+  private static SubagentTaskStart start(SubagentTaskRequest request, HarnessRuntime runtime) {
+    UUID parentHead = runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId();
+    return new SubagentTaskStart(
+        request,
+        parentHead,
+        HarnessRuntimeTestSupport.settings().agentId(),
         null,
-        settings(),
-        command,
-        thread.parentThreadId(),
-        null,
-        new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
-        ThreadKind.SUBAGENT,
-        JoinDelivery.SETTLE_OWNER_TURN,
-        SpawnRequest.Budget.unlimited(),
-        ticketId,
-        SpawnTestSupport.HASH,
-        "Child resume",
-        null);
+        5,
+        5,
+        5,
+        thread -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
   }
 
   private static UUID seedChild(
@@ -159,7 +135,7 @@ class ExecutionExitResumeTest {
                       sessionId,
                       parent.threadId(),
                       parent.rootEntryId(),
-                      SpawnTestSupport.HASH,
+                      "a".repeat(64),
                       "child",
                       parent.threadId(),
                       null,

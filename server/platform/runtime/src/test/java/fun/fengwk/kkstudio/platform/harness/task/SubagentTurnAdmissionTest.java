@@ -8,7 +8,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -44,7 +43,6 @@ class SubagentTurnAdmissionTest {
             mock(HarnessTurnAuthorization.class),
             reader,
             mock(TurnPreparation.class),
-            mock(JdbcClient.class),
             transactions);
 
     assertSame(runtime, admission.currentAgent(agentId, ownerId));

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.spi.store;
 
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
+import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
 import java.time.Instant;
@@ -20,6 +21,9 @@ public interface ToolStore {
 
   /** 按 id 读取 ToolInvocation；不存在返回 {@link Optional#empty()}。 */
   Optional<ToolInvocation> find(UUID id);
+
+  /** 窄查询仍在 RUNNING 且所属 Thread 未停止的工具调用上下文；不存在、已结束或 Thread 已停止时返回空。 */
+  Optional<RunningToolCall> findRunningToolCall(UUID id);
 
   /** 锁定 ToolInvocation 行；不存在返回空且不产生锁。 */
   Optional<ToolInvocation> lock(UUID id);

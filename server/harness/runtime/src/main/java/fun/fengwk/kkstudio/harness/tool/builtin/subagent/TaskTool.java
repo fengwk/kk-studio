@@ -3,8 +3,11 @@ package fun.fengwk.kkstudio.harness.tool.builtin.subagent;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.tool.Tool;
@@ -96,12 +99,12 @@ public final class TaskTool implements Tool {
                   TASK_CONTINUATION_NEXT_ACTION)));
     }
     try {
-      SubagentTaskAcceptance acceptance = runner.accept(taskRequest);
+      SubagentTaskReceipt acceptance = runner.accept(taskRequest);
       if (acceptance.appended()) {
         ObjectNode appended = objectMapper.createObjectNode();
         appended.put("kind", "job.appended");
         appended.put("jobId", acceptance.jobId().toString());
-        appended.put("threadId", acceptance.childThreadId().toString());
+        appended.put("threadId", acceptance.threadId().toString());
         return new ToolOutcome(
             new ToolResult(
                 callId,
@@ -110,31 +113,31 @@ public final class TaskTool implements Tool {
                         "Message added to the running task. The original task will deliver the result. Job ID: "
                             + acceptance.jobId()
                             + ". thread_id: "
-                            + acceptance.childThreadId()
+                            + acceptance.threadId()
                             + ". Do not poll.")),
                 false,
                 appended.toString()));
       }
       ObjectNode details = objectMapper.createObjectNode();
       details.put("kind", "job.started");
-      details.put("jobId", taskRequest.invocationId().toString());
+      details.put("jobId", acceptance.jobId().toString());
       details.put("jobKind", "SUBAGENT");
       details.put("title", acceptance.title());
-      details.put("threadId", acceptance.childThreadId().toString());
+      details.put("threadId", acceptance.threadId().toString());
       String text =
           "Task started. Job ID: "
-              + taskRequest.invocationId()
+              + acceptance.jobId()
               + ". thread_id: "
-              + acceptance.childThreadId()
+              + acceptance.threadId()
               + ". Results will be delivered automatically. Do not poll.";
       return new ToolOutcome(
           new ToolResult(callId, List.of(new TextResultContent(text)), false, details.toString()));
     } catch (RuntimeException failure) {
-      if (quotaExceeded(failure)) {
+      if (failure instanceof SubagentQuotaExceededException) {
         return new ToolOutcome(error(callId, QUOTA_EXCEEDED));
       }
       ExecutionFact fact =
-          failure instanceof SubagentTaskRejectedException
+          failure instanceof SubagentTaskRejectedException || failure instanceof DomainException
               ? ExecutionFact.NOT_EXECUTED
               : ExecutionFact.UNCERTAIN;
       return new ToolOutcome(
@@ -152,15 +155,5 @@ public final class TaskTool implements Tool {
   private static String message(Throwable error) {
     String detail = error.getMessage();
     return detail == null || detail.isBlank() ? error.getClass().getSimpleName() : detail;
-  }
-
-  /** 额度满时没有创建任何子执行，可以明确告知模型稍后重试；准入异常可能被调用链包装，因此沿 cause 链判断。 */
-  private static boolean quotaExceeded(Throwable failure) {
-    for (Throwable current = failure; current != null; current = current.getCause()) {
-      if (current instanceof SpawnQuotaExceededException) {
-        return true;
-      }
-    }
-    return false;
   }
 }

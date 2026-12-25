@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.subagent;
 
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 
 /**
@@ -11,5 +12,5 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 public interface SubagentRunner {
 
   /** 接受一次 Subagent 委派；持久接受后立即返回，不等待子任务完成。 */
-  SubagentTaskAcceptance accept(SubagentTaskRequest request);
+  SubagentTaskReceipt accept(SubagentTaskRequest request);
 }

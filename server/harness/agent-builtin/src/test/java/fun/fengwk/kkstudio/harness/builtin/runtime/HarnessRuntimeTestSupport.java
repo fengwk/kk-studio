@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.StopResult;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -38,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -1250,33 +1247,6 @@ public final class HarnessRuntimeTestSupport {
 
   static ThreadCommand withConsumedTurnStart(ThreadCommand command, UUID turnStartEntryId) {
     return command.markApplied(turnStartEntryId);
-  }
-
-  /** 使用给定的稳定 client id 与文本构造一条 USER_MESSAGE command。 */
-  static NewThreadCommand userMessageCommand(UUID idempotencyKey, String text) {
-    UserMessageCommandPayload payload = userMessagePayload(text);
-    return new NewThreadCommand(
-        payload, idempotencyKey, ThreadCommandPayloadJsonCodec.requestHash(payload));
-  }
-
-  /** 使用给定的稳定 client id 与文本构造一条 USER role 的 CUSTOM_MESSAGE command。 */
-  static NewThreadCommand userCustomMessageCommand(UUID idempotencyKey, String text) {
-    return new NewThreadCommand(
-        new CustomMessageCommandPayload(
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)))),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new CustomMessageCommandPayload(
-                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))))));
-  }
-
-  /** 使用给定的稳定 client id 与文本构造一条运行时注入的 USER system-reminder CUSTOM_MESSAGE command。 */
-  static NewThreadCommand systemReminderCommand(UUID idempotencyKey, String text) {
-    return new NewThreadCommand(
-        new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text))),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text)))));
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {

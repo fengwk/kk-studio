@@ -1,12 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.notificationCommand;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.HASH;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.acceptAndJoin;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.child;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -17,36 +11,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -54,6 +38,7 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 class HarnessRuntimeJoinAcceptanceTest {
   private InMemoryHarnessStore store;
@@ -65,104 +50,150 @@ class HarnessRuntimeJoinAcceptanceTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
   }
 
-  private static ThreadState root(HarnessRuntime runtime, int session, int thread) {
-    return acceptAndJoin(
-        runtime,
-        child(session, thread, null),
-        settings(),
-        Ticket.task(TestIds.id(session + 50_000), null, null, HASH, "assistant", 3, 3, 2, 3),
-        AcceptancePreflight.IDENTITY);
+  private ThreadState root() {
+    var baseline = HarnessRuntimeTestSupport.seedBaseline(store);
+    HarnessRuntimeTestSupport.submitUserTurn(
+        runtime, baseline.threadId(), baseline.rootEntryId(), UUID.randomUUID(), "root input");
+    return runtime.findThreadState(baseline.threadId()).orElseThrow();
   }
 
-  private static Ticket request(int invocation, UUID parent, UUID head) {
-    return Ticket.task(TestIds.id(invocation), parent, head, HASH, "assistant", 3, 3, 2, 3);
+  private static SubagentTaskRequest newTask(UUID invocation, UUID parent, String prompt) {
+    return new SubagentTaskRequest(
+        invocation, parent, prompt, "assistant", 3, null, "Agent execution", null);
+  }
+
+  private static SubagentTaskStart subagentStart(
+      SubagentTaskRequest request,
+      UUID parentHead,
+      int maxDepth,
+      int maxChildren,
+      int maxThreads,
+      Function<ThreadState, UserMessageCommandPayload> input) {
+    BranchSettings settings = HarnessRuntimeTestSupport.settings();
+    return new SubagentTaskStart(
+        request,
+        parentHead,
+        settings.agentId(),
+        request.maxTurns(),
+        maxDepth,
+        maxChildren,
+        maxThreads,
+        input != null
+            ? input
+            : thread ->
+                new UserMessageCommandPayload(
+                    AgentMessage.user(request.prompt()),
+                    TurnControlCommands.identity(
+                        request.invocationId(), thread.id(), thread.headEntryId(), settings),
+                    null,
+                    null,
+                    null));
+  }
+
+  private SubagentTaskStart subagentStart(SubagentTaskRequest request) {
+    UUID parentHead = runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId();
+    return subagentStart(request, parentHead, 5, 5, 5, null);
+  }
+
+  private static ThreadState startNewChild(HarnessRuntime runtime, SubagentTaskStart start) {
+    SubagentTaskReceipt receipt = runtime.startSubagentTask(start);
+    return runtime.findThreadState(receipt.threadId()).orElseThrow();
   }
 
   @Test
-  void rootTicketAcceptsCommandAndReceiptInSameTransactionAndReplays() {
-    // 测试意图：one-shot 从首条源命令起存在 durable receipt，重放不重复插入。
-    Child source = child(10, 11, null);
-    Ticket ticket = request(12, null, null);
-    ThreadState first = acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY);
-    ThreadJoin join = runtime.findJoin(ticket.invocationId()).orElseThrow();
+  void pluginTaskAcceptsRootCommandAndReceiptInSameTransactionAndReplays() {
+    UUID taskId = TestIds.id(10);
+    ThreadState first =
+        runtime.startPluginTask(
+            taskId,
+            HarnessRuntimeTestSupport.settings().agentId(),
+            "Run plugin prompt",
+            thread -> new UserMessageCommandPayload(AgentMessage.user("prompt")));
+    ThreadJoin join = runtime.findJoin(taskId).orElseThrow();
+    assertEquals(taskId, first.sessionId());
     assertEquals(1L, join.sourceCommandSequence());
+    assertEquals(JoinDelivery.RECEIPT_ONLY, join.delivery());
+    assertNull(join.parentThreadId());
     assertEquals(ThreadExecutionControl.RUNNABLE, first.executionControl());
     assertFalse(join.matched());
-    assertEquals(first, acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY));
-    assertEquals(join, runtime.findJoin(ticket.invocationId()).orElseThrow());
+
+    ThreadState replayed =
+        runtime.startPluginTask(
+            taskId,
+            HarnessRuntimeTestSupport.settings().agentId(),
+            "Run plugin prompt",
+            thread -> {
+              throw new IllegalStateException("replay must not build input");
+            });
+    assertEquals(first, replayed);
+    assertEquals(join, runtime.findJoin(taskId).orElseThrow());
   }
 
   @Test
-  void parentAndNestedChildArePermanentAndJoinFailureRollsBackEverything() {
-    // 测试意图：建立不可变三层执行树，preflight 失败时子 session/command/join 一并回滚。
-    ThreadState root = root(runtime, 20, 21);
-    Ticket firstJoin = request(22, root.id(), root.headEntryId());
-    ThreadState first =
-        acceptAndJoin(runtime, child(23, 24, root.id()), firstJoin, AcceptancePreflight.IDENTITY);
-    Ticket secondJoin = request(25, first.id(), first.headEntryId());
+  void parentAndNestedChildArePermanentAndInputFailureRollsBackEverything() {
+    ThreadState root = root();
+    SubagentTaskRequest firstRequest = newTask(TestIds.id(22), root.id(), "first child");
+    ThreadState first = startNewChild(runtime, subagentStart(firstRequest));
+
+    SubagentTaskRequest secondRequest = newTask(TestIds.id(25), first.id(), "nested child");
     assertThrows(
         IllegalStateException.class,
         () ->
-            acceptAndJoin(
-                runtime,
-                child(26, 27, first.id()),
-                secondJoin,
-                (current, input) -> {
-                  throw new IllegalStateException("reject");
-                }));
-    assertTrue(runtime.findJoin(secondJoin.invocationId()).isEmpty());
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(27)).isEmpty()));
+            runtime.startSubagentTask(
+                subagentStart(
+                    secondRequest,
+                    first.headEntryId(),
+                    5,
+                    5,
+                    5,
+                    thread -> {
+                      throw new IllegalStateException("reject");
+                    })));
+    assertTrue(runtime.findJoin(secondRequest.invocationId()).isEmpty());
+    assertTrue(runtime.findThreadState(secondRequest.childThreadId()).isEmpty());
     assertEquals(
         List.of(first.id(), root.id()),
         store.transaction(tx -> tx.threads().findAncestorChain(first.id())));
-    ThreadState second =
-        acceptAndJoin(runtime, child(26, 27, first.id()), secondJoin, AcceptancePreflight.IDENTITY);
+
+    ThreadState second = startNewChild(runtime, subagentStart(secondRequest));
     assertEquals(
         List.of(second.id(), first.id(), root.id()),
         store.transaction(tx -> tx.threads().findAncestorChain(second.id())));
   }
 
   @Test
-  void quotaAndInvocationReuseRejectWithoutOrphanSource() {
-    // 测试意图：同一父级未匹配额度拒绝第二子；invocation ID 重用不得写入孤儿源 command。
-    ThreadState root = root(runtime, 30, 31);
+  void childQuotaRejectsWithoutOrphanAndSameInvocationReplaysOriginalReceipt() {
+    ThreadState root = root();
     UUID parent = root.id();
-    acceptAndJoin(
-        runtime,
-        child(32, 33, parent),
-        request(34, parent, root.headEntryId()),
-        AcceptancePreflight.IDENTITY);
-    Ticket limited =
-        Ticket.task(TestIds.id(35), parent, root.headEntryId(), HASH, "assistant", 3, 3, 1, 3);
+    SubagentTaskRequest firstRequest = newTask(TestIds.id(34), parent, "first");
+    SubagentTaskReceipt first = runtime.startSubagentTask(subagentStart(firstRequest));
+
     assertThrows(
-        IllegalArgumentException.class,
-        () -> acceptAndJoin(runtime, child(36, 37, parent), limited, AcceptancePreflight.IDENTITY));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(37)).isEmpty()));
-    assertThrows(
-        IllegalArgumentException.class,
+        SubagentQuotaExceededException.class,
         () ->
-            acceptAndJoin(
-                runtime,
-                child(38, 39, parent),
-                request(34, parent, root.headEntryId()),
-                AcceptancePreflight.IDENTITY));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(39)).isEmpty()));
+            runtime.startSubagentTask(
+                subagentStart(
+                    newTask(TestIds.id(35), parent, "over quota"),
+                    root.headEntryId(),
+                    5,
+                    1,
+                    5,
+                    null)));
+    assertTrue(runtime.findJoin(TestIds.id(35)).isEmpty());
+
+    SubagentTaskReceipt replay = runtime.startSubagentTask(subagentStart(firstRequest));
+    assertEquals(first, replay);
+    assertEquals(1, store.<Integer>transaction(tx -> tx.threads().listChildren(parent).size()));
   }
 
   @Test
   void stoppedParentMaterializesChildResultWithoutQueueingDelivery() {
-    // 测试意图：真实 Stop 把父线程（连同子树）置为 STOPPED 后，子线程在执行终止边界冻结的 Join 结果不等待父线程的下一次用户输入，
-    // 而是把 NOTIFICATION 直接物化进父线程历史：父线程既没有排队交付命令，也不会被请求 THREAD Work。
-    ThreadState root = root(runtime, 40, 41);
+    ThreadState root = root();
     UUID parentId = root.id();
-    Ticket joinReq = request(42, parentId, root.headEntryId());
-    ThreadState child =
-        acceptAndJoin(runtime, child(43, 44, parentId), joinReq, AcceptancePreflight.IDENTITY);
-    UUID childId = child.id();
+    SubagentTaskRequest request = newTask(TestIds.id(42), parentId, "child work");
+    ThreadState child = startNewChild(runtime, subagentStart(request));
 
-    // 真实 Stop 使目标与完整子树处于 STOPPED。
-    long parentVersion =
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
+    long parentVersion = runtime.findThreadState(parentId).orElseThrow().version();
     StopResult stopResult =
         runtime.stopTurn(
             TurnControlCommands.stop(
@@ -170,29 +201,20 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(ThreadExecutionControl.STOPPED, stopResult.thread().executionControl());
     assertEquals(
         ThreadExecutionControl.STOPPED,
-        store.transaction(tx -> tx.threads().find(childId).orElseThrow().executionControl()));
+        runtime.findThreadState(child.id()).orElseThrow().executionControl());
 
-    // 子 Join 在停止边界冻结并已写入交付引用，不滞留为未交付状态。
-    ThreadJoin settled = runtime.findJoin(joinReq.invocationId()).orElseThrow();
+    ThreadJoin settled = runtime.findJoin(request.invocationId()).orElseThrow();
     assertTrue(settled.matched());
     assertNotNull(settled.deliveryCommandSequence());
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-
-    // 通知直接物化到父线程历史；不留下 queued 命令，也不请求父 Thread Work。
     assertTrue(parentHistoryContainsNotification(parentId));
-    assertTrue(
-        store.<Boolean>transaction(
-            tx -> {
-              tx.threads().lock(parentId);
-              return tx.commands().loadQueued(parentId).isEmpty();
-            }));
+    assertTrue(store.transaction(tx -> tx.commands().listQueued(parentId)).isEmpty());
     assertTrue(
         store
             .transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, parentId)))
             .isEmpty());
   }
 
-  /** 该 Thread 当前 head 所在历史路径上是否已物化系统通知（STOPPED 父线程的 Join 交付直接固化到历史）。 */
   private boolean parentHistoryContainsNotification(UUID threadId) {
     return store.transaction(
         tx -> {
@@ -208,716 +230,283 @@ class HarnessRuntimeJoinAcceptanceTest {
   }
 
   @Test
-  void parentExecutionControlUnchangedByChildSessionAndThreadCommands() {
-    // 测试意图：创建子会话或在既有子线程上接纳新输入都不会改写父线程的执行控制。
-    ThreadState parent = root(runtime, 60, 61);
-    UUID parentId = parent.id();
-    assertEquals(
-        ThreadExecutionControl.RUNNABLE,
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
-
-    Ticket join1 = request(62, parentId, parent.headEntryId());
+  void parentExecutionControlUnchangedByChildCreationAndAppend() {
+    ThreadState parent = root();
     ThreadState child =
-        acceptAndJoin(runtime, child(63, 64, parentId), join1, AcceptancePreflight.IDENTITY);
-    UUID childId = child.id();
-    assertEquals(
-        ThreadExecutionControl.RUNNABLE,
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
+        startNewChild(runtime, subagentStart(newTask(TestIds.id(62), parent.id(), "child")));
 
-    var appended =
-        runtime.appendSubagentTask(
-            new SubagentTaskRequest(
-                TestIds.id(65), parentId, "child progress", null, null, childId, null, "progress"));
-    assertTrue(appended.isPresent());
-
+    SubagentTaskRequest appendRequest =
+        new SubagentTaskRequest(
+            TestIds.id(65), parent.id(), "child progress", null, null, child.id(), null, null);
+    SubagentTaskReceipt appended =
+        runtime
+            .appendSubagentTask(subagentStart(appendRequest, parent.headEntryId(), 5, 5, 5, null))
+            .orElseThrow();
+    assertTrue(appended.appended());
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
+        runtime.findThreadState(parent.id()).orElseThrow().executionControl());
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
-        store.transaction(tx -> tx.threads().find(childId).orElseThrow().executionControl()));
+        runtime.findThreadState(child.id()).orElseThrow().executionControl());
   }
 
   @Test
   void quotaCountsIncompleteChildJoinsAndDepthQuota() {
-    // 测试意图：子任务额度按“尚未冻结结果的 Join”（terminalEntryId == null）计数：达到 maxConcurrentChildren 时第二个子任务
-    // 确定性拒绝且无残留；子线程终止冻结其 Join 后额度立即释放，第二个子任务才被接受；新子线程深度超过 maxDepth 同样拒绝。
-    ThreadState parent = root(runtime, 70, 71);
+    ThreadState parent = root();
     UUID parentId = parent.id();
     UUID parentHead = parent.headEntryId();
 
-    // NOTIFY_PARENT 子任务占用 parent 的唯一子任务额度（maxConcurrentChildren = 1）。
-    Ticket join1 =
-        new Ticket(
-            TestIds.id(72),
-            parentId,
-            parentHead,
-            HASH,
-            "assistant",
-            3,
-            3,
-            1,
-            5,
-            JoinDelivery.NOTIFY_PARENT);
     ThreadState child1 =
-        acceptAndJoin(runtime, child(73, 74, parentId), join1, AcceptancePreflight.IDENTITY);
+        startNewChild(
+            runtime,
+            subagentStart(newTask(TestIds.id(72), parentId, "c1"), parentHead, 5, 1, 5, null));
     UUID child1Id = child1.id();
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
-    // 第二个子任务：未完成 Join 计数已达上限 -> 拒绝，且不留下 Thread / Join 残留。
-    Ticket join2 = Ticket.task(TestIds.id(75), parentId, parentHead, HASH, "assistant", 3, 3, 1, 5);
+    SubagentTaskRequest secondRequest = newTask(TestIds.id(75), parentId, "c2");
     assertThrows(
-        IllegalArgumentException.class,
-        () -> acceptAndJoin(runtime, child(76, 77, parentId), join2, AcceptancePreflight.IDENTITY));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(77)).isEmpty()));
-    assertTrue(runtime.findJoin(join2.invocationId()).isEmpty());
+        SubagentQuotaExceededException.class,
+        () -> runtime.startSubagentTask(subagentStart(secondRequest, parentHead, 5, 1, 5, null)));
+    assertTrue(runtime.findThreadState(secondRequest.childThreadId()).isEmpty());
+    assertTrue(runtime.findJoin(secondRequest.invocationId()).isEmpty());
 
-    // 停止 child1：Join 在执行终止边界冻结为已完成，parent 子任务额度随之释放。
-    long child1Version =
-        store.transaction(tx -> tx.threads().find(child1Id).orElseThrow().version());
+    long child1Version = runtime.findThreadState(child1Id).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
             runtime, new StopCommand(child1Id, TestIds.id(78), child1Version)));
-    assertTrue(runtime.findJoin(join1.invocationId()).orElseThrow().matched());
+    assertTrue(runtime.findJoin(TestIds.id(72)).orElseThrow().matched());
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
-    // 额度释放后，第二个子任务被接受。
     ThreadState child2 =
-        acceptAndJoin(runtime, child(76, 77, parentId), join2, AcceptancePreflight.IDENTITY);
+        startNewChild(runtime, subagentStart(secondRequest, parentHead, 5, 1, 5, null));
     assertEquals(2L, child2.nextCommandSequence());
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
-    // 深度配额：新子线程深度为 2，超过 maxDepth = 1 -> 拒绝（与子任务额度无关）。
-    Ticket tooDeep =
-        Ticket.task(TestIds.id(79), parentId, parentHead, HASH, "assistant", 3, 1, 5, 5);
+    SubagentTaskRequest tooDeepRequest = newTask(TestIds.id(79), parentId, "deep");
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            acceptAndJoin(runtime, child(80, 81, parentId), tooDeep, AcceptancePreflight.IDENTITY));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(81)).isEmpty()));
-    assertTrue(runtime.findJoin(tooDeep.invocationId()).isEmpty());
+        SubagentTaskRejectedException.class,
+        () -> runtime.startSubagentTask(subagentStart(tooDeepRequest, parentHead, 1, 5, 5, null)));
+    assertTrue(runtime.findThreadState(tooDeepRequest.childThreadId()).isEmpty());
+    assertTrue(runtime.findJoin(tooDeepRequest.invocationId()).isEmpty());
   }
 
   @Test
   void globalSubagentConcurrencyCapReleasesOnJoinTermination() {
-    // 测试意图：task 的 maxConcurrentThreads 是全局上限——统计所有 root 下尚未冻结结果的执行子 Join（不含 root ticket）。
-    // 另一个 root 下的子任务同样占用额度；达到上限后新子任务被拒绝且无残留；exact replay 不重复占额度；
-    // root ticket（parentThreadId 为空）不计入全局额度；某个子线程终止冻结其 Join 后额度立即释放。
-    ThreadState rootA = root(runtime, 2200, 2201);
-    ThreadState rootB = root(runtime, 2210, 2211);
+    ThreadState rootA = root();
+    ThreadState rootB = root();
     UUID parentA = rootA.id();
     UUID parentB = rootB.id();
-    UUID headA = rootA.headEntryId();
-    UUID headB = rootB.headEntryId();
 
-    // cap = 2：A 下的 childA1 与 B 下的 childB1 各占 1 个额度。
-    Ticket a1 = Ticket.task(TestIds.id(2202), parentA, headA, HASH, "assistant", 3, 3, 5, 2);
-    ThreadState childA1 =
-        acceptAndJoin(runtime, child(2203, 2204, parentA), a1, AcceptancePreflight.IDENTITY);
-    Ticket b1 = Ticket.task(TestIds.id(2212), parentB, headB, HASH, "assistant", 3, 3, 5, 2);
-    acceptAndJoin(runtime, child(2213, 2214, parentB), b1, AcceptancePreflight.IDENTITY);
+    SubagentTaskStart a1 =
+        subagentStart(newTask(TestIds.id(2202), parentA, "a1"), rootA.headEntryId(), 5, 5, 2, null);
+    ThreadState childA1 = startNewChild(runtime, a1);
+    startNewChild(
+        runtime,
+        subagentStart(
+            newTask(TestIds.id(2212), parentB, "b1"), rootB.headEntryId(), 5, 5, 2, null));
     assertEquals(2, activeSubagentJoinCount());
 
-    // root ticket（parentThreadId 为空）不占全局 subagent 额度：额度已满时仍可创建。
-    ThreadState rootTicket =
-        acceptAndJoin(
-            runtime,
-            child(2217, 2218, null),
-            request(2219, null, null),
-            AcceptancePreflight.IDENTITY);
-    assertEquals(2L, rootTicket.nextCommandSequence());
-    assertNull(runtime.findJoin(TestIds.id(2219)).orElseThrow().parentThreadId());
+    ThreadState pluginRoot =
+        runtime.startPluginTask(
+            TestIds.id(2218),
+            HarnessRuntimeTestSupport.settings().agentId(),
+            "plugin",
+            thread -> new UserMessageCommandPayload(AgentMessage.user("plugin")));
+    assertEquals(2L, pluginRoot.nextCommandSequence());
+    assertNull(runtime.findJoin(TestIds.id(2218)).orElseThrow().parentThreadId());
     assertEquals(2, activeSubagentJoinCount());
 
-    // 全局额度已满：A 树自己只有 1 个子任务，但 B 树的 childB1 占用全局额度 -> 拒绝，且无残留。
-    Ticket a2 = Ticket.task(TestIds.id(2205), parentA, headA, HASH, "assistant", 3, 3, 5, 2);
+    SubagentTaskRequest a2Request = newTask(TestIds.id(2205), parentA, "a2");
     assertThrows(
-        IllegalArgumentException.class,
-        () -> acceptAndJoin(runtime, child(2206, 2207, parentA), a2, AcceptancePreflight.IDENTITY));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(2207)).isEmpty()));
-    assertTrue(store.<Boolean>transaction(tx -> tx.joins().find(TestIds.id(2205)).isEmpty()));
+        SubagentQuotaExceededException.class,
+        () ->
+            runtime.startSubagentTask(
+                subagentStart(a2Request, rootA.headEntryId(), 5, 5, 2, null)));
+    assertTrue(runtime.findThreadState(a2Request.childThreadId()).isEmpty());
+    assertTrue(runtime.findJoin(a2Request.invocationId()).isEmpty());
 
-    // exact replay 命中既有 join，不重复占额度。
-    ThreadState replayed =
-        acceptAndJoin(runtime, child(2203, 2204, parentA), a1, AcceptancePreflight.IDENTITY);
+    ThreadState replayed = startNewChild(runtime, a1);
     assertEquals(childA1, replayed);
     assertEquals(2, activeSubagentJoinCount());
 
-    // 停止 childA1：Join 冻结为已完成 -> 全局额度释放一个。
-    long childA1Version =
-        store.transaction(tx -> tx.threads().find(childA1.id()).orElseThrow().version());
+    long childA1Version = runtime.findThreadState(childA1.id()).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
             runtime, new StopCommand(childA1.id(), TestIds.id(2215), childA1Version)));
-    assertTrue(runtime.findJoin(a1.invocationId()).orElseThrow().matched());
     assertEquals(1, activeSubagentJoinCount());
 
-    // 额度释放后，A 下的新子任务再次被接受。
-    Ticket a3 =
-        Ticket.task(
-            TestIds.id(2208),
-            parentA,
-            runtime.getThreadSnapshot(parentA).thread().headEntryId(),
-            HASH,
-            "assistant",
-            3,
-            3,
-            5,
-            2);
     ThreadState childA3 =
-        acceptAndJoin(runtime, child(2209, 2220, parentA), a3, AcceptancePreflight.IDENTITY);
+        startNewChild(
+            runtime,
+            subagentStart(
+                newTask(TestIds.id(2208), parentA, "a3"),
+                runtime.findThreadState(parentA).orElseThrow().headEntryId(),
+                5,
+                5,
+                2,
+                null));
     assertEquals(2L, childA3.nextCommandSequence());
     assertEquals(2, activeSubagentJoinCount());
   }
 
-  /** 全局未完成的执行子 Join 数（跨 root、不含 parentThreadId 为空的 root ticket）。 */
   private int activeSubagentJoinCount() {
     return store.transaction(tx -> tx.joins().countIncompleteSubagent());
   }
 
   @Test
   void joinAcceptanceBoundaryRejections() {
-    // 测试意图：验证 Join 接纳边界校验：创建子线程必须附带原子 Join、join parent 不匹配、
-    // 父线程处于 STOPPED 边界拒绝接纳、父线程 headEntryId 不匹配、重放命令缺失 Join 以及 Join 凭据重用冲突。
-    ThreadState root = root(runtime, 90, 91);
+    ThreadState root = root();
     UUID parentId = root.id();
-    UUID parentHead = root.headEntryId();
 
-    // 1. 票据 parent 与既有 Thread 的不可变 parent 不一致 -> 拒绝（见下）。
-    // 2. join parent 与 target.parentThreadId 不一致 -> 拒绝
-    Ticket diffParent = request(94, TestIds.id(999), parentHead);
     assertThrows(
-        IllegalArgumentException.class,
+        SubagentTaskRejectedException.class,
         () ->
-            acceptAndJoin(
-                runtime, child(95, 96, parentId), diffParent, AcceptancePreflight.IDENTITY));
+            runtime.startSubagentTask(
+                subagentStart(
+                    newTask(TestIds.id(97), parentId, "wrong head"),
+                    TestIds.id(888),
+                    5,
+                    5,
+                    5,
+                    null)));
 
-    // 3. parent headEntryId 不匹配 -> 拒绝
-    Ticket wrongHead = request(97, parentId, TestIds.id(888));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            acceptAndJoin(
-                runtime, child(98, 99, parentId), wrongHead, AcceptancePreflight.IDENTITY));
-
-    // 4. parent 被真实 Stop 置为 STOPPED -> 拒绝新子任务（STOPPED 是持久拒绝条件）
-    long parentVersion =
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
+    long parentVersion = runtime.findThreadState(parentId).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
             runtime, new StopCommand(parentId, TestIds.id(100), parentVersion)));
-    UUID stoppedHead =
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().headEntryId());
-    assertEquals(
-        ThreadExecutionControl.STOPPED,
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
-    Ticket stoppedParentJoin = request(101, parentId, stoppedHead);
+    UUID stoppedHead = runtime.findThreadState(parentId).orElseThrow().headEntryId();
+    SubagentTaskRequest stoppedReq = newTask(TestIds.id(101), parentId, "late");
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            acceptAndJoin(
-                runtime,
-                child(102, 103, parentId),
-                stoppedParentJoin,
-                AcceptancePreflight.IDENTITY));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(103)).isEmpty()));
-    assertTrue(runtime.findJoin(stoppedParentJoin.invocationId()).isEmpty());
+        SubagentTaskRejectedException.class,
+        () -> runtime.startSubagentTask(subagentStart(stoppedReq, stoppedHead, 5, 5, 5, null)));
+    assertTrue(runtime.findThreadState(stoppedReq.childThreadId()).isEmpty());
+    assertTrue(runtime.findJoin(stoppedReq.invocationId()).isEmpty());
 
-    // 5. 不存在 parentId -> 拒绝
+    UUID missingParent = TestIds.id(777);
     assertThrows(
-        IllegalArgumentException.class,
+        SubagentTaskRejectedException.class,
         () ->
-            acceptAndJoin(
-                runtime,
-                child(103, 104, TestIds.id(777)),
-                request(105, TestIds.id(777), stoppedHead),
-                AcceptancePreflight.IDENTITY));
-
-    // 6. Join invocation identity 被以不同参数（如不同 agent）重用 -> 拒绝
-    Ticket initialJoin = request(110, null, null);
-    acceptAndJoin(runtime, child(111, 112, null), initialJoin, AcceptancePreflight.IDENTITY);
-
-    Ticket conflictedJoin =
-        Ticket.task(TestIds.id(110), null, null, HASH, "different-agent", 3, 3, 2, 3);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            acceptAndJoin(
-                runtime, child(113, 114, null), conflictedJoin, AcceptancePreflight.IDENTITY));
+            runtime.startSubagentTask(
+                subagentStart(
+                    newTask(TestIds.id(105), missingParent, "orphan"),
+                    stoppedHead,
+                    5,
+                    5,
+                    5,
+                    null)));
+    assertTrue(runtime.findJoin(TestIds.id(105)).isEmpty());
   }
 
   @Test
-  void customMessageInputRecognition() {
-    // 测试意图：CUSTOM_MESSAGE 作为可信输入经 spawn 被接受到目标 Thread 邮箱。
-    NewThreadCommand customMsgCmd =
-        new NewThreadCommand(
-            new CustomMessageCommandPayload(AgentMessage.user("normal custom")),
-            TestIds.id(123),
-            HASH);
-    HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    ThreadState thread = runtime.findThreadState(baseline.threadId()).orElseThrow();
-    ThreadState accepted =
-        runtime.spawn(
-            SpawnTestSupport.request(
-                baseline.threadId(),
-                null,
-                settings(),
-                customMsgCmd,
-                new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
-                Ticket.task(TestIds.id(124), null, null, HASH, "assistant", null, 3, 3, 3)),
-            AcceptancePreflight.IDENTITY);
-    List<ThreadCommand> queued =
-        store.transaction(tx -> tx.commands().listQueued(baseline.threadId()));
-    assertEquals(1, queued.size());
-    assertEquals(customMsgCmd.idempotencyKey(), queued.getFirst().idempotencyKey());
-    assertEquals(ThreadCommandType.CUSTOM_MESSAGE, queued.getFirst().type());
-  }
-
-  @Test
-  void stoppedParentResumesOnTrustedTaskInput() {
-    // 测试意图：STOPPED 目标接纳 USER 或 CUSTOM_MESSAGE 可信输入时在同一事务内恢复 RUNNABLE；恢复只作用于目标线程，随 Stop 一起暂停的后代保持
-    // STOPPED。
-    assertStoppedParentResumeOutcome(3000, "resume", true);
-    assertStoppedParentResumeOutcome(3020, "plain custom", false);
-    assertStoppedParentResumeOutcome(3030, SystemReminder.wrap("soft budget nudge"), false);
-  }
-
-  private void assertStoppedParentResumeOutcome(int base, String text, boolean userTurn) {
-    InMemoryHarnessStore caseStore = new InMemoryHarnessStore();
-    HarnessRuntime caseRuntime =
-        HarnessRuntimeTestSupport.runtime(caseStore, Clock.fixed(T0, ZoneOffset.UTC));
-    ThreadState root = root(caseRuntime, base, base + 1);
+  void stoppedParentRejectsLateTaskJoinUntilResumedAndKeepsOtherChildrenStopped() {
+    ThreadState root = root();
     UUID parentId = root.id();
-    Ticket join = request(base + 2, parentId, root.headEntryId());
-    ThreadState child =
-        acceptAndJoin(
-            caseRuntime, child(base + 3, base + 4, parentId), join, AcceptancePreflight.IDENTITY);
-    UUID childId = child.id();
-
-    long parentVersion =
-        caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
-    caseRuntime.stopTurn(
-        TurnControlCommands.stop(
-            caseRuntime, new StopCommand(parentId, TestIds.id(base + 5), parentVersion)));
-    assertEquals(
-        ThreadExecutionControl.STOPPED,
-        caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
-
-    ThreadState stopped = caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow());
-    if (userTurn) {
-      caseRuntime.submitTurn(
-          HarnessRuntimeTestSupport.turnStart(
-              parentId, stopped.headEntryId(), TestIds.id(base + 40), TestIds.id(base + 6), text),
-          AcceptancePreflight.IDENTITY);
-    } else {
-      CustomMessageCommandPayload payload =
-          new CustomMessageCommandPayload(AgentMessage.user(text));
-      caseRuntime.spawn(
-          SpawnTestSupport.request(
-              parentId,
-              null,
-              settings(),
-              new NewThreadCommand(
-                  payload,
-                  TestIds.id(base + 6),
-                  ThreadCommandPayloadJsonCodec.requestHash(payload)),
-              new SpawnRequest.Continuation(stopped.headEntryId(), stopped.nextCommandSequence()),
-              Ticket.task(TestIds.id(base + 50), null, null, HASH, "assistant", null, 10, 10, 10)),
-          AcceptancePreflight.IDENTITY);
-    }
-
-    assertEquals(
-        ThreadExecutionControl.RUNNABLE,
-        caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
-    assertEquals(
-        ThreadExecutionControl.STOPPED,
-        caseStore.transaction(tx -> tx.threads().find(childId).orElseThrow().executionControl()));
-  }
-
-  @Test
-  void stoppedParentRejectsLateTaskJoinUntilResumed() {
-    // 测试意图：STOPPED 父线程拒绝迟到的子任务 Join（持久条件，不依赖 head 形态）；先以真实用户输入恢复父线程后，
-    // 同一父 head 上的 Join 才被接受。
-    ThreadState root = root(runtime, 3100, 3101);
-    UUID parentId = root.id();
-
-    long parentVersion =
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
+    ThreadState olderChild =
+        startNewChild(runtime, subagentStart(newTask(TestIds.id(3090), parentId, "older")));
+    long parentVersion = runtime.findThreadState(parentId).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
             runtime, new StopCommand(parentId, TestIds.id(3102), parentVersion)));
-    UUID stoppedHead =
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().headEntryId());
+    UUID stoppedHead = runtime.findThreadState(parentId).orElseThrow().headEntryId();
 
-    // 未恢复：子 Session + Join 被拒绝，且不残留 Thread / Join。
-    Ticket rejected = request(3103, parentId, stoppedHead);
+    SubagentTaskRequest rejectedRequest = newTask(TestIds.id(3103), parentId, "late");
     assertThrows(
-        IllegalArgumentException.class,
+        SubagentTaskRejectedException.class,
         () ->
-            acceptAndJoin(
-                runtime, child(3104, 3105, parentId), rejected, AcceptancePreflight.IDENTITY));
-    assertTrue(runtime.findJoin(rejected.invocationId()).isEmpty());
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(3105)).isEmpty()));
+            runtime.startSubagentTask(subagentStart(rejectedRequest, stoppedHead, 5, 5, 5, null)));
+    assertTrue(runtime.findJoin(rejectedRequest.invocationId()).isEmpty());
+    assertTrue(runtime.findThreadState(rejectedRequest.childThreadId()).isEmpty());
 
-    // 接纳真实用户输入后父线程恢复 RUNNABLE（head 不变）。
-    ThreadState stopped = store.transaction(tx -> tx.threads().find(parentId).orElseThrow());
     HarnessRuntimeTestSupport.submitUserTurn(
-        runtime, parentId, stopped.headEntryId(), TestIds.id(3106), "resume parent");
+        runtime, parentId, stoppedHead, TestIds.id(3106), "resume parent");
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
-        store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
+        runtime.findThreadState(parentId).orElseThrow().executionControl());
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.findThreadState(olderChild.id()).orElseThrow().executionControl());
 
-    // 恢复后，同一父 head 上的子任务 Join 被接受。
-    Ticket accepted = request(3107, parentId, stoppedHead);
     ThreadState acceptedChild =
-        acceptAndJoin(runtime, child(3104, 3105, parentId), accepted, AcceptancePreflight.IDENTITY);
-    assertEquals(2L, acceptedChild.nextCommandSequence());
-    assertEquals(
-        parentId, runtime.findJoin(accepted.invocationId()).orElseThrow().parentThreadId());
-  }
-
-  @Test
-  void replayOfExistingChildSessionWithLowerUuidsLocksInAscendingOrder() {
-    // 测试意图：重放已存在的子 Session（子 Session/Thread 的 UUID 都小于父）时，接受控制面必须在树锁内复读子线程并
-    // 按 UUID 升序补锁；InMemory store 的严格升序 Thread 锁序会直接拒绝“先锁父、再回补低 UUID 子”的逆序补锁。
-    ThreadState root = root(runtime, 2100, 2101);
-    UUID parentId = root.id();
-    Ticket join = request(2102, parentId, root.headEntryId());
-    Child child = child(1, 2, parentId);
-
-    ThreadState created = acceptAndJoin(runtime, child, join, AcceptancePreflight.IDENTITY);
-    assertEquals(2L, created.nextCommandSequence());
-    assertTrue(TestIds.id(1).equals(created.sessionId()));
-    assertTrue(TestIds.id(2).equals(created.id()));
-
-    ThreadState replayed = acceptAndJoin(runtime, child, join, AcceptancePreflight.IDENTITY);
-    assertEquals(created, replayed);
-    assertEquals(created.id(), replayed.id());
-    assertEquals(1, store.transaction(tx -> tx.threads().listChildren(parentId)).size());
-  }
-
-  @Test
-  void initialCreationReplayRejectsTamperedRequestHashes() {
-    NewThreadCommand initCmd = userMessageCommand(TestIds.id(134), "initial message");
-    Child source = new Child(TestIds.id(135), TestIds.id(136), null, initCmd);
-    Ticket ticket = request(137, null, null);
-    acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY);
-
-    NewThreadCommand tamperedHashCmd =
-        new NewThreadCommand(initCmd.payload(), TestIds.id(134), "b".repeat(64));
-    Child tamperedSource = new Child(TestIds.id(135), TestIds.id(136), null, tamperedHashCmd);
-    DomainException hashError =
-        assertThrows(
-            DomainException.class,
-            () -> acceptAndJoin(runtime, tamperedSource, ticket, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, hashError.code());
-    assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), hashError.reason());
-
-    // Replaying the same thread under a different session ID conflicts with its original creation.
-    Child reusedThread = new Child(TestIds.id(999), TestIds.id(136), null, initCmd);
-    DomainException reuseError =
-        assertThrows(
-            DomainException.class,
-            () -> acceptAndJoin(runtime, reusedThread, ticket, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, reuseError.code());
-    assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), reuseError.reason());
-  }
-
-  /** 原始 spawn 不替换正在运行的任务；task 追加通过独立接受路径处理。 */
-  @Test
-  void rawSpawnCannotReplaceAnUnfinishedJoin() {
-    ThreadState parent = root(runtime, 900, 901);
-    UUID parentId = parent.id();
-    UUID parentHead = parent.headEntryId();
-
-    Ticket first = request(902, parentId, parentHead);
-    ThreadState child =
-        acceptAndJoin(runtime, child(903, 904, parentId), first, AcceptancePreflight.IDENTITY);
-    UUID childId = child.id();
-    assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-
-    ThreadState childState = store.transaction(tx -> tx.threads().find(childId).orElseThrow());
-    UUID secondInvocation = TestIds.id(905);
-    Ticket second =
-        Ticket.task(secondInvocation, parentId, parentHead, HASH, "assistant", 3, 3, 2, 3);
-    NewThreadCommand continuation = userMessageCommand(TestIds.id(906), "more work");
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            SpawnTestSupport.acceptAndJoin(
-                runtime,
-                childId,
-                continuation,
-                new SpawnRequest.Continuation(
-                    childState.headEntryId(), childState.nextCommandSequence()),
-                second,
-                AcceptancePreflight.IDENTITY));
-    ThreadJoin original = runtime.findJoin(first.invocationId()).orElseThrow();
-    assertTrue(runtime.findJoin(secondInvocation).isEmpty());
-    assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-  }
-
-  /** 不计额度的票据（如压缩的 SETTLE_OWNER_TURN）不占父子/全局配额，也不计入未完成执行子 Join 计数。 */
-  @Test
-  void nonQuotaTicketDoesNotConsumeTaskQuota() {
-    ThreadState parent = root(runtime, 910, 911);
-    UUID parentId = parent.id();
-    UUID parentHead = parent.headEntryId();
-
-    Ticket settle = Ticket.settle(TestIds.id(912), parentId, HASH, "compactor");
-    ThreadState settleChild =
-        acceptAndJoin(runtime, child(913, 914, parentId), settle, AcceptancePreflight.IDENTITY);
-
-    ThreadJoin join = runtime.findJoin(settle.invocationId()).orElseThrow();
-    assertEquals(JoinDelivery.SETTLE_OWNER_TURN, join.delivery());
-    assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-    assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteSubagent()));
-
-    // 因此父的唯一 task 子任务额度仍可用。
-    Ticket task = Ticket.task(TestIds.id(915), parentId, parentHead, HASH, "assistant", 3, 3, 1, 1);
-    acceptAndJoin(runtime, child(916, 917, parentId), task, AcceptancePreflight.IDENTITY);
-    assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-    assertNotNull(settleChild.id());
-  }
-
-  /**
-   * 子 Thread 的有效约束是请求与父约束按 min/OR/AND 合并后的冻结值；续用既有 Thread 时沿用首次创建冻结的来源与约束， 本次请求的同名字段（即使是
-   * USER/NONE）不能改写它们。
-   */
-  @Test
-  void spawnKeepsFrozenThreadKindAcrossContinuation() {
-    BranchSettings settings = settings();
-    NewThreadCommand rootCommand = userMessageCommand(TestIds.id(4001), "root");
-    SpawnRequest rootRequest =
-        new SpawnRequest(
-            TestIds.id(4000),
-            TestIds.id(4002),
-            settings,
-            rootCommand,
-            null,
-            null,
-            null,
-            ThreadKind.PLUGIN_TASK,
-            JoinDelivery.RECEIPT_ONLY,
-            SpawnRequest.Budget.unlimited(),
-            TestIds.id(4003),
-            rootCommand.requestHash(),
-            "Agent execution",
-            null);
-    ThreadState root = runtime.spawn(rootRequest, AcceptancePreflight.IDENTITY);
-    assertNull(root.maxOutputTokens());
-    assertEquals(ThreadKind.PLUGIN_TASK, root.kind());
-
-    NewThreadCommand childCommand = userMessageCommand(TestIds.id(4004), "child");
-    SpawnRequest childRequest =
-        new SpawnRequest(
-            TestIds.id(4005),
-            TestIds.id(4006),
-            settings,
-            childCommand,
-            root.id(),
-            root.headEntryId(),
-            null,
-            ThreadKind.SUBAGENT,
-            JoinDelivery.NOTIFY_PARENT,
-            SpawnRequest.Budget.unlimited(),
-            TestIds.id(4007),
-            childCommand.requestHash(),
-            "Agent execution",
-            null);
-    ThreadState child = runtime.spawn(childRequest, AcceptancePreflight.IDENTITY);
-    assertNull(child.maxOutputTokens());
-    assertEquals(ThreadKind.SUBAGENT, child.kind());
-    ThreadJoin childJoin = runtime.findJoin(TestIds.id(4007)).orElseThrow();
-    assertEquals(JoinDelivery.NOTIFY_PARENT, childJoin.delivery());
-
-    ThreadState current = runtime.getThreadSnapshot(child.id()).thread();
-    NewThreadCommand resumedCommand = userMessageCommand(TestIds.id(4008), "more");
-    SpawnRequest resumedRequest =
-        new SpawnRequest(
-            child.id(),
-            null,
-            settings,
-            resumedCommand,
-            root.id(),
-            root.headEntryId(),
-            new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-            ThreadKind.PLUGIN_TASK,
-            JoinDelivery.NOTIFY_PARENT,
-            SpawnRequest.Budget.unlimited(),
-            TestIds.id(4009),
-            resumedCommand.requestHash(),
-            "Agent execution",
-            null);
-    assertThrows(
-        DomainException.class, () -> runtime.spawn(resumedRequest, AcceptancePreflight.IDENTITY));
-    assertEquals(ThreadKind.SUBAGENT, runtime.getThreadSnapshot(child.id()).thread().kind());
-    assertNull(runtime.getThreadSnapshot(child.id()).thread().maxOutputTokens());
-    assertTrue(runtime.findJoin(TestIds.id(4009)).isEmpty());
-  }
-
-  @Test
-  void spawnChildThreadIdReusedUnderAnotherParentIsConflict() {
-    // 测试意图：child threadId 已属于另一个执行父时，树锁内直接以 THREAD_ID_REUSED 拒绝，绝不复用既有行。
-    ThreadState rootA = root(runtime, 2300, 2301);
-    ThreadState rootB = root(runtime, 2310, 2311);
-    UUID parentA = rootA.id();
-    UUID parentB = rootB.id();
-    Ticket a1 =
-        Ticket.task(TestIds.id(2302), parentA, rootA.headEntryId(), HASH, "assistant", 3, 3, 5, 5);
-    Child childA = child(2303, 2304, parentA);
-    acceptAndJoin(runtime, childA, a1, AcceptancePreflight.IDENTITY);
-
-    Ticket b1 =
-        Ticket.task(TestIds.id(2312), parentB, rootB.headEntryId(), HASH, "assistant", 3, 3, 5, 5);
-    DomainException conflict =
-        assertThrows(
-            DomainException.class,
-            () -> acceptAndJoin(runtime, childA, b1, AcceptancePreflight.IDENTITY));
-
-    assertEquals(DomainErrorCode.CONFLICT, conflict.code());
-    assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), conflict.reason());
-    assertEquals(
-        parentA,
-        store.transaction(tx -> tx.threads().find(childA.thread()).orElseThrow().parentThreadId()));
-  }
-
-  @Test
-  void spawnContinuationRejectsAnInvocationThatAlreadyAppendedAndAForeignParent() {
-    // 同一次 task 调用若已向原任务追加过消息，再以续接方式提交必须冲突，否则同一条消息会被执行两次。
-    ThreadState parent = root(runtime, 4950, 4951);
-    ThreadState other = root(runtime, 4960, 4961);
-    UUID parentId = parent.id();
-    ThreadState child =
-        acceptAndJoin(
+        startNewChild(
             runtime,
-            child(4952, 4953, parentId),
-            request(4954, parentId, parent.headEntryId()),
-            AcceptancePreflight.IDENTITY);
-    UUID childId = child.id();
-    UUID invocation = TestIds.id(4955);
-    store.transaction(
-        tx -> {
-          tx.threads().lock(childId).orElseThrow();
-          ThreadCommand first = tx.commands().loadQueued(childId).getFirst();
-          tx.commands()
-              .insert(
-                  List.of(
-                      new ThreadCommand(
-                          childId,
-                          first.sequence() + 1,
-                          first.payload(),
-                          TaskAppends.key(invocation),
-                          HASH,
-                          null,
-                          null,
-                          null,
-                          T0)));
-          return null;
-        });
-    ThreadState current = runtime.getThreadSnapshot(childId).thread();
-
-    DomainException appended =
-        assertThrows(
-            DomainException.class,
-            () ->
-                runtime.spawn(
-                    continuation(current, parentId, parent.headEntryId(), invocation),
-                    AcceptancePreflight.IDENTITY));
-    assertEquals(HarnessConflictReason.STALE_COMMAND_CURSOR.name(), appended.reason());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            runtime.spawn(
-                continuation(current, other.id(), other.headEntryId(), invocation),
-                AcceptancePreflight.IDENTITY));
-    assertTrue(runtime.findJoin(invocation).isEmpty());
-  }
-
-  private static SpawnRequest continuation(
-      ThreadState child, UUID parent, UUID parentHead, UUID invocation) {
-    NewThreadCommand command = userMessageCommand(TestIds.id(4956), "more");
-    return new SpawnRequest(
-        child.id(),
-        null,
-        settings(),
-        command,
-        parent,
-        parentHead,
-        new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
-        ThreadKind.SUBAGENT,
-        JoinDelivery.NOTIFY_PARENT,
-        SpawnRequest.Budget.unlimited(),
-        invocation,
-        HASH,
-        "Agent execution",
-        "call-1");
+            subagentStart(
+                newTask(TestIds.id(3107), parentId, "after"), stoppedHead, 5, 5, 5, null));
+    assertEquals(2L, acceptedChild.nextCommandSequence());
+    assertEquals(parentId, runtime.findJoin(TestIds.id(3107)).orElseThrow().parentThreadId());
   }
 
   @Test
-  void spawnContinuationOfMissingThreadIsNotFound() {
-    // 续接目标不存在时不能注册票据或伪造已接受的子 Thread。
-    UUID missingThread = TestIds.id(4900);
-    UUID ticket = TestIds.id(4901);
-    NewThreadCommand command = userMessageCommand(TestIds.id(4902), "resume");
-    SpawnRequest request =
-        new SpawnRequest(
-            missingThread,
-            null,
-            settings(),
-            command,
-            null,
-            null,
-            new SpawnRequest.Continuation(TestIds.id(4903), 1),
-            ThreadKind.PLUGIN_TASK,
-            JoinDelivery.RECEIPT_ONLY,
-            SpawnRequest.Budget.unlimited(),
-            ticket,
-            command.requestHash(),
-            "Agent execution",
-            null);
-    DomainException error =
-        assertThrows(
-            DomainException.class, () -> runtime.spawn(request, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.NOT_FOUND, error.code());
-    assertEquals("thread", error.resource());
-    assertEquals("thread " + missingThread + " does not exist", error.getMessage());
-    assertTrue(runtime.findJoin(ticket).isEmpty());
-  }
+  void replayLocksExistingParentChainInAscendingOrder() {
+    ThreadState parent = root();
+    SubagentTaskRequest request = newTask(TestIds.id(2102), parent.id(), "child");
+    SubagentTaskStart start = subagentStart(request);
 
-  /** 统一 spawn 在写任何行前复用 accept 的 batch 形状规则；非法批次必须是参数错误而不是 ClassCast 或部分写入。 */
-  @Test
-  void spawnRejectsNonUserLikeCommandBeforeAnyWrite() {
-    NewThreadCommand notice = notificationCommand(TestIds.id(5003));
-    UUID sessionId = TestIds.id(5100);
-    UUID threadId = TestIds.id(5200);
-    UUID ticketId = TestIds.id(5300);
-    SpawnRequest request =
-        new SpawnRequest(
-            threadId,
-            sessionId,
-            settings(),
-            notice,
-            null,
-            null,
-            null,
-            ThreadKind.PLUGIN_TASK,
-            JoinDelivery.RECEIPT_ONLY,
-            SpawnRequest.Budget.unlimited(),
-            ticketId,
-            notice.requestHash(),
-            "Agent execution",
-            null);
-
+    SubagentTaskReceipt created = runtime.startSubagentTask(start);
+    ThreadState first = runtime.findThreadState(created.threadId()).orElseThrow();
+    assertEquals(2L, first.nextCommandSequence());
+    SubagentTaskReceipt replayed = runtime.startSubagentTask(start);
+    assertEquals(created, replayed);
     assertEquals(
-        DomainErrorCode.VALIDATION,
-        assertThrows(
-                DomainException.class, () -> runtime.spawn(request, AcceptancePreflight.IDENTITY))
-            .code());
-    assertTrue(
-        Boolean.TRUE.equals(store.transaction(tx -> tx.sessions().find(sessionId)).isEmpty()));
-    assertTrue(Boolean.TRUE.equals(store.transaction(tx -> tx.threads().find(threadId)).isEmpty()));
-    assertTrue(runtime.findJoin(ticketId).isEmpty());
+        1, store.<Integer>transaction(tx -> tx.threads().listChildren(parent.id()).size()));
+  }
+
+  @Test
+  void startSubagentTaskAddsInputToRunningChildInsteadOfCreatingSecondJoin() {
+    ThreadState parent = root();
+    ThreadState child =
+        startNewChild(runtime, subagentStart(newTask(TestIds.id(902), parent.id(), "one")));
+    SubagentTaskRequest resume =
+        new SubagentTaskRequest(
+            TestIds.id(905), parent.id(), "more work", null, null, child.id(), null, null);
+
+    SubagentTaskReceipt appended = runtime.startSubagentTask(subagentStart(resume));
+    assertTrue(appended.appended());
+    assertEquals(TestIds.id(902), appended.jobId());
+    assertTrue(runtime.findJoin(resume.invocationId()).isEmpty());
+    assertEquals(
+        1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parent.id())));
+    assertEquals(3L, runtime.findThreadState(child.id()).orElseThrow().nextCommandSequence());
+  }
+
+  @Test
+  void appendReplayByCommandKeyPreventsDuplicateExecutionAndRejectsForeignParent() {
+    ThreadState parent = root();
+    ThreadState other = root();
+    ThreadState child =
+        startNewChild(runtime, subagentStart(newTask(TestIds.id(4954), parent.id(), "task")));
+    UUID invocation = TestIds.id(4955);
+    SubagentTaskRequest append =
+        new SubagentTaskRequest(
+            invocation, parent.id(), "more", null, null, child.id(), null, null);
+
+    SubagentTaskReceipt first = runtime.startSubagentTask(subagentStart(append));
+    assertTrue(first.appended());
+    SubagentTaskReceipt replay = runtime.startSubagentTask(subagentStart(append));
+    assertEquals(first, replay);
+    assertEquals(3L, runtime.findThreadState(child.id()).orElseThrow().nextCommandSequence());
+    assertEquals(2, store.<Integer>transaction(tx -> tx.commands().listQueued(child.id()).size()));
+    assertTrue(runtime.findJoin(invocation).isEmpty());
+
+    SubagentTaskRequest foreignParent =
+        new SubagentTaskRequest(
+            TestIds.id(4957), other.id(), "more", null, null, child.id(), null, null);
+    assertThrows(
+        SubagentTaskRejectedException.class,
+        () -> runtime.appendSubagentTask(subagentStart(foreignParent)));
+  }
+
+  @Test
+  void startSubagentTaskOnMissingResumeThreadCreatesNoRows() {
+    ThreadState parent = root();
+    UUID missingThread = TestIds.id(4900);
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            TestIds.id(4901), parent.id(), "resume", null, null, missingThread, null, null);
+    assertThrows(
+        SubagentTaskRejectedException.class,
+        () -> runtime.startSubagentTask(subagentStart(request)));
+    assertTrue(runtime.findThreadState(missingThread).isEmpty());
+    assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
   }
 }

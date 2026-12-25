@@ -1,21 +1,20 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
 import org.springframework.context.annotation.Lazy;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskRejectedException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 
 /** Revalidates delegated authority before the kernel's parent head and Join CAS. */
 @Component
@@ -23,19 +22,16 @@ public class SubagentTurnAdmission {
   private final HarnessTurnAuthorization authorization;
   private final AgentRuntimeReader agents;
   private final TurnPreparation turnPreparation;
-  private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
 
   public SubagentTurnAdmission(
       HarnessTurnAuthorization authorization,
       @Lazy AgentRuntimeReader agents,
       @Lazy TurnPreparation turnPreparation,
-      JdbcClient jdbc,
       PlatformTransactionManager transactions) {
     this.authorization = authorization;
     this.agents = agents;
     this.turnPreparation = turnPreparation;
-    this.jdbc = jdbc;
     this.transactions = new TransactionTemplate(transactions);
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -58,10 +54,13 @@ public class SubagentTurnAdmission {
     return new Prepared(selection, turnPreparation.prepare(selection.candidate()));
   }
 
-  public void commit(
-      UUID root, TurnIdentity parent, Prepared prepared, BiConsumer<AgentRuntime, String> accept) {
+  public <T> T commit(
+      UUID root,
+      TurnIdentity parent,
+      Prepared prepared,
+      BiFunction<AgentRuntime, String, T> accept) {
     var expected = prepared.selection();
-    transactions.executeWithoutResult(
+    return transactions.execute(
         status -> {
           var actual =
               select(
@@ -75,7 +74,7 @@ public class SubagentTurnAdmission {
                 "Subagent selection or authorization changed while preparing the task");
           }
           String preparation = turnPreparation.freeze(prepared.preparation(), actual.candidate());
-          accept.accept(actual.snapshot(), preparation);
+          return accept.apply(actual.snapshot(), preparation);
         });
   }
 
@@ -100,12 +99,5 @@ public class SubagentTurnAdmission {
 
   AgentRuntime currentAgent(UUID agentId, UUID ownerId) {
     return transactions.execute(status -> agents.readCurrentAgent(agentId, ownerId));
-  }
-
-  UUID newThreadHead(UUID thread) {
-    return jdbc.sql("select head_entry_id from harness_thread where id=:id")
-        .param("id", thread)
-        .query(UUID.class)
-        .single();
   }
 }

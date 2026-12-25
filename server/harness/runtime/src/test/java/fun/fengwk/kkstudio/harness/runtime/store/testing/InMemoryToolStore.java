@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
+import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -58,6 +59,28 @@ final class InMemoryToolStore implements ToolStore {
   public Optional<ToolInvocation> find(UUID id) {
     tx.checkOpen();
     return Optional.ofNullable(state.toolInvocations.get(id));
+  }
+
+  @Override
+  public Optional<RunningToolCall> findRunningToolCall(UUID id) {
+    tx.checkOpen();
+    ToolInvocation tool = state.toolInvocations.get(id);
+    if (tool == null || tool.status() != ToolInvocationStatus.RUNNING) {
+      return Optional.empty();
+    }
+    ThreadState thread = tx.threads().find(tool.threadId()).orElse(null);
+    if (thread == null || thread.executionControl().isStopped()) {
+      return Optional.empty();
+    }
+    var entry = tx.entries().find(tool.turnStartEntryId()).orElse(null);
+    if (entry == null
+        || !(entry.payload() instanceof TurnStartPayload start)
+        || start.identity() == null) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new RunningToolCall(
+            thread.id(), thread.rootThreadId(), thread.headEntryId(), start.identity()));
   }
 
   @Override

@@ -44,7 +44,7 @@ final class TurnAdmission {
       TurnCommand command,
       AcceptancePreflight preflight,
       DriverRegistry drivers) {
-    var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId(), false, null);
+    var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId());
     ThreadState root = locked.get(command.threadId());
     if (root == null) {
       throw DomainException.notFound("thread", "thread does not exist");

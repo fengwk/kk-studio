@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -10,117 +9,46 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * 接受命令与 Agent spawn 共用的执行树锁阶梯：Tree Advisory Lock → Session (KEY SHARE) → Thread (FOR UPDATE)。
+ * 命令接受与子代理任务共用的执行树锁阶梯：Tree Advisory Lock → Session (KEY SHARE) → Thread (FOR UPDATE)。
  *
- * <p>先在树锁内确定完整行锁集合，再按 UuidOrder 排序后逐级加锁；任何一步都不重新进入树锁。
+ * <p>先锁定整棵树，再在锁内确定祖先链并按 UuidOrder 排序后逐级加锁；目标 Thread 不存在时只锁树并返回空表。
  */
 final class ThreadTreeLocking {
 
   private ThreadTreeLocking() {}
 
-  /**
-   * 锁定 {@code anchorThreadId} 所在的整棵树、其祖先链，以及调用方额外声明、必须同属该锚点的 Thread id，返回按 id 索引的已锁定行。
-   *
-   * @param anchorIsParent 为 true 时锚点必须是仍然存在的父 Thread，缺失按 join parent 语义拒绝
-   */
-  static Map<UUID, ThreadState> lockTreeAndAncestors(
-      HarnessStore.Transaction tx,
-      UUID anchorThreadId,
-      boolean anchorIsParent,
-      Set<UUID> additionalThreadIds) {
-    lockTree(tx, anchorThreadId, anchorIsParent);
-    List<UUID> chain = tx.threads().findAncestorChain(anchorThreadId);
-    if (anchorIsParent && chain.isEmpty()) {
-      throw DomainException.notFound("thread", "join parent no longer exists");
+  /** 锁定 {@code threadId} 所在的整棵树、祖先链 Session 与 Thread，返回按 id 索引的已锁定行。 */
+  static Map<UUID, ThreadState> lockTreeAndAncestors(HarnessStore.Transaction tx, UUID threadId) {
+    ThreadState anchor = tx.threads().find(threadId).orElse(null);
+    tx.threads().lockTree(anchor == null ? threadId : anchor.rootThreadId());
+    if (anchor == null) {
+      return Map.of();
     }
-    Set<UUID> allThreadIds =
-        collectLockedThreadIds(tx, anchorThreadId, anchorIsParent, chain, additionalThreadIds);
-    lockSessions(tx, allThreadIds, chain, anchorIsParent);
-    return lockThreads(tx, allThreadIds, chain, anchorIsParent);
-  }
-
-  private static void lockTree(
-      HarnessStore.Transaction tx, UUID anchorThreadId, boolean anchorIsParent) {
-    ThreadState anchor = tx.threads().find(anchorThreadId).orElse(null);
-    if (anchorIsParent && anchor == null) {
-      throw new IllegalArgumentException("join parent does not exist");
-    }
-    tx.threads().lockTree(anchor == null ? anchorThreadId : anchor.rootThreadId());
-  }
-
-  /** 祖先链 + 仍存在且父引用与锚点一致的额外 Thread id；父引用不一致即 Thread id 复用冲突。 */
-  private static Set<UUID> collectLockedThreadIds(
-      HarnessStore.Transaction tx,
-      UUID anchorThreadId,
-      boolean anchorIsParent,
-      List<UUID> chain,
-      Set<UUID> additionalThreadIds) {
-    Set<UUID> allThreadIds = new LinkedHashSet<>(chain);
-    if (additionalThreadIds == null) {
-      return allThreadIds;
-    }
-    for (UUID id : additionalThreadIds) {
-      ThreadState existing = tx.threads().find(id).orElse(null);
-      if (existing == null) {
-        continue;
-      }
-      if (!Objects.equals(existing.parentThreadId(), anchorThreadId)) {
-        throw conflict(
-            HarnessConflictReason.THREAD_ID_REUSED,
-            "thread " + id + " already belongs to another execution parent");
-      }
-      allThreadIds.add(id);
-    }
-    return allThreadIds;
-  }
-
-  private static void lockSessions(
-      HarnessStore.Transaction tx,
-      Set<UUID> allThreadIds,
-      List<UUID> chain,
-      boolean anchorIsParent) {
+    List<UUID> chain = tx.threads().findAncestorChain(threadId);
     Set<UUID> sessionIds = new LinkedHashSet<>();
-    for (UUID id : allThreadIds) {
-      ThreadState state =
-          tx.threads().find(id).orElseThrow(() -> missingThread(id, chain, anchorIsParent));
+    for (UUID id : chain) {
+      ThreadState state = findInChain(tx, id);
       sessionIds.add(state.sessionId());
     }
-    List<UUID> sortedSessionIds = sessionIds.stream().sorted(UuidOrder.COMPARATOR).toList();
-    for (UUID sessionId : sortedSessionIds) {
+    for (UUID sessionId : sessionIds.stream().sorted(UuidOrder.COMPARATOR).toList()) {
       tx.sessions().lockForKeyShare(sessionId).orElseThrow();
     }
-  }
-
-  private static Map<UUID, ThreadState> lockThreads(
-      HarnessStore.Transaction tx,
-      Set<UUID> allThreadIds,
-      List<UUID> chain,
-      boolean anchorIsParent) {
-    List<UUID> sortedThreadIds = allThreadIds.stream().sorted(UuidOrder.COMPARATOR).toList();
-    Map<UUID, ThreadState> lockedThreads = new HashMap<>();
-    for (UUID id : sortedThreadIds) {
-      ThreadState locked =
-          tx.threads().lock(id).orElseThrow(() -> missingThread(id, chain, anchorIsParent));
-      lockedThreads.put(id, locked);
+    Map<UUID, ThreadState> locked = new HashMap<>();
+    for (UUID id : chain.stream().distinct().sorted(UuidOrder.COMPARATOR).toList()) {
+      locked.put(id, tx.threads().lock(id).orElseThrow(() -> missingThread(id)));
     }
-    return lockedThreads;
+    return locked;
   }
 
-  /** 已锁定的行在锁内消失：锚点父缺失按 join parent 语义拒绝，其余为 not-found。 */
-  private static RuntimeException missingThread(
-      UUID threadId, List<UUID> chain, boolean anchorIsParent) {
-    if (anchorIsParent && chain.contains(threadId)) {
-      return new IllegalArgumentException("join parent does not exist");
-    }
-    return DomainException.notFound("thread", "thread " + threadId + " does not exist");
+  private static ThreadState findInChain(HarnessStore.Transaction tx, UUID id) {
+    return tx.threads().find(id).orElseThrow(() -> missingThread(id));
   }
 
-  private static DomainException conflict(HarnessConflictReason reason, String message) {
-    return DomainException.conflict(reason.name(), message);
+  private static DomainException missingThread(UUID id) {
+    return DomainException.notFound("thread", "thread " + id + " does not exist");
   }
 }

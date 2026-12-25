@@ -39,12 +39,9 @@ import org.xml.sax.InputSource;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -65,7 +62,10 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -77,7 +77,6 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -331,15 +330,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         1,
         "unrelated work");
 
-    UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
+    UUID childThreadId = derivedChildThreadId(invocationId);
     TurnIdentity parentTurn = placedTurnIdentity(parentThreadId, parentSnapshot);
     lockDelegation(parentThreadId, parentTurn, childAgent.getId());
-    NewThreadCommand childPrompt = promptCommand(UUID.randomUUID(), "delegated work");
     TurnIdentity childIdentity =
         new TurnIdentity(
-            childPrompt.idempotencyKey(),
+            UUID.randomUUID(),
             ownerId,
             parentTurn.spaceId(),
             childSnapshot.ref(),
@@ -347,26 +344,32 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             childDelegationPath(parentTurn),
             headEntryId(parentThreadId),
             0);
-    NewThreadCommand identifiedChildPrompt = withIdentity(childPrompt, childIdentity);
-    runtime.spawn(
-        new SpawnRequest(
-            childThreadId,
-            childSessionId,
-            new BranchSettings(childSnapshot.agentId(), childSnapshot.executionOverride()),
-            identifiedChildPrompt,
-            parentThreadId,
+    runtime.startSubagentTask(
+        new SubagentTaskStart(
+            new SubagentTaskRequest(
+                invocationId,
+                parentThreadId,
+                "delegated work",
+                "agent",
+                MAX_TURNS,
+                null,
+                "Agent execution",
+                null),
             headEntryId(parentThreadId),
-            null,
-            ThreadKind.SUBAGENT,
-            JoinDelivery.NOTIFY_PARENT,
-            taskBudget(MAX_DEPTH),
-            invocationId,
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user("delegated work"))),
-            "Agent execution",
-            null),
-        AcceptancePreflight.IDENTITY);
-    UUID grandchildThreadId = UUID.randomUUID();
+            childSnapshot.agentId(),
+            MAX_TURNS,
+            MAX_DEPTH,
+            MAX_CONCURRENT_CHILDREN,
+            MAX_CONCURRENT_THREADS,
+            thread ->
+                new UserMessageCommandPayload(
+                    AgentMessage.user("delegated work"),
+                    withAcceptedHead(childIdentity, thread.headEntryId()),
+                    null,
+                    new BranchSettings(childSnapshot.agentId(), childSnapshot.executionOverride()),
+                    null)));
+    UUID grandchildInvocationId = UUID.randomUUID();
+    UUID grandchildThreadId = derivedChildThreadId(grandchildInvocationId);
     UUID grandchildPromptId = UUID.randomUUID();
     lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId());
     TurnIdentity grandchildIdentity =
@@ -379,28 +382,31 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             childDelegationPath(childIdentity),
             headEntryId(childThreadId),
             0);
-    NewThreadCommand grandchildPrompt =
-        withIdentity(
-            promptCommand(grandchildPromptId, "derived descendant work"), grandchildIdentity);
-    runtime.spawn(
-        new SpawnRequest(
-            grandchildThreadId,
-            UUID.randomUUID(),
-            new BranchSettings(
-                grandchildSnapshot.agentId(), grandchildSnapshot.executionOverride()),
-            grandchildPrompt,
-            childThreadId,
+    runtime.startSubagentTask(
+        new SubagentTaskStart(
+            new SubagentTaskRequest(
+                grandchildInvocationId,
+                childThreadId,
+                "derived descendant work",
+                "agent",
+                MAX_TURNS,
+                null,
+                "Agent execution",
+                null),
             headEntryId(childThreadId),
-            null,
-            ThreadKind.SUBAGENT,
-            JoinDelivery.NOTIFY_PARENT,
-            taskBudget(MAX_DEPTH),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user("derived descendant work"))),
-            "Agent execution",
-            null),
-        AcceptancePreflight.IDENTITY);
+            grandchildSnapshot.agentId(),
+            MAX_TURNS,
+            MAX_DEPTH,
+            MAX_CONCURRENT_CHILDREN,
+            MAX_CONCURRENT_THREADS,
+            thread ->
+                new UserMessageCommandPayload(
+                    AgentMessage.user("derived descendant work"),
+                    withAcceptedHead(grandchildIdentity, thread.headEntryId()),
+                    null,
+                    new BranchSettings(
+                        grandchildSnapshot.agentId(), grandchildSnapshot.executionOverride()),
+                    null)));
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentThreadId).executionControl());
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(childThreadId).executionControl());
     assertEquals(
@@ -483,15 +489,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     acceptRootSession(UUID.randomUUID(), parentThreadId, "coordinate the work");
 
     UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    acceptChildSession(
-        childSessionId,
-        childThreadId,
-        parentThreadId,
-        invocationId,
-        headEntryId(parentThreadId),
-        "child work");
+    UUID childThreadId = derivedChildThreadId(invocationId);
+    acceptChildSession(parentThreadId, invocationId, headEntryId(parentThreadId), "child work");
 
     // 父仍欠自己的 turn（本地有工作）：durable 执行控制是 RUNNABLE。
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentThreadId).executionControl());
@@ -606,39 +606,24 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "coordinate the work");
 
-    UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
+    UUID childThreadId = derivedChildThreadId(invocationId);
     UUID expectedParentHead = headEntryId(parentThreadId);
-    SpawnRequest request =
-        childTask(
-            childSessionId,
-            childThreadId,
-            parentThreadId,
-            promptCommand(UUID.randomUUID(), "child work"),
-            invocationId,
-            expectedParentHead,
-            "child work",
-            MAX_DEPTH);
+    SubagentTaskStart request =
+        childTaskStart(parentThreadId, "child work", invocationId, expectedParentHead, MAX_DEPTH);
 
     ExecutorService pool = Executors.newFixedThreadPool(2);
-    List<ThreadState> outcomes;
+    List<SubagentTaskReceipt> outcomes;
     try {
       CountDownLatch start = new CountDownLatch(1);
-      Callable<ThreadState> acceptance =
+      Callable<SubagentTaskReceipt> acceptance =
           () -> {
             start.await();
-            try {
-              return runtime.spawn(request, AcceptancePreflight.IDENTITY);
-            } catch (IllegalArgumentException rejected) {
-              // 并发败者整体回滚：不允许留下半套事实。
-              return null;
-            }
+            return runtime.startSubagentTask(request);
           };
-      Future<ThreadState> first = pool.submit(acceptance);
-      Future<ThreadState> second = pool.submit(acceptance);
+      Future<SubagentTaskReceipt> first = pool.submit(acceptance);
+      Future<SubagentTaskReceipt> second = pool.submit(acceptance);
       start.countDown();
-      // 败者可能返回 null（整体回滚），因此这里用允许 null 的集合。
       outcomes = new ArrayList<>(2);
       outcomes.add(first.get(AWAIT_SECONDS, TimeUnit.SECONDS));
       outcomes.add(second.get(AWAIT_SECONDS, TimeUnit.SECONDS));
@@ -646,62 +631,57 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       pool.shutdownNow();
     }
 
-    // 并发重复接受绝不允许产生第二套事实：恰好一条 Session/Thread/Command/Join，且至少一次接受成立。
-    assertTrue(
-        outcomes.stream().anyMatch(Objects::nonNull),
-        "exactly one concurrent acceptance must succeed");
-    assertEquals(1, count("harness_session", "id", childSessionId));
+    assertEquals(outcomes.get(0), outcomes.get(1));
+    UUID sessionId = threadState(childThreadId).sessionId();
+    assertEquals(1, count("harness_session", "id", sessionId));
     assertEquals(1, count("harness_thread", "id", childThreadId));
     assertEquals(1, count("harness_thread_command", "thread_id", childThreadId));
     assertEquals(1, count("harness_thread_join", "invocation_id", invocationId));
     assertEquals(1, commandsOf(parentThreadId).size());
 
-    // 已提交后的顺序重放：同一请求（同一 target/命令/幂等键 + 同一 join 身份）必须精确重放，不再创建任何事实。
-    ThreadState replay = runtime.spawn(request, AcceptancePreflight.IDENTITY);
-    assertEquals(
-        threadState(childThreadId), replay, "a committed duplicate acceptance must not write");
-    assertEquals(1, count("harness_session", "id", childSessionId));
-    assertEquals(1, count("harness_thread", "id", childThreadId));
-    assertEquals(1, count("harness_thread_command", "thread_id", childThreadId));
-    assertEquals(1, count("harness_thread_join", "invocation_id", invocationId));
+    ThreadState beforeReplay = threadState(childThreadId);
+    SubagentTaskReceipt replay = runtime.startSubagentTask(request);
+    assertEquals(outcomes.get(0), replay);
+    assertEquals(beforeReplay, threadState(childThreadId));
 
-    // 复用同一 invocation 身份但换了目标 Thread 属于协议误用，必须显式拒绝。
-    IllegalArgumentException reused =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                runtime.spawn(
-                    childTask(
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        parentThreadId,
-                        promptCommand(UUID.randomUUID(), "child work"),
-                        invocationId,
-                        expectedParentHead,
-                        "child work",
-                        MAX_DEPTH),
-                    AcceptancePreflight.IDENTITY));
-    assertEquals("join invocation identity reused", reused.getMessage());
+    SubagentTaskRequest sameInvocationNewRequest =
+        new SubagentTaskRequest(
+            invocationId,
+            parentThreadId,
+            "child work",
+            "agent",
+            MAX_TURNS,
+            null,
+            "Agent execution",
+            null);
+    SubagentTaskStart replayByJoinOnly =
+        new SubagentTaskStart(
+            sameInvocationNewRequest,
+            expectedParentHead,
+            request.agentId(),
+            MAX_TURNS,
+            MAX_DEPTH,
+            MAX_CONCURRENT_CHILDREN,
+            MAX_CONCURRENT_THREADS,
+            thread -> new UserMessageCommandPayload(AgentMessage.user("child work")));
+    assertEquals(replay, runtime.startSubagentTask(replayByJoinOnly));
+    assertEquals(1, count("harness_thread_join", "invocation_id", invocationId));
   }
 
-  /**
-   * 父执行树配额是硬约束：并发接受共享同一份持久额度事实（同序的树锁 + 持久计数），因此恰好 limit 个接受成功；越限者必须整体回滚， 不留悬挂
-   * Session/Entry/Thread/Command/Join，也不留下半个 join 凭据。
-   */
   @Test
   void concurrentJoinAcceptanceSerializesParentQuotaAndRollsBackLosers() throws Exception {
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "coordinate the work");
 
     int attempts = 6;
-    List<UUID> childSessions = new ArrayList<>();
-    List<UUID> childThreads = new ArrayList<>();
     List<UUID> invocations = new ArrayList<>();
+    List<UUID> childThreads = new ArrayList<>();
     for (int index = 0; index < attempts; index++) {
-      childSessions.add(UUID.randomUUID());
-      childThreads.add(UUID.randomUUID());
-      invocations.add(UUID.randomUUID());
+      UUID invocation = UUID.randomUUID();
+      invocations.add(invocation);
+      childThreads.add(derivedChildThreadId(invocation));
     }
+    int sessionsBefore = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
 
     ExecutorService pool = Executors.newFixedThreadPool(attempts);
     try {
@@ -715,19 +695,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     () -> {
                       start.await();
                       try {
-                        runtime.spawn(
-                            childTask(
-                                childSessions.get(attempt),
-                                childThreads.get(attempt),
+                        runtime.startSubagentTask(
+                            childTaskStart(
                                 parentThreadId,
-                                promptCommand(UUID.randomUUID(), "child work"),
+                                "child work",
                                 invocations.get(attempt),
                                 headEntryId(parentThreadId),
-                                "child work",
-                                MAX_DEPTH),
-                            AcceptancePreflight.IDENTITY);
+                                MAX_DEPTH));
                         return true;
-                      } catch (IllegalArgumentException rejected) {
+                      } catch (SubagentTaskRejectedException rejected) {
                         return false;
                       }
                     }));
@@ -740,27 +716,26 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         }
       }
 
-      // 额度是硬约束：恰好 limit 个接受成功，且成功者与失败者的持久事实严格对应。
       assertEquals(MAX_CONCURRENT_CHILDREN, accepted);
+      assertEquals(
+          sessionsBefore + MAX_CONCURRENT_CHILDREN,
+          jdbc.queryForObject("select count(*) from harness_session", Integer.class));
       int acceptedChildren = 0;
       for (int index = 0; index < attempts; index++) {
-        if (count("harness_thread", "id", childThreads.get(index)) == 1) {
+        UUID childId = childThreads.get(index);
+        if (count("harness_thread", "id", childId) == 1) {
           acceptedChildren++;
-          // 接受成功的子执行必须完整持久化：Session、ROOT Entry、prompt 命令与 join 凭据都在同一事务里。
-          assertEquals(1, count("harness_session", "id", childSessions.get(index)));
-          assertTrue(count("harness_entry", "session_id", childSessions.get(index)) >= 1);
-          assertEquals(1, count("harness_thread_command", "thread_id", childThreads.get(index)));
+          UUID sessionId = threadState(childId).sessionId();
+          assertEquals(1, count("harness_session", "id", sessionId));
+          assertTrue(count("harness_entry", "session_id", sessionId) >= 1);
+          assertEquals(1, count("harness_thread_command", "thread_id", childId));
           assertEquals(1, count("harness_thread_join", "invocation_id", invocations.get(index)));
         } else {
-          // 越限失败必须整体回滚：不留悬挂 Session/Entry/Command/Join。
-          assertEquals(0, count("harness_session", "id", childSessions.get(index)));
-          assertEquals(0, count("harness_entry", "session_id", childSessions.get(index)));
-          assertEquals(0, count("harness_thread_command", "thread_id", childThreads.get(index)));
+          assertEquals(0, count("harness_thread_command", "thread_id", childId));
           assertEquals(0, count("harness_thread_join", "invocation_id", invocations.get(index)));
         }
       }
       assertEquals(MAX_CONCURRENT_CHILDREN, acceptedChildren);
-      // 父自身保持唯一；父此时仍欠自己的 turn（本地有排队工作），因此 durable 执行控制是 RUNNABLE。
       assertEquals(1, count("harness_thread", "id", parentThreadId));
       assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentThreadId).executionControl());
     } finally {
@@ -768,74 +743,51 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     }
   }
 
-  /** 深度配额同样是硬约束：越限的孙执行整体回滚，父与子的既有持久事实不受影响。 */
   @Test
   void joinDepthQuotaRejectionRollsBackGrandChild() {
     UUID rootThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), rootThreadId, "root work");
 
-    UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID childInvocationId = UUID.randomUUID();
+    UUID childThreadId = derivedChildThreadId(childInvocationId);
     acceptedChildSession(
-        childSessionId,
-        childThreadId,
-        rootThreadId,
-        childInvocationId,
-        headEntryId(rootThreadId),
-        "child work",
-        2);
+        rootThreadId, childInvocationId, headEntryId(rootThreadId), "child work", 2);
 
-    UUID grandChildSessionId = UUID.randomUUID();
-    UUID grandChildThreadId = UUID.randomUUID();
     UUID grandChildInvocationId = UUID.randomUUID();
-    IllegalArgumentException rejected =
+    UUID grandChildThreadId = derivedChildThreadId(grandChildInvocationId);
+    int sessionsBefore = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
+    SubagentTaskRejectedException rejected =
         assertThrows(
-            IllegalArgumentException.class,
+            SubagentTaskRejectedException.class,
             () ->
-                runtime.spawn(
-                    childTask(
-                        grandChildSessionId,
-                        grandChildThreadId,
+                runtime.startSubagentTask(
+                    childTaskStart(
                         childThreadId,
-                        promptCommand(UUID.randomUUID(), "grandchild work"),
+                        "grandchild work",
                         grandChildInvocationId,
                         headEntryId(childThreadId),
-                        "grandchild work",
-                        2),
-                    AcceptancePreflight.IDENTITY));
+                        2)));
     assertEquals("join depth quota exceeded", rejected.getMessage());
 
-    // 越限者整体回滚：孙 Session/Thread/命令/join 都不存在，既有的父子事实完整保留。
-    assertEquals(0, count("harness_session", "id", grandChildSessionId));
+    assertEquals(
+        sessionsBefore, jdbc.queryForObject("select count(*) from harness_session", Integer.class));
     assertEquals(0, count("harness_thread", "id", grandChildThreadId));
     assertEquals(0, count("harness_thread_command", "thread_id", grandChildThreadId));
     assertEquals(0, count("harness_thread_join", "invocation_id", grandChildInvocationId));
-    assertEquals(1, count("harness_session", "id", childSessionId));
     assertEquals(1, count("harness_thread", "id", childThreadId));
     assertEquals(1, count("harness_thread_join", "invocation_id", childInvocationId));
   }
 
-  /**
-   * 重启无 NOTIFY：接受发生在没有任何调度器运行时，唯一留下的恢复面就是 durable command/join/work 行（NOTIFY 在 dispatcher
-   * 未启动时被丢弃）；随后启动 dispatcher 必须仅凭读取 durable work 完成整条链路。
-   */
   @Test
   void acceptedWorkIsRecoveredFromDurableRowsWithoutAnyNotification() {
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "coordinate the work");
 
     UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
+    UUID childThreadId = derivedChildThreadId(invocationId);
     ThreadState accepted =
-        acceptChildSession(
-            childSessionId,
-            childThreadId,
-            parentThreadId,
-            invocationId,
-            headEntryId(parentThreadId),
-            "child work");
+        acceptChildSession(parentThreadId, invocationId, headEntryId(parentThreadId), "child work");
 
     // 没有任何后台推进：子执行仍停在 ROOT，只有 durable 事实（command/join/work）。
     assertEquals(accepted.headEntryId(), threadState(childThreadId).headEntryId());
@@ -862,20 +814,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
    * 是否交付影响）并产生不同报告，旧 receipt 仍然保持不变。
    */
   @Test
-  void firstIdleFreezesReceiptAndLaterChildHistoryNeverChangesIt() {
+  void firstIdleFreezesReceiptAndLaterChildHistoryNeverChangesIt() throws Exception {
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "root work");
 
     UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    acceptChildSession(
-        childSessionId,
-        childThreadId,
-        parentThreadId,
-        invocationId,
-        headEntryId(parentThreadId),
-        "child work");
+    UUID childThreadId = derivedChildThreadId(invocationId);
+    acceptChildSession(parentThreadId, invocationId, headEntryId(parentThreadId), "child work");
 
     startTestDispatcher();
 
@@ -905,7 +851,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     // 子 Thread 已收敛后经真实续用入口继续：创建新 Job，但旧 Join 与冻结 receipt 不被改写。
     UUID childHead = headEntryId(childThreadId);
+    stopTestDispatchers();
     UUID followUpJobId = acceptOnThread(childThreadId, "follow-up");
+    startTestDispatcher();
     assertNotEquals(invocationId, followUpJobId);
 
     awaitTrue(
@@ -925,44 +873,31 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(2, resultCommands(parentThreadId).size());
   }
 
-  /** 正在运行的 Job 不得经原始 spawn 被替换。 */
+  /** 正在运行的 Job 经续用入口追加输入，不被第二个 Join 替换。 */
   @Test
-  void rawSpawnRejectsReplacingAnUnfinishedJob() {
+  void startSubagentTaskAddsInputToUnfinishedJobWithoutReplacingIt() {
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "root work");
 
-    UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID firstInvocationId = UUID.randomUUID();
+    UUID childThreadId = derivedChildThreadId(firstInvocationId);
     acceptChildSession(
-        childSessionId,
-        childThreadId,
-        parentThreadId,
-        firstInvocationId,
-        headEntryId(parentThreadId),
-        "child work");
-    // 子已有接受但尚未消费的命令：resume 必须在"忙"状态下被接受。
+        parentThreadId, firstInvocationId, headEntryId(parentThreadId), "child work");
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(childThreadId).executionControl());
 
     UUID resumeInvocationId = UUID.randomUUID();
-    UUID parentHead = headEntryId(parentThreadId);
-    long childSequence = threadState(childThreadId).nextCommandSequence();
-    NewThreadCommand resumeSource = promptCommand(UUID.randomUUID(), "more child work");
-    assertThrows(
-        DomainException.class,
-        () ->
-            runtime.spawn(
-                resumeTask(
-                    childThreadId,
-                    parentThreadId,
-                    new SpawnRequest.Continuation(headEntryId(childThreadId), childSequence),
-                    resumeSource,
-                    resumeInvocationId,
-                    parentHead,
-                    "more child work"),
-                AcceptancePreflight.IDENTITY));
+    SubagentTaskReceipt appended =
+        runtime.startSubagentTask(
+            resumeTaskStart(
+                childThreadId,
+                parentThreadId,
+                resumeInvocationId,
+                "more child work",
+                headEntryId(parentThreadId)));
+    assertTrue(appended.appended());
+    assertEquals(firstInvocationId, appended.jobId());
     assertTrue(runtime.findJoin(resumeInvocationId).isEmpty());
-    assertEquals(1, commandsOf(childThreadId).size());
+    assertEquals(2, commandsOf(childThreadId).size());
   }
 
   @Test
@@ -971,27 +906,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     acceptRootSession(UUID.randomUUID(), rootThreadId, "root work");
 
     UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID childInvocationId = UUID.randomUUID();
-    acceptChildSession(
-        childSessionId,
-        childThreadId,
-        rootThreadId,
-        childInvocationId,
-        headEntryId(rootThreadId),
-        "child work");
+    UUID childThreadId = derivedChildThreadId(childInvocationId);
+    acceptChildSession(rootThreadId, childInvocationId, headEntryId(rootThreadId), "child work");
 
     var dispatch = runtime.findActiveThreadTurn(childThreadId).orElseThrow();
-    UUID grandChildSessionId = UUID.randomUUID();
-    UUID grandChildThreadId = UUID.randomUUID();
     UUID grandChildInvocationId = UUID.randomUUID();
+    UUID grandChildThreadId = derivedChildThreadId(grandChildInvocationId);
     acceptChildSession(
-        grandChildSessionId,
-        grandChildThreadId,
-        childThreadId,
-        grandChildInvocationId,
-        headEntryId(childThreadId),
-        "grandchild work");
+        childThreadId, grandChildInvocationId, headEntryId(childThreadId), "grandchild work");
 
     // 两级父此刻都仍欠各自的 turn：durable 执行控制是 RUNNABLE。
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(rootThreadId).executionControl());
@@ -1082,35 +1005,17 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID rootThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), rootThreadId, "root work");
 
-    UUID childAThreadId = UUID.randomUUID();
     UUID invocationA = UUID.randomUUID();
-    acceptChildSession(
-        UUID.randomUUID(),
-        childAThreadId,
-        rootThreadId,
-        invocationA,
-        headEntryId(rootThreadId),
-        "A work");
+    UUID childAThreadId = derivedChildThreadId(invocationA);
+    acceptChildSession(rootThreadId, invocationA, headEntryId(rootThreadId), "A work");
 
-    UUID childBThreadId = UUID.randomUUID();
     UUID invocationB = UUID.randomUUID();
-    acceptChildSession(
-        UUID.randomUUID(),
-        childBThreadId,
-        rootThreadId,
-        invocationB,
-        headEntryId(rootThreadId),
-        "B work");
+    UUID childBThreadId = derivedChildThreadId(invocationB);
+    acceptChildSession(rootThreadId, invocationB, headEntryId(rootThreadId), "B work");
 
-    UUID grandChildCThreadId = UUID.randomUUID();
     UUID invocationC = UUID.randomUUID();
-    acceptChildSession(
-        UUID.randomUUID(),
-        grandChildCThreadId,
-        childAThreadId,
-        invocationC,
-        headEntryId(childAThreadId),
-        "C work");
+    UUID grandChildCThreadId = derivedChildThreadId(invocationC);
+    acceptChildSession(childAThreadId, invocationC, headEntryId(childAThreadId), "C work");
 
     // 订阅关系（join 的 parent/child）来自接受时的不可变事实：C 的直接派发者是 A，A/B 的直接派发者是 R。
     assertEquals(childAThreadId, joinOf(invocationC).parentThreadId());
@@ -1211,15 +1116,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     acceptRootSession(UUID.randomUUID(), parentThreadId, "root work");
 
     String prompt = "界".repeat(6000) + "plan <task>inner & \"quoted\" 'apos'</task>\nsecond\tline";
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    acceptChildSession(
-        UUID.randomUUID(),
-        childThreadId,
-        parentThreadId,
-        invocationId,
-        headEntryId(parentThreadId),
-        prompt);
+    UUID childThreadId = derivedChildThreadId(invocationId);
+    acceptChildSession(parentThreadId, invocationId, headEntryId(parentThreadId), prompt);
 
     startTestDispatcher();
 
@@ -1256,15 +1155,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     first.stop();
 
     UUID childSessionId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    acceptChildSession(
-        childSessionId,
-        childThreadId,
-        parentThreadId,
-        invocationId,
-        headEntryId(parentThreadId),
-        "child work");
+    UUID childThreadId = derivedChildThreadId(invocationId);
+    acceptChildSession(parentThreadId, invocationId, headEntryId(parentThreadId), "child work");
 
     // 父没有本地工作但有直接发出的未完成 NOTIFY_PARENT 委派：durable 执行控制保持 RUNNABLE，状态投影为 WAITING。
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentThreadId).executionControl());
@@ -1594,7 +1487,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             productionRunner.accept(
                 SubagentTaskRequest.parseArguments(HarnessJson.STRICT, jobId, parentId, call));
         assertEquals(jobId, replayed.jobId());
-        assertEquals(job.childThreadId(), replayed.childThreadId());
+        assertEquals(job.childThreadId(), replayed.threadId());
       }
       if (mode.equals("RESTART")) {
         firstNode.stop();
@@ -1711,47 +1604,47 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         var replay = productionRunner.accept(appendedRequest);
         assertTrue(replay.appended());
         assertEquals(jobId, replay.jobId());
-        assertEquals(job.childThreadId(), replay.childThreadId());
+        assertEquals(job.childThreadId(), replay.threadId());
         UUID appendInvocationId = appendedRequest.invocationId();
+        var replayedBadRole =
+            productionRunner.accept(
+                new SubagentTaskRequest(
+                    appendInvocationId,
+                    parentId,
+                    "bad role",
+                    "another-role",
+                    null,
+                    job.childThreadId(),
+                    null,
+                    "bad"));
+        assertTrue(replayedBadRole.appended());
+        assertEquals(jobId, replayedBadRole.jobId());
+        SubagentTaskRequest badBudget =
+            new SubagentTaskRequest(
+                UUID.randomUUID(),
+                parentId,
+                "bad budget",
+                null,
+                1,
+                job.childThreadId(),
+                null,
+                "bad");
         assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                productionRunner.accept(
-                    new SubagentTaskRequest(
-                        appendInvocationId,
-                        parentId,
-                        "bad role",
-                        "another-role",
-                        null,
-                        job.childThreadId(),
-                        null,
-                        "bad")));
+            SubagentTaskRejectedException.class,
+            () -> runtime.appendSubagentTask(appendTaskStart(badBudget)));
+        SubagentTaskRequest notMine =
+            new SubagentTaskRequest(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "not mine",
+                null,
+                null,
+                job.childThreadId(),
+                null,
+                "bad");
         assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                runtime.appendSubagentTask(
-                    new SubagentTaskRequest(
-                        UUID.randomUUID(),
-                        parentId,
-                        "bad budget",
-                        null,
-                        1,
-                        job.childThreadId(),
-                        null,
-                        "bad")));
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                runtime.appendSubagentTask(
-                    new SubagentTaskRequest(
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        "not mine",
-                        null,
-                        null,
-                        job.childThreadId(),
-                        null,
-                        "bad")));
+            SubagentTaskRejectedException.class,
+            () -> runtime.appendSubagentTask(appendTaskStart(notMine)));
         assertEquals(
             1,
             jdbc.queryForObject(
@@ -2021,7 +1914,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       if (appendedRequest != null) {
         var replayAfterCompletion = productionRunner.accept(appendedRequest);
         assertTrue(replayAfterCompletion.appended());
-        assertEquals(job.childThreadId(), replayAfterCompletion.childThreadId());
+        assertEquals(job.childThreadId(), replayAfterCompletion.threadId());
         assertEquals(jobId, replayAfterCompletion.jobId());
         assertEquals(
             1,
@@ -2297,14 +2190,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         .orElseThrow();
   }
 
-  private static NewThreadCommand withIdentity(NewThreadCommand command, TurnIdentity identity) {
-    var message = (UserMessageCommandPayload) command.payload();
-    return new NewThreadCommand(
-        new UserMessageCommandPayload(message.message(), identity, null, null, null),
-        command.idempotencyKey(),
-        command.requestHash());
-  }
-
   private void assertRevokedBoundary(UUID threadId) {
     var request = commandsOf(threadId).getFirst().stopRequestId();
     UUID boundaryId =
@@ -2340,164 +2225,133 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(threadId, accepted.threadId());
   }
 
-  /** 以真实 join 接受一个新子 Session：子命令与 join 必须在同一事务内建立。 */
+  /** 以真实 Join 接受一个新子任务：子命令与 Join 必须在同一事务内建立。 */
   private ThreadState acceptChildSession(
-      UUID childSessionId,
-      UUID childThreadId,
-      UUID parentThreadId,
-      UUID invocationId,
-      UUID expectedParentHeadEntryId,
-      String prompt) {
+      UUID parentThreadId, UUID invocationId, UUID expectedParentHeadEntryId, String prompt) {
     return acceptedChildSession(
-        childSessionId,
-        childThreadId,
-        parentThreadId,
-        invocationId,
-        expectedParentHeadEntryId,
-        prompt,
-        MAX_DEPTH);
+        parentThreadId, invocationId, expectedParentHeadEntryId, prompt, MAX_DEPTH);
   }
 
   /** 指定深度配额的子执行接受。 */
   private ThreadState acceptedChildSession(
-      UUID childSessionId,
-      UUID childThreadId,
       UUID parentThreadId,
       UUID invocationId,
       UUID expectedParentHeadEntryId,
       String prompt,
       int maxDepth) {
-    NewThreadCommand source = promptCommand(UUID.randomUUID(), prompt);
-    ThreadState accepted =
-        runtime.spawn(
-            childTask(
-                childSessionId,
-                childThreadId,
-                parentThreadId,
-                source,
-                invocationId,
-                expectedParentHeadEntryId,
-                prompt,
-                maxDepth),
-            AcceptancePreflight.IDENTITY);
-    assertEquals(childThreadId, accepted.id());
+    SubagentTaskReceipt receipt =
+        runtime.startSubagentTask(
+            childTaskStart(
+                parentThreadId, prompt, invocationId, expectedParentHeadEntryId, maxDepth));
+    ThreadState accepted = runtime.findThreadState(receipt.threadId()).orElseThrow();
     assertEquals(2L, accepted.nextCommandSequence());
     return accepted;
   }
 
-  /** 续用已结束的子 Thread：通过 spawn continuation 追加输入并返回新票据 id。 */
+  /** 续用已收敛的子 Thread：开始新任务（或运行中追加）并返回任务 Join id。 */
   private UUID acceptOnThread(UUID threadId, String prompt) {
     UUID parentId = threadState(threadId).parentThreadId();
-    for (int attempt = 0; ; attempt++) {
-      ThreadState child = threadState(threadId);
-      UUID ticketId = UUID.randomUUID();
-      try {
-        runtime.spawn(
-            resumeTask(
-                threadId,
-                parentId,
-                new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
-                promptCommand(UUID.randomUUID(), prompt),
-                ticketId,
-                headEntryId(parentId),
-                prompt),
-            AcceptancePreflight.IDENTITY);
-        return ticketId;
-      } catch (IllegalArgumentException changed) {
-        if (attempt >= 19
-            || !"join parent no longer accepts this invocation".equals(changed.getMessage())) {
-          throw changed;
-        }
-      }
-    }
+    UUID invocation = UUID.randomUUID();
+    return runtime
+        .startSubagentTask(
+            resumeTaskStart(threadId, parentId, invocation, prompt, headEntryId(parentId)))
+        .jobId();
   }
 
-  /** 模型发起的新子代理：通知父 Thread、计入额度，票据哈希取自提示词。 */
-  private SpawnRequest childTask(
-      UUID sessionId,
-      UUID threadId,
+  private SubagentTaskStart childTaskStart(
       UUID parentThreadId,
-      NewThreadCommand source,
-      UUID invocationId,
-      UUID expectedParentHeadEntryId,
       String prompt,
-      int maxDepth) {
-    return new SpawnRequest(
-        threadId,
-        sessionId,
-        new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
-        withFrozenIdentity(source, expectedParentHeadEntryId),
-        parentThreadId,
-        expectedParentHeadEntryId,
-        null,
-        ThreadKind.SUBAGENT,
-        JoinDelivery.NOTIFY_PARENT,
-        taskBudget(maxDepth),
-        invocationId,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new UserMessageCommandPayload(AgentMessage.user(prompt))),
-        "Agent execution",
-        null);
-  }
-
-  /** 续接既有子 Thread：追加输入并以新票据取代未完成票据。 */
-  private SpawnRequest resumeTask(
-      UUID threadId,
-      UUID parentThreadId,
-      SpawnRequest.Continuation continuation,
-      NewThreadCommand source,
       UUID invocationId,
       UUID expectedParentHeadEntryId,
-      String prompt) {
-    return new SpawnRequest(
-        threadId,
-        null,
-        new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
-        withFrozenIdentity(source, expectedParentHeadEntryId),
-        parentThreadId,
+      int maxDepth) {
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            invocationId,
+            parentThreadId,
+            prompt,
+            "agent",
+            MAX_TURNS,
+            null,
+            "Agent execution",
+            null);
+    return new SubagentTaskStart(
+        request,
         expectedParentHeadEntryId,
-        continuation,
-        ThreadKind.SUBAGENT,
-        JoinDelivery.NOTIFY_PARENT,
-        taskBudget(MAX_DEPTH),
-        invocationId,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new UserMessageCommandPayload(AgentMessage.user(prompt))),
-        "Agent execution",
-        null);
+        frozenAgent.agentId(),
+        MAX_TURNS,
+        maxDepth,
+        MAX_CONCURRENT_CHILDREN,
+        MAX_CONCURRENT_THREADS,
+        thread -> childInput(thread, prompt, invocationId));
   }
 
-  private static SpawnRequest.Budget taskBudget(int maxDepth) {
-    return new SpawnRequest.Budget(
-        MAX_TURNS, maxDepth, MAX_CONCURRENT_CHILDREN, MAX_CONCURRENT_THREADS);
+  private SubagentTaskStart resumeTaskStart(
+      UUID threadId,
+      UUID parentThreadId,
+      UUID invocationId,
+      String prompt,
+      UUID expectedParentHeadEntryId) {
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            invocationId, parentThreadId, prompt, "agent", null, threadId, "Agent execution", null);
+    return new SubagentTaskStart(
+        request,
+        expectedParentHeadEntryId,
+        frozenAgent.agentId(),
+        MAX_TURNS,
+        MAX_DEPTH,
+        MAX_CONCURRENT_CHILDREN,
+        MAX_CONCURRENT_THREADS,
+        thread -> childInput(thread, prompt, invocationId));
   }
 
-  // The test acts as the already-authorized delegation caller; Catalog still supplies the snapshot.
-  private NewThreadCommand withFrozenIdentity(NewThreadCommand command, UUID admittedAtEntryId) {
-    var message = (UserMessageCommandPayload) command.payload();
+  private SubagentTaskStart appendTaskStart(SubagentTaskRequest request) {
+    return new SubagentTaskStart(
+        request,
+        UUID.randomUUID(),
+        frozenAgent.agentId(),
+        null,
+        MAX_DEPTH,
+        MAX_CONCURRENT_CHILDREN,
+        MAX_CONCURRENT_THREADS,
+        thread -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
+  }
+
+  private UserMessageCommandPayload childInput(
+      ThreadState thread, String prompt, UUID invocationId) {
     var identity =
         new TurnIdentity(
-            command.idempotencyKey(),
+            invocationId,
             frozenAgent.ownerId(),
             UNPLACED_SPACE_ID,
             frozenAgent.ref(),
             null,
             List.of(),
-            admittedAtEntryId,
+            thread.headEntryId(),
             0);
-    ;
-    return new NewThreadCommand(
-        new UserMessageCommandPayload(message.message(), identity, null, null, null),
-        command.idempotencyKey(),
-        command.requestHash());
+    return new UserMessageCommandPayload(
+        AgentMessage.user(prompt),
+        identity,
+        null,
+        new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
+        null);
   }
 
-  private static NewThreadCommand promptCommand(UUID idempotencyKey, String prompt) {
-    return new NewThreadCommand(
-        new UserMessageCommandPayload(AgentMessage.user(prompt)),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new UserMessageCommandPayload(AgentMessage.user(prompt))));
+  private static TurnIdentity withAcceptedHead(TurnIdentity identity, UUID head) {
+    return new TurnIdentity(
+        identity.turnId(),
+        identity.actorId(),
+        identity.spaceId(),
+        identity.agent(),
+        identity.placement(),
+        identity.delegationPath(),
+        head,
+        identity.authorizationEpoch());
+  }
+
+  private static UUID derivedChildThreadId(UUID invocationId) {
+    return UUID.nameUUIDFromBytes(
+        ("kk-studio/harness/subagent/thread/" + invocationId).getBytes(StandardCharsets.UTF_8));
   }
 
   /**
