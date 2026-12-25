@@ -98,10 +98,13 @@ test('contract: bridge frames cover OAR optional fields and boundaries', { timeo
   assert.equal(failed.action.kind, 'run_command');
   assert.equal(failed.action.command, 'false');
   const deltaTools = tools.filter(f => f.callId === 'call-delta');
-  assert.equal(deltaTools.length, 4);
-  assert.deepEqual(deltaTools.map(f => f.state), ['started', 'started', 'started', 'ended']);
+  assert.equal(deltaTools.length, 3);
+  assert.deepEqual(deltaTools.map(f => f.state), ['started', 'started', 'ended']);
+  assert.equal(deltaTools[0].input, undefined);
+  assert.equal(deltaTools[1].input, 'ls');
+  assert.equal(deltaTools[1].action.kind, 'run_command');
+  assert.equal(deltaTools[1].action.command, 'ls');
   assert.equal(deltaTools.at(-1).input, 'ls');
-  assert.equal(deltaTools.at(-1).action.kind, 'run_command');
   assert.equal(deltaTools.at(-1).action.command, 'ls');
   const steps = stream.filter(f => f.type === 'step');
   assert.equal(steps.length, 2);

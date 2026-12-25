@@ -2400,21 +2400,6 @@
           "state": "started",
           "action": {
             "kind": "run_command",
-            "target": "l",
-            "command": "l"
-          },
-          "input": "l"
-        },
-        {
-          "type": "tool",
-          "streamEpoch": "scenario",
-          "seq": 9,
-          "step": 1,
-          "callId": "call-delta",
-          "tool": "commandExecution",
-          "state": "started",
-          "action": {
-            "kind": "run_command",
             "target": "ls",
             "command": "ls"
           },
@@ -2423,7 +2408,7 @@
         {
           "type": "tool",
           "streamEpoch": "scenario",
-          "seq": 10,
+          "seq": 9,
           "step": 1,
           "callId": "sha256:736f4017fc6b4b25dceb4c814f3d9c065f2c60e1246704aa7bfc24ce5c01464d",
           "tool": "fileChange",
@@ -2575,7 +2560,7 @@
         {
           "type": "tool",
           "streamEpoch": "scenario",
-          "seq": 11,
+          "seq": 10,
           "step": 1,
           "callId": "call-fail",
           "tool": "commandExecution",
@@ -2599,7 +2584,7 @@
         {
           "type": "tool",
           "streamEpoch": "scenario",
-          "seq": 12,
+          "seq": 11,
           "step": 1,
           "callId": "call-delta",
           "tool": "commandExecution",
@@ -2622,7 +2607,7 @@
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 13,
+          "seq": 12,
           "job": {
             "jobId": "agent-task",
             "kind": "SUBAGENT",
@@ -2637,7 +2622,7 @@
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 14,
+          "seq": 13,
           "job": {
             "jobId": "agent-task",
             "kind": "SUBAGENT",
@@ -2654,7 +2639,7 @@
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 15,
+          "seq": 14,
           "job": {
             "jobId": "agent-task",
             "kind": "SUBAGENT",
@@ -2673,7 +2658,7 @@
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 16,
+          "seq": 15,
           "job": {
             "jobId": "native-job",
             "kind": "SUBAGENT",
@@ -2688,7 +2673,7 @@
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 17,
+          "seq": 16,
           "job": {
             "jobId": "native-job",
             "kind": "SUBAGENT",
@@ -2707,7 +2692,7 @@
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 18,
+          "seq": 17,
           "job": {
             "jobId": "native-job",
             "kind": "SUBAGENT",
@@ -2728,7 +2713,7 @@
         {
           "type": "step",
           "streamEpoch": "scenario",
-          "seq": 19,
+          "seq": 18,
           "step": 1,
           "continues": true,
           "model": "contract-model",
@@ -2748,20 +2733,20 @@
         {
           "type": "compaction",
           "streamEpoch": "scenario",
-          "seq": 20,
+          "seq": 19,
           "trigger": "auto"
         },
         {
           "type": "text",
           "streamEpoch": "scenario",
-          "seq": 21,
+          "seq": 20,
           "step": 2,
           "text": "second step"
         },
         {
           "type": "step",
           "streamEpoch": "scenario",
-          "seq": 22,
+          "seq": 21,
           "step": 2,
           "continues": false,
           "model": "contract-model"
@@ -2769,7 +2754,7 @@
         {
           "type": "ended",
           "streamEpoch": "scenario",
-          "seq": 23,
+          "seq": 22,
           "outcome": {
             "kind": "completed",
             "code": "done",

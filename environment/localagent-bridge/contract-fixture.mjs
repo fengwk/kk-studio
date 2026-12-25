@@ -71,6 +71,7 @@ function contractSession() {
       { kind: 'tool_call_input_delta', callId: 'call-delta', delta: 'l' },
       { kind: 'tool_call_progress', callId: 'call-delta', output: 'partial' },
       { kind: 'tool_call_input_delta', callId: 'call-delta', delta: 's' },
+      { kind: 'tool_call_input', callId: 'call-delta', input: 'ls' },
     ]),
     frame({ type: 'contract/tool-ended' }, [
       { kind: 'tool_call_ended', callId: LONG_CALL, result: 'ok', exitCode: 0xC0000005, content: [

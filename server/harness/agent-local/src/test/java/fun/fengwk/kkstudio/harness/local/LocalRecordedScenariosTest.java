@@ -249,7 +249,7 @@ class LocalRecordedScenariosTest {
     assertEquals("ls", deltaTool.input());
     assertEquals("run_command", deltaTool.action().kind());
     assertEquals("ls", deltaTool.action().command());
-    assertEquals(4, tools.stream().filter(t -> t.callId().equals("call-delta")).count());
+    assertEquals(3, tools.stream().filter(t -> t.callId().equals("call-delta")).count());
 
     var steps =
         frames.stream()
