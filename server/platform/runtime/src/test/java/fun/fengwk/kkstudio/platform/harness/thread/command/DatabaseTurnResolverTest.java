@@ -52,13 +52,6 @@ import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -76,9 +69,14 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.Tool;
+import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.GroupMemberReference;
@@ -93,7 +91,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -290,9 +287,7 @@ class DatabaseTurnResolverTest {
     when(environments.getById(any())).thenReturn(environment);
     DatabaseAgentTurnContextResolver contextResolver =
         new DatabaseAgentTurnContextResolver(
-            TestRuntimeToolCatalogSource.of(HarnessCatalog.from(List.of())),
-            new AgentPromptComposer(),
-            environments);
+            new HarnessCatalog(List.of()), new AgentPromptComposer(), environments);
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
             fixture.runtimes,
@@ -1264,9 +1259,7 @@ class DatabaseTurnResolverTest {
     when(environments.getById(any())).thenReturn(environment);
     DatabaseAgentTurnContextResolver contextResolver =
         new DatabaseAgentTurnContextResolver(
-            TestRuntimeToolCatalogSource.of(internalCatalogWithInternalTool()),
-            new AgentPromptComposer(),
-            environments);
+            internalCatalogWithInternalTool(), new AgentPromptComposer(), environments);
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
             base.runtimes,
@@ -1300,18 +1293,22 @@ class DatabaseTurnResolverTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ZERO));
     when(internal.requirements()).thenReturn(ToolRequirements.none());
-    return HarnessCatalog.from(
-        List.of(
-            new BuiltinHarnessContributor(
-                BuiltinFileToolsTestSupport.fileTools(),
-                internalTaskTool(),
-                () -> {
-                  throw new UnsupportedOperationException();
-                }),
-            TestHarnessContributors.of(
-                new ContributorDescriptor(new ContributorId("test"), "Test", Set.of()),
-                registrar ->
-                    registrar.registerTool("secret", internal, ToolVisibility.INTERNAL, 0))));
+    List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
+    List<ToolContribution> contributions =
+        new ArrayList<>(
+            BuiltinToolCatalog.create(
+                    files.get(0),
+                    files.get(1),
+                    files.get(2),
+                    files.get(3),
+                    files.get(4),
+                    internalTaskTool(),
+                    () -> {
+                      throw new UnsupportedOperationException();
+                    })
+                .tools());
+    contributions.add(ToolContribution.of(internal, ToolVisibility.INTERNAL));
+    return new HarnessCatalog(contributions);
   }
 
   private static Tool internalTaskTool() {
@@ -2035,8 +2032,7 @@ class DatabaseTurnResolverTest {
       when(environment.getName()).thenReturn("Work environment");
       when(environments.getById(any())).thenReturn(environment);
       contextResolver =
-          new DatabaseAgentTurnContextResolver(
-              TestRuntimeToolCatalogSource.of(catalog()), new AgentPromptComposer(), environments);
+          new DatabaseAgentTurnContextResolver(catalog(), new AgentPromptComposer(), environments);
       resolver =
           new DatabaseTurnResolver(
               runtimes,
@@ -2067,14 +2063,17 @@ class DatabaseTurnResolverTest {
                   ToolSideEffect.NON_IDEMPOTENT,
                   Duration.ZERO));
       when(taskTool.requirements()).thenReturn(ToolRequirements.none());
-      return HarnessCatalog.from(
-          List.of(
-              new BuiltinHarnessContributor(
-                  BuiltinFileToolsTestSupport.fileTools(),
-                  taskTool,
-                  () -> {
-                    throw new UnsupportedOperationException("job execution not used");
-                  })));
+      List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
+      return BuiltinToolCatalog.create(
+          files.get(0),
+          files.get(1),
+          files.get(2),
+          files.get(3),
+          files.get(4),
+          taskTool,
+          () -> {
+            throw new UnsupportedOperationException("job execution not used");
+          });
     }
 
     private Agent agent() {

@@ -271,7 +271,7 @@ class TurnPlanTest {
     assertEquals("STOP turns are never planned by the processor", error.getMessage());
   }
 
-  /** 测试意图：INPUT 计划把被消费的 CUSTOM_MESSAGE 冻结为 CORE CustomMessagePayload Entry，且不改写 settings 快照。 */
+  /** 测试意图：INPUT 计划把被消费的 CUSTOM_MESSAGE 冻结为 CustomMessagePayload Entry，且不改写 settings 快照。 */
   @Test
   void consumedCustomMessageIsFrozenAsCoreCustomEntryWithoutChangingSettings() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
@@ -306,8 +306,6 @@ class TurnPlanTest {
         ((TurnStartPayload) plan.candidateEntries().get(0).payload()).reason());
     assertEquals(sourcePath.baseSettings(), plan.candidatePath().baseSettings());
     CustomMessagePayload frozen = (CustomMessagePayload) plan.candidateEntries().get(1).payload();
-    assertEquals(CustomMessagePayload.CORE_CONTRIBUTOR_ID, frozen.contributorId());
-    assertEquals(CustomMessagePayload.CORE_CUSTOM_TYPE, frozen.customType());
     assertEquals(AgentMessage.user("runtime reminder"), frozen.message());
   }
 

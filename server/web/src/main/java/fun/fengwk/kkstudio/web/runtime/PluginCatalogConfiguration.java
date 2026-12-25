@@ -10,7 +10,6 @@ import org.springframework.context.annotation.DependsOn;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
@@ -22,10 +21,10 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * 插件能力的组合根：{@link PluginCatalogRuntime} 拥有宿主目录与有界的用户插件实例缓存。
+ * 插件能力的组合根：{@link PluginCatalogRuntime} 拥有宿主产品目录快照与有界的用户插件实例缓存。
  *
- * <p>每次租用根据数据库中的当前配置复用或构建实例，并冻结插件工具、宿主 Harness 目录与 Canvas 产品目录投影；{@link
- * PluginCanvasFunctionCatalogSource} 与插件管理面的函数名投影读取同一份已冻结视图。轻量生命周期任务只回收超时空闲的内存实例。
+ * <p>每次租用根据数据库中的当前配置复用或构建实例，并冻结插件工具与 Canvas 产品目录投影；{@link PluginCanvasFunctionCatalogSource}
+ * 与插件管理面的函数名投影读取同一份已冻结视图。轻量生命周期任务只回收超时空闲的内存实例。
  */
 @Configuration(proxyBeanMethods = false)
 public class PluginCatalogConfiguration {
@@ -44,7 +43,6 @@ public class PluginCatalogConfiguration {
       PluginRegistry registry,
       PluginConfigurationRepository repository,
       PluginContextFactory contextFactory,
-      ObjectProvider<HarnessContributor> contributors,
       ObjectProvider<CanvasFunctionAdapter> adapters,
       @Value("${kk-studio.plugins.cache.max-entries:128}") int maxEntries,
       @Value("${kk-studio.plugins.cache.idle-timeout:PT5M}") String idleTimeout) {
@@ -53,7 +51,6 @@ public class PluginCatalogConfiguration {
         registry,
         repository,
         contextFactory::create,
-        contributors.orderedStream().toList(),
         snapshot -> PluginCanvasFunctionCatalog.from(snapshot, builtinAdapters),
         maxEntries,
         DurationStyle.detectAndParse(idleTimeout),

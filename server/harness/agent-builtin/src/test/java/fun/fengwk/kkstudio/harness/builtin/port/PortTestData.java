@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.port;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -64,7 +63,6 @@ public final class PortTestData {
   private static ToolBinding toolBinding() {
     return new ToolBinding(
         new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
         null,

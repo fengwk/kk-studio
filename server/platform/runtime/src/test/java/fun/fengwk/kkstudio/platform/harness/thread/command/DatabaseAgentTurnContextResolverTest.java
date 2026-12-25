@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -18,18 +17,16 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -64,7 +61,7 @@ class DatabaseAgentTurnContextResolverTest {
 
   @Test
   void resolvesCurrentAgentAndPreparedHostFactsIntoStablePromptSections() {
-    TestRuntimeToolCatalogSource catalog = builtinCatalog();
+    HarnessCatalog catalog = builtinCatalog();
     DatabaseAgentTurnContextResolver resolver = resolver(catalog);
 
     TurnIdentity identity = identity();
@@ -87,8 +84,6 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(prompt.contains("Use concise diffs"), prompt);
     assertTrue(prompt.contains("/work/project/AGENTS.md"), prompt);
     assertTrue(prompt.indexOf("[4-skills]") < prompt.indexOf("[6-host-rules]"), prompt);
-    assertEquals(1, catalog.openLeases());
-    assertEquals(1, catalog.closedLeases());
     assertEnvironmentBound(context);
   }
 
@@ -170,7 +165,7 @@ class DatabaseAgentTurnContextResolverTest {
   @MethodSource("invalidPlanningFacts")
   void rejectsInvalidPlanningFacts(
       String expectedMessage, Consumer<ObjectNode> preparationMutation, boolean ownerMismatch) {
-    RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
+    HarnessCatalog catalog = builtinCatalog();
     DatabaseAgentTurnContextResolver resolver = resolver(catalog);
     ObjectNode preparation = preparation(collaboration(), hostContext());
     if (preparationMutation != null) {
@@ -202,7 +197,6 @@ class DatabaseAgentTurnContextResolverTest {
                 resolver.resolve(
                     THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(), runtime, json));
     assertEquals(expectedMessage, error.getMessage());
-    verifyNoInteractions(catalog);
   }
 
   private static Stream<Arguments> invalidPlanningFacts() {
@@ -233,8 +227,8 @@ class DatabaseAgentTurnContextResolverTest {
   }
 
   @Test
-  void zeroConfiguredToolsDoesNotAcquireBuiltinCatalogLease() {
-    RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
+  void zeroConfiguredToolsProduceNoToolBindings() {
+    HarnessCatalog catalog = builtinCatalog();
     DatabaseAgentTurnContextResolver resolver = resolver(catalog);
 
     AgentTurnContext context =
@@ -251,7 +245,7 @@ class DatabaseAgentTurnContextResolverTest {
         List.copyOf(context.systemSections().keySet()));
     assertTrue(prompt(context).contains("<cwd>" + CWD + "</cwd>"));
     assertTrue(prompt(context).contains("Use concise diffs"));
-    verifyNoInteractions(catalog);
+    assertTrue(context.toolBindings().isEmpty());
   }
 
   @Test
@@ -297,7 +291,7 @@ class DatabaseAgentTurnContextResolverTest {
             });
   }
 
-  private static DatabaseAgentTurnContextResolver resolver(RuntimeToolCatalogSource catalog) {
+  private static DatabaseAgentTurnContextResolver resolver(HarnessCatalog catalog) {
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
@@ -376,7 +370,8 @@ class DatabaseAgentTurnContextResolverTest {
     return root;
   }
 
-  private static TestRuntimeToolCatalogSource builtinCatalog() {
+  private static HarnessCatalog builtinCatalog() {
+    List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
     Tool taskTool = mock(Tool.class);
     when(taskTool.descriptor())
         .thenReturn(
@@ -388,16 +383,16 @@ class DatabaseAgentTurnContextResolverTest {
                 ToolSideEffect.NON_IDEMPOTENT,
                 Duration.ZERO));
     when(taskTool.requirements()).thenReturn(ToolRequirements.none());
-    return TestRuntimeToolCatalogSource.of(
-        HarnessCatalog.from(
-            List.of(
-                new BuiltinHarnessContributor(
-                    BuiltinFileToolsTestSupport.fileTools(),
-                    taskTool,
-                    () -> {
-                      throw new UnsupportedOperationException(
-                          "job execution not used in this fixture");
-                    }))));
+    return BuiltinToolCatalog.create(
+        files.get(0),
+        files.get(1),
+        files.get(2),
+        files.get(3),
+        files.get(4),
+        taskTool,
+        () -> {
+          throw new UnsupportedOperationException("job execution not used in this fixture");
+        });
   }
 
   private static String prompt(AgentTurnContext context) {

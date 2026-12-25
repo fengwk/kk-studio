@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.harness.codec;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -28,7 +26,6 @@ public final class ToolBindingJsonCodec {
     Objects.requireNonNull(binding, "binding");
     ObjectNode node = InvocationJsonSupport.NODES.objectNode();
     node.set("definition", DEFINITION_CODEC.encodeNode(binding.definition()));
-    node.set("contributor", encodeContributor(binding.contributor()));
     node.put("environmentSupport", binding.environmentSupport().name());
     node.put(
         "environmentId",
@@ -48,15 +45,12 @@ public final class ToolBindingJsonCodec {
         node,
         CONTEXT,
         "definition",
-        "contributor",
         "environmentSupport",
         "environmentId",
         "environmentName",
         "workdir");
     AgentToolDefinition definition =
         DEFINITION_CODEC.decodeNode(InvocationJsonSupport.required(node, "definition", CONTEXT));
-    ContributorBinding contributor =
-        decodeContributor(InvocationJsonSupport.required(node, "contributor", CONTEXT));
     EnvironmentSupport environmentSupport =
         InvocationJsonSupport.requiredEnum(
             node, "environmentSupport", EnvironmentSupport.class, CONTEXT);
@@ -65,26 +59,9 @@ public final class ToolBindingJsonCodec {
     String environmentName = InvocationJsonSupport.nullableText(node, "environmentName", CONTEXT);
     return new ToolBinding(
         definition,
-        contributor,
         environmentSupport,
         environmentId,
         environmentName,
         InvocationJsonSupport.nullableText(node, "workdir", CONTEXT));
-  }
-
-  private static ObjectNode encodeContributor(ContributorBinding contributor) {
-    ObjectNode node = InvocationJsonSupport.NODES.objectNode();
-    node.put("contributorId", contributor.contributorId());
-    node.put("localName", contributor.localName());
-    return node;
-  }
-
-  private static ContributorBinding decodeContributor(JsonNode value) {
-    String context = CONTEXT + ".contributor";
-    ObjectNode node = InvocationJsonSupport.object(value, context);
-    InvocationJsonSupport.requireFields(node, context, "contributorId", "localName");
-    return new ContributorBinding(
-        JsonCodecSupport.requiredText(node, "contributorId", context),
-        JsonCodecSupport.requiredText(node, "localName", context));
   }
 }

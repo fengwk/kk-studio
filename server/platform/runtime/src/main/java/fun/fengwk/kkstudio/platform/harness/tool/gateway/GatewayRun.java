@@ -1,12 +1,11 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
+import fun.fengwk.kkstudio.harness.tool.Tool;
+import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
+import fun.fengwk.kkstudio.harness.tool.ToolOutcome;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 
 import java.util.Objects;
@@ -15,13 +14,12 @@ import java.util.function.Consumer;
 /**
  * 一次已准入的本地工具执行：在调用方线程上阻塞调用 {@link Tool#execute}，并把结果与异常交给共享终态装配。
  *
- * <p>本 Run 独占目录租用与并发租约，二者只由 {@link #close()} 释放。
+ * <p>本 Run 独占并发租约，只由 {@link #close()} 释放。
  */
 final class GatewayRun extends AbstractToolRun {
 
   private final Tool tool;
   private final ToolExecutionRequest request;
-  private final RuntimeToolCatalogSource.Lease catalogLease;
   private final ConcurrencyAdmission.Lease admissionLease;
 
   GatewayRun(
@@ -29,12 +27,10 @@ final class GatewayRun extends AbstractToolRun {
       ToolExecutionRequest request,
       ToolResultFinalizer finalizer,
       ToolBinding binding,
-      RuntimeToolCatalogSource.Lease catalogLease,
       ConcurrencyAdmission.Lease admissionLease) {
     super(finalizer, binding.descriptor().name(), request.call().id());
     this.tool = Objects.requireNonNull(tool, "tool");
     this.request = Objects.requireNonNull(request, "request");
-    this.catalogLease = Objects.requireNonNull(catalogLease, "catalogLease");
     this.admissionLease = Objects.requireNonNull(admissionLease, "admissionLease");
   }
 
@@ -51,7 +47,7 @@ final class GatewayRun extends AbstractToolRun {
 
   @Override
   protected void release() {
-    AdmissionLeases.release(catalogLease, admissionLease);
+    admissionLease.close();
   }
 
   private ToolGateway.Completion complete(ToolOutcome outcome) {

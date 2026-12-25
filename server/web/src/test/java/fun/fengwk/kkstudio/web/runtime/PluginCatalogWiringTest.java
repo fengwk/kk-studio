@@ -25,11 +25,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -47,7 +43,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 
 import java.net.ProxySelector;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,61 +58,6 @@ class PluginCatalogWiringTest {
 
   private static final String PLUGIN_ID = "wiring-plugin";
   private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-
-  @Test
-  void collectsContributorsIntoTheRuntimeSnapshot() {
-    try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-      registerHost(context);
-      List<String> contributed = new ArrayList<>();
-      for (String id : List.of("first", "second")) {
-        context.registerBean(
-            id,
-            HarnessContributor.class,
-            () ->
-                TestHarnessContributors.of(
-                    new ContributorDescriptor(new ContributorId(id), id, Set.of()),
-                    registrar -> contributed.add(id)));
-      }
-      context.refresh();
-      try (PluginCatalogRuntime.Lease lease =
-          context.getBean(PluginCatalogRuntime.class).acquire()) {
-        HarnessCatalog catalog = lease.snapshot().harnessCatalog();
-        assertEquals(Set.of("first", "second"), Set.copyOf(contributed));
-        assertEquals(2, contributed.size());
-      }
-    }
-  }
-
-  @Test
-  void allowsAnEmptyContributorSet() {
-    try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-      registerHost(context);
-      context.refresh();
-      try (PluginCatalogRuntime.Lease lease =
-          context.getBean(PluginCatalogRuntime.class).acquire()) {
-        HarnessCatalog catalog = lease.snapshot().harnessCatalog();
-        assertTrue(catalog.tools().isEmpty());
-        assertTrue(catalog.selectableTools().isEmpty());
-      }
-    }
-  }
-
-  @Test
-  void rejectsDuplicateBuiltinContributorIds() {
-    try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-      registerHost(context);
-      for (String name : List.of("first", "second")) {
-        context.registerBean(
-            name,
-            HarnessContributor.class,
-            () ->
-                TestHarnessContributors.of(
-                    new ContributorDescriptor(new ContributorId("duplicate"), name, Set.of()),
-                    registrar -> {}));
-      }
-      assertThrows(RuntimeException.class, context::refresh);
-    }
-  }
 
   /** 组合根只装配一个运行期所有者；Canvas 目录来源与空闲回收器都绑在它上面，context 关闭即收敛。 */
   @Test
@@ -196,15 +136,12 @@ class PluginCatalogWiringTest {
 
               try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertEquals(1, lease.snapshot().configuredPlugins().size());
-                assertThrows(IllegalStateException.class, lease.snapshot()::harnessCatalog);
-                assertThrows(IllegalStateException.class, lease.snapshot()::providers);
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog().list().isEmpty());
               }
               try (PluginCanvasFunctionCatalogSource.Lease lease = source.acquire(OWNER_USER_ID)) {
                 assertTrue(lease.catalog().list().isEmpty());
               }
-              assertTrue(context.getBeansOfType(HarnessContributor.class).isEmpty());
               assertEquals(0, requests.get());
               verify(credentials.store(), atLeastOnce())
                   .scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class));

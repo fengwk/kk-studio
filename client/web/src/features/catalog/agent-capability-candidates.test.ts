@@ -20,7 +20,7 @@ function agent(name: string, description: string | null): AgentDTO {
 }
 
 function tool(name: string, description: string): ToolCatalogEntryDTO {
-  return { name, description, provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' } }
+  return { name, description }
 }
 
 describe('agent-capability-candidates', () => {
@@ -32,8 +32,8 @@ describe('agent-capability-candidates', () => {
     ]
 
     expect(buildToolCandidates(tools)).toEqual([
-      { value: 'shell', name: 'shell', description: 'shell', group: 'BUILTIN' },
-      { value: 'read', name: 'read', description: 'files', group: 'BUILTIN' },
+      { value: 'shell', name: 'shell', description: 'shell' },
+      { value: 'read', name: 'read', description: 'files' },
     ])
     expect(buildToolCandidates(tools).map((item) => item.name)).toEqual(['shell', 'read'])
     expect(buildToolCandidates(tools)[0]).not.toHaveProperty('source')
@@ -85,7 +85,6 @@ describe('agent-capability-candidates', () => {
         value: 'missing',
         name: 'missing',
         description: null,
-        offline: true,
         missing: true,
       },
     ])

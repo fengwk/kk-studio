@@ -7,7 +7,6 @@ export interface CapabilityOption {
   value: string
   name: string
   description: string | null
-  offline?: boolean
   groupReady?: boolean | null
   issue?: string
   group?: string
@@ -29,7 +28,6 @@ export function buildToolCandidates(tools: ToolCatalogEntryDTO[]): CapabilityOpt
       value: name,
       name,
       description: tool.description?.trim() || null,
-      group: tool.provider.kind,
     })
   }
   return options
@@ -98,7 +96,6 @@ export function withSelectedOrphans(
       value,
       name: value,
       description: null,
-      offline: true,
       missing: true,
     }
     byValue.set(value, orphan)

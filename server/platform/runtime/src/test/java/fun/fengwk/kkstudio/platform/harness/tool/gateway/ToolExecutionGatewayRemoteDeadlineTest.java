@@ -12,14 +12,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
@@ -33,12 +26,14 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
@@ -584,7 +579,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
 
   private static ToolExecutionGateway gateway(HarnessCatalog catalog, LatchingTransport transport) {
     return new ToolExecutionGateway(
-        TestRuntimeToolCatalogSource.of(catalog),
+        catalog,
         transport,
         new PermissionEvaluator(new BashSurfaceAnalyzer()),
         new ToolGatewayTestSupport.FixedToolSettingsProvider(
@@ -620,12 +615,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
             TOOL_DESCRIPTOR.sideEffect(),
             timeout);
     EnvironmentCapabilityTool tool = new EnvironmentCapabilityTool(descriptor, capability);
-    return HarnessCatalog.from(
-        List.of(
-            TestHarnessContributors.of(
-                new ContributorDescriptor(new ContributorId("remote"), "Remote", Set.of()),
-                registrar ->
-                    registrar.registerTool("remote-tool", tool, ToolVisibility.SELECTABLE, 0))));
+    return new HarnessCatalog(List.of(ToolContribution.of(tool, ToolVisibility.SELECTABLE)));
   }
 
   private static ToolInvocationRequest request(HarnessCatalog catalog, String callId) {
@@ -639,8 +629,6 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         new ToolCall(callId, "remote-tool", argumentsJson),
         new ToolBinding(
             contribution.definition(),
-            new ContributorBinding(
-                contribution.id().contributorId().value(), contribution.id().localName()),
             EnvironmentSupport.REQUIRED,
             ENV,
             "remote-env",

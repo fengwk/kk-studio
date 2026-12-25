@@ -5,27 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Tool catalog 的 wire 契约：name 与 description 为字符串，provider 是嵌套对象。 */
+/** Tool catalog 的 wire 契约：精确为 name 与 description 两个字符串字段。 */
 class ToolCatalogDtoContractTest {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   @Test
-  void toolCatalogEntrySerializesIdentityAndProvider() {
+  void toolCatalogEntrySerializesOnlyNameAndDescription() {
     ToolCatalogEntryDTO dto = new ToolCatalogEntryDTO();
     dto.setName("read");
     dto.setDescription("Read a file.");
-    dto.setProvider(new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", "Built-in"));
 
     assertEquals(
-        MAPPER.readTree(
-            """
-            {
-              "name": "read",
-              "description": "Read a file.",
-              "provider": {"kind": "BUILTIN", "id": "builtin", "name": "Built-in"}
-            }
-            """),
+        MAPPER.readTree("{\"name\":\"read\",\"description\":\"Read a file.\"}"),
         MAPPER.valueToTree(dto));
   }
 }

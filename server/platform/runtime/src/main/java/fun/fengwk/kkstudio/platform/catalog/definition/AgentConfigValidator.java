@@ -4,11 +4,10 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 
 import java.util.HashSet;
 import java.util.List;
@@ -16,17 +15,17 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 依据 {@link RuntimeToolCatalogSource} 的 current 租用校验可选择工具；subagent 名复用 {@link SubagentNames} 的共享规则。
+ * 依据固定 {@link HarnessCatalog} 校验可选择工具；subagent 名复用 {@link SubagentNames} 的共享规则。
  *
  * <p>Agent 与 Environment 解耦：环境工具的可用性由每个 branch 的 Environment 选择在执行期决定，配置阶段不对环境工具做环境绑定的过滤。
  */
 @Component
 public final class AgentConfigValidator {
 
-  private final RuntimeToolCatalogSource toolCatalogSource;
+  private final HarnessCatalog harnessCatalog;
 
-  public AgentConfigValidator(RuntimeToolCatalogSource toolCatalogSource) {
-    this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
+  public AgentConfigValidator(HarnessCatalog harnessCatalog) {
+    this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
   }
 
   public void validate(@Nullable List<String> tools, @Nullable List<String> subagents) {
@@ -44,22 +43,14 @@ public final class AgentConfigValidator {
             "agent", "agent config tools must contain valid model-visible tool names: " + value);
       }
     }
-    if (!values.isEmpty()) {
-      // 一次租用包住完整校验：存在性与可见性来自同一份目录快照。
-      try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
-        for (String toolName : values) {
-          ToolContribution contribution = lease.catalog().findTool(toolName).orElse(null);
-          if (contribution == null) {
-            throw DomainException.validation("agent", "unknown agent tool: " + toolName);
-          }
-          if (!BuiltinHarnessContributor.ID.equals(contribution.id().contributorId())) {
-            throw DomainException.validation("agent", "tool is not builtin: " + toolName);
-          }
-          if (contribution.definition().visibility() != ToolVisibility.SELECTABLE) {
-            throw DomainException.validation(
-                "agent", "internal tool cannot be selected by an Agent: " + toolName);
-          }
-        }
+    for (String toolName : values) {
+      ToolContribution contribution = harnessCatalog.findTool(toolName).orElse(null);
+      if (contribution == null) {
+        throw DomainException.validation("agent", "unknown agent tool: " + toolName);
+      }
+      if (contribution.definition().visibility() != ToolVisibility.SELECTABLE) {
+        throw DomainException.validation(
+            "agent", "internal tool cannot be selected by an Agent: " + toolName);
       }
     }
     Set<String> seen = new HashSet<>();

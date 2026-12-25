@@ -253,12 +253,7 @@ final class TurnPlanBuilder {
           case UserMessageCommandPayload value -> candidates.append(
               new MessagePayload(value.message(), null, null));
           case CustomMessageCommandPayload value -> candidates.append(
-              new CustomMessagePayload(
-                  CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                  CustomMessagePayload.CORE_CUSTOM_TYPE,
-                  CustomMessagePayload.CORE_RENDERER_KEY,
-                  value.message(),
-                  CustomMessagePayload.CORE_DETAILS_JSON));
+              new CustomMessagePayload(value.message()));
           case NotificationCommandPayload value -> appliedEntryIds.put(
               command.sequence(), candidates.append(value.notification()));
         }

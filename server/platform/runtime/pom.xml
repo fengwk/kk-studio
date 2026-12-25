@@ -234,13 +234,11 @@
                                         <include>fun.fengwk.kkstudio.platform.harness.model.ProviderInlineBlobReader*</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.ToolExecutionGateway</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.ToolErrorClassifier</include>
-                                        <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.AdmissionLeases</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.AbstractToolRun</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.GatewayRun</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.ReattachRun</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.PlatformBoundEnvironment</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.RemoteToolExecution</include>
-                                        <include>fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginRuntimeToolCatalogSource*</include>
                                         <include>fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier</include>
                                         <include>fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver</include>
                                         <include>fun.fengwk.kkstudio.platform.pluginhost.resource.PinnedMediaRoutePlanner</include>

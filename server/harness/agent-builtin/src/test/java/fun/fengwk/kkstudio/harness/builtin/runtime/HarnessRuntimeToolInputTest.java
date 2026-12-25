@@ -587,7 +587,7 @@ class HarnessRuntimeToolInputTest {
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
 
     assertEquals(ASK_USER_QUESTIONNAIRE, waiting.call().argumentsJson());
-    assertTrue(waiting.binding().contributor().contributorId().equals("builtin"));
+    assertEquals("ask_user", waiting.binding().descriptor().name());
   }
 
   /** 提交回答只触发 THREAD Work（由 ThreadProcessor 物化结果并决策下一步），绝不直接触发 MODEL 或 TOOL Work。 */

@@ -9,23 +9,19 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
  * <p>{@code ask_user} 是唯一可把 ToolInvocation 置为 WAITING_INPUT 的工具：它的“执行”就是等待人类作答，因此不接受
  * Environment、不进入权限审批、也不由模型自行生成 questionId / optionId。
  *
- * <p><b>识别必须基于冻结 provenance，而不是模型给出的工具名。</b>工具名由模型生成，单独匹配名字会把任意同名调用误判为人输入等待； 因此额外的判据是冻结 binding 的
- * contributor：{@link ToolBinding#contributor()} 由服务端目录在规划时冻结 （{@code
- * contribution.id().contributorId()}），contributor id 在目录内全局唯一、模型可见工具名也全局唯一，客户端与模型都无法提供或改写。 只有内置
- * Contributor 贡献的 {@code ask_user} 才能进入 WAITING_INPUT。
+ * <p>工具名在目录内全局唯一，{@link ToolBinding} 由服务端在规划时冻结；只有工具名为 {@code ask_user} 的冻结调用才能进入 WAITING_INPUT。
  */
 public final class HumanInputTool {
 
   private HumanInputTool() {}
 
   /**
-   * 冻结 binding 是否是被可信来源贡献的人工输入工具。
+   * 冻结 binding 是否是人工输入工具。
    *
-   * @param binding 该调用冻结的 Tool binding（provenance 由服务端目录规划阶段冻结）
-   * @return 工具名为 {@code ask_user} 且由内置 Contributor 贡献时为 true
+   * @param binding 该调用冻结的 Tool binding
+   * @return 工具名为 {@code ask_user} 时为 true
    */
   public static boolean isHumanInputTool(ToolBinding binding) {
-    return BuiltinTools.ASK_USER.equals(binding.descriptor().name())
-        && BuiltinTools.CONTRIBUTOR_ID.equals(binding.contributor().contributorId());
+    return BuiltinTools.ASK_USER.equals(binding.descriptor().name());
   }
 }

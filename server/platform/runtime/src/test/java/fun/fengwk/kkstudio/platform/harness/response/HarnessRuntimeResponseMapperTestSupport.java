@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -229,7 +228,6 @@ final class HarnessRuntimeResponseMapperTestSupport {
         .thenReturn(
             new ToolBinding(
                 new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-                new ContributorBinding("builtin", toolName),
                 original.environmentSupport(),
                 original.environmentId(),
                 original.environmentName(),
@@ -255,7 +253,6 @@ final class HarnessRuntimeResponseMapperTestSupport {
   static ToolBinding environmentToolBinding() {
     return new ToolBinding(
         new AgentToolDefinition(descriptor(), ToolVisibility.SELECTABLE),
-        new ContributorBinding("test", "bash"),
         EnvironmentSupport.REQUIRED,
         EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
         "test-env",
@@ -267,7 +264,6 @@ final class HarnessRuntimeResponseMapperTestSupport {
   static ToolBinding hostToolBinding() {
     return new ToolBinding(
         new AgentToolDefinition(descriptor(), ToolVisibility.SELECTABLE),
-        new ContributorBinding("test", "bash"),
         EnvironmentSupport.NONE,
         null,
         null,

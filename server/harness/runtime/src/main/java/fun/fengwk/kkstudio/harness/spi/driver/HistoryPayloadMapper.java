@@ -117,10 +117,8 @@ public final class HistoryPayloadMapper {
 
   private ToolResultMessageContent succeededContent(
       ToolInvocation invocation, ToolResult result, ImageInputTier imageInputTier) {
-    var contributor = invocation.binding().contributor();
     ImageInputTier imageTier =
-        BuiltinTools.CONTRIBUTOR_ID.equals(contributor.contributorId())
-                && BuiltinTools.READ.equals(contributor.localName())
+        BuiltinTools.READ.equals(invocation.binding().descriptor().name())
             ? imageInputTier
             : ImageInputTier.P720;
     List<AgentMessageContent> contents = new ArrayList<>();

@@ -338,13 +338,13 @@ class ChatWorkRead {
 
 test('harness core identifies builtin tools without importing their implementations', () => {
   const core = 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness'
-  const imported = 'fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool'
+  const imported = 'fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool'
   const root = createRoot({
     [`${core}/spi/driver/BuiltinLeak.java`]: `package fun.fengwk.kkstudio.harness.spi.driver;
 import ${imported};
 class BuiltinLeak {}
 `,
-    [`${core}/contributor/builtin/BuiltinOwner.java`]: `package fun.fengwk.kkstudio.harness.contributor.builtin;
+    [`${core}/tool/builtin/BuiltinOwner.java`]: `package fun.fengwk.kkstudio.harness.tool.builtin;
 import ${imported};
 class BuiltinOwner {}
 `,

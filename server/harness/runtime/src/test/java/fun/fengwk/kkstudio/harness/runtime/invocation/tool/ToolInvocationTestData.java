@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -35,19 +34,12 @@ final class ToolInvocationTestData {
   }
 
   static ToolBinding host(String name) {
-    return new ToolBinding(
-        definition(name),
-        new ContributorBinding("core", name),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(definition(name), EnvironmentSupport.NONE, null, null, null);
   }
 
   static ToolBinding environment(String name) {
     return new ToolBinding(
         definition(name),
-        new ContributorBinding("base", name),
         EnvironmentSupport.REQUIRED,
         ENV_ID,
         "dev",

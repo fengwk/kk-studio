@@ -75,10 +75,6 @@
   border-color: var(--accent);
 }
 
-.capability-choice.is-offline {
-  opacity: 0.72;
-}
-
 .capability-choice.is-missing {
   opacity: 0.58;
   border-style: dashed;

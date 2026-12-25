@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
@@ -157,68 +156,13 @@ class HistoryEntryPayloadTest {
   }
 
   @Test
-  void customMessagePayloadRestrictsRolesAndRequiresCoreMetadataShape() {
+  void customMessagePayloadRequiresUserRoleMessage() {
     AgentMessage user = user("u");
-    assertEquals(
-        user,
-        new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                user,
-                CustomMessagePayload.CORE_DETAILS_JSON)
-            .message());
-    assertEquals(
-        AgentMessageRole.USER,
-        new CustomMessagePayload("com.example", "acme", "acme-renderer", user, "{\"priority\":1}")
-            .message()
-            .role());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                assistant("a"),
-                CustomMessagePayload.CORE_DETAILS_JSON));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                toolMessage("c"),
-                CustomMessagePayload.CORE_DETAILS_JSON));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                null,
-                CustomMessagePayload.CORE_DETAILS_JSON));
-  }
-
-  @Test
-  void customMessagePayloadRejectsNonCanonicalDetailsJson() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "message", user("s"), "{\"a\": 1}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "message", user("s"), "[]"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "message", user("s"), ""));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("Core", "message", "message", user("s"), "{}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "Message", user("s"), "{}"));
+    assertEquals(user, new CustomMessagePayload(user).message());
+    assertEquals(AgentMessageRole.USER, new CustomMessagePayload(user).message().role());
+    assertThrows(IllegalArgumentException.class, () -> new CustomMessagePayload(assistant("a")));
+    assertThrows(IllegalArgumentException.class, () -> new CustomMessagePayload(toolMessage("c")));
+    assertThrows(NullPointerException.class, () -> new CustomMessagePayload(null));
   }
 
   @Test
@@ -424,7 +368,6 @@ class HistoryEntryPayloadTest {
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(30)),
                 ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
             null,

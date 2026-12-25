@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -117,7 +116,6 @@ class ModelRequestSpecTest {
     ToolBinding tool1 =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
             null,
@@ -125,7 +123,6 @@ class ModelRequestSpecTest {
     ToolBinding tool2 =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
-            new ContributorBinding("other", "bash"),
             EnvironmentSupport.NONE,
             null,
             null,
@@ -158,7 +155,6 @@ class ModelRequestSpecTest {
     ToolBinding optionalWithDifferentEnv =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("optional_tool"), ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "optional"),
             EnvironmentSupport.ROUTED,
             other,
             "other-env",
@@ -173,7 +169,6 @@ class ModelRequestSpecTest {
     ToolBinding optionalWithEnv1 =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("optional1"), ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "opt1"),
             EnvironmentSupport.ROUTED,
             ENV_ID,
             "dev",
@@ -189,7 +184,6 @@ class ModelRequestSpecTest {
     ToolBinding optionalWithSameEnv =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("optional_tool"), ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "optional"),
             EnvironmentSupport.ROUTED,
             ENV_ID,
             "dev",
@@ -197,7 +191,6 @@ class ModelRequestSpecTest {
     ToolBinding optionalWithoutEnv =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("optional_unbound"), ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "unbound"),
             EnvironmentSupport.ROUTED,
             null,
             null,

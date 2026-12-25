@@ -59,7 +59,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
@@ -999,12 +998,7 @@ class ModelRequestMaterializerTest {
             id(9L),
             id(100L),
             id(8L),
-            new CustomMessagePayload(
-                "core",
-                "message",
-                "message",
-                AgentMessage.user(CompactionBranchPrompts.instruction(1024)),
-                "{}"),
+            new CustomMessagePayload(AgentMessage.user(CompactionBranchPrompts.instruction(1024))),
             instructionAt));
     return entries;
   }
@@ -1144,7 +1138,6 @@ class ModelRequestMaterializerTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "fs.read"),
         EnvironmentSupport.REQUIRED,
         new EnvironmentId(id(9L)),
         environmentName,
@@ -1246,7 +1239,6 @@ class ModelRequestMaterializerTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("test", name),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -1272,7 +1264,6 @@ class ModelRequestMaterializerTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -1386,11 +1377,7 @@ class ModelRequestMaterializerTest {
             20,
             19,
             new CustomMessagePayload(
-                "core",
-                "message",
-                "message",
-                AgentMessage.user(CompactionBranchPrompts.instruction(1024)),
-                "{}")));
+                AgentMessage.user(CompactionBranchPrompts.instruction(1024)))));
 
     ProviderRequest request =
         MATERIALIZER.materialize(new EntryPath(entries), liveSpec(bashBinding()));
@@ -1441,12 +1428,7 @@ class ModelRequestMaterializerTest {
             6,
             new SystemPayload(Map.of(), List.of(definitionOf(toolAfterCustom)), List.of(), false)));
     entries.add(entry(8, 7, resolvedStart(TurnStartReason.INPUT, null)));
-    entries.add(
-        entry(
-            9,
-            8,
-            new CustomMessagePayload(
-                "core", "message", "message", AgentMessage.user("custom input"), "{}")));
+    entries.add(entry(9, 8, new CustomMessagePayload(AgentMessage.user("custom input"))));
     entries.add(entry(10, 9, assistant("custom reply")));
     entries.add(
         entry(11, 10, new TurnEndPayload(id(8L), TurnEndOutcome.COMPLETED, false, null, null)));

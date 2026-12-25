@@ -35,7 +35,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
@@ -56,8 +55,6 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -169,13 +166,6 @@ public class HarnessRuntimeConfiguration {
         storageUploadService,
         properties,
         destinationResolver);
-  }
-
-  /** Harness 工具目录：插件快照的 Contributor 工具，每次租用冻结为一份不可变目录。 */
-  @Bean
-  public RuntimeToolCatalogSource runtimeToolCatalogSource(
-      PluginCatalogRuntime pluginCatalogRuntime) {
-    return new PluginRuntimeToolCatalogSource(pluginCatalogRuntime);
   }
 
   @Bean

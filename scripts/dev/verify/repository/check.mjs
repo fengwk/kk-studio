@@ -15,7 +15,6 @@ import {
 import { checkEnvironmentLayering } from './rules/environment.mjs'
 import {
   checkExecutionAdmissionBoundary,
-  checkHarnessCatalogBoundary,
   checkHarnessPackageAccess,
   checkHarnessPlatformLayering,
   checkManualCompactionBoundary,
@@ -90,7 +89,6 @@ checkPackageRoots(context)
 checkPlatformLayering(context)
 checkProductionPackageCycles(context)
 checkEnvironmentLayering(context)
-checkHarnessCatalogBoundary(context)
 checkVirtualThreadWaitNotifyBoundary(context)
 checkExecutionAdmissionBoundary(context)
 checkPlatformCompositionBoundary(context)

@@ -1333,13 +1333,9 @@ class EntryPathTest {
         SESSION_ID,
         parentId,
         new CustomMessagePayload(
-            CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-            CustomMessagePayload.CORE_CUSTOM_TYPE,
-            CustomMessagePayload.CORE_RENDERER_KEY,
             new AgentMessage(
                 AgentMessageRole.USER,
-                List.of(new TextMessageContent(CompactionBranchPrompts.instruction(128)))),
-            CustomMessagePayload.CORE_DETAILS_JSON),
+                List.of(new TextMessageContent(CompactionBranchPrompts.instruction(128))))),
         time(entryId));
   }
 
@@ -1431,11 +1427,7 @@ class EntryPathTest {
         SESSION_ID,
         parentId,
         new CustomMessagePayload(
-            CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-            CustomMessagePayload.CORE_CUSTOM_TYPE,
-            CustomMessagePayload.CORE_RENDERER_KEY,
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("custom"))),
-            CustomMessagePayload.CORE_DETAILS_JSON),
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("custom")))),
         time(id));
   }
 
@@ -1445,12 +1437,7 @@ class EntryPathTest {
         id,
         SESSION_ID,
         parentId,
-        new CustomMessagePayload(
-            CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-            CustomMessagePayload.CORE_CUSTOM_TYPE,
-            CustomMessagePayload.CORE_RENDERER_KEY,
-            AgentMessage.user(SystemReminder.wrap(text)),
-            CustomMessagePayload.CORE_DETAILS_JSON),
+        new CustomMessagePayload(AgentMessage.user(SystemReminder.wrap(text))),
         time(id));
   }
 

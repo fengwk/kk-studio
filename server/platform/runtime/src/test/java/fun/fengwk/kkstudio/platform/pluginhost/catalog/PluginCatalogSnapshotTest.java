@@ -12,13 +12,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
-import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderKind;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -40,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** PluginCatalogSnapshot builds plugin-scoped frozen tools and owns configured instances. */
@@ -57,7 +51,7 @@ class PluginCatalogSnapshotTest {
     second.configure = () -> new RecordingInstance(List.of(tool("shared")));
     PluginRegistry registry = new PluginRegistry(List.of(second, first));
 
-    try (PluginCatalogSnapshot snapshot = build(registry, null)) {
+    try (PluginCatalogSnapshot snapshot = build(registry)) {
       assertEquals(
           List.of("alpha.plugin", "beta.plugin"),
           snapshot.configuredPlugins().stream()
@@ -66,8 +60,6 @@ class PluginCatalogSnapshotTest {
       assertEquals(List.of("shared", "alpha.only"), names(snapshot.pluginTools("alpha.plugin")));
       assertEquals(List.of("shared"), names(snapshot.pluginTools("beta.plugin")));
       assertTrue(snapshot.pluginTools("missing").isEmpty());
-      assertThrows(IllegalStateException.class, snapshot::harnessCatalog);
-      assertThrows(IllegalStateException.class, snapshot::providers);
       assertThrows(
           UnsupportedOperationException.class,
           () -> snapshot.pluginTools("alpha.plugin").add(tool("mutate")));
@@ -84,33 +76,13 @@ class PluginCatalogSnapshotTest {
     PluginRegistry registry = new PluginRegistry(List.of(first, second));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, null));
+        assertThrows(IllegalStateException.class, () -> build(registry));
 
     assertTrue(failure.getMessage().contains("stage=collect-contributions"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
     assertNull(failure.getCause());
     assertEquals(1, firstInstance.closeCount);
     assertEquals(1, secondInstance.closeCount);
-  }
-
-  @Test
-  void providersDistinguishBuiltinHostContributorsFromAppOnes() {
-    PluginRegistry registry = new PluginRegistry(List.of(new TestPlugin("alpha.plugin")));
-    HarnessContributor builtin =
-        contributor(BuiltinHarnessContributor.ID, BuiltinHarnessContributor.NAME);
-    HarnessContributor app = contributor(new ContributorId("project.host"), "Project Host");
-
-    try (PluginCatalogSnapshot snapshot = build(registry, List.of(builtin, app))) {
-      assertEquals(
-          new ToolProviderDTO(
-              ToolProviderKind.BUILTIN,
-              BuiltinHarnessContributor.ID.value(),
-              BuiltinHarnessContributor.NAME),
-          snapshot.providers().get(BuiltinHarnessContributor.ID));
-      assertEquals(
-          new ToolProviderDTO(ToolProviderKind.APP, "project.host", "Project Host"),
-          snapshot.providers().get(new ContributorId("project.host")));
-    }
   }
 
   @Test
@@ -121,7 +93,6 @@ class PluginCatalogSnapshotTest {
             registry,
             Map.of("alpha.plugin", new PluginConfig(0, SCHEMA.defaultsJson())),
             PluginCatalogSnapshotTest::contexts,
-            List.of(),
             candidate -> new FakeProductCatalog("snapshot"))) {
       assertSame(
           FakeProductCatalog.class, snapshot.productCatalog(FakeProductCatalog.class).getClass());
@@ -149,7 +120,6 @@ class PluginCatalogSnapshotTest {
             registry,
             Map.of("alpha.plugin", stored),
             PluginCatalogSnapshotTest::contexts,
-            List.of(),
             candidate -> candidate)) {
       PluginConfig normalized = new PluginConfig(7, "{\"enabled\":true}");
       assertEquals(normalized, plugin.receivedConfig);
@@ -170,7 +140,6 @@ class PluginCatalogSnapshotTest {
                     registry,
                     Map.of("alpha.plugin", new PluginConfig(0, SCHEMA.defaultsJson())),
                     PluginCatalogSnapshotTest::contexts,
-                    List.of(),
                     snapshot -> snapshot));
 
     assertTrue(missing.getMessage().contains("stage=configure"), missing.getMessage());
@@ -188,7 +157,7 @@ class PluginCatalogSnapshotTest {
                 new TestPlugin("beta.plugin", () -> failingInstance)));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, null));
+        assertThrows(IllegalStateException.class, () -> build(registry));
 
     assertTrue(failure.getMessage().contains("stage=collect-contributions"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
@@ -198,7 +167,7 @@ class PluginCatalogSnapshotTest {
   }
 
   @Test
-  void buildReapsAllInstancesOnHostHarnessConflict() {
+  void buildReapsAllInstancesWhenProductCatalogBuildFails() {
     RecordingInstance firstInstance = new RecordingInstance(List.of());
     RecordingInstance secondInstance = new RecordingInstance(List.of());
     PluginRegistry registry =
@@ -206,13 +175,16 @@ class PluginCatalogSnapshotTest {
             List.of(
                 new TestPlugin("alpha.plugin", () -> firstInstance),
                 new TestPlugin("beta.plugin", () -> secondInstance)));
-    List<HarnessContributor> conflictingHosts =
-        List.of(
-            contributor(new ContributorId("duplicate.host"), "First Host"),
-            contributor(new ContributorId("duplicate.host"), "Second Host"));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, conflictingHosts));
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                build(
+                    registry,
+                    candidate -> {
+                      throw new IllegalStateException("product catalog conflict");
+                    }));
 
     assertTrue(failure.getMessage().contains("stage=catalog"), failure.getMessage());
     assertNull(failure.getCause());
@@ -229,7 +201,7 @@ class PluginCatalogSnapshotTest {
     PluginRegistry registry = new PluginRegistry(List.of(first, failing));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, null));
+        assertThrows(IllegalStateException.class, () -> build(registry));
 
     assertTrue(failure.getMessage().contains("stage=configure"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
@@ -247,7 +219,7 @@ class PluginCatalogSnapshotTest {
     failing.configureRuntime = new IllegalStateException("configuration failed");
     PluginRegistry registry = new PluginRegistry(List.of(first, failing));
 
-    Error fatal = assertThrows(Error.class, () -> build(registry, null));
+    Error fatal = assertThrows(Error.class, () -> build(registry));
 
     assertSame(instance.closeError, fatal);
     assertEquals(1, instance.closeCount);
@@ -262,7 +234,7 @@ class PluginCatalogSnapshotTest {
     failing.configureError = fatal;
     PluginRegistry registry = new PluginRegistry(List.of(first, failing));
 
-    Error propagated = assertThrows(Error.class, () -> build(registry, null));
+    Error propagated = assertThrows(Error.class, () -> build(registry));
 
     assertSame(fatal, propagated);
     assertEquals(1, instance.closeCount);
@@ -275,7 +247,7 @@ class PluginCatalogSnapshotTest {
     failingWithFatal.configureError = original;
     PluginRegistry secondRegistry = new PluginRegistry(List.of(configured, failingWithFatal));
 
-    Error second = assertThrows(Error.class, () -> build(secondRegistry, List.of()));
+    Error second = assertThrows(Error.class, () -> build(secondRegistry));
 
     assertSame(original, second);
     assertEquals(1, cleanupFailure.closeCount);
@@ -296,7 +268,7 @@ class PluginCatalogSnapshotTest {
                 new TestPlugin("alpha.plugin", () -> alpha),
                 new TestPlugin("beta.plugin", () -> beta),
                 new TestPlugin("gamma.plugin", () -> gamma)));
-    PluginCatalogSnapshot snapshot = build(registry, null);
+    PluginCatalogSnapshot snapshot = build(registry);
 
     Error fatal = assertThrows(Error.class, snapshot::close);
 
@@ -312,8 +284,12 @@ class PluginCatalogSnapshotTest {
     return tools.stream().map(tool -> tool.definition().name()).toList();
   }
 
+  private static PluginCatalogSnapshot build(PluginRegistry registry) {
+    return build(registry, snapshot -> snapshot);
+  }
+
   private static PluginCatalogSnapshot build(
-      PluginRegistry registry, List<HarnessContributor> builtins) {
+      PluginRegistry registry, Function<PluginCatalogSnapshot, ?> productCatalog) {
     Map<String, PluginConfig> configurations = new LinkedHashMap<>();
     for (Plugin plugin : registry.plugins()) {
       configurations.put(
@@ -321,11 +297,7 @@ class PluginCatalogSnapshotTest {
           new PluginConfig(0, plugin.configurationSchema().defaultsJson()));
     }
     return PluginCatalogSnapshot.build(
-        registry,
-        configurations,
-        PluginCatalogSnapshotTest::contexts,
-        builtins,
-        snapshot -> snapshot);
+        registry, configurations, PluginCatalogSnapshotTest::contexts, productCatalog);
   }
 
   private static PluginTool tool(String name) {
@@ -343,11 +315,6 @@ class PluginCatalogSnapshotTest {
         return new Result(List.<ResultContent>of(), false);
       }
     };
-  }
-
-  private static HarnessContributor contributor(ContributorId id, String name) {
-    return TestHarnessContributors.of(
-        new ContributorDescriptor(id, name, Set.of()), registrar -> {});
   }
 
   private static PluginContext contexts(Plugin plugin, PluginConfig config) {

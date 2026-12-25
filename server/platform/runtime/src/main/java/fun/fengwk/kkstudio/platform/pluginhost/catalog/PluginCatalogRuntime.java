@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
@@ -45,7 +44,6 @@ public final class PluginCatalogRuntime implements AutoCloseable {
       PluginRegistry registry,
       PluginConfigurationRepository repository,
       Contexts contexts,
-      List<HarnessContributor> builtins,
       Function<PluginCatalogSnapshot, ?> productCatalog,
       int maxEntries,
       Duration idleTimeout,
@@ -67,11 +65,10 @@ public final class PluginCatalogRuntime implements AutoCloseable {
             (plugin, config) -> {
               throw new AssertionError("no instance in host catalog");
             },
-            builtins,
             productCatalog);
   }
 
-  /** Host contributors and built-in product adapters only. */
+  /** Host product catalog snapshot only, without user plugin instances. */
   public Lease acquire() {
     lock.lock();
     try {
@@ -133,7 +130,6 @@ public final class PluginCatalogRuntime implements AutoCloseable {
               new PluginRegistry(List.of(plugin)),
               Map.of(pluginId, desired),
               (definition, config) -> contexts.create(ownerUserId, definition, config),
-              null,
               productCatalog);
     } catch (IllegalStateException failure) {
       throw DomainException.unavailable(

@@ -29,7 +29,7 @@ import java.util.Set;
 
 /** pi-base docs/tools/{read,write,edit,grep,find,lsp-*}.zh-CN.md 的路径与参数容错契约。 */
 class ToolArgumentCanonicalizerTest {
-  private ToolBinding binding(String tool, String owner) {
+  private ToolBinding binding(String tool) {
     var schema =
         new InputSchema(
             "arguments",
@@ -51,7 +51,6 @@ class ToolArgumentCanonicalizerTest {
             new ToolDescriptor(
                 tool, "tool", tool, schema, ToolSideEffect.READ_ONLY, Duration.ofSeconds(10)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding(owner, "files"),
         EnvironmentSupport.REQUIRED,
         EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
         "dev",
@@ -59,8 +58,7 @@ class ToolArgumentCanonicalizerTest {
   }
 
   private ToolCall canonicalize(String tool, String json) {
-    return ToolArgumentCanonicalizer.canonicalize(
-        new ToolCall("call", tool, json), binding(tool, "builtin"));
+    return ToolArgumentCanonicalizer.canonicalize(new ToolCall("call", tool, json), binding(tool));
   }
 
   @Test
@@ -88,7 +86,7 @@ class ToolArgumentCanonicalizerTest {
             "call",
             name,
             "{\"filePath\":\"a/../../secret\",\"workdir\":\"../lib\",\"limit\":\"200\"}");
-    ToolBinding binding = binding(name, "builtin");
+    ToolBinding binding = binding(name);
     ToolCall result = ToolArgumentCanonicalizer.canonicalize(raw, binding);
     assertEquals("/repo/secret", JsonValues.readTree(result.argumentsJson()).path("path").asText());
     assertFalse(JsonValues.readTree(result.argumentsJson()).has("workdir"));
@@ -126,7 +124,7 @@ class ToolArgumentCanonicalizerTest {
     assertThrows(IllegalArgumentException.class, () -> canonicalize("read", json));
     var declaration =
         new ToolDeclarationPlanner()
-            .plan(new ToolCall("invalid", "read", json), List.of(binding("read", "builtin")));
+            .plan(new ToolCall("invalid", "read", json), List.of(binding("read")));
     assertFalse(declaration.valid());
     assertEquals(ToolDeclarationPlanner.INVALID_TOOL_ARGUMENTS, declaration.error().kind());
     assertTrue(declaration.error().message().contains("Correct the arguments"));
@@ -142,16 +140,15 @@ class ToolArgumentCanonicalizerTest {
         JsonValues.readTree(canonicalize("find", "{}").argumentsJson()).path("path").asText());
     ToolCall shell = canonicalize("shell", "{\"workdir\":\"..\"}");
     assertEquals("/repo", JsonValues.readTree(shell.argumentsJson()).path("workdir").asText());
-    assertEquals(shell, ToolArgumentCanonicalizer.canonicalize(shell, binding("shell", "builtin")));
+    assertEquals(shell, ToolArgumentCanonicalizer.canonicalize(shell, binding("shell")));
   }
 
   @Test
   void normalizesBackgroundShellDefaultsTitleAndTimeout() {
-    var properties =
-        new LinkedHashMap<>(binding("shell", "builtin").descriptor().inputSchema().properties());
+    var properties = new LinkedHashMap<>(binding("shell").descriptor().inputSchema().properties());
     properties.put("command", new StringSchema("command"));
     properties.put("timeout_seconds", new IntegerSchema("timeout"));
-    var base = binding("shell", "builtin");
+    var base = binding("shell");
     var shell =
         new ToolBinding(
             new AgentToolDefinition(
@@ -163,7 +160,6 @@ class ToolArgumentCanonicalizerTest {
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(120)),
                 ToolVisibility.SELECTABLE),
-            base.contributor(),
             base.environmentSupport(),
             base.environmentId(),
             base.environmentName(),
@@ -210,11 +206,10 @@ class ToolArgumentCanonicalizerTest {
 
   @Test
   void boundsDerivedAndExplicitTitlesByCodePointsWithoutSplittingSurrogates() {
-    var properties =
-        new LinkedHashMap<>(binding("shell", "builtin").descriptor().inputSchema().properties());
+    var properties = new LinkedHashMap<>(binding("shell").descriptor().inputSchema().properties());
     properties.put("command", new StringSchema("command"));
     properties.put("timeout_seconds", new IntegerSchema("timeout"));
-    var base = binding("shell", "builtin");
+    var base = binding("shell");
     var shell =
         new ToolBinding(
             new AgentToolDefinition(
@@ -226,7 +221,6 @@ class ToolArgumentCanonicalizerTest {
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(120)),
                 ToolVisibility.SELECTABLE),
-            base.contributor(),
             base.environmentSupport(),
             base.environmentId(),
             base.environmentName(),
@@ -282,7 +276,6 @@ class ToolArgumentCanonicalizerTest {
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(120)),
                 ToolVisibility.SELECTABLE),
-            new ContributorBinding("builtin", "shell"),
             EnvironmentSupport.REQUIRED,
             EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
             "dev",
@@ -317,7 +310,6 @@ class ToolArgumentCanonicalizerTest {
                 new ToolDescriptor(
                     "task", "task", "task", taskSchema, ToolSideEffect.READ_ONLY, Duration.ZERO),
                 ToolVisibility.SELECTABLE),
-            new ContributorBinding("builtin", "subagent"),
             EnvironmentSupport.NONE,
             null,
             null,
@@ -350,7 +342,7 @@ class ToolArgumentCanonicalizerTest {
   }
 
   @Test
-  void preservesUrisAndPluginPaths() {
+  void preservesUrisAndCanonicalizesNamedBuiltinPaths() {
     assertEquals(
         "resource://files/id",
         JsonValues.readTree(
@@ -366,7 +358,12 @@ class ToolArgumentCanonicalizerTest {
                     .argumentsJson())
             .path("target")
             .asText());
-    ToolCall plugin = new ToolCall("call", "read", "{\"path\":\"relative\"}");
-    assertEquals(plugin, ToolArgumentCanonicalizer.canonicalize(plugin, binding("read", "plugin")));
+    ToolCall relative = new ToolCall("call", "read", "{\"path\":\"relative\"}");
+    assertEquals(
+        "/repo/src/relative",
+        JsonValues.readTree(
+                ToolArgumentCanonicalizer.canonicalize(relative, binding("read")).argumentsJson())
+            .path("path")
+            .asText());
   }
 }

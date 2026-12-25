@@ -36,14 +36,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
@@ -66,12 +62,14 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
-import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
@@ -172,7 +170,6 @@ class PostgresqlHarnessExecutionLookupTest {
     var binding =
         new ToolBinding(
             shell.definition(),
-            new ContributorBinding(shell.id().contributorId().value(), shell.id().localName()),
             EnvironmentSupport.REQUIRED,
             ENVIRONMENT,
             "test-env",
@@ -219,7 +216,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var gateway =
         new HarnessToolGatewayConfiguration()
             .toolExecutionGateway(
-                TestRuntimeToolCatalogSource.of(catalog),
+                catalog,
                 transport,
                 new PermissionEvaluator(new BashSurfaceAnalyzer()),
                 (ToolSettingsProvider) () -> settings,
@@ -954,14 +951,17 @@ class PostgresqlHarnessExecutionLookupTest {
                 new InputSchema("arguments", Map.of(), Set.of(), false),
                 ToolSideEffect.READ_ONLY,
                 Duration.ofMinutes(1)));
-    return HarnessCatalog.from(
-        List.of(
-            new BuiltinHarnessContributor(
-                BuiltinFileToolsTestSupport.fileTools(),
-                task,
-                () -> {
-                  throw new UnsupportedOperationException("job execution not used in this fixture");
-                })));
+    List<Tool> files = BuiltinFileToolsTestSupport.fileTools();
+    return BuiltinToolCatalog.create(
+        files.get(0),
+        files.get(1),
+        files.get(2),
+        files.get(3),
+        files.get(4),
+        task,
+        () -> {
+          throw new UnsupportedOperationException("job execution not used in this fixture");
+        });
   }
 
   private Seed seedRunningShell() {
@@ -1011,7 +1011,6 @@ class PostgresqlHarnessExecutionLookupTest {
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(30)),
                 ToolVisibility.SELECTABLE),
-            StoreTestSupport.hostBinding().contributor(),
             EnvironmentSupport.REQUIRED,
             ENVIRONMENT,
             "test-env",

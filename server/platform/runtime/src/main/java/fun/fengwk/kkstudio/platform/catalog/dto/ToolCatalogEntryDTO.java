@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.platform.catalog.dto;
 
 import lombok.Data;
 
-/** 可离线选择的工具 catalog 条目。 */
+/** 只读工具目录条目。 */
 @Data
 public class ToolCatalogEntryDTO {
 
@@ -11,7 +11,4 @@ public class ToolCatalogEntryDTO {
 
   /** 工具描述（非空白）。 */
   private String description;
-
-  /** 工具提供者；目录条目必然来自某个 provider。 */
-  private ToolProviderDTO provider;
 }

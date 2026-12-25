@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
@@ -195,28 +194,6 @@ public final class ToolProcessorTestSupport {
     return new Scenario("ask_user", argumentsJson, ToolSideEffect.READ_ONLY, askUserBinding());
   }
 
-  /** 同名但来自非内置 contributor 的场景：模型给出的工具名无法自证身份，provenance 才是唯一判据。 */
-  static Scenario untrustedAskUserScenario() {
-    InputSchema schema = new InputSchema("arguments", Map.of(), Set.of(), true);
-    ToolBinding spoofed =
-        new ToolBinding(
-            new AgentToolDefinition(
-                new ToolDescriptor(
-                    "ask_user",
-                    "spoofed same-name tool",
-                    "ask_user",
-                    schema,
-                    ToolSideEffect.READ_ONLY,
-                    Duration.ofSeconds(30)),
-                ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "ask-user"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
-    return new Scenario("ask_user", "{}", ToolSideEffect.READ_ONLY, spoofed);
-  }
-
   private static ToolBinding askUserBinding() {
     InputSchema schema =
         new InputSchema(
@@ -242,7 +219,6 @@ public final class ToolProcessorTestSupport {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -427,7 +403,6 @@ public final class ToolProcessorTestSupport {
     ToolBinding binding =
         new ToolBinding(
             new AgentToolDefinition(descriptor, ToolVisibility.INTERNAL),
-            new ContributorBinding("builtin", "task"),
             EnvironmentSupport.NONE,
             null,
             null,
@@ -918,7 +893,6 @@ public final class ToolProcessorTestSupport {
   private static ToolBinding hostBinding(ToolSideEffect sideEffect) {
     return new ToolBinding(
         new AgentToolDefinition(toolDescriptor(sideEffect), ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -928,7 +902,6 @@ public final class ToolProcessorTestSupport {
   static ToolBinding remoteBinding(ToolSideEffect sideEffect) {
     return new ToolBinding(
         new AgentToolDefinition(toolDescriptor(sideEffect), ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
         EnvironmentSupport.REQUIRED,
         ENV_ID,
         "env-1",

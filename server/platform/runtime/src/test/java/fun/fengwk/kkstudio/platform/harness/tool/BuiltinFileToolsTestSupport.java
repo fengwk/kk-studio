@@ -2,18 +2,18 @@ package fun.fengwk.kkstudio.platform.harness.tool;
 
 import static org.mockito.Mockito.mock;
 
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 
 import java.util.List;
 
 /**
  * 测试用内置文件工具装配：与生产装配同构的 5 个 {@link FileTool}，Resource 读取网关用 Mockito 桩替换。
  *
- * <p>名称与顺序必须与 {@code BuiltinHarnessContributor} 冻结的清单一致，否则 Contributor 构造会拒绝。
+ * <p>返回 {@code read}、{@code write}、{@code edit}、{@code grep}、{@code find} 顺序的五个真实 FileTool。
  */
 public final class BuiltinFileToolsTestSupport {
 

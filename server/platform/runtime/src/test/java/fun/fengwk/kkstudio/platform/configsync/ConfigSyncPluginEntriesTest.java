@@ -8,13 +8,12 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.AgentDependencyPlugin;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -37,7 +36,7 @@ class ConfigSyncPluginEntriesTest {
       ConfigSyncFixtures.parser(yaml, ConfigSyncFixtures.registry(plugin));
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
-          TestCatalogSources.singleLease(mock(RuntimeToolCatalog.class)),
+          mock(HarnessCatalog.class),
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           ConfigSyncFixtures.agentDependencies(plugin));

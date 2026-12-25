@@ -1,0 +1,158 @@
+package fun.fengwk.kkstudio.harness.tool.builtin;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.tool.Tool;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderRequest;
+import fun.fengwk.kkstudio.harness.tool.ToolHistoryRenderer;
+import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
+import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
+import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * {@link BuiltinHistoryRenderers} 及其绑定的历史动作渲染器单元测试。
+ *
+ * <p>验证 task 的最小语义动作提取、省略执行控制参数、缺失核心字段与畸形输入的确定性安全回退，以及内建工具均暴露渲染器且为确定性纯函数。
+ */
+class BuiltinHistoryRenderersTest {
+
+  private static ToolHistoryRenderRequest request(String toolName, String argumentsJson) {
+    return new ToolHistoryRenderRequest(new ToolCall("call-1", toolName, argumentsJson), null);
+  }
+
+  private static ToolHistoryRenderRequest malformedRequest(String toolName, String argumentsJson) {
+    ToolCall call = mock(ToolCall.class);
+    when(call.id()).thenReturn("call-1");
+    when(call.toolName()).thenReturn(toolName);
+    when(call.argumentsJson()).thenReturn(argumentsJson);
+    return new ToolHistoryRenderRequest(call, null);
+  }
+
+  /**
+   * 验证 task 历史动作渲染器提取 subagent_type 渲染为 "delegate to subagent " + type， 省略
+   * maxTurns、session_id、prompt 等执行细节，且在 subagent_type 缺失、空白、非文本或 JSON 畸形时安全返回 Optional.empty()。
+   */
+  @Test
+  void taskRendersSubagentTypeAndOmitsExecutionDetails() {
+    ToolHistoryRenderer renderer = BuiltinHistoryRenderers.task();
+
+    // 正常渲染
+    assertEquals(
+        Optional.of("delegate to subagent explorer"),
+        renderer.render(
+            request("task", "{\"title\":\"Review task\",\"subagent_type\":\"explorer\"}")));
+
+    // 省略 prompt、maxTurns、session_id 等执行细节
+    assertEquals(
+        Optional.of("delegate to subagent coder"),
+        renderer.render(
+            request(
+                "task",
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"maxTurns\":5,\"session_id\":\"00000000-0000-0000-0000-000000000000\"}")));
+
+    // subagent_type 缺失、空白、非文本
+    assertEquals(Optional.empty(), renderer.render(request("task", "{}")));
+    assertEquals(
+        Optional.empty(),
+        renderer.render(request("task", "{\"title\":\"Review task\",\"subagent_type\":\"   \"}")));
+    assertEquals(
+        Optional.empty(),
+        renderer.render(request("task", "{\"title\":\"Review task\",\"subagent_type\":false}")));
+
+    // 畸形 JSON 与非对象
+    assertEquals(Optional.empty(), renderer.render(malformedRequest("task", "{bad json")));
+    assertEquals(Optional.empty(), renderer.render(malformedRequest("task", "\"just-string\"")));
+  }
+
+  /**
+   * 验证内建工具（EnvironmentCapabilityTool、FileTool、TaskTool）均通过 historyRenderer()
+   * 暴露渲染器，且该渲染器为确定性纯函数：同一合法输入连续两次调用返回相同非空结果，同一非法输入连续两次调用返回相同 empty。
+   */
+  @Test
+  void allBuiltinToolsExposeHistoryRendererAsDeterministicPureFunction() {
+    // 构造 1: EnvironmentCapabilityTool
+    EnvironmentCapabilityDescriptor fsReadDesc =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ);
+    ToolDescriptor envToolDesc =
+        new ToolDescriptor(
+            "read",
+            "read file",
+            "read",
+            fsReadDesc.inputSchema(),
+            ToolSideEffect.READ_ONLY,
+            fsReadDesc.defaultTimeout());
+    Tool envTool = new EnvironmentCapabilityTool(envToolDesc, fsReadDesc);
+
+    // 构造 2: FileTool（read）
+    Tool readTool =
+        new FileTool(
+            FileTool.READ_NAME,
+            FileTool.Operation.READ,
+            "read.md",
+            EnvironmentCapabilityIds.FS_READ,
+            ToolSideEffect.READ_ONLY,
+            mock(ResourceReadGateway.class));
+
+    // 构造 3: TaskTool（依赖轻量接口，使用 mock 构造）
+    Tool taskTool = new TaskTool(mock(SubagentRunner.class), JsonMapper.builder().build());
+
+    List<Tool> tools = List.of(envTool, readTool, taskTool);
+
+    // 断言所有内建工具均暴露 historyRenderer
+    for (Tool tool : tools) {
+      assertTrue(
+          tool.historyRenderer().isPresent(),
+          "Tool " + tool.descriptor().name() + " must expose a historyRenderer");
+    }
+
+    // 验证各工具暴露的渲染器为确定性纯函数：连续两次调用产生相同输出
+    ToolHistoryRenderer envRenderer = envTool.historyRenderer().orElseThrow();
+    ToolHistoryRenderRequest envReq = request("fs_read", "{\"path\":\"src/Test.java\"}");
+    Optional<String> envFirst = envRenderer.render(envReq);
+    Optional<String> envSecond = envRenderer.render(envReq);
+    assertEquals(Optional.of("read src/Test.java"), envFirst);
+    assertEquals(envFirst, envSecond);
+
+    ToolHistoryRenderer readRenderer = readTool.historyRenderer().orElseThrow();
+    ToolHistoryRenderRequest readReq = request("read", "{\"path\":\"src/Test.java\"}");
+    Optional<String> readFirst = readRenderer.render(readReq);
+    Optional<String> readSecond = readRenderer.render(readReq);
+    assertEquals(Optional.of("read src/Test.java"), readFirst);
+    assertEquals(readFirst, readSecond);
+
+    ToolHistoryRenderer taskRenderer = taskTool.historyRenderer().orElseThrow();
+    ToolHistoryRenderRequest taskReq =
+        request("task", "{\"title\":\"Review task\",\"subagent_type\":\"coder\"}");
+    Optional<String> taskFirst = taskRenderer.render(taskReq);
+    Optional<String> taskSecond = taskRenderer.render(taskReq);
+    assertEquals(Optional.of("delegate to subagent coder"), taskFirst);
+    assertEquals(taskFirst, taskSecond);
+
+    // 验证安全回退的确定性：连续调用无效请求两次，均稳定返回 Optional.empty()
+    ToolHistoryRenderRequest emptyReq = request("dummy", "{}");
+    List<ToolHistoryRenderer> fallibleRenderers = List.of(envRenderer, readRenderer, taskRenderer);
+    for (ToolHistoryRenderer renderer : fallibleRenderers) {
+      Optional<String> f1 = renderer.render(emptyReq);
+      Optional<String> f2 = renderer.render(emptyReq);
+      assertEquals(Optional.empty(), f1);
+      assertEquals(f1, f2);
+    }
+  }
+}

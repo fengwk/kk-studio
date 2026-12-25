@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.model;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
@@ -50,13 +49,7 @@ final class InvocationTestData {
   }
 
   static ToolBinding host(String name) {
-    return new ToolBinding(
-        definition(name),
-        new ContributorBinding("core", name),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(definition(name), EnvironmentSupport.NONE, null, null, null);
   }
 
   static ToolBinding environment(String name) {
@@ -66,7 +59,6 @@ final class InvocationTestData {
   static ToolBinding environment(String name, EnvironmentId environment) {
     return new ToolBinding(
         definition(name),
-        new ContributorBinding("base", name),
         EnvironmentSupport.REQUIRED,
         environment,
         "dev",

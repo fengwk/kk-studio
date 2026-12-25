@@ -667,10 +667,6 @@ export const resourcesCatalog = {
     'en-US': 'Unavailable; the original identity is retained when saving other fields.',
     'zh-CN': '不可用；保存其他字段时仍保留原始身份。',
   },
-  'ai.catalog.form.offline': {
-    'en-US': 'Offline',
-    'zh-CN': '离线',
-  },
   'ai.catalog.form.maxOutputLimitHint': {
     'en-US': 'Model-level output budget; each request also narrows it by the remaining context.',
     'zh-CN': '模型级输出预算；每次请求还会按剩余上下文收敛。',

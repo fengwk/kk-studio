@@ -35,7 +35,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -461,7 +460,6 @@ public final class HarnessRuntimeTestFixtures {
             new ToolCall("call-1", "web_search", "{}"),
             new ToolBinding(
                 new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-                new ContributorBinding("test", "web-search"),
                 EnvironmentSupport.NONE,
                 null,
                 null,

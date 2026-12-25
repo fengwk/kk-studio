@@ -29,7 +29,6 @@ function tool(name: string): ToolCatalogEntryDTO {
   return {
     name,
     description: `${name} tool`,
-    provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' },
   }
 }
 

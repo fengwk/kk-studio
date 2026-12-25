@@ -10,12 +10,10 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcesso
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.tool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.toolWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.transition;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.untrustedAskUserScenario;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,10 +23,10 @@ import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSu
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 
 /**
- * {@code ask_user} 的 READY 边界：只有可信 provenance 的内置人输入工具才被冻结为 WAITING_INPUT。
+ * {@code ask_user} 的 READY 边界：按冻结工具名识别的人输入工具被冻结为 WAITING_INPUT。
  *
- * <p>覆盖四件事：等待是接受而非执行（不 dispatch、不消耗 attempt、不 request THREAD，YOLO 也不作答）；问卷是接受时的硬契约 （不可解析即确定性失败并唤醒
- * Thread，且不回显问卷原文）；同名但非内置贡献的调用必须当普通工具处理，绝不因为模型给出的名字而被误判为等待； 已处于等待的重复/迟到 claim 只 complete TOOL Work。
+ * <p>覆盖：等待是接受而非执行（不 dispatch、不消耗 attempt、不 request THREAD，YOLO 也不作答）；问卷是接受时的硬契约（不可解析即确定性失败并唤醒
+ * Thread，且不回显问卷原文）；已处于等待的重复/迟到 claim 只 complete TOOL Work。
  */
 class ToolProcessorInputTest {
 
@@ -81,21 +79,6 @@ class ToolProcessorInputTest {
     assertEquals(1L, thread(fixture.store, fixture.baseline.threadId()).version());
     assertEquals(0, fixture.gateway.preflightCallsCount);
     assertEquals(0, fixture.gateway.admitCalls);
-  }
-
-  /** 非内置来源的同名调用：必须走普通工具路径（preflight + 执行），不得被名字误导为等待。 */
-  @Test
-  void nonBuiltinToolNamedAskUserIsExecutedAsAnOrdinaryTool() {
-    Fixture fixture =
-        new Fixture(
-            NO_RETRY, false, ToolProcessorTestSupport.newScheduler(), untrustedAskUserScenario());
-    fixture.gateway.queuePreflightAllow();
-
-    fixture.processor.process(claim(fixture.store, fixture.toolInvocationId, NOW));
-
-    assertTrue(fixture.gateway.preflightCallsCount >= 1);
-    ToolInvocation processed = tool(fixture.store, fixture.toolInvocationId);
-    assertFalse(processed.status() == ToolInvocationStatus.WAITING_INPUT);
   }
 
   /** 问卷不可解析：确定性失败 + 唤醒 Thread，绝不冻结一个无法作答的等待。 */

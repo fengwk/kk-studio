@@ -5,10 +5,10 @@ import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
-import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolResultSanitizer;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,8 +49,7 @@ public final class ToolResultFinalizer {
    *
    * <p>{@code read} 契约自身已把正文限制在 2000 行、51200 个 UTF-8 字节 以内（不计行号、元数据与行分隔符），正文最多 51200 字节，加上 2000
    * 行行号前缀与 header/footer 仍在 320 KiB 内，因此该窗口不需要二次外化。 该上限只对可信内置 {@code read} 身份生效：工具身份就是模型可见
-   * name，跨源/同源同名在 {@code PluginRuntimeToolCatalogSource} 中 fail-closed， 任意 MCP 同名工具无法借 {@code read}
-   * 名放宽预算。
+   * name，名称在进程内固定目录中全局唯一，同名工具无法借 {@code read} 名放宽预算。
    */
   public static final int READ_INLINE_MAX_UTF8_BYTES = 320 * 1024;
 

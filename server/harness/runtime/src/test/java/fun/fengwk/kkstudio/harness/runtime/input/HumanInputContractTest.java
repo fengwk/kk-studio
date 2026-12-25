@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -36,7 +35,7 @@ import java.util.UUID;
  * {@code ask_user} 契约的值对象层：问卷严格解析、答案按冻结问卷规范化，以及身份判据。
  *
  * <p>测试意图：（1）问卷是接受时冻结、提交时必须精确重合的形状，任何未知字段/缺失必填/非法类型都必须拒绝；（2）答案规范化让“仅顺序不同”
- * 的提交比较相等（重试幂等的前提）；（3）拒绝信息只包含下标与原因，绝不回显提交值；（4）工具身份由冻结 binding 的 provenance 决定， 模型给出的同名工具不构成人输入。
+ * 的提交比较相等（重试幂等的前提）；（3）拒绝信息只包含下标与原因，绝不回显提交值；（4）工具身份按冻结 binding 的工具名判定。
  */
 class HumanInputContractTest {
 
@@ -210,16 +209,10 @@ class HumanInputContractTest {
   }
 
   @Test
-  void identityComesFromFrozenProvenanceNotFromTheToolName() {
-    ToolBinding builtin = binding("ask_user", "builtin", "ask-user");
-    ToolBinding sameNameOtherContributor = binding("ask_user", "core", "ask-user");
-    ToolBinding otherNameInBuiltin = binding("bash", "builtin", "ask-user");
-
-    assertTrue(HumanInputTool.isHumanInputTool(builtin));
-    assertFalse(HumanInputTool.isHumanInputTool(sameNameOtherContributor));
-    assertFalse(HumanInputTool.isHumanInputTool(otherNameInBuiltin));
+  void identityComesFromToolName() {
+    assertTrue(HumanInputTool.isHumanInputTool(binding("ask_user")));
+    assertFalse(HumanInputTool.isHumanInputTool(binding("bash")));
     assertEquals("ask_user", BuiltinTools.ASK_USER);
-    assertEquals("builtin", BuiltinTools.CONTRIBUTOR_ID);
   }
 
   /**
@@ -326,7 +319,7 @@ class HumanInputContractTest {
     }
   }
 
-  private static ToolBinding binding(String toolName, String contributorId, String localName) {
+  private static ToolBinding binding(String toolName) {
     return new ToolBinding(
         new AgentToolDefinition(
             new ToolDescriptor(
@@ -337,7 +330,6 @@ class HumanInputContractTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding(contributorId, localName),
         EnvironmentSupport.NONE,
         null,
         null,

@@ -9,17 +9,15 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.Tool;
+import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
@@ -38,7 +36,7 @@ class ConfigSyncAgentPlanningTest {
   // Missing model and subagent references produce precise skip reasons.
   @Test
   void reportsMissingModelAndSubagentDependencies() {
-    RuntimeToolCatalog tools = mock(RuntimeToolCatalog.class);
+    HarnessCatalog tools = mock(HarnessCatalog.class);
     List<ConfigSyncSkipped> skipped = new ArrayList<>();
     List<ConfigSyncRef> imported = new ArrayList<>();
     var plan =
@@ -66,8 +64,8 @@ class ConfigSyncAgentPlanningTest {
 
   // Only selectable catalog tools satisfy dependencies; an absent tools list is allowed.
   @Test
-  void requiresSelectableToolsButAllowsSelectableContributions() {
-    RuntimeToolCatalog tools = mock(RuntimeToolCatalog.class);
+  void requiresSelectableCatalogTools() {
+    HarnessCatalog tools = mock(HarnessCatalog.class);
     ToolContribution hiddenContribution = contribution(ToolVisibility.INTERNAL);
     ToolContribution selectableContribution = contribution(ToolVisibility.SELECTABLE);
     when(tools.findTool("hidden")).thenReturn(Optional.of(hiddenContribution));
@@ -105,7 +103,7 @@ class ConfigSyncAgentPlanningTest {
   // Removing a candidate invalidates dependents on the next dependency-resolution pass.
   @Test
   void removesCandidatesUntilSubagentDependenciesReachAFixedPoint() {
-    RuntimeToolCatalog tools = mock(RuntimeToolCatalog.class);
+    HarnessCatalog tools = mock(HarnessCatalog.class);
     List<ConfigSyncSkipped> skipped = new ArrayList<>();
     var plan =
         new ConfigSyncAgentPlanning()
@@ -144,7 +142,7 @@ class ConfigSyncAgentPlanningTest {
                     "lost"),
                 Set.of(),
                 Set.of(),
-                mock(RuntimeToolCatalog.class),
+                mock(HarnessCatalog.class),
                 skipped,
                 imported);
 
@@ -191,12 +189,7 @@ class ConfigSyncAgentPlanningTest {
     Tool tool = mock(Tool.class);
     when(tool.descriptor()).thenReturn(descriptor);
     when(tool.requirements()).thenReturn(ToolRequirements.none());
-    return new ToolContribution(
-        new ContributionId(new ContributorId("test"), "sample"),
-        new AgentToolDefinition(descriptor, visibility),
-        tool,
-        ToolRequirements.none(),
-        0);
+    return new ToolContribution(new AgentToolDefinition(descriptor, visibility), tool);
   }
 
   private static String reason(List<ConfigSyncSkipped> skipped, String name) {

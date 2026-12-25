@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -457,11 +456,8 @@ class ToolDispatchTest {
             ToolSideEffect.NON_IDEMPOTENT,
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
-    ContributorBinding contributor =
-        new ContributorBinding("builtin", spec.toolName().replace('_', '-'));
     return new ToolBinding(
         definition,
-        contributor,
         spec.environmentSupport(),
         spec.boundEnvironment() ? ENV : null,
         spec.boundEnvironment() ? "dev" : null,

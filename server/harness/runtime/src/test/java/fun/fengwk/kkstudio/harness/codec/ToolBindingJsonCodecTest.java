@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -37,8 +36,6 @@ class ToolBindingJsonCodecTest {
     String environmentJson =
         "{\"definition\":"
             + definitionCodec.encodeNode(environment.definition()).toString()
-            + ",\"contributor\":"
-            + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"REQUIRED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
@@ -52,8 +49,6 @@ class ToolBindingJsonCodecTest {
     String hostJson =
         "{\"definition\":"
             + definitionCodec.encodeNode(host.definition()).toString()
-            + ",\"contributor\":"
-            + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"NONE\""
             + ",\"environmentId\":null"
             + ",\"environmentName\":null,\"workdir\":null"
@@ -68,8 +63,6 @@ class ToolBindingJsonCodecTest {
     String optionalWithoutEnvJson =
         "{\"definition\":"
             + definitionCodec.encodeNode(optionalWithoutEnv.definition()).toString()
-            + ",\"contributor\":"
-            + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"ROUTED\""
             + ",\"environmentId\":null"
             + ",\"environmentName\":null,\"workdir\":null"
@@ -84,7 +77,6 @@ class ToolBindingJsonCodecTest {
     ToolBinding optionalWithEnv =
         new ToolBinding(
             environment.definition(),
-            environment.contributor(),
             EnvironmentSupport.ROUTED,
             ENVIRONMENT_ID,
             "dev",
@@ -92,8 +84,6 @@ class ToolBindingJsonCodecTest {
     String optionalWithEnvJson =
         "{\"definition\":"
             + definitionCodec.encodeNode(optionalWithEnv.definition()).toString()
-            + ",\"contributor\":"
-            + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"ROUTED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
@@ -105,26 +95,23 @@ class ToolBindingJsonCodecTest {
     assertEquals(ENVIRONMENT_ID, codec.decode(optionalWithEnvJson).environmentId());
     assertEquals("dev", codec.decode(optionalWithEnvJson).environmentName());
 
-    ToolBinding requiredWithAcmeContributor =
+    ToolBinding required =
         new ToolBinding(
             definition("fs"),
-            new ContributorBinding("acme", "create"),
             EnvironmentSupport.REQUIRED,
             ENVIRONMENT_ID,
             "dev",
             (ENVIRONMENT_ID) == null ? null : "/workspace");
     String requiredJson =
         "{\"definition\":"
-            + definitionCodec.encodeNode(requiredWithAcmeContributor.definition()).toString()
-            + ",\"contributor\":"
-            + "{\"contributorId\":\"acme\",\"localName\":\"create\"}"
+            + definitionCodec.encodeNode(required.definition()).toString()
             + ",\"environmentSupport\":\"REQUIRED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
             + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
-    assertEquals(requiredJson, codec.encode(requiredWithAcmeContributor));
-    assertEquals(requiredWithAcmeContributor, codec.decode(requiredJson));
+    assertEquals(requiredJson, codec.encode(required));
+    assertEquals(required, codec.decode(requiredJson));
     assertEquals(EnvironmentSupport.REQUIRED, codec.decode(requiredJson).environmentSupport());
     assertEquals(ENVIRONMENT_ID, codec.decode(requiredJson).environmentId());
   }
@@ -148,7 +135,7 @@ class ToolBindingJsonCodecTest {
     assertThrows(IllegalArgumentException.class, () -> codec.decode(duplicate));
   }
 
-  /** 顶层字段必须恰好是 definition/contributor/environmentSupport/environmentId/environmentName。 */
+  /** 顶层字段必须恰好是 definition/environmentSupport/environmentId/environmentName/workdir。 */
   @Test
   void rejectsUnknownMissingAndWrongTypeTopLevelFields() {
     ToolBinding environment = binding(EnvironmentSupport.REQUIRED);
@@ -156,28 +143,27 @@ class ToolBindingJsonCodecTest {
     String valid =
         "{\"definition\":"
             + definition
-            + ",\"contributor\":{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"REQUIRED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
             + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
 
-    // 未知字段
+    // 未知字段，包括已删除的 contributor 字段
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(valid.substring(0, valid.length() - 1) + ",\"extra\":true}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            codec.decode(
+                valid.substring(0, valid.length() - 1)
+                    + ",\"contributor\":{\"contributorId\":\"core\",\"localName\":\"bash\"}}"));
 
     // 缺少必要字段
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(valid.replace("\"definition\":" + definition + ",", "")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                valid.replace(
-                    ",\"contributor\":{\"contributorId\":\"core\",\"localName\":\"bash\"}", "")));
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(valid.replace(",\"environmentSupport\":\"REQUIRED\"", "")));
@@ -195,11 +181,6 @@ class ToolBindingJsonCodecTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(valid.replace("\"definition\":" + definition, "\"definition\":1")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                valid.replace("{\"contributorId\":\"core\",\"localName\":\"bash\"}", "1")));
     // environmentSupport 为布尔值或未知枚举值必须被拒绝
     assertThrows(
         IllegalArgumentException.class,
@@ -222,44 +203,6 @@ class ToolBindingJsonCodecTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(valid.replace("\"definition\":" + definition, "\"definition\":null")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                valid.replace("{\"contributorId\":\"core\",\"localName\":\"bash\"}", "null")));
-  }
-
-  /** Contributor 对象内部字段校验：必须是 contributorId/localName，且拒绝未知字段。 */
-  @Test
-  void rejectsInvalidContributorFields() {
-    ToolBinding host = binding(EnvironmentSupport.NONE);
-    String definition = definitionCodec.encodeNode(host.definition()).toString();
-
-    // 未知字段
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                "{\"definition\":"
-                    + definition
-                    + ",\"contributor\":{\"contributorId\":\"acme\",\"localName\":\"create\",\"stateAccesses\":[],\"unknown\":true}"
-                    + ",\"environmentSupport\":\"NONE\""
-                    + ",\"environmentId\":null"
-                    + ",\"environmentName\":null,\"workdir\":null"
-                    + "}"));
-
-    // 缺少必要字段
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                "{\"definition\":"
-                    + definition
-                    + ",\"contributor\":{\"contributorId\":\"acme\"}"
-                    + ",\"environmentSupport\":\"NONE\""
-                    + ",\"environmentId\":null"
-                    + ",\"environmentName\":null,\"workdir\":null"
-                    + "}"));
   }
 
   /** 解码边界必须重新校验 environmentSupport 与 environmentId/environmentName 的合法组合。 */
@@ -267,8 +210,7 @@ class ToolBindingJsonCodecTest {
   void rejectsMismatchedEnvironmentRequiredAndEnvironmentCombinations() {
     ToolBinding host = binding(EnvironmentSupport.NONE);
     String definition = definitionCodec.encodeNode(host.definition()).toString();
-    String emptyContributorJson = "{\"contributorId\":\"core\",\"localName\":\"bash\"}";
-    String prefix = "{\"definition\":" + definition + ",\"contributor\":" + emptyContributorJson;
+    String prefix = "{\"definition\":" + definition;
     String suffix = "}";
 
     // branch 未选择 Environment 时 REQUIRED 允许冻结无环境身份；只缺一侧仍被拒绝。
@@ -374,7 +316,6 @@ class ToolBindingJsonCodecTest {
         () ->
             new ToolBinding(
                 original.definition(),
-                original.contributor(),
                 original.environmentSupport(),
                 original.environmentId(),
                 original.environmentName(),
@@ -383,18 +324,12 @@ class ToolBindingJsonCodecTest {
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                original.definition(),
-                original.contributor(),
-                original.environmentSupport(),
-                null,
-                null,
-                "/workspace"));
+                original.definition(), original.environmentSupport(), null, null, "/workspace"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
                 original.definition(),
-                original.contributor(),
                 original.environmentSupport(),
                 original.environmentId(),
                 original.environmentName(),
@@ -402,11 +337,9 @@ class ToolBindingJsonCodecTest {
   }
 
   private static ToolBinding binding(EnvironmentSupport environmentSupport) {
-    ContributorBinding contributor = new ContributorBinding("core", "bash");
     boolean hasEnv = environmentSupport == EnvironmentSupport.REQUIRED;
     return new ToolBinding(
         definition(hasEnv ? "fs" : "bash"),
-        contributor,
         environmentSupport,
         hasEnv ? ENVIRONMENT_ID : null,
         hasEnv ? "dev" : null,

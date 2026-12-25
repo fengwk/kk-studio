@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
@@ -173,13 +172,7 @@ class HistoryEntryPayloadJsonCodecTest {
             null,
             new ToolResultMetadata(
                 new UUID(0L, 41L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null));
-    EntryPayload custom =
-        new CustomMessagePayload(
-            CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-            CustomMessagePayload.CORE_CUSTOM_TYPE,
-            CustomMessagePayload.CORE_RENDERER_KEY,
-            user("system"),
-            CustomMessagePayload.CORE_DETAILS_JSON);
+    EntryPayload custom = new CustomMessagePayload(user("system"));
     EntryPayload attemptFailure =
         new ModelAttemptFailurePayload(
             new ModelAttemptSnapshot(1, 7, "partial", "thinking"),
@@ -446,7 +439,6 @@ class HistoryEntryPayloadJsonCodecTest {
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(30)),
                 ToolVisibility.SELECTABLE),
-            new ContributorBinding("core", "custom-tool"),
             EnvironmentSupport.NONE,
             null,
             null,
@@ -562,16 +554,8 @@ class HistoryEntryPayloadJsonCodecTest {
             + "\",\"compaction\":null}",
         CODEC.encode(new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID)));
     assertEquals(
-        "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\","
-            + "\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"sys\"}]},"
-            + "\"details\":{}}",
-        CODEC.encode(
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                user("sys"),
-                CustomMessagePayload.CORE_DETAILS_JSON)));
+        "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"sys\"}]}}",
+        CODEC.encode(new CustomMessagePayload(user("sys"))));
     assertEquals(
         "{\"turnStartEntryId\":\""
             + UUID_7
@@ -1242,45 +1226,31 @@ class HistoryEntryPayloadJsonCodecTest {
 
   @Test
   void rejectsMalformedCustomMessageShapes() {
+    // 缺少 message
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.decode(EntryType.CUSTOM_MESSAGE, "{}"));
+    // message 不是 USER 角色
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.CUSTOM_MESSAGE,
-                "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\","
-                    + "\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]}}"));
+                "{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]}}"));
+    // 旧版固定元数据与 details 字段不再属于契约
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.CUSTOM_MESSAGE,
-                "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\","
-                    + "\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]},"
-                    + "\"details\":[]}"));
+                "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"u\"}]},"
+                    + "\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\",\"details\":{}}"));
+    // message 类型错误或 null
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.CUSTOM_MESSAGE,
-                "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"Message\","
-                    + "\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]},"
-                    + "\"details\":{}}"));
+        () -> CODEC.decode(EntryType.CUSTOM_MESSAGE, "{\"message\":1}"));
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.CUSTOM_MESSAGE,
-                "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\","
-                    + "\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]},"
-                    + "\"details\":{}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.CUSTOM_MESSAGE,
-                "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\","
-                    + "\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]},"
-                    + "\"details\":{},\"unexpected\":1}"));
+        () -> CODEC.decode(EntryType.CUSTOM_MESSAGE, "{\"message\":null}"));
   }
 
   @Test
@@ -1478,7 +1448,6 @@ class HistoryEntryPayloadJsonCodecTest {
     return new BranchSettings(CODING_AGENT_ID, MODEL);
   }
 
-  /** CUSTOM_MESSAGE 的 details 自由 JSON number 以 BigDecimal 保留精度，1e309/1e-324 不得失真。 */
   /** SYSTEM 每个集合字段的错误文案；baseline 的类型错误只在六个集合都读通后才出现。 */
   @Test
   void rejectsWrongTypedSystemFieldsAndChecksBaselineLast() {
@@ -1570,19 +1539,5 @@ class HistoryEntryPayloadJsonCodecTest {
                             + "\"removedTools\":[],\"addedHostedTools\":[],\"removedHostedTools\":[],"
                             + "\"baseline\":\"yes\"}"))
             .getMessage());
-  }
-
-  @Test
-  void preservesCustomMessageDetailsNumberPrecision() {
-    String detailsJson = "{\"big\":1E+309,\"tiny\":1E-324}";
-    EntryPayload payload =
-        new CustomMessagePayload("core", "message", "message", user("system"), detailsJson);
-
-    String encoded = CODEC.encode(payload);
-
-    assertTrue(encoded.contains("1E+309"), encoded);
-    assertTrue(encoded.contains("1E-324"), encoded);
-    assertFalse(encoded.contains("Infinity"), encoded);
-    assertEquals(payload, CODEC.decode(EntryType.CUSTOM_MESSAGE, encoded));
   }
 }

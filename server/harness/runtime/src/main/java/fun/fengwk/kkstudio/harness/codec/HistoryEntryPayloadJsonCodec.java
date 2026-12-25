@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
-import fun.fengwk.kkstudio.harness.api.history.JsonObjects;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
@@ -44,7 +43,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
-import fun.fengwk.kkstudio.harness.api.tool.CanonicalIdentifiers;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
@@ -90,8 +88,7 @@ public final class HistoryEntryPayloadJsonCodec {
           "nativeHeadId",
           "nativeAnchorId",
           "nativeTailId");
-  private static final Set<String> CUSTOM_MESSAGE_FIELDS =
-      orderedSet("contributorId", "customType", "rendererKey", "message", "details");
+  private static final Set<String> CUSTOM_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> ASSISTANT_ERROR_FIELDS = orderedSet("error", "attempt");
   private static final Set<String> ATTEMPT_SNAPSHOT_FIELDS =
       orderedSet("attempt", "sequence", "text", "thinking");
@@ -278,11 +275,7 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static ObjectNode encodeCustomMessage(CustomMessagePayload value) {
     ObjectNode node = NODES.objectNode();
-    node.put("contributorId", value.contributorId());
-    node.put("customType", value.customType());
-    node.put("rendererKey", value.rendererKey());
     node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
-    node.set("details", JsonObjects.parseObject(value.detailsJson(), "details"));
     return node;
   }
 
@@ -455,15 +448,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static CustomMessagePayload decodeCustomMessage(JsonNode value) {
     ObjectNode node = object(value, "CUSTOM_MESSAGE");
     JsonCodecSupport.requireFields(node, CUSTOM_MESSAGE_FIELDS, "CUSTOM_MESSAGE");
-    return new CustomMessagePayload(
-        CanonicalIdentifiers.requireCanonicalIdentifier(
-            JsonCodecSupport.text(node, "contributorId"), "contributorId"),
-        CanonicalIdentifiers.requireCanonicalIdentifier(
-            JsonCodecSupport.text(node, "customType"), "customType"),
-        CanonicalIdentifiers.requireCanonicalIdentifier(
-            JsonCodecSupport.text(node, "rendererKey"), "rendererKey"),
-        MESSAGE_CODEC.decodeNode(node.get("message")),
-        JsonObjects.write(object(node.get("details"), "CUSTOM_MESSAGE.details")));
+    return new CustomMessagePayload(MESSAGE_CODEC.decodeNode(node.get("message")));
   }
 
   private static ModelAttemptFailurePayload decodeModelAttemptFailure(JsonNode value) {

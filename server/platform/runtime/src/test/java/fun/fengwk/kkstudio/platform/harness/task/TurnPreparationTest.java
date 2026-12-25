@@ -194,7 +194,6 @@ class TurnPreparationTest {
             registry,
             configurations,
             (owner, plugin, pluginConfig) -> context(),
-            List.of(),
             snapshot -> snapshot,
             8,
             Duration.ofMinutes(5),

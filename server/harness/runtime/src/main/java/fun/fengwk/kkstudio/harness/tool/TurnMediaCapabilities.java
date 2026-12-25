@@ -12,7 +12,7 @@ import java.util.Set;
  * 内容位置。二者同时满足才允许作为工具结果读取。
  *
  * <p>本类型属于 Tool 执行契约：它随冻结的 TURN_START 出现在 {@code ToolExecutionContext} 中，因此与 {@code harness.tool}
- * 的其它值模型一样可被 Contributor 与 Plugin 读取。
+ * 的其它值模型一样可被 Tool 与 Plugin 读取。
  */
 public record TurnMediaCapabilities(
     Set<ModelInputModality> inputModalities,

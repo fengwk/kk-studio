@@ -23,7 +23,7 @@ export interface AgentCapabilityCandidates {
 
 /**
  * 计算 Agent 表单的 tool 与 subagent 候选：
- * - tools 取运行时目录中的 Builtin 工具；
+ * - tools 取固定内置工具目录中的可选择工具；
  * - subagents 取个人目录，排除当前 Agent 和归档项。
  */
 export function agentCapabilityCandidates(input: {
@@ -35,8 +35,7 @@ export function agentCapabilityCandidates(input: {
 }): AgentCapabilityCandidates {
   const { draft, toolCatalog, agents } = input
 
-  const builtinTools = toolCatalog.filter((tool) => tool.provider.kind === 'BUILTIN')
-  const tools = withSelectedOrphans(buildToolCandidates(builtinTools), draft.tools)
+  const tools = withSelectedOrphans(buildToolCandidates(toolCatalog), draft.tools)
   const visibleToolValues = new Set(tools.map((option) => option.value))
   const selectedTools = draft.tools.filter((id) => visibleToolValues.has(id.trim()))
 

@@ -11,8 +11,6 @@ const harnessPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.api.',
   'fun.fengwk.kkstudio.harness.spi.',
   'fun.fengwk.kkstudio.harness.codec.',
-  'fun.fengwk.kkstudio.harness.contributor.api.',
-  'fun.fengwk.kkstudio.harness.contributor.builtin.',
   'fun.fengwk.kkstudio.harness.tool.',
   'fun.fengwk.kkstudio.harness.prompt.',
   'fun.fengwk.kkstudio.harness.environment.',
@@ -172,58 +170,6 @@ export function checkManualCompactionBoundary(context) {
         `${manualCompaction}:${line}: ManualCompactionControl must not depend on processor internals`,
       )
     }
-  }
-}
-
-const harnessCatalogImport = 'fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog'
-const harnessCatalogImporters = new Set([
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/FrozenRuntimeToolCatalog.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogSnapshot.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginRuntimeToolCatalogSource.java',
-])
-const harnessCatalogConsumers = [
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/thread/command/DatabaseAgentTurnContextResolver.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/ToolExecutionGateway.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentConfigValidator.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryService.java',
-]
-
-/** HarnessCatalog 只用于目录构建、装配与元数据校验，工具查找统一走 RuntimeToolCatalog。 */
-export function checkHarnessCatalogBoundary(context) {
-  const platformMain = 'server/platform/runtime/src/main/java'
-  for (const { file, imported, line } of javaImports(context, path.join(context.root, platformMain))) {
-    if (imported === harnessCatalogImport && !harnessCatalogImporters.has(file)) {
-      context.addError(`${file}:${line}: HarnessCatalog imports are limited to catalog builders and wiring`)
-    }
-  }
-  for (const relativePath of harnessCatalogConsumers) {
-    if (!existsSync(path.join(context.root, relativePath))) {
-      context.addError(`missing HarnessCatalog consumer: ${relativePath}`)
-      continue
-    }
-    const source = context.read(relativePath)
-    if (!source.includes('RuntimeToolCatalog')) {
-      context.addError(`${relativePath}: HarnessCatalog consumer must use RuntimeToolCatalog`)
-    }
-    if (
-      relativePath.endsWith('DatabaseAgentTurnContextResolver.java') ||
-      relativePath.endsWith('ToolExecutionGateway.java') ||
-      relativePath.endsWith('AgentConfigValidator.java')
-    ) {
-      if (!source.includes('import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;')) {
-        context.addError(`${relativePath}: must import RuntimeToolCatalogSource`)
-      }
-    }
-    if (
-      !relativePath.endsWith('ToolExecutionGateway.java') &&
-      source.includes('HarnessCatalog')
-    ) {
-      context.addError(`${relativePath}: must not reference HarnessCatalog`)
-    }
-  }
-  const gateway = context.read(harnessCatalogConsumers[1])
-  if (!gateway.includes('toolCatalogSource.acquire')) {
-    context.addError(`${harnessCatalogConsumers[1]}: must acquire the catalog epoch before tool access`)
   }
 }
 

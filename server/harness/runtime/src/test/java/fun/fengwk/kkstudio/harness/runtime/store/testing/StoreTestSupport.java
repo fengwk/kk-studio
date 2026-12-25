@@ -38,7 +38,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -615,7 +614,6 @@ public final class StoreTestSupport {
                     descriptor.sideEffect(),
                     descriptor.defaultTimeout()),
                 definition.visibility()),
-            invocation.binding().contributor(),
             invocation.binding().environmentSupport(),
             invocation.binding().environmentId(),
             invocation.binding().environmentName(),
@@ -682,7 +680,6 @@ public final class StoreTestSupport {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -692,7 +689,6 @@ public final class StoreTestSupport {
   public static ToolBinding hostBinding() {
     return new ToolBinding(
         new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
         null,

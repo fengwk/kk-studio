@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -108,39 +107,17 @@ class ReadImageTierProviderInputTest {
   }
 
   /** 非内置的同名工具不享受新档位：同一张截屏仍缩到 1280x720。 */
-  @Test
-  void sameNamedPluginToolKeepsThe720PTier() {
-    byte[] screenshot = TestImages.screenshotPng(2560, 1440);
-    ToolBinding pluginImageTool =
-        binding("read", "test-plugin", "read", EnvironmentSupport.NONE, null);
-
-    ProviderInput input =
-        providerInput(succeededInvocation(pluginImageTool, screenshot), screenshot);
-
-    assertEquals(ImageInputTier.P720, input.durable().imageTier());
-    BufferedImage delivered = decode(input.image());
-    assertEquals(1280, delivered.getWidth());
-    assertEquals(720, delivered.getHeight());
-  }
-
   // ---------- 测试基座 ----------
 
   /** 无 Environment 的 read：Platform 读取会话资源，结果以同一 Session 资源回到 durable 历史。 */
   private static ToolInvocation readInvocation(byte[] image) {
-    return succeededInvocation(
-        binding("read", "builtin", "read", EnvironmentSupport.ROUTED, null), image);
+    return succeededInvocation(binding("read", EnvironmentSupport.ROUTED, null), image);
   }
 
   /** 已绑定 Environment 的 read：文件由 Environment 读取并暂存为同一 Session 资源。 */
   private static ToolInvocation environmentReadInvocation(byte[] image) {
     return succeededInvocation(
-        binding(
-            "read",
-            "builtin",
-            "read",
-            EnvironmentSupport.ROUTED,
-            new EnvironmentId(ENVIRONMENT_UUID)),
-        image);
+        binding("read", EnvironmentSupport.ROUTED, new EnvironmentId(ENVIRONMENT_UUID)), image);
   }
 
   /** 走完 mapper → Provider 投影 → attempt 物化，返回 durable 图片内容与本次 attempt 的真实 tool result。 */
@@ -226,14 +203,9 @@ class ReadImageTierProviderInputTest {
   }
 
   private static ToolBinding binding(
-      String toolName,
-      String contributorId,
-      String localName,
-      EnvironmentSupport environmentSupport,
-      EnvironmentId environmentId) {
+      String toolName, EnvironmentSupport environmentSupport, EnvironmentId environmentId) {
     return new ToolBinding(
         new AgentToolDefinition(descriptor(toolName), ToolVisibility.SELECTABLE),
-        new ContributorBinding(contributorId, localName),
         environmentSupport,
         environmentId,
         environmentId == null ? null : "dev",

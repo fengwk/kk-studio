@@ -104,7 +104,7 @@ function CapabilityChoice({ option, checked, ready, onToggle }: {
   const detailsId = useId()
   const [expanded, setExpanded] = useState(false)
   const missing = ready && option.missing
-  const stateClass = missing ? ' is-offline is-missing' : option.offline && !option.missing ? ' is-offline' : ''
+  const stateClass = missing ? ' is-missing' : ''
   const description = option.description?.trim() ?? ''
   const summary = description.split('\n', 1)[0]
   const nameRef = useRef<HTMLElement>(null)
@@ -128,7 +128,6 @@ function CapabilityChoice({ option, checked, ready, onToggle }: {
         <span className="capability-option-heading">
           <code ref={nameRef} className="capability-name" title={option.name}>{option.name}</code>
           {missing && <span className="capability-option-status">{t('ai.catalog.form.unavailable')}</span>}
-          {option.offline && !option.missing && <span className="capability-option-status">{t('ai.catalog.form.offline')}</span>}
         </span>
         {summary && !expanded && (
           <span ref={summaryRef} id={`${detailsId}-summary`} className="capability-option-description" aria-hidden="true">{summary}</span>

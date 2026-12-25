@@ -9,13 +9,12 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import java.util.Objects;
 
 /**
- * 单次 Tool invocation 的冻结 binding：完整 Agent tool definition、Contributor provenance、环境支持级别、可选
- * Environment 路由身份 / 名称。
+ * 单次 Tool invocation 的冻结 binding：完整 Agent tool definition、环境支持级别、可选 Environment 路由身份 / 名称。
  *
  * <p>{@link AgentToolDefinition#descriptor()} 的 name 同时是 model contract、durable registry 与
- * permission identity。Contributor 必须非空。
+ * permission identity。
  *
- * <p>执行时按工具名在当前目录中取回贡献，并要求完整定义一致；工具已移除或定义已变化时调用以确定性错误失败，绝不按新定义执行旧参数。
+ * <p>执行时按工具名在当前目录中取回工具，并要求完整定义一致；工具已移除或定义已变化时调用以确定性错误失败，绝不按新定义执行旧参数。
  *
  * <p>{@link EnvironmentSupport#NONE} 不携带环境；{@link EnvironmentSupport#ROUTED} 与 {@link
  * EnvironmentSupport#REQUIRED} 均可携带当前选择，也可以完全不携带。缺环境的 REQUIRED 工具仍可声明给模型，其调用会由工具返回
@@ -26,7 +25,6 @@ import java.util.Objects;
  */
 public record ToolBinding(
     AgentToolDefinition definition,
-    ContributorBinding contributor,
     EnvironmentSupport environmentSupport,
     EnvironmentId environmentId,
     String environmentName,
@@ -34,7 +32,6 @@ public record ToolBinding(
 
   public ToolBinding {
     definition = Objects.requireNonNull(definition, "definition");
-    contributor = Objects.requireNonNull(contributor, "contributor");
     environmentSupport = Objects.requireNonNull(environmentSupport, "environmentSupport");
     if (environmentSupport == EnvironmentSupport.NONE) {
       requireWithoutEnvironment(environmentId, environmentName);
