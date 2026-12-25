@@ -144,7 +144,7 @@ class MiniMaxMavisToolExecutionTest {
     assertEquals(definition.inputSchema(), exposedDefinition.inputSchema());
     assertFalse(result.error(), () -> "Tool failed for " + capability + ": " + result);
     assertFalse(result.contents().isEmpty());
-    if (stagesMedia(capability)) {
+    if (outputsMedia(capability)) {
       assertInstanceOf(ResourceResultContent.class, result.contents().get(0));
     } else {
       assertInstanceOf(JsonResultContent.class, result.contents().get(0));
@@ -242,17 +242,8 @@ class MiniMaxMavisToolExecutionTest {
     };
   }
 
-  private static boolean stagesMedia(MavisCapability capability) {
-    return switch (capability) {
-      case TTS,
-          TTS_BATCH,
-          GENERATE_IMAGE,
-          GENERATE_MUSIC,
-          IMAGE_SEARCH,
-          REVERSE_IMAGE,
-          QUERY_VIDEO -> true;
-      default -> false;
-    };
+  private static boolean outputsMedia(MavisCapability capability) {
+    return capability.outputMediaFamily() != null;
   }
 
   private static final class RecordingTransport extends MavisHttpTransport {
@@ -265,13 +256,34 @@ class MiniMaxMavisToolExecutionTest {
     @Override
     public MavisHttpResponse send(MavisHttpRequest request) {
       requests.add(request);
-      if (request.url().endsWith("/mavis/api/v1/mcp/tools")) {
+      String url = request.url();
+      if (url.endsWith("/mavis/api/v1/mcp/tools")) {
         return new MavisHttpResponse(200, CATALOG);
+      }
+      if (url.endsWith("/mavis/api/v1/mcp/synthesize_speech")) {
+        return new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0,\"status_msg\":\"ok\"},"
+                + "\"output_url\":\"https://cdn.example/media.bin\"}");
+      }
+      if (url.endsWith("/mavis/api/v1/mcp/batch_text_to_audio")
+          || url.endsWith("/mavis/api/v1/mcp/image_synthesize")
+          || url.endsWith("/mavis/api/v1/mcp/batch_text_to_music")) {
+        return new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0,\"status_msg\":\"ok\"},"
+                + "\"success_items\":[{\"output_url\":\"https://cdn.example/media.bin\"}]}");
+      }
+      if (url.endsWith("/mavis/api/v1/mcp/query_video_generation")) {
+        return new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0,\"status_msg\":\"ok\"},"
+                + "\"status\":\"succeeded\","
+                + "\"video_url\":\"https://cdn.example/media.bin\"}");
       }
       return new MavisHttpResponse(
           200,
-          "{\"base_resp\":{\"status_code\":0,\"status_msg\":\"ok\"},"
-              + "\"media_url\":\"https://cdn.example/media.bin\",\"result\":\"success\"}");
+          "{\"base_resp\":{\"status_code\":0,\"status_msg\":\"ok\"}," + "\"result\":\"success\"}");
     }
   }
 
