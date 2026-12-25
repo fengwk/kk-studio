@@ -30,7 +30,7 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
   - 多模态理解：`mavis_understand_image`、`mavis_understand_audio`、`mavis_understand_video`；
   - 语音与音色：`mavis_asr`、`mavis_tts`、`mavis_tts_batch`、`mavis_list_voices`；
   - 内容生成：`mavis_generate_image`、`mavis_generate_music`、`mavis_submit_video`、`mavis_query_video`；
-  - 结果约定：图片搜索与以图搜图返回网关 JSON，不暂存媒体；`mavis_tts`、`mavis_tts_batch`、`mavis_generate_image`、`mavis_generate_music` 与成功产出的 `mavis_query_video` 把媒体暂存为会话资源，`mavis_query_video` 未成功时返回网关 JSON；批量响应成功项全部按顺序暂存，`failed_items` 非空时在资源之后追加 `{"failed_items":[...]}` JSON；成功项超过 10 个、媒体字段缺失或不是绝对 HTTPS 时返回确定性错误；`mavis_tts`、`mavis_tts_batch`、`mavis_generate_image`、`mavis_generate_music` 在未绑定资源网关时不发送请求。
+  - 返回结果：图片搜索与以图搜图返回网关 JSON，不下载图片。语音、图片、音乐生成和已完成的视频查询把媒体转存为会话资源；视频未完成时返回网关 JSON。批量工具按顺序转存全部成功项，有失败项时在资源之后附上 `failed_items`。成功项超过 10 个、媒体地址缺失或不是 HTTPS 时返回错误。部署没有资源网关时，生成类工具不发送请求。
 - **OpenCLI（`opencli`）**：`apiKey`（修改 `baseUrl` 须清除旧凭据）与可选受保护 `instanceId` 仅经 Secret API 管理。支持只读连接检查、固定 IP 直连、单调总截止时间与看门狗关流，以及响应与 Header 全程脱敏。检查点绑定规范化 Hub 源与外部任务 ID，仅在同 Hub 下恢复或取消。Seedance 仅在 Hub 终态明确证明 `submitted: false` 且提交计数为 0 时判定未创建，其余不确定状态一律进入 `UNKNOWN` 等待人工核查。
 
 ## 验证入口
