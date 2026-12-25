@@ -600,11 +600,11 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** 嗅探出的 WAV 类型属于音频族。 */
+  /** 当魔数无法识别时，回退到 Content-Type 响应头，规范化去除参数后匹配族成功。 */
   @Test
-  void stageRemoteMediaAcceptsSniffedAudioType() throws IOException {
+  void stageRemoteMediaFallsBackToNormalizedContentTypeWhenMagicUnknown() throws IOException {
     URI uri = URI.create("https://media.example.com/sound.wav");
-    byte[] wavData = createWavData(256);
+    byte[] unknownData = "no magic header".getBytes();
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
@@ -613,9 +613,9 @@ class StoragePluginResourceGatewayTest {
     transport.setGetResponse(
         200,
         Map.of(
-            "content-length", List.of(String.valueOf(wavData.length)),
+            "content-length", List.of(String.valueOf(unknownData.length)),
             "content-type", List.of("Audio/WAV; charset=UTF-8")),
-        wavData);
+        unknownData);
 
     ResourceRef ref = stageRemoteMedia(uri, PluginMediaFamily.AUDIO, "sound.wav");
     assertEquals("audio/wav", ref.mediaType());
@@ -643,20 +643,20 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** 嗅探出的 WAV 类型不属于图片族时，必须拒绝并清理临时文件。 */
+  /** 魔数与 Content-Type 均无法判定时，必须拒绝并清理临时文件。 */
   @Test
-  void stageRemoteMediaRejectsSniffedTypeOutsideDeclaredFamily() throws IOException {
+  void stageRemoteMediaFailsWhenBothMagicAndContentTypeUnknown() throws IOException {
     URI uri = URI.create("https://media.example.com/mystery");
-    byte[] wavData = createWavData(256);
+    byte[] rawData = new byte[] {0x01, 0x02, 0x03, 0x04};
 
     transport.setGetResponse(
-        200, Map.of("content-length", List.of(String.valueOf(wavData.length))), wavData);
+        200, Map.of("content-length", List.of(String.valueOf(rawData.length))), rawData);
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
             () -> stageRemoteMedia(uri, PluginMediaFamily.IMAGE, "mystery"));
-    assertTrue(exception.getMessage().contains("remote media type is not the declared image"));
+    assertTrue(exception.getMessage().contains("cannot determine remote media type"));
     assertTempDirClean();
   }
 
