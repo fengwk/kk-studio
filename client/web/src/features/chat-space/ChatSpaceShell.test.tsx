@@ -481,6 +481,66 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByRole('treeitem', { name: 'Root Canvas' })).toHaveAttribute('aria-level', '1')
   })
 
+  it('reports a duplicate folder name and lets the user submit a different name', async () => {
+    let current = tree
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const names: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/groups` && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { name: string }
+        names.push(body.name)
+        if (body.name === 'General') {
+          return new Response(JSON.stringify({
+            title: 'A group with this sibling name already exists',
+            status: 409, code: 'duplicate', detail: 'A group with this sibling name already exists',
+          }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+        }
+        current = { treeVersion: '2', groups: [...tree.groups, { id: id(41), parentId: null, name: body.name, position: 1 }], items: tree.items }
+        publish(current)
+        return json({ id: id(41), treeVersion: '2' }, 201)
+      }
+      return json({}, 404)
+    })
+    publish = setup(fetchMock).publishSnapshot
+    await screen.findByRole('tree', { name: 'Directory' })
+    chooseRootAction('New folder')
+    const dialog = await screen.findByRole('dialog', { name: 'New folder' })
+    const input = within(dialog).getByRole('textbox', { name: 'Name' })
+    fireEvent.change(input, { target: { value: 'General' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create folder' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This name already exists.')
+    expect(input).not.toHaveAttribute('readonly')
+    fireEvent.change(input, { target: { value: 'Plans' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create folder' }))
+    expect(await screen.findByRole('treeitem', { name: 'Plans' })).toBeInTheDocument()
+    expect(names).toEqual(['General', 'Plans'])
+  })
+
+  it('shows the in-use server detail when deleting a referenced folder', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(tree)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/groups/${groupId}` && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({
+          title: 'Conflict', status: 409, code: 'in_use',
+          detail: 'The group still contains directory entries or schedule targets',
+        }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      }
+      return json({}, 404)
+    })
+    setup(fetchMock)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(within(directory).getByRole('button', { name: 'Actions for General' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: 'Delete General?' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByText('This resource is still in use.')).toBeInTheDocument()
+    expect(screen.getByText('The group still contains directory entries or schedule targets')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
   it('creates a group through the ChatSpace group endpoint using the current tree version', async () => {
     let current = tree
     let publish = (_snapshot: ChatSpaceTreeDTO) => {}

@@ -321,21 +321,6 @@ describe('ApplicationEventManager', () => {
     expect(listener.onEvent).toHaveBeenCalledTimes(2)
   })
 
-  it('refreshes subscribed ChatSpace hints for authoritative HTTP rereads', () => {
-    const { manager, harness } = setup()
-    const socket = harness.openLatest()
-    const resource = { kind: 'chat-space', id: THREAD_A.id } as const
-    const release = manager.subscribe(resource, {})
-
-    expect(manager.requestChatSpaceRefresh(resource)).toBe(true)
-    expect(socket.sentMessages()).toEqual([
-      { type: 'subscribe', resource },
-      { type: 'refresh', resource },
-    ])
-    release()
-    expect(manager.requestChatSpaceRefresh(resource)).toBe(false)
-  })
-
   it('refcounts the same listener on one resource: first release keeps the wire subscription', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()
@@ -850,8 +835,8 @@ describe('ApplicationEventManager', () => {
     socket.emitServer({ type: 'resync', resource: THREAD_A })
     expect(onResync).toHaveBeenCalledTimes(1)
 
-    socket.emitServer({ type: 'error', resource: THREAD_A, code: 'SUBSCRIBE_FAILED', message: 'boom' })
-    expect(onError).toHaveBeenCalledWith('SUBSCRIBE_FAILED', 'boom')
+    socket.emitServer({ type: 'error', resource: THREAD_A, code: 'THREAD_SNAPSHOT_FAILED', message: 'boom' })
+    expect(onError).toHaveBeenCalledWith('THREAD_SNAPSHOT_FAILED', 'boom')
 
     // 其他资源的事件不派发给 threadA。
     socket.emitServer({ type: 'event', resource: CANVAS_A, name: 'revision', data: { revision: '2' }, cursor: '2' })
@@ -902,12 +887,12 @@ describe('ApplicationEventManager', () => {
       data: threadSnapshot(THREAD_A.id, '2'),
     })
     socket.emitServer({ type: 'resync', resource: THREAD_A })
-    socket.emitServer({ type: 'error', resource: THREAD_A, code: 'SUBSCRIBE_FAILED', message: 'boom' })
+    socket.emitServer({ type: 'error', resource: THREAD_A, code: 'THREAD_SNAPSHOT_FAILED', message: 'boom' })
 
     expect(healthy.onSubscribed).toHaveBeenCalledWith('0')
     expect(healthy.onEvent).toHaveBeenCalledWith('snapshot', threadSnapshot(THREAD_A.id, '2'), undefined)
     expect(healthy.onResync).toHaveBeenCalledTimes(1)
-    expect(healthy.onError).toHaveBeenCalledWith('SUBSCRIBE_FAILED', 'boom')
+    expect(healthy.onError).toHaveBeenCalledWith('THREAD_SNAPSHOT_FAILED', 'boom')
     expect(failing.onSubscribed).toHaveBeenCalledTimes(1)
     expect(failing.onEvent).toHaveBeenCalledTimes(1)
     expect(failing.onResync).toHaveBeenCalledTimes(1)

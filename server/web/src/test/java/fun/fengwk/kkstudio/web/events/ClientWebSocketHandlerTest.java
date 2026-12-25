@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -84,16 +85,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -851,6 +857,45 @@ class ClientWebSocketHandlerTest {
     assertEquals(1, canvasCloses.get());
   }
 
+  /** 背压关闭在持锁路径上推迟释放；发布结束事件抛异常时仍须释放全部订阅，并传播首个异常。 */
+  @Test
+  void backpressureCloseReleasesSubscriptionsWhenPublishConnectionEndedFails() throws Exception {
+    AtomicInteger threadCloses = new AtomicInteger();
+    AtomicInteger canvasCloses = new AtomicInteger();
+    when(threadSnapshotSource.subscribe(any(), any()))
+        .thenReturn(subscribed(0L, threadCloses::incrementAndGet));
+    when(canvasVersionSource.subscribe(any(), any()))
+        .thenReturn(new SourceSubscribed(3L, canvasCloses::incrementAndGet));
+    RuntimeException publishFailure = new RuntimeException("publish failed");
+    IdeBrowserUseRegistry registry = mock(IdeBrowserUseRegistry.class);
+    when(registry.register(any(), any(), any())).thenReturn(1L);
+    when(registry.unregister(any(), anyLong()))
+        .thenReturn(List.of(EnvironmentId.parse(IDE_ENVIRONMENT.toString())));
+    doThrow(publishFailure).when(registry).publishConnectionEnded(any(), any());
+    browserUseRegistry = registry;
+    rebuildHandler(2);
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(canvasSubscribeFrame(CANVAS_KEY.id())));
+    assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
+    doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
+
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                handleMessage(
+                    null,
+                    textMessage(
+                        "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                            + THREAD
+                            + "\"}}")));
+
+    assertSame(publishFailure, thrown);
+    assertEquals(1, threadCloses.get());
+    assertEquals(1, canvasCloses.get());
+  }
+
   private static String canvasSubscribeFrame(UUID canvasId) {
     return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
         + canvasId
@@ -1048,22 +1093,32 @@ class ClientWebSocketHandlerTest {
   @Test
   void refreshRejectsUnsupportedAndUnsubscribedResources() throws Exception {
     connection = openEvents();
+    List<String> unsupported =
+        List.of(
+            "{\"kind\":\"environments\"}",
+            "{\"kind\":\"chat-space\",\"id\":\"" + THREAD + "\"}",
+            "{\"kind\":\"chat-space-tree\",\"id\":\"" + THREAD + "\"}",
+            "{\"kind\":\"chat-spaces\"}");
+    int index = 0;
+    for (String resource : unsupported) {
+      handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
+      assertEquals(index + 1, recorder.sent.size());
+      assertTrue(
+          recorder.sent.get(index).contains("\"code\":\"INVALID_REFRESH_RESOURCE\""),
+          recorder.sent.get(index));
+      recorder.complete(index);
+      index++;
+    }
 
-    handleMessage(
-        null, textMessage("{\"type\":\"refresh\",\"resource\":{\"kind\":\"environments\"}}"));
     handleMessage(
         null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
                 + "\"}}"));
-
-    assertEquals(1, recorder.sent.size());
-    assertTrue(recorder.sent.get(0).contains("\"code\":\"INVALID_REFRESH_RESOURCE\""));
-    recorder.complete(0);
-    assertEquals(2, recorder.sent.size());
-    assertTrue(recorder.sent.get(1).contains("\"code\":\"RESOURCE_NOT_SUBSCRIBED\""));
-    assertTrue(recorder.sent.get(1).contains("\"kind\":\"thread-tree\""));
+    assertEquals(index + 1, recorder.sent.size());
+    assertTrue(recorder.sent.get(index).contains("\"code\":\"RESOURCE_NOT_SUBSCRIBED\""));
+    assertTrue(recorder.sent.get(index).contains("\"kind\":\"thread-tree\""));
   }
 
   @Test
@@ -1570,6 +1625,170 @@ class ClientWebSocketHandlerTest {
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
     connection.handle(unsubscribeFrame(THREAD), request -> {}, ignored -> {});
     verify(versionHandle).close();
+  }
+
+  /** 两条真实连接各自刷新一个双方都已订阅的 Thread：快照执行器拒绝时，投递失败不得在持有本连接 closeLock 时同步通知另一条连接。 */
+  @Test
+  @Timeout(20)
+  void concurrentThreadRefreshesReportSnapshotFailuresWithoutDeadlock() throws Exception {
+    UUID secondThread = new UUID(0L, 11L);
+    AtomicBoolean rejecting = new AtomicBoolean(false);
+    CyclicBarrier barrier = new CyclicBarrier(2);
+    Executor executor =
+        task -> {
+          if (!rejecting.get()) {
+            task.run();
+            return;
+          }
+          try {
+            barrier.await(5, TimeUnit.SECONDS);
+          } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new RejectedExecutionException(error);
+          } catch (BrokenBarrierException | TimeoutException error) {
+            throw new RejectedExecutionException(error);
+          }
+          throw new RejectedExecutionException("saturated");
+        };
+    replaceHubWithPublisher(executor);
+
+    SentRecorder firstRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
+    SentRecorder secondRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
+    ClientEventConnection first = openEventsFor(firstRecorder);
+    ClientEventConnection second = openEventsFor(secondRecorder);
+    for (ClientEventConnection connection : List.of(first, second)) {
+      connection.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
+      connection.handle(subscribeFrame(secondThread), request -> {}, ignored -> {});
+    }
+    rejecting.set(true);
+
+    runConcurrently(
+        () ->
+            first.handle(
+                "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                    + THREAD
+                    + "\"}}",
+                request -> {},
+                ignored -> {}),
+        () ->
+            second.handle(
+                "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                    + secondThread
+                    + "\"}}",
+                request -> {},
+                ignored -> {}));
+
+    firstRecorder.drain();
+    secondRecorder.drain();
+    for (SentRecorder recorder : List.of(firstRecorder, secondRecorder)) {
+      assertSnapshotFailure(recorder, THREAD);
+      assertSnapshotFailure(recorder, secondThread);
+    }
+    first.close();
+    second.close();
+  }
+
+  /** 同样拒绝快照任务，但两条连接并发建立新订阅：激活路径同样不得在持有 closeLock 时同步通知另一条连接。 */
+  @Test
+  @Timeout(20)
+  void concurrentThreadSubscriptionsReportSnapshotFailuresWithoutDeadlock() throws Exception {
+    UUID secondThread = new UUID(0L, 12L);
+    AtomicBoolean rejecting = new AtomicBoolean(false);
+    CyclicBarrier barrier = new CyclicBarrier(2);
+    Executor executor =
+        task -> {
+          if (!rejecting.get()) {
+            task.run();
+            return;
+          }
+          try {
+            barrier.await(5, TimeUnit.SECONDS);
+          } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new RejectedExecutionException(error);
+          } catch (BrokenBarrierException | TimeoutException error) {
+            throw new RejectedExecutionException(error);
+          }
+          throw new RejectedExecutionException("saturated");
+        };
+    replaceHubWithPublisher(executor);
+
+    SentRecorder firstRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
+    SentRecorder secondRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
+    ClientEventConnection first = openEventsFor(firstRecorder);
+    ClientEventConnection second = openEventsFor(secondRecorder);
+    first.handle(subscribeFrame(secondThread), request -> {}, ignored -> {});
+    second.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
+    rejecting.set(true);
+
+    runConcurrently(
+        () -> first.handle(subscribeFrame(THREAD), request -> {}, ignored -> {}),
+        () -> second.handle(subscribeFrame(secondThread), request -> {}, ignored -> {}));
+
+    firstRecorder.drain();
+    secondRecorder.drain();
+    for (SentRecorder recorder : List.of(firstRecorder, secondRecorder)) {
+      assertSnapshotFailure(recorder, THREAD);
+      assertSnapshotFailure(recorder, secondThread);
+    }
+    first.close();
+    second.close();
+  }
+
+  private void replaceHubWithPublisher(Executor executor) throws Exception {
+    hub.close();
+    snapshotScheduler = Executors.newSingleThreadScheduledExecutor();
+    ThreadSnapshotPublisher publisher =
+        new ThreadSnapshotPublisher(
+            executor,
+            (threadId, cursors) ->
+                cursors.stream()
+                    .map(
+                        cursor -> {
+                          HarnessThreadSnapshotDTO snapshot = snapshotWithName("snapshot");
+                          snapshot.getThread().setThreadId(threadId.toString());
+                          return snapshot;
+                        })
+                    .toList(),
+            snapshotScheduler);
+    hub = threadHub(publisher);
+    rebuildHandler(DEFAULT_SENDER_CAPACITY);
+  }
+
+  private ClientEventConnection openEventsFor(SentRecorder sentRecorder) {
+    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+    return openEvents("test-session", principal, sentRecorder);
+  }
+
+  private static void runConcurrently(Runnable first, Runnable second) throws Exception {
+    CountDownLatch done = new CountDownLatch(2);
+    List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+    for (Runnable action : List.of(first, second)) {
+      Thread.ofPlatform()
+          .daemon()
+          .start(
+              () -> {
+                try {
+                  action.run();
+                } catch (Throwable failure) {
+                  failures.add(failure);
+                } finally {
+                  done.countDown();
+                }
+              });
+    }
+    assertTrue(done.await(5, TimeUnit.SECONDS), "both connections must finish without deadlock");
+    assertTrue(failures.isEmpty(), () -> "connection actions failed: " + failures);
+  }
+
+  private static void assertSnapshotFailure(SentRecorder recorder, UUID threadId) {
+    assertTrue(
+        recorder.sent.stream()
+            .anyMatch(
+                frame ->
+                    frame.contains("\"code\":\"THREAD_SNAPSHOT_FAILED\"")
+                        && frame.contains("\"id\":\"" + threadId + "\"")),
+        "expected THREAD_SNAPSHOT_FAILED for " + threadId + " in " + recorder.sent);
   }
 
   private static String chatSpaceSubscribeFrame(UUID spaceId) {

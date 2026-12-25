@@ -287,7 +287,7 @@ final class ClientEventConnection {
   StudioPrincipal recheckAuthentication() {
     final StudioPrincipal current;
     try {
-      current = authenticate(accounts, token, userId);
+      current = ClientWebSocketHandler.authenticate(accounts, token, userId);
     } catch (RuntimeException error) {
       log.warn(
           "closing event channel connection {} after authentication recheck failure",
@@ -300,11 +300,6 @@ final class ClientEventConnection {
       loginRequired.accept(this);
     }
     return current;
-  }
-
-  private static StudioPrincipal authenticate(
-      StudioAccountService accounts, String token, UUID userId) {
-    return accounts.authenticate(token).filter(actor -> actor.userId().equals(userId)).orElse(null);
   }
 
   void failBackpressure() {
@@ -321,9 +316,7 @@ final class ClientEventConnection {
   }
 
   void close() {
-    List<ClientEventSubscriptions.ActiveSubscription> released = List.of();
-    List<EnvironmentId> endedEnvironments = List.of();
-    closeLock.lock();
+    subscriptions.lockClose();
     try {
       if (closed) {
         return;
@@ -331,13 +324,13 @@ final class ClientEventConnection {
       closed = true;
       // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧。
       sender.discard();
-      released = subscriptions.detachAll();
-      endedEnvironments = browserUseRegistry.unregister(identity, generation);
+      subscriptions.detachAll();
+      List<EnvironmentId> endedEnvironments = browserUseRegistry.unregister(identity, generation);
+      subscriptions.runAfterUnlock(
+          () -> browserUseRegistry.publishConnectionEnded(identity, endedEnvironments));
     } finally {
-      closeLock.unlock();
+      subscriptions.unlockClose();
     }
-    browserUseRegistry.publishConnectionEnded(identity, endedEnvironments);
-    subscriptions.releaseSubscriptions(released);
   }
 
   /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */

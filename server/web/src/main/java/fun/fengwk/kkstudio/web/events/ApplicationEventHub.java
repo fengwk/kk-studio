@@ -42,7 +42,8 @@ import java.util.function.IntSupplier;
  * ApplicationEventResourceState#retired} 再移出 map，之后的上游回调一律丢弃，绝不向 detached state 累积；订阅者若在锁内发现状态已
  * retired 则重取新状态，因此不会在 detached state 上重建上游（避免 orphan upstream）。
  *
- * <p>订阅激活前（传输层尚未发出 ack 帧）到达的事件缓冲在订阅内，{@link Subscription#activate()} 后按到达顺序 投递，保证事件帧不先于 ack 帧。
+ * <p>订阅激活前（传输层尚未发出 ack 帧）到达的事件缓冲在订阅内，{@link Subscription#activate()} 后按到达顺序 投递，保证事件帧不先于 ack
+ * 帧。Thread 的首个快照请求由 {@link Subscription#requestInitialSnapshot()} 在连接锁外单独发起。
  */
 @Slf4j
 final class ApplicationEventHub implements AutoCloseable {
@@ -169,8 +170,14 @@ final class ApplicationEventHub implements AutoCloseable {
     /** subscribed ACK cursor; Thread snapshot subscriptions use zero. */
     long cursor();
 
-    /** 传输层在 ack 帧入队后调用；此前到达的事件被缓冲。 */
+    /**
+     * 传输层在 ack 帧入队后、仍持有连接 closeLock 时调用：按顺序取出激活前缓冲并开始实时投递。 调用方必须用同一把连接锁串行化本方法与实时 sink
+     * 入队，保证缓冲批次先于实时信号。
+     */
     void activate();
+
+    /** Thread 订阅的首个权威快照请求；必须在 {@link #activate()} 返回并释放 closeLock 之后调用。 订阅已在两步之间关闭或取消时为安全 no-op。 */
+    void requestInitialSnapshot();
 
     @Override
     void close();
@@ -356,33 +363,6 @@ final class ApplicationEventHub implements AutoCloseable {
     return true;
   }
 
-  boolean requestChatSpaceRefresh(ResourceKey resource) {
-    Signal signal;
-    if (resource.kind() == ResourceKind.CHAT_SPACE) {
-      signal = new Signal.ChatSpaceChanged();
-    } else if (resource.kind() == ResourceKind.CHAT_SPACE_TREE) {
-      signal = new Signal.ChatSpaceTreeChanged();
-    } else if (resource.kind() == ResourceKind.CHAT_SPACES) {
-      signal = new Signal.ChatSpacesChanged();
-    } else {
-      return false;
-    }
-    ApplicationEventResourceState state = resources.get(resource);
-    if (state == null) {
-      return false;
-    }
-    state.lock.lock();
-    try {
-      if (state.retired || state.subscribers.isEmpty()) {
-        return false;
-      }
-    } finally {
-      state.lock.unlock();
-    }
-    fanout(state, signal);
-    return true;
-  }
-
   /** Re-establish the requesting tree subscription without refreshing other panes on the root. */
   boolean requestThreadTreeSnapshot(Subscription subscription) {
     ResourceKey resource = subscription.resource();
@@ -408,7 +388,7 @@ final class ApplicationEventHub implements AutoCloseable {
 
   /**
    * 释放全部资源上游（应用关闭/测试）。幂等；关闭后 {@link #subscribe} 抛 {@link IllegalStateException}，已发放订阅的
-   * release/activate 均为安全 no-op（订阅已被标记关闭）。
+   * release/activate/requestInitialSnapshot 均为安全 no-op（订阅已被标记关闭）。
    */
   @Override
   public void close() {

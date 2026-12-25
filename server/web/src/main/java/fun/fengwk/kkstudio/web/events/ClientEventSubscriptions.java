@@ -56,7 +56,7 @@ final class ClientEventSubscriptions {
    */
   private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
 
-  private final List<ActiveSubscription> pendingReleases = new ArrayList<>();
+  private final List<Runnable> pendingActions = new ArrayList<>();
 
   ClientEventSubscriptions(
       ReentrantLock closeLock,
@@ -221,6 +221,7 @@ final class ClientEventSubscriptions {
         return true;
       }
     }
+    ActiveSubscription installed = null;
     lockClose();
     try {
       if (!connection.isClosed()
@@ -275,13 +276,17 @@ final class ClientEventSubscriptions {
           // Keep the buffered batch ahead of live deliveries through deliverSignal.
           handle.activate();
         }
-        return true;
+        installed = subscription;
       }
     } finally {
       unlockClose();
     }
-    handle.close();
-    return false;
+    if (installed == null) {
+      handle.close();
+      return false;
+    }
+    handle.requestInitialSnapshot();
+    return true;
   }
 
   private void processChatSpaceTreeHint(ResourceKey resource, ActiveSubscription subscription) {
@@ -385,23 +390,16 @@ final class ClientEventSubscriptions {
   }
 
   void unsubscribe(ResourceKey resource) {
-    ActiveSubscription released = null;
     lockClose();
     try {
       ActiveSubscription subscription = subscriptions.get(resource);
       if (subscription != null) {
         sender.discardMatching(guard -> ((FrameAdmission) guard).subscription == subscription);
-        released = detach(resource);
-        if (closeLock.getHoldCount() > 1) {
-          pendingReleases.add(released);
-          released = null;
-        }
+        ActiveSubscription released = detach(resource);
+        runAfterUnlock(() -> releaseSubscriptions(List.of(released)));
       }
     } finally {
       unlockClose();
-    }
-    if (released != null) {
-      releaseSubscriptions(List.of(released));
     }
   }
 
@@ -417,35 +415,68 @@ final class ClientEventSubscriptions {
     closeLock.lock();
   }
 
-  /** 释放 closeLock；最外层释放后，在锁外逐个释放持锁期间延迟的订阅。 */
-  void unlockClose() {
-    List<ActiveSubscription> released = List.of();
-    if (closeLock.getHoldCount() == 1 && !pendingReleases.isEmpty()) {
-      released = List.copyOf(pendingReleases);
-      pendingReleases.clear();
+  /** 持有连接锁时把动作排到最外层 {@link #unlockClose()} 之后；未持锁时立即执行。 */
+  void runAfterUnlock(Runnable action) {
+    if (closeLock.isHeldByCurrentThread()) {
+      pendingActions.add(action);
+    } else {
+      action.run();
     }
-    closeLock.unlock();
-    releaseSubscriptions(released);
   }
 
-  /** Explicit refresh does not create a subscription. */
+  /** 释放 closeLock；最外层释放后逐个执行排队动作，全部执行后抛出首个异常并附带其余异常。 */
+  void unlockClose() {
+    List<Runnable> actions = List.of();
+    if (closeLock.getHoldCount() == 1 && !pendingActions.isEmpty()) {
+      actions = List.copyOf(pendingActions);
+      pendingActions.clear();
+    }
+    closeLock.unlock();
+    runAll(actions);
+  }
+
+  private static void runAll(List<Runnable> actions) {
+    Throwable fatal = null;
+    for (Runnable action : actions) {
+      try {
+        action.run();
+      } catch (RuntimeException | Error error) {
+        if (fatal == null) {
+          fatal = error;
+        } else {
+          fatal.addSuppressed(error);
+        }
+      }
+    }
+    rethrow(fatal);
+  }
+
+  private static void rethrow(Throwable fatal) {
+    if (fatal instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    if (fatal instanceof Error error) {
+      throw error;
+    }
+  }
+
+  /**
+   * Explicit refresh does not create a subscription; Hub calls happen outside the connection lock.
+   */
   void refresh(ResourceKey resource) {
     StudioPrincipal actor = connection.isClosed() ? null : connection.recheckAuthentication();
     if (actor == null) {
       return;
     }
     boolean thread = resource.kind() == ResourceKind.THREAD;
+    boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
     final ActiveSubscription subscription;
     lockClose();
     try {
       if (connection.isClosed()) {
         return;
       }
-      boolean chatSpace =
-          resource.kind() == ResourceKind.CHAT_SPACE
-              || resource.kind() == ResourceKind.CHAT_SPACE_TREE
-              || resource.kind() == ResourceKind.CHAT_SPACES;
-      if (!thread && resource.kind() != ResourceKind.THREAD_TREE && !chatSpace) {
+      if (!thread && !threadTree) {
         enqueueResourceError(
             EventFrameCodec.INVALID_REFRESH_RESOURCE,
             "refresh is not supported for this resource",
@@ -470,18 +501,20 @@ final class ClientEventSubscriptions {
       connection.authorizationFailed(error);
       return;
     }
+    if (!readable) {
+      deny(resource, subscription);
+      return;
+    }
+    boolean requested =
+        thread
+            ? hub.requestThreadSnapshot(subscription.handle())
+            : hub.requestThreadTreeSnapshot(subscription.handle());
+    if (requested) {
+      return;
+    }
     lockClose();
     try {
-      if (connection.isClosed() || subscriptions.get(resource) != subscription) {
-        return;
-      }
-      if (!readable) {
-        deny(resource, subscription);
-      } else if (!(thread
-          ? hub.requestThreadSnapshot(subscription.handle())
-          : resource.kind() == ResourceKind.THREAD_TREE
-              ? hub.requestThreadTreeSnapshot(subscription.handle())
-              : hub.requestChatSpaceRefresh(resource))) {
+      if (!connection.isClosed() && subscriptions.get(resource) == subscription) {
         enqueueResourceError(
             thread ? EventFrameCodec.THREAD_SNAPSHOT_FAILED : EventFrameCodec.TREE_SNAPSHOT_FAILED,
             thread
@@ -709,18 +742,16 @@ final class ClientEventSubscriptions {
     };
   }
 
-  /** 在 closeLock 内清空全部订阅状态并返回需在锁外释放的句柄；持锁重入时延迟到最外层 unlock。 */
-  List<ActiveSubscription> detachAll() {
+  /** 在 closeLock 内清空全部订阅状态，并把释放句柄的动作排到最外层解锁之后。 */
+  void detachAll() {
     List<ActiveSubscription> released = List.copyOf(subscriptions.values());
     subscriptions.clear();
     chatSpaceTreeStates.clear();
     threadTreeStates.clear();
     overflowedSnapshotVersions.clear();
-    if (closeLock.getHoldCount() > 1) {
-      pendingReleases.addAll(released);
-      return List.of();
+    if (!released.isEmpty()) {
+      runAfterUnlock(() -> releaseSubscriptions(released));
     }
-    return released;
   }
 
   void releaseSubscriptions(List<ActiveSubscription> released) {
@@ -736,11 +767,6 @@ final class ClientEventSubscriptions {
         }
       }
     }
-    if (fatal instanceof RuntimeException runtime) {
-      throw runtime;
-    }
-    if (fatal instanceof Error error) {
-      throw error;
-    }
+    rethrow(fatal);
   }
 }

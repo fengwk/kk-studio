@@ -8,7 +8,6 @@ import {
 } from '@/platform/app-events/connection'
 import type { ApplicationEventChannelFactory } from '@/platform/app-events/channel'
 import type {
-  ApplicationEventChatSpaceResource,
   ApplicationEventConnectionIdentity,
   ApplicationEventIdeUse,
   FileGrantIntent,
@@ -277,15 +276,6 @@ export class ApplicationEventManager {
     return this.connection.send({ type: 'refresh', resource })
   }
 
-  /** Request a subscribed ChatSpace invalidation hint; the feature rereads its HTTP source. */
-  requestChatSpaceRefresh(resource: ApplicationEventChatSpaceResource): boolean {
-    const entry = this.subscriptions.get(resourceKey(resource))
-    if (entry == null || entry.refs.size === 0 || entry.suspended) {
-      return false
-    }
-    return this.connection.send({ type: 'refresh', resource })
-  }
-
   /** 请求已订阅执行树资源的强制权威快照；不增减本地或 wire refcount。 */
   requestResourceRefresh(resource: Extract<ApplicationEventResource, { kind: 'thread-tree' }>): boolean {
     const entry = this.subscriptions.get(resourceKey(resource))
@@ -500,7 +490,7 @@ export class ApplicationEventManager {
   private clearSubscribedCursors(): void {
     for (const entry of this.subscriptions.values()) {
       entry.subscribedCursor = null
-      if (entry.resource.kind === 'thread-tree') entry.recoveringTree = false
+      if (entry.resource.kind === 'thread-tree' || entry.resource.kind === 'chat-space-tree') entry.recoveringTree = false
     }
   }
 
@@ -592,8 +582,8 @@ export class ApplicationEventManager {
       if (entry == null || entry.suspended) {
         return
       }
-      if (message.resource.kind === 'thread-tree') entry.recoveringTree = false
-      if (message.code === 'SUBSCRIBE_FAILED' || message.code === 'RESOURCE_NOT_SUBSCRIBED' || message.code === 'RESOURCE_NOT_FOUND') {
+      if (message.resource.kind === 'thread-tree' || message.resource.kind === 'chat-space-tree') entry.recoveringTree = false
+      if (message.code === 'RESOURCE_NOT_SUBSCRIBED' || message.code === 'RESOURCE_NOT_FOUND') {
         entry.subscribedCursor = null
       }
       this.notifyListeners(entry, (listener) => {

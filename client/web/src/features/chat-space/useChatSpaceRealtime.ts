@@ -9,6 +9,7 @@ import { applyChatSpaceTreeDelta } from './chat-space-tree-query'
 import { getChatSpaceTree } from './chat-space-api'
 
 type SnapshotRecovery = { controller: AbortController; through?: string; needsFollowUp: boolean }
+type RecoveryStatus = 'idle' | 'failed' | 'retrying'
 
 /** ChatSpace metadata remains a separate resource; the directory is projected from its tree stream. */
 export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void) {
@@ -18,28 +19,27 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
   const cursorRef = useRef<{ spaceId: string; cursor?: string }>({ spaceId })
   const restartingRef = useRef(false)
   const snapshotRecoveryRef = useRef<SnapshotRecovery | undefined>(undefined)
-  const missedThroughRef = useRef<string | undefined>(undefined)
   const accessLostRef = useRef(false)
-  const [snapshotRecoveryFailed, setSnapshotRecoveryFailed] = useState(false)
-  const [snapshotRecoveryLoading, setSnapshotRecoveryLoading] = useState(false)
+  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>('idle')
   const reportAccessLost = () => {
     if (accessLostRef.current) return
     accessLostRef.current = true
-    snapshotRecoveryRef.current?.controller.abort()
+    abortSnapshotRecovery()
     onAccessLost?.()
   }
+  const abortSnapshotRecovery = useCallback(() => {
+    snapshotRecoveryRef.current?.controller.abort()
+    snapshotRecoveryRef.current = undefined
+  }, [])
   useEffect(() => {
     cursorRef.current = { spaceId }
     restartingRef.current = false
     accessLostRef.current = false
-    missedThroughRef.current = undefined
-    setSnapshotRecoveryFailed(false)
-    setSnapshotRecoveryLoading(false)
+    setRecoveryStatus('idle')
     return () => {
-      snapshotRecoveryRef.current?.controller.abort()
-      snapshotRecoveryRef.current = undefined
+      abortSnapshotRecovery()
     }
-  }, [spaceId])
+  }, [abortSnapshotRecovery, spaceId])
 
   const invalidateMetadata = () => query.invalidateQueries({
     queryKey: chatSpaceKeys.space(spaceId),
@@ -54,11 +54,14 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     },
   })
 
-  const restartTree = useCallback(() => {
-    if (restartingRef.current) return
+  const restartBaseline = useCallback(() => {
     restartingRef.current = true
     events.restartResource({ kind: 'chat-space-tree', id: spaceId })
   }, [events, spaceId])
+  const restartTree = useCallback(() => {
+    if (restartingRef.current) return
+    restartBaseline()
+  }, [restartBaseline])
   const saveSnapshot = useCallback((snapshot: ChatSpaceTreeDTO, cursor: string, allowOlder = restartingRef.current) => {
     const cached = query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))
     const current = cursorRef.current.spaceId === spaceId ? cursorRef.current.cursor ?? cached?.treeVersion : cached?.treeVersion
@@ -69,31 +72,32 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
   }, [query, spaceId])
   const recoverSnapshot = useCallback(function recoverSnapshot() {
     if (snapshotRecoveryRef.current != null) return
-    const recovery: SnapshotRecovery = {
-      controller: new AbortController(), through: missedThroughRef.current, needsFollowUp: false,
-    }
+    const recovery: SnapshotRecovery = { controller: new AbortController(), needsFollowUp: false }
     snapshotRecoveryRef.current = recovery
-    setSnapshotRecoveryLoading(true)
     const { signal } = recovery.controller
     void getChatSpaceTree(spaceId, signal).then(snapshot => {
       if (signal.aborted) return
       saveSnapshot(snapshot, snapshot.treeVersion, false)
-      missedThroughRef.current = undefined
-      setSnapshotRecoveryFailed(false)
+      setRecoveryStatus('idle')
       if (recovery.through != null && BigInt(snapshot.treeVersion) < BigInt(recovery.through)) restartTree()
     }, error => {
       if (!signal.aborted) {
         console.error('ChatSpace tree snapshot recovery failed', error)
-        missedThroughRef.current = recovery.through
-        setSnapshotRecoveryFailed(true)
+        restartingRef.current = false
+        setRecoveryStatus('failed')
       }
     }).finally(() => {
       if (snapshotRecoveryRef.current !== recovery) return
       snapshotRecoveryRef.current = undefined
       if (!signal.aborted && recovery.needsFollowUp) recoverSnapshot()
-      else setSnapshotRecoveryLoading(false)
     })
   }, [spaceId, saveSnapshot, restartTree])
+  const retrySnapshotRecovery = useCallback(() => {
+    abortSnapshotRecovery()
+    restartingRef.current = false
+    setRecoveryStatus('retrying')
+    restartBaseline()
+  }, [abortSnapshotRecovery, restartBaseline])
 
   useResourceSync(treeResource, {
     sync: () => undefined,
@@ -104,12 +108,16 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
       if (cached != null) cursorRef.current = { spaceId, cursor: cached.treeVersion }
       return cached?.treeVersion
     },
+    onSubscribed: () => {
+      abortSnapshotRecovery()
+      restartingRef.current = false
+      setRecoveryStatus('idle')
+    },
     onEvent: (name, data, cursor) => {
       if (name === 'snapshot' && cursor != null) {
-        snapshotRecoveryRef.current?.controller.abort()
+        abortSnapshotRecovery()
         saveSnapshot(data as ChatSpaceTreeDTO, cursor)
-        missedThroughRef.current = undefined
-        setSnapshotRecoveryFailed(false)
+        setRecoveryStatus('idle')
       } else if (name === 'delta' && cursor != null) {
         const recovery = snapshotRecoveryRef.current
         if (recovery != null && !recovery.controller.signal.aborted) {
@@ -137,7 +145,16 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     },
     onError: code => {
       if (code === 'RESOURCE_NOT_FOUND') reportAccessLost()
+      else {
+        abortSnapshotRecovery()
+        restartingRef.current = false
+        setRecoveryStatus('failed')
+      }
     },
   })
-  return { snapshotRecoveryFailed, snapshotRecoveryLoading, retrySnapshotRecovery: recoverSnapshot }
+  return {
+    snapshotRecoveryFailed: recoveryStatus !== 'idle',
+    snapshotRecoveryLoading: recoveryStatus === 'retrying',
+    retrySnapshotRecovery,
+  }
 }

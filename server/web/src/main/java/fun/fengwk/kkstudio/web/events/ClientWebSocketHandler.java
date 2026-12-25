@@ -548,8 +548,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
   }
 
-  private static StudioPrincipal authenticate(
-      StudioAccountService accounts, String token, UUID userId) {
+  static StudioPrincipal authenticate(StudioAccountService accounts, String token, UUID userId) {
     return accounts.authenticate(token).filter(actor -> actor.userId().equals(userId)).orElse(null);
   }
 

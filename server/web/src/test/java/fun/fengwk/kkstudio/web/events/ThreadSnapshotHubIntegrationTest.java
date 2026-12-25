@@ -122,7 +122,9 @@ class ThreadSnapshotHubIntegrationTest {
     Subscription first = hub.subscribe(THREAD_KEY, firstSignals::add, BASE);
     Subscription second = hub.subscribe(THREAD_KEY, secondSignals::add, BASE);
     first.activate();
+    first.requestInitialSnapshot();
     second.activate();
+    second.requestInitialSnapshot();
     assertEquals(1, tasks.size(), "the pending catch-up batch shares the per-thread worker");
     tasks.remove().run();
 
@@ -183,7 +185,9 @@ class ThreadSnapshotHubIntegrationTest {
     Subscription subscription = hub.subscribe(THREAD_KEY, received::add, BASE);
     Subscription sibling = hub.subscribe(THREAD_KEY, ignored -> {}, BASE);
     subscription.activate();
+    subscription.requestInitialSnapshot();
     sibling.activate();
+    sibling.requestInitialSnapshot();
     tasks.remove().run();
     assertTrue(hub.requestThreadSnapshot(subscription));
     tasks.remove().run();
@@ -214,6 +218,7 @@ class ThreadSnapshotHubIntegrationTest {
     hub = createHub(publisher, () -> 8);
     Subscription subscription = hub.subscribe(THREAD_KEY, received::add, BASE);
     subscription.activate();
+    subscription.requestInitialSnapshot();
     tasks.remove().run();
     threadInvalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
     tasks.remove().run();
@@ -242,6 +247,7 @@ class ThreadSnapshotHubIntegrationTest {
     hub = createHub(publisher, () -> 8);
     Subscription subscription = hub.subscribe(THREAD_KEY, received::add, BASE);
     subscription.activate();
+    subscription.requestInitialSnapshot();
     tasks.remove().run();
 
     environmentInvalidation
@@ -272,6 +278,7 @@ class ThreadSnapshotHubIntegrationTest {
     threadInvalidation.get().accept(new HarnessInvalidationChanges.Event.Resync());
     assertTrue(tasks.isEmpty(), "unactivated subscribers are attached only after ACK");
     subscription.activate();
+    subscription.requestInitialSnapshot();
     tasks.remove().run();
 
     assertEquals(List.of(BASE), requested);

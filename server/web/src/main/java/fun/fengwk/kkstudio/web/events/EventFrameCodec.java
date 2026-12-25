@@ -37,8 +37,8 @@ import java.util.UUID;
  *
  * <p>客户端 subscribe 可为 Thread 提供 {@code afterEntryId}、ChatSpace tree 提供 canonical 十进制 {@code
  * afterTreeVersion}、thread-tree 提供 lowercase SHA-256 hex {@code afterTreeCursor}。refresh 只允许已订阅的
- * thread、thread-tree、chat-space tree、chat-space 或 chat-spaces 资源。所有帧字段集精确。服务端 event cursor 对
- * Canvas/ChatSpace tree 是 canonical 非负十进制，对 thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
+ * thread 或 thread-tree 资源。所有帧字段集精确。服务端 event cursor 对 Canvas/ChatSpace tree 是 canonical 非负十进制，对
+ * thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
  *
  * <p>Thread-tree snapshot event 使用顶层 opaque cursor 且 data 为 {@code {nodes:[...]}}；delta event 使用顶层
  * cursor 且 data 为 {@code {fromCursor,nodes,removedThreadIds}}。cursor 是完整 actor-visible DTO 列表的规范化
@@ -541,7 +541,7 @@ final class EventFrameCodec {
   /**
    * 编码 {@code snapshot-ref} 帧：单帧放不下的权威快照按资源逻辑交付，正文由客户端回读 HTTP 权威事实。
    *
-   * <p>Thread 必须传入真实 DTO {@code version}（{@code version} 是顶层字段，与 {@code resource} 同级）；执行树不允许携带
+   * <p>Thread 必须传入真实 DTO {@code version}（{@code version} 是顶层字段，与 {@code resource} 同级）；两种树都不允许携带
    * {@code version}。缺失或越界的 {@code version} 是编码错误，绝不合成替代值。
    */
   String snapshotRef(ResourceKey resource, Long version) {
@@ -558,7 +558,7 @@ final class EventFrameCodec {
       throw new IllegalArgumentException("thread snapshot-ref version must be non-negative");
     }
     if (!thread && version != null) {
-      throw new IllegalArgumentException("thread-tree snapshot-ref must not carry a version");
+      throw new IllegalArgumentException("tree snapshot-ref must not carry a version");
     }
     ObjectNode node = NODES.objectNode();
     node.put("type", "snapshot-ref");

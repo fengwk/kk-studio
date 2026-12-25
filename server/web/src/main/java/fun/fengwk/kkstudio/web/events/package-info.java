@@ -14,13 +14,16 @@
  *
  * <pre>{@code
  * {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<canonical UUID>"}}
+ * {"type":"subscribe","resource":{"kind":"thread","id":"<canonical UUID>"},"afterEntryId":"<canonical UUID>"}
  * {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<canonical UUID>"},"afterTreeVersion":"<canonical decimal>"}
  * {"type":"subscribe","resource":{"kind":"thread-tree","id":"<canonical UUID>"},"afterTreeCursor":"<lowercase SHA-256 hex>"}
- * {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"chat-spaces"}}
+ * {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
  * {"type":"unsubscribe","resource":{...}}
- * {"type":"refresh","resource":{"kind":"thread-tree"|"chat-space"|"chat-space-tree","id":"<canonical UUID>"}}
- * {"type":"refresh","resource":{"kind":"chat-spaces"}}
- * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
+ * {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<canonical UUID>"}}
+ * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","publicKey":"<base64url>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
+ * {"type":"file-grant","mode":"upload","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","environmentId":"<canonical UUID>","cwd":"<string>","operationId":"<canonical UUID>","sessionId"|"createKey":"<canonical UUID>"}
+ * {"type":"file-grant","mode":"read","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","operationId":"<canonical UUID>","receiptId":"<canonical UUID>"}
+ * {"type":"p2p-offer","signalId":"<canonical UUID>","environmentId":"<canonical UUID>","daemonInstanceId":"<canonical UUID>","publicKey":"<base64url>","offer":"<SDP>"}
  * }</pre>
  *
  * <p>{@code ide-use} 至多 64 项，viewId 唯一。已绑定项精确包含示例中的四个字段；pending 项把 bindingEpoch 换成 action 与该动作的输入：
@@ -29,41 +32,56 @@
  * 围栏字段显式 null 非法。每个连接固定一个 browserSessionId；同 revision 相同内容幂等， 更高 revision 原子替换。ACK 的 intents 每项对应一条
  * pending；持续登记的相同意图保留初次接受的 intentRevision。
  *
+ * <p>{@code file-grant} 的 upload 必须且只能提供 sessionId 或 createKey 之一；{@code p2p-offer} 的 publicKey 是
+ * 32 字节公钥的无填充 base64url，offer 不超过单帧 16384 字节。
+ *
  * <p>服务端帧：
  *
  * <pre>{@code
  * {"type":"subscribed","resource":{...},"cursor":"<resource cursor>"}
- * {"type":"event","resource":{...},"name":"version"|"realtime"|"changed"|"revision"|"snapshot"|"delta","data":{...},"cursor":"<resource cursor>"}
+ * {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed"|"revision","data":{...},"cursor"?:{...}}
  * {"type":"resync","resource":{...}}
  * {"type":"snapshot-ref","resource":{"kind":"thread","id":"<canonical UUID>"},"version":"<canonical decimal>"}
- * {"type":"snapshot-ref","resource":{"kind":"thread-tree","id":"<canonical UUID>"}}
+ * {"type":"snapshot-ref","resource":{"kind":"thread-tree"|"chat-space-tree","id":"<canonical UUID>"}}
  * {"type":"heartbeat"}
  * {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<canonical UUID>","claimId":"<canonical UUID>","intentRevision":"<positive decimal>"}]}
+ * {"type":"file-grant-result","requestId":"<canonical UUID>","grant":{"environmentId":"<canonical UUID>","daemonInstanceId":"<string>","daemonPublicKey":"<base64url>","p2p":null|{"stunUrls":["<string>"]}}}
+ * {"type":"file-grant-result","requestId":"<canonical UUID>","status":"DENIED"|"OFFLINE"|"EXPIRED"|"UNAVAILABLE"|"INVALID_METADATA"|"FAILED"}
+ * {"type":"p2p-answer","signalId":"<canonical UUID>","answer":"<SDP>"}
+ * {"type":"p2p-answer","signalId":"<canonical UUID>","failure":"<string>"}
  * {"type":"error","code":"<string>","message":"<string>","resource"?:{...}}
  * }</pre>
  *
- * <p>{@code subscribed} 的 {@code cursor} 是订阅建立时的资源游标：Thread snapshot 与提示型资源固定为 {@code 0}；Canvas
- * revision / ChatSpace tree_version 是 canonical 十进制；thread-tree cursor 是 actor-visible 完整 DTO 列表的
- * canonical JSON SHA-256 lowercase hex。ChatSpace 与 thread-tree 的缓存恢复只从同一 actor/资源的精确基线派生聚合
- * delta；未知或已淘汰的基线返回 {@code resync}。thread-tree snapshot event 的 {@code data} 固定为 {@code
- * {nodes:[HarnessThreadTreeNodeDTO]}} 并带顶层 cursor；delta event 的 data 精确为 {@code
- * {fromCursor,nodes,removedThreadIds}}。Hub 在 ACK 后才释放激活前缓冲的通知，WebSocket 基线或补差帧顺序位于 ACK 之后。{@code
- * refresh} 只允许对当前连接已订阅的 thread-tree、ChatSpace、ChatSpace tree 和 ChatSpaces 资源使用，不改变引用计数；对
- * thread-tree 强制发送当前 snapshot baseline，对 ChatSpace 类资源发出权威回读提示。不支持的资源回 {@code
- * INVALID_REFRESH_RESOURCE}，未订阅资源回 {@code RESOURCE_NOT_SUBSCRIBED}。快照投影或投递失败回资源级 {@code
- * TREE_SNAPSHOT_FAILED}，不自动 resync 重试。Chat Space 与 Chat Spaces 事件作为提示，客户端回读权威空间端点。ChatSpace tree
- * 首次订阅发送完整 DTO snapshot；带 {@code afterTreeVersion} 重连 时仅当 actor-space 缓存包含该 cursor
- * 的基线才发送从该版本到当前权威投影的聚合 delta，否则发送 {@code resync}。Delta cursor 是当前 {@code treeVersion}，data 精确包含
- * {@code fromCursor}、{@code groups}、{@code items}、{@code removedGroupIds} 与 {@code
- * removedItemIds}。缓存按 actor 与空间隔离且有界；unsubscribe 会释放连接订阅基线，resubscribe 不带 cursor 会建立新 snapshot。
+ * <p>{@code subscribed} 的 {@code cursor} 是订阅建立时的资源游标：Thread 与提示型资源（actor-threads、interactions、
+ * environments、chat-space、chat-spaces）固定为 {@code 0}；Canvas revision / ChatSpace tree_version 是
+ * canonical 十进制； thread-tree cursor 是 actor-visible 完整 DTO 列表的 canonical JSON SHA-256 lowercase
+ * hex。事件名不含 {@code version}： Thread 为 snapshot|realtime，Canvas 为 revision，提示型资源为 changed，两种树为
+ * snapshot|delta。Canvas 与两种树的 event 必带前进后的 cursor；Thread 与提示型资源事件不带 cursor，realtime 的 data 是非数组
+ * JSON 对象。actor-threads、environments、 chat-space、chat-spaces 的 changed data 为 {@code
+ * {}}，interactions 的 changed data 为 {@code {"rootThreadId":"<canonical UUID>"}}。
+ *
+ * <p>ChatSpace tree 与 thread-tree 的缓存恢复只从同一 actor/资源的精确基线派生聚合 delta；未知或已淘汰的基线返回 {@code
+ * resync}。thread-tree snapshot event 的 {@code data} 固定为 {@code {nodes:[HarnessThreadTreeNodeDTO]}}
+ * 并带顶层 cursor；delta event 的 data 精确为 {@code {fromCursor,nodes,removedThreadIds}}。ChatSpace tree
+ * snapshot event 的 {@code data} 为完整 {@code ChatSpaceTreeDTO}，cursor 与 {@code treeVersion} 相等；delta
+ * event 的 cursor 是当前 {@code treeVersion}，data 精确包含 {@code fromCursor}、{@code groups}、{@code
+ * items}、{@code removedGroupIds} 与 {@code removedItemIds}。缓存按 actor 与空间隔离且有界；unsubscribe 会释放连接订阅基线，
+ * resubscribe 不带 cursor 会建立新 snapshot。Hub 在 ACK 后才释放激活前缓冲的通知，WebSocket 基线或补差帧顺序位于 ACK 之后。
+ *
+ * <p>{@code refresh} 只允许对当前连接已订阅的 thread 与 thread-tree 使用，不改变引用计数；thread 强制请求完整权威快照， thread-tree
+ * 强制发送当前 snapshot baseline。不支持的资源回 {@code INVALID_REFRESH_RESOURCE}，未订阅资源回 {@code
+ * RESOURCE_NOT_SUBSCRIBED}。资源级错误还包括 {@code RESOURCE_NOT_FOUND}、{@code
+ * THREAD_SNAPSHOT_FAILED}（Thread 权威快照无法生成或请求）与 {@code
+ * TREE_SNAPSHOT_FAILED}（树快照投影或投递失败）；这些错误只影响对应资源，不自动 resync 重试，保留事件流。Chat Space 与 Chat Spaces
+ * 事件作为提示，客户端回读权威空间端点。
  *
  * <p>受保护帧在有界 FIFO 的队首重新核验当前登录及资源资格，核验期间仍计入帧数与字节预算。成员移除后仅撤销匹配空间的订阅与尚未提交给传输的帧；已知资源回 {@code
  * RESOURCE_NOT_FOUND}。待办的根提示单独裁决，不撤销全局待办订阅。
  *
  * <p>{@code snapshot-ref} 表示该资源的权威快照本身超出本连接单帧 UTF-8 预算，正文不在 wire 上：它与 {@code event}
- * 一样是该资源的逻辑交付（订阅仍有效），客户端必须回读权威 HTTP 事实。Thread 的 {@code version} 是顶层字段，取 快照的真实 DTO version（canonical
- * 非负十进制）而非合成 cursor；执行树不带 {@code version}。单帧放不下不等于发送积压，
- * 物理连接与其他资源不受影响，可发送的后续快照照常投递；只有队列帧数或待发字节总量越界才是真实过载。
+ * 一样是该资源的逻辑交付（订阅仍有效），客户端必须回读权威 HTTP 事实。Thread 的 {@code version} 是顶层字段，取快照的真实 DTO version（canonical
+ * 非负十进制）而非合成 cursor；两种树不带 {@code version}。Thread 同一订阅的同版本只提示一次，正常快照或 unsubscribe
+ * 清除去重记录。单帧放不下不等于发送积压，物理连接与其他资源不受影响，可发送的后续快照照常投递；只有队列帧数或待发字节总量越界才是真实过载。
  *
  * <p>非法帧返回 {@code INVALID_FRAME} 并终止事件流。发送积压或等待 Mux 发送超时以 {@code BACKPRESSURE}
  * 重置事件流；浏览器重连并重新订阅。未知资源与 {@code ide-use} 冲突只返回相应错误，保留事件流。底层连接由 Mux 保活。
