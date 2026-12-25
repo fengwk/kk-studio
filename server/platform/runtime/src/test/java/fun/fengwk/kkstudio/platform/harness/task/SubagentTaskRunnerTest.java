@@ -32,7 +32,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -113,7 +112,14 @@ class SubagentTaskRunnerTest {
     when(runtime.findLatestChildJoin(any()))
         .thenAnswer(
             call ->
-                Optional.of(join(parentThreadId, call.getArgument(0), "0".repeat(64), AGENT, 10)));
+                Optional.of(
+                    join(
+                        invocationId,
+                        parentThreadId,
+                        call.getArgument(0),
+                        "0".repeat(64),
+                        AGENT,
+                        10)));
   }
 
   private SubagentTaskRunner runner(SubagentConfig config) {
@@ -402,9 +408,8 @@ class SubagentTaskRunnerTest {
 
     SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
 
-    assertEquals(sessionId, acceptance.childSessionId());
     assertEquals(childThreadId, acceptance.childThreadId());
-    assertFalse(acceptance.replayed());
+    assertEquals(invocationId, acceptance.jobId());
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
     ArgumentCaptor<AcceptancePreflight> preflight =
         ArgumentCaptor.forClass(AcceptancePreflight.class);
@@ -422,9 +427,8 @@ class SubagentTaskRunnerTest {
     assertEquals(ThreadKind.SUBAGENT, accepted1.kind());
     assertEquals(JoinDelivery.NOTIFY_PARENT, accepted1.delivery());
     assertEquals(invocationId, accepted1.ticketId());
-    // 源 prompt 与票据同一批命令：恰好一条可信调用方 CUSTOM_MESSAGE。
-    assertEquals(1, accepted1.commands().size());
-    assertTrue(accepted1.commands().get(0).payload() instanceof CustomMessageCommandPayload);
+    // 源输入是携带用户提示的 USER_MESSAGE 占位命令。
+    assertTrue(accepted1.command().payload() instanceof UserMessageCommandPayload);
 
     // 未显式给出 max_turns 时用 policy 默认；额度按 config 快照冻结，0 表示不设树级上限。
     assertEquals(parentHeadEntryId, accepted1.expectedParentHeadEntryId());
@@ -432,7 +436,7 @@ class SubagentTaskRunnerTest {
     assertEquals(request(null, null).requestHash(), accepted1.requestHash());
     when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
     List<NewThreadCommand> prepared =
-        preflight.getValue().prepare(mock(Session.class), accepted1.commands(), List.of());
+        preflight.getValue().prepare(mock(Session.class), List.of(accepted1.command()), List.of());
     UserMessageCommandPayload payload =
         assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
     TurnIdentity childIdentity = payload.identity();
@@ -443,7 +447,7 @@ class SubagentTaskRunnerTest {
     assertEquals(
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/turn/"),
         childIdentity.turnId());
-    assertEquals(accepted1.commands().getFirst().requestHash(), prepared.getFirst().requestHash());
+    assertEquals(accepted1.command().requestHash(), prepared.getFirst().requestHash());
     assertEquals(3, accepted1.budget().maxDepth());
     assertEquals(4, accepted1.budget().maxConcurrentChildren());
     assertEquals(Integer.MAX_VALUE, accepted1.budget().maxConcurrentThreads());
@@ -467,7 +471,9 @@ class SubagentTaskRunnerTest {
     verify(runtime).spawn(spawn.capture(), preflight.capture());
     when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
     List<NewThreadCommand> prepared =
-        preflight.getValue().prepare(mock(Session.class), spawn.getValue().commands(), List.of());
+        preflight
+            .getValue()
+            .prepare(mock(Session.class), List.of(spawn.getValue().command()), List.of());
     UserMessageCommandPayload payload =
         assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
     assertEquals(List.of(rootAgentId, parentAgentId), payload.identity().delegationPath());
@@ -490,7 +496,7 @@ class SubagentTaskRunnerTest {
     // 命令幂等键由 invocation + 槽位稳定派生，重放才能精确命中同一批命令。
     UUID expectedKey =
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/command/0/");
-    assertEquals(expectedKey, command.getValue().commands().get(0).idempotencyKey());
+    assertEquals(expectedKey, command.getValue().command().idempotencyKey());
   }
 
   @Test
@@ -523,13 +529,18 @@ class SubagentTaskRunnerTest {
     when(runtime.findJoin(invocationId))
         .thenReturn(
             Optional.of(
-                join(parentThreadId, childThreadId, request(null, null).requestHash(), AGENT, 10)));
+                join(
+                    invocationId,
+                    parentThreadId,
+                    childThreadId,
+                    request(null, null).requestHash(),
+                    AGENT,
+                    10)));
 
     SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
 
-    assertTrue(acceptance.replayed());
+    assertEquals(invocationId, acceptance.jobId());
     assertEquals(childThreadId, acceptance.childThreadId());
-    assertEquals(childSessionId, acceptance.childSessionId());
     verify(runtime, never()).spawn(any(), any());
     verify(runtime, never()).getThreadSnapshot(parentThreadId);
   }
@@ -541,7 +552,13 @@ class SubagentTaskRunnerTest {
     when(runtime.findJoin(invocationId))
         .thenReturn(
             Optional.of(
-                join(parentThreadId, childThreadId, request(7, null).requestHash(), AGENT, 7)));
+                join(
+                    invocationId,
+                    parentThreadId,
+                    childThreadId,
+                    request(7, null).requestHash(),
+                    AGENT,
+                    7)));
 
     List<SubagentTaskRequest> otherDelegations =
         List.of(
@@ -613,7 +630,13 @@ class SubagentTaskRunnerTest {
     when(runtime.findJoin(invocationId))
         .thenReturn(
             Optional.of(
-                join(parentThreadId, childThreadId, request(null, null).requestHash(), AGENT, 10)));
+                join(
+                    invocationId,
+                    parentThreadId,
+                    childThreadId,
+                    request(null, null).requestHash(),
+                    AGENT,
+                    10)));
     ThreadSnapshot child = mock(ThreadSnapshot.class);
     when(child.thread())
         .thenReturn(
@@ -637,8 +660,9 @@ class SubagentTaskRunnerTest {
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
 
     // 默认值从 10 变成 99：请求 hash 不含运行期默认值，回放仍然成立。
-    assertTrue(
-        acceptAsync(runner(new SubagentConfig(3, 4, 0, 99)), request(null, null)).replayed());
+    assertEquals(
+        childThreadId,
+        acceptAsync(runner(new SubagentConfig(3, 4, 0, 99)), request(null, null)).childThreadId());
     verify(runtime, never()).spawn(any(), any());
   }
 
@@ -686,10 +710,8 @@ class SubagentTaskRunnerTest {
     assertEquals(childThreadId, command.getValue().threadId());
     assertNull(command.getValue().sessionId());
     assertEquals(9L, command.getValue().continuation().expectedNextCommandSequence());
-    List<NewThreadCommand> commands = command.getValue().commands();
-    assertEquals(1, commands.size());
     // 续接只追加 prompt，不会重设 child agent 或任务设置。
-    assertTrue(commands.getFirst().payload() instanceof CustomMessageCommandPayload);
+    assertTrue(command.getValue().command().payload() instanceof UserMessageCommandPayload);
   }
 
   @Test
@@ -699,7 +721,14 @@ class SubagentTaskRunnerTest {
     SubagentTaskRequest original = request(null, childThreadId);
     when(runtime.findJoin(invocationId))
         .thenReturn(
-            Optional.of(join(parentThreadId, childThreadId, original.requestHash(), AGENT, 10)));
+            Optional.of(
+                join(
+                    invocationId,
+                    parentThreadId,
+                    childThreadId,
+                    original.requestHash(),
+                    AGENT,
+                    10)));
     SubagentTaskRequest changedAgent =
         new SubagentTaskRequest(
             invocationId,
@@ -838,7 +867,13 @@ class SubagentTaskRunnerTest {
         .thenReturn(Optional.empty())
         .thenReturn(
             Optional.of(
-                join(parentThreadId, childThreadId, request(null, null).requestHash(), AGENT, 10)));
+                join(
+                    invocationId,
+                    parentThreadId,
+                    childThreadId,
+                    request(null, null).requestHash(),
+                    AGENT,
+                    10)));
     ThreadSnapshot child = mock(ThreadSnapshot.class);
     when(child.thread())
         .thenReturn(
@@ -863,8 +898,8 @@ class SubagentTaskRunnerTest {
 
     SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
 
-    // 只提交一次；第二次循环按 join 回放，不产生部分重放也不会重复入队 prompt。
-    assertTrue(acceptance.replayed());
+    // 只提交一次；第二次循环按 join 回放，不重复入队 prompt。
+    assertEquals(invocationId, acceptance.jobId());
     verify(runtime, times(1)).spawn(any(), any());
   }
 
@@ -932,24 +967,6 @@ class SubagentTaskRunnerTest {
             () -> acceptAsync(runner(config()), request(null, null)));
     assertTrue(goneParent.getMessage().contains("no longer attached"), goneParent.getMessage());
 
-    // 回放路径上子 Thread 已消失：无法解析子 Session，必须报出明确的 not found。
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    when(runtime.findJoin(invocationId))
-        .thenReturn(
-            Optional.of(
-                join(parentThreadId, childThreadId, request(null, null).requestHash(), AGENT, 10)));
-    doThrow(DomainException.notFound("thread", "child gone"))
-        .when(runtime)
-        .getThreadSnapshot(childThreadId);
-    SubagentTaskRejectedException replayedMissingChild =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertTrue(
-        replayedMissingChild.getMessage().contains("was not found"),
-        replayedMissingChild.getMessage());
-
     verify(runtime, never()).spawn(any(), any());
   }
 
@@ -992,30 +1009,6 @@ class SubagentTaskRunnerTest {
             () -> acceptAsync(runner(config()), request(null, null)));
     assertSame(missing, rejected.getCause());
     assertTrue(rejected.getMessage().contains("no longer attached"));
-  }
-
-  @Test
-  void domainMissingReplayChildIsNotSwallowed() {
-    // 既有票据回放仍需解析子 Session，不存在时保留原始 not-found cause。
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    when(runtime.findJoin(invocationId))
-        .thenReturn(
-            Optional.of(
-                join(parentThreadId, childThreadId, request(null, null).requestHash(), AGENT, 10)));
-    DomainException missing = DomainException.notFound("thread", "gone");
-    doThrow(missing).when(runtime).getThreadSnapshot(childThreadId);
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertSame(missing, rejected.getCause());
-    DomainException other = DomainException.validation("thread", "invalid");
-    doThrow(other).when(runtime).getThreadSnapshot(childThreadId);
-    assertSame(
-        other,
-        assertThrows(
-            DomainException.class, () -> acceptAsync(runner(config()), request(null, null))));
   }
 
   @Test
@@ -1174,9 +1167,14 @@ class SubagentTaskRunnerTest {
   }
 
   private static ThreadJoin join(
-      UUID parentThreadId, UUID childThreadId, String requestHash, String agent, Integer maxTurns) {
+      UUID joinId,
+      UUID parentThreadId,
+      UUID childThreadId,
+      String requestHash,
+      String agent,
+      Integer maxTurns) {
     return new ThreadJoin(
-        UUID.randomUUID(),
+        joinId,
         requestHash,
         parentThreadId,
         childThreadId,

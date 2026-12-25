@@ -86,7 +86,7 @@ class PostgresqlCancelledChildAgentNameTest {
                     AgentMessage.user("child work"), identity, null, null, null)));
     SpawnTestSupport.acceptAndJoin(
         runtime,
-        new Child(UUID.randomUUID(), childThread, parent.threadId(), List.of(prompt)),
+        new Child(UUID.randomUUID(), childThread, parent.threadId(), prompt),
         branchSettings(),
         Ticket.task(
             UUID.randomUUID(),

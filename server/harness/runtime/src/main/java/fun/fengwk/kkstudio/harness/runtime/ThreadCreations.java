@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -29,7 +28,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -52,7 +50,6 @@ final class ThreadCreations {
       UUID rootThreadId,
       String threadName,
       BranchSettings rootSettings,
-      boolean yoloEnabled,
       ThreadKind kind,
       ThreadConstraints constraints,
       String creationRequestHash,
@@ -74,7 +71,7 @@ final class ThreadCreations {
             creationRequestHash,
             threadName,
             rootThreadId,
-            yoloEnabled ? Objects.requireNonNull(submittedBy, "submittedBy") : null,
+            null,
             kind,
             constraints,
             ThreadExecutionControl.RUNNABLE,
@@ -136,7 +133,6 @@ final class ThreadCreations {
     if (!cutEntry.sessionId().equals(request.sessionId())) {
       throw new IllegalArgumentException("compaction cut entry belongs to a different Session");
     }
-    requireLegalForkBoundary(cutEntry);
     boolean cutOnParentPath =
         tx.entries().loadPath(parent.headEntryId()).entries().stream()
             .anyMatch(entry -> entry.id().equals(branch.startEntryId()));
@@ -172,8 +168,7 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    NewThreadCommand prepared =
-        prepareSingle(preflight, session(tx, thread), request.commands().getFirst());
+    NewThreadCommand prepared = prepareSingle(preflight, session(tx, thread), request.command());
     ThreadInputs.accept(
         tx,
         thread,
@@ -265,9 +260,9 @@ final class ThreadCreations {
                     "entry is not a turn end on the source path"));
   }
 
-  /** Derives the initial Session name from the trailing user-like command's first nonblank text. */
+  /** Derives the initial Session name from the user message's first nonblank text. */
   static String initialSessionName(NewThreadCommand command, UUID sessionId) {
-    AgentMessage message = userMessage(command);
+    AgentMessage message = ((UserMessageCommandPayload) command.payload()).message();
     for (AgentMessageContent content : message.contents()) {
       if (content instanceof TextMessageContent text) {
         String name = Names.sessionNameFromUserText(text.text());
@@ -295,21 +290,5 @@ final class ThreadCreations {
 
   private static Session session(HarnessStore.Transaction tx, ThreadState thread) {
     return tx.sessions().find(thread.sessionId()).orElseThrow();
-  }
-
-  /** Requires a closed ROOT or TURN_END fork boundary. */
-  private static void requireLegalForkBoundary(Entry startEntry) {
-    if (startEntry.payload().type().isRoot() || startEntry.payload() instanceof TurnEndPayload) {
-      return;
-    }
-    throw DomainException.validation(
-        "startEntry", "start entry " + startEntry.id() + " is not a legal fork boundary");
-  }
-
-  private static AgentMessage userMessage(NewThreadCommand command) {
-    if (command.payload() instanceof UserMessageCommandPayload payload) {
-      return payload.message();
-    }
-    return ((CustomMessageCommandPayload) command.payload()).message();
   }
 }

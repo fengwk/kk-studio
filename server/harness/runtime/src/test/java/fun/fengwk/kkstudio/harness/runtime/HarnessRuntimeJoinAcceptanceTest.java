@@ -463,9 +463,8 @@ class HarnessRuntimeJoinAcceptanceTest {
                 baseline.threadId(),
                 null,
                 settings(),
-                List.of(customMsgCmd),
+                customMsgCmd,
                 new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
-                false,
                 Ticket.task(TestIds.id(124), null, null, HASH, "assistant", null, 3, 3, 3)),
             AcceptancePreflight.IDENTITY);
     List<ThreadCommand> queued =
@@ -519,13 +518,11 @@ class HarnessRuntimeJoinAcceptanceTest {
               parentId,
               null,
               settings(),
-              List.of(
-                  new NewThreadCommand(
-                      payload,
-                      TestIds.id(base + 6),
-                      ThreadCommandPayloadJsonCodec.requestHash(payload))),
+              new NewThreadCommand(
+                  payload,
+                  TestIds.id(base + 6),
+                  ThreadCommandPayloadJsonCodec.requestHash(payload)),
               new SpawnRequest.Continuation(stopped.headEntryId(), stopped.nextCommandSequence()),
-              false,
               Ticket.task(TestIds.id(base + 50), null, null, HASH, "assistant", null, 10, 10, 10)),
           AcceptancePreflight.IDENTITY);
     }
@@ -603,14 +600,13 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void initialCreationReplayRejectsTamperedRequestHashes() {
     NewThreadCommand initCmd = userMessageCommand(TestIds.id(134), "initial message");
-    Child source = new Child(TestIds.id(135), TestIds.id(136), null, List.of(initCmd));
+    Child source = new Child(TestIds.id(135), TestIds.id(136), null, initCmd);
     Ticket ticket = request(137, null, null);
     acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY);
 
     NewThreadCommand tamperedHashCmd =
         new NewThreadCommand(initCmd.payload(), TestIds.id(134), "b".repeat(64));
-    Child tamperedSource =
-        new Child(TestIds.id(135), TestIds.id(136), null, List.of(tamperedHashCmd));
+    Child tamperedSource = new Child(TestIds.id(135), TestIds.id(136), null, tamperedHashCmd);
     DomainException hashError =
         assertThrows(
             DomainException.class,
@@ -619,7 +615,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), hashError.reason());
 
     // Replaying the same thread under a different session ID conflicts with its original creation.
-    Child reusedThread = new Child(TestIds.id(999), TestIds.id(136), null, List.of(initCmd));
+    Child reusedThread = new Child(TestIds.id(999), TestIds.id(136), null, initCmd);
     DomainException reuseError =
         assertThrows(
             DomainException.class,
@@ -645,7 +641,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     UUID secondInvocation = TestIds.id(905);
     Ticket second =
         Ticket.task(secondInvocation, parentId, parentHead, HASH, "assistant", 3, 3, 2, 3);
-    List<NewThreadCommand> continuation = List.of(userMessageCommand(TestIds.id(906), "more work"));
+    NewThreadCommand continuation = userMessageCommand(TestIds.id(906), "more work");
 
     assertThrows(
         DomainException.class,
@@ -699,11 +695,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             TestIds.id(4000),
             TestIds.id(4002),
             settings,
-            List.of(rootCommand),
+            rootCommand,
             null,
             null,
             null,
-            false,
             new ThreadConstraints(1_000, false),
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
@@ -722,11 +717,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             TestIds.id(4005),
             TestIds.id(4006),
             settings,
-            List.of(childCommand),
+            childCommand,
             root.id(),
             root.headEntryId(),
             null,
-            false,
             new ThreadConstraints(2_000, true),
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
@@ -748,11 +742,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             child.id(),
             null,
             settings,
-            List.of(resumedCommand),
+            resumedCommand,
             root.id(),
             root.headEntryId(),
             new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-            false,
             ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.NOTIFY_PARENT,
@@ -855,11 +848,10 @@ class HarnessRuntimeJoinAcceptanceTest {
         child.id(),
         null,
         settings(),
-        List.of(command),
+        command,
         parent,
         parentHead,
         new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
@@ -881,11 +873,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             missingThread,
             null,
             settings(),
-            List.of(command),
+            command,
             null,
             null,
             new SpawnRequest.Continuation(TestIds.id(4903), 1),
-            false,
             ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
@@ -905,36 +896,26 @@ class HarnessRuntimeJoinAcceptanceTest {
 
   /** 统一 spawn 在写任何行前复用 accept 的 batch 形状规则；非法批次必须是参数错误而不是 ClassCast 或部分写入。 */
   @Test
-  void spawnRejectsInvalidBatchShapesBeforeAnyWrite() {
-    NewThreadCommand first = userMessageCommand(TestIds.id(5001), "first");
-    NewThreadCommand second = userMessageCommand(TestIds.id(5002), "second");
+  void spawnRejectsNonUserLikeCommandBeforeAnyWrite() {
     NewThreadCommand notice = notificationCommand(TestIds.id(5003));
-
-    assertSpawnRejected(List.of(first, second));
-    assertSpawnRejected(List.of(notice));
-    assertSpawnRejected(List.of(first, notice));
-  }
-
-  private void assertSpawnRejected(List<NewThreadCommand> commands) {
-    UUID sessionId = TestIds.id(5100 + commands.size());
-    UUID threadId = TestIds.id(5200 + commands.size());
-    UUID ticketId = TestIds.id(5300 + commands.size());
+    UUID sessionId = TestIds.id(5100);
+    UUID threadId = TestIds.id(5200);
+    UUID ticketId = TestIds.id(5300);
     SpawnRequest request =
         new SpawnRequest(
             threadId,
             sessionId,
             settings(),
-            commands,
+            notice,
             null,
             null,
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
             ticketId,
-            commands.getFirst().requestHash(),
+            notice.requestHash(),
             "Agent execution",
             null);
 

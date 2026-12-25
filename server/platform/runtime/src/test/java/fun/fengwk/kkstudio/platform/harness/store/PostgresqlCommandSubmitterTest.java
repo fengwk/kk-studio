@@ -607,15 +607,11 @@ class PostgresqlCommandSubmitterTest {
             child,
             UUID.randomUUID(),
             branchSettings(),
-            List.of(
-                new NewThreadCommand(
-                    new UserMessageCommandPayload(message("child")),
-                    UUID.randomUUID(),
-                    "a".repeat(64))),
+            new NewThreadCommand(
+                new UserMessageCommandPayload(message("child")), UUID.randomUUID(), "a".repeat(64)),
             parent,
             current.headEntryId(),
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,

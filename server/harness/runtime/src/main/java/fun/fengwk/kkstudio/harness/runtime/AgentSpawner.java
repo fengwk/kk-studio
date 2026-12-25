@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -99,7 +98,10 @@ public final class AgentSpawner {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(preflight, "preflight");
     Objects.requireNonNull(driverRegistry, "driverRegistry");
-    NewThreadCommand command = singleCommand(request);
+    NewThreadCommand command = request.command();
+    if (!isUserLike(command)) {
+      throw DomainException.validation("command", "SpawnRequest command must be a user-like input");
+    }
     if (request.continuation() == null && request.settings().execution() != null) {
       driverRegistry.validate(request.settings().execution());
     }
@@ -112,10 +114,9 @@ public final class AgentSpawner {
               request.threadId(),
               request.parentThreadId(),
               request.settings(),
-              request.yoloEnabled(),
               request.kind(),
               request.constraints(),
-              request.commands());
+              command);
       SpawnTickets.admit(tx, request, true);
       ThreadState thread =
           ThreadCreations.createSameSessionBranchWithThread(
@@ -154,10 +155,9 @@ public final class AgentSpawner {
             request.threadId(),
             request.settings(),
             parentId,
-            request.yoloEnabled(),
             request.kind(),
             request.constraints(),
-            request.commands());
+            command);
     ThreadState existing = tx.threads().find(request.threadId()).orElse(null);
     if (existing != null) {
       return replayNew(tx, request, command, existing, creationRequestHash);
@@ -172,7 +172,6 @@ public final class AgentSpawner {
             rootThreadId,
             request.title() == null ? Names.rootThreadName() : request.title(),
             request.settings(),
-            request.yoloEnabled(),
             request.kind(),
             effective,
             creationRequestHash,
@@ -285,15 +284,6 @@ public final class AgentSpawner {
             tx.now());
     SpawnTickets.register(tx, request, thread.id(), inserted.sequence());
     return tx.threads().find(thread.id()).orElseThrow();
-  }
-
-  private static NewThreadCommand singleCommand(SpawnRequest request) {
-    List<NewThreadCommand> commands = request.commands();
-    if (commands.size() != 1 || !isUserLike(commands.getFirst())) {
-      throw DomainException.validation(
-          "commands", "SpawnRequest command must be exactly one user-like input");
-    }
-    return commands.getFirst();
   }
 
   private static boolean isUserLike(NewThreadCommand command) {

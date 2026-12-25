@@ -113,14 +113,12 @@ class PostgresqlJoinAcceptanceRollbackTest {
         sessionId,
         childThreadId,
         parentThreadId,
-        List.of(
-            new NewThreadCommand(
+        new NewThreadCommand(
+            new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null, null, null),
+            UUID.randomUUID(),
+            ThreadCommandPayloadJsonCodec.requestHash(
                 new UserMessageCommandPayload(
-                    AgentMessage.user(prompt), identity, null, null, null),
-                UUID.randomUUID(),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new UserMessageCommandPayload(
-                        AgentMessage.user(prompt), identity, null, null, null)))));
+                    AgentMessage.user(prompt), identity, null, null, null))));
   }
 
   private static Ticket joinRequest(
@@ -576,12 +574,11 @@ class PostgresqlJoinAcceptanceRollbackTest {
         sessionId,
         threadId,
         parentThreadId,
-        List.of(
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)),
-                commandKey,
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new UserMessageCommandPayload(AgentMessage.user(prompt))))));
+        new NewThreadCommand(
+            new UserMessageCommandPayload(AgentMessage.user(prompt)),
+            commandKey,
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(AgentMessage.user(prompt)))));
   }
 
   private static void awaitOrFail(CountDownLatch latch) {

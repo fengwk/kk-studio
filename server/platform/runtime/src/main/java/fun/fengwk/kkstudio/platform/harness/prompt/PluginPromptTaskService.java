@@ -7,7 +7,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -149,8 +148,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     }
     var settings = settingsMaterializer.materialize(actorUserId, agentId, selectedAgent.name());
     // request hash 只基于 durable-safe 的文本/媒体占位形态计算：瞬时流与宿主消息结构不进入 command codec。
-    CustomMessageCommandPayload payload =
-        new CustomMessageCommandPayload(placeholderMessage(systemText, contents));
+    UserMessageCommandPayload payload =
+        new UserMessageCommandPayload(placeholderMessage(systemText, contents));
     NewThreadCommand command =
         new NewThreadCommand(
             payload,
@@ -162,7 +161,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
             taskId,
             derivedId(taskId, "session"),
             settings,
-            List.of(command),
+            command,
             preflight(
                 taskId,
                 actorUserId,
@@ -175,7 +174,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
             null,
             null,
             null,
-            false,
             new SpawnRequest.Budget(null, 1, 1, Integer.MAX_VALUE),
             command.requestHash(),
             "Run plugin prompt",
@@ -290,9 +288,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       List<PluginPromptContent> contents) {
     return (session, commands, copiedEntries) -> {
       if (commands.size() != 1
-          || !(commands.getFirst().payload() instanceof CustomMessageCommandPayload)) {
-        throw new IllegalStateException(
-            "prompt task acceptance received an unexpected command batch");
+          || !(commands.getFirst().payload() instanceof UserMessageCommandPayload)) {
+        throw new IllegalStateException("prompt task acceptance received an unexpected command");
       }
       Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
       if (lockedAgent == null

@@ -354,11 +354,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             childThreadId,
             childSessionId,
             new BranchSettings(childSnapshot.agentId(), childSnapshot.executionOverride()),
-            List.of(identifiedChildPrompt),
+            identifiedChildPrompt,
             parentThreadId,
             headEntryId(parentThreadId),
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
@@ -391,11 +390,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             UUID.randomUUID(),
             new BranchSettings(
                 grandchildSnapshot.agentId(), grandchildSnapshot.executionOverride()),
-            List.of(grandchildPrompt),
+            grandchildPrompt,
             childThreadId,
             headEntryId(childThreadId),
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
@@ -1598,7 +1596,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         var replayed =
             productionRunner.accept(
                 SubagentTaskRequest.parseArguments(HarnessJson.STRICT, jobId, parentId, call));
-        assertTrue(replayed.replayed());
+        assertEquals(jobId, replayed.jobId());
         assertEquals(job.childThreadId(), replayed.childThreadId());
       }
       if (mode.equals("RESTART")) {
@@ -1715,8 +1713,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 "async-task-call");
         var replay = productionRunner.accept(appendedRequest);
         assertTrue(replay.appended());
-        assertTrue(replay.replayed());
         assertEquals(jobId, replay.jobId());
+        assertEquals(job.childThreadId(), replay.childThreadId());
         UUID appendInvocationId = appendedRequest.invocationId();
         assertThrows(
             IllegalArgumentException.class,
@@ -2026,7 +2024,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       if (appendedRequest != null) {
         var replayAfterCompletion = productionRunner.accept(appendedRequest);
         assertTrue(replayAfterCompletion.appended());
-        assertTrue(replayAfterCompletion.replayed());
+        assertEquals(job.childThreadId(), replayAfterCompletion.childThreadId());
         assertEquals(jobId, replayAfterCompletion.jobId());
         assertEquals(
             1,
@@ -2431,11 +2429,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         threadId,
         sessionId,
         new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
-        List.of(withFrozenIdentity(source, expectedParentHeadEntryId)),
+        withFrozenIdentity(source, expectedParentHeadEntryId),
         parentThreadId,
         expectedParentHeadEntryId,
         null,
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
@@ -2460,11 +2457,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         threadId,
         null,
         new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
-        List.of(withFrozenIdentity(source, expectedParentHeadEntryId)),
+        withFrozenIdentity(source, expectedParentHeadEntryId),
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,

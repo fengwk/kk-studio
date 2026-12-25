@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -132,7 +131,7 @@ class HarnessRuntimeYoloPolicyTest {
         sessionId,
         threadId,
         parentThreadId,
-        List.of(userMessageCommand(TestIds.id(parentThreadId.hashCode()), "child work")));
+        userMessageCommand(TestIds.id(parentThreadId.hashCode()), "child work"));
   }
 
   private static Ticket join(UUID invocationId, UUID parentThreadId, UUID parentHead) {

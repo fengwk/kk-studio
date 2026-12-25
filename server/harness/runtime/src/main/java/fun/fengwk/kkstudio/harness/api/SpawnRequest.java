@@ -7,14 +7,11 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
-import java.util.HashSet;
-import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 /**
- * 统一的 Agent 创建请求（子代理 task、插件 Prompt 任务与压缩共用）：一次「创建（或续用）Agent Thread + 首批输入 + 票据」的全部事实。
+ * 统一的 Agent 创建请求（子代理 task、插件 Prompt 任务与压缩共用）：一次「创建（或续用）Agent Thread + 一条输入 + 票据」的全部事实。
  *
  * <p>身份由调用方预分配以保证幂等：新建 Thread 需要 {@code sessionId} 与 {@code threadId}；续用既有 Thread（task 的 {@code
  * thread_id} 续接、控制器绑定的稳定 Thread）时 {@code sessionId} 为 null，{@code threadId} 指向既有 Thread 并由 {@code
@@ -25,18 +22,16 @@ import java.util.UUID;
  * delivery} 为 {@link JoinDelivery#NOTIFY_PARENT} 时必须给出父 Thread 当前的 head 作为准入 cursor；该交付计入子任务并发额度。
  *
  * @param settings 新 Thread 的 root settings
- * @param commands 首批命令（恰以一条 user-like 输入结尾）
- * @param yoloEnabled 新执行根的初始 YOLO 开关；子 Thread 与续用恒为 false
+ * @param command 本条输入命令
  */
 public record SpawnRequest(
     UUID threadId,
     UUID sessionId,
     BranchSettings settings,
-    List<NewThreadCommand> commands,
+    NewThreadCommand command,
     UUID parentThreadId,
     UUID expectedParentHeadEntryId,
     Continuation continuation,
-    boolean yoloEnabled,
     ThreadConstraints constraints,
     ThreadKind kind,
     JoinDelivery delivery,
@@ -51,11 +46,10 @@ public record SpawnRequest(
       UUID threadId,
       UUID sessionId,
       BranchSettings settings,
-      List<NewThreadCommand> commands,
+      NewThreadCommand command,
       UUID parentThreadId,
       UUID expectedParentHeadEntryId,
       Continuation continuation,
-      boolean yoloEnabled,
       ThreadConstraints constraints,
       ThreadKind kind,
       JoinDelivery delivery,
@@ -68,11 +62,10 @@ public record SpawnRequest(
         threadId,
         sessionId,
         settings,
-        commands,
+        command,
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
-        yoloEnabled,
         constraints,
         kind,
         delivery,
@@ -87,12 +80,12 @@ public record SpawnRequest(
   public SpawnRequest {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(settings, "settings");
+    Objects.requireNonNull(command, "command");
     Objects.requireNonNull(constraints, "constraints");
     Objects.requireNonNull(kind, "kind");
     Objects.requireNonNull(delivery, "delivery");
     Objects.requireNonNull(budget, "budget");
     Objects.requireNonNull(ticketId, "ticketId");
-    commands = requireCommandBatch(commands);
     if (kind == ThreadKind.USER) {
       throw new IllegalArgumentException("user-created threads are accepted via submitTurn");
     }
@@ -105,8 +98,7 @@ public record SpawnRequest(
         && (continuation != null
             || parentThreadId == null
             || kind != ThreadKind.COMPACTION
-            || delivery != JoinDelivery.SETTLE_OWNER_TURN
-            || yoloEnabled)) {
+            || delivery != JoinDelivery.SETTLE_OWNER_TURN)) {
       throw new IllegalArgumentException(
           "same-session branch spawn requires a COMPACTION child settled on its owner turn");
     }
@@ -116,9 +108,6 @@ public record SpawnRequest(
     boolean requiresParentHead = delivery == JoinDelivery.NOTIFY_PARENT;
     if (requiresParentHead != (expectedParentHeadEntryId != null)) {
       throw new IllegalArgumentException("subagent tickets require the parent head cursor");
-    }
-    if (yoloEnabled && (parentThreadId != null || continuation != null)) {
-      throw new IllegalArgumentException("only a new execution root takes the yolo switch");
     }
   }
 
@@ -156,21 +145,5 @@ public record SpawnRequest(
     public static Budget unlimited() {
       return new Budget(null, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
     }
-  }
-
-  private static List<NewThreadCommand> requireCommandBatch(List<NewThreadCommand> commands) {
-    Objects.requireNonNull(commands, "commands");
-    if (commands.isEmpty()) {
-      throw new IllegalArgumentException("commands must not be empty");
-    }
-    List<NewThreadCommand> copied = List.copyOf(commands);
-    Set<UUID> keys = new HashSet<>();
-    for (NewThreadCommand command : copied) {
-      if (!keys.add(command.idempotencyKey())) {
-        throw new IllegalArgumentException(
-            "commands must not contain duplicate idempotencyKey: " + command.idempotencyKey());
-      }
-    }
-    return copied;
   }
 }

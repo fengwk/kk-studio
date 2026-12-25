@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -141,8 +140,7 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   private static SubagentTaskAcceptance appended(TaskAppendReceipt receipt) {
-    return new SubagentTaskAcceptance(
-        receipt.sessionId(), receipt.threadId(), receipt.replayed(), receipt.jobId(), null, true);
+    return new SubagentTaskAcceptance(receipt.threadId(), receipt.jobId(), null, true);
   }
 
   /**
@@ -191,14 +189,8 @@ public class SubagentTaskRunner implements SubagentRunner {
                         childThreadId,
                         requestHash,
                         maxTurns)));
-        UUID childSessionId =
-            child != null
-                ? child.thread().sessionId()
-                : derive(request.invocationId(), CHILD_SESSION_NAMESPACE);
         return new SubagentTaskAcceptance(
-            childSessionId,
             childThreadId,
-            false,
             request.invocationId(),
             request.title() != null
                 ? request.title()
@@ -262,12 +254,7 @@ public class SubagentTaskRunner implements SubagentRunner {
       throw reject("subagent task invocation was already accepted for a different delegation");
     }
     return new SubagentTaskAcceptance(
-        sessionIdOf(runtime, childThreadId),
-        childThreadId,
-        true,
-        existing.invocationId(),
-        existing.title(),
-        false);
+        childThreadId, existing.invocationId(), existing.title(), false);
   }
 
   /**
@@ -294,17 +281,18 @@ public class SubagentTaskRunner implements SubagentRunner {
             config.maxDepth(),
             config.maxConcurrency(),
             config.maxTotalConcurrency() == 0 ? Integer.MAX_VALUE : config.maxTotalConcurrency());
+    NewThreadCommand command =
+        command(
+            request.invocationId(),
+            0,
+            new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
     if (request.resumeThreadId() == null) {
       return new AgentTaskRequest(
           request.invocationId(),
           childThreadId,
           derive(request.invocationId(), CHILD_SESSION_NAMESPACE),
           settings,
-          List.of(
-              command(
-                  request.invocationId(),
-                  0,
-                  new CustomMessageCommandPayload(AgentMessage.user(request.prompt())))),
+          command,
           freeze(
               request,
               parent,
@@ -316,32 +304,24 @@ public class SubagentTaskRunner implements SubagentRunner {
           parent.threadId(),
           parent.headEntryId(),
           null,
-          false,
           budget,
           requestHash,
           request.title(),
           request.toolCallId());
     }
     Objects.requireNonNull(child, "continuation snapshot");
-    List<ThreadCommandPayload> payloads =
-        List.of(new CustomMessageCommandPayload(AgentMessage.user(request.prompt())));
-    List<NewThreadCommand> commands = new ArrayList<>(payloads.size());
-    for (int i = 0; i < payloads.size(); i++) {
-      commands.add(command(request.invocationId(), i, payloads.get(i)));
-    }
     return new AgentTaskRequest(
         request.invocationId(),
         childThreadId,
         null,
         settings,
-        List.copyOf(commands),
+        command,
         freeze(request, parent, prepared, snapshot, preparationJson, child.thread()::headEntryId),
         ThreadKind.SUBAGENT,
         parent.threadId(),
         parent.headEntryId(),
         new SpawnRequest.Continuation(
             child.thread().headEntryId(), child.thread().nextCommandSequence()),
-        false,
         budget,
         requestHash,
         request.title(),
@@ -571,17 +551,6 @@ public class SubagentTaskRunner implements SubagentRunner {
         throw notFound;
       }
       throw reject("subagent task parent thread no longer exists", notFound);
-    }
-  }
-
-  private static UUID sessionIdOf(HarnessRuntime runtime, UUID childThreadId) {
-    try {
-      return runtime.getThreadSnapshot(childThreadId).thread().sessionId();
-    } catch (DomainException notFound) {
-      if (!isMissingThread(notFound)) {
-        throw notFound;
-      }
-      throw reject("subagent thread " + childThreadId + " was not found", notFound);
     }
   }
 

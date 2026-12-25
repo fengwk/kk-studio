@@ -238,9 +238,9 @@ class PluginPromptTaskServiceTest {
     assertEquals(PluginPromptTaskService.invocationId(taskId), target.ticketId());
     assertEquals(SETTINGS, target.settings());
     // 唯一命令是携带可信 system reminder 前缀的 USER 消息。
-    assertEquals(1, command.getValue().commands().size());
     AgentMessage submitted =
-        ((CustomMessageCommandPayload) command.getValue().commands().get(0).payload()).message();
+        assertInstanceOf(UserMessageCommandPayload.class, command.getValue().command().payload())
+            .message();
     assertEquals(AgentMessageRole.USER, submitted.role());
     assertEquals(
         "<system-reminder>\nsystem\n</system-reminder>\n\n",
@@ -252,7 +252,7 @@ class PluginPromptTaskServiceTest {
             ("kk-studio/harness/oneshot/" + taskId).getBytes(StandardCharsets.UTF_8)),
         PluginPromptTaskService.invocationId(taskId),
         "the durable task handle must preserve its join identity");
-    assertEquals(target.requestHash(), command.getValue().commands().get(0).requestHash());
+    assertEquals(target.requestHash(), command.getValue().command().requestHash());
     // Authority and configuration are exact UUIDs from the accepted Canvas operation and plugin
     // config.
     InOrder authorization = inOrder(origins, agents, pluginAgentDependencies, runtime);
@@ -328,11 +328,12 @@ class PluginPromptTaskServiceTest {
         ArgumentCaptor.forClass(AcceptancePreflight.class);
     verify(runtime).spawn(command.capture(), preflight.capture());
     AgentMessage submitted =
-        ((CustomMessageCommandPayload) command.getValue().commands().get(0).payload()).message();
+        assertInstanceOf(UserMessageCommandPayload.class, command.getValue().command().payload())
+            .message();
     assertEquals(1, submitted.contents().size());
     assertEquals("only", ((TextMessageContent) submitted.contents().getFirst()).text());
 
-    NewThreadCommand raw = command.getValue().commands().getFirst();
+    NewThreadCommand raw = command.getValue().command();
     List<NewThreadCommand> prepared =
         preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw), List.of());
     UserMessageCommandPayload preparedPayload =
@@ -373,7 +374,7 @@ class PluginPromptTaskServiceTest {
         ArgumentCaptor.forClass(AcceptancePreflight.class);
     verify(runtime).spawn(command.capture(), preflight.capture());
 
-    NewThreadCommand raw = command.getValue().commands().getFirst();
+    NewThreadCommand raw = command.getValue().command();
     List<NewThreadCommand> prepared =
         preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw), List.of());
 
@@ -422,7 +423,7 @@ class PluginPromptTaskServiceTest {
     ArgumentCaptor<AcceptancePreflight> preflight =
         ArgumentCaptor.forClass(AcceptancePreflight.class);
     verify(runtime).spawn(request.capture(), preflight.capture());
-    NewThreadCommand command = request.getValue().commands().getFirst();
+    NewThreadCommand command = request.getValue().command();
 
     assertThrows(
         IllegalStateException.class,
@@ -490,7 +491,7 @@ class PluginPromptTaskServiceTest {
     ArgumentCaptor<AcceptancePreflight> preflight =
         ArgumentCaptor.forClass(AcceptancePreflight.class);
     verify(runtime).spawn(command.capture(), preflight.capture());
-    NewThreadCommand raw = command.getValue().commands().getFirst();
+    NewThreadCommand raw = command.getValue().command();
 
     assertThrows(
         IllegalStateException.class,
@@ -521,11 +522,9 @@ class PluginPromptTaskServiceTest {
     assertEquals(firstTaskId, replay.threadId());
     assertEquals(first.sessionId(), replay.sessionId());
     assertEquals(first.ticketId(), replay.ticketId());
-    assertEquals(
-        first.commands().getFirst().idempotencyKey(),
-        replay.commands().getFirst().idempotencyKey());
-    String firstHash = first.commands().getFirst().requestHash();
-    String replayHash = replay.commands().getFirst().requestHash();
+    assertEquals(first.command().idempotencyKey(), replay.command().idempotencyKey());
+    String firstHash = first.command().requestHash();
+    String replayHash = replay.command().requestHash();
     assertEquals(firstHash, replayHash);
     assertNotEquals(
         ThreadCommandPayloadJsonCodec.requestHash(

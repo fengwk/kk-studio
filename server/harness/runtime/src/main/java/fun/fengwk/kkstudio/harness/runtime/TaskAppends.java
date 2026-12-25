@@ -56,8 +56,7 @@ final class TaskAppends {
               .filter(join -> join.sourceCommandSequence() < command.sequence())
               .reduce((left, right) -> right)
               .orElseThrow();
-      return Optional.of(
-          new TaskAppendReceipt(original.invocationId(), child.id(), child.sessionId(), true));
+      return Optional.of(new TaskAppendReceipt(original.invocationId(), child.id()));
     }
     if (replayOnly) {
       return Optional.empty();
@@ -93,7 +92,6 @@ final class TaskAppends {
     }
     ThreadInputs.accept(
         tx, child, payload, key, request.requestHash(), identity.actorId(), false, tx.now());
-    return Optional.of(
-        new TaskAppendReceipt(job.invocationId(), child.id(), child.sessionId(), false));
+    return Optional.of(new TaskAppendReceipt(job.invocationId(), child.id()));
   }
 }

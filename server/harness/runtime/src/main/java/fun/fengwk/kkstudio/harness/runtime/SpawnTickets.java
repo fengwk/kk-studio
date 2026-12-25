@@ -17,8 +17,7 @@ import java.util.UUID;
 /**
  * 任务票据（Join）的唯一准入与登记路径：{@link AgentSpawner} 的新建与续用两条路径共用，调用方已持有规范锁序下的全部锁。
  *
- * <p>精确重放核对原票据；新准入先拒绝子 Thread 上未完成的 {@code SETTLE_OWNER_TURN}，再按父状态、父子配额、执行树深度、全局配额裁决。
- * 登记在源命令写入之后插入票据。
+ * <p>精确重放核对原票据；新准入按父状态、父子配额、执行树深度、全局配额裁决。登记在源命令写入之后插入票据。
  */
 final class SpawnTickets {
 
@@ -29,12 +28,8 @@ final class SpawnTickets {
    * 为空表示没有票据（用户直接输入），不做任何裁决。
    */
   static void admit(HarnessStore.Transaction tx, SpawnRequest ticket, boolean creating) {
-    if (ticket == null) {
-      return;
-    }
     UUID childId = ticket.threadId();
     UUID parentId = ticket.parentThreadId();
-    requireNoOwnerSettlement(tx, childId);
     if (ticket.parentThreadId() != null
         && tx.joins().loadIncomplete(childId).stream()
             .anyMatch(join -> Objects.equals(parentId, join.parentThreadId()))) {
@@ -55,14 +50,6 @@ final class SpawnTickets {
     requireDepthQuota(tx, ticket, childId, parentId, creating);
     if (parentId != null && countsAsSubagent(ticket.delivery())) {
       requireGlobalQuota(tx, ticket, childId, parentId);
-    }
-  }
-
-  /** owner 的结算票据不能被续接接管；exact replay 已在调用准入前完成身份校验并返回。 */
-  private static void requireNoOwnerSettlement(HarnessStore.Transaction tx, UUID childId) {
-    if (tx.joins().loadIncomplete(childId).stream()
-        .anyMatch(pending -> pending.delivery() == JoinDelivery.SETTLE_OWNER_TURN)) {
-      throw new IllegalArgumentException("child has an unfinished owner settlement");
     }
   }
 

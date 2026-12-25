@@ -40,7 +40,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -822,7 +821,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 new PluginPromptContent.Text(PROMPT_TEXT), new PluginPromptContent.Media(staged)));
     UUID sessionId = readSessionId(taskId);
 
-    // 持久命令只含 durable-safe 文本与媒体占位，因此可从暂存句柄重建同一条命令并精确比对身份。
+    // 原始输入含 durable-safe 文本与媒体占位，因此可从暂存句柄重建同一原始请求并精确比对指纹。
     NewThreadCommand durable = durablePromptCommand(staged, taskId);
     ThreadState before = runtime.findThreadState(taskId).orElseThrow();
     ThreadState replayed =
@@ -887,9 +886,9 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                         + ">")));
     NewThreadCommand rebuilt =
         new NewThreadCommand(
-            new CustomMessageCommandPayload(message),
+            new UserMessageCommandPayload(message),
             idempotencyKey,
-            ThreadCommandPayloadJsonCodec.requestHash(new CustomMessageCommandPayload(message)));
+            ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)));
     assertEquals(
         durableRequestHash,
         rebuilt.requestHash(),
@@ -910,11 +909,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         taskId,
         sessionId,
         settings,
-        List.of(command),
+        command,
         null,
         null,
         null,
-        false,
         ThreadConstraints.NONE,
         ThreadKind.PLUGIN_TASK,
         JoinDelivery.RECEIPT_ONLY,

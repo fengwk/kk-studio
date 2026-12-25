@@ -402,16 +402,14 @@ class ExecutionExitSettlementTest {
               parentId,
               null,
               StoreTestSupport.branchSettings(),
-              List.of(
-                  new NewThreadCommand(
-                      new UserMessageCommandPayload(AgentMessage.user("resume")),
-                      TestIds.id(91),
-                      ThreadCommandPayloadJsonCodec.requestHash(
-                          new UserMessageCommandPayload(AgentMessage.user("resume"))))),
+              new NewThreadCommand(
+                  new UserMessageCommandPayload(AgentMessage.user("resume")),
+                  TestIds.id(91),
+                  ThreadCommandPayloadJsonCodec.requestHash(
+                      new UserMessageCommandPayload(AgentMessage.user("resume")))),
               current.parentThreadId(),
               null,
               new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-              false,
               ThreadConstraints.NONE,
               ThreadKind.SUBAGENT,
               current.parentThreadId() == null

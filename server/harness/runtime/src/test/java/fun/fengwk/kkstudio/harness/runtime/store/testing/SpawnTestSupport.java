@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -87,19 +86,18 @@ public final class SpawnTestSupport {
   }
 
   /** 新建子 Thread 的来源。 */
-  public record Child(UUID session, UUID thread, UUID parent, List<NewThreadCommand> commands) {}
+  public record Child(UUID session, UUID thread, UUID parent, NewThreadCommand command) {}
 
   public static Child child(int session, int thread, UUID parent) {
     return new Child(
         TestIds.id(session),
         TestIds.id(thread),
         parent,
-        List.of(
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user("prompt")),
-                TestIds.id(session + 1000),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new UserMessageCommandPayload(AgentMessage.user("prompt"))))));
+        new NewThreadCommand(
+            new UserMessageCommandPayload(AgentMessage.user("prompt")),
+            TestIds.id(session + 1000),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(AgentMessage.user("prompt")))));
   }
 
   private static BranchSettings defaultSettings() {
@@ -113,8 +111,7 @@ public final class SpawnTestSupport {
       Ticket ticket,
       AcceptancePreflight preflight) {
     return runtime.spawn(
-        request(
-            source.thread(), source.session(), settings, source.commands(), null, false, ticket),
+        request(source.thread(), source.session(), settings, source.command(), null, ticket),
         (session, commands, copied) ->
             preflight.prepare(session, commands, copied).stream()
                 .map(
@@ -150,33 +147,30 @@ public final class SpawnTestSupport {
   public static ThreadState acceptAndJoin(
       HarnessRuntime runtime,
       UUID threadId,
-      List<NewThreadCommand> commands,
+      NewThreadCommand command,
       SpawnRequest.Continuation continuation,
       Ticket ticket,
       AcceptancePreflight preflight) {
     return runtime.spawn(
-        request(threadId, null, defaultSettings(), commands, continuation, false, ticket),
-        preflight);
+        request(threadId, null, defaultSettings(), command, continuation, ticket), preflight);
   }
 
   public static SpawnRequest request(
       UUID threadId,
       UUID sessionId,
       BranchSettings settings,
-      List<NewThreadCommand> commands,
+      NewThreadCommand command,
       SpawnRequest.Continuation continuation,
-      boolean yoloEnabled,
       Ticket ticket) {
     boolean subagent = ticket.delivery() == JoinDelivery.NOTIFY_PARENT;
     return new SpawnRequest(
         threadId,
         sessionId,
         settings,
-        commands,
+        command,
         ticket.parentThreadId(),
         subagent ? ticket.parentHeadEntryId() : null,
         continuation,
-        yoloEnabled,
         ThreadConstraints.NONE,
         ticket.delivery() == JoinDelivery.SETTLE_OWNER_TURN
             ? ThreadKind.COMPACTION

@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.UUID;
 
 /** STOPPED 且退出尚未确认时拒绝恢复输入；确认后的同一 Thread 可以恢复。 */
@@ -135,11 +134,10 @@ class ExecutionExitResumeTest {
         childId,
         null,
         settings(),
-        List.of(command),
+        command,
         thread.parentThreadId(),
         null,
         new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.SETTLE_OWNER_TURN,

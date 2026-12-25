@@ -57,12 +57,11 @@ class OwnJobsPostgresIntegrationTest {
             UUID.randomUUID(),
             childId,
             parent.threadId(),
-            List.of(
-                new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user("child")),
-                    UUID.randomUUID(),
-                    ThreadCommandPayloadJsonCodec.requestHash(
-                        new UserMessageCommandPayload(AgentMessage.user("child")))))),
+            new NewThreadCommand(
+                new UserMessageCommandPayload(AgentMessage.user("child")),
+                UUID.randomUUID(),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(AgentMessage.user("child"))))),
         Ticket.task(
             invocation,
             parent.threadId(),

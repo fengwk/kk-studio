@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -166,13 +165,12 @@ class AgentTaskServiceTest {
         UUID.randomUUID(),
         cont == null ? UUID.randomUUID() : null,
         SETTINGS,
-        List.of(command),
+        command,
         AcceptancePreflight.IDENTITY,
         ThreadKind.PLUGIN_TASK,
         parentId,
         parentHead,
         cont,
-        false,
         new SpawnRequest.Budget(5, 3, 2, 10),
         HASH,
         "Agent execution",
