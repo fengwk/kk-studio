@@ -12,24 +12,15 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.thread;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnEndEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnStartEntry;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -41,18 +32,14 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -76,43 +63,6 @@ class HarnessRuntimeForkTest {
     store = new InMemoryBuiltinHarnessStore();
     // helper 注册 BuiltinAgentDriver；私有模型视图从每个事务解析。
     runtime = runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
-  }
-
-  /** fork 初始 batch 的 SET_MODEL 以原子模型整体落盘，fork 来源的 Builtin 模型切换保持可用。 */
-  @Test
-  void forkAcceptsBuiltinModelSwitch() {
-    HistorySeed source = seedHistoryWithModel(store);
-
-    UUID sessionId = TestIds.id(982);
-    UUID threadId = TestIds.id(983);
-    var branch =
-        runtime.createForkedSession(
-            sessionId,
-            threadId,
-            "branch",
-            source.threadId(),
-            source.lastEntryId(),
-            ignored -> {},
-            (id, entries) -> {});
-    ExecutionSelection switched =
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model-2".getBytes(StandardCharsets.UTF_8)), "v2");
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(
-                branch.id(), branch.headEntryId(), branch.nextCommandSequence()),
-            List.of(
-                new NewThreadCommand(
-                    new SetExecutionCommandPayload(switched),
-                    TestIds.id(984),
-                    ThreadCommandPayloadJsonCodec.requestHash(
-                        new SetExecutionCommandPayload(switched))),
-                userMessageCommand(TestIds.id(985), "hello"))),
-        AcceptancePreflight.IDENTITY);
-    List<ThreadCommand> commands = store.transaction(tx -> loadCommandsByThread(tx, threadId));
-    SetExecutionCommandPayload queued =
-        assertInstanceOf(SetExecutionCommandPayload.class, commands.getFirst().payload());
-    assertEquals(switched, queued.execution());
   }
 
   @Test

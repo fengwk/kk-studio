@@ -84,21 +84,21 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
   void modelMismatchBecomesDurableFailure() {
     assertMismatchBecomesDurableFailure(
         requestFor(
-            branchSettings()
-                .withExecution(
-                    BuiltinExecution.of(
-                        UUID.nameUUIDFromBytes("other-model".getBytes(StandardCharsets.UTF_8)),
-                        "v1"))));
+            new BranchSettings(
+                branchSettings().agentId(),
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("other-model".getBytes(StandardCharsets.UTF_8)),
+                    "v1"))));
   }
 
   @Test
   void variantMismatchBecomesDurableFailure() {
     assertMismatchBecomesDurableFailure(
         requestFor(
-            branchSettings()
-                .withExecution(
-                    BuiltinExecution.of(
-                        UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v9"))));
+            new BranchSettings(
+                branchSettings().agentId(),
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v9"))));
   }
 
   private void assertMismatchBecomesDurableFailure(ModelRequestSpec mismatchedSpec) {
