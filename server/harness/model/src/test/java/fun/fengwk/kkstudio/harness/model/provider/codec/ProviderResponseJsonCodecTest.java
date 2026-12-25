@@ -43,15 +43,10 @@ class ProviderResponseJsonCodecTest {
       "/fun/fengwk/kkstudio/harness/model/provider/codec/provider-response.json";
   private static final String FIRST_ARGUMENTS = "{\n  \"q\":\"paris\"\n}";
   private static final String SECOND_ARGUMENTS = "{\"city\":\"Paris\", \"units\":\"metric\"}";
-  private static final String RAW_USAGE =
-      "{\n  \"completion_tokens\":20,\n  \"prompt_tokens\":100\n}";
 
   private final ProviderResponseJsonCodec codec = new ProviderResponseJsonCodec();
 
-  /**
-   * 规范 fixture 在一次完整 response 中验证精确的字段顺序、tool-call 顺序、decimal 字符串、null metadata 以及逐字保留的 raw usage
-   * JSON。
-   */
+  /** 规范 fixture 在一次完整 response 中验证精确的字段顺序、tool-call 顺序、decimal 字符串与 null metadata。 */
   @Test
   void roundTripsCompleteResponseAndMatchesCanonicalFixture() {
     ProviderResponse response = canonicalResponse();
@@ -72,7 +67,6 @@ class ProviderResponseJsonCodecTest {
     // 冻结的历史 action 是 durable 事实：非空 action 与 null（无 Tool 语义映射）都必须无损往返。
     assertEquals("look up the capital of paris", decoded.toolCalls().get(0).historyAction());
     assertNull(decoded.toolCalls().get(1).historyAction());
-    assertEquals(RAW_USAGE, decoded.rawUsageJson());
   }
 
   /**
@@ -111,10 +105,9 @@ class ProviderResponseJsonCodecTest {
                 NODES.numberNode(BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE))));
   }
 
-  /** nullable metadata 同时支持显式 string 形态，raw usage 也可以是 ordered array。 */
+  /** nullable metadata 同时支持显式 string 形态。 */
   @Test
-  void roundTripsStringMetadataAndRawUsageArray() {
-    String rawUsageJson = " \n[ {\"cached\":true}, 2 ]\n ";
+  void roundTripsNullableMetadata() {
     ProviderResponse response =
         new ProviderResponse(
             null,
@@ -123,8 +116,7 @@ class ProviderResponseJsonCodecTest {
             GenerationStopReason.COMPLETE,
             new ModelUsage(1, 8, 3, 5, Map.of(3600L, 5L), 6L, 21L),
             "request-7",
-            "priority",
-            rawUsageJson);
+            "priority");
 
     ProviderResponse decoded = codec.decode(codec.encode(response));
 
@@ -133,10 +125,9 @@ class ProviderResponseJsonCodecTest {
     assertEquals("", decoded.thinking());
     assertEquals("request-7", decoded.requestId());
     assertEquals("priority", decoded.serviceTier());
-    assertEquals(rawUsageJson, decoded.rawUsageJson());
   }
 
-  /** String、tool-argument 与 raw-usage JSON 必须拒绝 duplicate field 与 trailing document。 */
+  /** String 与 tool-argument JSON 必须拒绝 duplicate field 与 trailing document。 */
   @Test
   void rejectsDuplicateAndTrailingDocumentsAtStrictJsonBoundaries() {
     ProviderResponse response = canonicalResponse();
@@ -158,22 +149,8 @@ class ProviderResponseJsonCodecTest {
             response.stopReason(),
             response.usage(),
             response.requestId(),
-            response.serviceTier(),
-            response.rawUsageJson());
+            response.serviceTier());
     assertThrows(IllegalArgumentException.class, () -> codec.encode(invalidArguments));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ProviderResponse(
-                response.text(),
-                response.thinking(),
-                response.toolCalls(),
-                response.stopReason(),
-                response.usage(),
-                response.requestId(),
-                response.serviceTier(),
-                "{\"total\":1,\"total\":2}"));
   }
 
   /** Provider block 的顺序与协议原生字段随 invocation response codec 无损往返。 */
@@ -195,7 +172,6 @@ class ProviderResponseJsonCodecTest {
             new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L),
             null,
             null,
-            "{}",
             List.of(),
             null);
 
@@ -252,8 +228,7 @@ class ProviderResponseJsonCodecTest {
             GenerationStopReason.CONTINUE,
             new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L),
             "request-8",
-            null,
-            "{}");
+            null);
 
     assertEquals(continuation, codec.decode(codec.encode(continuation)));
     assertRejected(root -> root.put("stopReason", "CONTINUE"));
@@ -280,10 +255,6 @@ class ProviderResponseJsonCodecTest {
     assertRejected(root -> root.put("requestId", 1));
     assertRejected(root -> root.put("serviceTier", false));
     assertRejected(root -> block(root, 1).putNull("text"));
-    assertRejected(root -> root.putNull("rawUsageJson"));
-    assertRejected(root -> root.put("rawUsageJson", "not-json"));
-    assertRejected(root -> root.put("rawUsageJson", "\"scalar\""));
-    assertRejected(root -> root.put("rawUsageJson", " "));
 
     assertRejected(root -> ((ArrayNode) root.path("blocks")).set(2, NODES.numberNode(1)));
     assertRejected(root -> toolCall(root).put("argumentsJson", "[]"));
@@ -326,8 +297,7 @@ class ProviderResponseJsonCodecTest {
         GenerationStopReason.COMPLETE,
         new ModelUsage(100, 25, 0, 50, Map.of(), 5L, 175L),
         null,
-        null,
-        RAW_USAGE);
+        null);
   }
 
   private static ObjectNode canonicalNode() {
@@ -360,12 +330,11 @@ class ProviderResponseJsonCodecTest {
     return (ObjectNode) root.path("usage");
   }
 
-  /** 自由 JSON 字段（rawUsageJson/argumentsJson）按原始文本搬运，不经过 double。 */
+  /** 自由 JSON 字段（argumentsJson）按原始文本搬运，不经过 double。 */
   @Test
   void preservesRawFreeFormJsonNumberTextWithoutDoubleCoercion() {
     ObjectNode root = canonicalNode();
-    root.put("rawUsageJson", "{\"big\":1e309,\"tiny\":1e-324}");
-    toolCall(root).put("argumentsJson", "{\"big\":1e309}");
+    toolCall(root).put("argumentsJson", "{\"big\":1e309,\"tiny\":1e-324}");
 
     ProviderResponse decoded = codec.decodeNode(root);
     String encoded = codec.encode(decoded);
@@ -392,7 +361,6 @@ class ProviderResponseJsonCodecTest {
             base.usage(),
             base.requestId(),
             base.serviceTier(),
-            base.rawUsageJson(),
             List.of(
                 new ProviderToolCallDiagnostic(0, "call-1", "lookup", "{\"q\":1}", "partial"),
                 new ProviderToolCallDiagnostic(1, null, null, "{}", "dropped")),

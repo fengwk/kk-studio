@@ -173,18 +173,6 @@ class AnthropicHistoryCacheLiveProbeTest {
       throw new AssertionError("classification=" + error.get() + " calls=" + transport.calls);
     }
     assertTrue(result.get() != null, "classification=MISSING_COMPLETION");
-    JsonNode raw = JSON.readTree(result.get().response().rawUsageJson());
-    ObjectNode safe = JSON.createObjectNode();
-    for (String field :
-        List.of(
-            "input_tokens",
-            "output_tokens",
-            "cache_read_input_tokens",
-            "cache_creation_input_tokens")) {
-      if (raw.path(field).isIntegralNumber()) {
-        safe.put(field, raw.path(field).longValue());
-      }
-    }
     var usage = result.get().response().usage();
     System.out.println(
         "group="
@@ -200,9 +188,7 @@ class AnthropicHistoryCacheLiveProbeTest {
             + " write="
             + usage.cacheWriteTokens()
             + " writeByTtl="
-            + usage.cacheWriteByTtl()
-            + " rawUsage="
-            + safe);
+            + usage.cacheWriteByTtl());
     return result.get();
   }
 

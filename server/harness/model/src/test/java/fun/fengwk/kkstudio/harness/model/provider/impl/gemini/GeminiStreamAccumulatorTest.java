@@ -572,7 +572,7 @@ class GeminiStreamAccumulatorTest {
     assertEquals(List.of(new ProviderStreamEvent.TextDelta("partial")), emittedEvents);
   }
 
-  /** 验证 usageMetadata 规范化映射到 ModelUsage，互斥非负，rawUsageJson 无损保留全部字段。 */
+  /** 验证 usageMetadata 规范化映射到 ModelUsage，互斥非负，serviceTier 归一化到响应。 */
   @Test
   void normalizesUsageMetadata_promptOrdinaryAndCached_mutuallyExclusive() throws Exception {
     GeminiStreamAccumulator accumulator = new GeminiStreamAccumulator(request, descriptor, bridge);
@@ -609,14 +609,10 @@ class GeminiStreamAccumulatorTest {
     assertEquals(10L, usage.reasoningTokens());
     assertEquals(125L, usage.providerTotalTokens());
 
-    // 未知字段与 token detail 数组必须无损保留，不只是一份已知计数白名单。
-    assertNotNull(response.rawUsageJson());
-    JsonNode raw = MAPPER.readTree(response.rawUsageJson());
-    assertEquals(MAPPER.readTree(chunk).get("usageMetadata"), raw);
     assertEquals("priority", response.serviceTier());
   }
 
-  /** 测试意图：全部已知计数均使用 long，且仅最新 usage 快照决定 normalized/raw/serviceTier。 */
+  /** 测试意图：全部已知计数均使用 long，且仅最新 usage 快照决定 normalized 与 serviceTier。 */
   @Test
   void retainsLatestLargeUsageSnapshot() throws Exception {
     GeminiStreamAccumulator accumulator = new GeminiStreamAccumulator(request, descriptor, bridge);
@@ -639,7 +635,6 @@ class GeminiStreamAccumulatorTest {
     assertEquals(3_200_000_000L, response.usage().reasoningTokens());
     assertEquals(7_500_000_000L, response.usage().providerTotalTokens());
     assertEquals("flex", response.serviceTier());
-    assertEquals(MAPPER.readTree(latest), MAPPER.readTree(response.rawUsageJson()));
   }
 
   /** 测试意图：坏类型、负数、超出 long 上限及无效 serviceTier 都不能进入 usage；可选计数显式 null 保持 unknown。 */
@@ -714,10 +709,6 @@ class GeminiStreamAccumulatorTest {
     assertNull(response.usage().reasoningTokens());
     assertNull(response.usage().providerTotalTokens());
     assertNull(response.serviceTier());
-    assertEquals(
-        MAPPER.readTree(
-            "{\"promptTokenCount\":3,\"candidatesTokenCount\":0,\"cachedContentTokenCount\":3}"),
-        MAPPER.readTree(response.rawUsageJson()));
   }
 
   /** 意图：验证显式合法的空对象参数 {} 正确保留在 toolCalls 与 block metadata 中，不发生异常。 */
@@ -1327,7 +1318,7 @@ class GeminiStreamAccumulatorTest {
     assertTrue(ex.getMessage().contains("missing complete usage"));
   }
 
-  /** proto3 普通 int32 的零值可省略：最终 usage 对象存在但缺 candidates 时解释为零，原始 JSON 不补字段。 */
+  /** proto3 普通 int32 的零值可省略：最终 usage 对象存在但缺 candidates 时解释为零。 */
   @Test
   void omittedCandidatesAreZeroForThinkingExhaustedMaxTokens() throws Exception {
     GeminiStreamAccumulator accumulator = new GeminiStreamAccumulator(request, descriptor, bridge);
@@ -1340,7 +1331,6 @@ class GeminiStreamAccumulatorTest {
     assertEquals(8L, response.usage().outputTokens());
     assertEquals(8L, response.usage().reasoningTokens());
     assertEquals(20L, response.usage().providerTotalTokens());
-    assertEquals(MAPPER.readTree(usage), MAPPER.readTree(response.rawUsageJson()));
   }
 
   /** promptFeedback 阻断且 usage 省略 candidates/cache 时，按 proto3 零值完成，不要求显式字段。 */
@@ -1356,21 +1346,6 @@ class GeminiStreamAccumulatorTest {
     assertEquals(0L, response.usage().cacheReadTokens());
     assertNull(response.usage().reasoningTokens());
     assertNull(response.usage().providerTotalTokens());
-  }
-
-  /** 显式零与省略零的计费结果相同，但原始 JSON 必须保留显式零，不能互相改写。 */
-  @Test
-  void explicitZeroRemainsDistinctInRawUsage() throws Exception {
-    GeminiStreamAccumulator accumulator = new GeminiStreamAccumulator(request, descriptor, bridge);
-    String usage =
-        "{\"promptTokenCount\":0,\"candidatesTokenCount\":0,\"cachedContentTokenCount\":0}";
-    accumulator.handleEvent(
-        "{\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":" + usage + "}");
-    ProviderResponse response = accumulator.finish().response();
-    assertEquals(0L, response.usage().inputTokens());
-    assertEquals(0L, response.usage().outputTokens());
-    assertEquals(0L, response.usage().cacheReadTokens());
-    assertEquals(MAPPER.readTree(usage), MAPPER.readTree(response.rawUsageJson()));
   }
 
   /** prompt、candidates、cache 的显式 null 不是 proto3 省略，终态必须拒绝。 */
@@ -1460,7 +1435,7 @@ class GeminiStreamAccumulatorTest {
     assertEquals(15L, usage.providerTotalTokens());
   }
 
-  /** 最新快照独立解释：前帧有 candidates 不能填补最终省略值；最终省略按 proto3 为零，原始 JSON 仍只含最终字段。 */
+  /** 最新快照独立解释：前帧有 candidates 不能填补最终省略值；最终省略按 proto3 为零。 */
   @Test
   void finalOmittedCandidatesDoNotInheritPreviousFrame() throws Exception {
     // 场景 A：前帧有 candidatesTokenCount，最终帧缺少 candidatesTokenCount
@@ -1493,7 +1468,6 @@ class GeminiStreamAccumulatorTest {
     ProviderResponse response = accumulator.finish().response();
     assertEquals(12L, response.usage().inputTokens());
     assertEquals(0L, response.usage().outputTokens());
-    assertFalse(MAPPER.readTree(response.rawUsageJson()).has("candidatesTokenCount"));
 
     // 场景 B：前帧有 promptTokenCount，最终帧缺少 promptTokenCount
     GeminiStreamAccumulator accumulator2 = new GeminiStreamAccumulator(request, descriptor, bridge);
@@ -1525,7 +1499,6 @@ class GeminiStreamAccumulatorTest {
     ProviderResponse response2 = accumulator2.finish().response();
     assertEquals(0L, response2.usage().inputTokens());
     assertEquals(8L, response2.usage().outputTokens());
-    assertFalse(MAPPER.readTree(response2.rawUsageJson()).has("promptTokenCount"));
   }
 
   /**
@@ -1555,44 +1528,6 @@ class GeminiStreamAccumulatorTest {
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
   }
 
-  /**
-   * 测试意图：最终 usageMetadata 快照中的未知扩展字段（如嵌套对象、自定义数组、布尔与数字标记等） 必须原样保真保留在 rawUsageJson 中，不得被白名单过滤或丢失。
-   */
-  @Test
-  void rawUsageFinalSnapshotPreservesUnknownFields() throws Exception {
-    GeminiStreamAccumulator accumulator = new GeminiStreamAccumulator(request, descriptor, bridge);
-    String finalUsageJson =
-        """
-        {
-          "promptTokenCount": 20,
-          "candidatesTokenCount": 10,
-          "totalTokenCount": 30,
-          "customBillingInfo": {
-            "accountId": "acc-12345",
-            "tierDetails": ["fast", "extra"]
-          },
-          "experimentalFeatureEnabled": true,
-          "unknownMetric": 999
-        }
-        """;
-    accumulator.handleEvent(
-        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello\"}]},\"finishReason\":\"STOP\"}],"
-            + "\"usageMetadata\":"
-            + finalUsageJson
-            + "}");
-
-    ProviderCompletion completion = accumulator.finish();
-    String rawJson = completion.response().rawUsageJson();
-    assertNotNull(rawJson);
-    JsonNode expected = MAPPER.readTree(finalUsageJson);
-    JsonNode actual = MAPPER.readTree(rawJson);
-    assertEquals(expected, actual);
-    assertTrue(actual.has("customBillingInfo"));
-    assertEquals("acc-12345", actual.path("customBillingInfo").path("accountId").asString(""));
-    assertTrue(actual.path("experimentalFeatureEnabled").asBoolean(false));
-    assertEquals(999, actual.path("unknownMetric").asInt(0));
-  }
-
   /** 2026-10-24 Gemini 代表的真实 usage 数字；候选外壳是合成的，不是完整原始响应。 */
   @Test
   void geminiObservedFinalSnapshotReplacesEarlierUsage() throws Exception {
@@ -1607,7 +1542,6 @@ class GeminiStreamAccumulatorTest {
     assertEquals(111L, response.usage().outputTokens());
     assertEquals(110L, response.usage().reasoningTokens());
     assertEquals(254L, response.usage().providerTotalTokens());
-    assertEquals(fixture.path("last"), MAPPER.readTree(response.rawUsageJson()));
   }
 
   private static ObjectNode syntheticGeminiFrame(JsonNode usage, String finishReason) {

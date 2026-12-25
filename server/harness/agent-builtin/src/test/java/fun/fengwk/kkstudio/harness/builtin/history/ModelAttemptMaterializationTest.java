@@ -448,8 +448,7 @@ class ModelAttemptMaterializationTest {
                 GenerationStopReason.COMPLETE,
                 usage(),
                 null,
-                null,
-                "{}"),
+                null),
             attached.error(),
             attached.resultEntryId(),
             attached.failedAttempts(),
@@ -704,7 +703,6 @@ class ModelAttemptMaterializationTest {
             GenerationStopReason.COMPLETE,
             usage(),
             "request-id",
-            null,
             null);
     return new ModelInvocation(
         id(10L),
@@ -1083,13 +1081,12 @@ class ModelAttemptMaterializationTest {
         GenerationStopReason.COMPLETE,
         usage(),
         null,
-        null,
-        "{}");
+        null);
   }
 
   private static ProviderResponse compactionResponse(String text) {
     return new ProviderResponse(
-        text, "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null, "{}");
+        text, "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null);
   }
 
   private static ModelUsage usage() {

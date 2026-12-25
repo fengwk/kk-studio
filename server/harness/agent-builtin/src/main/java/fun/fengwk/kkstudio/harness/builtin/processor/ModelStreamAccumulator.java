@@ -180,7 +180,6 @@ final class ModelStreamAccumulator {
         response.usage(),
         response.requestId(),
         response.serviceTier(),
-        response.rawUsageJson(),
         response.toolCallDiagnostics(),
         response.decodeDurationMillis());
   }

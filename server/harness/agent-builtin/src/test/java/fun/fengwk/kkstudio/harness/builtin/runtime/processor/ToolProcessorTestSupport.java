@@ -1061,8 +1061,7 @@ public final class ToolProcessorTestSupport {
         calls.isEmpty() ? GenerationStopReason.COMPLETE : GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         "req-1",
-        null,
-        "{}");
+        null);
   }
 
   /** 从 READY / approval null 构造 required undecided approval（WAITING_APPROVAL 前置）。 */

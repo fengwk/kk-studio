@@ -32,7 +32,6 @@ class ProviderResponseTest {
             USAGE,
             "req-1",
             "standard",
-            "{}",
             List.of(diag));
 
     assertEquals(1, resp.toolCalls().size());
@@ -53,7 +52,6 @@ class ProviderResponseTest {
                 USAGE,
                 null,
                 null,
-                "{}",
                 Collections.singletonList(null)));
   }
 
@@ -72,7 +70,6 @@ class ProviderResponseTest {
                 USAGE,
                 null,
                 null,
-                "{}",
                 List.of(diag)));
   }
 
@@ -89,8 +86,7 @@ class ProviderResponseTest {
                 GenerationStopReason.CONTINUE,
                 USAGE,
                 null,
-                null,
-                "{}"));
+                null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -102,7 +98,6 @@ class ProviderResponseTest {
                 USAGE,
                 null,
                 null,
-                "{}",
                 List.of(new ProviderToolCallDiagnostic(0, "c1", "tool_a", "{", "truncated"))));
   }
 
@@ -111,7 +106,7 @@ class ProviderResponseTest {
   void continuationCopyWithToolCallsIsRejected() {
     ProviderResponse continuation =
         new ProviderResponse(
-            "paused", "", List.of(), GenerationStopReason.CONTINUE, USAGE, null, null, "{}");
+            "paused", "", List.of(), GenerationStopReason.CONTINUE, USAGE, null, null);
 
     assertEquals(GenerationStopReason.CONTINUE, continuation.stopReason());
     assertThrows(
@@ -127,7 +122,7 @@ class ProviderResponseTest {
   void validatesOptionalDecodeDuration() {
     ProviderResponse base =
         new ProviderResponse(
-            "text", "thinking", List.of(), GenerationStopReason.COMPLETE, USAGE, null, null, "{}");
+            "text", "thinking", List.of(), GenerationStopReason.COMPLETE, USAGE, null, null);
 
     assertNull(base.decodeDurationMillis());
     assertEquals(0L, base.withDecodeDurationMillis(0L).decodeDurationMillis());
@@ -157,7 +152,6 @@ class ProviderResponseTest {
                 USAGE,
                 null,
                 null,
-                "{}",
                 List.of(),
                 -5L));
   }
@@ -180,7 +174,6 @@ class ProviderResponseTest {
                 USAGE,
                 null,
                 null,
-                "{}",
                 List.of(diagOutOfBounds)));
   }
 
@@ -204,46 +197,6 @@ class ProviderResponseTest {
                 USAGE,
                 null,
                 null,
-                "{}",
                 List.of(diag1, diag2)));
-  }
-
-  @Test
-  void rawUsageJsonRejectsDuplicateKeysAndTrailingTokensWithoutExposingCause() {
-    // 1. 重复 key 拒绝
-    IllegalArgumentException exDuplicate =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                new ProviderResponse(
-                    "",
-                    "",
-                    List.of(),
-                    GenerationStopReason.COMPLETE,
-                    USAGE,
-                    null,
-                    null,
-                    "{\"input_tokens\":10,\"input_tokens\":20}",
-                    List.of()));
-    assertEquals("rawUsageJson must contain JSON", exDuplicate.getMessage());
-    assertNull(exDuplicate.getCause());
-
-    // 2. trailing token 拒绝
-    IllegalArgumentException exTrailing =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                new ProviderResponse(
-                    "",
-                    "",
-                    List.of(),
-                    GenerationStopReason.COMPLETE,
-                    USAGE,
-                    null,
-                    null,
-                    "{\"input_tokens\":10} extra_garbage",
-                    List.of()));
-    assertEquals("rawUsageJson must contain JSON", exTrailing.getMessage());
-    assertNull(exTrailing.getCause());
   }
 }

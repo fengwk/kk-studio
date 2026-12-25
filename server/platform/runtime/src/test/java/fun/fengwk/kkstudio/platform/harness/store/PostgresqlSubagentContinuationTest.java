@@ -454,8 +454,7 @@ class PostgresqlSubagentContinuationTest {
                   template.stopReason(),
                   template.usage(),
                   template.requestId(),
-                  template.serviceTier(),
-                  template.rawUsageJson());
+                  template.serviceTier());
           builtin(store, tx)
               .updateModelInvocation(model.succeed(response, model.streamCheckpoint(), T1));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));

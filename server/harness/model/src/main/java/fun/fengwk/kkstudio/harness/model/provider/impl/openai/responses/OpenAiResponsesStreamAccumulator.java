@@ -363,7 +363,6 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
         OpenAiBackendCapabilities.reliableWriteTtlSeconds(
             descriptor, request.model().modelId(), request.cacheControl().retention());
     ModelUsage modelUsage = usage.toModelUsage(reliableCacheWriteTtl);
-    String rawUsageJson = usage.rawJson();
     List<ProviderContentBlock> responseBlocks = buildResponseBlocks(resolved);
 
     ProviderResponse response =
@@ -373,7 +372,6 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
             modelUsage,
             requestId,
             serviceTier,
-            rawUsageJson,
             Collections.unmodifiableList(resolved.diagnostics()),
             null);
 

@@ -1578,7 +1578,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   "req-1",
                   null,
                   null,
-                  null,
                   null);
           EntryPayload assistantPayload =
               new BuiltinHistoryPayloadMapper()

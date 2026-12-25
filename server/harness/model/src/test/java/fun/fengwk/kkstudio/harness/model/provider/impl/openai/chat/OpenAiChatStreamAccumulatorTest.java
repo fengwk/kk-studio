@@ -948,10 +948,10 @@ class OpenAiChatStreamAccumulatorTest {
   }
 
   @Test
-  @DisplayName("三种 read placement 之标准 nested prompt_tokens_details.cached_tokens 互斥度量与原始 JSON 保持")
+  @DisplayName("三种 read placement 之标准 nested prompt_tokens_details.cached_tokens 互斥度量")
   void testUsageReadPlacementNestedPromptTokensDetails() throws Exception {
     // 测试意图：验证标准 nested prompt_tokens_details.cached_tokens 正确解析为 cacheReadTokens，
-    // 按 ordinaryInput = max(0, prompt_tokens - cacheRead - cacheWrite) 规则互斥扣减，并完整保真 rawUsageJson。
+    // 按 ordinaryInput = max(0, prompt_tokens - cacheRead - cacheWrite) 规则互斥扣减。
     OpenAiChatStreamAccumulator accumulator = createAccumulator();
     accumulator.handleData(
         "{\"choices\":[{\"delta\":{\"content\":\"nested\"},\"finish_reason\":\"stop\"}]}");
@@ -977,17 +977,13 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(60L, usage.inputTokens());
     assertEquals(30L, usage.outputTokens());
     assertEquals(130L, usage.providerTotalTokens());
-
-    JsonNode rawUsage = MAPPER.readTree(completion.response().rawUsageJson());
-    assertEquals(40L, rawUsage.path("prompt_tokens_details").path("cached_tokens").asLong(0L));
   }
 
   @Test
   @DisplayName("三种 read placement 之 DeepSeek 顶层 prompt_cache_hit_tokens 互斥度量与 miss tokens 隔离")
   void testUsageReadPlacementDeepSeekTopLevelHitAndMissMutualExclusion() throws Exception {
     // 测试意图：验证 DeepSeek 风格顶层 prompt_cache_hit_tokens 解析为 cacheReadTokens，
-    // prompt_cache_miss_tokens 作为普通未缓存输入由 ordinaryInput 吸收且绝不误算为 cacheWriteTokens，
-    // rawUsageJson 保留 hit 与 miss 原始事实。
+    // prompt_cache_miss_tokens 作为普通未缓存输入由 ordinaryInput 吸收且绝不误算为 cacheWriteTokens。
     OpenAiChatStreamAccumulator accumulator = createAccumulator();
     accumulator.handleData(
         "{\"choices\":[{\"delta\":{\"content\":\"deepseek\"},\"finish_reason\":\"stop\"}]}");
@@ -1012,17 +1008,13 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(25L, usage.inputTokens());
     assertEquals(20L, usage.outputTokens());
     assertEquals(120L, usage.providerTotalTokens());
-
-    JsonNode rawUsage = MAPPER.readTree(completion.response().rawUsageJson());
-    assertEquals(75L, rawUsage.path("prompt_cache_hit_tokens").asLong(0L));
-    assertEquals(25L, rawUsage.path("prompt_cache_miss_tokens").asLong(0L));
   }
 
   @Test
-  @DisplayName("三种 read placement 之兼容顶层 cached_tokens 互斥度量与 rawUsageJson 保持")
+  @DisplayName("三种 read placement 之兼容顶层 cached_tokens 互斥度量")
   void testUsageReadPlacementTopLevelCachedTokens() throws Exception {
     // 测试意图：验证部分兼容实现（如 Kimi）顶层 cached_tokens 正确解析为 cacheReadTokens，
-    // 完成 ordinaryInput 互斥扣减并保真 rawUsageJson。
+    // 完成 ordinaryInput 互斥扣减。
     OpenAiChatStreamAccumulator accumulator = createAccumulator();
     accumulator.handleData(
         "{\"choices\":[{\"delta\":{\"content\":\"kimi\"},\"finish_reason\":\"stop\"}]}");
@@ -1046,9 +1038,6 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(50L, usage.inputTokens());
     assertEquals(15L, usage.outputTokens());
     assertEquals(95L, usage.providerTotalTokens());
-
-    JsonNode rawUsage = MAPPER.readTree(completion.response().rawUsageJson());
-    assertEquals(30L, rawUsage.path("cached_tokens").asLong(0L));
   }
 
   @Test
@@ -1204,8 +1193,7 @@ class OpenAiChatStreamAccumulatorTest {
   }
 
   @Test
-  @DisplayName(
-      "缺失 total_tokens 时 providerTotalTokens 严格为 null，不合成 prompt+completion，保留原生 rawUsageJson")
+  @DisplayName("缺失 total_tokens 时 providerTotalTokens 严格为 null，不合成 prompt+completion")
   void missingTotalTokensRemainsUnknownWithoutSynthesis() {
     OpenAiChatStreamAccumulator accumulator = createAccumulator();
     accumulator.handleData(
@@ -1220,12 +1208,6 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(25L, usage.outputTokens());
     // 关键断言：缺失 total_tokens 时保持 unknown，不合成 40
     assertNull(usage.providerTotalTokens());
-
-    // 验证 rawUsageJson 原样保留，未合成 total_tokens 字段
-    String rawJson = completion.response().rawUsageJson();
-    assertTrue(rawJson.contains("\"prompt_tokens\":15"));
-    assertTrue(rawJson.contains("\"completion_tokens\":25"));
-    assertFalse(rawJson.contains("total_tokens"));
   }
 
   @Test
@@ -1413,8 +1395,6 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(23L, parsed.reasoningTokens());
     assertTrue(parsed.reasoningTokens() <= parsed.outputTokens());
     assertEquals(73L, parsed.providerTotalTokens());
-    JsonNode raw = MAPPER.readTree(accumulator.finish().response().rawUsageJson());
-    assertEquals(23L, raw.path("completion_tokens_details").path("reasoning_tokens").asLong(0L));
   }
 
   /** 测试意图：仅官方 GPT-5.6+ SHORT 请求能用已生效的默认 30 分钟 TTL 归属 Chat 写入。 */

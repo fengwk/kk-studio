@@ -145,7 +145,6 @@ public abstract class HarnessStoreInvocationContract {
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             "req-blocks",
             null,
-            "{}",
             List.of(),
             null);
 
@@ -2645,8 +2644,7 @@ public abstract class HarnessStoreInvocationContract {
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         "req-1",
-        null,
-        "{}");
+        null);
   }
 
   /** 带冻结 argumentsJson 的 SUCCEEDED response（工具调用参数必须逐字保留进 assistant）。 */
@@ -2659,8 +2657,7 @@ public abstract class HarnessStoreInvocationContract {
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         "req-1",
-        null,
-        "{}");
+        null);
   }
 
   private static ModelRequestSpec compactionRequest() {

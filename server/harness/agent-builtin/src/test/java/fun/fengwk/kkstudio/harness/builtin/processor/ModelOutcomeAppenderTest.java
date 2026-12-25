@@ -142,7 +142,6 @@ class ModelOutcomeAppenderTest {
             GenerationStopReason.COMPLETE,
             new ModelUsage(1, 1, 0, 0, Map.of(), null, null),
             "request-id",
-            null,
             null),
         null,
         null,

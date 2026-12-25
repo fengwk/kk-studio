@@ -199,7 +199,6 @@ final class GeminiStreamAccumulator extends ProviderStreamState {
             usageSnapshot.usage(),
             null,
             usageSnapshot.serviceTier(),
-            usageSnapshot.rawUsageJson(),
             List.of(),
             null);
 

@@ -116,8 +116,7 @@ public final class StoreTestSupport {
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         "req-1",
-        null,
-        "{}");
+        null);
   }
 
   /** SUCCEEDED assistant payload：由同一 request/response 经 mapper 机械派生（strict attach 校验要求全等）。 */

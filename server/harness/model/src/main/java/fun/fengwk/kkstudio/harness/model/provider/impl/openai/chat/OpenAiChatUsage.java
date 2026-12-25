@@ -1,10 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -18,8 +15,6 @@ import java.util.Map;
  */
 final class OpenAiChatUsage {
 
-  private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT_DECIMAL;
-
   private boolean present = false;
   private long promptTokens = 0L;
   private long cachedTokens = 0L;
@@ -27,14 +22,9 @@ final class OpenAiChatUsage {
   private long completionTokens = 0L;
   private Long reasoningTokens = null;
   private Long totalTokens = null;
-  private String rawUsageJson = "{}";
 
   boolean isPresent() {
     return present;
-  }
-
-  String rawUsageJson() {
-    return rawUsageJson;
   }
 
   /** 用一条新的 usage 快照替换此前累积的全部用量事实。 */
@@ -59,13 +49,6 @@ final class OpenAiChatUsage {
                 completionDetails.get("reasoning_tokens"),
                 "completion_tokens_details.reasoning_tokens")
             : null;
-
-    try {
-      rawUsageJson = OBJECT_MAPPER.writeValueAsString(usageNode);
-    } catch (JacksonException exception) {
-      throw new ProviderException(
-          ProviderErrorKind.INVALID_RESPONSE, "cannot preserve provider usage payload");
-    }
   }
 
   /** 缓存读命中：标准 details 优先，其次 DeepSeek 的 prompt cache 命中量，最后是部分厂商的顶层字段。 */

@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -11,31 +9,16 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderJsonHelper;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Anthropic Messages 流的 usage 累积：原始快照按顶层字段合并，normalized 计数与 cache_creation 拆分独立维护。
+ * Anthropic Messages 流的 usage 累积：normalized 计数与 cache_creation 拆分独立维护。
  *
- * <p>原始快照是终态 usage JSON 的基座：官方未知字段（如 {@code server_tool_use}）原样保留，normalized 计数只覆盖同名键。
+ * <p>消息终点只保留归一化计数、cache 写入拆分与 service tier 等契约事实，不保存厂商原始 usage JSON。
  */
 final class AnthropicUsageAccumulator {
 
-  private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
-
   private static final String USAGE_INTEGER_FORMAT = "usage %s must be an integer";
   private static final String USAGE_NEGATIVE_FORMAT = "usage %s must not be negative";
-
-  private static final Set<String> ALLOWED_CACHE_MISS_REASONS =
-      Set.of(
-          "model_changed",
-          "system_changed",
-          "tools_changed",
-          "messages_changed",
-          "previous_message_not_found",
-          "unavailable");
-
-  /** usage 快照的原始累积：按顶层字段合并，保留官方未知字段；normalized 计数在终态覆盖同名键。 */
-  private final ObjectNode rawUsage = NODES.objectNode();
 
   private long inputTokens = 0L;
   private long cacheReadInputTokens = 0L;
@@ -44,31 +27,30 @@ final class AnthropicUsageAccumulator {
   private long cacheCreation1h = 0L;
   private long outputTokens = 0L;
   private boolean hasExplicitCacheBreakdown = false;
+  private boolean hasInputTokens = false;
+  private boolean hasOutputTokens = false;
+  private JsonNode outputTokensDetails = null;
 
   private String serviceTier = null;
-  private String cacheMissReasonType = null;
-  private Long cacheMissedInputTokens = null;
 
-  /** 原始快照是否已同时给出 input/output 计数。 */
+  /** 是否已同时给出 input/output 计数。 */
   boolean hasCompleteUsage() {
-    return rawUsage.has("input_tokens") && rawUsage.has("output_tokens");
+    return hasInputTokens && hasOutputTokens;
   }
 
   String serviceTier() {
     return serviceTier;
   }
 
-  /** 合并一次 usage 快照：官方未知字段原样保留，已知字段按 normalized 口径解析。 */
+  /** 合并一次 usage 快照：已知字段按 normalized 口径解析。 */
   void applySnapshot(JsonNode usageNode) {
-    for (Map.Entry<String, JsonNode> field : usageNode.properties()) {
-      rawUsage.set(field.getKey(), field.getValue().deepCopy());
-    }
-
     if (usageNode.has("input_tokens")) {
       this.inputTokens = usageLong(usageNode.get("input_tokens"), "input_tokens");
+      this.hasInputTokens = true;
     }
     if (usageNode.has("output_tokens")) {
       this.outputTokens = usageLong(usageNode.get("output_tokens"), "output_tokens");
+      this.hasOutputTokens = true;
     }
     if (usageNode.has("cache_read_input_tokens")) {
       this.cacheReadInputTokens =
@@ -86,59 +68,19 @@ final class AnthropicUsageAccumulator {
       }
       this.serviceTier = tierNode.stringValue();
     }
+    if (usageNode.has("output_tokens_details")) {
+      this.outputTokensDetails = usageNode.get("output_tokens_details").deepCopy();
+    }
     extractAndValidateCacheCreationBreakdown(usageNode);
   }
 
-  /** 记录 message_start diagnostics 中可信的 cache miss 原因；未知原因类型不作诊断事实。 */
-  void applyDiagnostics(JsonNode diagnosticsNode) {
-    if (diagnosticsNode == null || diagnosticsNode.isNull()) {
-      return;
-    }
-    if (!diagnosticsNode.isObject()) {
-      throw new ProviderException(
-          ProviderErrorKind.INVALID_RESPONSE, "diagnostics must be an object");
-    }
-    if (!diagnosticsNode.has("cache_miss_reason")) {
-      return;
-    }
-    JsonNode missNode = diagnosticsNode.get("cache_miss_reason");
-    if (!missNode.isObject()) {
-      throw new ProviderException(
-          ProviderErrorKind.INVALID_RESPONSE, "cache_miss_reason must be an object");
-    }
-    JsonNode typeNode = missNode.get("type");
-    if (typeNode == null || !typeNode.isString()) {
-      throw new ProviderException(
-          ProviderErrorKind.INVALID_RESPONSE, "cache_miss_reason type must be a string");
-    }
-    String type = typeNode.stringValue();
-    if (!ALLOWED_CACHE_MISS_REASONS.contains(type)) {
-      return;
-    }
-    this.cacheMissReasonType = type;
-    if (missNode.has("cache_missed_input_tokens")) {
-      this.cacheMissedInputTokens =
-          usageLong(missNode.get("cache_missed_input_tokens"), "cache_missed_input_tokens");
-    }
-  }
-
   /**
-   * 冻结终态 usage：先按 cache_creation 拆分守恒口径收敛 5m/1h，再写回 normalized 计数并交付规范化用量与原始 JSON。
+   * 冻结终态 usage：先按 cache_creation 拆分守恒口径收敛 5m/1h，再交付规范化用量。
    *
    * <p>Anthropic Messages 无原生 total_tokens，不合成虚假总数。
    */
-  AnthropicUsageSnapshot freeze() {
+  ModelUsage freeze() {
     reconcileCacheCreationBreakdown();
-
-    // usage 以原始快照的顶层合并结果为基座：官方未知字段（如 server_tool_use）原样保留，normalized 计数覆盖同名键
-    rawUsage.put("input_tokens", this.inputTokens);
-    rawUsage.put("output_tokens", this.outputTokens);
-    rawUsage.put("cache_read_input_tokens", this.cacheReadInputTokens);
-    rawUsage.put("cache_creation_input_tokens", this.cacheCreationInputTokens);
-    writeCacheCreationBreakdown();
-    writeCacheMissReason();
-
-    String rawUsageJson = rawUsage.toString();
 
     Map<Long, Long> cacheWriteByTtl = new LinkedHashMap<>();
     if (cacheCreation5m > 0) {
@@ -149,16 +91,14 @@ final class AnthropicUsageAccumulator {
     }
 
     Long reasoningTokens = reasoningTokens();
-    ModelUsage usage =
-        new ModelUsage(
-            inputTokens,
-            outputTokens,
-            cacheReadInputTokens,
-            cacheCreationInputTokens,
-            Map.copyOf(cacheWriteByTtl),
-            reasoningTokens,
-            null);
-    return new AnthropicUsageSnapshot(usage, rawUsageJson);
+    return new ModelUsage(
+        inputTokens,
+        outputTokens,
+        cacheReadInputTokens,
+        cacheCreationInputTokens,
+        Map.copyOf(cacheWriteByTtl),
+        reasoningTokens,
+        null);
   }
 
   /** 未显式声明 breakdown 时全部计入 5 分钟档；显式声明时两侧总和必须与顶层计数一致。 */
@@ -181,28 +121,9 @@ final class AnthropicUsageAccumulator {
     }
   }
 
-  /** breakdown 与 miss reason 写回 raw usage，保留官方未知字段。 */
-  private void writeCacheCreationBreakdown() {
-    ObjectNode cacheCreationNode = rawUsage.putObject("cache_creation");
-    cacheCreationNode.put("ephemeral_5m_input_tokens", this.cacheCreation5m);
-    cacheCreationNode.put("ephemeral_1h_input_tokens", this.cacheCreation1h);
-  }
-
-  /** cache miss 原因只在协议给出时写入；缺失计数时省略该子字段。 */
-  private void writeCacheMissReason() {
-    if (this.cacheMissReasonType == null) {
-      return;
-    }
-    ObjectNode missNode = rawUsage.putObject("cache_miss_reason");
-    missNode.put("type", this.cacheMissReasonType);
-    if (this.cacheMissedInputTokens != null) {
-      missNode.put("cache_missed_input_tokens", this.cacheMissedInputTokens);
-    }
-  }
-
   /** thinking tokens 是可选明细，且不得超过输出总量。 */
   private Long reasoningTokens() {
-    JsonNode outputDetails = rawUsage.get("output_tokens_details");
+    JsonNode outputDetails = outputTokensDetails;
     if (outputDetails == null || outputDetails.isNull()) {
       return null;
     }

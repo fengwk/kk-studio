@@ -413,12 +413,9 @@ class AnthropicStreamAccumulatorTest {
     assertEquals("cache_creation tokens breakdown mismatch", ex.getMessage());
   }
 
-  /**
-   * 测试意图：usage 快照中的官方未知字段（server_tool_use 等）必须原样保留在 rawUsageJson 中，normalized 计数仍严格解析并 覆盖同名键；usage
-   * 提供的 service_tier 归一化到 ProviderResponse.serviceTier。
-   */
+  /** 测试意图：usage 提供的 service_tier 归一化到 ProviderResponse.serviceTier，后续快照覆盖先前档位。 */
   @Test
-  void preservesUnknownUsageFieldsAndParsesServiceTier() throws Exception {
+  void parsesServiceTierAcrossSnapshots() throws Exception {
     AnthropicStreamAccumulator accumulator =
         new AnthropicStreamAccumulator(request, descriptor, bridge);
 
@@ -439,15 +436,6 @@ class AnthropicStreamAccumulatorTest {
     assertEquals("priority", response.serviceTier());
     assertEquals(10, response.usage().inputTokens());
     assertEquals(5, response.usage().outputTokens());
-
-    JsonNode rawUsage = JsonMapper.builder().build().readTree(response.rawUsageJson());
-    assertEquals(10, rawUsage.path("input_tokens").asInt(0));
-    assertEquals(5, rawUsage.path("output_tokens").asInt(0));
-    assertEquals("priority", rawUsage.path("service_tier").asString(""));
-    assertEquals(3, rawUsage.path("server_tool_use").path("web_search_requests").asInt(0));
-    assertEquals(7, rawUsage.path("future_counter").asInt(0));
-    // normalized cache 明细照旧补齐
-    assertTrue(rawUsage.path("cache_creation").has("ephemeral_5m_input_tokens"));
   }
 
   /** 测试意图：usage.service_tier 类型非法时显式失败，而不是静默忽略未知形态。 */

@@ -326,7 +326,7 @@ class ModelExecutionFailureConvergenceTest {
 
   private static ProviderResponse response(String text) {
     return new ProviderResponse(
-        text, "", List.of(), GenerationStopReason.COMPLETE, USAGE, "req-1", null, "{}");
+        text, "", List.of(), GenerationStopReason.COMPLETE, USAGE, "req-1", null);
   }
 
   private static LocalExecutionLifecycle wrapping(

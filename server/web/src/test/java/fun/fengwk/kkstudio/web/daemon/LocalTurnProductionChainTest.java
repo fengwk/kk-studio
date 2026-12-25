@@ -2641,7 +2641,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     GenerationStopReason.COMPLETE,
                     usage,
                     null,
-                    null,
                     null);
           } else if (history.contains("<job_result") && history.contains("kind=\"SUBAGENT\"")) {
             boolean revoked = history.contains("Access revoked");
@@ -2653,7 +2652,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     List.of(),
                     GenerationStopReason.COMPLETE,
                     usage,
-                    null,
                     null,
                     null);
           } else if (results.isEmpty()) {
@@ -2668,7 +2666,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                             "{\"title\":\"Review task\",\"subagent_type\":\"local-fixture\",\"prompt\":\"fixture input\"}")),
                     GenerationStopReason.COMPLETE,
                     usage,
-                    null,
                     null,
                     null);
           } else {
@@ -2691,7 +2688,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     List.of(),
                     GenerationStopReason.COMPLETE,
                     usage,
-                    null,
                     null,
                     null);
           }

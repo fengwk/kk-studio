@@ -1967,8 +1967,7 @@ class PostgresqlCompactionChildTest {
         stopReason,
         new ModelUsage(100L, 20L, 0L, 0L, Map.of(), 0L, 120L),
         "req-compaction-child",
-        null,
-        "{}");
+        null);
   }
 
   /** body 进入后保持显式 gate；Stop 的 interrupt 只计数，不释放 gate，也不重置清理超时。 */
@@ -2069,14 +2068,7 @@ class PostgresqlCompactionChildTest {
   private ClosedTurnBaseline seedCompactionReadyClosedTurn(HarnessStore store, ModelUsage usage) {
     ProviderResponse response =
         new ProviderResponse(
-            "assistant reply",
-            "",
-            List.of(),
-            GenerationStopReason.COMPLETE,
-            usage,
-            "req-1",
-            null,
-            "{}");
+            "assistant reply", "", List.of(), GenerationStopReason.COMPLETE, usage, "req-1", null);
     String firstHistoricalUser = "historical user " + "h".repeat(50_000);
     PostgresqlThreadProcessorTestSupport.AdmittedRoot admitted =
         PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, firstHistoricalUser);
@@ -2404,8 +2396,7 @@ class PostgresqlCompactionChildTest {
                   GenerationStopReason.COMPLETE,
                   new ModelUsage(100L, 20L, 0L, 0L, Map.of(), 0L, 120L),
                   "req-compaction-child",
-                  null,
-                  "{}");
+                  null);
           builtin(store, tx)
               .updateModelInvocation(model.succeed(response, model.streamCheckpoint(), T1));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));

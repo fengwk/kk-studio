@@ -670,7 +670,6 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                         GenerationStopReason.COMPLETE,
                         USAGE,
                         null,
-                        null,
                         null)));
           }
           return new Succeeded(
@@ -681,7 +680,6 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                       List.of(),
                       GenerationStopReason.COMPLETE,
                       USAGE,
-                      null,
                       null,
                       null)));
         }

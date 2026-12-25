@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -129,16 +130,15 @@ final class AnthropicStreamAccumulator extends ProviderStreamState {
     }
 
     AnthropicAssembledResponse assembled = responseAssembler.assemble(blocks.ordered(), stopReason);
-    AnthropicUsageSnapshot usageSnapshot = usage.freeze();
+    ModelUsage modelUsage = usage.freeze();
 
     ProviderResponse response =
         new ProviderResponse(
             assembled.blocks(),
             stopReason,
-            usageSnapshot.usage(),
+            modelUsage,
             messageId,
             usage.serviceTier(),
-            usageSnapshot.rawUsageJson(),
             Collections.unmodifiableList(assembled.toolCallDiagnostics()),
             null);
 
@@ -180,8 +180,6 @@ final class AnthropicStreamAccumulator extends ProviderStreamState {
       }
       usage.applySnapshot(usageNode);
     }
-
-    usage.applyDiagnostics(messageNode.get("diagnostics"));
   }
 
   private void logInputTransformations(JsonNode messageNode) {

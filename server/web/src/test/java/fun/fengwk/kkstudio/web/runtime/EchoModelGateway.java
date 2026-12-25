@@ -164,7 +164,7 @@ public final class EchoModelGateway extends SingleModelGateway {
                 arguments.toString()));
       }
       return new ProviderResponse(
-          null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null, null);
+          null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null);
     }
     if (input.startsWith("BG_SHELL|") && !toolReturned) {
       List<ProviderToolCall> calls = new ArrayList<>();
@@ -194,7 +194,7 @@ public final class EchoModelGateway extends SingleModelGateway {
                     .toString()));
       }
       return new ProviderResponse(
-          null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null, null);
+          null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null);
     }
     return new ProviderResponse(
         ECHO_PREFIX + lastUserText(request),
@@ -202,7 +202,6 @@ public final class EchoModelGateway extends SingleModelGateway {
         List.of(),
         GenerationStopReason.COMPLETE,
         usage(),
-        null,
         null,
         null);
   }

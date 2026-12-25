@@ -83,8 +83,7 @@ class HistoryPayloadMapperTest {
             GenerationStopReason.COMPLETE,
             usage(),
             "req",
-            null,
-            "{}");
+            null);
     MessagePayload payload =
         BUILTIN_MAPPER.assistantPayload(
             response,
@@ -120,7 +119,7 @@ class HistoryPayloadMapperTest {
   void assistantPayloadFreezesActualModelRequestedAtAndServiceTier() {
     ProviderResponse response =
         new ProviderResponse(
-            "text", "", List.of(), GenerationStopReason.COMPLETE, usage(), "req", "priority", "{}");
+            "text", "", List.of(), GenerationStopReason.COMPLETE, usage(), "req", "priority");
     ModelSelection model = new ModelSelection("model-a", "default");
     Instant requestedAt = NOW.minusSeconds(1);
 
@@ -148,7 +147,6 @@ class HistoryPayloadMapperTest {
             usage(),
             "req",
             null,
-            "{}",
             List.of(diagnostic));
 
     MessagePayload payload = BUILTIN_MAPPER.assistantPayload(response, List.of(), null, null, null);
@@ -175,7 +173,6 @@ class HistoryPayloadMapperTest {
             usage(),
             "req",
             null,
-            "{}",
             List.of(diag2));
 
     MessagePayload payload =
@@ -197,14 +194,7 @@ class HistoryPayloadMapperTest {
     MessagePayload thinkingOnly =
         BUILTIN_MAPPER.assistantPayload(
             new ProviderResponse(
-                "",
-                "thinking",
-                List.of(),
-                GenerationStopReason.COMPLETE,
-                usage(),
-                null,
-                null,
-                "{}"),
+                "", "thinking", List.of(), GenerationStopReason.COMPLETE, usage(), null, null),
             List.of(),
             null,
             null,
@@ -215,7 +205,7 @@ class HistoryPayloadMapperTest {
     MessagePayload empty =
         BUILTIN_MAPPER.assistantPayload(
             new ProviderResponse(
-                "", "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null, "{}"),
+                "", "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null),
             List.of(),
             null,
             null,
@@ -234,8 +224,7 @@ class HistoryPayloadMapperTest {
             GenerationStopReason.COMPLETE,
             usage(),
             null,
-            null,
-            "{}");
+            null);
 
     MessagePayload payload =
         BUILTIN_MAPPER.assistantPayload(response, List.of(binding()), null, null, null);
@@ -274,8 +263,7 @@ class HistoryPayloadMapperTest {
             GenerationStopReason.COMPLETE,
             usage(),
             null,
-            null,
-            "{}");
+            null);
     ToolBinding environmentBinding =
         new ToolBinding(
             definition("fs_read"),

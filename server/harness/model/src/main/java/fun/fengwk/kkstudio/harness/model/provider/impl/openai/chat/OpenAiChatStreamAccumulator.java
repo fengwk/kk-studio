@@ -319,7 +319,6 @@ final class OpenAiChatStreamAccumulator extends ProviderStreamState {
             modelUsage,
             messageId,
             serviceTier,
-            usage.rawUsageJson(),
             Collections.unmodifiableList(resolved.diagnostics()),
             null);
     return new ProviderCompletion(response);

@@ -1469,18 +1469,18 @@ class ModelExecutionStreamFlushTest {
   }
 
   private static ProviderResponse response(String text, GenerationStopReason stopReason) {
-    return new ProviderResponse(text, null, List.of(), stopReason, usage(), "req-1", null, null);
+    return new ProviderResponse(text, null, List.of(), stopReason, usage(), "req-1", null);
   }
 
   private static ProviderResponse response(
       String text, List<ProviderToolCall> toolCalls, GenerationStopReason stopReason) {
-    return new ProviderResponse(text, null, toolCalls, stopReason, usage(), "req-1", null, null);
+    return new ProviderResponse(text, null, toolCalls, stopReason, usage(), "req-1", null);
   }
 
   private static ProviderResponse response(
       String text, String thinking, List<ProviderToolCall> toolCalls) {
     return new ProviderResponse(
-        text, thinking, toolCalls, GenerationStopReason.COMPLETE, usage(), "req-1", null, null);
+        text, thinking, toolCalls, GenerationStopReason.COMPLETE, usage(), "req-1", null);
   }
 
   private static ModelUsage usage() {

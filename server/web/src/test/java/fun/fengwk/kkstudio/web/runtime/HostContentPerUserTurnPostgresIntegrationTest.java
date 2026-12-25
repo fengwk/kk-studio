@@ -482,13 +482,12 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
         GenerationStopReason.COMPLETE,
         usage(),
         null,
-        null,
         null);
   }
 
   private static ProviderResponse text(String value) {
     return new ProviderResponse(
-        value, null, List.of(), GenerationStopReason.COMPLETE, usage(), null, null, null);
+        value, null, List.of(), GenerationStopReason.COMPLETE, usage(), null, null);
   }
 
   private static ModelUsage usage() {

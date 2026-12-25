@@ -470,7 +470,6 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             baseResponse.usage(),
             baseResponse.requestId(),
             baseResponse.serviceTier(),
-            baseResponse.rawUsageJson(),
             List.of(),
             null);
     UUID modelId =

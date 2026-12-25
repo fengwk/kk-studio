@@ -1885,8 +1885,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                               GenerationStopReason.COMPLETE,
                               new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L),
                               null,
-                              null,
-                              "{}")));
+                              null)));
                 }
 
                 @Override

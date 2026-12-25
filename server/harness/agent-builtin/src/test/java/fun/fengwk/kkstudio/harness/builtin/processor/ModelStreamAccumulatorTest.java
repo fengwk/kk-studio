@@ -247,7 +247,6 @@ class ModelStreamAccumulatorTest {
         calls.isEmpty() ? GenerationStopReason.COMPLETE : GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         "req-1",
-        null,
         null);
   }
 
@@ -400,7 +399,6 @@ class ModelStreamAccumulatorTest {
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             null,
             null,
-            "{}",
             List.of(diagnostic));
 
     ModelStreamAccumulator.Completion completion = accumulator.prepareComplete(resp).apply();
@@ -435,7 +433,6 @@ class ModelStreamAccumulatorTest {
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             null,
             null,
-            "{}",
             List.of(diagnostic));
 
     ModelStreamAccumulator.Completion completion = accumulator.prepareComplete(resp).apply();
@@ -464,7 +461,6 @@ class ModelStreamAccumulatorTest {
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             null,
             null,
-            "{}",
             List.of(conflictArgs));
 
     assertThrows(IllegalArgumentException.class, () -> accumulator.prepareComplete(resp).apply());
@@ -489,7 +485,6 @@ class ModelStreamAccumulatorTest {
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             null,
             null,
-            "{}",
             List.of(diagnostic));
 
     ModelStreamAccumulator.Completion completion =
@@ -516,7 +511,6 @@ class ModelStreamAccumulatorTest {
             new ModelUsage(10L, 5L, 0L, 0L, Map.of(), 0L, 15L),
             null,
             null,
-            "{}",
             List.of());
 
     ModelStreamAccumulator.Completion completion =
@@ -728,7 +722,6 @@ class ModelStreamAccumulatorTest {
             new ModelUsage(4L, 6L, 0L, 0L, Map.of(), 0L, 10L),
             "msg_anth_1",
             null,
-            "{}",
             List.of(),
             null);
 

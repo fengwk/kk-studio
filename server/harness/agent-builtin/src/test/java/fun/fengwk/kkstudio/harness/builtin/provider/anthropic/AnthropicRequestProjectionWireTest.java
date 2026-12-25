@@ -110,7 +110,6 @@ class AnthropicRequestProjectionWireTest {
             new ModelUsage(10, 15, 0, 0, Map.of(), 0L, 25L),
             "msg_len_1",
             null,
-            "{}",
             List.of(diagnostic));
 
     // 2. 使用 BuiltinHistoryPayloadMapper 将 ProviderResponse 投影为 Assistant MessagePayload
@@ -190,7 +189,6 @@ class AnthropicRequestProjectionWireTest {
             new ModelUsage(5, 8, 0, 0, Map.of(), 0L, 13L),
             "msg_opaque_1",
             null,
-            "{}",
             List.of(),
             null);
 

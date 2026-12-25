@@ -915,8 +915,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                               GenerationStopReason.COMPLETE,
                               new ModelUsage(8, 2, 0, 0, Map.of(), 0L, 10L),
                               null,
-                              null,
-                              "{}")));
+                              null)));
                 }
 
                 @Override

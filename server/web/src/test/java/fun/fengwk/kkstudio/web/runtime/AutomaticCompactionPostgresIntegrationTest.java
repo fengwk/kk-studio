@@ -525,8 +525,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                   GenerationStopReason.COMPLETE,
                   new ModelUsage(8, 2, 0, 0, Map.of(), 0L, 10L),
                   null,
-                  null,
-                  "{}")));
+                  null)));
     }
 
     void failWith(ProviderErrorKind kind) {
