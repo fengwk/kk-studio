@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.harness.runtime.session;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +29,6 @@ class ResourceMessageContentTest {
     assertNull(content.totalBytes());
     assertNull(content.totalLines());
     assertNull(content.preview());
-    assertFalse(content.isExternalizedText());
   }
 
   @Test
@@ -43,7 +40,6 @@ class ResourceMessageContentTest {
     assertEquals(1024L, content.totalBytes());
     assertEquals(50L, content.totalLines());
     assertEquals("preview text", content.preview());
-    assertTrue(content.isExternalizedText());
   }
 
   @Test

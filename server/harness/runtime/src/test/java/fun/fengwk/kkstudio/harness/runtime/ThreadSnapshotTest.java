@@ -338,8 +338,7 @@ class ThreadSnapshotTest {
     HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
     ThreadSnapshot active = runtimeWithGeneration(baseline).getThreadSnapshot(baseline.threadId());
     GenerationProjection original = active.generation();
-    FailureProjection failure =
-        new FailureProjection(1, 1, "text", "thinking", "ERROR", "failed", T5, T5);
+    FailureProjection failure = new FailureProjection(1, 1, "text", "thinking", "ERROR", T5, T5);
     List<FailureProjection> mutableFailures = new ArrayList<>(List.of(failure));
     GenerationProjection projection =
         new GenerationProjection(

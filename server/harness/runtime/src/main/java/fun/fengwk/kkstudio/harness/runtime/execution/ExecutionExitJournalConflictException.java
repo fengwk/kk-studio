@@ -18,11 +18,6 @@ public final class ExecutionExitJournalConflictException extends ExecutionExitJo
     this.conflict = Objects.requireNonNull(conflict, "conflict");
   }
 
-  public ExecutionExitJournalConflictException(Conflict conflict, String message, Throwable cause) {
-    super(message, cause);
-    this.conflict = Objects.requireNonNull(conflict, "conflict");
-  }
-
   public Conflict conflict() {
     return conflict;
   }

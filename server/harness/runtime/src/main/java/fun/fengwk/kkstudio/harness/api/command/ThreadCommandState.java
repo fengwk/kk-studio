@@ -10,9 +10,4 @@ public enum ThreadCommandState {
 
   /** 命令已随分叉或回退被标记取消。 */
   CANCELLED;
-
-  /** 该 command 是否已到达 terminal 状态。 */
-  public boolean isTerminal() {
-    return this == APPLIED || this == CANCELLED;
-  }
 }

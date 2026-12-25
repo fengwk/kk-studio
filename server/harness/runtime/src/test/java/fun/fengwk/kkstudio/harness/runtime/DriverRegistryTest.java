@@ -21,12 +21,12 @@ class DriverRegistryTest {
     var registry = new DriverRegistry(new FakeAgentDriver("builtin"), externalDriver);
 
     var missingAgent = new TurnIdentity.AgentRef(new UUID(0L, 1L), new UUID(0L, 2L), "missing");
-    var error = assertThrows(DomainException.class, () -> registry.of(missingAgent));
+    var error = assertThrows(DomainException.class, () -> registry.of(missingAgent.driverId()));
     assertEquals(DomainErrorCode.VALIDATION, error.code());
     assertEquals("execution", error.resource());
     assertEquals("driver is not installed: missing", error.getMessage());
 
     var externalAgent = new TurnIdentity.AgentRef(new UUID(0L, 1L), new UUID(0L, 2L), "external");
-    assertSame(externalDriver, registry.of(externalAgent));
+    assertSame(externalDriver, registry.of(externalAgent.driverId()));
   }
 }

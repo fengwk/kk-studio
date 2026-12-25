@@ -20,8 +20,6 @@ public sealed interface RealtimeEvent
 
   UUID threadId();
 
-  Instant createdAt();
-
   /** Realtime projection 支持的 durable subject kind；wire 名称是稳定协议事实。 */
   enum SubjectKind {
     MODEL_INVOCATION,

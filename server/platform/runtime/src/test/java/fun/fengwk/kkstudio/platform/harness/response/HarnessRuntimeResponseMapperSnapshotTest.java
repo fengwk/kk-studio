@@ -549,7 +549,6 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             "first partial",
             "first thought",
             ProviderErrorKind.TRANSIENT.name(),
-            "retry",
             NOW,
             NOW.plusSeconds(2));
     ThreadSnapshot snapshot =

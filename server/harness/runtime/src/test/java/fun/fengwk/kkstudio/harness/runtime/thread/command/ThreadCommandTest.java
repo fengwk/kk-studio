@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.harness.runtime.thread.command;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -39,9 +37,6 @@ class ThreadCommandTest {
     assertEquals(ThreadCommandState.APPLIED, applied.state());
     assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
     assertEquals(ThreadCommandType.SET_EXECUTION, queued.type());
-    assertFalse(queued.state().isTerminal());
-    assertTrue(applied.state().isTerminal());
-    assertTrue(cancelled.state().isTerminal());
     assertEquals(
         List.of(
             "threadId",

@@ -11,8 +11,4 @@ public class ToolOutcomeMaterializationException extends RuntimeException {
   public ToolOutcomeMaterializationException(String message) {
     super(message);
   }
-
-  public ToolOutcomeMaterializationException(String message, Throwable cause) {
-    super(message, cause);
-  }
 }

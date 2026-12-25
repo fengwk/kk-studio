@@ -14,7 +14,6 @@ public record FailureProjection(
     String text,
     String thinking,
     String errorCode,
-    String errorMessage,
     Instant failedAt,
     Instant retryAt) {
 
@@ -28,7 +27,6 @@ public record FailureProjection(
     text = Objects.requireNonNull(text, "text");
     thinking = Objects.requireNonNull(thinking, "thinking");
     errorCode = Objects.requireNonNull(errorCode, "errorCode");
-    errorMessage = Objects.requireNonNull(errorMessage, "errorMessage");
     failedAt = Objects.requireNonNull(failedAt, "failedAt");
     retryAt = Objects.requireNonNull(retryAt, "retryAt");
   }

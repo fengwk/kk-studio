@@ -393,7 +393,8 @@ class RealtimeBusTest {
             new RecordingSink(),
             thread -> false,
             (origin, thread, id) -> {
-              throw new RealtimePayloadUnavailableException("expired");
+              throw new RealtimePayloadUnavailableException(
+                  "expired", new IllegalStateException("expired"));
             })) {
       List<RealtimeEvent> received = new ArrayList<>();
       AtomicInteger resyncs = new AtomicInteger();
@@ -660,7 +661,8 @@ class RealtimeBusTest {
                 interrupted.countDown();
                 Thread.currentThread().interrupt();
               }
-              throw new RealtimePayloadUnavailableException("interrupted");
+              throw new RealtimePayloadUnavailableException(
+                  "interrupted", new IllegalStateException("interrupted"));
             },
             payloadBuffer,
             resolver);
@@ -802,7 +804,8 @@ class RealtimeBusTest {
         remote,
         remoteThreadSubscription,
         (origin, thread, payloadId) -> {
-          throw new RealtimePayloadUnavailableException("unavailable");
+          throw new RealtimePayloadUnavailableException(
+              "unavailable", new IllegalStateException("unavailable"));
         });
   }
 

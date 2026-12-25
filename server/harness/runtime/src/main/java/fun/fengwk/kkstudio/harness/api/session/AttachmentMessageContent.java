@@ -21,9 +21,4 @@ public record AttachmentMessageContent(UUID uploadId, ImageInputTier imageTier)
   public AttachmentMessageContent {
     uploadId = Objects.requireNonNull(uploadId, "uploadId");
   }
-
-  /** 未显式选择档位的附件：图片档位由命令接受阶段按系统设置补齐。 */
-  public AttachmentMessageContent(UUID uploadId) {
-    this(uploadId, null);
-  }
 }

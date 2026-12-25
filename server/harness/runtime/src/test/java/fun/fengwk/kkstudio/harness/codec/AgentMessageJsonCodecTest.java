@@ -105,7 +105,7 @@ class AgentMessageJsonCodecTest {
             AgentMessageRole.ASSISTANT,
             List.of(
                 new ThinkingMessageContent("reasoning", blockData),
-                new RedactedThinkingMessageContent("opaque-data"),
+                new RedactedThinkingMessageContent("opaque-data", null),
                 new NativeAssistantBlockContent(
                     "web_search_call",
                     new ProviderBlockData(

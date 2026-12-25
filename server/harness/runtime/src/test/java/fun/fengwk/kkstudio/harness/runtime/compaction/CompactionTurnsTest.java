@@ -43,7 +43,7 @@ class CompactionTurnsTest {
     CompactionTurns.CompactionTurn turn = turns.getFirst();
     assertTrue(turn.complete());
     assertTrue(turn.completed());
-    assertEquals(CompactionTrigger.THRESHOLD, turn.trigger());
+    assertEquals(CompactionTrigger.THRESHOLD, turn.freezing().trigger());
     assertEquals(turn, CompactionTurns.latestComplete(path).orElseThrow());
     assertEquals(id(3L), path.entries().get(turn.resultIndex()).id());
     assertEquals(id(4L), path.entries().get(turn.endIndex()).id());

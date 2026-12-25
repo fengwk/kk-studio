@@ -23,15 +23,6 @@ public record SystemPayload(
 
   public SystemPayload(
       Map<String, String> sections,
-      List<String> removedSections,
-      List<ProviderToolDefinition> addedTools,
-      List<String> removedTools,
-      boolean baseline) {
-    this(sections, removedSections, addedTools, removedTools, List.of(), List.of(), baseline);
-  }
-
-  public SystemPayload(
-      Map<String, String> sections,
       List<ProviderToolDefinition> addedTools,
       List<String> removedTools,
       boolean baseline) {

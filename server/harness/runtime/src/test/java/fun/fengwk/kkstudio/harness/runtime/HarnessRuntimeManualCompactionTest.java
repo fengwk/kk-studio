@@ -149,7 +149,7 @@ class HarnessRuntimeManualCompactionTest {
     EntryPath firstPath = path(fixture.store, ownerId);
     assertEquals(2, fixture.resolver.calls, "the initial input must trigger compaction planning");
     var first = CompactionTurns.scan(firstPath).getFirst();
-    assertEquals(CompactionTrigger.THRESHOLD, first.trigger());
+    assertEquals(CompactionTrigger.THRESHOLD, first.freezing().trigger());
     completeSummary(fixture, first.freezing().childThreadId(), first.freezing().joinInvocationId());
     processThread(fixture, ownerId);
     // 压缩完成后追加一轮未成功完成的失败重试：仍处于压缩后重试窗口（尚无 COMPLETED 的 INPUT/CONTINUATION），

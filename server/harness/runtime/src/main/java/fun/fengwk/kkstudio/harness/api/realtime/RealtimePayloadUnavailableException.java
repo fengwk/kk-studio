@@ -7,10 +7,6 @@ package fun.fengwk.kkstudio.harness.api.realtime;
  */
 public class RealtimePayloadUnavailableException extends RuntimeException {
 
-  public RealtimePayloadUnavailableException(String message) {
-    super(message);
-  }
-
   public RealtimePayloadUnavailableException(String message, Throwable cause) {
     super(message, cause);
   }

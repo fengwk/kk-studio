@@ -243,7 +243,13 @@ class ModelRequestMaterializerTest {
             3,
             2,
             new SystemPayload(
-                Map.of("agent", "[agent]\nnew"), List.of("harness"), List.of(), List.of(), false));
+                Map.of("agent", "[agent]\nnew"),
+                List.of("harness"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false));
 
     ProviderRequest request =
         MATERIALIZER.materialize(

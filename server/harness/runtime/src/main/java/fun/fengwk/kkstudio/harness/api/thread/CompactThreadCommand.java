@@ -12,8 +12,6 @@ public sealed interface CompactThreadCommand
     permits CompactThreadCommand.Idle, CompactThreadCommand.Active {
   UUID threadId();
 
-  UUID actorId();
-
   record Idle(
       UUID threadId,
       UUID actorId,

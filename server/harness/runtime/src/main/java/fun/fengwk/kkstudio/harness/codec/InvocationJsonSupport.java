@@ -159,12 +159,4 @@ public final class InvocationJsonSupport {
     }
     return environmentId(node, field, context);
   }
-
-  public static UUID requiredUuid(ObjectNode node, String field, String context) {
-    UUID value = nullableUuid(node, field, context);
-    if (value == null) {
-      throw new IllegalArgumentException(context + " must declare non-null " + field);
-    }
-    return value;
-  }
 }

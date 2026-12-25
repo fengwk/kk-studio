@@ -138,9 +138,4 @@ public record ResourceMessageContent(
       UUID blobId, String name, long totalBytes, long totalLines, String preview) {
     return new ResourceMessageContent(blobId, name, totalBytes, totalLines, preview, null);
   }
-
-  /** 是否为外部化文本。 */
-  public boolean isExternalizedText() {
-    return totalBytes != null && totalLines != null;
-  }
 }

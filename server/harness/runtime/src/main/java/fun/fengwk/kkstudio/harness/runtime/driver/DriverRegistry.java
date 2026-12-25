@@ -49,12 +49,6 @@ public final class DriverRegistry implements DriverThreadDeletion {
     return of(identity.agent().driverId());
   }
 
-  /** Selects the driver of an Agent reference. */
-  public AgentDriver of(TurnIdentity.AgentRef agent) {
-    Objects.requireNonNull(agent, "agent");
-    return of(agent.driverId());
-  }
-
   public AgentDriver of(String driverId) {
     Objects.requireNonNull(driverId, "driverId");
     AgentDriver driver = drivers.get(driverId);

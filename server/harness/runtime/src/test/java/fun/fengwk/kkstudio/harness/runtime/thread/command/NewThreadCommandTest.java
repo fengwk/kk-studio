@@ -119,7 +119,7 @@ class NewThreadCommandTest {
         new AgentMessage(
             AgentMessageRole.USER,
             List.of(
-                new AttachmentMessageContent(uploadId),
+                new AttachmentMessageContent(uploadId, null),
                 new TextMessageContent("please summarize"))));
   }
 

@@ -64,10 +64,6 @@ public final class CompactionTurns {
       return end != null && end.outcome() == TurnEndOutcome.COMPLETED;
     }
 
-    public CompactionTrigger trigger() {
-      return start.compaction().trigger();
-    }
-
     public CompactionStart freezing() {
       return start.compaction();
     }

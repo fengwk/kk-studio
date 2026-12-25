@@ -11,8 +11,4 @@ public record RedactedThinkingMessageContent(String data, ProviderBlockData prov
   public RedactedThinkingMessageContent {
     data = Objects.requireNonNull(data, "data");
   }
-
-  public RedactedThinkingMessageContent(String data) {
-    this(data, null);
-  }
 }

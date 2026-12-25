@@ -29,7 +29,6 @@ final class BuiltinGenerationProjection {
               failure.text(),
               failure.thinking(),
               failure.error().kind().name(),
-              failure.error().message(),
               failure.failedAt(),
               failure.retryAt()));
     }
