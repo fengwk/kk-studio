@@ -224,7 +224,7 @@ start_backend() {
     local config="$SCRIPT_DIR/logback-results-only.xml"
     [ -r "$config" ] || die "Missing results-only Logback configuration"
     jvm_logging_args=("-Dlogback.configurationFile=$config")
-    spring_logging_args=("--logging.config=file:$config" --server.tomcat.accesslog.enabled=false)
+    spring_logging_args=("--logging.config=file:$config")
   fi
   step "Starting backend $BACKEND_URL profile=$SPRING_PROFILE"
   # Backend always connects to the dedicated E2E database and bucket; scrub every TEST_* input.

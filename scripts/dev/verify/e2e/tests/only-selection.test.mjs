@@ -158,7 +158,7 @@ e2e_studio_login() { printf fixture; }
 nohup() {
   for arg in "$@"; do
     case "$arg" in
-      -Dlogback.configurationFile=*|--logging.config=*|--server.tomcat.accesslog.enabled=*)
+      -Dlogback.configurationFile=*|--logging.config=*)
         printf '%s\\n' "$arg" >> "$WORK_DIR/logging-args"
         ;;
     esac
@@ -179,7 +179,7 @@ wait "$OWNED_BACKEND_PID"
     assert.doesNotMatch(strict.stdout + strict.stderr, /backend std/)
     assert.equal(readFileSync(log, 'utf8'), 'previous diagnostics')
     assert.equal(readFileSync(path.join(root, 'logging-args'), 'utf8'),
-      `-Dlogback.configurationFile=${config}\n--logging.config=file:${config}\n--server.tomcat.accesslog.enabled=false\n`)
+      `-Dlogback.configurationFile=${config}\n--logging.config=file:${config}\n`)
     assert.match(readFileSync(config, 'utf8'), /<configuration>\s*<root level="OFF"\/>\s*<\/configuration>/)
     const ordinary = run('false')
     assert.equal(ordinary.status, 0, ordinary.stderr)
