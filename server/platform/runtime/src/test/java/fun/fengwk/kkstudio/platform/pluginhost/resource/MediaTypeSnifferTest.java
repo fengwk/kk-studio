@@ -232,14 +232,6 @@ class MediaTypeSnifferTest {
     assertTrue(PluginMediaFamily.VIDEO.accepts("video/quicktime"));
     assertFalse(PluginMediaFamily.VIDEO.accepts("audio/mp4"));
     assertFalse(PluginMediaFamily.VIDEO.accepts("image/png"));
-
-    // DOCUMENT
-    assertTrue(PluginMediaFamily.DOCUMENT.accepts("application/pdf"));
-    assertTrue(PluginMediaFamily.DOCUMENT.accepts("application/zip"));
-    assertTrue(PluginMediaFamily.DOCUMENT.accepts("text/plain"));
-    assertFalse(PluginMediaFamily.DOCUMENT.accepts("plain-no-slash"));
-    assertFalse(PluginMediaFamily.DOCUMENT.accepts(""));
-    assertFalse(PluginMediaFamily.DOCUMENT.accepts(null));
   }
 
   private static byte[] createRiffHeader(String form) {

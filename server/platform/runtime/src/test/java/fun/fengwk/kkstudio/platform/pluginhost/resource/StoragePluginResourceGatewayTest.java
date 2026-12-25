@@ -600,11 +600,11 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** 当魔数无法识别时，回退到 Content-Type 响应头，规范化去除参数后匹配族成功。 */
+  /** 嗅探出的 WAV 类型属于音频族。 */
   @Test
-  void stageRemoteMediaFallsBackToNormalizedContentTypeWhenMagicUnknown() throws IOException {
-    URI uri = URI.create("https://media.example.com/data.txt");
-    byte[] textData = "plain text without magic header".getBytes();
+  void stageRemoteMediaAcceptsSniffedAudioType() throws IOException {
+    URI uri = URI.create("https://media.example.com/sound.wav");
+    byte[] wavData = createWavData(256);
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
@@ -613,12 +613,12 @@ class StoragePluginResourceGatewayTest {
     transport.setGetResponse(
         200,
         Map.of(
-            "content-length", List.of(String.valueOf(textData.length)),
-            "content-type", List.of("Text/Plain; charset=UTF-8")),
-        textData);
+            "content-length", List.of(String.valueOf(wavData.length)),
+            "content-type", List.of("Audio/WAV; charset=UTF-8")),
+        wavData);
 
-    ResourceRef ref = stageRemoteMedia(uri, PluginMediaFamily.DOCUMENT, "data.txt");
-    assertEquals("text/plain", ref.mediaType());
+    ResourceRef ref = stageRemoteMedia(uri, PluginMediaFamily.AUDIO, "sound.wav");
+    assertEquals("audio/wav", ref.mediaType());
     assertTempDirClean();
   }
 
@@ -643,20 +643,20 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** 魔数与 Content-Type 均无法判定时，必须拒绝并清理临时文件。 */
+  /** 嗅探出的 WAV 类型不属于图片族时，必须拒绝并清理临时文件。 */
   @Test
-  void stageRemoteMediaFailsWhenBothMagicAndContentTypeUnknown() throws IOException {
+  void stageRemoteMediaRejectsSniffedTypeOutsideDeclaredFamily() throws IOException {
     URI uri = URI.create("https://media.example.com/mystery");
-    byte[] rawData = new byte[] {0x01, 0x02, 0x03, 0x04};
+    byte[] wavData = createWavData(256);
 
     transport.setGetResponse(
-        200, Map.of("content-length", List.of(String.valueOf(rawData.length))), rawData);
+        200, Map.of("content-length", List.of(String.valueOf(wavData.length))), wavData);
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
-            () -> stageRemoteMedia(uri, PluginMediaFamily.DOCUMENT, "mystery"));
-    assertTrue(exception.getMessage().contains("cannot determine remote media type"));
+            () -> stageRemoteMedia(uri, PluginMediaFamily.IMAGE, "mystery"));
+    assertTrue(exception.getMessage().contains("remote media type is not the declared image"));
     assertTempDirClean();
   }
 
@@ -1302,24 +1302,25 @@ class StoragePluginResourceGatewayTest {
     assertNotNull(defaultGateway);
   }
 
-  /** 无扩展名时按嗅探出的 subtype 派生扩展名（video/mp4 → mp4、text/plain → txt）。 */
+  /** 无扩展名时按嗅探出的 subtype 派生扩展名。 */
   @Test
   void stageRemoteMediaDerivesExtensionFromMediaSubtype() throws IOException {
     mockReserveReady(UUID.randomUUID(), UUID.randomUUID());
-    byte[] payload = new byte[64];
+    byte[] mp4Data = createMp4Data(64);
+    byte[] pngData = createPngData(64);
 
-    transport.setGetResponse(200, Map.of("content-type", List.of("video/mp4")), payload);
+    transport.setGetResponse(200, Map.of("content-type", List.of("video/mp4")), mp4Data);
     assertEquals(
         "clip.mp4",
         stageRemoteMedia(
                 URI.create("https://media.example.com/clip"), PluginMediaFamily.VIDEO, "clip")
             .name());
 
-    transport.setGetResponse(200, Map.of("content-type", List.of("text/plain")), payload);
+    transport.setGetResponse(200, Map.of("content-type", List.of("image/png")), pngData);
     assertEquals(
-        "notes.txt",
+        "picture.png",
         stageRemoteMedia(
-                URI.create("https://media.example.com/notes"), PluginMediaFamily.DOCUMENT, "notes")
+                URI.create("https://media.example.com/picture"), PluginMediaFamily.IMAGE, "picture")
             .name());
   }
 
@@ -1373,6 +1374,13 @@ class StoragePluginResourceGatewayTest {
     for (int i = header.length; i < data.length; i++) {
       data[i] = (byte) (i & 0xFF);
     }
+    return data;
+  }
+
+  private static byte[] createMp4Data(int totalLength) {
+    byte[] data = new byte[Math.max(totalLength, 12)];
+    byte[] fileType = new byte[] {'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+    System.arraycopy(fileType, 0, data, 4, fileType.length);
     return data;
   }
 
