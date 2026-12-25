@@ -38,7 +38,7 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
 
 ## 前置条件与平台
 
-主机须提供 **Bash** 与平台服务管理器，并能直接或经代理访问 Studio 与 GitHub Release（下载官方安装器与发行归档）。
+主机须提供 **Bash** 与平台服务管理器，并能直接或经代理访问 Studio 与 GitHub（下载官方安装器与 Release 归档）。
 
 | 平台 | 额外要求 | 每张卡片的常驻服务与管理标记 |
 | --- | --- | --- |
@@ -65,12 +65,12 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
 - 新卡目录不存在时，`daemon bind` 自行取得外层锁并创建卡片目录。已有卡片由安装器先取得外层锁、停服，再传 `--install-lock-held` 给绑定命令复用锁。
 - 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）提供以下常用子命令；Windows 还接受 `recover`，用于恢复中断的升级事务（Unix 展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
 
-| 子命令 | Unix / Windows 关键参数 | 说明 |
+| 子命令 | Unix / Windows 关键参数（Windows 用 `-Env`、`-Version`、`-Studio`、`-DeleteCardData`） | 说明 |
 | --- | --- | --- |
 | `install` | `--env <UUID> --version <ver> --studio <origin>`（另传 `KK_STUDIO_BIND_CODE`） | 绑定卡片、安装或重装发行版并启动常驻服务 |
 | `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，失败自动回滚 |
 | `status` | `--env <UUID>` | 退出码：`0` 表示服务管理器报告运行（Linux systemd active、macOS launchd 已加载、Windows 计划任务 Running），`1` 未安装或非受管，`3` 已安装但未运行或未加载 |
-| `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务、程序和本卡片的 `skills/`；默认保留其他卡片数据，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
+| `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务、程序和本卡片的 `skills/`；默认保留该卡片的配置、凭据与用户数据，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
 | `help` | 无 | 打印精确用法 |
 
 常用验证时限环境变量：`DAEMON_VERIFY_TIMEOUT_SECONDS`（默认 `30`）、`DAEMON_VERIFY_STABLE_SECONDS`（默认 `3`）。
@@ -160,7 +160,7 @@ Windows 因不提供同等级属主私有文件权限，仅支持 `list`，未�
 
 ### 卸载服务与删除环境卡片
 
-- **卸载**：从 Studio 环境卡片打开「卸载环境」弹窗复制对应命令运行；总是移除 OS 服务、程序和本卡片的 `skills/`，默认保留其余卡片数据，勾选**「同时删除本机卡片目录」**（对应 `--delete-card-data` / `-DeleteCardData`）将在外层锁保护下彻底清空整个 `<UUID>/` 目录。
+- **卸载**：从 Studio 环境卡片打开「卸载环境」弹窗复制对应命令运行；总是移除 OS 服务、程序和本卡片的 `skills/`，默认保留该卡片的配置、凭据与用户数据，勾选**「同时删除本机卡片目录」**（对应 `--delete-card-data` / `-DeleteCardData`）将在外层锁保护下彻底清空整个 `<UUID>/` 目录。
 - **删除卡片**：在 Studio 中直接点击「删除环境」。若 Daemon 仍在线，服务端返回 `409 ENVIRONMENT_ONLINE` 并引导先卸载；离线后直接删除（无历史引用物理删，有历史会话或排期引用时软删清凭据并立即释放同名名额）。
 
 ### 前台诊断与常见错误
