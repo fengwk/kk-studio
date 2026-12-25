@@ -829,7 +829,7 @@ class PluginPersistencePostgresIntegrationTest {
             status -> {
               long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
               attempts.replace(
-                  new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN", at(60)));
+                  new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN", at(60)), NOW);
               assertTrue(
                   attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version, at(60)).isEmpty());
               assertTrue(
@@ -851,13 +851,14 @@ class PluginPersistencePostgresIntegrationTest {
   /** 事务开始更早、拿到配置锁更晚的覆盖写入不能让更新时间早于发起时间。 */
   @Test
   void replacedAuthAttemptKeepsItsTimeOrder() {
-    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN", at(60)));
+    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN", at(60)), NOW);
     jdbc.sql(
             "update plugin_auth_attempt set created_at = current_timestamp + interval '1 hour',"
-                + " updated_at = current_timestamp + interval '1 hour'")
+                + " updated_at = current_timestamp + interval '1 hour',"
+                + " expires_at = current_timestamp + interval '2 hours'")
         .update();
 
-    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_2, 1, "CN", at(60)));
+    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_2, 1, "CN", at(60)), NOW);
 
     assertTrue(
         jdbc.sql("select updated_at = created_at from plugin_auth_attempt")
@@ -871,6 +872,22 @@ class PluginPersistencePostgresIntegrationTest {
                         "update plugin_auth_attempt set updated_at = created_at - interval '1 second'")
                     .update());
     assertTrue(error.getMessage().contains("ck_plugin_auth_attempt_time_order"));
+  }
+
+  @Test
+  void authAttemptExpiryMustBeAfterCreation() {
+    attempts.replace(
+        new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN", NOW.plusSeconds(600)), NOW);
+    DataIntegrityViolationException error =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.sql(
+                        "update plugin_auth_attempt set expires_at = created_at"
+                            + " where owner_user_id = ? and plugin_id = ?")
+                    .params(OWNER_1, PLUGIN)
+                    .update());
+    assertTrue(error.getMessage().contains("ck_plugin_auth_attempt_expiry_order"));
   }
 
   /** 相同插件的回调句柄只认领创建它的所有者 attempt。 */

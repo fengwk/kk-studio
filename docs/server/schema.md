@@ -121,7 +121,7 @@ block-beta
 
 本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希，Runtime 类型只在准备结果中保存一份。
 
-`plugin_auth_attempt` 的覆盖写入视为一次新发起，同时重置 `created_at` 与 `updated_at`，CHECK 约束要求 `updated_at` 不早于 `created_at`。
+`plugin_auth_attempt` 的覆盖写入视为一次新发起，同时重置 `created_at` 与 `updated_at`，发起、更新时间与 `expires_at` 使用同一应用时钟写入；CHECK 约束要求 `expires_at` 晚于 `created_at` 且 `updated_at` 不早于 `created_at`。
 
 消息历史统一使用 message、assistantMetadata 与 toolResultMetadata 三个组件。原生工具调用保存在助手消息内容中，工具结果使用独立 TOOL 消息；平台提示词使用 SYSTEM 段落。
 

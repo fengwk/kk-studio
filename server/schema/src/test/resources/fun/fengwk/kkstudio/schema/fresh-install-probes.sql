@@ -351,6 +351,10 @@ select pg_temp.rejects('plugin auth attempt plugin id uses plugin format',
     $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
       values(pg_temp.uid(2),'Bad_Plugin',repeat('b',64),1,'CN',now()+interval '10 minutes')$$,
     '23514','ck_plugin_auth_attempt_plugin_id');
+select pg_temp.rejects('plugin auth attempt expires after creation',
+    $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,created_at,expires_at)
+      values(pg_temp.uid(2),'probe.plugin.two',repeat('c',64),1,'CN',now(),now())$$,
+    '23514','ck_plugin_auth_attempt_expiry_order');
 
 -- A shared asset is valid only when its owner is the member recorded as sharer.
 insert into chat_space(id,title,default_for_user_id) values(pg_temp.uid(50),'Probe space',pg_temp.uid(1));

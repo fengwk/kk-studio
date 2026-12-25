@@ -245,7 +245,8 @@ public class SystemSettingsCodec {
     return new SystemSettings.BackendNetwork(
         dto.getProxyUrl(),
         requiredText(dto.getNoProxyHosts(), "backendNetwork.noProxyHosts"),
-        dto.getAllowedPrivateDestinations() == null ? "" : dto.getAllowedPrivateDestinations());
+        requiredText(
+            dto.getAllowedPrivateDestinations(), "backendNetwork.allowedPrivateDestinations"));
   }
 
   private static SystemSettingsBackendNetworkDTO fromBackendNetwork(

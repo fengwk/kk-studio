@@ -1768,6 +1768,7 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64),
+    constraint ck_plugin_auth_attempt_expiry_order check (expires_at > created_at),
     constraint ck_plugin_auth_attempt_time_order check (updated_at >= created_at)
 );
 

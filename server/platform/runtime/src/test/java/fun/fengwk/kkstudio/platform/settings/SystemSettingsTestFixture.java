@@ -39,7 +39,7 @@ public final class SystemSettingsTestFixture {
       new SystemSettings.Environment(60_000L);
 
   public static final SystemSettings.BackendNetwork BACKEND_NETWORK =
-      new SystemSettings.BackendNetwork(null, "localhost,127.*,::1");
+      new SystemSettings.BackendNetwork(null, "localhost,127.*,::1", "");
 
   public static final SystemSettings.StorageMedia STORAGE_MEDIA =
       new SystemSettings.StorageMedia(

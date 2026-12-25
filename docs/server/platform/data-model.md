@@ -436,7 +436,7 @@ block-beta
 | `nonce_hash` | `char(64)` | `NOT NULL` | 回调防重放 nonce 的 SHA-256 摘要 |
 | `config_version` | `bigint` | `NOT NULL` | 发起授权时的配置版本号 |
 | `region` | `varchar(64)` | `NOT NULL` | 授权目标区域 |
-| `expires_at` | `timestamptz(3)` | `NOT NULL` | 授权尝试过期时刻 |
+| `expires_at` | `timestamptz(3)` | `NOT NULL`，CHECK 晚于 created_at | 授权尝试过期时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 发起时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 

@@ -399,7 +399,8 @@ class PluginConfigurationServiceTest {
     verify(authAttempts)
         .replace(
             new PluginAuthAttemptRow(
-                OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN", now.plusSeconds(600)));
+                OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN", now.plusSeconds(600)),
+            now);
   }
 
   /** 没有可锁定的配置行时拒绝创建 attempt。 */
@@ -411,7 +412,7 @@ class PluginConfigurationServiceTest {
         DomainException.class,
         () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN"));
 
-    verify(authAttempts, never()).replace(any());
+    verify(authAttempts, never()).replace(any(), any());
   }
 
   private static PluginCredentialRow credential(String payloadJson) {

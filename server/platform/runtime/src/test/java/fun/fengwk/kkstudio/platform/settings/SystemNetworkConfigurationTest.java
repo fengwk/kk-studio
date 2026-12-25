@@ -236,7 +236,7 @@ class SystemNetworkConfigurationTest {
         defaults.tool(),
         defaults.aiRuntime(),
         defaults.environment(),
-        new SystemSettings.BackendNetwork(proxyUrl, bypass),
+        new SystemSettings.BackendNetwork(proxyUrl, bypass, ""),
         defaults.storageMedia(),
         defaults.mux(),
         defaults.advanced());

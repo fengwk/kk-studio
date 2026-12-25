@@ -33,13 +33,16 @@ public class PluginAuthAttemptRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** 写入新的 attempt，同一所有者同一 Plugin 的旧 attempt 立即失效。 */
-  public void replace(PluginAuthAttemptRow attempt) {
+  /** 写入新的 attempt，同一所有者同一 Plugin 的旧 attempt 立即失效；发起与过期使用同一应用时钟。 */
+  public void replace(PluginAuthAttemptRow attempt, Instant now) {
+    OffsetDateTime timestamp = toOffsetDateTime(now);
     jdbc.sql(
             """
             insert into plugin_auth_attempt (
-                owner_user_id, plugin_id, nonce_hash, config_version, region, expires_at)
-            values (:ownerUserId, :pluginId, :nonceHash, :configVersion, :region, :expiresAt)
+                owner_user_id, plugin_id, nonce_hash, config_version, region, expires_at,
+                created_at, updated_at)
+            values (:ownerUserId, :pluginId, :nonceHash, :configVersion, :region, :expiresAt,
+                :createdAt, :updatedAt)
             on conflict (owner_user_id, plugin_id) do update
             set nonce_hash = excluded.nonce_hash, config_version = excluded.config_version,
                 region = excluded.region, expires_at = excluded.expires_at,
@@ -51,6 +54,8 @@ public class PluginAuthAttemptRepository {
         .param("configVersion", attempt.configVersion())
         .param("region", attempt.region())
         .param("expiresAt", toOffsetDateTime(attempt.expiresAt()))
+        .param("createdAt", timestamp)
+        .param("updatedAt", timestamp)
         .update();
   }
 
@@ -64,7 +69,7 @@ public class PluginAuthAttemptRepository {
       Instant now) {
     return jdbc.sql(
             """
-            update plugin_auth_attempt set nonce_hash = :claimHash, updated_at = current_timestamp
+            update plugin_auth_attempt set nonce_hash = :claimHash, updated_at = :now
             where owner_user_id = :ownerUserId and plugin_id = :pluginId
               and nonce_hash = :nonceHash and config_version = :configVersion
               and expires_at > :now
