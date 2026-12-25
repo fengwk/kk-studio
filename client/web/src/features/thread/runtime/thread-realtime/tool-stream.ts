@@ -1,9 +1,11 @@
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { isPositiveInteger } from '@/features/thread/runtime/thread-realtime/realtime-values'
 import {
-  isPositiveInteger,
+  getString,
+  isRecord,
+  nonBlank as isNonBlankString,
   stringifyJson,
-} from '@/features/thread/runtime/thread-realtime/realtime-values'
-import { getString, isRecord, nonBlank as isNonBlankString } from '@/shared/lib/value'
+} from '@/shared/lib/value'
 import { parseCodecInstantMillis } from '@/shared/lib/date-format'
 import type { ToolInvocationDTO } from '@/shared/api/generated/contracts'
 import {

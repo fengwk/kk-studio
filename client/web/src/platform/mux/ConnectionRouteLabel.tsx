@@ -11,14 +11,19 @@ const ROUTE_LABEL: Record<ConnectionRoute, TranslationKey> = {
   P2P: 'ai.environment.connectionP2p',
 }
 
-export function EnvironmentConnectionRoute({ environmentId, className }: { environmentId: string; className?: string }) {
+/** 环境连接路径提示：订阅当前 route 并按界面语言显示对应标签。 */
+export function ConnectionRouteLabel({ environmentId, className, testId }: {
+  environmentId: string
+  className: string
+  testId: string
+}) {
   const { t } = useI18n()
   const route = useSyncExternalStore(
     subscribeToRoutes,
     () => daemonConnections.getRoute(environmentId),
     (): ConnectionRoute => 'Idle',
   )
-  return <span className={className} data-testid="environment-connection-route" data-route={route}>
+  return <span className={className} data-testid={testId} data-route={route}>
     {t(ROUTE_LABEL[route])}
   </span>
 }

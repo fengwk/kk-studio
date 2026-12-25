@@ -163,6 +163,29 @@ it('renders structure summary, on-demand historical preview and clears it when c
   expect(screen.queryByTestId('preview-request-body')).toBeNull()
 })
 
+it('closes the historical preview when the already selected event is clicked again', async () => {
+  vi.mocked(harnessService.getRequestSummary).mockResolvedValue(DEBUG)
+  vi.mocked(harnessService.previewHistoricalRequest).mockResolvedValue({ recordedAt: 1, modelName: 'm', sourceHeadEntryId: 'h', messages: [] })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const controller = boundController()
+  function View() {
+    const views = useBoundThreadPanelViews('thread', controller)
+    return <><button onClick={() => views.switchMode('debug')}>Debug</button>{views.mainView.debug}</>
+  }
+  render(<QueryClientProvider client={client}><View /></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Debug' }))
+  const row = await waitFor(() => {
+    const element = document.querySelector('[data-event-id="entry:a"]')
+    expect(element).not.toBeNull()
+    return element!
+  })
+  fireEvent.click(row)
+  fireEvent.click(await screen.findByTestId('historical-request-preview'))
+  await screen.findByTestId('thread-debug-historical-preview')
+  fireEvent.click(row)
+  expect(screen.queryByTestId('thread-debug-historical-preview')).toBeNull()
+})
+
 /** 换 Thread 时清掉 Debug 视图状态，同一 Thread 重渲染则保留。 */
 describe('useBoundThreadPanelViews view identity', () => {
   function renderViews(initialProps: { threadId: string }) {

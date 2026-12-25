@@ -56,17 +56,15 @@ function databaseName(userId: string): string {
   return `${DB_NAME_PREFIX}${userId}`
 }
 
-function upgradeDrafts(db: IDBDatabase): void {
-  if (!db.objectStoreNames.contains(STORE_NAME)) {
-    db.createObjectStore(STORE_NAME, { keyPath: 'threadId' })
-  }
+function createThreadDraftStore(db: IDBDatabase): void {
+  db.createObjectStore(STORE_NAME, { keyPath: 'threadId' })
 }
 
 function openDatabase(factory: IDBFactory, userId: string): Promise<IDBDatabase> {
   if (!userId.trim()) {
     return Promise.reject(new Error('userId is required to access thread drafts'))
   }
-  return openSharedDatabase(factory, databaseName(userId), DB_VERSION, upgradeDrafts)
+  return openSharedDatabase(factory, databaseName(userId), DB_VERSION, createThreadDraftStore)
 }
 
 /**

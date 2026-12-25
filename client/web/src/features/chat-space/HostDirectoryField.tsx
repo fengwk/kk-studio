@@ -53,7 +53,7 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
     gcTime: 0, retry: false,
   })
   const page = listing.data?.pages[0]
-  const verified = listing.isSuccess && path && !prefix ? page?.path : undefined
+  const verified = page != null && path && !prefix ? page.path : undefined
   useEffect(() => {
     if (editing && typed !== undefined && (verified ?? '') !== value) onChange(verified ?? '')
   }, [editing, onChange, typed, value, verified])

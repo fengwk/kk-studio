@@ -1,6 +1,6 @@
 import type { Resource } from '@/features/canvas/domain'
 import { useCanvasResourceUrl } from '@/features/canvas/useCanvasResourceUrl'
-import { isFiniteNumber } from '@/shared/lib/value'
+import { resourceDimensions } from '@/features/canvas/nodes/resources/resource-dimensions'
 
 export function CanvasResourceThumbnail({ resource }: { resource: Resource }) {
   const dimensions = resourceDimensions(resource)
@@ -44,11 +44,4 @@ function resourceIcon(kind: Resource['kind']): string {
     return '♪'
   }
   return 'T'
-}
-
-function resourceDimensions(resource: Resource): { width: number; height: number } | null {
-  const { width, height } = resource
-  return isFiniteNumber(width) && width > 0 && isFiniteNumber(height) && height > 0
-    ? { width, height }
-    : null
 }

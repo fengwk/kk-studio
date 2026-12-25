@@ -56,7 +56,8 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
   const boundEnvironment = (agent: { driver: string; environmentId?: string | null }) => (
     agent.driver === 'local' ? agent.environmentId ?? null : null
   )
-  if (personal.isSuccess && spaceAgents.isSuccess) {
+  const agentsLoaded = personal.data != null && spaceAgents.data != null
+  if (agentsLoaded) {
     for (const agent of personal.data) {
       environmentByAgent.set(agent.id, boundEnvironment(agent))
     }
@@ -69,17 +70,18 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
 
   // Do not select a shared default while the personal inventory is still in flight.
   const agentChoices: PlacementAgentChoices = {
-    status: personal.isError || spaceAgents.isError ? 'error' : personal.isPending || spaceAgents.isPending ? 'pending' : 'success',
-    options: personal.isSuccess && spaceAgents.isSuccess ? agentSelectOptions([...agents.values()], environments.data ?? [], {
+    status: agentsLoaded ? 'success' : personal.isError || spaceAgents.isError ? 'error' : 'pending',
+    options: agentsLoaded ? agentSelectOptions([...agents.values()], environments.data ?? [], {
       builtin: t('ai.catalog.group.builtin'),
       unavailable: t('ai.catalog.form.environmentUnavailable'),
       ownership: agent => t(agent.owned ? 'chatSpace.owned' : 'chatSpace.shared'),
     }) : [],
-    ...(personal.isSuccess && spaceAgents.isSuccess ? { environmentByAgent } : {}),
+    ...(agentsLoaded ? { environmentByAgent } : {}),
   }
+  const environmentsLoaded = environments.data != null
   const environmentChoices: PlacementChoices = {
-    status: environments.status,
-    options: environments.isSuccess ? environments.data.filter(env => env.ready).map(env => option(env, env.ownerId === userId)) : [],
+    status: environmentsLoaded ? 'success' : environments.status,
+    options: environmentsLoaded ? environments.data.filter(env => env.ready).map(env => option(env, env.ownerId === userId)) : [],
     ...(environments.data
       ? { labels: new Map(environments.data.map(env => [env.id, env.name])) }
       : {}),

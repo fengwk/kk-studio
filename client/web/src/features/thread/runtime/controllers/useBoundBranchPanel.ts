@@ -467,8 +467,8 @@ export function useBoundBranchPanel({
     },
     selectedAgent,
     // 自有目录决定归属与默认模型；不在其中的 Agent 还要等空间列表。
-    selectedAgentResolved: agentIdentities.isSuccess && (selectedAgent != null || spaceAgents.isSuccess),
-    agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
+    selectedAgentResolved: agentIdentities.data != null && (selectedAgent != null || spaceAgents.data != null),
+    agentOptionsLoaded: agentIdentities.data != null && (spaceId == null || spaceAgents.data != null),
     agentOptions: agentSelectOptions(
       agents.filter((agent) => {
         if (agent.driver !== 'local' || !environmentId) return true

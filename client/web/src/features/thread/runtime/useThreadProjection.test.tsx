@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
@@ -7,10 +7,16 @@ import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useThreadProjection } from './useThreadProjection'
-import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { HarnessActiveAssistantOutputDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const THREAD_ID = 'subagent-thread-101'
 const ROOT_THREAD_ID = 'root-thread-001'
+const LIVE_THREAD_ID = '11111111-2222-4333-8444-555555555555'
+const LIVE_ROOT_THREAD_ID = '22222222-2222-4333-8444-555555555555'
+const SESSION_ID = '55555555-2222-4333-8444-555555555555'
+const ENTRY_ID = '33333333-2222-4333-8444-555555555555'
+const GENERATION_ID = '44444444-2222-4333-8444-555555555555'
+const AGENT_ID = '66666666-2222-4333-8444-555555555555'
 
 function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands'] = []): HarnessThreadSnapshotDTO {
   return {
@@ -83,7 +89,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(
       createSnapshot([
         {
-          threadId: THREAD_ID,
+          threadId: LIVE_THREAD_ID,
           sequence: '1',
           type: 'CUSTOM_MESSAGE',
           state: 'QUEUED',
@@ -98,7 +104,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
           createdAt: 1774958410,
         },
         {
-          threadId: THREAD_ID,
+          threadId: LIVE_THREAD_ID,
           sequence: '2',
           type: 'USER_MESSAGE',
           state: 'QUEUED',
@@ -115,7 +121,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
       ]),
     )
 
-    const { result } = renderHook(() => useThreadProjection(THREAD_ID), { wrapper })
+    const { result } = renderHook(() => useThreadProjection(LIVE_THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.snapshotQuery.isSuccess).toBe(true))
 
     // queuedCustomMessages 包含只读派生内容
@@ -136,7 +142,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     const getSnapshot = vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(
       createSnapshot([
         {
-          threadId: THREAD_ID,
+          threadId: LIVE_THREAD_ID,
           sequence: '1',
           type: 'CUSTOM_MESSAGE',
           state: 'QUEUED',
@@ -153,7 +159,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
       ]),
     )
 
-    const { result } = renderHook(() => useThreadProjection(THREAD_ID), { wrapper })
+    const { result } = renderHook(() => useThreadProjection(LIVE_THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.snapshotQuery.isSuccess).toBe(true))
     expect(result.current.queuedCustomMessages).toHaveLength(1)
 
@@ -161,7 +167,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     getSnapshot.mockResolvedValue(
       createSnapshot([
         {
-          threadId: THREAD_ID,
+          threadId: LIVE_THREAD_ID,
           sequence: '1',
           type: 'CUSTOM_MESSAGE',
           state: 'APPLIED',
@@ -180,5 +186,89 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
 
     await result.current.snapshotQuery.refetch()
     await waitFor(() => expect(result.current.queuedCustomMessages).toHaveLength(0))
+  })
+
+  it('keeps realtime updates enabled and clears the refetch error when a live snapshot arrives', async () => {
+    const activeOutput: HarnessActiveAssistantOutputDTO = {
+      generationId: GENERATION_ID,
+      turnStartEntryId: ENTRY_ID,
+      requestHeadEntryId: ENTRY_ID,
+      status: 'RUNNING',
+      attempt: 1,
+      sequence: '0',
+      contents: [],
+      error: null,
+      resultEntryId: null,
+      createdAt: 0,
+      updatedAt: 0,
+    }
+    const initial = createSnapshot()
+    initial.version = '1'
+    initial.thread.threadId = LIVE_THREAD_ID
+    initial.thread.rootThreadId = LIVE_THREAD_ID
+    initial.thread.parentThreadId = LIVE_ROOT_THREAD_ID
+    initial.thread.sessionId = SESSION_ID
+    initial.thread.branchSettings = { ...initial.thread.branchSettings, agentId: AGENT_ID }
+    initial.thread.version = '1'
+    initial.thread.status = 'RUNNING'
+    initial.thread.headEntryId = ENTRY_ID
+    initial.entries = [{
+      entryId: ENTRY_ID,
+      sessionId: SESSION_ID,
+      parentEntryId: null,
+      entryType: 'ROOT',
+      payload: {},
+      createdAt: 0,
+      usageCost: null,
+    }]
+    initial.activeAssistantOutput = activeOutput
+    const getSnapshot = vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValueOnce(initial)
+    const { result } = renderHook(() => useThreadProjection(LIVE_THREAD_ID), { wrapper })
+    await waitFor(() => expect(result.current.snapshotQuery.isSuccess).toBe(true))
+    const socket = sockets.openLatest()
+    await waitFor(() => expect(socket.sentMessages().some(
+      (message) => message.type === 'subscribe',
+    )).toBe(true))
+
+    getSnapshot.mockRejectedValueOnce(new Error('snapshot unavailable'))
+    await act(async () => {
+      await result.current.snapshotQuery.refetch().catch(() => undefined)
+    })
+    await waitFor(() => expect(result.current.snapshotQuery.status).toBe('error'))
+    expect(result.current.thread?.threadId).toBe(LIVE_THREAD_ID)
+
+    await act(async () => socket.emitServer({
+      type: 'event',
+      resource: { kind: 'thread', id: LIVE_THREAD_ID },
+      name: 'realtime',
+      data: {
+        threadId: LIVE_THREAD_ID,
+        subjectKind: 'MODEL_INVOCATION',
+        subjectId: GENERATION_ID,
+        attempt: 1,
+        sequence: 1,
+        type: 'MODEL_DELTA',
+        payload: { kind: 'TEXT_DELTA', text: 'after refetch failure' },
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    }))
+    await waitFor(() => expect(result.current.timeline.messages.some(
+      (message) => message.role === 'assistant' && message.text === 'after refetch failure',
+    )).toBe(true))
+
+    const live = {
+      ...initial,
+      version: '2',
+      thread: { ...initial.thread, version: '2' },
+    }
+    await act(async () => socket.emitServer({
+      type: 'event',
+      resource: { kind: 'thread', id: LIVE_THREAD_ID },
+      name: 'snapshot',
+      data: live,
+    }))
+    await waitFor(() => expect(result.current.snapshotQuery.error).toBeNull())
+    expect(result.current.snapshotQuery.data?.version).toBe('2')
+    expect(result.current.messagesError).toBeNull()
   })
 })

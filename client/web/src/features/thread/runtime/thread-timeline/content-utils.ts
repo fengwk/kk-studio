@@ -1,6 +1,6 @@
 import { translate } from '@/shared/i18n'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { getString } from '@/shared/lib/value'
+import { getString, stringifyJson } from '@/shared/lib/value'
 import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
 import type {
   DialogueContent,
@@ -37,7 +37,7 @@ export function contentText(content: Record<string, unknown>): string {
     return text === '[No shared output]' ? translate('ai.runtime.message.noSharedOutput') : text
   }
   if (type === 'json') {
-    return stringifyJsonContent(content.json)
+    return stringifyJson(content.json)
   }
   return ''
 }
@@ -81,24 +81,6 @@ export function formatJsonContent(value: unknown): string {
   } catch {
     return String(value)
   }
-}
-
-/** 规范的 Tool delta：对 object/array 类型的 json 值进行序列化而非丢弃。 */
-function stringifyJsonContent(value: unknown): string {
-  if (typeof value === 'string') {
-    return value
-  }
-  if (value == null) {
-    return ''
-  }
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify(value)
-    } catch {
-      return ''
-    }
-  }
-  return String(value)
 }
 
 /**

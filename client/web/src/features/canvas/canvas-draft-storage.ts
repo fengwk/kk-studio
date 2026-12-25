@@ -56,11 +56,9 @@ function resolveScope(canvasId: string, options: CanvasLocalStoreOptions) {
   }
 }
 
-function upgradeDrafts(db: IDBDatabase): void {
-  if (!db.objectStoreNames.contains(STORE_NAME)) {
-    const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' })
-    store.createIndex(SESSION_INDEX, 'sessionKey', { unique: false })
-  }
+function createDraftStore(db: IDBDatabase): void {
+  const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' })
+  store.createIndex(SESSION_INDEX, 'sessionKey', { unique: false })
 }
 
 /** 内存降级回退（用于 IndexedDB 不可用的环境），仅服务当前标签页会话。 */
@@ -101,7 +99,7 @@ export async function loadCanvasDrafts(
     return result
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeDrafts)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createDraftStore)
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly')
@@ -162,7 +160,7 @@ export async function saveCanvasDraft(
     return
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeDrafts)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createDraftStore)
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite')
@@ -212,7 +210,7 @@ export async function deleteCanvasDraft(
     return
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeDrafts)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createDraftStore)
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite')
@@ -282,7 +280,7 @@ export async function ackCanvasDrafts(
     return
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeDrafts)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createDraftStore)
   return new Promise((resolve, reject) => {
     let settled = false
     const fail = (error: Error) => {

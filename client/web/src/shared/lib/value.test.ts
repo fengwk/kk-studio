@@ -8,6 +8,7 @@ import {
   isNullableText,
   isRecord,
   nonBlank,
+  stringifyJson,
 } from './value'
 
 describe('value validators', () => {
@@ -47,6 +48,17 @@ describe('value validators', () => {
     expect(isNonNegativeSafeInteger(1.5)).toBe(false)
     expect(isNonNegativeSafeInteger(Number.MAX_SAFE_INTEGER + 1)).toBe(false)
     expect(isNonNegativeSafeInteger('1')).toBe(false)
+  })
+
+  it('serializes JSON display text safely', () => {
+    expect(stringifyJson('{"ok":true}')).toBe('{"ok":true}')
+    expect(stringifyJson({ ok: true })).toBe('{"ok":true}')
+    expect(stringifyJson(null)).toBe('')
+    expect(stringifyJson(undefined)).toBe('')
+    expect(stringifyJson(42)).toBe('42')
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(stringifyJson(circular)).toBe('')
   })
 
   it('extracts strings and non-blank strings', () => {

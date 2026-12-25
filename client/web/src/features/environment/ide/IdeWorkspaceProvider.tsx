@@ -77,8 +77,8 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
     }
   }, [observeLifecycle])
   useEffect(() => {
-    if (!verifyingAccess && query.isSuccess) callbacks.current?.reconcileEnvironments(new Set(environmentMap.keys()))
-  }, [query.isSuccess, query.dataUpdatedAt, environmentMap, verifyingAccess])
+    if (!verifyingAccess && query.data != null) callbacks.current?.reconcileEnvironments(new Set(environmentMap.keys()))
+  }, [query.data, query.dataUpdatedAt, environmentMap, verifyingAccess])
 
   function resolveTarget(environmentId: string, directory?: string): VsCodeTarget | null {
     const environment = currentEnvironments.current.get(environmentId)

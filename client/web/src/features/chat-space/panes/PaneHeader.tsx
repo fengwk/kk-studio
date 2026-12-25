@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { daemonConnections, type ConnectionRoute } from '@/platform/mux/daemon-connections'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ConnectionRouteLabel } from '@/platform/mux/ConnectionRouteLabel'
 import { ChevronDown, Columns2, Maximize2, Minimize2, PanelsTopLeft, Rows2, X } from 'lucide-react'
-import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Menu, type MenuItem } from '@/shared/ui/overlays/Menu'
 import type { Axis } from './model'
@@ -25,24 +25,6 @@ export type PaneHeaderProps = {
 }
 
 const DRAG_TYPE = 'application/x-kkstudio-pane'
-const subscribeToRoutes = (listener: () => void) => daemonConnections.subscribe(listener)
-const ROUTE_LABEL: Record<ConnectionRoute, TranslationKey> = {
-  Idle: 'ai.environment.connectionIdle',
-  Connecting: 'ai.environment.connectionConnecting',
-  Relay: 'ai.environment.connectionRelay',
-  P2P: 'ai.environment.connectionP2p',
-}
-
-function PaneConnectionRoute({ environmentId }: { environmentId: string }) {
-  const { t } = useI18n()
-  const route = useSyncExternalStore(
-    subscribeToRoutes,
-    () => daemonConnections.getRoute(environmentId),
-    (): ConnectionRoute => 'Idle',
-  )
-  return <span className="ws-pane-route" data-testid="ide-pane-connection-route" data-route={route}>{t(ROUTE_LABEL[route])}</span>
-}
-
 export function PaneHeader({ pane, choices, active, narrow, fullscreen, splitBlocked, actions, leading,
   onSplit, onSwitch, onFullscreenChange, onClose, onSwap }: PaneHeaderProps) {
   const { t } = useI18n()
@@ -104,7 +86,7 @@ export function PaneHeader({ pane, choices, active, narrow, fullscreen, splitBlo
       {letter}{title}<ChevronDown aria-hidden="true" />
     </button> : <>{letter}{title}</>}
     <div className="ws-pane-actions">
-      {pane.connectionEnvironmentId && <PaneConnectionRoute environmentId={pane.connectionEnvironmentId} />}
+      {pane.connectionEnvironmentId && <ConnectionRouteLabel environmentId={pane.connectionEnvironmentId} className="ws-pane-route" testId="ide-pane-connection-route" />}
       {actions}
       {!fullscreen && (narrow ? <IconButton className="ws-pane-touch" label={t('pane.split')}
         title={splitBlocked?.X} aria-disabled={!!splitBlocked?.X} aria-haspopup="menu" aria-expanded={menuKind === 'split'}

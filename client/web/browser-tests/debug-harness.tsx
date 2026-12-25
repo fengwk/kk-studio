@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
 import { setLocale } from '@/shared/i18n'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
-import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
+import { selectEventAndDismissPreview, useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
 import { buildThreadEventTimeline, type ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import type {
@@ -177,10 +177,10 @@ function SinglePaneHarness({
             <ThreadEventView
               events={events}
               selectedEventId={view.selectedEventId}
-              onSelectedEventIdChange={(id) => {
-                setHistoricalPreview(null)
-                view.selectEvent(id)
-              }}
+              onSelectedEventIdChange={selectEventAndDismissPreview(
+                view.selectEvent,
+                () => setHistoricalPreview(null),
+              )}
               bodyRef={view.eventsBodyRef}
               initialScrollTop={view.initialEventsScrollTop}
               summary={requestSummary}

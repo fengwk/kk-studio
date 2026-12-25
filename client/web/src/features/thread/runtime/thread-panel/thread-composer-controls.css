@@ -165,13 +165,6 @@
   color: currentColor;
 }
 
-.thread-composer-menu-group {
-  padding: var(--space-2) var(--space-3) var(--space-1);
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-}
-
 .thread-composer-menu-item-copy {
   min-width: 0;
   display: grid;

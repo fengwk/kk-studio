@@ -87,11 +87,9 @@ function resolveScope(canvasId: string, options: CanvasLocalStoreOptions): Resol
   }
 }
 
-function upgradeOperations(db: IDBDatabase): void {
-  if (!db.objectStoreNames.contains(STORE_NAME)) {
-    const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' })
-    store.createIndex(SESSION_INDEX, 'sessionKey', { unique: false })
-  }
+function createOperationStore(db: IDBDatabase): void {
+  const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' })
+  store.createIndex(SESSION_INDEX, 'sessionKey', { unique: false })
 }
 
 let unavailableNotified = false
@@ -128,7 +126,7 @@ export async function saveCanvasOperation(
     throw declareUnavailable()
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeOperations)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createOperationStore)
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite')
@@ -172,7 +170,7 @@ export async function deleteCanvasOperation(
     return
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeOperations)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createOperationStore)
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite')
@@ -217,7 +215,7 @@ export async function loadCanvasOperations(
     throw declareUnavailable()
   }
 
-  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeOperations)
+  const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, createOperationStore)
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly')

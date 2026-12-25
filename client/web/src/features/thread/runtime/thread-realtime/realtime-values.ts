@@ -1,24 +1,13 @@
-export function stringifyJson(value: unknown): string {
+/**
+ * 协议的可空文本字段必须显式给出 string 或 null；缺失字段读作 undefined，
+ * 与非字符串一样返回 undefined 表示格式错误。
+ */
+export function nullableString(value: unknown): string | null | undefined {
   if (typeof value === 'string') {
     return value
   }
-  if (value == null) {
-    return ''
-  }
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify(value)
-    } catch {
-      return ''
-    }
-  }
-  return String(value)
-}
-
-/** 严格遵循 Java `nullableText` 语义：只接受 string 或 null（undefined 视为格式错误）。 */
-export function nullableString(value: unknown): string | null | undefined {
-  if (typeof value === 'string' || value == null) {
-    return value as string | null
+  if (value === null) {
+    return null
   }
   return undefined
 }
