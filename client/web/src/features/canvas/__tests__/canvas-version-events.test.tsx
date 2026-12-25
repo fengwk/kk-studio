@@ -106,8 +106,8 @@ describe('useCanvasVersionEvents', () => {
       socket.emitServer({
         type: 'error',
         resource: canvasResource,
-        code: 'SUBSCRIBE_FAILED',
-        message: 'boom',
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Resource not found',
       }),
     )
     expect(onSnapshot).toHaveBeenCalledTimes(2)

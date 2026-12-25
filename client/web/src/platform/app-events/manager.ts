@@ -583,7 +583,7 @@ export class ApplicationEventManager {
         return
       }
       if (message.resource.kind === 'thread-tree') entry.recoveringTree = false
-      if (message.code === 'SUBSCRIBE_FAILED' || message.code === 'RESOURCE_NOT_SUBSCRIBED' || message.code === 'RESOURCE_NOT_FOUND') {
+      if (message.code === 'RESOURCE_NOT_SUBSCRIBED' || message.code === 'RESOURCE_NOT_FOUND') {
         entry.subscribedCursor = null
       }
       this.notifyListeners(entry, (listener) => {

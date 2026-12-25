@@ -1114,12 +1114,12 @@ describe('backend wire samples', () => {
   it('decodes the backend error frames (with and without resource)', () => {
     expect(
       decodeServerMessage(
-        `{"type":"error","resource":{"kind":"thread","id":"${THREAD_ID}"},"code":"SUBSCRIBE_FAILED","message":"boom"}`,
+        `{"type":"error","resource":{"kind":"thread","id":"${THREAD_ID}"},"code":"THREAD_SNAPSHOT_FAILED","message":"boom"}`,
       ),
     ).toEqual({
       type: 'error',
       resource: { kind: 'thread', id: THREAD_ID },
-      code: 'SUBSCRIBE_FAILED',
+      code: 'THREAD_SNAPSHOT_FAILED',
       message: 'boom',
     })
     expect(
