@@ -85,7 +85,7 @@ project 名：
 - `/api/canvas/functions` 的函数目录与 `SET_NODE_FUNCTION` 的函数名、结构化 args 和
   `expectedFunction` 前置条件；打开 `kk-studio.canvas.function.fake-enabled` 后的 fake image：start、poll、
   terminal snapshot 替换与 preview signed GET；
-- OpenCLI fake Hub 上的 `gpt-image-2` 与 `seedance2.0fast` 两条 adapter 闭环，验证 GPT Image
+- OpenCLI fake Hub 上的 `gpt-image-2` 与 `seedance2.0fast` 两条 adapter 闭环（异步 202/PENDING 提交与终态查询），验证 GPT Image
   四个、Seedance 六个 durable checkpoint；
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
@@ -199,6 +199,8 @@ route 文件格式：
 响应可以使用 `json`，或使用字符串 `body` 并自行设置 `Content-Type`。同一份配置可通过
 `http://opencli-hub:8080` 与 `http://comfyui:8080` 两个容器内地址访问。内置 fake Hub 只接受
 合成单 Bearer（默认 `synthetic-opencli-key`），上传、执行、查询、取消与资源下载各受保护端点均严格验证；
+`POST /api/opencli/execute` 返回 HTTP 202 与 `PENDING` 执行记录，查询 execution detail 转为终态 `SUCCEEDED`；
+执行 argv 只接受命令声明的连字符选项，未声明选项与缺必填项在创建执行前以 400 拒绝。
 offline smoke 经统一插件配置与 secret API 初始化，不将秘密明文写入 seed 或 schema。细粒度异常、
 origin、multipart 与状态边界由 [server.mjs](mock/server.mjs) 的 contract tests 覆盖。
 
@@ -214,7 +216,7 @@ OPENCLI_API_KEY=... \
   ./scripts/dev/verify/smoke/seedance-prepare.mjs --confirm-prepare-only
 ```
 
-[scripts/dev/verify/smoke/seedance-prepare.mjs](../../scripts/dev/verify/smoke/seedance-prepare.mjs) 硬编码 `seedance2.0fast`、
+[scripts/dev/verify/smoke/seedance-prepare.mjs](../../scripts/dev/verify/smoke/seedance-prepare.mjs) 硬编码 `--model-version seedance2.0fast`、
 `duration=4`、`submit=0`、`retry=0`，只校验 Hub 返回的准备结果（`status=prepared`、`submitted=false`），不点击真实生成、不创建
 FunctionRun、不下载或导入视频。`--confirm-prepare-only` 必须是唯一参数，同时要求
 `RUN_REAL_SEEDANCE_PREPARE_SMOKE=1`、非空 `SEEDANCE_WORKSPACE_ID`、非空
