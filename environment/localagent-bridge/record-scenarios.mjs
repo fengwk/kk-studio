@@ -1,11 +1,11 @@
 // Offline recording: node build.mjs --test && node record-scenarios.mjs
-import { writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { scenario } from './scenario-support.mjs';
 import { registerScenarios } from './scenario-cases.mjs';
 const cases = [];
 let captured;
-registerScenarios((name, options, run) => cases.push({ name, run }), async (runtime, input, onFrame) => {
-  const frames = await scenario(runtime, input, onFrame, { realPi: '' });
+registerScenarios((name, options, run) => cases.push({ name, run }), async (runtime, input, onFrame, options = {}) => {
+  const frames = await scenario(runtime, input, onFrame, { realPi: '', ...options });
   captured = { runtime, input, frames: frames.filter(f => f.type !== 'result') };
   return frames;
 });
@@ -57,4 +57,16 @@ for (const { name, run } of cases) {
   recordings.push({ name, runtime: captured.runtime, input: captured.input, frames: packed });
   console.log(`${name}: ${packed.length} frames, ${packed.filter(f => f.type === 'step').length} steps`);
 }
-await writeFile(new URL('scenarios.json', destination), JSON.stringify({ source: 'environment/localagent-bridge/scenario-cases.mjs; node build.mjs --test && node record-scenarios.mjs', scenarios: recordings }, null, 2) + '\n');
+const serialized = JSON.stringify({ source: 'environment/localagent-bridge/scenario-cases.mjs; node build.mjs --test && node record-scenarios.mjs', scenarios: recordings }, null, 2) + '\n';
+const output = new URL('scenarios.json', destination);
+if (process.argv.includes('--check')) {
+  const existing = await readFile(output, 'utf8');
+  if (existing !== serialized) {
+    console.error('scenarios.json does not match current bridge output; run node record-scenarios.mjs');
+    process.exitCode = 1;
+  } else {
+    console.log('scenarios.json matches current bridge output');
+  }
+} else {
+  await writeFile(output, serialized);
+}
