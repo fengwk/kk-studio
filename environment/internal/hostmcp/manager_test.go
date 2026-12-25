@@ -301,3 +301,19 @@ func TestManagerDoesNotReplayProtocolErrorFromToolCall(t *testing.T) {
 		t.Fatalf("tool was invoked %d times, want exactly once", got)
 	}
 }
+
+func TestManagerReturnsMCPToolErrorContent(t *testing.T) {
+	server := newMCPHTTPServer(t, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "sign in again"}}, IsError: true}, nil
+	})
+	manager := newTestManager(t)
+	manager.SetAuthority(newTestAuthority(true).get)
+	t.Cleanup(manager.Close)
+	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+	if err != nil || string(result) != `{"contents":[{"type":"text","text":"sign in again"}],"error":true}` {
+		t.Fatalf("tool error response = %s, %v", result, err)
+	}
+}

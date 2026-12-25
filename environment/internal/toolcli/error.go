@@ -2,7 +2,8 @@ package toolcli
 
 import "encoding/json"
 
-// CLIError is the safe, machine-readable failure envelope for tool commands.
+// CLIError is the machine-readable failure envelope for tool commands; Issue carries the tool
+// or Studio explanation.
 type CLIError struct {
 	Target string `json:"target"`
 	Tool   string `json:"tool"`

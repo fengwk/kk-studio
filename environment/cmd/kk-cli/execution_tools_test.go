@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,6 +23,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
+	"github.com/fengwk/kk-studio/environment/internal/transport"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -229,3 +232,30 @@ func (b *executionAuthorityBus) Set(status hostmcp.AuthorityStatus) {
 }
 
 const tempLongTextLimit = 64 << 10
+
+func TestExecutionToolsReportsPluginDownloadFailureAsIssue(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "wrong")
+	}))
+	defer server.Close()
+	policy, err := transport.NewProxyPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
+	defer networks.close()
+	storage, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("right"))
+	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+		return json.RawMessage(`{"contents":[{"type":"download","url":"` + server.URL + `","headers":{},"size":"5","sha256":"` + hex.EncodeToString(digest[:]) + `","mimeType":"text/plain"}],"error":false}`), nil
+	}, nil, networks, nil, storage)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := handler(ctx, executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})
+	if err != nil || string(result) != `{"issue":"the tool finished, but its result could not be saved; the call was not retried"}` {
+		t.Fatalf("download failure result = %s, %v", result, err)
+	}
+}

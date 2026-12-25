@@ -36,7 +36,7 @@ class PluginToolTest {
   @Test
   void resultFreezesContentsAndProjectsFailureAsText() {
     List<ResultContent> contents = new ArrayList<>(List.of(new TextResultContent("done")));
-    var result = new PluginTool.Result(contents, false, "{}");
+    var result = new PluginTool.Result(contents, false);
     contents.clear();
     assertEquals(List.of(new TextResultContent("done")), result.contents());
     assertThrows(UnsupportedOperationException.class, () -> result.contents().clear());
@@ -44,6 +44,5 @@ class PluginToolTest {
     var failure = PluginTool.Result.failure("failed");
     assertTrue(failure.error());
     assertEquals(List.of(new TextResultContent("failed")), failure.contents());
-    assertEquals("{}", failure.detailsJson());
   }
 }

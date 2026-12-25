@@ -70,6 +70,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 class PluginCallOperationTest {
   private static final UUID INPUT_UPLOAD = UUID.fromString("11111111-1111-4111-8111-111111111111");
@@ -135,7 +136,7 @@ class PluginCallOperationTest {
     when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
     when(tool.definition()).thenReturn(new PluginTool.Definition("section.run", "Run", schema));
     when(tool.execute(any()))
-        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var execution = execution();
 
     var result =
@@ -170,8 +171,7 @@ class PluginCallOperationTest {
         .thenReturn(
             new PluginTool.Result(
                 List.of(new BinaryResultContent("application/octet-stream", new byte[] {0, 1, 2})),
-                false,
-                "{}"));
+                false));
 
     var result =
         operation(registry("my.plugin"))
@@ -198,24 +198,48 @@ class PluginCallOperationTest {
   }
 
   @Test
-  void omitsPluginErrorPayloadFromTheCliEnvelope() throws Exception {
+  void returnsToolFailureTextInErrorEnvelope() throws Exception {
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
     when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
-    when(tool.execute(any()))
-        .thenReturn(
-            new PluginTool.Result(
-                List.of(new TextResultContent("safe text")),
-                true,
-                "{\"providerSecret\":\"do-not-echo\"}"));
+    when(tool.execute(any())).thenReturn(PluginTool.Result.failure("sign in again"));
 
     var result =
         operation(registry("my.plugin"))
             .execute(execution(), List.of("my.plugin.run", "--args", "{}"));
 
-    assertEquals("{\"error\":true}", result.getResultJson());
-    assertFalse(result.getResultJson().contains("do-not-echo"));
+    assertEquals(
+        json.readTree(
+            "{\"contents\":[{\"type\":\"text\",\"text\":\"sign in again\"}],\"error\":true}"),
+        json.readTree(result.getResultJson()));
+  }
+
+  @Test
+  void rejectsFailureResultWhenPermissionWasRevokedAfterToolReturned() throws Exception {
+    when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
+    when(lease.snapshot()).thenReturn(snapshot);
+    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
+    var authorized = new AtomicBoolean(true);
+    when(tool.execute(any()))
+        .thenAnswer(
+            invocation -> {
+              authorized.set(false);
+              return PluginTool.Result.failure("failed");
+            });
+
+    var result =
+        operation(registry("my.plugin"))
+            .execute(
+                execution(),
+                List.of("my.plugin.run", "--args", "{}"),
+                "control-invocation-id",
+                null,
+                null,
+                authorized::get);
+
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, result.getErrorCode());
   }
 
   @Test
@@ -225,7 +249,7 @@ class PluginCallOperationTest {
     when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
     when(tool.execute(any()))
-        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("ok")), false, "{}"));
+        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("ok")), false));
     var operation = operation(registry("my.plugin"));
 
     var invalid = operation.execute(execution(), List.of("my.plugin.run", "--args", "{} trailing"));
@@ -261,8 +285,7 @@ class PluginCallOperationTest {
   void bindsTransferToExecutionActorAndTargetAndReturnsReceiptWithoutRetrying() throws Exception {
     prepareFileUpload();
     prepareTool(
-        "my.plugin.run",
-        new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -342,8 +365,7 @@ class PluginCallOperationTest {
   void abortReleasesReservedFilesAndPreventsInvocation() throws Exception {
     prepareFileUpload();
     prepareTool(
-        "my.plugin.run",
-        new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -384,8 +406,7 @@ class PluginCallOperationTest {
     UUID blobId = UUID.randomUUID();
     prepareFileUpload(blobId);
     prepareTool(
-        "my.plugin.run",
-        new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -518,7 +539,7 @@ class PluginCallOperationTest {
               assertTrue(pending.getResultJson().contains("unknown"));
               verify(uploadService, never()).delete(any());
               return new PluginTool.Result(
-                  List.of(resource(ResourceRef.blobUploadUri(outputUpload))), false, "{}");
+                  List.of(resource(ResourceRef.blobUploadUri(outputUpload))), false);
             });
     transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
     var result =
@@ -558,7 +579,9 @@ class PluginCallOperationTest {
     transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
     var result =
         transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE);
-    assertEquals("{\"error\":true}", result.getResultJson());
+    assertEquals(
+        json.readTree("{\"contents\":[{\"type\":\"text\",\"text\":\"failed\"}],\"error\":true}"),
+        json.readTree(result.getResultJson()));
     assertEquals(
         result,
         transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS));

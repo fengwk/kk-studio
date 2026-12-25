@@ -34,17 +34,22 @@ func TestRenderListUsesDeterministicTypeScriptSignatures(t *testing.T) {
 	}
 }
 
-func TestRenderCallEmitsPlainTextAndSanitizesFailures(t *testing.T) {
+func TestRenderCallEmitsPlainTextAndReportsFailures(t *testing.T) {
 	got, err := RenderCall(json.RawMessage(`{"contents":[{"type":"text","text":"hello"},{"type":"text","text":"/tmp/result.txt"}],"error":false}`))
 	if err != nil || got != "hello\n/tmp/result.txt" {
 		t.Fatalf("RenderCall() = %q, %v", got, err)
 	}
-	for _, failed := range []json.RawMessage{
-		[]byte(`{"contents":[{"type":"text","text":"secret provider response"}],"error":true}`),
-		[]byte(`{"issue":"secret provider response"}`),
+	for _, tc := range []struct {
+		input string
+		issue string
+	}{
+		{`{"contents":[{"type":"text","text":"secret provider response"}],"error":true}`, "secret provider response"},
+		{`{"issue":"secret provider response"}`, "secret provider response"},
+		{`{"contents":[],"error":true}`, "tool execution failed"},
+		{`{"contents":[{"type":"text","text":"first"},{"type":"text","text":"second"}],"error":true}`, "first\nsecond"},
 	} {
-		if _, err := RenderCall(failed); err != ErrToolFailed {
-			t.Errorf("RenderCall(%s) error = %v, want sanitized failure", failed, err)
+		if _, err := RenderCall(json.RawMessage(tc.input)); err == nil || err.Error() != tc.issue {
+			t.Errorf("RenderCall(%s) error = %v, want %q", tc.input, err, tc.issue)
 		}
 	}
 	if _, err := RenderCall([]byte(`{"contents":[]}`)); err == nil {
@@ -94,11 +99,54 @@ func TestMaterializeWritesBinaryAndLongTextAsPathsOnly(t *testing.T) {
 	}
 }
 
-func TestMaterializeSanitizesFailuresAndRejectsInvalidContent(t *testing.T) {
-	failed := json.RawMessage(`{"contents":[{"type":"text","text":"secret"}],"error":true}`)
-	sanitized, err := Materialize(failed, nil)
-	if err != nil || string(sanitized) != `{"issue":"tool execution failed"}` {
-		t.Fatalf("failure was not sanitized: %s, %v", sanitized, err)
+func TestMaterializeWritesBinaryAndLongTextForFailedResults(t *testing.T) {
+	binary := []byte{0, 1, 2, 255}
+	encoded := base64.StdEncoding.EncodeToString(binary)
+	longText := strings.Repeat("λ", LongTextLimit/2+1)
+	input, err := json.Marshal(map[string]any{
+		"contents": []any{
+			map[string]string{"type": "text", "text": longText},
+			map[string]string{"type": "binary", "data": encoded, "mimeType": "image/png"},
+		},
+		"error": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suffixes []string
+	result, err := Materialize(input, func(content []byte, suffix string) (string, error) {
+		suffixes = append(suffixes, suffix)
+		return "/temp/output" + suffix, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(suffixes, []string{".txt", ".png"}) {
+		t.Fatalf("writer suffixes=%v", suffixes)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(result, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	contents, ok := envelope["contents"].([]any)
+	if !ok || len(contents) != 2 || envelope["error"] != true {
+		t.Fatalf("failed result was not materialized: %s", result)
+	}
+	first, _ := contents[0].(map[string]any)
+	second, _ := contents[1].(map[string]any)
+	if first["text"] != "/temp/output.txt" || second["text"] != "/temp/output.png" {
+		t.Fatalf("failed result contents are not path-only: %s", result)
+	}
+}
+
+func TestMaterializePreservesIssueAndRejectsInvalidContent(t *testing.T) {
+	issue := json.RawMessage(`{"issue":"Plugin tool not found"}`)
+	preserved, err := Materialize(issue, nil)
+	if err != nil || string(preserved) != string(issue) {
+		t.Fatalf("issue was not preserved: %s, %v", preserved, err)
+	}
+	if _, err := Materialize(json.RawMessage(`{"issue":""}`), nil); err == nil {
+		t.Fatal("empty issue should fail")
 	}
 	invalid := json.RawMessage(`{"contents":[{"type":"binary","data":"%%%","mimeType":"image/png"}],"error":false}`)
 	if _, err := Materialize(invalid, func([]byte, string) (string, error) { return "path", nil }); err == nil {

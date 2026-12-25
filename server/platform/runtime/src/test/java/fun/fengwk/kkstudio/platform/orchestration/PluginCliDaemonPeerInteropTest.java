@@ -128,6 +128,7 @@ class PluginCliDaemonPeerInteropTest {
     Lease lease = mock(Lease.class);
     PluginCatalogSnapshot snapshot = mock(PluginCatalogSnapshot.class);
     PluginTool ownedTool = mock(PluginTool.class);
+    PluginTool failingTool = mock(PluginTool.class);
     PluginTool hiddenTool = mock(PluginTool.class);
     when(catalog.acquire(ACTOR)).thenReturn(lease);
     when(catalog.acquire(ACTOR, "owned-plugin")).thenReturn(lease);
@@ -144,13 +145,14 @@ class PluginCliDaemonPeerInteropTest {
     when(lease.snapshot()).thenReturn(snapshot);
     when(snapshot.configuredPlugins())
         .thenReturn(List.of(configured("owned-plugin", mock(PluginInstance.class))));
-    when(snapshot.pluginTools("owned-plugin")).thenReturn(List.of(ownedTool));
+    when(snapshot.pluginTools("owned-plugin")).thenReturn(List.of(ownedTool, failingTool));
     when(ownedTool.definition()).thenReturn(definition("echo"));
+    when(failingTool.definition()).thenReturn(definition("fail"));
+    when(failingTool.execute(any())).thenReturn(PluginTool.Result.failure("sign in again"));
     when(hiddenTool.definition()).thenReturn(definition("echo"));
     when(hiddenTool.execute(any()))
         .thenReturn(
-            new PluginTool.Result(
-                List.of(new TextResultContent("other-owner-result")), false, "{}"));
+            new PluginTool.Result(List.of(new TextResultContent("other-owner-result")), false));
 
     UUID sessionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
     String cwd = workdir.toRealPath().toString();
@@ -235,8 +237,7 @@ class PluginCliDaemonPeerInteropTest {
                             "output.txt",
                             (long) downloadContent.length,
                             downloadDigest))),
-                false,
-                "{}"));
+                false));
     PluginRegistry pluginRegistry = registry("owned-plugin", "hidden-plugin");
     var pluginCall = new PluginCallOperation(catalog, pluginRegistry, json, storage);
     ExecutionCallHandler calls =
@@ -292,7 +293,9 @@ class PluginCliDaemonPeerInteropTest {
                   + " plugin call owned-plugin.echo --value @value.txt --files @bad.txt; verify_status=$?; "
                   + quote(cli.toString())
                   + " plugin call hidden-plugin.echo --args '{}'; hidden_status=$?; "
-                  + "printf '\\nPLUGIN_STATUS=%s,%s,%s,%s\\n' \"$list_status\" \"$owner_status\" \"$verify_status\" \"$hidden_status\"";
+                  + quote(cli.toString())
+                  + " plugin call owned-plugin.fail --args '{}' > fail.json; fail_status=$?; "
+                  + "printf '\\nPLUGIN_STATUS=%s,%s,%s,%s,%s\\n' \"$list_status\" \"$owner_status\" \"$verify_status\" \"$hidden_status\" \"$fail_status\"";
           var arguments =
               json.writeValueAsString(
                   Map.of("command", command, "workdir", workdir.toRealPath().toString()));
@@ -327,8 +330,12 @@ class PluginCliDaemonPeerInteropTest {
           assertTrue(output.contains("owned-plugin.echo"), output);
           assertTrue(output.contains("owner-plugin-result"), output);
           assertTrue(output.contains("\"target\":\"hidden-plugin\""), output);
-          assertTrue(output.contains("tool execution failed"), output);
-          assertTrue(output.contains("PLUGIN_STATUS=0,0,1,1"), output);
+          assertTrue(output.contains("plugin file verification failed"), output);
+          assertTrue(output.contains("\"issue\":\"Plugin tool not found\""), output);
+          assertTrue(output.contains("PLUGIN_STATUS=0,0,1,1,1"), output);
+          assertEquals(
+              "{\"target\":\"owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
+              Files.readString(workdir.resolve("fail.json")));
           Matcher tempPath =
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);
           assertTrue(tempPath.find(), output);
@@ -339,6 +346,7 @@ class PluginCliDaemonPeerInteropTest {
           assertArrayEquals(downloadContent, Files.readAllBytes(downloaded));
           var request = ArgumentCaptor.forClass(PluginTool.Request.class);
           verify(ownedTool).execute(request.capture());
+          verify(failingTool).execute(any());
           var requestArguments = json.readTree(request.getValue().argumentsJson());
           assertEquals("hello\nworld\n", requestArguments.get("value").asText());
           assertEquals("resource://files/" + blobId, requestArguments.get("files").get(0).asText());

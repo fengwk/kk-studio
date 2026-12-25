@@ -240,7 +240,7 @@ public final class MiniMaxMavisTool implements PluginTool {
       failure.set("failed_items", staged.failedItems());
       contents.add(new JsonResultContent(failure.toString()));
     }
-    return new Result(contents, false, "{\"mediaCount\":" + resources.size() + "}");
+    return new Result(contents, false);
   }
 
   private static Result jsonResult(JsonNode payload) {
@@ -249,7 +249,7 @@ public final class MiniMaxMavisTool implements PluginTool {
       return errorResult(
           CODE_RESPONSE_TOO_LARGE, "MiniMax Mavis response exceeds the tool result budget");
     }
-    return new Result(List.of(new JsonResultContent(json)), false, "{}");
+    return new Result(List.of(new JsonResultContent(json)), false);
   }
 
   private static Result errorResult(String code, String detail) {
