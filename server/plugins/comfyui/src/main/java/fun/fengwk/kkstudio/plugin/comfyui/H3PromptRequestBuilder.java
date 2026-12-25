@@ -1,11 +1,9 @@
 package fun.fengwk.kkstudio.plugin.comfyui;
 
 import static fun.fengwk.kkstudio.canvas.function.CanvasArguments.extractText;
+import static fun.fengwk.kkstudio.plugin.comfyui.ComfyuiGraph.extractInt;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasJson;
-import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonNumber;
-import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 
@@ -104,16 +102,5 @@ public final class H3PromptRequestBuilder {
     } catch (IOException error) {
       throw new UncheckedIOException("cannot read H3 system prompt", error);
     }
-  }
-
-  private static int extractInt(JsonObject args, String field, int defaultValue) {
-    CanvasJson json = args.values().get(field);
-    if (json instanceof JsonNumber number) {
-      return number.value().intValueExact();
-    }
-    if (json == null) {
-      return defaultValue;
-    }
-    throw new IllegalArgumentException(field + " must be an integer");
   }
 }
