@@ -63,7 +63,7 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
 - 通过 HTTPS 或回环 HTTP 访问 Studio 时，命令使用页面 origin；通过非回环 HTTP 访问时弹窗仅生成本机 `http://localhost:<port>` 命令，直接以非回环 HTTP 请求安装脚本会返回拒装提示。
 - 绑定码仅经进程环境变量 `KK_STUDIO_BIND_CODE` 传入官方安装器，再由安装器经 stdin 交给 `kk-cli daemon bind`，不进入 URL、命令行参数或脚本正文。若网关另有登录拦截，须放行安装/卸载脚本 `GET` 与 `POST /api/daemon/bind`。
 - 新卡目录不存在时，`daemon bind` 自行取得外层锁并创建卡片目录。已有卡片由安装器先取得外层锁、停服，再传 `--install-lock-held` 给绑定命令复用锁。
-- 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）提供以下常用子命令；Windows 还接受 `recover`，用于恢复中断的升级事务（Unix 展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
+- 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）提供以下常用子命令；Windows 还接受 `recover`，用于恢复中断的升级事务（Unix 安装与更新展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
 
 | 子命令 | Unix / Windows 关键参数（Windows 用 `-Env`、`-Version`、`-Studio`、`-DeleteCardData`） | 说明 |
 | --- | --- | --- |
