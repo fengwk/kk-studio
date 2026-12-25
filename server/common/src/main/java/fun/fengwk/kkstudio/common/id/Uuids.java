@@ -15,10 +15,10 @@ public final class Uuids {
       throw new IllegalArgumentException(field + " must not be null");
     }
     UUID parsed = parseCanonicalOrNull(value);
-    if (parsed != null) {
-      return parsed;
+    if (parsed == null) {
+      throw new IllegalArgumentException(field + " must be a canonical UUID: " + value);
     }
-    throw invalidCanonical(value, field);
+    return parsed;
   }
 
   /** 解析 canonical UUID（{@code UUID.fromString} 往返一致）；null、无法解析或非规范写法返回 null。 */
@@ -32,14 +32,5 @@ public final class Uuids {
     } catch (IllegalArgumentException invalid) {
       return null;
     }
-  }
-
-  private static IllegalArgumentException invalidCanonical(String value, String field) {
-    try {
-      UUID.fromString(value);
-    } catch (IllegalArgumentException error) {
-      return new IllegalArgumentException(field + " must be a canonical UUID: " + value, error);
-    }
-    return new IllegalArgumentException(field + " must be a canonical UUID: " + value);
   }
 }

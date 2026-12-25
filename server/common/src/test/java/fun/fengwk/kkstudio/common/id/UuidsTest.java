@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.common.id;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -20,7 +19,7 @@ class UuidsTest {
     assertEquals(id, Uuids.parseCanonical(id.toString(), "canvasId"));
   }
 
-  // 大写与过短文本都不是 canonical，且非法输入保留原解析异常。
+  // 大写与过短文本都不是 canonical。
   @Test
   void parseCanonicalRejectsUppercaseAndShortValues() {
     IllegalArgumentException uppercase =
@@ -34,7 +33,6 @@ class UuidsTest {
         assertThrows(
             IllegalArgumentException.class, () -> Uuids.parseCanonical("1234", "canvasId"));
     assertEquals("canvasId must be a canonical UUID: 1234", shortValue.getMessage());
-    assertInstanceOf(IllegalArgumentException.class, shortValue.getCause());
   }
 
   // null 在解析前拒绝，不包装成 UUID 格式错误。

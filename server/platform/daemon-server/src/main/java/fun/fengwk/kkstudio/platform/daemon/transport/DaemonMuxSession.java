@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.mux.MuxException;
@@ -125,8 +126,8 @@ public final class DaemonMuxSession {
           || !hint.value().toString().equals(request.getEnvironmentId())) {
         return null;
       }
-      UUID instance = UUID.fromString(request.getDaemonInstanceId());
-      if (!instance.toString().equals(request.getDaemonInstanceId())) {
+      UUID instance = Uuids.parseCanonicalOrNull(request.getDaemonInstanceId());
+      if (instance == null) {
         return null;
       }
       return new DaemonRegistration(
