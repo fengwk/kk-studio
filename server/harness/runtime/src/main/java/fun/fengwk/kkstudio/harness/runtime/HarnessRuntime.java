@@ -294,13 +294,16 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 创建或重放插件 Prompt 任务：以 {@code taskId} 标识 Session、执行根、命令和回执 Join；重放不调用 {@code input}。 */
-  public ThreadState startPluginTask(
+  public void startPluginTask(
       UUID taskId,
       UUID agentId,
       String title,
       Function<ThreadState, UserMessageCommandPayload> input) {
-    return store.transaction(
-        tx -> NewExecutionRoots.startPluginTask(tx, taskId, agentId, title, input));
+    store.transaction(
+        tx -> {
+          NewExecutionRoots.startPluginTask(tx, taskId, agentId, title, input);
+          return null;
+        });
   }
 
   /**

@@ -223,7 +223,7 @@ final class NewExecutionRoots {
    * receipt-only Join all use {@code taskId} as their identity; the tree lock is acquired before
    * checking for an existing Join.
    */
-  static ThreadState startPluginTask(
+  static void startPluginTask(
       HarnessStore.Transaction tx,
       UUID taskId,
       UUID agentId,
@@ -235,7 +235,7 @@ final class NewExecutionRoots {
     String name = Names.normalize(title);
     ThreadTreeLocking.lockTreeAndAncestors(tx, taskId);
     if (tx.joins().find(taskId).isPresent()) {
-      return tx.threads().find(taskId).orElseThrow();
+      return;
     }
     if (tx.threads().find(taskId).isPresent() || tx.sessions().find(taskId).isPresent()) {
       throw conflict(
@@ -292,7 +292,6 @@ final class NewExecutionRoots {
                 JoinDelivery.RECEIPT_ONLY,
                 name,
                 null));
-    return tx.threads().find(taskId).orElseThrow();
   }
 
   private static void lockTrees(HarnessStore.Transaction tx, UUID first, UUID second) {

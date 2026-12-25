@@ -281,31 +281,35 @@ class PostgresqlTaskCreationConcurrencyTest {
     try {
       Future<ThreadState> first =
           pool.submit(
-              () ->
-                  runtime.startPluginTask(
-                      taskId,
-                      agentId,
-                      "Run plugin prompt",
-                      thread -> {
-                        if (inputCalls.incrementAndGet() == 1) {
-                          firstInputEntered.countDown();
-                          await(releaseFirstInput);
-                        }
-                        return new UserMessageCommandPayload(AgentMessage.user("plugin prompt"));
-                      }));
+              () -> {
+                runtime.startPluginTask(
+                    taskId,
+                    agentId,
+                    "Run plugin prompt",
+                    thread -> {
+                      if (inputCalls.incrementAndGet() == 1) {
+                        firstInputEntered.countDown();
+                        await(releaseFirstInput);
+                      }
+                      return new UserMessageCommandPayload(AgentMessage.user("plugin prompt"));
+                    });
+                return runtime.findThreadState(taskId).orElseThrow();
+              });
       assertTrue(firstInputEntered.await(10, TimeUnit.SECONDS));
 
       Future<ThreadState> second =
           pool.submit(
-              () ->
-                  runtime.startPluginTask(
-                      taskId,
-                      agentId,
-                      "Run plugin prompt",
-                      thread -> {
-                        inputCalls.incrementAndGet();
-                        return new UserMessageCommandPayload(AgentMessage.user("plugin prompt"));
-                      }));
+              () -> {
+                runtime.startPluginTask(
+                    taskId,
+                    agentId,
+                    "Run plugin prompt",
+                    thread -> {
+                      inputCalls.incrementAndGet();
+                      return new UserMessageCommandPayload(AgentMessage.user("plugin prompt"));
+                    });
+                return runtime.findThreadState(taskId).orElseThrow();
+              });
       releaseFirstInput.countDown();
 
       ThreadState left = first.get(10, TimeUnit.SECONDS);

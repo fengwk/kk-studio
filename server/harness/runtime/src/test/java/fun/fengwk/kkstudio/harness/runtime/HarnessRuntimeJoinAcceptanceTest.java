@@ -103,12 +103,12 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void pluginTaskAcceptsRootCommandAndReceiptInSameTransactionAndReplays() {
     UUID taskId = TestIds.id(10);
-    ThreadState first =
-        runtime.startPluginTask(
-            taskId,
-            HarnessRuntimeTestSupport.settings().agentId(),
-            "Run plugin prompt",
-            thread -> new UserMessageCommandPayload(AgentMessage.user("prompt")));
+    runtime.startPluginTask(
+        taskId,
+        HarnessRuntimeTestSupport.settings().agentId(),
+        "Run plugin prompt",
+        thread -> new UserMessageCommandPayload(AgentMessage.user("prompt")));
+    ThreadState first = runtime.findThreadState(taskId).orElseThrow();
     ThreadJoin join = runtime.findJoin(taskId).orElseThrow();
     assertEquals(taskId, first.sessionId());
     assertEquals(1L, join.sourceCommandSequence());
@@ -117,15 +117,14 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(ThreadExecutionControl.RUNNABLE, first.executionControl());
     assertFalse(join.matched());
 
-    ThreadState replayed =
-        runtime.startPluginTask(
-            taskId,
-            HarnessRuntimeTestSupport.settings().agentId(),
-            "Run plugin prompt",
-            thread -> {
-              throw new IllegalStateException("replay must not build input");
-            });
-    assertEquals(first, replayed);
+    runtime.startPluginTask(
+        taskId,
+        HarnessRuntimeTestSupport.settings().agentId(),
+        "Run plugin prompt",
+        thread -> {
+          throw new IllegalStateException("replay must not build input");
+        });
+    assertEquals(first, runtime.findThreadState(taskId).orElseThrow());
     assertEquals(join, runtime.findJoin(taskId).orElseThrow());
   }
 
@@ -304,12 +303,12 @@ class HarnessRuntimeJoinAcceptanceTest {
             newTask(TestIds.id(2212), parentB, "b1"), rootB.headEntryId(), 5, 5, 2, null));
     assertEquals(2, activeSubagentJoinCount());
 
-    ThreadState pluginRoot =
-        runtime.startPluginTask(
-            TestIds.id(2218),
-            HarnessRuntimeTestSupport.settings().agentId(),
-            "plugin",
-            thread -> new UserMessageCommandPayload(AgentMessage.user("plugin")));
+    runtime.startPluginTask(
+        TestIds.id(2218),
+        HarnessRuntimeTestSupport.settings().agentId(),
+        "plugin",
+        thread -> new UserMessageCommandPayload(AgentMessage.user("plugin")));
+    ThreadState pluginRoot = runtime.findThreadState(TestIds.id(2218)).orElseThrow();
     assertEquals(2L, pluginRoot.nextCommandSequence());
     assertNull(runtime.findJoin(TestIds.id(2218)).orElseThrow().parentThreadId());
     assertEquals(2, activeSubagentJoinCount());

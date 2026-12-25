@@ -457,27 +457,30 @@ class PostgresqlJoinAcceptanceRollbackTest {
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
       Future<ThreadState> first =
           executor.submit(
-              () ->
-                  runtime.startPluginTask(
-                      taskId,
-                      StoreTestSupport.branchSettings().agentId(),
-                      "Run plugin prompt",
-                      thread -> {
-                        tx1HoldingTreeLock.countDown();
-                        awaitOrFail(tx1CanCommit);
-                        return new UserMessageCommandPayload(AgentMessage.user("root task"));
-                      }));
+              () -> {
+                runtime.startPluginTask(
+                    taskId,
+                    StoreTestSupport.branchSettings().agentId(),
+                    "Run plugin prompt",
+                    thread -> {
+                      tx1HoldingTreeLock.countDown();
+                      awaitOrFail(tx1CanCommit);
+                      return new UserMessageCommandPayload(AgentMessage.user("root task"));
+                    });
+                return runtime.findThreadState(taskId).orElseThrow();
+              });
       assertTrue(tx1HoldingTreeLock.await(10, TimeUnit.SECONDS));
 
       Future<ThreadState> second =
           executor.submit(
               () -> {
                 tx2Started.countDown();
-                return runtime.startPluginTask(
+                runtime.startPluginTask(
                     taskId,
                     StoreTestSupport.branchSettings().agentId(),
                     "Run plugin prompt",
                     thread -> new UserMessageCommandPayload(AgentMessage.user("root task")));
+                return runtime.findThreadState(taskId).orElseThrow();
               });
       assertTrue(tx2Started.await(10, TimeUnit.SECONDS));
       assertThrows(

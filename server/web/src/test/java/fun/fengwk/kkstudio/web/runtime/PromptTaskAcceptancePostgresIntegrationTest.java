@@ -809,14 +809,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     UUID sessionId = readSessionId(taskId);
 
     ThreadState before = runtime.findThreadState(taskId).orElseThrow();
-    ThreadState replayed =
-        runtime.startPluginTask(
-            taskId,
-            configuredAgentId,
-            "Run plugin prompt",
-            thread -> {
-              throw new IllegalStateException("replayed plugin task must not rebuild its input");
-            });
+    runtime.startPluginTask(
+        taskId,
+        configuredAgentId,
+        "Run plugin prompt",
+        thread -> {
+          throw new IllegalStateException("replayed plugin task must not rebuild its input");
+        });
+    ThreadState replayed = runtime.findThreadState(taskId).orElseThrow();
 
     assertEquals(
         before, replayed, "the same prompt command must replay without touching the Thread row");
