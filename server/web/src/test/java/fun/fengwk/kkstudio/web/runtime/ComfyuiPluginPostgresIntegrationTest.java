@@ -21,6 +21,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
@@ -30,11 +31,18 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.canvas.CanvasFunction;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionVersion;
+import fun.fengwk.kkstudio.canvas.CanvasTransform;
+import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
@@ -49,7 +57,13 @@ import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonText;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionWorker;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -91,11 +105,15 @@ import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -152,6 +170,7 @@ class ComfyuiPluginPostgresIntegrationTest {
   private final Map<String, String> saveNodeByPrompt = new LinkedHashMap<>();
   private final PluginCredentialStore credentialStore = mock(PluginCredentialStore.class);
   private final PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
+  private final AtomicInteger promptRejectStatus = new AtomicInteger(0);
 
   @BeforeEach
   void createIsolatedDatabaseAndStub() throws IOException {
@@ -361,6 +380,81 @@ class ComfyuiPluginPostgresIntegrationTest {
     }
   }
 
+  /** 真实 CanvasFunctionWorker + ComfyUI 适配器：/prompt 4xx 证明未创建，Run 以公开固定原因 FAILED。 */
+  @Test
+  void prompt4xxFailsRunWithPublicNotCreatedReason() {
+    promptRejectStatus.set(400);
+    runner()
+        .withUserConfiguration(
+            OpenCliPluginPostgresIntegrationTest.SeedanceRecoveryRuntimeConfiguration.class)
+        .withBean(JdbcClient.class, () -> jdbcClient)
+        .withBean(
+            PlatformTransactionManager.class, () -> new DataSourceTransactionManager(dataSource))
+        .withBean(NotificationBus.class, () -> mock(NotificationBus.class))
+        .run(
+            context -> {
+              context.getBean("canvasFunctionDispatcherLifecycle", SmartLifecycle.class).stop();
+              context
+                  .getBean("canvasFunctionDrainExecutor", ExecutorService.class)
+                  .submit(() -> {})
+                  .get(10, TimeUnit.SECONDS);
+              PluginCatalogRuntime runtime = runtime(context);
+              configurationService(context)
+                  .configure(
+                      OWNER_USER_ID,
+                      COMFYUI,
+                      1L,
+                      enabledValues(GRAPH_OLD, "1", "value", "2"),
+                      Map.of(),
+                      false);
+              CanvasFunctionVersion version;
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
+                CanvasFunctionDefinition definition =
+                    PluginCanvasFunctionCatalog.of(lease.snapshot())
+                        .catalog()
+                        .find(FUNCTION)
+                        .orElseThrow()
+                        .function();
+                version =
+                    new CanvasFunctionVersion(
+                        CanvasFunctionCatalog.definitionFingerprint(definition));
+              }
+              PostgresqlCanvasStore canvasStore = context.getBean(PostgresqlCanvasStore.class);
+              PostgresqlCanvasFunctionRunRepository runs =
+                  context.getBean(PostgresqlCanvasFunctionRunRepository.class);
+              CanvasFunctionRunTransactions transactions =
+                  context.getBean(CanvasFunctionRunTransactions.class);
+              CanvasFunctionWorkStore workStore = context.getBean(CanvasFunctionWorkStore.class);
+              UUID canvasId = UUID.randomUUID();
+              UUID nodeId = UUID.randomUUID();
+              UUID requestId = UUID.randomUUID();
+              canvasStore.addDocument(canvasId, "ComfyUI not created");
+              canvasStore.addNode(
+                  new NodeRecord(
+                      nodeId,
+                      canvasId,
+                      "video",
+                      new CanvasTransform(0, 0, 100, 100),
+                      null,
+                      new CanvasFunction(
+                          FUNCTION, new JsonObject(Map.of(ARGUMENT, new JsonText("injected"))))));
+              transactions.start(
+                  canvasId,
+                  nodeId,
+                  requestId.toString(),
+                  version,
+                  new StudioPrincipal(OWNER_USER_ID, "function-test", StudioRole.USER));
+              ClaimedRun claim =
+                  workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
+              context.getBean(CanvasFunctionWorker.class).run(claim);
+
+              CanvasFunctionRun terminal = runs.findByNodeId(nodeId).orElseThrow();
+              assertEquals(CanvasFunctionRunStatus.FAILED, terminal.status());
+              assertEquals("ComfyUI generation was not created: HTTP_400", terminal.error());
+              assertTrue(saveNodeByPrompt.isEmpty());
+            });
+  }
+
   // ---------------------------------------------------------------- 运行期装配
 
   /** 真实启动链路：只加载运行期 JAR 上的 ComfyUI 自动配置，绝不 import 插件实现。 */
@@ -535,6 +629,15 @@ class ComfyuiPluginPostgresIntegrationTest {
 
   private void handlePrompt(HttpExchange exchange) throws IOException {
     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    if (promptRejectStatus.get() > 0) {
+      byte[] response = "{\"error\":\"rejected\"}".getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(promptRejectStatus.get(), response.length);
+      try (var out = exchange.getResponseBody()) {
+        out.write(response);
+      }
+      return;
+    }
     String promptId = "p" + saveNodeByPrompt.size();
     saveNodeByPrompt.put(promptId, saveNode(body));
     respond(exchange, "{\"prompt_id\":\"" + promptId + "\",\"node_errors\":{}}");

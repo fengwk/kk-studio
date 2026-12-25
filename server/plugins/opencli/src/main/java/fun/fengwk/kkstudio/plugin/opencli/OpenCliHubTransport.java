@@ -234,8 +234,9 @@ final class OpenCliHubTransport {
   }
 
   private OpenCliHubException httpError(int status, InputStream body) {
-    // 已确认收到 HTTP 响应：401/403 是远端确定性拒绝凭据，其它状态码不得被当作认证结论。
-    Kind kind = PluginHttpSupport.isAuthRejected(status) ? Kind.AUTH_REJECTED : Kind.HTTP_STATUS;
+    // 已确认收到 HTTP 响应：401/403 是远端确定性拒绝凭据，其它 4xx 是未受理，其余状态码不得被当作认证结论。
+    Kind kind =
+        PluginHttpSupport.isAuthRejected(status) ? Kind.AUTH_REJECTED : httpFailureKind(status);
     String message = "OpenCLI Hub HTTP " + status;
     try {
       drainErrorBody(body, MAX_ERROR_RESPONSE_BYTES);
@@ -243,6 +244,10 @@ final class OpenCliHubTransport {
       return hubFailure(kind, message + " error response read failed", exception);
     }
     return new OpenCliHubException(kind, message);
+  }
+
+  private static Kind httpFailureKind(int status) {
+    return status >= 400 && status < 500 ? Kind.HTTP_CLIENT_ERROR : Kind.HTTP_STATUS;
   }
 
   private void drainErrorBody(InputStream input, int limit) throws IOException {

@@ -26,6 +26,9 @@ public class OpenCliHubException extends RuntimeException {
     /** 已确认收到远端 HTTP 响应且远端确定性拒绝本次凭据（401/403）。 */
     AUTH_REJECTED,
 
+    /** 已确认收到远端 HTTP 4xx 响应（除 401/403）；请求未被接受，不会产生执行记录。 */
+    HTTP_CLIENT_ERROR,
+
     /** 已确认收到远端 HTTP 响应，但状态码不是成功。 */
     HTTP_STATUS,
 

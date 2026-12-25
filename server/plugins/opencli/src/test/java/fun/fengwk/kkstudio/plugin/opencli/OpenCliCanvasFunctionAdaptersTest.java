@@ -1902,24 +1902,216 @@ class OpenCliCanvasFunctionAdaptersTest {
     verify(client, times(1)).getExecution("submit-stopped", 0);
   }
 
-  /** 参数类型不符必须 fail closed 成未知结果，绝不按字符串猜测。 */
+  /** 提交前的本地准备失败证明未创建外部任务，公开固定原因且不猜测字符串。 */
   @Test
   void seedanceSubmitFailsClosedWhenAnArgumentHasTheWrongType() {
     SeedanceCanvasFunctionAdapter adapter =
         seedanceAdapter(mock(OpenCliHubClient.class), ignored -> {});
 
-    assertThrows(
-        CanvasFunctionUnknownException.class,
-        () ->
-            adapter.submit(
-                new RecordingContext(Map.of()),
-                run(
-                    adapter.functions().get(0),
-                    "prompt",
-                    Map.of("ratio", 16),
-                    List.of(),
-                    "INITIAL",
-                    Map.of())));
+    CanvasFunctionNotSubmittedException error =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class,
+            () ->
+                adapter.submit(
+                    new RecordingContext(Map.of()),
+                    run(
+                        adapter.functions().get(0),
+                        "prompt",
+                        Map.of("ratio", 16),
+                        List.of(),
+                        "INITIAL",
+                        Map.of())));
+
+    assertEquals("Seedance generation was not created: PREPARATION_FAILED", error.getMessage());
+    assertNull(error.getCause());
+  }
+
+  /** 提交请求的失败分类：凭据/关闭/401/4xx/未连接可证明未创建，其余保持 UNKNOWN；两个适配器一致。 */
+  @Test
+  void openCliSubmitFailureKindsMapToNotSubmittedOrUnknownForBothAdapters() {
+    record Case(OpenCliHubException.Kind kind, boolean notCreated, String product) {}
+    for (String product : List.of("Seedance", "GPT Image")) {
+      for (OpenCliHubException.Kind kind :
+          List.of(
+              OpenCliHubException.Kind.CREDENTIAL_UNAVAILABLE,
+              OpenCliHubException.Kind.DISABLED,
+              OpenCliHubException.Kind.AUTH_REJECTED,
+              OpenCliHubException.Kind.HTTP_CLIENT_ERROR,
+              OpenCliHubException.Kind.TRANSPORT,
+              OpenCliHubException.Kind.HTTP_STATUS,
+              OpenCliHubException.Kind.PROTOCOL,
+              OpenCliHubException.Kind.DESTINATION_REJECTED,
+              OpenCliHubException.Kind.INDETERMINATE)) {
+        Case testCase =
+            new Case(
+                kind,
+                switch (kind) {
+                  case CREDENTIAL_UNAVAILABLE,
+                      DISABLED,
+                      AUTH_REJECTED,
+                      HTTP_CLIENT_ERROR,
+                      TRANSPORT -> true;
+                  case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
+                },
+                product);
+        OpenCliHubClient client = mock(OpenCliHubClient.class);
+        when(client.execute(any(), anyLong()))
+            .thenThrow(
+                new OpenCliHubException(
+                    testCase.kind(), "OpenCLI Hub request failed: sensitive-remote-detail"));
+        RecordingContext context = new RecordingContext(Map.of());
+        if ("Seedance".equals(product)) {
+          SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+          CanvasFunctionFrozenRun run =
+              run(
+                  adapter.functions().get(0),
+                  "prompt",
+                  Map.of("ratio", "16:9"),
+                  List.of(),
+                  "QUEUED",
+                  Map.of());
+          if (testCase.notCreated()) {
+            CanvasFunctionNotSubmittedException error =
+                assertThrows(
+                    CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, run));
+            assertEquals(
+                "Seedance generation was not created: " + testCase.kind().name(),
+                error.getMessage());
+            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
+            assertNull(error.getCause());
+          } else {
+            CanvasFunctionUnknownException error =
+                assertThrows(
+                    CanvasFunctionUnknownException.class, () -> adapter.submit(context, run));
+            assertTrue(error.getMessage().contains("outcome unknown"));
+            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
+            assertNull(error.getCause());
+          }
+        } else {
+          GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
+          CanvasFunctionFrozenRun run =
+              run(
+                  adapter.functions().get(0),
+                  "prompt",
+                  Map.of("ratio", "auto"),
+                  List.of(),
+                  "QUEUED",
+                  Map.of());
+          if (testCase.notCreated()) {
+            CanvasFunctionNotSubmittedException error =
+                assertThrows(
+                    CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, run));
+            assertEquals(
+                "GPT Image generation was not created: " + testCase.kind().name(),
+                error.getMessage());
+            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
+            assertNull(error.getCause());
+          } else {
+            CanvasFunctionUnknownException error =
+                assertThrows(
+                    CanvasFunctionUnknownException.class, () -> adapter.submit(context, run));
+            assertTrue(error.getMessage().contains("outcome unknown"));
+            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
+            assertNull(error.getCause());
+          }
+        }
+      }
+    }
+  }
+
+  /** 提交前的上传或参数组装失败可证明未创建；Run 已停止时原异常不被改写。 */
+  @Test
+  void openCliPreparationFailuresAreNotSubmittedAndStoppedRunIsPreserved() {
+    String marker = "sensitive-upload-detail";
+    for (boolean seedance : List.of(true, false)) {
+      OpenCliHubClient client = mock(OpenCliHubClient.class);
+      when(client.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
+          .thenThrow(new OpenCliHubException(OpenCliHubException.Kind.HTTP_CLIENT_ERROR, marker));
+      if (seedance) {
+        SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+        CanvasFunctionNotSubmittedException error =
+            assertThrows(
+                CanvasFunctionNotSubmittedException.class,
+                () ->
+                    adapter.submit(
+                        new RecordingContext(Map.of(RESOURCE_100, bytes(1))),
+                        run(
+                            adapter.functions().get(0),
+                            "prompt",
+                            Map.of("ratio", "16:9"),
+                            List.of(image(10L, 0, 100L, "a.png")),
+                            "QUEUED",
+                            Map.of())));
+        assertEquals("Seedance generation was not created: PREPARATION_FAILED", error.getMessage());
+        assertFalse(error.getMessage().contains(marker));
+      } else {
+        GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
+        CanvasFunctionNotSubmittedException error =
+            assertThrows(
+                CanvasFunctionNotSubmittedException.class,
+                () ->
+                    adapter.submit(
+                        new RecordingContext(Map.of(RESOURCE_100, bytes(1))),
+                        run(
+                            adapter.functions().get(0),
+                            "prompt",
+                            Map.of("ratio", "auto"),
+                            List.of(image(10L, 0, 100L, "a.png")),
+                            "QUEUED",
+                            Map.of())));
+        assertEquals(
+            "GPT Image generation was not created: PREPARATION_FAILED", error.getMessage());
+        assertFalse(error.getMessage().contains(marker));
+      }
+      verify(client, never()).execute(any(), anyLong());
+    }
+
+    // Run 已停止（内部取消/失去所有权）时上传失败原样抛出，不改成 NotSubmitted。
+    for (boolean seedance : List.of(true, false)) {
+      OpenCliHubClient client = mock(OpenCliHubClient.class);
+      RecordingContext context = new RecordingContext(Map.of(RESOURCE_100, bytes(1)));
+      RuntimeException stopped =
+          new IllegalStateException("Canvas Function run is no longer running");
+      when(client.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
+          .thenAnswer(
+              invocation -> {
+                context.stop();
+                throw stopped;
+              });
+      if (seedance) {
+        SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+        assertSame(
+            stopped,
+            assertThrows(
+                RuntimeException.class,
+                () ->
+                    adapter.submit(
+                        context,
+                        run(
+                            adapter.functions().get(0),
+                            "prompt",
+                            Map.of("ratio", "16:9"),
+                            List.of(image(10L, 0, 100L, "a.png")),
+                            "QUEUED",
+                            Map.of()))));
+      } else {
+        GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
+        assertSame(
+            stopped,
+            assertThrows(
+                RuntimeException.class,
+                () ->
+                    adapter.submit(
+                        context,
+                        run(
+                            adapter.functions().get(0),
+                            "prompt",
+                            Map.of("ratio", "auto"),
+                            List.of(image(10L, 0, 100L, "a.png")),
+                            "QUEUED",
+                            Map.of()))));
+      }
+    }
   }
 
   /** 目录外的 GPT Image 函数名必须在 preflight 失败，绝不猜测参数。 */
@@ -2029,23 +2221,27 @@ class OpenCliCanvasFunctionAdaptersTest {
     assertTrue(error.getMessage().contains("run is no longer running"));
   }
 
-  /** 参数类型不符必须 fail closed 成未知结果，绝不按字符串猜测。 */
+  /** 提交前的本地准备失败证明未创建外部任务，公开固定原因且不猜测字符串。 */
   @Test
   void gptImageSubmitFailsClosedWhenAnArgumentHasTheWrongType() {
     GptImage2CanvasFunctionAdapter adapter = gptAdapter(mock(OpenCliHubClient.class));
 
-    assertThrows(
-        CanvasFunctionUnknownException.class,
-        () ->
-            adapter.submit(
-                new RecordingContext(Map.of()),
-                run(
-                    adapter.functions().get(0),
-                    "prompt",
-                    Map.of("ratio", 16),
-                    List.of(),
-                    "INITIAL",
-                    Map.of())));
+    CanvasFunctionNotSubmittedException error =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class,
+            () ->
+                adapter.submit(
+                    new RecordingContext(Map.of()),
+                    run(
+                        adapter.functions().get(0),
+                        "prompt",
+                        Map.of("ratio", 16),
+                        List.of(),
+                        "INITIAL",
+                        Map.of())));
+
+    assertEquals("GPT Image generation was not created: PREPARATION_FAILED", error.getMessage());
+    assertNull(error.getCause());
   }
 
   /** 同名适配器恢复或取消旧引用时，来源缺失或不匹配都不访问 Hub。 */

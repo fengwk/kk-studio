@@ -114,6 +114,14 @@ final class OpenCliAdapterState {
     }
   }
 
+  /** 只有远端明确未受理、认证/凭据在出网前失败或连接从未建立时，才能确认清求未被接受。 */
+  static boolean provesSubmitNotCreated(OpenCliHubException failure) {
+    return switch (failure.kind()) {
+      case CREDENTIAL_UNAVAILABLE, DISABLED, AUTH_REJECTED, HTTP_CLIENT_ERROR, TRANSPORT -> true;
+      case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
+    };
+  }
+
   static Execution awaitTerminal(
       OpenCliHubClient client,
       CanvasFunctionExecutionContext context,

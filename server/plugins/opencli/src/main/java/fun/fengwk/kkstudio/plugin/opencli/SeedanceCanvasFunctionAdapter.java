@@ -58,6 +58,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       "Seedance generation is waiting for credit confirmation in Jimeng; confirm the credits in Jimeng and resume this run";
   private static final String NOT_CREATED_REASON = "Seedance generation was not created";
   private static final String NEVER_STARTED_CODE = "HUB_NEVER_STARTED";
+  private static final String PREPARATION_FAILED = "PREPARATION_FAILED";
   private static final List<String> NOT_CREATED_PREFIXES =
       List.of("JIMENG_PREPARE_FAILED", "JIMENG_SUBMIT_FAILED", "JIMENG_SUBMIT_REJECTED");
   private static final String UNCONFIRMED_PREFIX = "JIMENG_SUBMIT_UNCONFIRMED";
@@ -235,20 +236,38 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     preflight(run);
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
     OpenCliAdapterState.bindSubmission(state, hubOrigin);
-    OpenCliReferenceUploader.UploadResult uploadResult = uploader.uploadAll(context, run, state);
-    List<OpenCliAdapterState.UploadedInput> uploads = uploadResult.uploads();
-    state = uploadResult.state();
-    String assetId = newAssetId();
-    state.put(OpenCliAdapterState.ASSET_ID, assetId);
-    context.checkpoint("SEEDANCE_SUBMITTING", state);
+    List<String> argv;
+    try {
+      OpenCliReferenceUploader.UploadResult uploadResult = uploader.uploadAll(context, run, state);
+      List<OpenCliAdapterState.UploadedInput> uploads = uploadResult.uploads();
+      state = uploadResult.state();
+      String assetId = newAssetId();
+      state.put(OpenCliAdapterState.ASSET_ID, assetId);
+      context.checkpoint("SEEDANCE_SUBMITTING", state);
+      argv = buildSubmitArgv(run, uploads, assetId);
+    } catch (RuntimeException failure) {
+      if (!context.isRunning() || failure instanceof CanvasFunctionUnknownException) {
+        throw failure;
+      }
+      log.warn(
+          "Seedance preparation before submission failed type={}",
+          failure.getClass().getSimpleName());
+      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + PREPARATION_FAILED);
+    }
     Execution submitted;
     try {
-      submitted =
-          client.execute(
-              buildSubmitArgv(run, uploads, assetId),
-              settings.seedance().hubExecutionTimeoutMillis());
+      submitted = client.execute(argv, settings.seedance().hubExecutionTimeoutMillis());
     } catch (RuntimeException failure) {
-      // 提交失败意味着外部任务可能已创建；只按 type 记录，不把原始 message/cause 交给人工决议。
+      if (!context.isRunning()) {
+        throw failure;
+      }
+      if (failure instanceof OpenCliHubException hubFailure
+          && OpenCliAdapterState.provesSubmitNotCreated(hubFailure)) {
+        log.warn("Seedance submission rejected before creation kind={}", hubFailure.kind());
+        throw new CanvasFunctionNotSubmittedException(
+            NOT_CREATED_REASON + ": " + hubFailure.kind().name());
+      }
+      // 其余失败可能发生在 Hub 已受理后；只按 type 记录，不把原始 message/cause 交给人工决议。
       log.warn("Seedance submission outcome unknown type={}", failure.getClass().getSimpleName());
       throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
     }

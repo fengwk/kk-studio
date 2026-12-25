@@ -38,6 +38,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Authenticator;
+import java.net.ConnectException;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -945,6 +946,7 @@ class OpenCliHubClientContractTest {
     OpenCliHubException ex =
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
     assertEquals("OpenCLI Hub HTTP " + statusCode, ex.getMessage());
+    assertEquals(OpenCliHubException.Kind.AUTH_REJECTED, ex.kind());
     assertTrue(rejected.get());
   }
 
@@ -1152,7 +1154,41 @@ class OpenCliHubClientContractTest {
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
 
     assertEquals("OpenCLI Hub HTTP 409", error.getMessage());
+    assertEquals(OpenCliHubException.Kind.HTTP_CLIENT_ERROR, error.kind());
     assertTrue(body.closed);
+  }
+
+  /** 传输层的 HTTP 分类与连接未建立分类是适配器判断「未创建」的唯一来源。 */
+  @Test
+  void classifiesHttpClientErrorsNeverConnectedTransportAndAmbiguousFailures() {
+    for (int status : List.of(400, 409, 429)) {
+      OpenCliHubClient client = clientReturning(jsonResponse(status, "{}"));
+      OpenCliHubException error =
+          assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
+      assertEquals(OpenCliHubException.Kind.HTTP_CLIENT_ERROR, error.kind());
+      assertEquals("OpenCLI Hub HTTP " + status, error.getMessage());
+    }
+    for (int status : List.of(500, 503)) {
+      OpenCliHubClient client = clientReturning(jsonResponse(status, "{}"));
+      OpenCliHubException error =
+          assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
+      assertEquals(OpenCliHubException.Kind.HTTP_STATUS, error.kind());
+      assertEquals("OpenCLI Hub HTTP " + status, error.getMessage());
+    }
+    OpenCliHubClient refused =
+        OpenCliHubClientTestFixture.client(
+            hub(),
+            MAPPER,
+            validCredentialAccess(DEFAULT_KEY),
+            new StubHttpClient(
+                request -> {
+                  throw new ConnectException("private connect detail");
+                }));
+    OpenCliHubException transport =
+        assertThrows(OpenCliHubException.class, () -> refused.getExecution("exec-1", 0));
+    assertEquals(OpenCliHubException.Kind.TRANSPORT, transport.kind());
+    assertEquals("OpenCLI Hub request failed", transport.getMessage());
+    assertNull(transport.getCause());
   }
 
   /** 持有秘密的取值对象不得经 toString 泄漏：日志与异常只能看到脱敏表示。 */

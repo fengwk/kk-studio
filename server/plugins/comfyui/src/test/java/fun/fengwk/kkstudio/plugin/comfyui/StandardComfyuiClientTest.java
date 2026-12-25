@@ -40,6 +40,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
@@ -65,6 +66,7 @@ class StandardComfyuiClientTest {
   private StandardComfyuiClient client;
   private final AtomicReference<String> promptResponse =
       new AtomicReference<>("{\"prompt_id\":\"p1\",\"node_errors\":{}}");
+  private final AtomicInteger promptStatus = new AtomicInteger(200);
   private final AtomicReference<String> uploadResponse =
       new AtomicReference<>(
           "{\"name\":\"12.mp4\",\"subfolder\":\"kk-studio/00000000-0000-0000-0000-000000000007\",\"type\":\"input\"}");
@@ -498,6 +500,38 @@ class StandardComfyuiClientTest {
     assertFalse(shortClosed.get());
   }
 
+  /** /prompt 4xx 暴露状态码事实供提交边界判定未受理；连接未建立属于可证明未发送。 */
+  @Test
+  void promptClientErrorAndConnectionRefusedAreDistinguishedFromAmbiguousTransport()
+      throws Exception {
+    ObjectNode workflow = new ObjectMapper().createObjectNode().putObject("1");
+    promptStatus.set(429);
+    ComfyuiHttpStatusException rejection =
+        assertThrows(ComfyuiHttpStatusException.class, () -> client.submit(workflow, "client-1"));
+    assertEquals(429, rejection.statusCode());
+    assertEquals("ComfyUI request failed with HTTP 429", rejection.getMessage());
+    promptStatus.set(200);
+
+    HttpClient refused = mock(HttpClient.class);
+    doThrow(new ConnectException("private host detail"))
+        .when(refused)
+        .send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    StandardComfyuiClient refusedClient =
+        ComfyuiTestClients.testClient(
+            "http://127.0.0.1:1",
+            ComfyuiSettings.AuthMode.NONE,
+            Duration.ofSeconds(1),
+            new ObjectMapper(),
+            null,
+            refused);
+    ComfyuiRequestNotSentException notSent =
+        assertThrows(
+            ComfyuiRequestNotSentException.class, () -> refusedClient.submit(workflow, "client-1"));
+    assertEquals(
+        "ComfyUI request was not sent: connection could not be established", notSent.getMessage());
+    assertNull(notSent.getCause());
+  }
+
   @Test
   void parsesPendingSuccessAndErrorWithExactlyOneSaveVideoOutput() {
     assertEquals(H3ComfyHistory.Status.PENDING, client.history("pending").status());
@@ -829,7 +863,7 @@ class StandardComfyuiClientTest {
   private void prompt(HttpExchange exchange) throws IOException {
     authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
     promptBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-    json(exchange, 200, promptResponse.get());
+    json(exchange, promptStatus.get(), promptResponse.get());
   }
 
   private void authHistory(HttpExchange exchange) throws IOException {
