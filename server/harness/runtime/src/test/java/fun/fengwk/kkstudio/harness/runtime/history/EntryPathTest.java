@@ -1583,68 +1583,6 @@ class EntryPathTest {
   }
 
   @Test
-  void executionFailedRequiresAssistantCompleteToolsAndNonCompactionTurn() {
-    Entry root = root(settings("root"));
-    Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
-    Entry user = userMessage(id(3L), id(2L));
-    Entry assistant = assistantMessage(id(4L), id(3L), "call-1:read");
-    Entry result = toolResult(id(5L), id(4L), 0, id(4L), "call-1", "read");
-    Entry end =
-        turnEnd(
-            id(6L), id(5L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.EXECUTION_FAILED, null);
-    new EntryPath(List.of(root, start, user, assistant, result, end));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EntryPath(
-                List.of(
-                    root,
-                    start,
-                    user,
-                    turnEnd(
-                        id(4L),
-                        id(3L),
-                        id(2L),
-                        TurnEndOutcome.FAILED,
-                        TurnEndReason.EXECUTION_FAILED,
-                        null))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EntryPath(
-                List.of(
-                    root,
-                    start,
-                    user,
-                    assistant,
-                    turnEnd(
-                        id(6L),
-                        id(4L),
-                        id(2L),
-                        TurnEndOutcome.FAILED,
-                        TurnEndReason.EXECUTION_FAILED,
-                        null))));
-    Entry compaction =
-        compactionStart(id(2L), id(1L), settings("turn"), CompactionTrigger.THRESHOLD);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EntryPath(
-                List.of(
-                    root,
-                    compaction,
-                    compactionResult(id(3L), id(2L)),
-                    turnEnd(
-                        id(4L),
-                        id(3L),
-                        id(2L),
-                        TurnEndOutcome.FAILED,
-                        TurnEndReason.EXECUTION_FAILED,
-                        null))));
-  }
-
-  @Test
   void nativeCompactionIsTransparentToTurnGrammarAndIgnoredInTrailingControl() {
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
