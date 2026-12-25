@@ -44,18 +44,18 @@ export function EnvironmentSkillsSection({ environment }: { environment: Environ
     </p>}
     {offline
       ? <StateBlock title={t('ai.environment.skills.offline')} />
-      : skills.data
-        ? skills.data.length === 0
-          ? <StateBlock title={t('ai.environment.skills.empty')} />
-          : <ul className="env-skill-list" aria-label={title}>
-            {skills.data.map(skill => <li key={skill.id}>
-              <span>{skill.name}</span>
-              <Mono className="env-skill-digest" title={skill.sha256}>{skill.sha256.slice(0, 12)}</Mono>
-            </li>)}
-          </ul>
+      : skills.isPending
+        ? <LoadingIndicator label={t('ai.environment.skills.loading')} />
         : skills.isError
           ? <StateBlock tone="danger" title={t('ai.environment.skills.loadFailed')}
             action={<Button size="compact" variant="secondary" onClick={() => void skills.refetch()}>{t('shared.retry')}</Button>} />
-          : <LoadingIndicator label={t('ai.environment.skills.loading')} />}
+          : skills.data.length === 0
+            ? <StateBlock title={t('ai.environment.skills.empty')} />
+            : <ul className="env-skill-list" aria-label={title}>
+              {skills.data.map(skill => <li key={skill.id}>
+                <span>{skill.name}</span>
+                <Mono className="env-skill-digest" title={skill.sha256}>{skill.sha256.slice(0, 12)}</Mono>
+              </li>)}
+            </ul>}
   </section>
 }

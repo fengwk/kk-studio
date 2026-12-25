@@ -54,6 +54,20 @@ it('reports a failed sync and rereads what is actually installed', async () => {
   expect(await section.findByText('暂无已安装技能')).toBeInTheDocument()
 })
 
+it('does not present the previous list as current when rereading after a failed sync also fails', async () => {
+  const user = userEvent.setup()
+  sync.mockRejectedValue(new ApiError('Conflict', 409, 'conflict', undefined, 'SKILL_INSTALL_FAILED', 'review could not be installed'))
+  const section = renderSection()
+  await section.findByText('review')
+  list.mockRejectedValueOnce(new Error('offline'))
+  await user.click(section.getByRole('button', { name: '同步' }))
+  expect(await section.findByText('技能列表读取失败')).toBeInTheDocument()
+  expect(section.queryByText('review')).not.toBeInTheDocument()
+
+  await user.click(section.getByRole('button', { name: '重试' }))
+  expect(await section.findByText('review')).toBeInTheDocument()
+})
+
 it('does not contact an offline Environment', () => {
   const section = renderSection(testEnvironment({ status: 'OFFLINE', ready: false }))
   expect(section.getByText('环境离线')).toBeInTheDocument()
