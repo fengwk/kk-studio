@@ -305,18 +305,13 @@ final class PluginRemoteMediaStaging {
   }
 
   private static String extensionOf(String mediaType) {
-    int separator = mediaType.indexOf('/');
-    String subtype = separator < 0 ? mediaType : mediaType.substring(separator + 1);
+    String subtype = mediaType.substring(mediaType.indexOf('/') + 1);
     String normalized = subtype.replaceAll("[^a-z0-9]", "");
     return switch (normalized) {
       case "jpeg" -> "jpg";
-      case "mp4" -> "mp4";
       case "quicktime" -> "mov";
       case "xmsvideo" -> "avi";
       case "xmatroska" -> "mkv";
-      case "plain" -> "txt";
-      case "octetstream" -> "bin";
-      case "zip" -> "zip";
       default -> normalized.length() > 8 ? "" : normalized;
     };
   }
