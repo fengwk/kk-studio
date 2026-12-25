@@ -64,10 +64,9 @@ public class SubagentTaskRunner implements SubagentRunner {
     RunningToolCall call =
         runtime
             .findRunningToolCall(request.invocationId())
-            .filter(candidate -> request.parentThreadId().equals(candidate.threadId()))
             .orElseThrow(
                 () -> reject("task invocation is no longer attached to its parent Thread context"));
-    UUID parentThreadId = call.threadId();
+    UUID parentThreadId = request.parentThreadId();
     UUID rootThreadId = call.rootThreadId();
     UUID parentHeadEntryId = call.headEntryId();
     TurnIdentity identity = call.identity();

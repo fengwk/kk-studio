@@ -84,9 +84,7 @@ class SubagentTaskRunnerTest {
     when(runtime.findSubagentTask(any())).thenReturn(Optional.empty());
     when(runtime.findRunningToolCall(invocationId))
         .thenReturn(
-            Optional.of(
-                new RunningToolCall(
-                    parentThreadId, rootThreadId, parentHeadEntryId, parentIdentity)));
+            Optional.of(new RunningToolCall(rootThreadId, parentHeadEntryId, parentIdentity)));
     when(runtime.findThreadSessionId(rootThreadId)).thenReturn(Optional.of(rootSessionId));
     lenient().when(admission.currentAgent(TARGET_AGENT_ID, OWNER_ID)).thenReturn(childRuntime());
 
@@ -156,21 +154,13 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void endedToolCallOrMismatchedParentRejectsBeforeTargetResolution() {
+  void endedToolCallRejectsBeforeTargetResolution() {
     stubTarget(List.of(AGENT), null);
     when(runtime.findRunningToolCall(invocationId)).thenReturn(Optional.empty());
     assertThrows(
         SubagentTaskRejectedException.class,
         () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
 
-    UUID otherThread = UUID.randomUUID();
-    when(runtime.findRunningToolCall(invocationId))
-        .thenReturn(
-            Optional.of(
-                new RunningToolCall(otherThread, rootThreadId, parentHeadEntryId, parentIdentity)));
-    assertThrows(
-        SubagentTaskRejectedException.class,
-        () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
     verify(admission, never()).prepare(any(), any(), any(), any(), any());
     verify(runtime, never()).startSubagentTask(any());
   }

@@ -68,19 +68,14 @@ final class InMemoryToolStore implements ToolStore {
     if (tool == null || tool.status() != ToolInvocationStatus.RUNNING) {
       return Optional.empty();
     }
-    ThreadState thread = tx.threads().find(tool.threadId()).orElse(null);
-    if (thread == null || thread.executionControl().isStopped()) {
+    ThreadState thread = tx.threads().find(tool.threadId()).orElseThrow();
+    if (thread.executionControl().isStopped()) {
       return Optional.empty();
     }
-    var entry = tx.entries().find(tool.turnStartEntryId()).orElse(null);
-    if (entry == null
-        || !(entry.payload() instanceof TurnStartPayload start)
-        || start.identity() == null) {
-      return Optional.empty();
-    }
+    var entry = tx.entries().find(tool.turnStartEntryId()).orElseThrow();
+    TurnStartPayload start = (TurnStartPayload) entry.payload();
     return Optional.of(
-        new RunningToolCall(
-            thread.id(), thread.rootThreadId(), thread.headEntryId(), start.identity()));
+        new RunningToolCall(thread.rootThreadId(), thread.headEntryId(), start.identity()));
   }
 
   @Override

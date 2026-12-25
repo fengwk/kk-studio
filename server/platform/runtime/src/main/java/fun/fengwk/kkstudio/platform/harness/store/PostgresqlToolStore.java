@@ -57,22 +57,21 @@ final class PostgresqlToolStore implements ToolStore {
     tx.checkOpen();
     return tx.queryOne(
         """
-        select t.id as thread_id, t.root_thread_id, t.head_entry_id,
-               (e.payload -> 'identity')::text as identity_json
+        select t.root_thread_id, t.head_entry_id, (e.payload -> 'identity')::text as identity_json
         from harness_tool_invocation ti
         join harness_thread t on t.id = ti.thread_id
         join harness_entry e on e.id = ti.turn_start_entry_id
         where ti.id = ? and ti.status = 'RUNNING' and t.execution_control <> 'STOPPED'
-          and e.payload -> 'identity' is not null
         """,
         (row, rowNumber) ->
             new RunningToolCall(
-                PostgresqlHarnessRows.uuid(row, "thread_id"),
                 PostgresqlHarnessRows.uuid(row, "root_thread_id"),
                 PostgresqlHarnessRows.uuid(row, "head_entry_id"),
-                PostgresqlHarnessRows.JSON.read(
-                    row.getString("identity_json"),
-                    TurnIdentity.class,
+                Objects.requireNonNull(
+                    PostgresqlHarnessRows.JSON.read(
+                        row.getString("identity_json"),
+                        TurnIdentity.class,
+                        "running tool turn identity"),
                     "running tool turn identity")),
         id);
   }
