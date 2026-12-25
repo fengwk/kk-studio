@@ -67,10 +67,7 @@ func findWithWalker(ctx context.Context, root, glob string, limit, workers int, 
 			return findResult{}, fmt.Errorf("invalid glob: %w", err)
 		}
 	}
-	state, err := newWalkState(resolved.path, glob)
-	if err != nil {
-		return findResult{}, err
-	}
+	state := newWalkState(resolved.path, glob)
 	walkErr := walk(&fastwalk.Config{NumWorkers: workers, ToSlash: true}, resolved.path, state.visit(ctx))
 	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -151,21 +148,16 @@ type walkState struct {
 	ignoredN   int
 }
 
-func newWalkState(root, glob string) (*walkState, error) {
+func newWalkState(root, glob string) *walkState {
 	scope := nearestGitRoot(root)
 	if scope == "" {
 		scope = root
 	}
-	matcher, err := newIgnoreMatcherAt(scope, root)
-	if err != nil {
-		return nil, err
-	}
+	matcher := newIgnoreMatcherAt(scope, root)
 	// An explicitly selected ignored directory is the search boundary, not an ignored descendant.
 	if matcher.Ignored(root, true) {
 		scope = root
-		if matcher, err = newIgnoreMatcherAt(scope, root); err != nil {
-			return nil, err
-		}
+		matcher = newIgnoreMatcherAt(scope, root)
 	}
 	rootPath := filepath.ToSlash(root)
 	state := &walkState{glob: glob, rootPath: rootPath, rootPrefix: rootPath, rootNative: root}
@@ -173,7 +165,7 @@ func newWalkState(root, glob string) (*walkState, error) {
 		state.rootPrefix += "/"
 	}
 	state.scopes.Store(rootPath, &directoryScope{root: scope, matcher: matcher})
-	return state, nil
+	return state
 }
 
 // visit is the fastwalk callback: it sorts every entry into a scope, an ignore hit or a skip.
@@ -241,11 +233,7 @@ func (w *walkState) enterDir(path string, parent *directoryScope) error {
 	}
 	localIgnore, readErr := os.ReadFile(filepath.Join(fullPath, ".gitignore"))
 	if isRepository || readErr == nil && len(localIgnore) > 0 {
-		next, err := newIgnoreMatcherAt(scope, fullPath)
-		if err != nil {
-			return err
-		}
-		matcher = next
+		matcher = newIgnoreMatcherAt(scope, fullPath)
 	}
 	w.scopes.Store(path, &directoryScope{root: scope, matcher: matcher})
 	return nil
@@ -456,7 +444,7 @@ func validGitDir(gitDir string) bool {
 }
 
 // newIgnoreMatcherAt builds a directory-scoped matcher and never mutates it after publication.
-func newIgnoreMatcherAt(baseRoot, directory string) (*ignoreMatcher, error) {
+func newIgnoreMatcherAt(baseRoot, directory string) *ignoreMatcher {
 	m := &ignoreMatcher{root: baseRoot, matcher: ignorealt.New()}
 	if gitDir := findGitDir(baseRoot); gitDir != "" {
 		common := gitDir
@@ -483,7 +471,7 @@ func newIgnoreMatcherAt(baseRoot, directory string) (*ignoreMatcher, error) {
 			m.matcher.AddPatterns(filepath.ToSlash(rel), b)
 		}
 	}
-	return m, nil
+	return m
 }
 
 // directoryChain lists directory and its ancestors up to baseRoot, shallowest first, so that the

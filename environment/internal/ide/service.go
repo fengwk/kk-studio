@@ -176,16 +176,16 @@ func (s *Service) beginOperation(parent context.Context) (context.Context, func(
 
 func (s *Service) HandleCommand(ctx context.Context, command *protocol.IdeCommand) *protocol.IdeResult {
 	if command == nil {
-		return failureResult(NewError("unknown ide action", "UNAVAILABLE"), s.snapshot(), true)
+		return failureResult(NewError("unknown ide action", "UNAVAILABLE"), s.snapshot())
 	}
 	opCtx, finish, err := s.beginOperation(ctx)
 	if err != nil {
-		return failureResult(err, s.snapshot(), true)
+		return failureResult(err, s.snapshot())
 	}
 	defer finish()
 	ctx = opCtx
 	if command.GetAction() != protocol.IdeAction_OPEN_ATTACHMENT && (command.AttachmentId != nil || command.AttachmentText != nil) {
-		return failureResult(NewError("attachment fields are only valid for OPEN_ATTACHMENT", "UNAVAILABLE"), s.snapshot(), true)
+		return failureResult(NewError("attachment fields are only valid for OPEN_ATTACHMENT", "UNAVAILABLE"), s.snapshot())
 	}
 	var result *protocol.IdeResult
 	switch command.GetAction() {
@@ -209,7 +209,7 @@ func (s *Service) HandleCommand(ctx context.Context, command *protocol.IdeComman
 		err = NewError("unknown ide action", "UNAVAILABLE")
 	}
 	if err != nil {
-		return failureResult(err, s.snapshot(), true)
+		return failureResult(err, s.snapshot())
 	}
 	return result
 }

@@ -256,7 +256,7 @@ func validateFailedIDEResult(r *IdeResult) error {
 	if r.Code == nil || !ideCodePattern.MatchString(r.GetCode()) {
 		return invalid("ideResult.code has invalid syntax")
 	}
-	return requireString(r.Message, "ideResult.message", true, 500)
+	return requireString(r.Message, "ideResult.message", 500)
 }
 
 func validateSuccessfulIDEResult(r *IdeResult) error {

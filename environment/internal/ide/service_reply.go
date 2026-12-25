@@ -47,14 +47,14 @@ func viewAck(viewID string) *protocol.IdeResult {
 	return &protocol.IdeResult{Ok: boolPtr(true), ViewId: stringPtr(viewID)}
 }
 
-func failureResult(err error, snapshot IdeSnapshot, includeSnapshot bool) *protocol.IdeResult {
-	code, message := FailureCode(err), SafeMessage(err)
-	result := &protocol.IdeResult{Ok: boolPtr(false), Code: stringPtr(code), Message: stringPtr(message)}
-	if includeSnapshot {
-		result.Revision = int64Ptr(snapshot.Revision)
-		result.Views = snapshot.Views
+func failureResult(err error, snapshot IdeSnapshot) *protocol.IdeResult {
+	return &protocol.IdeResult{
+		Ok:       boolPtr(false),
+		Code:     stringPtr(FailureCode(err)),
+		Message:  stringPtr(SafeMessage(err)),
+		Revision: int64Ptr(snapshot.Revision),
+		Views:    snapshot.Views,
 	}
-	return result
 }
 
 func stringPtr(value string) *string { return &value }

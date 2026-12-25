@@ -38,8 +38,8 @@ func (r *Runtime) handleUpdate(ctx context.Context, envelope *protocol.Envelope)
 		r.admissionMu.Unlock()
 		resultErr := r.sendUpdateReceipt(*decision.Receipt)
 		statusErr := r.sendStatus()
-		releaseErr := r.releaseUpdatePermit()
-		return firstError(resultErr, statusErr, releaseErr)
+		r.releaseUpdatePermit()
+		return firstError(resultErr, statusErr)
 	case update.ActionReject:
 		r.admissionMu.Unlock()
 		return r.sendUpdateReceipt(*decision.Receipt)
@@ -224,30 +224,28 @@ func (r *Runtime) sendUpdateReceipt(receipt update.Receipt) error {
 }
 
 func (r *Runtime) deliverUpdateReceipt(receipt update.Receipt) error {
-	resultErr := r.sendUpdateReceipt(receipt)
-	releaseErr := r.releaseUpdatePermit()
-	return firstError(resultErr, releaseErr)
+	defer r.releaseUpdatePermit()
+	return r.sendUpdateReceipt(receipt)
 }
 
-func (r *Runtime) releaseUpdatePermit() error {
+func (r *Runtime) releaseUpdatePermit() {
 	r.updateMu.Lock()
 	permit := r.updatePermit
 	if permit == nil {
 		r.updateMu.Unlock()
-		return nil
+		return
 	}
 	if err := permit(); err != nil {
 		r.updateMu.Unlock()
 		if r.options.ReportError != nil {
 			r.options.ReportError(err)
 		}
-		return nil
+		return
 	}
 	// A later update command must not observe or re-run the permit this release already consumed; a
 	// failed release keeps it so the receipt replay can retry.
 	r.updatePermit = nil
 	r.updateMu.Unlock()
-	return nil
 }
 
 func (r *Runtime) resendUpdateReceipt() error {
@@ -255,12 +253,10 @@ func (r *Runtime) resendUpdateReceipt() error {
 	if !ok {
 		return nil
 	}
-	resultErr := r.sendUpdateReceipt(receipt)
-	var releaseErr error
 	if receipt.Phase == update.PhasePrepared {
-		releaseErr = r.releaseUpdatePermit()
+		defer r.releaseUpdatePermit()
 	}
-	return firstError(resultErr, releaseErr)
+	return r.sendUpdateReceipt(receipt)
 }
 
 func firstError(errors ...error) error {

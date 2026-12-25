@@ -40,12 +40,12 @@ func validProxyURL(value string) bool {
 	return host != "*"
 }
 
-func requireString(value *string, name string, nonblank bool, max int) error {
+func requireString(value *string, name string, max int) error {
 	if value == nil {
 		return invalid(name + " must be a string")
 	}
 	s := *value
-	if nonblank && strings.TrimSpace(s) == "" {
+	if strings.TrimSpace(s) == "" {
 		return invalid(name + " must not be blank")
 	}
 	if max > 0 && utf16Length(s) > max {

@@ -20,7 +20,7 @@ func validateUploadTicket(t *ResourceUploadTicket) error {
 		if t.UploadId != nil || t.PresignedPut != nil {
 			return invalid("FAILED ticket requires a message only")
 		}
-		return requireString(t.Message, "uploadTicket.message", true, 512)
+		return requireString(t.Message, "uploadTicket.message", 512)
 	default:
 		return invalid("uploadTicket.state is required")
 	}
@@ -40,7 +40,7 @@ func validatePresignedPut(p *PresignedPut) error {
 	if p.GetMethod() != "PUT" {
 		return invalid("presignedPut.method must be PUT")
 	}
-	if err := requireString(p.Url, "presignedPut.url", true, 4096); err != nil {
+	if err := requireString(p.Url, "presignedPut.url", 4096); err != nil {
 		return err
 	}
 	if len(p.Headers) > 16 {

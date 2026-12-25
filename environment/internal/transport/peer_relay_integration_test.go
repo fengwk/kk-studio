@@ -140,10 +140,12 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	direct, directTarget := grantTestMuxPair(t, ctx, initiatorKey, targetKey)
 	defer direct.Close()
 	defer directTarget.Close()
-	if selected := target.registerPeer(directTarget, initiatorKey.Public, peerP2P, false); selected != directTarget {
+	target.registerPeer(directTarget, initiatorKey.Public, peerP2P, false)
+	if selected, _ := target.currentPeer(initiatorKey.Public); selected != directTarget {
 		t.Fatal("target did not register direct route")
 	}
-	if selected := initiator.registerPeer(direct, targetKey.Public, peerP2P, true); selected != direct {
+	initiator.registerPeer(direct, targetKey.Public, peerP2P, true)
+	if selected, _ := initiator.currentPeer(targetKey.Public); selected != direct {
 		t.Fatal("direct route did not replace the acquired relay")
 	}
 	if _, err := peer.OpenStream(ctx, "file", nil, 2); err == nil {

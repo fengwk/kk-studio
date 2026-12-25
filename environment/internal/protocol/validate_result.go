@@ -8,7 +8,7 @@ func validateResult(r *CapabilityResult, path string, allowResource bool) error 
 	if r == nil {
 		return invalid(path + ".result is required")
 	}
-	if err := requireString(r.CallId, path+".result.callId", true, 256); err != nil {
+	if err := requireString(r.CallId, path+".result.callId", 256); err != nil {
 		return err
 	}
 	if r.Error == nil {

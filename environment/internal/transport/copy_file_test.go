@@ -209,7 +209,8 @@ func TestCopySkipsCanceledOpenAndNeverReplaysRefusedUpload(t *testing.T) {
 	if incoming.ID() != 1 {
 		t.Fatalf("upload stream ID = %d, want 1", incoming.ID())
 	}
-	if connection.registerPeer(direct, remote.Public, peerP2P, true) != direct {
+	connection.registerPeer(direct, remote.Public, peerP2P, true)
+	if selected, _ := connection.currentPeer(remote.Public); selected != direct {
 		t.Fatal("direct route not selected")
 	}
 	if err := incoming.Reset(mux.RefusedStream); err != nil {

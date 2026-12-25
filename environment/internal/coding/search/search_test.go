@@ -68,17 +68,14 @@ func TestIgnoreRulesAgainstGitOracle(t *testing.T) {
 	put(t, root, ".git/info/exclude", "excluded.local\n")
 	put(t, root, "excluded.local", "")
 
-	m, err := newIgnoreMatcherAt(root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := newIgnoreMatcherAt(root, root)
 	gitMatcher := ignorealt.New()
 	// Load candidate B in shallow-to-deep order; oracle tests match behavior, not loader behavior.
 	gitMatcher.AddPatterns("", []byte("*.tmp\n!keep.tmp\nignored/\n!ignored/keep.txt\n/anchored\n**/middle/**\n**/tail\n[ab].dat\n\\#hash\n\\!bang\nspace\\ \ntrail   \n"))
 	gitMatcher.AddPatterns("nested", []byte("*.nest\n!keep.nest\n"))
 	gitMatcher.AddPatterns("", []byte("excluded.local\n"))
 	var mismatches []string
-	err = filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}

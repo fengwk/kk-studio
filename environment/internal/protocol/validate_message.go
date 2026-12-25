@@ -69,9 +69,9 @@ func validateMessage(e *Envelope) error {
 	case *Envelope_Completed:
 		return validateResult(x.Completed.Result, "completed", true)
 	case *Envelope_Failed:
-		return requireString(x.Failed.Message, "failed.message", true, 4096)
+		return requireString(x.Failed.Message, "failed.message", 4096)
 	case *Envelope_Cancelled:
-		return requireString(x.Cancelled.Reason, "cancelled.reason", true, 4096)
+		return requireString(x.Cancelled.Reason, "cancelled.reason", 4096)
 	case *Envelope_ResourceUploadRequest:
 		return validateUploadRequest(x.ResourceUploadRequest)
 	case *Envelope_ResourceUploadTicket:
@@ -121,7 +121,7 @@ func validateMessage(e *Envelope) error {
 			}
 			for _, runtime := range probe.GetRuntimes() {
 				value := runtime
-				if err := requireString(&value, "localTurnControl.probe.runtimes", true, 128); err != nil {
+				if err := requireString(&value, "localTurnControl.probe.runtimes", 128); err != nil {
 					return err
 				}
 			}
@@ -167,7 +167,7 @@ func validateMessage(e *Envelope) error {
 			return err
 		}
 	case *Envelope_Error:
-		return requireString(x.Error.Message, "error.message", true, 4096)
+		return requireString(x.Error.Message, "error.message", 4096)
 	default:
 		return invalid("unsupported message")
 	}
@@ -326,14 +326,14 @@ func validateExecutionResult(v *ExecutionResult) error {
 }
 
 func validateUpdateResult(v *UpdateResult) error {
-	if err := requireString(v.OperationId, "updateResult.operationId", true, 256); err != nil {
+	if err := requireString(v.OperationId, "updateResult.operationId", 256); err != nil {
 		return err
 	}
 	if v.Phase < UpdatePhase_UPDATE_ACCEPTED || v.Phase > UpdatePhase_UPDATE_FAILED {
 		return invalid("updateResult.phase is required")
 	}
 	if v.Message != nil {
-		if err := requireString(v.Message, "updateResult.message", true, 500); err != nil {
+		if err := requireString(v.Message, "updateResult.message", 500); err != nil {
 			return err
 		}
 	}
@@ -390,7 +390,7 @@ func validateInvoke(v *Invoke) error {
 		if capabilityID != "fs.edit" && capabilityID != "fs.write" {
 			return invalid("invoke.expectedFile is only valid for fs.edit and fs.write")
 		}
-		if err := requireString(v.ExpectedFile.Path, "invoke.expectedFile.path", true, 0); err != nil {
+		if err := requireString(v.ExpectedFile.Path, "invoke.expectedFile.path", 0); err != nil {
 			return err
 		}
 		if v.ExpectedFile.Sha256 == nil {

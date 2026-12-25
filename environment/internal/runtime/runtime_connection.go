@@ -87,13 +87,13 @@ func (r *Runtime) Run(ctx context.Context) (runErr error) {
 	heartbeatDone := make(chan struct{})
 	go r.heartbeatLoop(runCtx, heartbeatDone)
 	r.wg.Go(func() { r.managedLiveLoop(runCtx) })
-	defer r.shutDown(runCtx, cancel, heartbeatDone, &runErr)
+	defer r.shutDown(cancel, heartbeatDone, &runErr)
 	return r.serveGenerations(runCtx)
 }
 
 // shutDown stops the background loops, releases every runtime resource in order and joins the
 // recorded failures into the run result.
-func (r *Runtime) shutDown(runCtx context.Context, cancel context.CancelFunc, heartbeatDone <-chan struct{}, runErr *error) {
+func (r *Runtime) shutDown(cancel context.CancelFunc, heartbeatDone <-chan struct{}, runErr *error) {
 	cancel()
 	<-heartbeatDone
 	r.shutdown.release("connection close", r.closeActiveConnection)

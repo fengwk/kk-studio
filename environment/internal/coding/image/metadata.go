@@ -159,9 +159,9 @@ func jpegOrientation(mediaType string, data []byte) (int, error) {
 		return 1, nil
 	}
 	for p := 2; p+4 <= len(data); {
-		marker, next, err := nextJPEGMarker(data, p)
-		if err != nil || marker == 0 {
-			return 1, err
+		marker, next := nextJPEGMarker(data, p)
+		if marker == 0 {
+			return 1, nil
 		}
 		if marker == jpegStartOfScan || marker == jpegEndOfImage {
 			return 1, nil
@@ -191,17 +191,17 @@ const (
 
 // nextJPEGMarker reads the marker at p and returns it with the offset of its payload. It returns
 // marker 0 when the segment chain ends without a marker to read.
-func nextJPEGMarker(data []byte, p int) (marker byte, payload int, err error) {
+func nextJPEGMarker(data []byte, p int) (marker byte, payload int) {
 	if data[p] != 0xff {
-		return 0, 0, nil
+		return 0, 0
 	}
 	for p < len(data) && data[p] == 0xff {
 		p++
 	}
 	if p >= len(data) {
-		return 0, 0, nil
+		return 0, 0
 	}
-	return data[p], p + 1, nil
+	return data[p], p + 1
 }
 
 // jpegSegment reads one segment payload and returns it with the offset of the next marker.
