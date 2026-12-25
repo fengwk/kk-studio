@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.media;
 
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.core.exception.AbortedException;
 import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
@@ -18,7 +19,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 受管 Blob 响应流的绝对截止看门狗。
@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li>看门狗任务挂在共享单线程 daemon 调度器上，并在 {@link #close()} 中注销。
  * </ul>
  */
+@Slf4j
 public final class DeadlineBoundedBlobStream extends InputStream {
 
   /** 共享单线程 daemon 调度器：任务只做 abort，随读取结束注销，不让 JVM 因它而无法退出。 */
@@ -50,7 +51,6 @@ public final class DeadlineBoundedBlobStream extends InputStream {
   private final AtomicBoolean eofReached = new AtomicBoolean();
   private final AtomicBoolean timedOut = new AtomicBoolean();
   private final AtomicBoolean interrupted = new AtomicBoolean();
-  private final AtomicReference<RuntimeException> abortError = new AtomicReference<>();
 
   /**
    * 在截止时间内打开响应流。
@@ -193,15 +193,7 @@ public final class DeadlineBoundedBlobStream extends InputStream {
   }
 
   private StorageReadTimeoutException timeoutFailure(Throwable cause) {
-    StorageReadTimeoutException failure =
-        cause == null
-            ? new StorageReadTimeoutException("blob read timed out: " + objectKey)
-            : new StorageReadTimeoutException("blob read timed out: " + objectKey, cause);
-    RuntimeException watchdogError = abortError.get();
-    if (watchdogError != null) {
-      failure.addSuppressed(watchdogError);
-    }
-    return failure;
+    return new StorageReadTimeoutException("blob read timed out: " + objectKey, cause);
   }
 
   private void onDeadline() {
@@ -217,8 +209,9 @@ public final class DeadlineBoundedBlobStream extends InputStream {
     try {
       object.abort();
     } catch (RuntimeException error) {
-      // abort 失败时不能静默：读取仍可能无界阻塞，把失败附到超时结论上。
-      abortError.compareAndSet(null, error);
+      // 失败的线程可能是看门狗，读取方已经返回；连接没有被关停这件事只能在这里上报。
+      log.warn(
+          "failed to abort blob stream {} type={}", objectKey, error.getClass().getSimpleName());
     }
   }
 }

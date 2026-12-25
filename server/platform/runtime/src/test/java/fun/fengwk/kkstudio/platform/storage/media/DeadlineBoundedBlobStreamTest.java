@@ -11,8 +11,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.exception.AbortedException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 
@@ -26,6 +31,7 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 
 /**
@@ -173,9 +179,33 @@ class DeadlineBoundedBlobStreamTest {
     }
   }
 
-  /** 测试意图：abort 自身的失败不能静默，必须以 suppressed 附在超时结论上。 */
+  /** 测试意图：abort 失败意味着连接没有被关停，必须留下可定位的日志，且关闭不因此抛出。 */
   @Test
-  void reportsAbortFailureAsSuppressedOnTimeout() throws IOException {
+  void logsAbortFailureWhenConsumerStopsBeforeEof() throws IOException {
+    StallingAbortableInputStream source = StallingAbortableInputStream.withBody(100);
+    source.failAbortWith(new IllegalStateException("abort failed"));
+    stubObject(source, 100);
+    Logger logger = (Logger) LoggerFactory.getLogger(DeadlineBoundedBlobStream.class);
+    ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    logs.start();
+    logger.addAppender(logs);
+    try (DeadlineBoundedBlobStream stream =
+        DeadlineBoundedBlobStream.open(s3StorageService, KEY, freshDeadline(5_000L))) {
+      assertEquals('a', stream.read());
+      stream.close();
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+    assertEquals(
+        List.of("failed to abort blob stream " + KEY + " type=IllegalStateException"),
+        logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+    assertEquals(Level.WARN, logs.list.getFirst().getLevel());
+  }
+
+  /** 测试意图：看门狗 abort 失败时读取仍以超时结束，不能变成中止失败或普通 IO 失败。 */
+  @Test
+  void keepsTimeoutFailureWhenAbortFails() throws IOException {
     StallingAbortableInputStream source = StallingAbortableInputStream.stallingAfter(0);
     source.failAbortWith(new IllegalStateException("abort failed"));
     stubObject(source, 4096);
@@ -185,8 +215,7 @@ class DeadlineBoundedBlobStreamTest {
             () ->
                 consumeAll(
                     DeadlineBoundedBlobStream.open(s3StorageService, KEY, freshDeadline(200L))));
-    assertEquals(1, failure.getSuppressed().length);
-    assertEquals("abort failed", failure.getSuppressed()[0].getMessage());
+    assertEquals("blob read timed out: " + KEY, failure.getMessage());
   }
 
   /** 测试意图：读取结束（含正常读完）后看门狗任务必须注销，不能把调度任务留在共享调度器上。 */
