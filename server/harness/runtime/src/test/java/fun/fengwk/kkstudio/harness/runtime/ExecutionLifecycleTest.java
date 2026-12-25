@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -302,6 +303,33 @@ class ExecutionLifecycleTest {
     handle.provenExit(ExecutionExitState.NOT_STARTED);
     assertEquals(ExecutionExitState.NOT_STARTED, stored(identity).state());
     assertTrue(journal.loadAll().records().isEmpty());
+  }
+
+  /** 执行体在 detach 之后还要用数据库确认退出，迟到的中断会让确认失败。 */
+  @Test
+  void detachReturnsOnlyAfterAPendingCancelHasInterruptedTheBody() throws Exception {
+    ExecutionIdentity identity = identity();
+    LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
+    var detaching = new Thread(handle::detachBody);
+    var interruptedBeforeDetach = new AtomicBoolean();
+    var body =
+        new Thread() {
+          @Override
+          public void interrupt() {
+            detaching.start();
+            while (detaching.getState() != Thread.State.BLOCKED && detaching.isAlive()) {
+              Thread.onSpinWait();
+            }
+            interruptedBeforeDetach.set(detaching.isAlive());
+          }
+        };
+    assertTrue(handle.attachBody(body));
+
+    handle.requestCancel();
+    detaching.join();
+
+    assertTrue(interruptedBeforeDetach.get());
+    handle.provenExit(ExecutionExitState.STUDIO_EXITED);
   }
 
   @Test

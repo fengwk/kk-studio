@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
+import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport;
@@ -154,6 +155,7 @@ public final class ShellJobProcessor implements AutoCloseable {
               ? ProcessResult.TERMINATED
               : ProcessResult.LOST_OWNERSHIP;
         }
+        execution.local = local;
         boolean entered = false;
         try {
           if (!execution.heartbeat.start(claim)
@@ -167,6 +169,8 @@ public final class ShellJobProcessor implements AutoCloseable {
           return execution.deferred ? ProcessResult.RESCHEDULED : ProcessResult.STARTED;
         } finally {
           local.detachBody();
+          // 确认退出要访问数据库，先清除失权时可能已投递的中断。
+          Thread.interrupted();
           local.provenExit(
               entered ? ExecutionExitState.STUDIO_EXITED : ExecutionExitState.NOT_STARTED);
         }
@@ -304,6 +308,7 @@ public final class ShellJobProcessor implements AutoCloseable {
     private final AtomicBoolean abandoned = new AtomicBoolean();
     private final AtomicBoolean ended = new AtomicBoolean();
     private volatile Prepared prepared;
+    private volatile LocalExecutionHandle local;
     private volatile EnvironmentCapabilityExecutionHandle handle;
     private volatile boolean stopping;
     private volatile boolean overdue;
@@ -327,8 +332,18 @@ public final class ShellJobProcessor implements AutoCloseable {
       return claim;
     }
 
+    /** 失去所有权：不再写任务结果，并中断仍在发送的线程。 */
     @Override
     public void abandon() {
+      release();
+      LocalExecutionHandle current = local;
+      if (current != null) {
+        current.requestCancel();
+      }
+    }
+
+    /** 本节点已处理完这个 claim；发送线程可能还在收尾，不中断它。 */
+    private void release() {
       abandoned.set(true);
       heartbeat.stop();
       executions.release(this);
@@ -428,7 +443,7 @@ public final class ShellJobProcessor implements AutoCloseable {
             }
             return null;
           });
-      abandon();
+      release();
     }
 
     @Override
@@ -504,7 +519,7 @@ public final class ShellJobProcessor implements AutoCloseable {
               return null;
             });
       } finally {
-        abandon();
+        release();
       }
     }
 

@@ -311,13 +311,12 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
 
     @Override
     public void requestCancel() {
-      Thread target;
       synchronized (bodyMonitor) {
         cancelRequested = true;
-        target = body;
-      }
-      if (target != null) {
-        target.interrupt();
+        if (body != null) {
+          // 在监视器内中断：detachBody 返回后，执行线程不会再收到迟到的中断。
+          body.interrupt();
+        }
       }
     }
 

@@ -39,9 +39,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** The same durable execution scenarios also run against PostgreSQL. */
@@ -273,6 +275,45 @@ public class ShellJobProcessorTest {
     assertEquals(1, remote.invokes);
     assertEquals(1, remote.attaches);
     remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+  }
+
+  @Test
+  void closeInterruptsASendThatIsStillRunning() throws Exception {
+    var sending = new CountDownLatch(1);
+    remote.duringInvoke =
+        () -> {
+          sending.countDown();
+          try {
+            new CountDownLatch(1).await();
+          } catch (InterruptedException interrupted) {
+            throw new EnvironmentCapabilitySendUncertainException("interrupted while sending");
+          }
+        };
+    ClaimedWork claim = claim();
+    var processing = new FutureTask<>(() -> processor.process(claim));
+    Thread.startVirtualThread(processing);
+    assertTrue(sending.await(5, TimeUnit.SECONDS));
+    processor.close();
+    assertEquals(ProcessResult.RESCHEDULED, processing.get(5, TimeUnit.SECONDS));
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+  }
+
+  @Test
+  void completionDuringSendDoesNotInterruptTheSender() {
+    var interrupted = new AtomicBoolean();
+    remote.duringInvoke =
+        () -> {
+          var delivery = Thread.startVirtualThread(() -> remote.result(0, "EXITED"));
+          try {
+            delivery.join();
+          } catch (InterruptedException error) {
+            interrupted.set(true);
+          }
+          interrupted.compareAndSet(false, Thread.currentThread().isInterrupted());
+        };
+    assertEquals(ProcessResult.STARTED, processor.process(claim()));
+    assertFalse(interrupted.get());
     assertEquals(ShellJobStatus.SUCCEEDED, job().status());
   }
 
@@ -646,6 +687,7 @@ public class ShellJobProcessorTest {
     RuntimeException attachFailure;
     EnvironmentCapabilityExecutionListener listener;
     FakeHandle handle;
+    Runnable duringInvoke = () -> {};
 
     public EnvironmentCapabilityExecutionHandle invoke(
         EnvironmentId env,
@@ -656,7 +698,9 @@ public class ShellJobProcessorTest {
         throw startFailure;
       }
       this.listener = listener;
-      return handle = new FakeHandle();
+      handle = new FakeHandle();
+      duringInvoke.run();
+      return handle;
     }
 
     public EnvironmentCapabilityExecutionHandle attach(
