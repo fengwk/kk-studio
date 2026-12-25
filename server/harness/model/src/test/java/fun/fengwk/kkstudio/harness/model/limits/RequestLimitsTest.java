@@ -22,19 +22,13 @@ class RequestLimitsTest {
     assertNull(unknown.bodyMaxBytes());
     assertTrue(unknown.image().unknown());
     assertTrue(unknown.document().unknown());
-    assertTrue(unknown.audio().unknown());
-    assertTrue(unknown.video().unknown());
-    assertNull(unknown.visualUnitsMax());
   }
 
   @Test
   void rejectsNonPositiveValues() {
-    assertThrows(
-        IllegalArgumentException.class, () -> new RequestLimits(0L, null, null, null, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new ImageRequestLimits(-1L, null, null, null, null, null, null));
-    assertThrows(IllegalArgumentException.class, () -> new DocumentRequestLimits(null, 0L, null));
+    assertThrows(IllegalArgumentException.class, () -> new RequestLimits(0L, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new ImageRequestLimits(-1L, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new DocumentRequestLimits(null, 0L));
   }
 
   @Test
@@ -44,10 +38,6 @@ class RequestLimitsTest {
     assertEquals(128_000_000L, direct.bodyMaxBytes());
     assertEquals(10_000_000L, direct.image().singleEncodedBytes());
     assertEquals(100, direct.image().maxCount());
-    assertEquals(8000, direct.image().maxSide());
-    assertEquals(20, direct.image().manyImageThreshold());
-    assertEquals(3000, direct.image().manyImageMaxSide());
-    assertNull(direct.image().singleRawBytes());
 
     // 代理与私有网关全部未知
     assertTrue(

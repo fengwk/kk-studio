@@ -31,7 +31,7 @@ flowchart TD
 | 层级 / 预设 | 匹配条件 | 硬上限 |
 | --- | --- | --- |
 | **统一请求体守卫** | 全部请求 | 请求体 ≤ **192 MiB**（超限返回 `INVALID_REQUEST`） |
-| **`CLAUDE_DIRECT`** | `api.anthropic.com` | 请求体 ≤ `128,000,000 B`；单图 Base64 ≤ **10 MB**；≤ **100** 图；边长 ≤ **8000 px**（超过 20 图时 ≤ **3000 px**） |
+| **`CLAUDE_DIRECT`** | `api.anthropic.com` | 请求体 ≤ `128,000,000 B`；单图 Base64 ≤ **10 MB**；≤ **100** 图 |
 | **`OPENAI_OFFICIAL`** | `api.openai.com` | 图总载荷 ≤ **512 MB**、≤ **1500** 图；单文档 < **50 MB**、总文档 ≤ **50 MB** |
 | **`GEMINI_INLINE`** | `generativelanguage.googleapis.com` | 请求体 ≤ `20,000,000 B` |
 
