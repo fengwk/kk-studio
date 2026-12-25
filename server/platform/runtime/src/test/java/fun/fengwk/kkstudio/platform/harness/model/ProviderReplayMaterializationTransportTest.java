@@ -66,8 +66,11 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.platform.plugin.resource.SessionResourceUri;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
+import fun.fengwk.kkstudio.platform.settings.PolicyHttpRequestSender;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
@@ -76,8 +79,9 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
+import java.net.ProxySelector;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -87,14 +91,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 四种协议的两轮离线回归：本地 HttpServer 回放合成 SSE，经真实 adapter + 真实 {@link JdkHttpSseTransport} 产生 provider
+ * 四种协议的两轮离线回归：本地 HttpServer 回放合成 SSE，经真实 adapter + 真实 {@link HttpSseTransport} 产生 provider
  * completion 与 block-owned metadata，经 durable message codec 和 {@link ProviderResourceMaterializer}
  * 后发起第二轮请求。
  *
@@ -112,10 +115,9 @@ class ProviderReplayMaterializationTransportTest {
 
   private HttpServer server;
   private int port;
-  private HttpClient httpClient;
-  private ExecutorService workerExecutor;
+  private PolicyHttpRequestSender sender;
   private ScheduledExecutorService scheduler;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -139,31 +141,25 @@ class ProviderReplayMaterializationTransportTest {
         });
     server.start();
 
-    workerExecutor = Executors.newCachedThreadPool();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    httpClient =
-        HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_1_1)
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(Duration.ofSeconds(5))
-            .executor(workerExecutor)
-            .build();
-    transport = new JdkHttpSseTransport(httpClient, scheduler);
+    sender =
+        new PolicyHttpRequestSender(
+            ProxySelector.of(null),
+            new OutboundDestinationResolver(
+                () -> new OutboundDestinationPolicy("127.0.0.1"), InetAddress::getAllByName));
+    transport = new HttpSseTransport(sender, scheduler);
   }
 
   @AfterEach
-  void tearDown() {
+  void tearDown() throws IOException {
     if (server != null) {
       server.stop(0);
     }
-    if (httpClient != null) {
-      httpClient.shutdownNow();
-    }
-    if (workerExecutor != null) {
-      workerExecutor.shutdownNow();
-    }
     if (scheduler != null) {
       scheduler.shutdownNow();
+    }
+    if (sender != null) {
+      sender.close();
     }
   }
 

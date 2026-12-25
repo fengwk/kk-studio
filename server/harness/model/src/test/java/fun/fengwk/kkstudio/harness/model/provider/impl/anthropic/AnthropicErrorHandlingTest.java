@@ -36,7 +36,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
@@ -63,7 +64,7 @@ import java.util.stream.Stream;
 /**
  * 原生 Anthropic 错误处理、超时契约与流式错误脱敏集成测试套件。
  *
- * <p>本套件不依赖任何 LangChain4j 运行时或 SDK 门面，直接验证 AnthropicErrorMapper、JdkHttpSseTransport 与
+ * <p>本套件不依赖任何 LangChain4j 运行时或 SDK 门面，直接验证 AnthropicErrorMapper、HttpSseTransport 与
  * AnthropicModelProvider 在错误响应、超时及 SSE 错误帧上的确定性脱敏与生命周期行为。
  */
 class AnthropicErrorHandlingTest {
@@ -75,7 +76,7 @@ class AnthropicErrorHandlingTest {
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
   private HttpClient client;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -91,7 +92,7 @@ class AnthropicErrorHandlingTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(client, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
   }
 
   @AfterEach
@@ -190,7 +191,7 @@ class AnthropicErrorHandlingTest {
   /**
    * 对应上游 AnthropicChatModelErrorsTest#should_handle_timeout 的 1/10/100ms 超时参数维度。
    *
-   * <p>测试意图：验证在指定毫秒级超时（1ms, 10ms, 100ms）下，通过真实 JdkHttpSseTransport 和本地阻塞 HttpServer， 触发超时 Watchdog
+   * <p>测试意图：验证在指定毫秒级超时（1ms, 10ms, 100ms）下，通过真实 HttpSseTransport 和本地阻塞 HttpServer， 触发超时 Watchdog
    * 时精准产生 TransportErrorKind.TIMEOUT，并由 AnthropicErrorMapper 映射为脱敏的 ProviderErrorKind.TRANSIENT（消息为
    * "Anthropic request timed out"），且整个流生命周期决不触发 onComplete 回调。
    */

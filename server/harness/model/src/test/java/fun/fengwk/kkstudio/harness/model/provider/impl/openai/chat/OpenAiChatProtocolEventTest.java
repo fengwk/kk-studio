@@ -34,7 +34,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -64,7 +65,7 @@ class OpenAiChatProtocolEventTest {
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
   private HttpClient httpClient;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
   private ProviderDescriptor descriptor;
   private ModelDescriptor modelDesc;
   private ModelVariant defaultVariant;
@@ -82,7 +83,7 @@ class OpenAiChatProtocolEventTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(httpClient, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     descriptor =
         new ProviderDescriptor(

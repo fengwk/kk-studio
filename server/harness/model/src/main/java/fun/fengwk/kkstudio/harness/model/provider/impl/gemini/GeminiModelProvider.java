@@ -11,7 +11,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.net.URI;
@@ -32,12 +32,12 @@ final class GeminiModelProvider implements ModelProvider {
 
   private static final String DONE_DATA = "[DONE]";
 
-  private final JdkHttpSseTransport transport;
+  private final HttpSseTransport transport;
   private final ProviderDescriptor descriptor;
   private final String apiKey;
   private final GeminiRequestEncoder encoder;
 
-  GeminiModelProvider(JdkHttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
+  GeminiModelProvider(HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;

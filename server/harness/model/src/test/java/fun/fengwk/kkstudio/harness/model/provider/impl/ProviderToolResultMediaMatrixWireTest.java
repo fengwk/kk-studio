@@ -46,7 +46,8 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -154,7 +155,7 @@ class ProviderToolResultMediaMatrixWireTest {
   private HttpClient client;
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
   private final AtomicReference<byte[]> capturedBody = new AtomicReference<>();
   private CountDownLatch requestLatch;
 
@@ -185,7 +186,7 @@ class ProviderToolResultMediaMatrixWireTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(client, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
   }
 
   @AfterEach

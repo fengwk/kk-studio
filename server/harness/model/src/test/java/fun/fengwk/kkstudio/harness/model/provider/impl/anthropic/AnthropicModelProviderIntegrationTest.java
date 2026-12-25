@@ -36,7 +36,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -55,7 +56,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** 基于真实本地 HttpServer 与真 JdkHttpSseTransport 的端到端集成测试。 */
+/** 基于真实本地 HttpServer 与真 HttpSseTransport 的端到端集成测试。 */
 class AnthropicModelProviderIntegrationTest {
 
   private HttpServer server;
@@ -63,7 +64,7 @@ class AnthropicModelProviderIntegrationTest {
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
   private HttpClient client;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -79,7 +80,7 @@ class AnthropicModelProviderIntegrationTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(client, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
   }
 
   @AfterEach

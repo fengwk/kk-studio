@@ -39,7 +39,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.io.IOException;
@@ -73,7 +74,7 @@ class OpenAiChatModelProviderIntegrationTest {
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
   private HttpClient httpClient;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
   private ProviderDescriptor descriptor;
   private ModelDescriptor modelDesc;
   private ModelVariant defaultVariant;
@@ -91,7 +92,7 @@ class OpenAiChatModelProviderIntegrationTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(httpClient, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     descriptor =
         new ProviderDescriptor(
@@ -452,8 +453,8 @@ class OpenAiChatModelProviderIntegrationTest {
           }
         });
 
-    JdkHttpSseTransport crashingTransport =
-        new JdkHttpSseTransport(httpClient, scheduler) {
+    HttpSseTransport crashingTransport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler) {
           @Override
           public void execute(
               HttpRequest httpRequest,

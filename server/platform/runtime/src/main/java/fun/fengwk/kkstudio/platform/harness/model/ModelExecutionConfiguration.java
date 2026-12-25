@@ -17,7 +17,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdap
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
@@ -62,10 +62,10 @@ public class ModelExecutionConfiguration {
   /** 基于共享出站 HTTP 发送器与 Watchdog 调度器的长生命周期阻塞 SSE 传输器。 */
   @Bean(name = "modelExecutionTransport")
   @ConditionalOnMissingBean(name = "modelExecutionTransport")
-  public JdkHttpSseTransport modelExecutionTransport(
+  public HttpSseTransport modelExecutionTransport(
       @Qualifier("modelExecutionRequestSender") HttpRequestSender requestSender,
       @Qualifier("modelExecutionWatchdogScheduler") ScheduledExecutorService scheduler) {
-    return new JdkHttpSseTransport(requestSender, scheduler);
+    return new HttpSseTransport(requestSender, scheduler);
   }
 
   /** Catalog 添加模型时查询 Provider 模型列表；复用同一策略化请求发送器。 */
@@ -102,7 +102,7 @@ public class ModelExecutionConfiguration {
   @Bean(name = "openaiProviderFactory")
   @ConditionalOnMissingBean(name = "openaiProviderFactory")
   public ProviderFactory openaiProviderFactory(
-      @Qualifier("modelExecutionTransport") JdkHttpSseTransport transport) {
+      @Qualifier("modelExecutionTransport") HttpSseTransport transport) {
     return ProviderFactory.of(
         ProviderType.OPENAI, credential -> new OpenAiChatProviderAdapter(transport, credential));
   }
@@ -110,7 +110,7 @@ public class ModelExecutionConfiguration {
   @Bean(name = "openaiResponsesProviderFactory")
   @ConditionalOnMissingBean(name = "openaiResponsesProviderFactory")
   public ProviderFactory openaiResponsesProviderFactory(
-      @Qualifier("modelExecutionTransport") JdkHttpSseTransport transport) {
+      @Qualifier("modelExecutionTransport") HttpSseTransport transport) {
     return ProviderFactory.of(
         ProviderType.OPENAI_RESPONSES,
         credential -> new OpenAiResponsesProviderAdapter(transport, credential));
@@ -119,7 +119,7 @@ public class ModelExecutionConfiguration {
   @Bean(name = "anthropicProviderFactory")
   @ConditionalOnMissingBean(name = "anthropicProviderFactory")
   public ProviderFactory anthropicProviderFactory(
-      @Qualifier("modelExecutionTransport") JdkHttpSseTransport transport) {
+      @Qualifier("modelExecutionTransport") HttpSseTransport transport) {
     return ProviderFactory.of(
         ProviderType.ANTHROPIC, credential -> new AnthropicProviderAdapter(transport, credential));
   }
@@ -127,7 +127,7 @@ public class ModelExecutionConfiguration {
   @Bean(name = "googleProviderFactory")
   @ConditionalOnMissingBean(name = "googleProviderFactory")
   public ProviderFactory googleProviderFactory(
-      @Qualifier("modelExecutionTransport") JdkHttpSseTransport transport) {
+      @Qualifier("modelExecutionTransport") HttpSseTransport transport) {
     return ProviderFactory.of(
         ProviderType.GOOGLE, credential -> new GeminiProviderAdapter(transport, credential));
   }

@@ -22,7 +22,8 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.net.http.HttpClient;
 import java.util.Set;
@@ -55,21 +56,21 @@ class ProviderAdapterMediaCapabilitiesTest {
   /** 单个协议的期望矩阵：标签、适配器工厂与用户/工具结果两组期望模态。 */
   private record CapabilityExpectation(
       String protocol,
-      Function<JdkHttpSseTransport, ProviderAdapter> adapterFactory,
+      Function<HttpSseTransport, ProviderAdapter> adapterFactory,
       Set<ModelInputModality> userModalities,
       Set<ModelInputModality> toolResultModalities) {}
 
   private HttpClient httpClient;
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
 
   @BeforeEach
   void setUp() {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    transport = new JdkHttpSseTransport(httpClient, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
   }
 
   @AfterEach

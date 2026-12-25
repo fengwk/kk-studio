@@ -3,9 +3,8 @@ package fun.fengwk.kkstudio.harness.builtin.provider;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -32,15 +31,11 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 
 class ToolEditReviewModelProjectionWireTest {
 
@@ -64,7 +59,7 @@ class ToolEditReviewModelProjectionWireTest {
   private static final String EDIT_OUTPUT_TEXT = "File edited successfully. Replacements: 1.";
 
   private interface AdapterFactory {
-    ProviderAdapter create(JdkHttpSseTransport transport, String apiKey);
+    ProviderAdapter create(HttpSseTransport transport, String apiKey);
   }
 
   private enum Protocol {
@@ -84,7 +79,7 @@ class ToolEditReviewModelProjectionWireTest {
       this.adapterFactory = adapterFactory;
     }
 
-    ProviderAdapter createAdapter(JdkHttpSseTransport transport) {
+    ProviderAdapter createAdapter(HttpSseTransport transport) {
       return adapterFactory.create(transport, API_KEY);
     }
 
@@ -104,23 +99,6 @@ class ToolEditReviewModelProjectionWireTest {
       return new ProviderDescriptor(
           label, providerType, "https://example.invalid/v1", TIMEOUT_POLICY);
     }
-  }
-
-  private HttpClient client;
-  private ExecutorService workers;
-  private ScheduledExecutorService scheduler;
-
-  @BeforeEach
-  void setUp() {
-    client = HttpClient.newHttpClient();
-    workers = Executors.newCachedThreadPool();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-  }
-
-  @AfterEach
-  void tearDown() {
-    workers.shutdownNow();
-    scheduler.shutdownNow();
   }
 
   @Test
@@ -294,8 +272,8 @@ class ToolEditReviewModelProjectionWireTest {
     return count;
   }
 
-  private JdkHttpSseTransport transport() {
-    return new JdkHttpSseTransport(client, scheduler);
+  private static HttpSseTransport transport() {
+    return mock(HttpSseTransport.class);
   }
 
   private static ProviderRequest request(ModelDescriptor model, List<ProviderMessage> messages) {

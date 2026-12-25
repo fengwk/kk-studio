@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
@@ -21,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 /**
- * 基于 JDK {@link HttpClient} 的阻塞式安全有界 SSE 传输器。
+ * 阻塞式安全有界 SSE 传输器；实际发送由 {@link HttpRequestSender} 完成。
  *
  * <p>{@link #execute} 在调用线程上完成整个请求：发送请求、校验响应、增量解析 SSE 并把每个事件同步交给调用方，返回即代表流已读完或被调用方 主动停止，失败一律以
  * {@link TransportException} 抛出。调用方通过中断线程取消调用，传输器随之关闭响应体并抛出 {@link TransportErrorKind#CANCELLED}。
@@ -29,23 +28,19 @@ import java.util.function.Predicate;
  * <p>安全契约：
  *
  * <ul>
- *   <li>构造时强制拒绝跟随重定向（{@code HttpClient.Redirect.NEVER}）。
- *   <li>总时长与无活动闲置时长由 watchdog 监督：响应头阶段交给 {@link HttpRequest#timeout}，响应体阶段由单个定时任务在到期时关闭响应体； 无响应头或成功
- *       SSE 流超时以 {@link TransportErrorKind#TIMEOUT} 失败；已收到非 2xx 响应则保留 HTTP 状态。
+ *   <li>重定向响应不会被跟随，与其他非 2xx 响应一样以 {@link TransportErrorKind#HTTP_STATUS} 失败。
+ *   <li>响应头期限取总时长与闲置时长中较短的一个，由发送器执行；响应体的两种时长由单个定时任务监督，到期时关闭响应体。 无响应头或成功 SSE 流超时以 {@link
+ *       TransportErrorKind#TIMEOUT} 失败；已收到非 2xx 响应则保留 HTTP 状态。
  *   <li>无论成功、失败、取消还是回调抛出异常，响应体都会关闭；非 2xx 响应体按 {@link HttpSseLimits#maxErrorBodyBytes()} 截断读取。
  *   <li>异常的 message 与 cause 链不含 request URI、凭据、请求体或远端错误体。
  * </ul>
  */
-public class JdkHttpSseTransport {
+public class HttpSseTransport {
 
   private final HttpRequestSender requestSender;
   private final ScheduledExecutorService watchdogScheduler;
 
-  public JdkHttpSseTransport(HttpClient httpClient, ScheduledExecutorService watchdogScheduler) {
-    this(new JdkHttpRequestSender(httpClient), watchdogScheduler);
-  }
-
-  public JdkHttpSseTransport(
+  public HttpSseTransport(
       HttpRequestSender requestSender, ScheduledExecutorService watchdogScheduler) {
     this.requestSender = Objects.requireNonNull(requestSender, "requestSender must not be null");
     this.watchdogScheduler =

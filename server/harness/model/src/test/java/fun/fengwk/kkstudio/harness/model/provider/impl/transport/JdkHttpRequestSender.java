@@ -10,16 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** JDK-backed send implementation retained for harness/model callers and unit tests. */
+/** Sends through a JDK client that a test configures itself. */
 public final class JdkHttpRequestSender implements HttpRequestSender {
 
   private final HttpClient client;
 
   public JdkHttpRequestSender(HttpClient client) {
     this.client = Objects.requireNonNull(client, "client");
-    if (client.followRedirects() != HttpClient.Redirect.NEVER) {
-      throw new IllegalArgumentException("HttpClient must be configured with Redirect.NEVER");
-    }
   }
 
   @Override

@@ -25,7 +25,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -62,7 +63,8 @@ class GeminiSecurityTest {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(httpClient, scheduler);
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, sensitiveKey);
     assertFalse(adapter.toString().contains(sensitiveKey));
@@ -91,7 +93,8 @@ class GeminiSecurityTest {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(httpClient, scheduler);
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
     ProviderDescriptor anthropicDescriptor =
@@ -113,7 +116,8 @@ class GeminiSecurityTest {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(httpClient, scheduler);
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
     GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
 
     assertNotNull(adapter.create(descriptor("https://generativelanguage.googleapis.com/v1beta")));
@@ -142,7 +146,8 @@ class GeminiSecurityTest {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(httpClient, scheduler);
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
     assertEquals(ProviderType.GOOGLE, adapter.providerType());

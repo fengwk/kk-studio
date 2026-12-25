@@ -29,7 +29,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.io.ByteArrayOutputStream;
@@ -288,14 +289,14 @@ class AnthropicHistoryCacheLiveProbeTest {
   }
 
   /** 在真实 provider stream 边界只移除 OLD 历史 marker，然后仍委托生产 SSE transport。 */
-  private static final class ProbeTransport extends JdkHttpSseTransport {
+  private static final class ProbeTransport extends HttpSseTransport {
     private boolean old;
     private boolean warm;
     private String group;
     private int calls;
 
     private ProbeTransport(HttpClient client, ScheduledExecutorService scheduler) {
-      super(client, scheduler);
+      super(new JdkHttpRequestSender(client), scheduler);
     }
 
     @Override

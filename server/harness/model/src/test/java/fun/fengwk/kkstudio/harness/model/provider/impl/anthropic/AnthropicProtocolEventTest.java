@@ -31,7 +31,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.io.IOException;
@@ -246,7 +247,7 @@ class AnthropicProtocolEventTest {
               "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
               new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
       RecordingHandler handler = new RecordingHandler();
-      JdkHttpSseTransport transport = new JdkHttpSseTransport(client, sched);
+      HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
       AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "key");
       adapter.create(localDescriptor).stream(request, handler);
 

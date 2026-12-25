@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -24,17 +24,14 @@ final class OpenAiResponsesModelProvider implements ModelProvider {
 
   private static final String AUTHORIZATION_HEADER = "Authorization";
 
-  private final JdkHttpSseTransport transport;
+  private final HttpSseTransport transport;
   private final ProviderDescriptor descriptor;
   private final String apiKey;
   private final URI responsesUri;
   private final OpenAiResponsesRequestEncoder encoder;
 
   OpenAiResponsesModelProvider(
-      JdkHttpSseTransport transport,
-      ProviderDescriptor descriptor,
-      String apiKey,
-      URI responsesUri) {
+      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey, URI responsesUri) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;

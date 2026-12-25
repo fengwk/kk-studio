@@ -4,7 +4,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
@@ -24,7 +24,7 @@ public final class ProviderSseCall {
   private ProviderSseCall() {}
 
   public static void run(
-      JdkHttpSseTransport transport,
+      HttpSseTransport transport,
       HttpRequest request,
       ModelCallTimeoutPolicy timeoutPolicy,
       ProviderStreamBridge bridge,

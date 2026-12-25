@@ -7,7 +7,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-/** Narrow blocking send seam shared by discovery and model SSE requests. */
+/**
+ * Narrow blocking send seam shared by discovery and model SSE requests.
+ *
+ * <p>Implementations return a redirect response unchanged and never follow it.
+ */
 public interface HttpRequestSender {
 
   Response send(HttpRequest request, Duration responseHeaderTimeout)

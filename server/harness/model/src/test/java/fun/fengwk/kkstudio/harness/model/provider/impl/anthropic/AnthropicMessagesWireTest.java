@@ -45,7 +45,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -92,7 +93,7 @@ class AnthropicMessagesWireTest {
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
   private HttpClient client;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
   private AnthropicProviderAdapter adapter;
   private final ObjectMapper mapper = JsonMapper.builder().build();
   private final AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
@@ -111,7 +112,7 @@ class AnthropicMessagesWireTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(client, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
     adapter = new AnthropicProviderAdapter(transport, TEST_API_KEY);
   }
 

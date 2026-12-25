@@ -14,7 +14,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
@@ -53,7 +54,8 @@ class AnthropicSecurityTest {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(httpClient, scheduler);
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, sensitiveKey);
     assertFalse(adapter.toString().contains(sensitiveKey));
@@ -84,7 +86,8 @@ class AnthropicSecurityTest {
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     workerExecutor = Executors.newSingleThreadExecutor();
     scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(httpClient, scheduler);
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "key");
     ProviderDescriptor openAiDescriptor =

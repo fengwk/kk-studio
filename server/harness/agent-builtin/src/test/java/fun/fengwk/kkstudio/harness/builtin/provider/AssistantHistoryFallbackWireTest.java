@@ -3,9 +3,8 @@ package fun.fengwk.kkstudio.harness.builtin.provider;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -37,15 +36,11 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * 四协议历史保真的生产路径夹具：assistant JSON 诊断的合法文本投影，以及 bindings/environment 变化后的跨协议语义回退。
@@ -60,23 +55,6 @@ class AssistantHistoryFallbackWireTest {
   private static final String API_KEY = "synthetic-api-key";
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10));
-
-  private HttpClient client;
-  private ExecutorService workers;
-  private ScheduledExecutorService scheduler;
-
-  @BeforeEach
-  void setUp() {
-    client = HttpClient.newHttpClient();
-    workers = Executors.newCachedThreadPool();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-  }
-
-  @AfterEach
-  void tearDown() {
-    workers.shutdownNow();
-    scheduler.shutdownNow();
-  }
 
   /**
    * 意图：assistant 的 {@code ProviderJsonBlock} 诊断在四个协议都必须投影为合法文本，而不是 INVALID_REQUEST； 且不得被伪装成原生
@@ -183,8 +161,8 @@ class AssistantHistoryFallbackWireTest {
     assertTrue(text.contains("ls"), "historical tool arguments must be preserved");
   }
 
-  private JdkHttpSseTransport transport() {
-    return new JdkHttpSseTransport(client, scheduler);
+  private static HttpSseTransport transport() {
+    return mock(HttpSseTransport.class);
   }
 
   private ProviderAdapter chatAdapter() {

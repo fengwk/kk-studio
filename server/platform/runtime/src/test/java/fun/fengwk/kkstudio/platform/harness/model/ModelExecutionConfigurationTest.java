@@ -27,7 +27,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdap
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -83,7 +83,7 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
 
   @Autowired
   @Qualifier("modelExecutionTransport")
-  private JdkHttpSseTransport modelExecutionTransport;
+  private HttpSseTransport modelExecutionTransport;
 
   @Test
   void composesPlatformModelGatewayWithSharedExecutorAndConfig() {

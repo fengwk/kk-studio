@@ -45,7 +45,8 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdap
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.io.IOException;
@@ -193,7 +194,8 @@ class ProviderRequestEncodingTransportTest {
   @ParameterizedTest(name = "{0} 预览 == transport 实际发送体")
   @EnumSource(Protocol.class)
   void previewMatchesTransportSentBody(Protocol protocol) throws Exception {
-    ProviderAdapter adapter = adapterFor(protocol, new JdkHttpSseTransport(client, scheduler));
+    ProviderAdapter adapter =
+        adapterFor(protocol, new HttpSseTransport(new JdkHttpRequestSender(client), scheduler));
     ProviderDescriptor descriptor = descriptorFor(protocol);
     ProviderRequest request = richRequest(protocol);
 
@@ -219,7 +221,7 @@ class ProviderRequestEncodingTransportTest {
   @DisplayName("请求编码对四协议均零 transport 调用")
   void previewNeverTouchesTransport() {
     AtomicInteger transportCalls = new AtomicInteger();
-    JdkHttpSseTransport offline = offlineTransport(transportCalls);
+    HttpSseTransport offline = offlineTransport(transportCalls);
 
     for (Protocol protocol : Protocol.values()) {
       ProviderAdapter adapter = adapterFor(protocol, offline);
@@ -326,8 +328,8 @@ class ProviderRequestEncodingTransportTest {
   }
 
   /** 记录 transport 是否被调用；一旦调用即失败，证明预览路径纯本地。 */
-  private JdkHttpSseTransport offlineTransport(AtomicInteger calls) {
-    return new JdkHttpSseTransport(client, scheduler) {
+  private HttpSseTransport offlineTransport(AtomicInteger calls) {
+    return new HttpSseTransport(new JdkHttpRequestSender(client), scheduler) {
       @Override
       public void execute(
           HttpRequest request,
@@ -363,7 +365,7 @@ class ProviderRequestEncodingTransportTest {
     return body;
   }
 
-  private ProviderAdapter adapterFor(Protocol protocol, JdkHttpSseTransport transport) {
+  private ProviderAdapter adapterFor(Protocol protocol, HttpSseTransport transport) {
     return switch (protocol) {
       case OPENAI_CHAT -> new OpenAiChatProviderAdapter(transport, API_KEY);
       case OPENAI_RESPONSES -> new OpenAiResponsesProviderAdapter(transport, API_KEY);

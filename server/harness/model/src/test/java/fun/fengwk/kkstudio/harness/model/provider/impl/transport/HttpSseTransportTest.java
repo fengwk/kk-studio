@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 阻塞式 SSE 传输器：在调用线程上完成请求与逐事件交付；非 2xx / 非法 Content-Type / 超限 / 超时 / 中断都以分类明确且不泄露远端细节的 {@link
  * TransportException} 结束，且任何路径都关闭响应体。
  */
-class JdkHttpSseTransportTest {
+class HttpSseTransportTest {
 
   private static final ModelCallTimeoutPolicy GENEROUS =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(10));
@@ -49,7 +49,7 @@ class JdkHttpSseTransportTest {
   private HttpServer server;
   private ScheduledExecutorService watchdog;
   private HttpClient httpClient;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
   private final AtomicReference<Handler> handler = new AtomicReference<>();
 
   @FunctionalInterface
@@ -75,7 +75,7 @@ class JdkHttpSseTransportTest {
     server.start();
     watchdog = Executors.newSingleThreadScheduledExecutor();
     httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
-    transport = new JdkHttpSseTransport(httpClient, watchdog);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(httpClient), watchdog);
   }
 
   @AfterEach
@@ -277,18 +277,18 @@ class JdkHttpSseTransportTest {
 
     assertEquals(TransportErrorKind.INVALID_RESPONSE, error.kind());
     assertFalse(error.getMessage().contains("secret-marker"));
-    assertTrue(JdkHttpSseTransport.isValidEventStreamContentType("text/event-stream"));
+    assertTrue(HttpSseTransport.isValidEventStreamContentType("text/event-stream"));
     assertTrue(
-        JdkHttpSseTransport.isValidEventStreamContentType("Text/Event-Stream; charset=\"UTF-8\""));
+        HttpSseTransport.isValidEventStreamContentType("Text/Event-Stream; charset=\"UTF-8\""));
     assertFalse(
-        JdkHttpSseTransport.isValidEventStreamContentType("text/event-stream; charset=latin1"));
-    assertFalse(JdkHttpSseTransport.isValidEventStreamContentType(" "));
-    assertFalse(JdkHttpSseTransport.isValidEventStreamContentType(null));
+        HttpSseTransport.isValidEventStreamContentType("text/event-stream; charset=latin1"));
+    assertFalse(HttpSseTransport.isValidEventStreamContentType(" "));
+    assertFalse(HttpSseTransport.isValidEventStreamContentType(null));
   }
 
-  /** 重定向不被跟随：3xx 作为 HTTP_STATUS 失败；构造时拒绝会跟随重定向的 HttpClient。 */
+  /** 重定向响应以 HTTP_STATUS 失败，并保留状态码。 */
   @Test
-  void redirectsAreNeverFollowed() {
+  void redirectResponseFailsWithItsStatus() {
     handler.set(
         exchange -> {
           exchange.getResponseHeaders().add("Location", "http://127.0.0.1:1/elsewhere");
@@ -299,12 +299,6 @@ class JdkHttpSseTransportTest {
         assertThrows(TransportException.class, () -> execute(GENEROUS, HttpSseLimits.DEFAULT));
     assertEquals(TransportErrorKind.HTTP_STATUS, error.kind());
     assertEquals(302, error.statusCode());
-
-    try (HttpClient following =
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
-      assertThrows(
-          IllegalArgumentException.class, () -> new JdkHttpSseTransport(following, watchdog));
-    }
   }
 
   /** 连接失败：IO，且消息不含请求 URI。 */

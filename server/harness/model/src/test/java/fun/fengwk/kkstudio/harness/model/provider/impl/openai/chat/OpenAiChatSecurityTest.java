@@ -15,7 +15,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
@@ -35,7 +36,7 @@ class OpenAiChatSecurityTest {
   private HttpClient httpClient;
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
   private ProviderDescriptor descriptor;
 
   @BeforeEach
@@ -47,7 +48,7 @@ class OpenAiChatSecurityTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
-    transport = new JdkHttpSseTransport(httpClient, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     descriptor =
         new ProviderDescriptor(

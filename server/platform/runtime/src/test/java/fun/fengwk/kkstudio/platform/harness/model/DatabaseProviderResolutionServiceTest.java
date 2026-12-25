@@ -49,7 +49,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -624,7 +624,7 @@ class DatabaseProviderResolutionServiceTest {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.ANTHROPIC, ENDPOINT));
     ProviderAdapter adapter =
-        new AnthropicProviderAdapter(mock(JdkHttpSseTransport.class), "test-key");
+        new AnthropicProviderAdapter(mock(HttpSseTransport.class), "test-key");
     DatabaseProviderResolutionService resolution =
         resolution(factory(ProviderType.ANTHROPIC, PromptCacheRetention.NONE, adapter));
     ModelDescriptor model =

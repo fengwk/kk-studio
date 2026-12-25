@@ -16,7 +16,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
@@ -29,10 +28,14 @@ import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
+import fun.fengwk.kkstudio.platform.settings.PolicyHttpRequestSender;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
+import java.net.ProxySelector;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -54,7 +57,11 @@ class ProviderModelDiscoveryProblemWireTest {
           }
         });
     upstream.start();
-    try (HttpClient client = HttpClient.newHttpClient()) {
+    try (PolicyHttpRequestSender sender =
+        new PolicyHttpRequestSender(
+            ProxySelector.of(null),
+            new OutboundDestinationResolver(
+                () -> new OutboundDestinationPolicy("127.0.0.1"), InetAddress::getAllByName))) {
       UUID ownerUserId = UUID.randomUUID();
       StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
       ProviderRepository repository = mock(ProviderRepository.class);
@@ -70,7 +77,7 @@ class ProviderModelDiscoveryProblemWireTest {
           new ProviderService(
               repository,
               new AgentEditableSupport(),
-              new ProviderModelDiscovery(new JdkHttpRequestSender(client), Duration.ofSeconds(5)),
+              new ProviderModelDiscovery(sender, Duration.ofSeconds(5)),
               mock(ModelRepository.class),
               mock(ModelRuntimeConfigParser.class));
       MockMvc mvc =

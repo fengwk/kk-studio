@@ -61,7 +61,7 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.RequestBodySizeGuard</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport</include>
+                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.transport.IncrementalSseParser</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException</include>

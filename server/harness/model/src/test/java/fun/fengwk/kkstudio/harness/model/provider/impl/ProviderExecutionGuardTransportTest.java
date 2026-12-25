@@ -29,7 +29,8 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdap
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.net.http.HttpClient;
@@ -54,8 +55,8 @@ class ProviderExecutionGuardTransportTest {
     HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
     ExecutorService worker = Executors.newSingleThreadExecutor();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-    JdkHttpSseTransport transport =
-        new JdkHttpSseTransport(client, scheduler) {
+    HttpSseTransport transport =
+        new HttpSseTransport(new JdkHttpRequestSender(client), scheduler) {
           @Override
           public void execute(
               HttpRequest request,

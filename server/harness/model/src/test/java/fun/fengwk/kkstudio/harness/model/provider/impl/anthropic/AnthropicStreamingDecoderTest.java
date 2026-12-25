@@ -43,7 +43,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -85,7 +86,7 @@ class AnthropicStreamingDecoderTest {
   private ExecutorService workerExecutor;
   private ScheduledExecutorService scheduler;
   private HttpClient client;
-  private JdkHttpSseTransport transport;
+  private HttpSseTransport transport;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -102,7 +103,7 @@ class AnthropicStreamingDecoderTest {
             .connectTimeout(Duration.ofSeconds(3))
             .build();
 
-    transport = new JdkHttpSseTransport(client, scheduler);
+    transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
   }
 
   @AfterEach

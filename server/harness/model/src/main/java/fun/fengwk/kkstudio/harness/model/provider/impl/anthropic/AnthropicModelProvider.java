@@ -16,7 +16,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.net.URI;
@@ -40,17 +40,14 @@ final class AnthropicModelProvider implements ModelProvider {
   private static final String DONE_DATA = "[DONE]";
   private static final String DONE_PROTOCOL_EVENT_TYPE = "done";
 
-  private final JdkHttpSseTransport transport;
+  private final HttpSseTransport transport;
   private final ProviderDescriptor descriptor;
   private final String apiKey;
   private final URI messagesUri;
   private final AnthropicRequestEncoder encoder;
 
   AnthropicModelProvider(
-      JdkHttpSseTransport transport,
-      ProviderDescriptor descriptor,
-      String apiKey,
-      URI messagesUri) {
+      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey, URI messagesUri) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;

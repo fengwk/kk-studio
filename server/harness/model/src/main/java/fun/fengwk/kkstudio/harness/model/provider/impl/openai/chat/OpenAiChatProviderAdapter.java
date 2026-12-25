@@ -5,7 +5,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 
 import java.net.URI;
 import java.util.Objects;
@@ -13,10 +13,10 @@ import java.util.Objects;
 /** OpenAI Chat Completions 协议适配器。 */
 public final class OpenAiChatProviderAdapter implements ProviderAdapter {
 
-  private final JdkHttpSseTransport transport;
+  private final HttpSseTransport transport;
   private final String apiKey;
 
-  public OpenAiChatProviderAdapter(JdkHttpSseTransport transport, String apiKey) {
+  public OpenAiChatProviderAdapter(HttpSseTransport transport, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.apiKey = apiKey;
   }

@@ -5,17 +5,17 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 
 import java.util.Objects;
 
 /** Google AI Gemini GenerateContent 流式协议适配器。 */
 public final class GeminiProviderAdapter implements ProviderAdapter {
 
-  private final JdkHttpSseTransport transport;
+  private final HttpSseTransport transport;
   private final String apiKey;
 
-  public GeminiProviderAdapter(JdkHttpSseTransport transport, String apiKey) {
+  public GeminiProviderAdapter(HttpSseTransport transport, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.apiKey = apiKey;
   }

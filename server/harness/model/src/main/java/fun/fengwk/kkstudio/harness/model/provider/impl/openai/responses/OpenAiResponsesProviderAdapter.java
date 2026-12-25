@@ -5,7 +5,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 
 import java.net.URI;
 import java.util.Objects;
@@ -13,10 +13,10 @@ import java.util.Objects;
 /** OpenAI Responses 流式协议适配器。 */
 public final class OpenAiResponsesProviderAdapter implements ProviderAdapter {
 
-  private final JdkHttpSseTransport transport;
+  private final HttpSseTransport transport;
   private final String apiKey;
 
-  public OpenAiResponsesProviderAdapter(JdkHttpSseTransport transport, String apiKey) {
+  public OpenAiResponsesProviderAdapter(HttpSseTransport transport, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.apiKey = apiKey;
   }

@@ -38,7 +38,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
@@ -142,8 +143,8 @@ class OpenAiResponsesModelProviderTest {
     }
   }
 
-  private JdkHttpSseTransport stubTransport(TransportAction action) {
-    return new JdkHttpSseTransport(httpClient, scheduler) {
+  private HttpSseTransport stubTransport(TransportAction action) {
+    return new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler) {
       @Override
       public void execute(
           HttpRequest request,
@@ -347,7 +348,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证端到端成功生命周期：通过回调注入 SSE 事件并触发 onComplete。 */
   @Test
   void test_endToEndStreamLifecycle() {
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport(
             (req, cb) -> {
               cb.onEvent(
@@ -387,7 +388,7 @@ class OpenAiResponsesModelProviderTest {
     String unknownEvent = "{\"type\":\"response.web_search_call.searching\",\"item_id\":\"ws_1\"}";
     String completed =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_raw\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}";
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport(
             (req, cb) -> {
               cb.onEvent(new ServerSentEvent("response.created", created));
@@ -434,7 +435,7 @@ class OpenAiResponsesModelProviderTest {
   void test_failedFrameRawCallbackPrecedesError() {
     String failed =
         "{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"fake-sse-token\",\"request_id\":\"sse-request-private\",\"cf_ray\":\"sse-ray-private\"}}}";
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent("response.failed", failed)));
 
     OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
@@ -463,7 +464,7 @@ class OpenAiResponsesModelProviderTest {
               + code
               + "\",\"message\":\"fake-sse-token\",\"request_id\":\"sse-request-private\","
               + "\"cf_ray\":\"sse-ray-private\",\"param\":null,\"sequence_number\":7}";
-      JdkHttpSseTransport transport =
+      HttpSseTransport transport =
           stubTransport(
               (req, cb) -> {
                 cb.onEvent(
@@ -509,7 +510,7 @@ class OpenAiResponsesModelProviderTest {
   /** 测试意图：畸形帧同样先 exactly-once 上报原生帧再进入错误通道，原生观测不因解析失败而丢失。 */
   @Test
   void test_malformedFrameRawCallbackPrecedesError() {
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent(null, "this-is-not-valid-json")));
 
     OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
@@ -526,7 +527,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证底座传输层异常被安全映射并投递给 handler 的 onError。 */
   @Test
   void test_transportFailureMappedToOnError() {
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport(
             (req, cb) ->
                 cb.onFailure(
@@ -545,7 +546,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证 adapter 元数据及流关闭等生命周期路径。 */
   @Test
   void test_adapterMetadataAndLifecycleBranches() {
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport(
             (req, cb) -> {
               cb.onComplete();
@@ -576,7 +577,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证 Adapter 的 null 边界校验及非匹配 ProviderType 拒绝。 */
   @Test
   void test_adapterBoundaries() {
-    JdkHttpSseTransport transport = stubTransport((req, cb) -> {});
+    HttpSseTransport transport = stubTransport((req, cb) -> {});
 
     // 1. 构造器 transport 为空抛出 NullPointerException
     assertThrows(NullPointerException.class, () -> new OpenAiResponsesProviderAdapter(null, "key"));
@@ -651,7 +652,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证 SSE 流事件解析失败（如非法 JSON 数据）时，错误经 onEvent 异常捕获并转发给 handler.onError。 */
   @Test
   void test_sseDecoderFailureInOnEvent() {
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent(null, "this-is-not-valid-json")));
 
     OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
@@ -666,7 +667,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证在流未收到 terminal completed 事件即触发 onComplete 时，finish 累积失败安全转入 handler.onError。 */
   @Test
   void test_incompleteCompletionFailureInOnComplete() {
-    JdkHttpSseTransport transport =
+    HttpSseTransport transport =
         stubTransport(
             (req, cb) -> {
               cb.onEvent(
@@ -688,7 +689,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证 transport.stream 同步抛出 TransportException 时，安全映射为 ProviderException 并投递给 handler.onError。 */
   @Test
   void test_synchronousTransportExceptionMapping() {
-    JdkHttpSseTransport ioTransport =
+    HttpSseTransport ioTransport =
         stubTransport(
             (req, cb) -> {
               throw new TransportException(TransportErrorKind.IO, "synchronous io failed");
@@ -704,7 +705,7 @@ class OpenAiResponsesModelProviderTest {
     assertEquals("OpenAI Responses I/O error", handler.error.getMessage());
 
     // 同时验证当 TransportErrorKind 为 CANCELLED 时，映射为 null 且不投递错误
-    JdkHttpSseTransport cancelledTransport =
+    HttpSseTransport cancelledTransport =
         stubTransport(
             (req, cb) -> {
               throw new TransportException(TransportErrorKind.CANCELLED, "cancelled");

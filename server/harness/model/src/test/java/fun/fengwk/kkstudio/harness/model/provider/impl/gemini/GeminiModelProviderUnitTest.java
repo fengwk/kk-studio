@@ -34,7 +34,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
@@ -116,7 +117,7 @@ class GeminiModelProviderUnitTest {
   /** 验证 toString() 行为。 */
   @Test
   void verifiesToString() {
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(client, sched);
+    HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     GeminiModelProvider provider = new GeminiModelProvider(transport, descriptor, "k");
 
     assertEquals("GeminiModelProvider[]", provider.toString());
@@ -125,7 +126,7 @@ class GeminiModelProviderUnitTest {
   /** 验证非法 Header（如含换行符的 API Key）时抛出 INVALID_REQUEST。 */
   @Test
   void handlesInvalidHeaderValue() {
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(client, sched);
+    HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     GeminiModelProvider provider = new GeminiModelProvider(transport, descriptor, "bad\nkey");
 
     AtomicReference<ProviderException> errorRef = new AtomicReference<>();
@@ -151,7 +152,7 @@ class GeminiModelProviderUnitTest {
   /** 验证非法 endpoint 导致 resolveStreamUri 失败时抛出 INVALID_REQUEST。 */
   @Test
   void handlesInvalidEndpointStreamUriFailure() {
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(client, sched);
+    HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     ProviderDescriptor badEndpointDesc =
         new ProviderDescriptor(
             "bad-desc",
@@ -188,8 +189,8 @@ class GeminiModelProviderUnitTest {
   @Test
   void rejectsInvalidMediaDataUriBeforeTransport() {
     AtomicInteger streamCalls = new AtomicInteger(0);
-    JdkHttpSseTransport countingTransport =
-        new JdkHttpSseTransport(client, sched) {
+    HttpSseTransport countingTransport =
+        new HttpSseTransport(new JdkHttpRequestSender(client), sched) {
           @Override
           public void execute(
               HttpRequest req,
@@ -299,8 +300,8 @@ class GeminiModelProviderUnitTest {
   @Test
   void unclassifiedTransportExceptionPropagates() {
     IllegalStateException crash = new IllegalStateException("stream creation failed");
-    JdkHttpSseTransport crashing =
-        new JdkHttpSseTransport(client, sched) {
+    HttpSseTransport crashing =
+        new HttpSseTransport(new JdkHttpRequestSender(client), sched) {
           @Override
           public void execute(
               HttpRequest req,

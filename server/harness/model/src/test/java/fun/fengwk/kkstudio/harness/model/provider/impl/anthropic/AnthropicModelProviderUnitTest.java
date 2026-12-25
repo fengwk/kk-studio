@@ -32,7 +32,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
@@ -111,7 +112,7 @@ class AnthropicModelProviderUnitTest {
 
   @Test
   void handlesInvalidHeaderValueSafelyWithoutLeakingSecrets() {
-    JdkHttpSseTransport mockTransport = new JdkHttpSseTransport(client, sched);
+    HttpSseTransport mockTransport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     String sensitiveKeyWithCRLF = "secret-key\r\nInjected-Header: evil";
     AnthropicModelProvider provider =
         new AnthropicModelProvider(
@@ -144,7 +145,7 @@ class AnthropicModelProviderUnitTest {
 
   @Test
   void toStringDoesNotLeakDescriptorOrEndpoint() {
-    JdkHttpSseTransport mockTransport = new JdkHttpSseTransport(client, sched);
+    HttpSseTransport mockTransport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     AnthropicModelProvider provider =
         new AnthropicModelProvider(
             mockTransport,
@@ -160,7 +161,7 @@ class AnthropicModelProviderUnitTest {
 
   @Test
   void adapterCreatesProviderForMatchingType() {
-    JdkHttpSseTransport transport = new JdkHttpSseTransport(client, sched);
+    HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
 
     AnthropicProviderAdapter defaultAdapter = new AnthropicProviderAdapter(transport, "key-1");
     assertEquals("AnthropicProviderAdapter[providerType=ANTHROPIC]", defaultAdapter.toString());
@@ -170,8 +171,8 @@ class AnthropicModelProviderUnitTest {
   @Test
   void modelProviderRejectsRuntimeOwnedNativeCacheWithoutInvokingTransport() {
     AtomicReference<Boolean> transportInvoked = new AtomicReference<>(false);
-    JdkHttpSseTransport hookTransport =
-        new JdkHttpSseTransport(client, sched) {
+    HttpSseTransport hookTransport =
+        new HttpSseTransport(new JdkHttpRequestSender(client), sched) {
           @Override
           public void execute(
               HttpRequest request,
@@ -301,8 +302,8 @@ class AnthropicModelProviderUnitTest {
   @Test
   void unclassifiedTransportExceptionPropagates() {
     RuntimeException crash = new RuntimeException("unexpected crash");
-    JdkHttpSseTransport crashing =
-        new JdkHttpSseTransport(client, sched) {
+    HttpSseTransport crashing =
+        new HttpSseTransport(new JdkHttpRequestSender(client), sched) {
           @Override
           public void execute(
               HttpRequest request,
@@ -347,7 +348,7 @@ class AnthropicModelProviderUnitTest {
           "message_start",
           "{\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}");
 
-  private AnthropicModelProvider provider(JdkHttpSseTransport transport) {
+  private AnthropicModelProvider provider(HttpSseTransport transport) {
     return new AnthropicModelProvider(
         transport, descriptor, "key", URI.create("https://api.anthropic.com/v1/messages"));
   }
