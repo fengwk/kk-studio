@@ -135,13 +135,6 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     return ExecutionOperations.success(json, Map.of("target", issued));
   }
 
-  private static boolean isFinished(String outcome) {
-    return outcome != null
-        && !outcome.equals("PENDING")
-        && !outcome.equals("RUNNING")
-        && !outcome.equals("UNKNOWN");
-  }
-
   private ExecutionResult status(Execution execution, UUID source, List<String> args) {
     UUID id = ExecutionOperations.operationId(args);
     if (id == null) {
@@ -158,7 +151,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     if (operation == null) {
       return ExecutionOperations.forbidden();
     }
-    if (isFinished(operation.outcome())) {
+    if (operation.outcome() != null) {
       var target = grants.readyDaemon(operation.host());
       if (target != null && target.instanceId().equals(operation.instance())) {
         grants.revokeOperation(operation.host(), operation.instance(), source, id, "exec");
