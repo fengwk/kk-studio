@@ -70,7 +70,6 @@ export const chatCatalog = {
   'ai.runtime.tool.verb.job_list': { 'en-US': 'List jobs', 'zh-CN': '查看后台任务' },
   'ai.runtime.tool.verb.job_cancel': { 'en-US': 'Cancel jobs', 'zh-CN': '停止后台任务' },
   'ai.runtime.tool.verb.ask_user': { 'en-US': 'Ask', 'zh-CN': '提问' },
-  'ai.runtime.tool.verb.compact': { 'en-US': 'Compact context', 'zh-CN': '压缩上下文' },
   'ai.runtime.tool.verb.web': { 'en-US': 'Web search', 'zh-CN': '搜索网页' },
   'ai.runtime.tool.verb.fetch': { 'en-US': 'Open', 'zh-CN': '打开' },
   'ai.runtime.tool.verb.subagent': { 'en-US': 'Delegate', 'zh-CN': '派发' },

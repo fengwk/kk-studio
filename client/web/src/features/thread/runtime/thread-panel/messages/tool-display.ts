@@ -118,7 +118,6 @@ function formatKnownToolDetail(
     }
     case 'job_list':
     case 'job_cancel':
-    case 'compact':
     case 'wait':
     case 'ask_user':
       // 问题/选项/答案整体下移到只读记录，Header 只保留工具名。

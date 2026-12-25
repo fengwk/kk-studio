@@ -11,7 +11,6 @@ export const LOCALIZED_TOOL_VERBS = [
   'job_list',
   'job_cancel',
   'ask_user',
-  'compact',
   'web',
   'fetch',
   'subagent',
