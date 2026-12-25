@@ -90,6 +90,7 @@ $script:StopAttempted = $false
 $script:TaskResumed = $false
 $script:TaskResumeFailure = $null
 $script:CleanupFailed = $false
+$script:LockReleaseFailed = $false
 $script:WorkOwned = $false
 # 成功文案由命令填入、由 Invoke-Main 在清理与诊断记录都成功后输出。
 $script:SuccessOutput = $null
@@ -1183,11 +1184,11 @@ function Stop-InstallLockHelper {
             try { $process.Kill() } catch { }
             [void] $process.WaitForExit(5000)
             [Console]::Error.WriteLine("安装操作锁 helper 未能正常退出；锁由进程退出释放。")
-            $script:CleanupFailed = $true
+            $script:LockReleaseFailed = $true
         }
         elseif ($process.ExitCode -ne 0) {
             [Console]::Error.WriteLine("安装操作锁 helper 未能正常释放锁。")
-            $script:CleanupFailed = $true
+            $script:LockReleaseFailed = $true
         }
     }
     finally {
@@ -2267,8 +2268,8 @@ function Invoke-Main {
         Remove-ManagedTemporaryDirectory -Path $script:DownloadDirectory
         if ($script:CleanupFailed) {
             [Console]::Error.WriteLine("受管临时文件未能完全清理。")
-            if ($null -eq $failure -and $code -eq 0) { $code = 1 }
         }
+        if (($script:CleanupFailed -or $script:LockReleaseFailed) -and $null -eq $failure -and $code -eq 0) { $code = 1 }
     }
     if ($null -ne $failure) {
         throw [System.InvalidOperationException]::new($failure)

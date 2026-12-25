@@ -427,6 +427,12 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       '$process.StandardInput.Close()',
       '$process.WaitForExit',
       '锁由进程退出释放',
+      '$script:LockReleaseFailed = $true',
+    ])
+    // A lock helper that fails to exit cleanly is not a leftover temporary file.
+    assert.doesNotMatch(functionBody('Stop-InstallLockHelper'), /CleanupFailed/u)
+    assertIncludesAll(functionBody('Invoke-Main'), [
+      'if (($script:CleanupFailed -or $script:LockReleaseFailed) -and $null -eq $failure -and $code -eq 0) { $code = 1 }',
     ])
     assertIncludesAll(functionBody('Invoke-LockWait'), [
       '"install-lock", "wait", $script:EnvironmentRoot',
