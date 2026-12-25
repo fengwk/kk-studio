@@ -622,7 +622,7 @@ create index idx_realtime_subscription_lease_until
 comment on table realtime_subscription is '跨节点 realtime 订阅租约：按 (Thread, 节点实例) 唯一，随节点心跳续租，Thread 删除时级联清理';
 comment on column realtime_subscription.thread_id is '被订阅的 Thread UUID（复合 PK 前缀，FK cascade）';
 comment on column realtime_subscription.cluster_node_id is '无外键：读取时连接 cluster_node 校验节点租约；订阅方节点 ID';
-comment on column realtime_subscription.lease_until is '订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租';
+comment on column realtime_subscription.lease_until is '订阅租约到期时间（毫秒精度），每次节点心跳顺延一个节点租约时长';
 comment on column realtime_subscription.created_at is '创建时间（毫秒精度）';
 comment on column realtime_subscription.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 comment on index idx_realtime_subscription_node is '节点退出时按 cluster_node_id 清理本节点全部订阅';

@@ -35,8 +35,10 @@ import java.util.concurrent.TimeUnit;
 
 class DaemonGrantRegistryTest {
 
+  /** 时限远大于单个用例的执行时间；验证到期行为的用例自行换成短时限。 */
   private DaemonGrantRegistry registry =
-      new DaemonGrantRegistry(Duration.ofMillis(40), Duration.ofSeconds(1));
+      new DaemonGrantRegistry(Duration.ofSeconds(10), Duration.ofMinutes(10));
+
   private final EnvironmentId environmentId = EnvironmentId.of(UUID.randomUUID());
   private final String instanceId = UUID.randomUUID().toString();
   private final DaemonGrantRegistry.Owner owner =
@@ -106,7 +108,7 @@ class DaemonGrantRegistryTest {
 
   @Test
   void acknowledgementTimeoutRevokesLateAppliedGrant() throws InterruptedException {
-    bind();
+    useTimeouts(Duration.ofMillis(40), Duration.ofMinutes(10));
     var result =
         registry.upsert(environmentId, instanceId, owner, grant("exec", "run-1", new byte[] {4}));
 
@@ -383,9 +385,7 @@ class DaemonGrantRegistryTest {
 
   @Test
   void presentHoldersRenewAndAbsentHoldersLapse() throws InterruptedException {
-    registry.close();
-    registry = new DaemonGrantRegistry(Duration.ofMillis(40), Duration.ofMillis(80));
-    bind();
+    useTimeouts(Duration.ofSeconds(10), Duration.ofSeconds(1));
     var result =
         registry.upsert(environmentId, instanceId, owner, grant("exec", "run-2", new byte[] {9}));
     acknowledge(sent.getFirst().getGrantUpdate().getSequence());
@@ -402,8 +402,7 @@ class DaemonGrantRegistryTest {
     runScheduledRenewal();
     assertTrue(sent.isEmpty());
 
-    Thread.sleep(100);
-    assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+    awaitNoEntries();
   }
 
   private List<Runnable> captureTimeouts() {
@@ -729,7 +728,7 @@ class DaemonGrantRegistryTest {
 
   @Test
   void unboundInstanceStateIsReclaimedAfterItsEndedOwnerTombstoneExpires() throws Exception {
-    registry.bind(environmentId, instanceId, sender);
+    useTimeouts(Duration.ofSeconds(10), Duration.ofSeconds(1));
     registry.unbind(environmentId, instanceId, sender);
     assertEquals(0, instanceStateCount());
 
@@ -748,9 +747,12 @@ class DaemonGrantRegistryTest {
                 .join());
     registry.unbind(environmentId, instanceId, sender);
 
-    Thread.sleep(1100);
-    runScheduledRenewal();
-    assertEquals(0, instanceStateCount());
+    long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+    while (instanceStateCount() != 0) {
+      assertTrue(System.nanoTime() < deadline, "ended owner tombstone did not expire");
+      Thread.sleep(10);
+      runScheduledRenewal();
+    }
   }
 
   @Test
@@ -799,16 +801,13 @@ class DaemonGrantRegistryTest {
   @Test
   void revokeAcknowledgementTimeoutImmediatelyRemovesAndNotifiesEntries()
       throws InterruptedException {
-    bind();
-    var added =
-        registry.upsert(
-            environmentId, instanceId, owner, grant("file", "timed-revoke", new byte[] {3}));
-    acknowledge(sent.getFirst().getGrantUpdate().getSequence());
-    added.toCompletableFuture().join();
+    var timers = captureTimeouts();
+    admit(grant("file", "timed-revoke", new byte[] {3}));
     List<DaemonGrantRegistry.Entry> revokedEntries = new CopyOnWriteArrayList<>();
     registry.addRevocationListener(revokedEntries::add);
 
     var revoked = registry.revoke(environmentId, instanceId, entry -> true);
+    timers.getLast().run();
 
     assertThrows(CompletionException.class, () -> revoked.toCompletableFuture().join());
     assertTrue(registry.entries(environmentId, instanceId).isEmpty());
@@ -1385,6 +1384,12 @@ class DaemonGrantRegistryTest {
     return owners;
   }
 
+  private void useTimeouts(Duration acknowledgement, Duration lease) {
+    registry.close();
+    registry = new DaemonGrantRegistry(acknowledgement, lease);
+    bind();
+  }
+
   private void bind() {
     registry.bind(environmentId, instanceId, sender);
   }
@@ -1401,6 +1406,14 @@ class DaemonGrantRegistryTest {
       Thread.sleep(2);
     }
     assertTrue(sent.size() >= count, "grant registry did not send the compensation update");
+  }
+
+  private void awaitNoEntries() throws InterruptedException {
+    long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+    while (!registry.entries(environmentId, instanceId).isEmpty()) {
+      assertTrue(System.nanoTime() < deadline, "grant entries did not lapse");
+      Thread.sleep(10);
+    }
   }
 
   private static void awaitRevocations(List<DaemonGrantRegistry.Entry> entries, int count)
