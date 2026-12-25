@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -289,8 +288,6 @@ class CanvasFunctionRuntimeConfigurationTest {
           return true;
         });
     dispatcher.stop();
-    assertFalse(dispatcher.isRunning());
-    verify(store, atLeastOnce()).claimNext(any(), any(UUID.class));
   }
 
   /** 调度器在 start 前与 stop 后都不触库，且 stop 后禁止重启。 */

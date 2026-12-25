@@ -215,21 +215,19 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
               HttpResponse.BodyHandlers.ofString());
       assertEquals(403, denied.statusCode(), denied.body());
     }
-    for (String route : List.of("/api/harness/threads/" + thread)) {
-      var snapshot =
-          http.send(
-              HttpRequest.newBuilder(URI.create(origin() + route))
-                  .header("Cookie", cookie)
-                  .GET()
-                  .build(),
-              HttpResponse.BodyHandlers.ofString());
-      assertEquals(200, snapshot.statusCode(), snapshot.body());
-      assertTrue(snapshot.body().contains("4-skills"));
-      assertTrue(snapshot.body().contains("platform"));
-      assertTrue(snapshot.body().contains("\"bytes\":"));
-      assertFalse(snapshot.body().contains("changed skill description"));
-      assertFalse(snapshot.body().contains("You are working in a shared ChatSpace"));
-    }
+    var snapshot =
+        http.send(
+            HttpRequest.newBuilder(URI.create(origin() + "/api/harness/threads/" + thread))
+                .header("Cookie", cookie)
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, snapshot.statusCode(), snapshot.body());
+    assertTrue(snapshot.body().contains("4-skills"));
+    assertTrue(snapshot.body().contains("platform"));
+    assertTrue(snapshot.body().contains("\"bytes\":"));
+    assertFalse(snapshot.body().contains("changed skill description"));
+    assertFalse(snapshot.body().contains("You are working in a shared ChatSpace"));
   }
 
   void assertBaseline(UUID thread, int count) {
