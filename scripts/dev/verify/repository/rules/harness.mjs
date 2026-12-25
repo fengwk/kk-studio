@@ -178,8 +178,6 @@ export function checkManualCompactionBoundary(context) {
 const harnessCatalogImport = 'fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog'
 const harnessCatalogImporters = new Set([
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/FrozenRuntimeToolCatalog.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/RuntimeToolCatalogSource.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java',
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogSnapshot.java',
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginRuntimeToolCatalogSource.java',
 ])
@@ -189,8 +187,6 @@ const harnessCatalogConsumers = [
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentConfigValidator.java',
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryService.java',
 ]
-const harnessCatalogGatewayRun =
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java'
 
 /** HarnessCatalog 只用于目录构建、装配与元数据校验，工具查找统一走 RuntimeToolCatalog。 */
 export function checkHarnessCatalogBoundary(context) {
@@ -223,19 +219,6 @@ export function checkHarnessCatalogBoundary(context) {
       source.includes('HarnessCatalog')
     ) {
       context.addError(`${relativePath}: must not reference HarnessCatalog`)
-    }
-  }
-  const gatewayRun = context.read(harnessCatalogGatewayRun)
-  if (!gatewayRun.includes(`import ${harnessCatalogImport};`)) {
-    context.addError(`${harnessCatalogGatewayRun}: must import HarnessCatalog for metadata`)
-  }
-  for (const token of [
-    'harnessCatalog.findTool',
-    'harnessCatalog.selectableTools',
-    'harnessCatalog.tools()',
-  ]) {
-    if (gatewayRun.includes(token)) {
-      context.addError(`${harnessCatalogGatewayRun}: must not look up tools via ${token}`)
     }
   }
   const gateway = context.read(harnessCatalogConsumers[1])
