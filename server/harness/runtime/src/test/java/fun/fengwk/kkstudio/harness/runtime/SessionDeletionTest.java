@@ -48,7 +48,7 @@ import java.util.function.Consumer;
  * {@link SessionDeletion} 的直接行为契约：在内存参考 Store 上以真实事务驱动删除闭包本身。
  *
  * <p>覆盖 PG 集成测试无法观察的内部约定：Tree -&gt; Session -&gt; Thread -&gt; Join 的规范锁序、以 Session 为单位推进的闭包（含 task
- * 子 Session 与其内无父 root fork）、关系回调先于 Thread 行删除、引用释放先于本 Session 的 Entry/Session 行删除、空/未匹配输入与回调
+ * 子 Session 与其内无父 root fork）、关系回调先于 Thread 行删除、整批引用释放先于全部 Entry/Session 行删除、空/未匹配输入与回调
  * 失败的整体回滚，以及回调入参不可变且事务句柄不随回调外泄。
  *
  * <p>不重复 Project 模块 {@code SessionDeletionIntegrationTest} 已覆盖的真实 PG 外键行为，也不修改生产实现。
@@ -123,7 +123,7 @@ class SessionDeletionTest {
   void deletesChildSessionAndParentlessForkInCanonicalOrder() {
     // 测试意图：以 Session 为单位推进才能把 task 子 Session（Thread 在另一 Session）与其内无父 fork 一起删除；
     // 同时固定 Tree -> Session -> (关系回调) -> Thread -> Join 的实际调用顺序：关系回调先于 Thread 行加锁/删除，
-    // 引用释放先于本 Session 的 Entry/Session 行删除。
+    // 整批引用释放先于全部 Entry/Session 行删除。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
     SessionThread child = seedChildThread(store, owned.threadId());
@@ -147,16 +147,14 @@ class SessionDeletionTest {
           Consumer<List<UUID>> releaseRefs =
               ids -> {
                 events.add(line("callback.releaseRefs", ids));
-                assertEquals(1, ids.size());
-                // Thread 行已经删除，但本 Session 的 Entry/Session 行尚未删除，生存 Session 也仍完整。
+                // Thread 行已经删除，但整批 Session 的 Entry/Session 行都尚未删除。
                 assertTrue(tx.threads().find(owned.threadId()).isEmpty());
                 assertTrue(tx.threads().find(child.threadId()).isEmpty());
                 assertTrue(tx.threads().find(fork.threadId()).isEmpty());
                 assertTrue(tx.entries().find(child.rootEntryId()).isPresent());
+                assertTrue(tx.entries().find(owned.rootEntryId()).isPresent());
                 assertTrue(tx.sessions().find(child.sessionId()).isPresent());
-                if (ids.get(0).equals(child.sessionId())) {
-                  assertTrue(tx.sessions().find(owned.sessionId()).isEmpty());
-                }
+                assertTrue(tx.sessions().find(owned.sessionId()).isPresent());
               };
           SessionDeletion.delete(
               recording(tx, events, null),
@@ -181,10 +179,9 @@ class SessionDeletionTest {
             line("callback.deleteRelations", List.of(owned.sessionId(), child.sessionId())),
             line("joins.deleteForThreads", deletedThreads),
             line("threads.delete", deletedThreads),
-            line("callback.releaseRefs", List.of(owned.sessionId())),
+            line("callback.releaseRefs", List.of(owned.sessionId(), child.sessionId())),
             line("entries.delete", owned.sessionId()),
             line("sessions.delete", owned.sessionId()),
-            line("callback.releaseRefs", List.of(child.sessionId())),
             line("entries.delete", child.sessionId()),
             line("sessions.delete", child.sessionId())),
         events);
@@ -239,9 +236,8 @@ class SessionDeletionTest {
   }
 
   @Test
-  void releaseRefsFailureOnLaterSessionRollsBackEarlierDeletions() {
-    // 测试意图：Thread 行与前一个 Session 的 Entry/Session 行已在本事务内删除后，后续 Session 的引用释放失败
-    // 必须把整批删除回滚，证明回调失败不会被当作"跳过该 Session"继续。
+  void releaseRefsFailureRollsBackThreadDeletions() {
+    // 测试意图：Thread 行已在本事务内删除后，引用释放失败必须把整批删除回滚，不得继续删除任何 Session。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
     SessionThread child = seedChildThread(store, owned.threadId());
@@ -260,9 +256,7 @@ class SessionDeletionTest {
                           ids -> {},
                           ids -> {
                             released.add(ids);
-                            if (ids.contains(child.sessionId())) {
-                              throw new IllegalStateException("blob ref release failed");
-                            }
+                            throw new IllegalStateException("blob ref release failed");
                           },
                           DriverThreadDeletion.NONE,
                           new DriverRegistry(
@@ -271,8 +265,7 @@ class SessionDeletionTest {
                     }));
 
     assertEquals("blob ref release failed", thrown.getMessage());
-    assertEquals(
-        List.of(List.of(owned.sessionId()), List.of(child.sessionId())), List.copyOf(released));
+    assertEquals(List.of(List.of(owned.sessionId(), child.sessionId())), List.copyOf(released));
     assertClosureIntact(store, owned, child);
   }
 
@@ -405,12 +398,13 @@ class SessionDeletionTest {
           return null;
         });
 
-    assertEquals(3, received.size());
+    assertEquals(2, received.size());
     List<UUID> relations = received.get(0);
     assertEquals(List.of(owned.sessionId(), child.sessionId()), relations);
     assertThrows(UnsupportedOperationException.class, () -> relations.add(id(999L)));
-    assertEquals(List.of(owned.sessionId()), received.get(1));
-    assertEquals(List.of(child.sessionId()), received.get(2));
+    List<UUID> releasedSessions = received.get(1);
+    assertEquals(List.of(owned.sessionId(), child.sessionId()), releasedSessions);
+    assertThrows(UnsupportedOperationException.class, () -> releasedSessions.add(id(999L)));
 
     HarnessStore.Transaction escaped = handles.get(0);
     assertThrows(IllegalStateException.class, escaped::sessions);

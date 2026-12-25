@@ -16,7 +16,7 @@
 
 - **节点命名规范**：画布内按 NFKC + 去首尾空格 + 小写唯一（保留展示大小写）。
 - **引用语法**：`{"type":"resource","nodeId":"<uuid>","index":0}`。
-- **深删锁序与错误**：先锁文档核对 `revision`（不符返回 **409 `version_conflict`**），再按 `document → node → run → work` 顺序加锁。存在未结算运行（`READY` / `RUNNING` / `UNKNOWN`）返回 **409 `EXECUTION_NOT_SETTLED`**，全部 `canvas_*` 外键为 `ON DELETE RESTRICT`。
+- **深删锁序与错误**：先锁文档核对 `revision`（不符返回 **409 `version_conflict`**），再按 `document → node → run → work → blob` 顺序加锁；`blob` 一次锁定画布资源引用的全部 Blob。存在未结算运行（`READY` / `RUNNING` / `UNKNOWN`）返回 **409 `EXECUTION_NOT_SETTLED`**，全部 `canvas_*` 外键为 `ON DELETE RESTRICT`。
 - **Revision 通知通道**：独占 PostgreSQL 通道 `CHANNEL = "canvas_revision"`，载荷格式 `canvasId:revision`。
 
 ## 运行授权与撤权

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.canvas.infra.postgresql;
 
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
+import java.util.Collection;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -12,6 +13,11 @@ public class CanvasBlobReleaser {
 
   public CanvasBlobReleaser(StorageBlobManager blobManager) {
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
+  }
+
+  /** 事务内按 ID 升序锁定即将改动引用的全部 Blob。 */
+  public void lock(Collection<UUID> blobIds) {
+    blobManager.lockBlobs(blobIds);
   }
 
   /** 释放失败时抛出异常，使外层事务回滚；对象字节由 Storage 在事务外回收。 */

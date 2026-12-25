@@ -24,6 +24,7 @@ ChatSpace 实现 Platform L3 定义的只读关系 SPI，为平台准入服务�
 5. 共享关系行（仅 SHARED 来源） → chat_space_environment / chat_space_agent FOR SHARE
 6. 目录放置行（Fork 源 / 排期 / 归档） → chat_space_item
 7. 执行内核锁阶梯（由 Harness 存储层独立守护）
+8. 上传行，再到 Blob 行（各自按 ID 升序一次锁定） → storage_upload → storage_blob
 ```
 
 目录检查、规则准备和 Temp 传输在数据库事务外完成。提交时在短事务内重新核对资格与相关版本。

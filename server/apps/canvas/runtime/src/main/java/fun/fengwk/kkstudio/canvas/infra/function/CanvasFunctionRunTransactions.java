@@ -9,10 +9,12 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.canvas.CanvasDocument;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionResourcePin;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionUnknownResolution;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionVersion;
+import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
@@ -49,6 +51,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -83,6 +86,7 @@ public class CanvasFunctionRunTransactions {
   private final PostgresqlCanvasStore canvasStore;
   private final PostgresqlCanvasFunctionRunRepository runRepository;
   private final PostgresqlCanvasFunctionResourcePinRepository refRepository;
+  private final PostgresqlCanvasResourceRepository resourceRepository;
   private final PluginCanvasFunctionCatalogSource catalogSource;
   private final CanvasFunctionArgsCodec argsCodec;
   private final CanvasResourceLifecycle resourceLifecycle;
@@ -112,6 +116,7 @@ public class CanvasFunctionRunTransactions {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
     this.refRepository = Objects.requireNonNull(refRepository, "refRepository");
+    this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
     this.catalogSource = Objects.requireNonNull(catalogSource, "catalogSource");
     this.argsCodec = Objects.requireNonNull(argsCodec, "argsCodec");
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
@@ -187,7 +192,7 @@ public class CanvasFunctionRunTransactions {
         freeze(canvasId, spaceId, node, validatedRequestId, expectedVersion, lease);
     CanvasFunctionRun ready = readyRun(nodeId, validatedRequestId, actorUserId, frozen);
     if (existing != null) {
-      resourceLifecycle.releaseRunPins(canvasId, nodeId, existing.requestId());
+      releaseRun(canvasId, nodeId, existing.requestId(), List.of());
     }
     if (existing == null) {
       runRepository.insertReady(ready);
@@ -502,6 +507,7 @@ public class CanvasFunctionRunTransactions {
     for (CanvasFunctionFrozenOutput planned : frozen.outputs()) {
       outputs.requireMaterializedOutput(frozen, planned);
     }
+    lockReplacedBlobs(frozen, orderedResourceIds);
     resourceLifecycle.replaceOwnedWithTargets(
         frozen.canvasId(), frozen.nodeId(), orderedResourceIds);
     CanvasFunctionFrozenRun succeeded =
@@ -548,8 +554,7 @@ public class CanvasFunctionRunTransactions {
     if (!runRepository.transitionTerminal(terminal, leaseToken)) {
       throw new IllegalStateException("FunctionRun failure CAS failed after row lock");
     }
-    resourceLifecycle.releaseRunPins(frozen.canvasId(), frozen.nodeId(), frozen.requestId());
-    resourceLifecycle.discardUnownedTargets(frozen.canvasId(), frozen.outputResourceIds());
+    releaseRun(frozen.canvasId(), frozen.nodeId(), frozen.requestId(), frozen.outputResourceIds());
     persistence.bumpVersion(document);
     return true;
   }
@@ -704,6 +709,7 @@ public class CanvasFunctionRunTransactions {
     }
 
     List<RunTarget> stopped = new ArrayList<>();
+    Map<RunTarget, List<UUID>> failedOutputs = new LinkedHashMap<>();
     Set<UUID> changedCanvases = new HashSet<>();
     for (RunTarget target : lockedTargets) {
       CanvasFunctionRun current = activeRuns.get(target);
@@ -734,12 +740,12 @@ public class CanvasFunctionRunTransactions {
         throw new IllegalStateException("FunctionRun revocation stop failed after row lock");
       }
       if (status == CanvasFunctionRunStatus.FAILED) {
-        resourceLifecycle.releaseRunPins(target.canvasId(), current.nodeId(), current.requestId());
-        resourceLifecycle.discardUnownedTargets(target.canvasId(), frozen.outputResourceIds());
+        failedOutputs.put(target, frozen.outputResourceIds());
       }
       stopped.add(target);
       changedCanvases.add(target.canvasId());
     }
+    releaseRuns(failedOutputs);
 
     changedCanvases.stream()
         .sorted(Comparator.comparing(UUID::toString))
@@ -824,8 +830,7 @@ public class CanvasFunctionRunTransactions {
       throw new IllegalStateException("FunctionRun stop CAS failed after row lock");
     }
     if (status != CanvasFunctionRunStatus.UNKNOWN) {
-      resourceLifecycle.releaseRunPins(document.id(), current.nodeId(), current.requestId());
-      resourceLifecycle.discardUnownedTargets(document.id(), frozen.outputResourceIds());
+      releaseRun(document.id(), current.nodeId(), current.requestId(), frozen.outputResourceIds());
     }
     persistence.bumpVersion(document);
     return result;
@@ -870,9 +875,50 @@ public class CanvasFunctionRunTransactions {
     if (!runRepository.resolveUnknownTerminal(terminal)) {
       throw CanvasFunctionRunErrors.conflict("FunctionRun changed while resolving");
     }
-    resourceLifecycle.releaseRunPins(frozen.canvasId(), frozen.nodeId(), frozen.requestId());
-    resourceLifecycle.discardUnownedTargets(frozen.canvasId(), frozen.outputResourceIds());
+    releaseRun(frozen.canvasId(), frozen.nodeId(), frozen.requestId(), frozen.outputResourceIds());
     persistence.bumpVersion(document);
     return terminal;
+  }
+
+  private void releaseRun(
+      UUID canvasId, UUID nodeId, UUID requestId, List<UUID> outputResourceIds) {
+    releaseRuns(Map.of(new RunTarget(canvasId, nodeId, requestId), outputResourceIds));
+  }
+
+  /** 释放一组 Run 的 pin 与未挂接输出；多个 Run 可能共享资源，因此先汇总全部可回收 Blob 再一次锁定。 */
+  private void releaseRuns(Map<RunTarget, List<UUID>> outputsByRun) {
+    Map<UUID, List<CanvasFunctionResourcePin>> pins = new HashMap<>();
+    Map<UUID, Set<UUID>> outputs = new HashMap<>();
+    outputsByRun.forEach(
+        (run, resourceIds) -> {
+          pins.computeIfAbsent(run.canvasId(), ignored -> new ArrayList<>())
+              .addAll(refRepository.findByRun(run.canvasId(), run.nodeId(), run.requestId()));
+          outputs.computeIfAbsent(run.canvasId(), ignored -> new HashSet<>()).addAll(resourceIds);
+        });
+    Set<UUID> blobIds = new HashSet<>();
+    pins.forEach(
+        (canvasId, released) ->
+            blobIds.addAll(
+                resourceLifecycle.reclaimableBlobIds(canvasId, released, outputs.get(canvasId))));
+    resourceLifecycle.lockBlobs(blobIds);
+    outputsByRun.forEach(
+        (run, resourceIds) -> {
+          resourceLifecycle.releaseRunPins(run.canvasId(), run.nodeId(), run.requestId());
+          resourceLifecycle.discardUnownedTargets(run.canvasId(), resourceIds);
+        });
+  }
+
+  /** 发布会替换节点原有资源并释放本次 Run 的 pin；即将挂接的输出仍被持有。 */
+  private void lockReplacedBlobs(CanvasFunctionFrozenRun frozen, List<UUID> targetResourceIds) {
+    List<CanvasFunctionResourcePin> released =
+        refRepository.findByRun(frozen.canvasId(), frozen.nodeId(), frozen.requestId()).stream()
+            .filter(pin -> !targetResourceIds.contains(pin.resourceId()))
+            .toList();
+    List<UUID> replaced =
+        resourceRepository.findByOwnerNode(frozen.canvasId(), frozen.nodeId()).stream()
+            .map(CanvasResource::id)
+            .toList();
+    resourceLifecycle.lockBlobs(
+        resourceLifecycle.reclaimableBlobIds(frozen.canvasId(), released, replaced));
   }
 }

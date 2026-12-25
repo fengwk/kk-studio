@@ -178,6 +178,14 @@ public class HarnessPlacementQuery {
         .list();
   }
 
+  /** 在当前事务内以外键强度锁定 Session 行，与 Session 深删除互斥。 */
+  public void lockSession(UUID sessionId) {
+    jdbc.sql("select id from harness_session where id = :id for key share")
+        .param("id", sessionId)
+        .query(UUID.class)
+        .optional();
+  }
+
   public List<SessionTitle> sessions(Collection<UUID> ids) {
     if (ids.isEmpty()) {
       return List.of();

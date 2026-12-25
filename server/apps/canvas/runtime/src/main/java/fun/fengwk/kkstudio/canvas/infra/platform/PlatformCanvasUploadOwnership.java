@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
+import java.util.Collection;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -17,6 +18,11 @@ public class PlatformCanvasUploadOwnership implements CanvasUploadOwnership {
       StorageUploadService uploadService, StorageBlobManager blobManager) {
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
+  }
+
+  @Override
+  public void lockUploads(Collection<UUID> uploadIds) {
+    uploadService.lockUploads(uploadIds);
   }
 
   @Override

@@ -61,7 +61,7 @@ public class CanvasDocuments {
     }
   }
 
-  /** 按 document → node → run → work 锁序深删；调用方维护目录归属。 */
+  /** 按 document → node → run → work → blob 锁序深删；调用方维护目录归属。 */
   @Transactional
   public void delete(UUID canvasId, long expectedRevision) {
     CanvasDocument document = canvasStore.requireLockedDocument(canvasId);
@@ -88,6 +88,11 @@ public class CanvasDocuments {
     for (NodeRecord node : nodes) {
       runRepository.lockWork(node.id());
     }
+    resourceLifecycle.lockBlobs(
+        resourceRepository.findByCanvasId(canvasId).stream()
+            .map(CanvasResource::blobId)
+            .filter(Objects::nonNull)
+            .toList());
 
     for (NodeRecord node : nodes) {
       resourceLifecycle.releaseNodePins(canvasId, node.id());

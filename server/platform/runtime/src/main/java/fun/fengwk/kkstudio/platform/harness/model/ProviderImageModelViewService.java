@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -131,6 +132,8 @@ public final class ProviderImageModelViewService {
     if (!ready.blobId().equals(staged.blobId())) {
       throw new IllegalStateException("staged image model view changed its blob identity");
     }
+    // 登记视图锁定原始行，随后的引用转移改动视图行。
+    blobManager.lockBlobs(List.of(sourceBlobId, ready.blobId()));
     StorageBlobRepository.ImageModelView candidate =
         new StorageBlobRepository.ImageModelView(
             sourceBlobId,

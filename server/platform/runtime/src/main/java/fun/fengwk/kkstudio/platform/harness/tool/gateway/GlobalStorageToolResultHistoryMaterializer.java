@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.common.result.ToolOutputLimit;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -44,16 +45,19 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
   private final StorageUploadService uploadService;
   private final StorageBlobManager blobManager;
   private final SessionBlobRefManager refManager;
+  private final HarnessPlacementQuery sessions;
   private final IntSupplier outputLimitBytes;
 
   public GlobalStorageToolResultHistoryMaterializer(
       StorageUploadService uploadService,
       StorageBlobManager blobManager,
       SessionBlobRefManager refManager,
+      HarnessPlacementQuery sessions,
       IntSupplier outputLimitBytes) {
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
+    this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.outputLimitBytes = Objects.requireNonNull(outputLimitBytes, "outputLimitBytes");
   }
 
@@ -65,6 +69,7 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
     Objects.requireNonNull(result, "result");
     int maxOutputBytes = outputLimitBytes.getAsInt();
     List<ResultContent> source = result.contents();
+    lockUploads(sessionId, source);
     List<ResultContent> stable = new ArrayList<>(source.size());
     for (ResultContent content : source) {
       if (content instanceof TextResultContent text) {
@@ -83,6 +88,21 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
     }
     return new ToolResult(
         result.toolCallId(), List.copyOf(stable), result.error(), result.detailsJson());
+  }
+
+  /** 引用行外键会锁定 Session 行，因此按 Session、上传、Blob 的顺序在首次写入前取得全部行锁。 */
+  private void lockUploads(UUID sessionId, List<ResultContent> contents) {
+    List<UUID> uploadIds = new ArrayList<>();
+    for (ResultContent content : contents) {
+      if (content instanceof ResourceResultContent resource
+          && resource.resource().blobUploadId() != null) {
+        uploadIds.add(resource.resource().blobUploadId());
+      }
+    }
+    if (!uploadIds.isEmpty()) {
+      sessions.lockSession(sessionId);
+      uploadService.lockUploadsAndBlobs(uploadIds);
+    }
   }
 
   private void requireExistingReferencedResources(UUID sessionId, String text) {

@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
+import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +107,8 @@ public class PluginExecutionStorage {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(result, "result");
     PluginResourceScope scope = PluginResourceScope.requireCurrent(sessionId);
+    Iterator<ResultContent> materialized =
+        materializeUploads(sessionId, scope, result.contents()).iterator();
     List<Map<String, Object>> projected = new ArrayList<>(result.contents().size());
     for (var content : result.contents()) {
       if (content instanceof TextResultContent text) {
@@ -118,7 +122,16 @@ public class PluginExecutionStorage {
         item.put("mimeType", binary.mediaType());
         projected.add(Map.copyOf(item));
       } else if (content instanceof ResourceResultContent resource) {
-        projected.add(projectResource(sessionId, scope, resource));
+        ResourceRef ref = resource.resource();
+        if (ref.blobUploadId() != null) {
+          ref = ((ResourceResultContent) materialized.next()).resource();
+        } else if (ref.sessionBlobId() == null) {
+          throw new IllegalArgumentException(
+              "plugin result resource must be staged or session-owned");
+        } else if (!sessionRefs.contains(sessionId, ref.sessionBlobId())) {
+          throw new IllegalArgumentException("plugin result is not held by the invocation session");
+        }
+        projected.add(projectBlob(ref.sessionBlobId()));
       } else {
         throw new IllegalArgumentException("unsupported plugin result content");
       }
@@ -126,30 +139,31 @@ public class PluginExecutionStorage {
     return List.copyOf(projected);
   }
 
-  private Map<String, Object> projectResource(
-      UUID sessionId, PluginResourceScope scope, ResourceResultContent resource) {
-    ResourceRef ref = resource.resource();
-    UUID uploadId = ref.blobUploadId();
-    if (uploadId != null && !scope.recordedStagedOutput(uploadId)) {
-      throw new IllegalArgumentException("plugin result contains an unstaged upload");
+  /**
+   * All uploads are handed over in one call so the materializer can lock them as one ordered set.
+   */
+  private List<ResultContent> materializeUploads(
+      UUID sessionId, PluginResourceScope scope, List<ResultContent> contents) {
+    List<ResultContent> staged = new ArrayList<>();
+    for (ResultContent content : contents) {
+      if (content instanceof ResourceResultContent resource
+          && resource.resource().blobUploadId() != null) {
+        if (!scope.recordedStagedOutput(resource.resource().blobUploadId())) {
+          throw new IllegalArgumentException("plugin result contains an unstaged upload");
+        }
+        staged.add(resource);
+      }
     }
-    UUID sessionBlobId = ref.sessionBlobId();
-    if (uploadId == null && sessionBlobId == null) {
-      throw new IllegalArgumentException("plugin result resource must be staged or session-owned");
+    if (staged.isEmpty()) {
+      return List.of();
     }
+    return materializer
+        .materialize(
+            sessionId, "plugin-execution", new ToolResult("plugin-execution", staged, false, "{}"))
+        .contents();
+  }
 
-    UUID blobId = sessionBlobId;
-    if (uploadId != null) {
-      ToolResult stableResult =
-          materializer.materialize(
-              sessionId,
-              "plugin-execution",
-              new ToolResult("plugin-execution", List.of(resource), false, "{}"));
-      ResourceResultContent stable = (ResourceResultContent) stableResult.contents().getFirst();
-      blobId = stable.resource().sessionBlobId();
-    } else if (!sessionRefs.contains(sessionId, blobId)) {
-      throw new IllegalArgumentException("plugin result is not held by the invocation session");
-    }
+  private Map<String, Object> projectBlob(UUID blobId) {
     // This output is for Temp, not model input: use authoritative facts for all Blob media types.
     StorageBlob blob = blobManager.getBlob(blobId);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {

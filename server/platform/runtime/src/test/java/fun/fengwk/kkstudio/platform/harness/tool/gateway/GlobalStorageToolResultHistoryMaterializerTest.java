@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -312,7 +313,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
       StorageBlobManager blobManager,
       SessionBlobRefManager refManager) {
     return new GlobalStorageToolResultHistoryMaterializer(
-        uploadService, blobManager, refManager, () -> 1024);
+        uploadService, blobManager, refManager, mock(HarnessPlacementQuery.class), () -> 1024);
   }
 
   private static void stubBlob(

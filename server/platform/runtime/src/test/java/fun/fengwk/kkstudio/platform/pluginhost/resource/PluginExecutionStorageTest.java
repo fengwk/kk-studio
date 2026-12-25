@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
+import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -30,6 +31,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -226,6 +228,65 @@ class PluginExecutionStorageTest {
     }
     verify(materializer).materialize(eq(sessionId), eq("plugin-execution"), any());
     verify(blobs).presignOriginalUrl(blobId);
+  }
+
+  /** 多个上传必须在一次物化中整体交接，才能按统一顺序锁定；下载项仍按插件给定顺序返回。 */
+  @Test
+  void projectHandsOverAllStagedResourcesInOneMaterialization() {
+    StorageBlobManager blobs = mock(StorageBlobManager.class);
+    ToolResultHistoryMaterializer materializer = mock(ToolResultHistoryMaterializer.class);
+    PluginExecutionStorage storage =
+        new PluginExecutionStorage(
+            mock(StorageUploadService.class),
+            blobs,
+            materializer,
+            mock(SessionBlobRefManager.class));
+    UUID sessionId = UUID.randomUUID();
+    List<ResultContent> staged = new ArrayList<>();
+    List<ResultContent> stable = new ArrayList<>();
+    try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
+      for (int index = 0; index < 2; index++) {
+        UUID uploadId = UUID.randomUUID();
+        UUID blobId = UUID.randomUUID();
+        PluginResourceScope.recordStagedOutput(uploadId);
+        staged.add(resource(ResourceRef.blobUploadUri(uploadId)));
+        stable.add(resource(ResourceRef.sessionResourceUri(blobId)));
+        StorageBlob blob = new StorageBlob();
+        blob.setId(blobId);
+        blob.setSizeBytes(1);
+        blob.setSha256("a".repeat(64));
+        blob.setMediaType("text/plain");
+        blob.setRefCount(1);
+        when(blobs.getBlob(blobId)).thenReturn(blob);
+        when(blobs.presignOriginalUrl(blobId))
+            .thenReturn(
+                StoragePresignedUrlDTO.builder()
+                    .url("https://storage.test/" + index)
+                    .headers(Map.of())
+                    .build());
+      }
+      ToolResult handover = new ToolResult("plugin-execution", staged, false, "{}");
+      when(materializer.materialize(sessionId, "plugin-execution", handover))
+          .thenReturn(new ToolResult("plugin-execution", stable, false, "{}"));
+
+      List<Map<String, Object>> projected =
+          storage.project(
+              sessionId,
+              new PluginTool.Result(
+                  List.of(staged.get(0), new TextResultContent("between"), staged.get(1)),
+                  false,
+                  "{}"));
+
+      assertEquals("https://storage.test/0", projected.get(0).get("url"));
+      assertEquals("between", projected.get(1).get("text"));
+      assertEquals("https://storage.test/1", projected.get(2).get("url"));
+      verify(materializer).materialize(any(), any(), any());
+    }
+  }
+
+  private static ResourceResultContent resource(String uri) {
+    return new ResourceResultContent(
+        new ResourceRef(uri, "text/plain", "file.txt", 1L, "a".repeat(64)));
   }
 
   @Test

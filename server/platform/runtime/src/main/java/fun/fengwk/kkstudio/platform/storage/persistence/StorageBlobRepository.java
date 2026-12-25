@@ -67,6 +67,34 @@ public class StorageBlobRepository {
         .collect(Collectors.toMap(StorageBlob::getId, Function.identity()));
   }
 
+  /**
+   * 按 ID 升序锁定给定 Blob 行及它们全部派生视图 Blob 行。
+   *
+   * <p>锁强度与引用计数更新一致：阻塞其他计数写入，但不与外键检查的 {@code KEY SHARE} 冲突，因此引用行的插入不受锁序约束。
+   */
+  public void lockByIdsAndImageViews(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return;
+    }
+    jdbcClient
+        .sql(
+            """
+            with recursive requested(id) as (
+                select id from storage_blob where id in (:ids)
+                union
+                select v.view_blob_id from storage_image_model_view v
+                join requested r on v.source_blob_id = r.id
+            )
+            select b.id from storage_blob b
+            join requested r on r.id = b.id
+            order by b.id
+            for no key update of b
+            """)
+        .param("ids", ids)
+        .query(UUID.class)
+        .list();
+  }
+
   public StorageBlob getById(UUID id) {
     return jdbcClient
         .sql("select " + COLUMNS + " from storage_blob where id = :id")
@@ -105,7 +133,7 @@ public class StorageBlobRepository {
         jdbcClient
             .sql(
                 "select id from storage_blob where id = :sourceBlobId and ref_count > 0 "
-                    + "for update")
+                    + "for no key update")
             .param("sourceBlobId", sourceBlobId)
             .query(UUID.class)
             .optional()
