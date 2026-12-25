@@ -1,4 +1,4 @@
-import { toolFrame } from './frames.mjs';
+import { boundedName, toolFrame } from './frames.mjs';
 
 const actionBytes = action => {
   if (!action) return 0;
@@ -129,7 +129,7 @@ export class Steps {
     if (e.kind === 'compaction_ended') {
       this.compactions++;
       this.boundary();
-      this.boundaries.push(['compaction', { trigger: e.trigger ?? 'native' }]);
+      this.boundaries.push(['compaction', { trigger: boundedName(e.trigger ?? '', 64) || 'native' }]);
       if (!this.current) this.flushBoundaries();
     } else if (e.kind === 'model' || e.kind === 'effort') {
       const key = e.kind;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clip, toolFrame, Metrics } from './frames.mjs';
+import { boundedName, clip, toolFrame, Metrics } from './frames.mjs';
 import { encodeFrame } from './protocol.mjs';
 test('tool actions use OAR and previews preserve UTF8 head and tail without binary bodies', () => {
   const frame = toolFrame('claude', { kind: 'tool_call_started', callId: '🙂'.repeat(100), tool: 'Bash', input: JSON.stringify({ command: 'echo hello' }) });
@@ -72,6 +72,20 @@ test('tool frames map OAR file change kind to the required status field', () => 
   assert.deepEqual(bounded.fileChanges.at(-1), { path: 'p31', status: 'added' });
 });
 
+test('tool names from multi-line titles become one bounded line', () => {
+  const title = `\n cat <<EOF > a.txt\r\n${'x'.repeat(400)}`;
+  const started = toolFrame('qwen', { kind: 'tool_call_started', callId: 'c', tool: title });
+  assert.equal(started.tool, `cat <<EOF > a.txt ${'x'.repeat(238)}`);
+  assert.equal(toolFrame('qwen', { kind: 'tool_call_ended', callId: 'c', result: 'ok' }, started).tool, started.tool);
+  assert.equal(toolFrame('qwen', { kind: 'tool_call_started', callId: 'c', tool: ' \u001f\n' }).tool, 'unknown');
+  assert.equal(toolFrame('claude', { kind: 'tool_call_started', callId: 'c', tool: 'Bash', input: '{"command":"ls"}' }).tool, 'Bash');
+});
+
+test('bounded names neither end in a space nor split a surrogate pair', () => {
+  assert.equal(boundedName(`${'a'.repeat(63)} b`, 64), 'a'.repeat(63));
+  assert.equal(boundedName(`${'a'.repeat(63)}\u{1f642}`, 64), `${'a'.repeat(63)}\ufffd`);
+});
+
 test('tool input replacement keeps an ended call state', () => {
   const started = toolFrame('claude', { kind: 'tool_call_started', callId: 'c', tool: 'Bash' });
   const complete = toolFrame('claude', { kind: 'tool_call_input', callId: 'c', input: '{"command":"ls"}' }, started);
@@ -102,6 +116,15 @@ test('non-integer token and context reports stay absent', () => {
   metrics.event({ kind: 'usage', usage: { tokens: { input: 10, output: 2.5, cacheRead: 0, cacheWrite: 0 } } });
   assert.equal(steps.metrics.usage, undefined);
   assert.equal(steps.metrics.context, undefined);
+});
+
+test('reasoning first reported after earlier output stays within the step output', () => {
+  const steps = { metrics: {} };
+  const metrics = new Metrics(steps, {}, 'codex');
+  metrics.event({ kind: 'usage', usage: { tokens: { input: 10, output: 100, cacheRead: 0, cacheWrite: 0 } } });
+  assert.deepEqual(steps.metrics.usage, { input: 10, output: 100, cacheRead: 0, cacheWrite: 0 });
+  metrics.event({ kind: 'usage', usage: { tokens: { input: 20, output: 102, cacheRead: 0, cacheWrite: 0, reasoning: 90 } } });
+  assert.deepEqual(steps.metrics.usage, { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, reasoning: 2 });
 });
 
 test('decreasing native token totals report no negative delta', () => {
