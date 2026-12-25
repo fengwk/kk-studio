@@ -135,7 +135,6 @@ class PluginRuntimeToolCatalogSourceTest {
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     assertNotNull(lease);
-    assertSame(currentHarnessCatalog, lease.harnessCatalog());
     assertNotNull(lease.catalog());
     verify(runtime, times(1)).acquire();
   }
@@ -440,10 +439,6 @@ class PluginRuntimeToolCatalogSourceTest {
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     lease.close();
-
-    IllegalStateException harnessEx =
-        assertThrows(IllegalStateException.class, lease::harnessCatalog);
-    assertEquals("runtime tool catalog lease is closed", harnessEx.getMessage());
 
     IllegalStateException catalogEx = assertThrows(IllegalStateException.class, lease::catalog);
     assertEquals("runtime tool catalog lease is closed", catalogEx.getMessage());

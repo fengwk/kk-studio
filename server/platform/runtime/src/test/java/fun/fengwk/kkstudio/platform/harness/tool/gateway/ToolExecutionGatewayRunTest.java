@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
@@ -930,11 +929,6 @@ class ToolExecutionGatewayRunTest {
     return () -> {
       RuntimeToolCatalogSource.Lease lease = delegate.acquire();
       return new RuntimeToolCatalogSource.Lease() {
-        @Override
-        public HarnessCatalog harnessCatalog() {
-          return lease.harnessCatalog();
-        }
-
         @Override
         public RuntimeToolCatalog catalog() {
           return lease.catalog();

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 
 /**
@@ -15,9 +14,6 @@ public interface RuntimeToolCatalogSource {
   Lease acquire();
 
   interface Lease extends AutoCloseable {
-
-    /** 本次租用的完整 Harness 目录（含内部工具）。 */
-    HarnessCatalog harnessCatalog();
 
     /** 本次租用的运行时工具目录视图。 */
     RuntimeToolCatalog catalog();

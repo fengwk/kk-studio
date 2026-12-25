@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
@@ -59,11 +58,6 @@ class AdmissionLeasesTest {
 
   private static RuntimeToolCatalogSource.Lease failingCatalogLease(RuntimeException failure) {
     return new RuntimeToolCatalogSource.Lease() {
-      @Override
-      public HarnessCatalog harnessCatalog() {
-        throw new UnsupportedOperationException("not used by lease release");
-      }
-
       @Override
       public RuntimeToolCatalog catalog() {
         throw new UnsupportedOperationException("not used by lease release");

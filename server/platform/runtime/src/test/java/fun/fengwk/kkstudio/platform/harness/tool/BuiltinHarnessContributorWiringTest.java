@@ -50,7 +50,7 @@ class BuiltinHarnessContributorWiringTest extends PostgresSpringTestSupport {
     assertSame(context.getBean("runtimeToolCatalogSource"), source);
     try (RuntimeToolCatalogSource.Lease lease = source.acquire()) {
       assertTrue(lease.catalog().findTool(FileTool.READ_NAME).isPresent());
-      assertTrue(lease.harnessCatalog().findTool(BuiltinTools.TASK).isPresent());
+      assertTrue(harnessCatalog.findTool(BuiltinTools.TASK).isPresent());
     }
   }
 

@@ -74,11 +74,6 @@ public final class TestRuntimeToolCatalogSource implements RuntimeToolCatalogSou
     private boolean closed;
 
     @Override
-    public HarnessCatalog harnessCatalog() {
-      return harnessCatalog;
-    }
-
-    @Override
     public RuntimeToolCatalog catalog() {
       return catalog;
     }
