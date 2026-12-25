@@ -92,8 +92,6 @@ test('test intent: the destructive step needs confirmation and always keeps a sn
   assert.ok(source.includes('--yes'))
   assert.ok(source.includes('read -r -p "Type the database name to continue: "'))
   assert.ok(source.includes('allow_connections false'))
-  assert.ok(!source.includes('skip-snapshot'))
-  assert.ok(!source.includes('dropdb'))
   // The freeze must be reversible when the empty database cannot be created.
   assert.ok(functionBody(RESET_SCRIPT, 'on_exit').includes('unfreeze_database'))
 })

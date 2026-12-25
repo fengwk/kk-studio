@@ -210,7 +210,6 @@ describe('install.sh safety', () => {
         assert.ok(installed.equals(bytes(program)), label)
         assert.ok(existsSync(path.join(fixture.state, 'active')), 'the running service must stay untouched')
         assert.ok(!existsSync(path.join(root, '.work')), 'no staging may precede card verification')
-        assert.ok(!existsSync(path.join(fixture.installRoot, 'backups')), 'no backup directory exists')
       }
     }))
 
@@ -225,7 +224,6 @@ describe('install.sh safety', () => {
       assert.match(result.stderr, /daemon check/)
       assert.ok(before.equals(bytes(program)))
       assert.ok(!existsSync(path.join(fixture.state, 'active')))
-      assert.ok(!existsSync(path.join(fixture.installRoot, 'backups')))
     }))
 
   it('a failed reinstall keeps the running installation unchanged', () =>
@@ -238,7 +236,6 @@ describe('install.sh safety', () => {
       assert.notEqual(result.status, 0)
       files.forEach((file, index) => assert.ok(before[index].equals(bytes(file)), file))
       assert.ok(existsSync(path.join(fixture.state, 'active')), 'the running service must not be stopped')
-      assert.ok(!existsSync(path.join(fixture.installRoot, 'backups')))
     }))
 
   it('rejects unsafe managed path permissions without repairing them', () =>

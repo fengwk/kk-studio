@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
@@ -22,6 +23,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -395,10 +397,9 @@ class CanvasControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(commandJson("")))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.revision").value("2"))
-        .andExpect(jsonPath("$.nodes").isEmpty())
-        .andExpect(jsonPath("$.groups").isEmpty())
-        .andExpect(jsonPath("$.baseVersion").doesNotExist());
+        .andExpect(
+            content()
+                .json("{\"revision\":\"2\",\"groups\":[],\"nodes\":[]}", JsonCompareMode.STRICT));
   }
 
   /** 测试意图：严格请求校验——未知字段、未知命令类型、非法 id、缺失或空命令批都在触达服务前被拒绝。 */

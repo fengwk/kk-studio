@@ -209,14 +209,7 @@ class GeminiRequestEncoderTest {
     GeminiEncodedRequest encoded = encoder.encode(request, descriptor());
     JsonNode json = MAPPER.readTree(encoded.bodyUtf8Bytes());
 
-    JsonNode gen = json.get("generationConfig");
-    assertEquals(4321, gen.get("maxOutputTokens").asInt(0));
-    assertFalse(gen.has("temperature"));
-    assertFalse(gen.has("topP"));
-    assertFalse(gen.has("topK"));
-    assertFalse(gen.has("frequencyPenalty"));
-    assertFalse(gen.has("presencePenalty"));
-    assertFalse(gen.has("stopSequences"));
+    assertEquals("{\"maxOutputTokens\":4321}", json.get("generationConfig").toString());
   }
 
   /** 验证 2.5 按官方思考预算映射，Gemini 3 按受支持的 thinking level 编码。 */

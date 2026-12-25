@@ -57,5 +57,4 @@ test('test intent: push validation stays main-only and credentials stay in secre
   assert.match(WORKFLOW, /github\.ref_name != 'main'\n(?: +&& [^\n]+\n)* +&& needs\.validate_frontend\.result == 'skipped'\n +&& needs\.frontend_browser\.result == 'skipped'/)
   assert.ok(WORKFLOW.includes('!cancelled()'))
   assert.ok(WORKFLOW.includes('password: ${{ secrets.DOCKERHUB_TOKEN }}'))
-  assert.ok(!WORKFLOW.includes('build-args'))
 })

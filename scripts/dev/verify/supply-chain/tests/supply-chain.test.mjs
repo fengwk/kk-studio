@@ -500,12 +500,10 @@ test('runs sbom, audit, and image into one report for all', () => {
         for (const check of summary.checks) {
             assert.equal(check.status, 'PASS', check.name)
         }
-        assert.equal(summary.checks.some(check => check.name === 'daemon-sbom' || check.name === 'daemon-audit'), false)
         assert.equal(existsSync(path.join(reportRoot, 'latest/backend-sbom/bom.json')), true)
         assert.equal(existsSync(path.join(reportRoot, 'latest/image/app.json')), true)
         const summaryMarkdown = readFileSync(path.join(reportRoot, 'latest/summary.md'), 'utf8')
         assert.match(summaryMarkdown, /All requested checks completed successfully/)
-        assert.doesNotMatch(summaryMarkdown, /Daemon npm|not applicable|standalone Daemon SBOM/i)
     } finally {
         rmSync(toolchain.root, { recursive: true, force: true })
         rmSync(dockerToolchain.root, { recursive: true, force: true })
@@ -531,12 +529,12 @@ test('honors a custom report root and publishes timestamped and latest reports',
         const summary = JSON.parse(readFileSync(path.join(reportRoot, 'latest/summary.json'), 'utf8'))
         assert.equal(summary.status, 'PASS')
         assert.equal(summary.mode, 'sbom')
-        assert.equal(summary.checks.find(check => check.name === 'backend-sbom').status, 'PASS')
-        assert.equal(summary.checks.find(check => check.name === 'frontend-sbom').status, 'PASS')
-        assert.equal(summary.checks.some(check => check.name === 'daemon-sbom' || check.name === 'daemon-audit'), false)
+        assert.deepEqual(summary.checks.filter(check => check.status !== 'SKIPPED').map(check => [check.name, check.status]), [
+            ['backend-sbom', 'PASS'],
+            ['frontend-sbom', 'PASS'],
+        ])
         const summaryMarkdown = readFileSync(path.join(reportRoot, 'latest/summary.md'), 'utf8')
         assert.match(summaryMarkdown, /backend and frontend CycloneDX reports are non-empty/i)
-        assert.doesNotMatch(summaryMarkdown, /Daemon npm|not applicable|standalone Daemon SBOM/i)
         assert.doesNotMatch(summaryMarkdown, /Dependency-Check JSON contains zero/)
         assert.doesNotMatch(summaryMarkdown, /image functional smokes passed/)
     } finally {

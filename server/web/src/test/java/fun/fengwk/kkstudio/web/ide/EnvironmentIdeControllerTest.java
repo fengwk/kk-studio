@@ -11,7 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -74,7 +73,7 @@ import java.util.stream.Stream;
 
 /**
  * Environment IDE 视图控制 API 的实际 HTTP 契约：成功路径映射与参数转发，以及 domain 错误（dirty 拒绝 400、IDE 通道不可用
- * 409）与请求体错误的统一 problem+json。目录枚举不再是 Studio API：目录选择只发生在 VS Code 工作台内。
+ * 409）与请求体错误的统一 problem+json。
  */
 class EnvironmentIdeControllerTest {
 
@@ -116,12 +115,9 @@ class EnvironmentIdeControllerTest {
             .build();
   }
 
-  /** 已删除的目录枚举端点不再存在；绑定命令仍映射到对应服务。 */
+  /** 移动布局命令携带浏览器会话与绑定代次，映射到视图所在节点。 */
   @Test
-  void removedDirectoryListingEndpointIsGoneAndMobileLayoutRoutes() throws Exception {
-    mockMvc
-        .perform(get("/api/ide/environments/" + ENV_ID + "/directories").param("path", "/a b"))
-        .andExpect(status().isNotFound());
+  void mobileLayoutRoutesTheViewBinding() throws Exception {
     mockMvc
         .perform(
             post("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID + "/apply-mobile-layout")

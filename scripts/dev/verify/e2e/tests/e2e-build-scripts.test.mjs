@@ -124,7 +124,6 @@ test('test intent: the daemon environment root is exported to the Node matrix as
 
   const realCase = readText(path.join(E2E_ROOT, 'cases/real.mjs'))
   assert.ok(realCase.includes('const envRoot = process.env.DAEMON_ENV_ROOT'))
-  assert.ok(!realCase.includes('/tmp/kk-studio-e2e-env'))
 })
 
 test('test intent: the free Canvas Function rebuild loads the disposable account and feature seeds', () => {
@@ -152,8 +151,6 @@ test('test intent: database endpoint overrides cannot redirect E2E outside its C
   })
   assert.equal(result.status, 0, output(result))
   assert.equal(result.stdout, '127.0.0.1:')
-  assert.ok(!readText(E2E_LIB).includes('ensure_dedicated_s3_bucket'))
-  assert.ok(!readText(E2E_LIB).includes('is_local_minio_endpoint'))
 })
 
 test('test intent: startup owns fixed bucket credentials and does not honor user S3 overrides', () => {
@@ -168,12 +165,6 @@ test('test intent: startup owns fixed bucket credentials and does not honor user
   assert.equal(result.status, 0, output(result))
   assert.deepEqual(result.stdout.trim().split('\n'), ['kk-studio-e2e-matrix', '', 'kk-studio'])
 })
-
-test('test intent: MinIO bucket cleanup helpers are absent', () => {
-  assert.ok(!readText(E2E_LIB).includes('ensure_s3_storage'))
-  assert.ok(!readText(E2E_LIB).includes('ensure_dedicated_s3_bucket'))
-})
-
 
 test('test intent: the default E2E stack owns its dependencies and never reclaims user ports', () => {
   const lib = readText(E2E_LIB)

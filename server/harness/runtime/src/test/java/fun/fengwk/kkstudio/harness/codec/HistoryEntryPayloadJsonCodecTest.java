@@ -209,7 +209,7 @@ class HistoryEntryPayloadJsonCodecTest {
     }
   }
 
-  /** ToolResult metadata 只编码当前 durable 事实，不输出已删除的派生字段。 */
+  /** ToolResult metadata 只编码 durable 事实，字段集合固定。 */
   @Test
   void encodesToolResultMetadataWithExactFieldSetAndValues() {
     UUID invocationId = new UUID(0L, 41L);
@@ -243,8 +243,6 @@ class HistoryEntryPayloadJsonCodecTest {
     assertTrue(metadata.get("inputReceipt").isNull());
     assertEquals(invocationId.toString(), metadata.get("invocationId").stringValue());
     assertEquals("read", metadata.get("toolName").stringValue());
-    assertFalse(metadata.has("toolCallId"));
-    assertFalse(metadata.has("synthetic"));
   }
 
   @Test

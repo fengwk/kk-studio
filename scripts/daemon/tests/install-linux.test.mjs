@@ -156,7 +156,7 @@ describe('install.sh on Linux', () => {
       assert.equal(version.stdout.trim(), 'kk-cli 1.2.0')
     }))
 
-  it('installs one card into its UUID layout without backups and cleans its staging area', () =>
+  it('installs one card into its UUID layout and cleans its staging area', () =>
     withInstall(({ fixture, install }) => {
       const result = install()
       assert.equal(result.status, 0, result.stderr)
@@ -167,10 +167,8 @@ describe('install.sh on Linux', () => {
       for (const name of ['daemon.json', 'daemon.token']) {
         assert.equal(mode(path.join(root, name)), 0o600, name)
       }
-      // 同卡片只有一套受管服务；根目录不再有全局 daemon.json/token、backups 或 .work 残留。
-      assert.ok(!existsSync(path.join(fixture.installRoot, 'daemon.json')))
-      assert.ok(!existsSync(path.join(fixture.installRoot, 'daemon.token')))
-      assert.ok(!existsSync(path.join(fixture.installRoot, 'backups')))
+      // 安装只写入本卡片目录，完成后不留暂存区。
+      assert.deepEqual(readdirSync(fixture.installRoot), ['environments'])
       assert.ok(!existsSync(path.join(root, '.work')))
       const unit = text(unitPath(fixture))
       assert.equal(unit.split('\n')[0], '# Managed by scripts/daemon/install.sh')
