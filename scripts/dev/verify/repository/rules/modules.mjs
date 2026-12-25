@@ -58,11 +58,10 @@ const appArtifactProducts = {
   'chat-space': 'chat-space',
 }
 
-/** 插件只经平台插件 SPI 接触宿主：Harness contributor/tool 契约、Canvas Function SPI 与共享值类型。 */
+/** 插件只经平台插件 SPI 接触宿主：平台插件契约、Canvas Function SPI 与共享值类型。 */
 const pluginImportPrefixes = [
   'fun.fengwk.kkstudio.platform.plugin.',
   'fun.fengwk.kkstudio.canvas.function.',
-  'fun.fengwk.kkstudio.harness.tool.',
   'fun.fengwk.kkstudio.common.',
 ]
 
