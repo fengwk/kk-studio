@@ -33,7 +33,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
-import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,8 +59,7 @@ class TempArchiveTransferTest {
             "archive.txt",
             "text/plain",
             content.length,
-            sha256,
-            Instant.now());
+            sha256);
     String daemonPublicKey = RelayTypes.encodePublicKey(new byte[32]);
     var grant =
         new FileGrants.Result(environment, UUID.randomUUID().toString(), daemonPublicKey, null);

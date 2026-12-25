@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.List;
@@ -93,8 +92,7 @@ class FileGrantsTest {
                 "f",
                 "text/plain",
                 1,
-                "00".repeat(32),
-                Instant.now()));
+                "00".repeat(32)));
     when(clusterNodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.remote(remoteNode)));
     when(rpc.call(eq(remoteNode), any(), any(), eq(Duration.ofSeconds(15)))).thenReturn(expected);
@@ -183,8 +181,7 @@ class FileGrantsTest {
             "file.txt",
             "text/plain",
             1,
-            "00".repeat(32),
-            Instant.now());
+            "00".repeat(32));
     when(authorization.authorizeRead(user, space, receiptId)).thenReturn(reference);
     var provider = mock(ObjectProvider.class);
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
@@ -348,8 +345,7 @@ class FileGrantsTest {
                 "file.txt",
                 "text/plain",
                 1,
-                "00".repeat(32),
-                Instant.now()));
+                "00".repeat(32)));
     ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
