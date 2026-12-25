@@ -153,7 +153,6 @@ class TurnPreparationTest {
         .thenReturn(
             Optional.of(
                 new EnvironmentConnection(
-                    environmentId,
                     UUID.randomUUID(),
                     UUID.randomUUID(),
                     LiveEnvironmentStatus.READY,

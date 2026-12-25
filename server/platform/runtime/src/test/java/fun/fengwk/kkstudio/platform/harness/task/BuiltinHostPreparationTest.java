@@ -212,7 +212,6 @@ class BuiltinHostPreparationTest {
             DaemonOperatingSystem.LINUX, "UTC", "developer", "/srv/fixture-home", "/tmp", "x86_64");
     EnvironmentConnection connection =
         new EnvironmentConnection(
-            ENVIRONMENT_ID,
             UUID.randomUUID(),
             DAEMON_ID,
             LiveEnvironmentStatus.READY,

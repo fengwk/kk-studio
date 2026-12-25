@@ -129,7 +129,6 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertNotNull(acquired.leaseToken());
 
     EnvironmentConnection env = registry1.find(DEV).orElseThrow();
-    assertEquals(DEV, env.environmentId());
     assertEquals(node1, env.ownerNodeId());
     assertEquals(acquired.leaseToken(), env.leaseToken());
     assertEquals(acquired.routeGeneration(), registry1.routeGeneration(DEV).orElseThrow());

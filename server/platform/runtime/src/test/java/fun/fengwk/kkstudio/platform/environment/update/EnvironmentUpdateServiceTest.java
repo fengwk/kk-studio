@@ -329,7 +329,6 @@ class EnvironmentUpdateServiceTest {
       String daemonVersion, DaemonOperatingSystem operatingSystem, String architecture) {
     boolean windows = operatingSystem == DaemonOperatingSystem.WINDOWS;
     return new EnvironmentConnection(
-        ENV,
         UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
         UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
         LiveEnvironmentStatus.READY,
