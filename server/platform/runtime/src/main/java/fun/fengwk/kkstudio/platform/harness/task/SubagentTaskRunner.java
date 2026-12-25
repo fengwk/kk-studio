@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
@@ -23,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -80,7 +80,7 @@ public class SubagentTaskRunner implements SubagentRunner {
               .orElseThrow(() -> reject(INVALID_RESUME_THREAD_MESSAGE));
     }
 
-    SubagentRuntimeTarget target = resolveTarget(request, identity, resumeAgentId);
+    AgentRuntime.SubagentRuntime target = resolveTarget(request, identity, resumeAgentId);
     SubagentConfig config = configProvider.subagentConfig();
     int maxConcurrentGlobal =
         config.maxTotalConcurrency() == 0 ? Integer.MAX_VALUE : config.maxTotalConcurrency();
@@ -93,7 +93,7 @@ public class SubagentTaskRunner implements SubagentRunner {
         new TurnPreparation.Target(rootSessionId, request.childThreadId());
 
     if (request.resumeThreadId() != null) {
-      admission.validate(rootThreadId, identity, target.agentId(), target.name(), turnTarget);
+      admission.validate(rootThreadId, identity, target.id(), target.name(), turnTarget);
       var appended = runtime.appendSubagentTask(request);
       if (appended.isPresent()) {
         return appended.get();
@@ -101,7 +101,7 @@ public class SubagentTaskRunner implements SubagentRunner {
     }
 
     var prepared =
-        admission.prepare(rootThreadId, identity, target.agentId(), target.name(), turnTarget);
+        admission.prepare(rootThreadId, identity, target.id(), target.name(), turnTarget);
     boolean local = "local".equals(prepared.selection().snapshot().driverId());
     if (local && request.maxTurns() != null) {
       throw reject(
@@ -124,15 +124,13 @@ public class SubagentTaskRunner implements SubagentRunner {
                     config.maxDepth(),
                     config.maxConcurrency(),
                     maxConcurrentGlobal,
-                    input(
-                        request, identity, snapshot.ref(), snapshot.agentId(), preparationJson))));
+                    input(request, identity, snapshot, preparationJson))));
   }
 
   private static Function<ThreadState, UserMessageCommandPayload> input(
       SubagentTaskRequest request,
       TurnIdentity parentIdentity,
-      TurnIdentity.AgentRef targetAgent,
-      UUID branchAgentId,
+      AgentRuntime snapshot,
       String preparationJson) {
     List<UUID> delegationPath = new ArrayList<>(parentIdentity.delegationPath());
     delegationPath.add(parentIdentity.agent().agentId());
@@ -143,17 +141,17 @@ public class SubagentTaskRunner implements SubagentRunner {
                 turnId(request.invocationId()),
                 parentIdentity.actorId(),
                 parentIdentity.spaceId(),
-                targetAgent,
+                snapshot.ref(),
                 parentIdentity.placement(),
                 delegationPath,
                 thread.headEntryId(),
                 parentIdentity.authorizationEpoch()),
             null,
-            branchAgentId == null ? null : new BranchSettings(branchAgentId, null),
+            new BranchSettings(snapshot.agentId(), null),
             preparationJson);
   }
 
-  private SubagentRuntimeTarget resolveTarget(
+  private AgentRuntime.SubagentRuntime resolveTarget(
       SubagentTaskRequest request, TurnIdentity identity, UUID resumeAgentId) {
     AgentRuntime parentRuntime = currentAgent(identity);
     List<AgentRuntime.SubagentRuntime> allowed =
@@ -166,18 +164,9 @@ public class SubagentTaskRunner implements SubagentRunner {
                                 .environmentId()
                                 .equals(identity.placement().environmentId())))
             .toList();
-    List<SubagentBinding> bindings =
-        allowed.stream()
-            .map(
-                subagent ->
-                    new SubagentBinding(
-                        subagent.name(),
-                        subagent.description() == null ? "" : subagent.description()))
-            .toList();
 
-    AgentRuntime.SubagentRuntime target;
     if (resumeAgentId != null) {
-      target =
+      AgentRuntime.SubagentRuntime target =
           allowed.stream()
               .filter(subagent -> subagent.id().equals(resumeAgentId))
               .findFirst()
@@ -185,53 +174,53 @@ public class SubagentTaskRunner implements SubagentRunner {
                   () ->
                       reject(
                           "subagent thread agent is not allowed; available: "
-                              + availableNames(bindings)));
+                              + availableNames(allowed)));
       if (request.subagentType() != null) {
-        var named =
-            allowed.stream()
-                .filter(subagent -> subagent.name().equals(request.subagentType()))
-                .findFirst()
+        AgentRuntime.SubagentRuntime named =
+            findByName(allowed, request.subagentType())
                 .orElseThrow(
                     () ->
                         reject(
                             "subagent_type \""
                                 + request.subagentType()
                                 + "\" is not allowed; available: "
-                                + availableNames(bindings)));
+                                + availableNames(allowed)));
         if (!named.id().equals(resumeAgentId)) {
           throw reject("cannot change the role of an existing subagent thread");
         }
       }
-    } else {
-      if (bindings.stream().noneMatch(binding -> binding.name().equals(request.subagentType()))) {
-        boolean otherEnvironment =
-            parentRuntime.subagents().stream()
-                .anyMatch(
-                    subagent ->
-                        request.subagentType().equals(subagent.name())
-                            && subagent.environmentId() != null
-                            && (identity.placement() == null
-                                || !identity
-                                    .placement()
-                                    .environmentId()
-                                    .equals(subagent.environmentId())));
-        throw reject(
-            "subagent_type \""
-                + request.subagentType()
-                + "\" "
-                + (otherEnvironment
-                    ? "belongs to another environment and cannot run in this session"
-                    : "is not allowed")
-                + "; available: "
-                + availableNames(bindings));
-      }
-      target =
-          allowed.stream()
-              .filter(subagent -> subagent.name().equals(request.subagentType()))
-              .findFirst()
-              .orElseThrow(() -> reject("requested subagent is not present in the current Agent"));
+      return target;
     }
-    return new SubagentRuntimeTarget(target.id(), target.name());
+
+    var named = findByName(allowed, request.subagentType());
+    if (named.isPresent()) {
+      return named.get();
+    }
+    boolean otherEnvironment =
+        parentRuntime.subagents().stream()
+            .anyMatch(
+                subagent ->
+                    request.subagentType().equals(subagent.name())
+                        && subagent.environmentId() != null
+                        && (identity.placement() == null
+                            || !identity
+                                .placement()
+                                .environmentId()
+                                .equals(subagent.environmentId())));
+    throw reject(
+        "subagent_type \""
+            + request.subagentType()
+            + "\" "
+            + (otherEnvironment
+                ? "belongs to another environment and cannot run in this session"
+                : "is not allowed")
+            + "; available: "
+            + availableNames(allowed));
+  }
+
+  private static Optional<AgentRuntime.SubagentRuntime> findByName(
+      List<AgentRuntime.SubagentRuntime> allowed, String name) {
+    return allowed.stream().filter(subagent -> subagent.name().equals(name)).findFirst();
   }
 
   private AgentRuntime currentAgent(TurnIdentity identity) {
@@ -253,9 +242,9 @@ public class SubagentTaskRunner implements SubagentRunner {
     return runtime;
   }
 
-  private static String availableNames(List<SubagentBinding> bindings) {
-    return bindings.stream()
-        .map(SubagentBinding::name)
+  private static String availableNames(List<AgentRuntime.SubagentRuntime> allowed) {
+    return allowed.stream()
+        .map(AgentRuntime.SubagentRuntime::name)
         .reduce((left, right) -> left + " / " + right)
         .orElse("none");
   }
@@ -272,6 +261,4 @@ public class SubagentTaskRunner implements SubagentRunner {
   private static SubagentTaskRejectedException reject(String message, Throwable cause) {
     return new SubagentTaskRejectedException(message, cause);
   }
-
-  private record SubagentRuntimeTarget(UUID agentId, String name) {}
 }
