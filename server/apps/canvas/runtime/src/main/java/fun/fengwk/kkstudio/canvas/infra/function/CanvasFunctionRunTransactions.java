@@ -451,7 +451,7 @@ public class CanvasFunctionRunTransactions {
     return next;
   }
 
-  /** 提交结果不明：收敛为 UNKNOWN，保留 pin 与冻结计划，退出自动调度。 */
+  /** 外部任务的提交或结果不明：收敛为 UNKNOWN，保留 pin 与冻结计划，退出自动调度。 */
   @Transactional
   public boolean markUnknown(UUID nodeId, UUID requestId, UUID leaseToken, String reason) {
     Objects.requireNonNull(nodeId, "nodeId");

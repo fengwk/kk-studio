@@ -547,7 +547,7 @@ class ComfyuiPluginPostgresIntegrationTest {
             CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             Map.of());
-    Map<String, Object> submitted = adapter.prepare(context, fresh).submit();
+    Map<String, Object> submitted = adapter.prepare(context, fresh).orElseThrow().submit();
     adapter.execute(
         context,
         new CanvasFunctionFrozenRun(

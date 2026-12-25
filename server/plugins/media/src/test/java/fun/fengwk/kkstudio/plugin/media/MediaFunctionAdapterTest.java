@@ -228,15 +228,15 @@ class MediaFunctionAdapterTest {
     assertDoesNotThrow(() -> adapter.preflight(exactRun), "完全吻合图像尺寸的裁剪必须通过 preflight");
   }
 
-  /** 验证 submit 与 cancel 均为安全的空操作，无需外部 I/O。 */
+  /** 裁剪只在本地计算：没有外部提交，取消是安全的空操作。 */
   @Test
-  void submitAndCancelAreSafeNoOps() {
+  void croppingHasNoExternalTask() {
     FakeExecutionContext context = new FakeExecutionContext();
     CanvasFunctionFrozenReference ref = createFrozenReference(CanvasResourceKind.IMAGE, 100L, 80L);
     JsonObject args = CanvasJson.parseObject("{\"x\":0,\"y\":0,\"width\":50,\"height\":50}");
     CanvasFunctionFrozenRun run = createRun(args, List.of(ref), UUID.randomUUID());
 
-    assertDoesNotThrow(() -> adapter.prepare(context, run).submit(), "默认 prepare 与空提交必须安全返回且不抛出异常");
+    assertTrue(adapter.prepare(context, run).isEmpty());
     assertDoesNotThrow(() -> adapter.cancel(run), "cancel 必须安全返回且不抛出异常");
   }
 

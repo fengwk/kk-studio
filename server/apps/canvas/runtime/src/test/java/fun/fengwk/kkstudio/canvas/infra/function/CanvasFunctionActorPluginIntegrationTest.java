@@ -495,12 +495,13 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
     public void preflight(CanvasFunctionFrozenRun run) {}
 
     @Override
-    public CanvasFunctionSubmission prepare(
+    public Optional<CanvasFunctionSubmission> prepare(
         CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-      return () -> {
-        submits++;
-        return run.adapterState();
-      };
+      return Optional.of(
+          () -> {
+            submits++;
+            return run.adapterState();
+          });
     }
 
     @Override

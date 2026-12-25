@@ -76,7 +76,7 @@ public record CanvasFunctionFrozenRun(
     return binding.definition();
   }
 
-  /** 是否已经持久化可查询的外部任务身份；为真时 adapter 只能查询，不得重新提交。 */
+  /** 外部任务是否已经创建并可以查询；为真时 adapter 只能查询，不得重新提交。 */
   public boolean submitted() {
     return submitState == CanvasFunctionSubmitState.SUBMITTED;
   }

@@ -25,10 +25,10 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
@@ -183,7 +183,7 @@ class ComfyuiCanvasFunctionDirectTest {
             "QUEUED",
             H3AdapterState.decode(Map.of()).encode());
 
-    Map<String, Object> submitted = adapter.prepare(submitContext, fresh).submit();
+    Map<String, Object> submitted = adapter.prepare(submitContext, fresh).orElseThrow().submit();
 
     assertEquals(1, uploads.get());
     assertEquals(1, promptPosts.get());
@@ -266,7 +266,7 @@ class ComfyuiCanvasFunctionDirectTest {
 
   /** /prompt 发出前已知的凭据错误属于未创建外部任务；错误原因不含凭据细节。 */
   @Test
-  void credentialFailureBeforePromptIsNotSubmittedWithoutSecretLeak() {
+  void credentialFailureBeforePromptFailsWithoutSecretLeak() {
     PluginCredentialAccess access = mock(PluginCredentialAccess.class);
     when(access.resolve())
         .thenThrow(
@@ -284,10 +284,10 @@ class ComfyuiCanvasFunctionDirectTest {
             H3AdapterState.decode(Map.of()).encode(),
             List.of());
 
-    CanvasFunctionNotSubmittedException failure =
+    CanvasFunctionFailedException failure =
         assertThrows(
-            CanvasFunctionNotSubmittedException.class,
-            () -> adapter.prepare(context, fresh).submit());
+            CanvasFunctionFailedException.class,
+            () -> adapter.prepare(context, fresh).orElseThrow().submit());
 
     assertEquals("ComfyUI generation was not created: REQUEST_NOT_SENT", failure.getMessage());
     assertFalse(failure.getMessage().contains("sensitive credential detail"));
@@ -321,6 +321,7 @@ class ComfyuiCanvasFunctionDirectTest {
                 CanvasFunctionSubmitState.PENDING,
                 "QUEUED",
                 H3AdapterState.decode(Map.of()).encode()))
+        .orElseThrow()
         .submit();
 
     assertEquals(1, uploads.get());
@@ -358,6 +359,7 @@ class ComfyuiCanvasFunctionDirectTest {
                   CanvasFunctionSubmitState.PENDING,
                   "QUEUED",
                   H3AdapterState.decode(Map.of()).encode()))
+          .orElseThrow()
           .submit();
       JsonNode graph = submittedPrompt.get().path("prompt");
       assertEquals("animate it", graph.path("2").path("inputs").path("value").asText());
@@ -433,6 +435,7 @@ class ComfyuiCanvasFunctionDirectTest {
                     CanvasFunctionSubmitState.PENDING,
                     "QUEUED",
                     H3AdapterState.decode(Map.of()).encode()))
+            .orElseThrow()
             .submit();
     adapter.execute(
         new RecordingContext(),
@@ -499,7 +502,7 @@ class ComfyuiCanvasFunctionDirectTest {
             CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             H3AdapterState.decode(Map.of()).withSeed(7L).withEnhancedPrompt("enhanced").encode());
-    Map<String, Object> submittedState = adapter.prepare(context, frozen).submit();
+    Map<String, Object> submittedState = adapter.prepare(context, frozen).orElseThrow().submit();
 
     ObjectNode submitted = capturedSubmit(client);
     // 构图使用所选定义：只有被 selector 选中的 SaveVideo 节点被写入本次运行的 prefix。
@@ -515,12 +518,21 @@ class ComfyuiCanvasFunctionDirectTest {
             protocolHistory(
                 "{\"92\":{\"videos\":[{\"filename\":\"final.mp4\",\"subfolder\":\"video\","
                     + "\"type\":\"output\"}]}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            adapter.execute(
-                new RecordingContext(),
-                run(adapter, CanvasFunctionSubmitState.SUBMITTED, "SUBMITTED", submittedState)));
+    CanvasFunctionFailedException mismatch =
+        assertThrows(
+            CanvasFunctionFailedException.class,
+            () ->
+                adapter.execute(
+                    new RecordingContext(),
+                    run(
+                        adapter,
+                        CanvasFunctionSubmitState.SUBMITTED,
+                        "SUBMITTED",
+                        submittedState)));
+    assertEquals(
+        "ComfyUI finished without the outputs selected by workflow "
+            + adapter.functions().get(0).name(),
+        mismatch.getMessage());
 
     when(client.history(PROMPT_ID))
         .thenReturn(

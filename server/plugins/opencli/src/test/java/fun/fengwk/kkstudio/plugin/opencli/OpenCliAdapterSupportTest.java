@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -25,14 +24,12 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliAdapterState.UploadedInput;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.UploadedResource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -201,55 +198,6 @@ class OpenCliAdapterSupportTest {
                 List.of(
                     new UploadedInput(RESOURCE_100, "/resources/first.png"),
                     new UploadedInput(RESOURCE_101, "/resources/second.png"))));
-  }
-
-  /** 验证 Hub 执行等待轮询逻辑，确保正常完成、运行终止中断以及携带前缀的超时异常正确抛出。 */
-  @Test
-  void awaitTerminalPollsUntilCompletionOrThrowsPrefixTimeout() {
-    OpenCliHubClient client = mock(OpenCliHubClient.class);
-    CanvasFunctionExecutionContext context = mock(CanvasFunctionExecutionContext.class);
-    when(context.isRunning()).thenReturn(true);
-
-    Execution running =
-        new Execution("exec-1", OpenCliHubClient.ExecutionStatus.RUNNING, "", "", List.of(), true);
-    Execution succeeded =
-        new Execution(
-            "exec-1", OpenCliHubClient.ExecutionStatus.SUCCEEDED, "ok", "", List.of(), true);
-    when(client.getExecution(anyString(), anyInt())).thenReturn(running, succeeded);
-
-    // 成功轮询完成
-    Execution result =
-        OpenCliAdapterState.awaitTerminal(
-            client, context, "exec-1", Duration.ofMinutes(5), "TestPrefix");
-    assertEquals(succeeded, result);
-    verify(client).getExecution("exec-1", 120);
-
-    // 超时抛出带有指定前缀的 OpenCliHubException
-    when(client.getExecution("exec-timeout", 0)).thenReturn(running);
-    when(client.getExecution("exec-timeout", 1)).thenReturn(running);
-    OpenCliHubException timeoutEx =
-        assertThrows(
-            OpenCliHubException.class,
-            () ->
-                OpenCliAdapterState.awaitTerminal(
-                    client, context, "exec-timeout", Duration.ZERO, "CustomService"));
-    assertEquals("CustomService Hub execution exceeded maximum wait", timeoutEx.getMessage());
-
-    // 运行态中止抛出 IllegalStateException
-    when(client.getExecution("exec-stopped", 0)).thenReturn(running);
-    CanvasFunctionExecutionContext stoppedContext = mock(CanvasFunctionExecutionContext.class);
-    when(stoppedContext.isRunning()).thenReturn(false);
-    IllegalStateException stoppedEx =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                OpenCliAdapterState.awaitTerminal(
-                    client,
-                    stoppedContext,
-                    "exec-stopped",
-                    Duration.ofMinutes(1),
-                    "CustomService"));
-    assertEquals("Canvas Function run is no longer running", stoppedEx.getMessage());
   }
 
   /** 验证规范虚拟资源路径谓词对合法格式与非法格式的判定。 */

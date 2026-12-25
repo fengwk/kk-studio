@@ -123,12 +123,9 @@ export function assertCompletedRun(run, nodeId, requestId) {
   assert.ok(run.status === 'SUCCEEDED' && run.error === null, JSON.stringify(run))
 }
 
-export function assertRunRevision(document, patchRevision, checkpointCount = null) {
-  const revision = documentRevision(document)
-  // start、beginSubmit、confirmSubmitted、complete 各推进一次，checkpoint 逐次推进。
-  assert.ok(revision >= patchRevision + 4, JSON.stringify(document))
-  if (checkpointCount !== null) {
-    assert.equal(revision, patchRevision + 4 + checkpointCount, JSON.stringify(document))
-  }
-  return revision
+/**
+ * 运行的每次持久化都推进一次 revision：启动与完成各一次；有外部任务时，提交前后各一次；每个 checkpoint 一次。
+ */
+export function assertRunRevision(document, patchRevision, steps) {
+  assert.equal(documentRevision(document), patchRevision + steps, JSON.stringify(document))
 }

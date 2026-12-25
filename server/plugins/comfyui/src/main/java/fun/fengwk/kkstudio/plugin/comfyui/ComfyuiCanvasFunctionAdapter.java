@@ -6,8 +6,8 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -111,7 +112,7 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
   }
 
   @Override
-  public CanvasFunctionSubmission prepare(
+  public Optional<CanvasFunctionSubmission> prepare(
       CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     preflight(run);
     H3AdapterState state = H3AdapterState.decode(run.adapterState());
@@ -122,7 +123,7 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
     checkpoint(context, COMFY_UPLOADING, state);
     H3AdapterState uploaded = uploader.upload(context, run, manifest, state);
     ObjectNode workflowJson = binder.bind(run, manifest, uploaded);
-    return () -> uploaded.withPromptId(submit(workflowJson, clientId(run))).encode();
+    return Optional.of(() -> uploaded.withPromptId(submit(workflowJson, clientId(run))).encode());
   }
 
   private String submit(ObjectNode workflowJson, String clientId) {
@@ -130,10 +131,10 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
       return client.submit(workflowJson, clientId);
     } catch (ComfyuiRequestNotSentException notSent) {
       log.warn("ComfyUI request was not sent workflow={}", workflow.id());
-      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + REQUEST_NOT_SENT);
+      throw new CanvasFunctionFailedException(NOT_CREATED_REASON + ": " + REQUEST_NOT_SENT);
     } catch (ComfyuiHttpStatusException statusFailure) {
       if (statusFailure.statusCode() >= 400 && statusFailure.statusCode() < 500) {
-        throw new CanvasFunctionNotSubmittedException(
+        throw new CanvasFunctionFailedException(
             NOT_CREATED_REASON + ": HTTP_" + statusFailure.statusCode());
       }
       log.warn(

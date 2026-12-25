@@ -54,9 +54,9 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
@@ -978,12 +978,15 @@ class OpenCliPluginPostgresIntegrationTest {
   }
 
   private void submit(CanvasFunctionAdapter adapter, String prompt) {
-    adapter.prepare(execContext, createTestRun(adapter.functions().get(0), prompt)).submit();
+    adapter
+        .prepare(execContext, createTestRun(adapter.functions().get(0), prompt))
+        .orElseThrow()
+        .submit();
   }
 
   private static void assertNotCreated(Runnable submit, String kind) {
-    CanvasFunctionNotSubmittedException failure =
-        assertThrows(CanvasFunctionNotSubmittedException.class, submit::run);
+    CanvasFunctionFailedException failure =
+        assertThrows(CanvasFunctionFailedException.class, submit::run);
     assertEquals("GPT Image generation was not created: " + kind, failure.getMessage());
     assertNull(failure.getCause());
   }

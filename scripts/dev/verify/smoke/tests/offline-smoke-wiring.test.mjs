@@ -57,9 +57,7 @@ test('application client reads resource bodies and empty 204 responses', async (
  * 因此脚本对 replay 的相等比较无法被共享引用绕过。
  */
 class CreateAndRunHarness {
-  static LIFECYCLE_REVISIONS = 4 // start、beginSubmit、confirmSubmitted、complete
-
-  constructor(functionName, checkpointCount) {
+  constructor(functionName, steps) {
     this.functionName = functionName
     this.nodeId = randomUUID()
     this.requestId = randomUUID()
@@ -82,7 +80,7 @@ class CreateAndRunHarness {
         },
       ],
     }
-    const settled = documentDto(1 + CreateAndRunHarness.LIFECYCLE_REVISIONS + checkpointCount)
+    const settled = documentDto(1 + steps)
     this.responses = [
       functionDefinitions([functionName]),
       { document: documentDto(0), nodes: [], groups: [], references: [] },
@@ -113,14 +111,14 @@ class CreateAndRunHarness {
   }
 
   /** 执行脚本自带的 createAndRun：builders 与断言都是真实共享契约。 */
-  run(functionName, name, parameters, checkpointCount) {
+  run(functionName, name, parameters, steps) {
     const ids = [...this.ids]
     const client = {
       jsonCall: (...args) => this.jsonCall(...args),
       newId: () => ids.shift(),
       sleep: async () => {},
     }
-    return createAndRun(client, CANVAS_ID, functionName, name, parameters, checkpointCount)
+    return createAndRun(client, CANVAS_ID, functionName, name, parameters, steps)
   }
 }
 
@@ -232,12 +230,12 @@ test('test intent: Chat Space session creation sends required placement, Idempot
 })
 
 test('test intent: createAndRun sends flat args, settles the revision and replays without side effects', async () => {
-  for (const [functionName, name, parameters, checkpoints] of [
-    ['gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 4],
-    ['seedance2.0fast', 'mock-seedance', { ratio: '16:9', duration: 4 }, 6],
+  for (const [functionName, name, parameters, steps] of [
+    ['gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 6],
+    ['seedance2.0fast', 'mock-seedance', { ratio: '16:9', duration: 4 }, 8],
   ]) {
-    const harness = new CreateAndRunHarness(functionName, checkpoints)
-    const node = await harness.run(functionName, name, parameters, checkpoints)
+    const harness = new CreateAndRunHarness(functionName, steps)
+    const node = await harness.run(functionName, name, parameters, steps)
 
     const batch = harness.requests.find(([, requestPath]) => requestPath.endsWith('/commands'))[2]
     const [create, assign] = batch.commands

@@ -6,8 +6,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
@@ -21,7 +21,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -47,6 +47,8 @@ public class CanvasFunctionWorker {
       "Function is no longer available or its definition changed; start it again";
   private static final String AMBIGUOUS_SUBMISSION =
       "external submission outcome is unknown; manual verification required";
+  private static final String UNREADABLE_RESULT =
+      "external task result could not be retrieved; resume to query the original task";
 
   private final PostgresqlCanvasFunctionRunRepository runRepository;
   private final PluginCanvasFunctionCatalogSource catalogSource;
@@ -86,6 +88,7 @@ public class CanvasFunctionWorker {
     ScheduledFuture<?> heartbeat = null;
     try {
       CanvasFunctionFrozenRun frozen = stateCodec.decode(claim.run().stateJson());
+      execution.submitted = frozen.submitted();
       UUID canvasId = frozen.canvasId();
       if (!checkActor(claim, canvasId)) {
         return;
@@ -177,19 +180,11 @@ public class CanvasFunctionWorker {
               claim,
               execution.ownershipLost,
               frozen);
-      CanvasFunctionFrozenRun current = frozen;
-      if (!current.submitted()) {
-        CanvasFunctionSubmission submission = prepare(registered, context, execution);
-        execution.beginSubmission();
-        try {
-          current = transactions.beginSubmit(context.currentRun(), claim.leaseToken());
-          context.replace(current);
-          current = submitAndConfirm(current, execution, submission);
-          context.replace(current);
-        } finally {
-          execution.endSubmission();
-        }
+      if (!frozen.submitted()) {
+        prepare(registered, context, execution)
+            .ifPresent(submission -> submit(context, execution, submission));
       }
+      CanvasFunctionFrozenRun current = context.currentRun();
       requireRunningAccess(execution, current.canvasId());
       List<UUID> result = List.copyOf(registered.adapter().execute(context, current));
       execution.requireOwnership();
@@ -202,13 +197,12 @@ public class CanvasFunctionWorker {
   }
 
   /** 准备阶段还没有创建外部任务，普通异常一律表示未提交；原始原因可能含远端内容，只记录类型。 */
-  private CanvasFunctionSubmission prepare(
+  private Optional<CanvasFunctionSubmission> prepare(
       CanvasFunctionCatalog.RegisteredFunction registered,
       CanvasFunctionExecutionContextImpl context,
       Execution execution) {
     try {
-      return Objects.requireNonNull(
-          registered.adapter().prepare(context, context.currentRun()), "submission");
+      return registered.adapter().prepare(context, context.currentRun());
     } catch (CanvasFunctionInternalCancellation cancellation) {
       throw cancellation;
     } catch (Exception failure) {
@@ -219,7 +213,22 @@ public class CanvasFunctionWorker {
             execution.claim.requestId(),
             failure.getClass().getSimpleName());
       }
-      throw new CanvasFunctionNotSubmittedException(PREPARATION_FAILED);
+      throw new CanvasFunctionFailedException(PREPARATION_FAILED);
+    }
+  }
+
+  /** 先持久化提交意图，再创建外部任务并落库任务身份；期间不接受停机移交。 */
+  private void submit(
+      CanvasFunctionExecutionContextImpl context,
+      Execution execution,
+      CanvasFunctionSubmission submission) {
+    execution.beginSubmission();
+    try {
+      context.replace(transactions.beginSubmit(context.currentRun(), execution.claim.leaseToken()));
+      context.replace(createTask(context.currentRun(), execution, submission));
+      execution.submitted = true;
+    } finally {
+      execution.endSubmission();
     }
   }
 
@@ -228,7 +237,7 @@ public class CanvasFunctionWorker {
    *
    * <p>任务创建后立即落库，不先检查本地所有权：写入由租约令牌保护，跳过它只会丢失任务身份。
    */
-  private CanvasFunctionFrozenRun submitAndConfirm(
+  private CanvasFunctionFrozenRun createTask(
       CanvasFunctionFrozenRun submitting,
       Execution execution,
       CanvasFunctionSubmission submission) {
@@ -237,7 +246,7 @@ public class CanvasFunctionWorker {
       requireRunningAccess(execution, submitting.canvasId());
       return transactions.confirmSubmitted(submitting, submission.submit(), claim.leaseToken());
     } catch (CanvasFunctionUnknownException
-        | CanvasFunctionNotSubmittedException
+        | CanvasFunctionFailedException
         | CanvasFunctionInternalCancellation passthrough) {
       throw passthrough;
     } catch (Exception error) {
@@ -281,8 +290,7 @@ public class CanvasFunctionWorker {
             claim.requestId());
         markUnknown(claim, unknown.getMessage());
       }
-      case CanvasFunctionNotSubmittedException notSubmitted -> fail(
-          claim, notSubmitted.getMessage());
+      case CanvasFunctionFailedException failed -> fail(claim, failed.getMessage());
       case CanvasFunctionInternalCancellation ignored -> {
         var frozen = stateCodec.decode(claim.run().stateJson());
         transactions.stopIfRevoked(frozen.canvasId(), claim.nodeId(), claim.requestId());
@@ -297,7 +305,12 @@ public class CanvasFunctionWorker {
             claim.nodeId(),
             claim.requestId(),
             error.getClass().getSimpleName());
-        fail(claim, PUBLIC_FAILURE);
+        if (execution.submitted) {
+          // 普通异常只说明没取回结果，不能当作任务失败；人工恢复后继续取回。
+          markUnknown(claim, UNREADABLE_RESULT);
+        } else {
+          fail(claim, PUBLIC_FAILURE);
+        }
       }
     }
   }
@@ -386,6 +399,7 @@ public class CanvasFunctionWorker {
     private final ClaimedRun claim;
     private final Thread thread = Thread.currentThread();
     private final AtomicBoolean ownershipLost = new AtomicBoolean();
+    private boolean submitted;
     private boolean submitting;
 
     private Execution(ClaimedRun claim) {

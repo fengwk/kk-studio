@@ -76,7 +76,7 @@ const rawFetch = (url, init = {}) => fetch(url, { signal: AbortSignal.timeout(30
  * Create a Function node, run it to completion and verify revision progression and replay idempotency.
  * Resolves to the node as published in the final snapshot.
  */
-export async function createAndRun(client, canvasId, functionName, name, parameters, expectedCheckpointCount) {
+export async function createAndRun(client, canvasId, functionName, name, parameters, steps) {
   const { jsonCall, newId, sleep: wait } = client
   const version = definitionVersion(await jsonCall('GET', '/api/canvas/functions'), functionName)
   const current = await jsonCall('GET', `/api/canvas/canvases/${canvasId}`)
@@ -101,7 +101,7 @@ export async function createAndRun(client, canvasId, functionName, name, paramet
   }
   assertCompletedRun(run, nodeId, requestId)
   const snapshot = await jsonCall('GET', `/api/canvas/canvases/${canvasId}`)
-  assertRunRevision(snapshot.document, patchRevision, expectedCheckpointCount)
+  assertRunRevision(snapshot.document, patchRevision, steps)
   // 收尾后相同 requestId 重放不能启动新运行或改写资源；重放优先于版本校验。
   const replay = await jsonCall('POST', `/api/canvas/canvases/${canvasId}/nodes/${nodeId}/function-run`, {
     requestId,
@@ -426,8 +426,8 @@ export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
 
   const generatedSnapshot = await jsonCall('GET', `/api/canvas/canvases/${canvas.document.id}`)
   const generatedNode = generatedSnapshot.nodes.find((node) => node.id === functionNode.id)
-  // fake adapter 无外部副作用、不写 checkpoint；只剩 start/beginSubmit/confirmSubmitted/complete 四次推进。
-  assert.equal(assertRunRevision(generatedSnapshot.document, 2, 0), 6)
+  // fake-image 只在本地计算，没有外部任务与 checkpoint。
+  assertRunRevision(generatedSnapshot.document, 2, 2)
   assert.equal(generatedNode.resources.length, 1)
   const generatedResource = generatedNode.resources[0]
   assert.equal(generatedResource.kind, 'IMAGE')
@@ -441,18 +441,19 @@ export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
   await initializeOpencliPlugin(client)
   assertFunctionDefinitions(await jsonCall('GET', '/api/canvas/functions'))
 
-  const gptNode = await createAndRun(client, canvas.document.id, 'gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 4)
+  // checkpoint：输入就绪、开始保存。
+  const gptNode = await createAndRun(client, canvas.document.id, 'gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 4 + 2)
   assert.equal(gptNode.resources.length, 1)
   assert.equal(gptNode.resources[0].kind, 'IMAGE')
 
-  // 默认 routes 为空；fake Hub 的首次 status 即 ready，无 generating 重试。
+  // 默认 routes 为空；fake Hub 的首次 status 即 ready。checkpoint：输入就绪、等待查询、查询中、开始保存。
   const seedanceNode = await createAndRun(
     client,
     canvas.document.id,
     'seedance2.0fast',
     'mock-seedance',
     { ratio: '16:9', duration: 4 },
-    6,
+    4 + 4,
   )
   assert.equal(seedanceNode.resources.length, 1)
   assert.equal(seedanceNode.resources[0].kind, 'VIDEO')

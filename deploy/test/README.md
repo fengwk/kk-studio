@@ -85,8 +85,8 @@ project 名：
 - `/api/canvas/functions` 的函数目录与 `SET_NODE_FUNCTION` 的函数名、结构化 args 和
   `expectedFunction` 前置条件；打开 `kk-studio.canvas.function.fake-enabled` 后的 fake image：start、poll、
   terminal snapshot 替换与 preview signed GET；
-- OpenCLI fake Hub 上的 `gpt-image-2` 与 `seedance2.0fast` 两条 adapter 闭环（异步 202/PENDING 提交与终态查询），验证 GPT Image
-  四个、Seedance 六个 durable checkpoint；
+- OpenCLI fake Hub 上的 `gpt-image-2` 与 `seedance2.0fast` 运行（异步 202/PENDING 提交与终态查询），核对从启动到完成的每次
+  持久化都推进一次画布 `revision`；
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
 这条 smoke 使用容器内 mock，不需要浏览器登录或真实 Provider 凭据，也不提交付费请求。

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +25,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.JsonNodeFeature;
@@ -80,11 +83,12 @@ class StandardComfyuiClientTest {
   private final AtomicReference<String> viewAuthorization = new AtomicReference<>();
   private final AtomicReference<String> historyAuthorization = new AtomicReference<>();
 
-  /** 宿主报告请求没有发出时，提交边界得到"未发送"和固定原因；连接超时取自插件配置。 */
+  /** 宿主报告请求没有发出时保留固定原因，并区分稍后可能恢复的连接失败；连接超时取自插件配置。 */
   @Test
   void requestNotSentIsReportedWithTheConfiguredConnectTimeout() throws Exception {
     PluginHttpClient unreachable = mock(PluginHttpClient.class);
     doThrow(new PluginHttpClient.RequestNotSentException("Outbound HTTP connection failed"))
+        .doThrow(new PluginHttpClient.DestinationException("Outbound destination is not allowed"))
         .when(unreachable)
         .send(any(HttpRequest.class), any(Duration.class));
     StandardComfyuiClient unreachableClient =
@@ -96,16 +100,20 @@ class StandardComfyuiClientTest {
             new ObjectMapper(),
             null,
             unreachable);
-    ComfyuiRequestNotSentException failure =
-        assertThrows(
-            ComfyuiRequestNotSentException.class,
-            () ->
-                unreachableClient.submit(
-                    new ObjectMapper().createObjectNode().putObject("1"), "client"));
+    Executable submit =
+        () -> unreachableClient.submit(new ObjectMapper().createObjectNode(), "client");
+
+    ComfyuiUnreachableException disconnected =
+        assertThrowsExactly(ComfyuiUnreachableException.class, submit);
     assertEquals(
-        "ComfyUI request was not sent: Outbound HTTP connection failed", failure.getMessage());
-    assertNull(failure.getCause());
-    verify(unreachable).send(any(HttpRequest.class), eq(Duration.ofSeconds(7)));
+        "ComfyUI request was not sent: Outbound HTTP connection failed", disconnected.getMessage());
+    assertNull(disconnected.getCause());
+    ComfyuiRequestNotSentException rejected =
+        assertThrowsExactly(ComfyuiRequestNotSentException.class, submit);
+    assertEquals(
+        "ComfyUI request was not sent: Outbound destination is not allowed", rejected.getMessage());
+    assertNull(rejected.getCause());
+    verify(unreachable, times(2)).send(any(HttpRequest.class), eq(Duration.ofSeconds(7)));
   }
 
   /** JDK test seam retains the installed system proxy for deterministic local proxy coverage. */

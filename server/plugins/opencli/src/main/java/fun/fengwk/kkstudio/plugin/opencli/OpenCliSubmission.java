@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.plugin.opencli;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 
@@ -25,8 +25,7 @@ record OpenCliSubmission(
     try {
       executionId = client.execute(argv, timeoutMillis).id();
     } catch (RuntimeException failure) {
-      if (failure instanceof OpenCliHubException hubFailure
-          && OpenCliAdapterState.provesSubmitNotCreated(hubFailure)) {
+      if (failure instanceof OpenCliHubException hubFailure && provesNotCreated(hubFailure)) {
         log.warn("{} submission rejected before creation kind={}", product, hubFailure.kind());
         throw notCreated(product, hubFailure.kind().name());
       }
@@ -40,9 +39,21 @@ record OpenCliSubmission(
     return submitted;
   }
 
-  static CanvasFunctionNotSubmittedException notCreated(String product, String reason) {
-    return new CanvasFunctionNotSubmittedException(
-        product + " generation was not created: " + reason);
+  /** 只有请求没有发出，或远端以 4xx 明确未受理时，才能确认没有创建任务。 */
+  private static boolean provesNotCreated(OpenCliHubException failure) {
+    return switch (failure.kind()) {
+      case CREDENTIAL_UNAVAILABLE,
+          DISABLED,
+          DESTINATION_REJECTED,
+          UNREACHABLE,
+          AUTH_REJECTED,
+          HTTP_CLIENT_ERROR -> true;
+      case HTTP_STATUS, PROTOCOL, INDETERMINATE -> false;
+    };
+  }
+
+  static CanvasFunctionFailedException notCreated(String product, String reason) {
+    return new CanvasFunctionFailedException(product + " generation was not created: " + reason);
   }
 
   static CanvasFunctionUnknownException outcomeUnknown(String product) {

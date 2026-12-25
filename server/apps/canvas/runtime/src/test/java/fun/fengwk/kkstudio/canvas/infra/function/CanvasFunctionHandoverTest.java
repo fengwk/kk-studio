@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -201,19 +202,20 @@ class CanvasFunctionHandoverTest extends CanvasFunctionRuntimeTestSupport {
     public void preflight(CanvasFunctionFrozenRun run) {}
 
     @Override
-    public CanvasFunctionSubmission prepare(
+    public Optional<CanvasFunctionSubmission> prepare(
         CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-      return () -> {
-        submissions.incrementAndGet();
-        submitting.countDown();
-        try {
-          await(submissionAccepted);
-        } catch (IllegalStateException interrupted) {
-          submissionInterrupted = true;
-          throw interrupted;
-        }
-        return Map.of("jobId", "job-1");
-      };
+      return Optional.of(
+          () -> {
+            submissions.incrementAndGet();
+            submitting.countDown();
+            try {
+              await(submissionAccepted);
+            } catch (IllegalStateException interrupted) {
+              submissionInterrupted = true;
+              throw interrupted;
+            }
+            return Map.of("jobId", "job-1");
+          });
     }
 
     @Override

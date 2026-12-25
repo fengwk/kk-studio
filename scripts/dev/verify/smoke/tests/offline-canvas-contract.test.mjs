@@ -128,19 +128,10 @@ test('test intent: a completed run is the exact six-field DTO with no leaked sta
   }
 })
 
-test('test intent: run revisions count the lifecycle advances and the durable checkpoints', () => {
-  // start/beginSubmit/confirmSubmitted/complete advance once each, checkpoints advance one by one.
-  for (const [patchRevision, checkpoints, expected] of [
-    [2, 2, 8],
-    [8, 4, 16],
-    [10, 6, 20],
-  ]) {
-    assert.equal(assertRunRevision(documentDto(expected), patchRevision, checkpoints), expected)
-  }
-  // Without a checkpoint count only the four lifecycle advances are required.
-  assert.equal(assertRunRevision(documentDto(9), 2), 9)
-  assert.throws(() => assertRunRevision(documentDto(5), 2), assert.AssertionError)
-  assert.throws(() => assertRunRevision(documentDto(17), 8, 4), assert.AssertionError)
+test('test intent: a run advances the revision exactly once per durable step', () => {
+  assert.equal(assertRunRevision(documentDto(8), 2, 6), undefined)
+  assert.throws(() => assertRunRevision(documentDto(7), 2, 6), assert.AssertionError)
+  assert.throws(() => assertRunRevision(documentDto(9), 2, 6), assert.AssertionError)
 })
 
 // ---------- 函数目录按 name + 严格 object schema 发布 ----------

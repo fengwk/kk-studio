@@ -1,11 +1,8 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.common.id.Uuids;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,42 +82,6 @@ final class OpenCliAdapterState {
         throw new IllegalArgumentException("checkpoint uploads do not match frozen manifest");
       }
     }
-  }
-
-  /** 只有请求没有发出，或远端以 4xx 明确未受理时，才能确认没有创建任务。 */
-  static boolean provesSubmitNotCreated(OpenCliHubException failure) {
-    return switch (failure.kind()) {
-      case CREDENTIAL_UNAVAILABLE,
-          DISABLED,
-          DESTINATION_REJECTED,
-          UNREACHABLE,
-          AUTH_REJECTED,
-          HTTP_CLIENT_ERROR -> true;
-      case HTTP_STATUS, PROTOCOL, INDETERMINATE -> false;
-    };
-  }
-
-  static Execution awaitTerminal(
-      OpenCliHubClient client,
-      CanvasFunctionExecutionContext context,
-      String executionId,
-      Duration maxWait,
-      String errorPrefix) {
-    long deadline = System.nanoTime() + maxWait.toNanos();
-    Execution execution = client.getExecution(executionId, 0);
-    while (!execution.status().terminal()) {
-      if (!context.isRunning()) {
-        throw new IllegalStateException("Canvas Function run is no longer running");
-      }
-      long remainingNanos = deadline - System.nanoTime();
-      if (remainingNanos <= 0L) {
-        throw new OpenCliHubException(errorPrefix + " Hub execution exceeded maximum wait");
-      }
-      int waitSeconds =
-          (int) Math.max(1L, Math.min(120L, Duration.ofNanos(remainingNanos).toSeconds()));
-      execution = client.getExecution(executionId, waitSeconds);
-    }
-    return execution;
   }
 
   record UploadedInput(UUID resourceId, String resourcePath) {}

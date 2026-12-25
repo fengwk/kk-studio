@@ -2,11 +2,10 @@ package fun.fengwk.kkstudio.plugin.opencli;
 
 import static fun.fengwk.kkstudio.canvas.function.CanvasArguments.extractText;
 
-import lombok.extern.slf4j.Slf4j;
-
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFailedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
@@ -15,22 +14,19 @@ import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /** 通过 OpenCLI Hub + chatgpt-agent 执行 GPT Image 2。 */
-@Slf4j
 public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
 
   static final long MAX_REFERENCE_SIZE = 20L * 1024 * 1024;
@@ -81,11 +77,21 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
   private final OpenCliSettings settings;
   private final OpenCliHubClient client;
   private final OpenCliReferenceUploader uploader;
+  private final OpenCliExecutions executions;
 
   public GptImage2CanvasFunctionAdapter(OpenCliSettings settings, OpenCliHubClient client) {
+    this(settings, client, Clock.systemUTC(), Thread::sleep);
+  }
+
+  GptImage2CanvasFunctionAdapter(
+      OpenCliSettings settings,
+      OpenCliHubClient client,
+      Clock clock,
+      OpenCliExecutions.Sleeper sleeper) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.client = Objects.requireNonNull(client, "client");
     uploader = new OpenCliReferenceUploader(client);
+    executions = new OpenCliExecutions(client, PRODUCT, clock, sleeper);
   }
 
   @Override
@@ -128,13 +134,14 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
   }
 
   @Override
-  public CanvasFunctionSubmission prepare(
+  public Optional<CanvasFunctionSubmission> prepare(
       CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     preflight(run);
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
     List<String> argv = buildArgv(run, uploader.uploadAll(context, run, state));
-    return new OpenCliSubmission(
-        client, PRODUCT, argv, settings.gptImage2().hubExecutionTimeoutMillis(), state);
+    return Optional.of(
+        new OpenCliSubmission(
+            client, PRODUCT, argv, settings.gptImage2().hubExecutionTimeoutMillis(), state));
   }
 
   @Override
@@ -151,27 +158,18 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
     OpenCliAdapterState.requireCompleteUploads(run, uploads);
 
     Execution execution =
-        awaitTerminal(
+        executions.awaitTerminal(
             context, executionId, Duration.ofMillis(settings.gptImage2().maxWaitMillis()));
     if (execution.status() != ExecutionStatus.SUCCEEDED) {
-      throw new OpenCliHubException("GPT Image Hub execution ended as " + execution.status());
+      throw new CanvasFunctionFailedException(
+          "GPT Image generation ended as " + execution.status());
     }
     if (execution.resources().size() != 1
         || !execution.resources().get(0).mimeType().toLowerCase().startsWith("image/")) {
-      throw new OpenCliHubException(
-          "GPT Image requires exactly one image/* Hub execution resource");
+      throw new CanvasFunctionFailedException("GPT Image did not return exactly one image");
     }
     context.checkpoint("GPT_IMAGE_MATERIALIZING", state);
-    ExecutionResource output = execution.resources().get(0);
-    try (HubResourceStream stream = client.openResource(output)) {
-      UUID resourceId = context.materializeOutput(run.output(0), stream.content());
-      return List.of(resourceId);
-    } catch (IOException exception) {
-      // 次要关闭失败的原始 IOException 可能含 URI/path；只按 type 记录并抛出固定文案。
-      log.warn(
-          "failed to close GPT Image Hub resource type={}", exception.getClass().getSimpleName());
-      throw new UncheckedIOException(new IOException("failed to close GPT Image Hub resource"));
-    }
+    return List.of(executions.saveOutput(context, run.output(0), execution.resources().get(0)));
   }
 
   @Override
@@ -213,10 +211,5 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
     argv.add("--timeout");
     argv.add(Integer.toString(settings.gptImage2().askTimeoutSeconds()));
     return List.copyOf(argv);
-  }
-
-  private Execution awaitTerminal(
-      CanvasFunctionExecutionContext context, String executionId, Duration maxWait) {
-    return OpenCliAdapterState.awaitTerminal(client, context, executionId, maxWait, PRODUCT);
   }
 }

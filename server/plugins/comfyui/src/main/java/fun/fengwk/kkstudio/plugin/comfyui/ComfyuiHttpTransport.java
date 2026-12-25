@@ -169,9 +169,11 @@ final class ComfyuiHttpTransport {
     PluginHttpClient.Response response;
     try {
       response = client.send(request, connectTimeout);
-    } catch (PluginHttpClient.RequestNotSentException error) {
+    } catch (PluginHttpClient.DestinationException error) {
       throw new ComfyuiRequestNotSentException(
           "ComfyUI request was not sent: " + error.getMessage());
+    } catch (PluginHttpClient.RequestNotSentException error) {
+      throw new ComfyuiUnreachableException("ComfyUI request was not sent: " + error.getMessage());
     } catch (IOException error) {
       throw transportFailure(error);
     } catch (IllegalArgumentException error) {
