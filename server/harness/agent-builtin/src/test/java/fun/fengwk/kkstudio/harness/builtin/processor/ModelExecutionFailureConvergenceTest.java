@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
@@ -32,7 +33,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
@@ -339,7 +339,7 @@ class ModelExecutionFailureConvergenceTest {
 
       @Override
       public LocalExecutionHandle begin(
-          LocalExecutionIdentity identity, LocalExecutionRegistration registration) {
+          ExecutionIdentity identity, LocalExecutionRegistration registration) {
         return operator.apply(delegate.begin(identity, registration));
       }
 

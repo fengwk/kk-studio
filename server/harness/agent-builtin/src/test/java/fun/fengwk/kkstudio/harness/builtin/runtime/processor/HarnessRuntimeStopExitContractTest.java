@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSu
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
@@ -221,7 +222,7 @@ class HarnessRuntimeStopExitContractTest {
                           tx.threads().lock(remote.threadId());
                           return tx.exits()
                               .confirm(
-                                  new ExecutionExitFact(
+                                  ExecutionExitFixtures.fact(
                                       remote.executionId(),
                                       remote.threadId(),
                                       remote.invocationId(),
@@ -507,7 +508,7 @@ class HarnessRuntimeStopExitContractTest {
         localExecutionId = local.executionId();
         // 另一份来源合法的同代 TOOL/REMOTE 事实：identity 相同但 executionId 与父执行不同，用于构造错误 parent 的 ACK。
         ExecutionExitFact foreignParent =
-            new ExecutionExitFact(
+            ExecutionExitFixtures.fact(
                 UUID.randomUUID(),
                 leafId,
                 local.invocationId(),
@@ -521,7 +522,7 @@ class HarnessRuntimeStopExitContractTest {
                 null,
                 null);
         ExecutionExitFact foreignRemote =
-            new ExecutionExitFact(
+            ExecutionExitFixtures.fact(
                 UUID.randomUUID(),
                 leafId,
                 local.invocationId(),

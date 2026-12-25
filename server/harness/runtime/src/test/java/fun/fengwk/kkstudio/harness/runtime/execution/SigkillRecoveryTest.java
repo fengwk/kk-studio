@@ -10,11 +10,11 @@ import org.junit.jupiter.api.io.TempDir;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 
 import java.io.BufferedReader;
@@ -48,8 +48,8 @@ class SigkillRecoveryTest {
     UUID executionId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
     UUID ownerLeaseToken = UUID.randomUUID();
-    LocalExecutionIdentity identity =
-        new LocalExecutionIdentity(
+    ExecutionIdentity identity =
+        ExecutionExitFixtures.localIdentity(
             executionId,
             baseline.threadId(),
             invocationId,
@@ -91,7 +91,7 @@ class SigkillRecoveryTest {
     }
   }
 
-  private Process startPreparedChild(LocalExecutionIdentity identity) throws Exception {
+  private Process startPreparedChild(ExecutionIdentity identity) throws Exception {
     String java =
         Path.of(System.getProperty("java.home"), "bin", "java").toAbsolutePath().toString();
     String classpath =
@@ -110,13 +110,13 @@ class SigkillRecoveryTest {
         .start();
   }
 
-  private static void register(InMemoryHarnessStore store, LocalExecutionIdentity identity) {
+  private static void register(InMemoryHarnessStore store, ExecutionIdentity identity) {
     store.transaction(
         tx -> {
           tx.threads().lock(identity.threadId());
           return tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       identity.executionId(),
                       identity.threadId(),
                       identity.invocationId(),

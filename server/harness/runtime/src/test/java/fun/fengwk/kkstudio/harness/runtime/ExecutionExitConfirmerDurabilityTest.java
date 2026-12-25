@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalRecord;
@@ -317,7 +318,7 @@ class ExecutionExitConfirmerDurabilityTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ExecutionExitFact recorded = expected(baseline.threadId(), TestIds.id(11), T0);
     ExecutionExitFact conflicting =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             recorded.executionId(),
             recorded.threadId(),
             TestIds.id(12),
@@ -346,7 +347,9 @@ class ExecutionExitConfirmerDurabilityTest {
           () -> confirmer.confirm(conflicting, ExecutionExitState.STUDIO_EXITED));
 
       assertEquals(1, journal.loadAll().records().size());
-      assertEquals(recorded.invocationId(), journal.loadAll().records().getFirst().invocationId());
+      assertEquals(
+          recorded.invocationId(),
+          journal.loadAll().records().getFirst().identity().invocationId());
     }
   }
 
@@ -474,7 +477,7 @@ class ExecutionExitConfirmerDurabilityTest {
 
   private static ExecutionExitFact expected(
       UUID threadId, UUID invocationId, Instant registeredAt) {
-    return new ExecutionExitFact(
+    return ExecutionExitFixtures.fact(
         UUID.randomUUID(),
         threadId,
         invocationId,

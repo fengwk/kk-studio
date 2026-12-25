@@ -183,7 +183,7 @@ class ToolExecutionRemoteExitTest {
       ExecutionExitFact replayed = executionFact(support.store, remoteId);
       assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, replayed.state());
       assertEquals("fs.read", replayed.capability());
-      assertEquals("fs.read", journal.proof(remoteId).capability());
+      assertEquals("fs.read", journal.proof(remoteId).identity().capability());
       assertTrue(
           journal.loadAll().records().isEmpty(),
           "a successful replay must delete the retained proof");

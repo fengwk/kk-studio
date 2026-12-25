@@ -7,8 +7,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalRecord;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalSnapshot;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalStage;
@@ -17,7 +19,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -87,7 +88,7 @@ public final class PostgresqlExecutionCrashFixture {
 
   private static void runWriter(Properties config, Path readyFile) throws Exception {
     HarnessStore store = store(config);
-    LocalExecutionIdentity identity = identity(config);
+    ExecutionIdentity identity = identity(config);
     try (FileExecutionExitJournal journal =
         new FileExecutionExitJournal(Path.of(required(config, "journalDirectory")))) {
       ExecutionLifecycle lifecycle =
@@ -162,7 +163,7 @@ public final class PostgresqlExecutionCrashFixture {
   }
 
   private static LocalExecutionRegistration registration(
-      HarnessStore store, LocalExecutionIdentity identity) {
+      HarnessStore store, ExecutionIdentity identity) {
     return () ->
         store.transaction(
             tx -> {
@@ -218,8 +219,8 @@ public final class PostgresqlExecutionCrashFixture {
     }
   }
 
-  private static LocalExecutionIdentity identity(Properties config) {
-    return new LocalExecutionIdentity(
+  private static ExecutionIdentity identity(Properties config) {
+    return ExecutionExitFixtures.localIdentity(
         UUID.fromString(required(config, "executionId")),
         UUID.fromString(required(config, "threadId")),
         UUID.fromString(required(config, "invocationId")),

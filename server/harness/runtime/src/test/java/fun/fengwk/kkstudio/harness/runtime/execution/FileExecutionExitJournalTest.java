@@ -12,8 +12,8 @@ import org.junit.jupiter.api.io.TempDir;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -118,7 +118,7 @@ class FileExecutionExitJournalTest {
     UUID turnStartEntryId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
     ExecutionExitFact fact =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             executionId,
             threadId,
             turnStartEntryId,
@@ -140,9 +140,9 @@ class FileExecutionExitJournalTest {
     }
     try (FileExecutionExitJournal reopened = new FileExecutionExitJournal(directory)) {
       ExecutionExitJournalRecord persisted = reopened.loadAll().records().getFirst();
-      assertEquals(turnStartEntryId, persisted.turnStartEntryId());
-      assertEquals(turnStartEntryId, persisted.expected(T0).turnStartEntryId());
-      assertTrue(persisted.matchesFactIdentity(fact));
+      assertEquals(turnStartEntryId, persisted.identity().turnStartEntryId());
+      assertEquals(turnStartEntryId, persisted.expected(T0).identity().turnStartEntryId());
+      assertTrue(persisted.identity().equals(fact.identity()));
     }
   }
 
@@ -450,7 +450,7 @@ class FileExecutionExitJournalTest {
   @Test
   void remoteRecordRoundTripsParentAndTarget(@TempDir Path directory) {
     ExecutionExitJournalRecord record =
-        new ExecutionExitJournalRecord(
+        ExecutionExitFixtures.journalRecord(
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -566,14 +566,14 @@ class FileExecutionExitJournalTest {
             UUID.randomUUID(),
             ExecutionExitState.STUDIO_EXITED,
             T0);
-    LocalExecutionIdentity identity =
-        new LocalExecutionIdentity(
+    ExecutionIdentity identity =
+        ExecutionExitFixtures.localIdentity(
             proof.executionId(),
-            proof.threadId(),
-            proof.invocationId(),
-            proof.attempt(),
-            proof.ownerLeaseToken(),
-            proof.kind());
+            proof.identity().threadId(),
+            proof.identity().invocationId(),
+            proof.identity().attempt(),
+            proof.identity().ownerLeaseToken(),
+            proof.identity().kind());
     ExecutionExitJournalRecord prepared = ExecutionExitJournalRecord.prepared(identity);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(prepared);
@@ -1133,7 +1133,7 @@ class FileExecutionExitJournalTest {
   void remotePreparedJournalEntryIsRejectedOnDecode(@TempDir Path directory) throws IOException {
     UUID executionId = UUID.randomUUID();
     ExecutionExitJournalRecord remote =
-        new ExecutionExitJournalRecord(
+        ExecutionExitFixtures.journalRecord(
             executionId,
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -1203,8 +1203,8 @@ class FileExecutionExitJournalTest {
     return ExecutionExitJournalRecord.exitProof(fact(executionId), state, T0.plusMillis(10));
   }
 
-  private static LocalExecutionIdentity identity(UUID executionId) {
-    return new LocalExecutionIdentity(
+  private static ExecutionIdentity identity(UUID executionId) {
+    return ExecutionExitFixtures.localIdentity(
         executionId,
         UUID.fromString("22222222-2222-2222-2222-222222222222"),
         UUID.fromString("33333333-3333-3333-3333-333333333333"),
@@ -1214,10 +1214,11 @@ class FileExecutionExitJournalTest {
   }
 
   private static ExecutionExitFact fact(UUID executionId) {
-    LocalExecutionIdentity identity = identity(executionId);
-    return new ExecutionExitFact(
+    ExecutionIdentity identity = identity(executionId);
+    return ExecutionExitFixtures.fact(
         identity.executionId(),
         identity.threadId(),
+        null,
         identity.invocationId(),
         identity.attempt(),
         identity.ownerLeaseToken(),
@@ -1236,7 +1237,7 @@ class FileExecutionExitJournalTest {
       UUID invocationId,
       ExecutionExitState state,
       Instant confirmedAt) {
-    return new ExecutionExitJournalRecord(
+    return ExecutionExitFixtures.journalRecord(
         executionId,
         threadId,
         invocationId,

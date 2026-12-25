@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -505,7 +506,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ToolChain chain =
         seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH);
     ExecutionExitFact fact =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             UUID.randomUUID(),
             chain.threadId(),
             chain.turnStartId(),

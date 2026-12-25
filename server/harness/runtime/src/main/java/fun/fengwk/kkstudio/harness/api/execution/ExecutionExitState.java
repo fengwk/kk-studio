@@ -32,4 +32,19 @@ public enum ExecutionExitState {
         || this == REMOTE_ACKNOWLEDGED
         || this == NOT_STARTED;
   }
+
+  /**
+   * 本证据是否适用于该执行种类。
+   *
+   * <p>Studio 发起的外部执行（REMOTE、LOCAL_TURN、JOB）之间以远端正向 ACK 确认退出，本地 DRIVER/TOOL 不能使用它； Studio
+   * 退出与本地所有者退出只能结算本地 DRIVER/TOOL，不能结算外部执行。
+   */
+  public void requireApplicableTo(ExecutionExitKind kind) {
+    if (this == REMOTE_ACKNOWLEDGED && !kind.external()) {
+      throw new IllegalArgumentException("only a remote execution can be remote-acknowledged");
+    }
+    if (kind.external() && (this == STUDIO_EXITED || this == OWNER_EXITED)) {
+      throw new IllegalArgumentException("a Studio owner exit cannot settle an external execution");
+    }
+  }
 }

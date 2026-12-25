@@ -205,7 +205,7 @@ class ExecutionExitVirtualThreadPinningTest {
                     });
         assertTrue(acquired.await(10, TimeUnit.SECONDS), "file journal lock was not acquired");
         ExecutionExitJournalRecord record =
-            new ExecutionExitJournalRecord(
+            ExecutionExitFixtures.journalRecord(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -278,7 +278,7 @@ class ExecutionExitVirtualThreadPinningTest {
         lock.lock();
         lock.unlock();
         journal.write(
-            new ExecutionExitJournalRecord(
+            ExecutionExitFixtures.journalRecord(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -321,7 +321,7 @@ class ExecutionExitVirtualThreadPinningTest {
     }
 
     private static ExecutionExitFact fact() {
-      return new ExecutionExitFact(
+      return ExecutionExitFixtures.fact(
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),

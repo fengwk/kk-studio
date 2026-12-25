@@ -22,7 +22,7 @@ class ExecutionExitJournalRecordTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new ExecutionExitJournalRecord(
+            ExecutionExitFixtures.journalRecord(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -132,7 +132,7 @@ class ExecutionExitJournalRecordTest {
       UUID parentExecutionId,
       ExecutionExitState targetState,
       Instant confirmedAt) {
-    return new ExecutionExitJournalRecord(
+    return ExecutionExitFixtures.journalRecord(
         executionId,
         threadId,
         invocationId,

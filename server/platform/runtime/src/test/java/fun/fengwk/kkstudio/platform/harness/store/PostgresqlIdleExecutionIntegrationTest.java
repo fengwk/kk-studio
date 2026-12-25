@@ -15,7 +15,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -25,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -249,7 +249,7 @@ class PostgresqlIdleExecutionIntegrationTest {
               tx.threads().lock(root.threadId()).orElseThrow();
               return tx.exits()
                   .register(
-                      new ExecutionExitFact(
+                      ExecutionExitFixtures.fact(
                           UUID.randomUUID(),
                           root.threadId(),
                           UUID.randomUUID(),
@@ -288,7 +288,7 @@ class PostgresqlIdleExecutionIntegrationTest {
               var registered =
                   tx.exits()
                       .register(
-                          new ExecutionExitFact(
+                          ExecutionExitFixtures.fact(
                               UUID.randomUUID(),
                               root.threadId(),
                               UUID.randomUUID(),

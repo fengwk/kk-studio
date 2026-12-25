@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
@@ -28,7 +29,6 @@ import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport;
@@ -116,14 +116,17 @@ public final class ShellJobProcessor implements AutoCloseable {
         UUID localId = UUID.randomUUID();
         var local =
             lifecycle.begin(
-                new LocalExecutionIdentity(
+                new ExecutionIdentity(
                     localId,
                     snapshot.threadId(),
                     snapshot.turnStartEntryId(),
                     snapshot.id(),
                     1,
                     claim.leaseToken(),
-                    ExecutionExitKind.TOOL),
+                    ExecutionExitKind.TOOL,
+                    null,
+                    null,
+                    null),
                 () ->
                     store.transaction(
                         tx -> {
@@ -252,21 +255,22 @@ public final class ShellJobProcessor implements AutoCloseable {
           tx.exits()
               .register(
                   new ExecutionExitFact(
-                      job.id(),
-                      job.threadId(),
-                      job.turnStartEntryId(),
-                      job.id(),
-                      1,
-                      claim.leaseToken(),
-                      ExecutionExitKind.JOB,
-                      null,
-                      job.environmentId(),
+                      new ExecutionIdentity(
+                          job.id(),
+                          job.threadId(),
+                          job.turnStartEntryId(),
+                          job.id(),
+                          1,
+                          claim.leaseToken(),
+                          ExecutionExitKind.JOB,
+                          null,
+                          job.environmentId(),
+                          "process.exec"),
                       ExecutionExitState.UNCONFIRMED,
                       tx.now(),
                       null,
                       null,
-                      null,
-                      "process.exec"));
+                      null));
     }
     executions.ensureLeaseMargin(tx, claim, config);
     Duration remaining = Duration.between(tx.now(), job.deadlineAt());

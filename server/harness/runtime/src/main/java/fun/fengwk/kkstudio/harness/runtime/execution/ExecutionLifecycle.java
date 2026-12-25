@@ -3,10 +3,11 @@ package fun.fengwk.kkstudio.harness.runtime.execution;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
@@ -77,9 +78,13 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
 
   @Override
   public LocalExecutionHandle begin(
-      LocalExecutionIdentity identity, LocalExecutionRegistration registration) {
+      ExecutionIdentity identity, LocalExecutionRegistration registration) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(registration, "registration");
+    if (identity.kind() != ExecutionExitKind.DRIVER && identity.kind() != ExecutionExitKind.TOOL) {
+      throw new IllegalArgumentException(
+          "only a local DRIVER or TOOL execution has a physical lifecycle");
+    }
     Handle handle;
     lock.lock();
     try {
@@ -119,7 +124,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
       handle.registrationAbsent();
       return handle;
     }
-    if (!ExecutionExitJournalRecord.prepared(identity).matchesFactIdentity(registered)) {
+    if (!identity.equals(registered.identity())) {
       // 登记了与本代次不符的事实：不能把调用方的错误登记当成安全结论，保留物理句柄与目录锁。
       IllegalStateException mismatch =
           new IllegalStateException(
@@ -138,7 +143,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
    * <p>先在事务内取得该 Thread 锁再读取事实，使并发的登记提交与缺失判断串行化；Thread 已不存在时执行事实不可能存在。读取失败时保持未决， 绝不猜测登记结果。
    */
   private RegistrationLookup reconcileRegistration(
-      LocalExecutionIdentity identity, RuntimeException registrationFailure) {
+      ExecutionIdentity identity, RuntimeException registrationFailure) {
     try {
       return store.transaction(
           tx -> {
@@ -149,7 +154,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
             if (fact == null) {
               return RegistrationLookup.absent();
             }
-            if (!ExecutionExitJournalRecord.prepared(identity).matchesFactIdentity(fact)) {
+            if (!identity.equals(fact.identity())) {
               return RegistrationLookup.conflict();
             }
             return RegistrationLookup.present(fact);
@@ -278,7 +283,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
   /** 一次本地执行的物理句柄；结束方法幂等，只有第一次成功结束调用生效。 */
   private final class Handle implements LocalExecutionHandle {
 
-    private final LocalExecutionIdentity identity;
+    private final ExecutionIdentity identity;
     private final AtomicBoolean settled = new AtomicBoolean();
     private final Object bodyMonitor = new Object();
     private volatile ExecutionExitFact fact;
@@ -287,7 +292,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     private volatile Thread body;
     private boolean cancelRequested;
 
-    private Handle(LocalExecutionIdentity identity) {
+    private Handle(ExecutionIdentity identity) {
       this.identity = identity;
     }
 

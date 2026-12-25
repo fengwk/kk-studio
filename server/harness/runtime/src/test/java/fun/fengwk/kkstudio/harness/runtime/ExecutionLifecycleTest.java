@@ -14,8 +14,11 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalRecord;
@@ -28,7 +31,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 
 import java.io.IOException;
 import java.time.Clock;
@@ -76,7 +78,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void preparedIsDurableBeforeRegistrationAndProvenExitSettles() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     List<UUID> prepared = new ArrayList<>();
     LocalExecutionHandle handle =
         lifecycle.begin(
@@ -101,7 +103,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void registrationReturningNullIsNormalLostOwnershipAndCleansPreparedAfterResources() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> null);
 
     assertFalse(handle.registered());
@@ -116,7 +118,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void registrationFailureAfterCommitReconcilesUnderThreadLockAndConfirmsNotStarted() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle =
         lifecycle.begin(
             identity,
@@ -134,7 +136,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void registrationFailureWithoutFactKeepsPreparedUntilNotStarted() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle =
         lifecycle.begin(
             identity,
@@ -153,7 +155,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void duplicateExecutionIdCannotReplaceTheActivePhysicalHandle() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle first = lifecycle.begin(identity, () -> register(identity));
 
     assertThrows(
@@ -167,7 +169,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void drainUsesMonotonicDeadlineAndCancelsTheUnfinishedBody() throws Exception {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
     CountDownLatch attached = new CountDownLatch(1);
     CountDownLatch interrupted = new CountDownLatch(1);
@@ -218,7 +220,7 @@ class ExecutionLifecycleTest {
                 () ->
                     new DriverRegistry(
                         new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     assertThrows(IllegalStateException.class, () -> fresh.begin(identity, () -> null));
     assertTrue(journal.loadAll().records().isEmpty());
 
@@ -232,8 +234,32 @@ class ExecutionLifecycleTest {
   }
 
   @Test
+  void beginRejectsExecutionsWithoutLocalPhysicalLifecycle() {
+    EnvironmentId environmentId = new EnvironmentId(TestIds.id(8000));
+    int index = 0;
+    for (ExecutionExitKind rejected :
+        List.of(ExecutionExitKind.REMOTE, ExecutionExitKind.LOCAL_TURN, ExecutionExitKind.JOB)) {
+      ExecutionIdentity identity =
+          ExecutionExitFixtures.identity(
+              TestIds.id(4000 + index),
+              baseline.threadId(),
+              null,
+              TestIds.id(5000 + index),
+              1,
+              TestIds.id(6000 + index),
+              rejected,
+              rejected == ExecutionExitKind.REMOTE ? TestIds.id(7000 + index) : null,
+              environmentId,
+              null);
+      assertThrows(IllegalArgumentException.class, () -> lifecycle.begin(identity, () -> null));
+      index++;
+    }
+    assertTrue(journal.loadAll().records().isEmpty());
+  }
+
+  @Test
   void closeWithActivePhysicalHandleRetainsTheJournalLock() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
 
     lifecycle.close();
@@ -245,7 +271,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void exitNotProvenKeepsPreparedAndUnconfirmedFactUntilRestartRecovery() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
 
     handle.exitNotProven();
@@ -261,7 +287,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void cancelBeforeAttachIsRememberedAndRefusesTheBody() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
 
     handle.requestCancel();
@@ -281,7 +307,7 @@ class ExecutionLifecycleTest {
     assertFalse(absent.attachBody(Thread.currentThread()));
     absent.provenExit(ExecutionExitState.NOT_STARTED);
 
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle settled = lifecycle.begin(identity, () -> register(identity));
     assertTrue(settled.attachBody(Thread.currentThread()));
     settled.detachBody();
@@ -291,7 +317,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void provenExitRefusesWhileTheAttachedBodyIsStillAlive() throws Exception {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
     CountDownLatch running = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
@@ -324,7 +350,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void exitNotProvenKeepsALiveBodyInThePhysicalSetUntilItEnds() throws Exception {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
     CountDownLatch running = new CountDownLatch(1);
     Thread body =
@@ -362,7 +388,7 @@ class ExecutionLifecycleTest {
 
   @Test
   void registrationIdentityMismatchKeepsThePhysicalHandleAndJournalLock() {
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
 
     IllegalStateException mismatch =
         assertThrows(
@@ -396,7 +422,7 @@ class ExecutionLifecycleTest {
                     new DriverRegistry(
                         new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
     isolated.start();
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     AtomicInteger registrations = new AtomicInteger();
     store.resetTransactionCount();
 
@@ -428,7 +454,7 @@ class ExecutionLifecycleTest {
   @Test
   void uncertainRegistrationWithFailedLookupKeepsPreparedAndLock() {
     // 登记事务可能已提交，锁内 lookup 又失败：不能猜测 NOT_STARTED，PREPARED 与目录锁必须保留。
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     AtomicInteger transactions = new AtomicInteger();
     store.beforeTransaction =
         () -> {
@@ -468,7 +494,7 @@ class ExecutionLifecycleTest {
   @Test
   void identityConflictAfterUncertainRegistrationKeepsPreparedAndLock() {
     // 同一 executionId 已被其他 owner/attempt 登记：不确定结果不能确认或删除他人事实。
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     registerConflicting(identity);
     LocalExecutionHandle handle =
         lifecycle.begin(
@@ -497,7 +523,7 @@ class ExecutionLifecycleTest {
   @Test
   void interruptedDrainKeepsThePhysicalHandleAndRequestsCancel() throws Exception {
     // 排空等待被中断时必须返回真实未完成 ID、请求取消并保留物理句柄，不能把 active 清空。
-    LocalExecutionIdentity identity = identity();
+    ExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
     AtomicReference<LocalExecutionDrain> result = new AtomicReference<>();
     Thread drainThread =
@@ -536,9 +562,9 @@ class ExecutionLifecycleTest {
     assertEquals(ExecutionExitState.NOT_STARTED, stored(identity).state());
   }
 
-  private LocalExecutionIdentity identity() {
+  private ExecutionIdentity identity() {
     sequence++;
-    return new LocalExecutionIdentity(
+    return ExecutionExitFixtures.localIdentity(
         TestIds.id(1000 + sequence),
         baseline.threadId(),
         TestIds.id(2000 + sequence),
@@ -547,18 +573,17 @@ class ExecutionLifecycleTest {
         ExecutionExitKind.TOOL);
   }
 
-  private ExecutionExitFact register(LocalExecutionIdentity identity) {
+  private ExecutionExitFact register(ExecutionIdentity identity) {
     return registerWithInvocation(identity, identity.invocationId());
   }
 
-  private ExecutionExitFact registerWithInvocation(
-      LocalExecutionIdentity identity, UUID invocationId) {
+  private ExecutionExitFact registerWithInvocation(ExecutionIdentity identity, UUID invocationId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(identity.threadId());
           return tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       identity.executionId(),
                       identity.threadId(),
                       invocationId,
@@ -574,13 +599,13 @@ class ExecutionLifecycleTest {
         });
   }
 
-  private ExecutionExitFact registerConflicting(LocalExecutionIdentity identity) {
+  private ExecutionExitFact registerConflicting(ExecutionIdentity identity) {
     return store.transaction(
         tx -> {
           tx.threads().lock(identity.threadId());
           return tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       identity.executionId(),
                       identity.threadId(),
                       identity.invocationId(),
@@ -596,7 +621,7 @@ class ExecutionLifecycleTest {
         });
   }
 
-  private ExecutionExitFact stored(LocalExecutionIdentity identity) {
+  private ExecutionExitFact stored(ExecutionIdentity identity) {
     return store.transaction(tx -> tx.exits().find(identity.executionId())).orElseThrow();
   }
 

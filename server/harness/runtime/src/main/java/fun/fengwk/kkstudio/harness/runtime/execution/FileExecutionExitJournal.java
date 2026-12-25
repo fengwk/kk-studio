@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -133,7 +134,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       Path target = fileFor(record.executionId());
       ExecutionExitJournalRecord existing = readIfPresent(target);
       if (existing != null) {
-        if (!existing.sameIdentity(record)) {
+        if (!existing.identity().equals(record.identity())) {
           throw new ExecutionExitJournalConflictException(
               ExecutionExitJournalConflictException.Conflict.IDENTITY,
               "execution exit journal identity conflict for " + record.executionId());
@@ -374,28 +375,29 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
 
   private static String encode(ExecutionExitJournalRecord record) {
     ObjectNode node = MAPPER.createObjectNode();
-    node.put("executionId", record.executionId().toString());
-    node.put("threadId", record.threadId().toString());
-    if (record.turnStartEntryId() == null) {
+    ExecutionIdentity identity = record.identity();
+    node.put("executionId", identity.executionId().toString());
+    node.put("threadId", identity.threadId().toString());
+    if (identity.turnStartEntryId() == null) {
       node.putNull("turnStartEntryId");
     } else {
-      node.put("turnStartEntryId", record.turnStartEntryId().toString());
+      node.put("turnStartEntryId", identity.turnStartEntryId().toString());
     }
-    node.put("invocationId", record.invocationId().toString());
-    node.put("attempt", record.attempt());
-    node.put("ownerLeaseToken", record.ownerLeaseToken().toString());
-    node.put("kind", record.kind().name());
-    if (record.parentExecutionId() == null) {
+    node.put("invocationId", identity.invocationId().toString());
+    node.put("attempt", identity.attempt());
+    node.put("ownerLeaseToken", identity.ownerLeaseToken().toString());
+    node.put("kind", identity.kind().name());
+    if (identity.parentExecutionId() == null) {
       node.putNull("parentExecutionId");
     } else {
-      node.put("parentExecutionId", record.parentExecutionId().toString());
+      node.put("parentExecutionId", identity.parentExecutionId().toString());
     }
-    if (record.environmentId() == null) {
+    if (identity.environmentId() == null) {
       node.putNull("environmentId");
     } else {
-      node.put("environmentId", record.environmentId().toString());
+      node.put("environmentId", identity.environmentId().toString());
     }
-    node.put("capability", record.capability());
+    node.put("capability", identity.capability());
     node.put("stage", record.stage().name());
     if (record.targetState() == null) {
       node.putNull("targetState");
@@ -449,19 +451,20 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
             ? null
             : Instant.parse(text(confirmedNode, "confirmedAt"));
     return new ExecutionExitJournalRecord(
-        uuid(node.get("executionId"), "executionId"),
-        uuid(node.get("threadId"), "threadId"),
-        turnStartEntryId,
-        uuid(node.get("invocationId"), "invocationId"),
-        attemptNode.intValue(),
-        uuid(node.get("ownerLeaseToken"), "ownerLeaseToken"),
-        ExecutionExitKind.valueOf(text(node.get("kind"), "kind")),
-        parent,
-        environmentId,
+        new ExecutionIdentity(
+            uuid(node.get("executionId"), "executionId"),
+            uuid(node.get("threadId"), "threadId"),
+            turnStartEntryId,
+            uuid(node.get("invocationId"), "invocationId"),
+            attemptNode.intValue(),
+            uuid(node.get("ownerLeaseToken"), "ownerLeaseToken"),
+            ExecutionExitKind.valueOf(text(node.get("kind"), "kind")),
+            parent,
+            environmentId,
+            capability),
         ExecutionExitJournalStage.valueOf(text(node.get("stage"), "stage")),
         targetState,
-        confirmedAt,
-        capability);
+        confirmedAt);
   }
 
   private static UUID uuid(JsonNode node, String name) {

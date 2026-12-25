@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -173,21 +174,22 @@ final class PostgresqlHarnessRows {
   static final RowMapper<ExecutionExitFact> EXECUTION_EXIT =
       (resultSet, rowNumber) ->
           new ExecutionExitFact(
-              uuid(resultSet, "execution_id"),
-              uuid(resultSet, "thread_id"),
-              nullableUuid(resultSet, "turn_start_entry_id"),
-              uuid(resultSet, "invocation_id"),
-              resultSet.getInt("attempt"),
-              resultSet.getObject("owner_lease_token", UUID.class),
-              ExecutionExitKind.valueOf(resultSet.getString("kind")),
-              nullableUuid(resultSet, "parent_execution_id"),
-              nullableEnvironmentId(resultSet.getObject("environment_id")),
+              new ExecutionIdentity(
+                  uuid(resultSet, "execution_id"),
+                  uuid(resultSet, "thread_id"),
+                  nullableUuid(resultSet, "turn_start_entry_id"),
+                  uuid(resultSet, "invocation_id"),
+                  resultSet.getInt("attempt"),
+                  resultSet.getObject("owner_lease_token", UUID.class),
+                  ExecutionExitKind.valueOf(resultSet.getString("kind")),
+                  nullableUuid(resultSet, "parent_execution_id"),
+                  nullableEnvironmentId(resultSet.getObject("environment_id")),
+                  resultSet.getString("capability")),
               ExecutionExitState.valueOf(resultSet.getString("status")),
               instant(resultSet, "created_at"),
               nullableInstant(resultSet, "confirmed_at"),
               nullableInstant(resultSet, "abandoned_at"),
-              nullableInstant(resultSet, "access_revoked_at"),
-              resultSet.getString("capability"));
+              nullableInstant(resultSet, "access_revoked_at"));
 
   static final RowMapper<EnvironmentToolWaitRow> ENVIRONMENT_TOOL_WAIT =
       (resultSet, rowNumber) ->

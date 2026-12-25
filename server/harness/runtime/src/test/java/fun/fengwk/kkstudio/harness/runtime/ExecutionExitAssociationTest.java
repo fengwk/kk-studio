@@ -79,7 +79,7 @@ class ExecutionExitAssociationTest {
                   EnvironmentId.of(TestIds.id(107)));
             });
     assertEquals(parent.turnStartEntryId(), remote.turnStartEntryId());
-    assertFalse(parent.sameIdentity(remote));
+    assertFalse(parent.identity().equals(remote.identity()));
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
