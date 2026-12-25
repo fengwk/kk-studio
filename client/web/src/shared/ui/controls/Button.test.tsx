@@ -78,7 +78,7 @@ describe('Button', () => {
   })
 
   it('ensures authoritative loading wins even when caller passes aria-busy="false"', () => {
-    // 回归验证：展开 rest 必须在权威 computed aria-busy 之前，caller 的 aria-busy="false" 不得覆盖 loading=true
+    // 展开 rest 必须在权威 computed aria-busy 之前，caller 的 aria-busy="false" 不得覆盖 loading=true
     render(
       <Button loading aria-busy="false">
         权威加载

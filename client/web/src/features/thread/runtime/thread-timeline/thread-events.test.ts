@@ -1114,7 +1114,7 @@ describe('buildThreadEventTimeline', () => {
   })
 
   it('projects active model attempt failure with full failure DTO in rawJson and complete failure details', () => {
-    // 意图：验证 synthetic MODEL_ATTEMPT_FAILURE 的 rawJson 不再为 null，且包含完整的 failure DTO 与 partial text/thinking。
+    // 意图：验证 synthetic MODEL_ATTEMPT_FAILURE 的 rawJson 包含完整的 failure DTO 与 partial text/thinking。
     const entries = [
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
     ]

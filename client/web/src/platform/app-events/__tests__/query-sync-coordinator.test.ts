@@ -53,7 +53,7 @@ describe('coordinateQuerySync', () => {
   })
 
   it('starts a new reconciliation in the microtask after a clean pass', async () => {
-    // Re-enter after the run ends but before promise-finally cleanup used to run.
+    // Re-enter after the run ends but before promise-finally cleanup runs.
     const client = new QueryClient()
     let followup!: Promise<void>
     const firstResult = {

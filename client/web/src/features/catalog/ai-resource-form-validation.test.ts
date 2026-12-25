@@ -518,7 +518,7 @@ describe('ai-resource-form-validation', () => {
       expect(toUserFacingErrorMessage(error)).toMatch(expected)
     })
 
-    // 测试意图：普通 Error 只服务本地表单校验；带状态码字样的文本不再被当成 HTTP 失败。
+    // 测试意图：普通 Error 只服务本地表单校验；带状态码字样的文本也不视为 HTTP 失败。
     it('does not classify plain error text as an HTTP failure', () => {
       expect(toUserFacingErrorMessage(new Error('401 Unauthorized'))).toBe(
         '保存失败，请检查必填项后重试',

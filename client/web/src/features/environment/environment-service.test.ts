@@ -22,7 +22,7 @@ const apiRequest = vi.mocked(request)
 afterEach(() => apiRequest.mockReset())
 
 describe('environmentService', () => {
-  /** 测试意图：创建请求一次提交完整卡片属性，不再有第二套安装设置。 */
+  /** 测试意图：创建请求一次提交完整卡片属性。 */
   it('creates a full environment card', async () => {
     const card = testEnvironment({ name: 'dev' })
     apiRequest.mockResolvedValue(card)

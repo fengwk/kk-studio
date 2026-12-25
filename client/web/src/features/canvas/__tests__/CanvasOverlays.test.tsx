@@ -282,7 +282,7 @@ describe('CanvasOverlays localized text', () => {
   })
 
   it('shows the localized storage hint verbatim instead of a raw exception or message template', () => {
-    // 意图：存储不可用直接展示已本地化的提示，不再把底层异常文本塞进模板。
+    // 意图：存储不可用直接展示已本地化的提示，不向模板填入底层异常文本。
     setLocale('zh-CN')
     const base = createFakeController()
     const view = renderOverlays(createFakeController({

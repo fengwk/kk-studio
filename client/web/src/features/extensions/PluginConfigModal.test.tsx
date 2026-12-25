@@ -699,7 +699,7 @@ describe('PluginConfigModal', () => {
 
     expect(request).not.toHaveBeenCalled()
 
-    // 修复后提交的必须是用户刚输入的值。
+    // 再次提交时发送用户刚输入的值。
     fireEvent.change(screen.getByRole('textbox', { name: 'decimal' }), {
       target: { value: '-2.500000' },
     })

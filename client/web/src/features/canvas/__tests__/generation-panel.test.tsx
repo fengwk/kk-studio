@@ -706,7 +706,7 @@ describe('Canvas generic generation panel', () => {
     view.unmount()
   })
 
-  it('I11 参数 JSON 双向同步与非法输入防御：打开时同步最新值，表单修改联动，非法 JSON 绝不覆盖表单', async () => {
+  it('参数 JSON 双向同步与非法输入防御：打开时同步最新值，表单修改联动，非法 JSON 绝不覆盖表单', async () => {
     const view = renderPanel(null, models)
 
     // 1. 展开参数 JSON：初始化展示当前参数
@@ -741,7 +741,7 @@ describe('Canvas generic generation panel', () => {
     view.unmount()
   })
 
-  it('I11: 合法到非法部分输入保留草稿、外部 config 更新不覆盖 dirty、收起重开重置权威/修正输入有效', async () => {
+  it('合法到非法部分输入保留草稿、外部 config 更新不覆盖 dirty、收起重开重置权威/修正输入有效', async () => {
     const view = renderPanel(null, models)
 
     // 1. 展开参数 JSON
@@ -893,7 +893,7 @@ describe('Canvas generic generation panel', () => {
     view.unmount()
   })
 
-  it('I06: 未决记录异常展示、确认放弃弹窗与状态恢复', async () => {
+  it('未决记录异常展示、确认放弃弹窗与状态恢复', async () => {
     const corruptRaw = 'corrupt-raw-json-data'
     const targetId = NODE_TARGET
     const storageKey = getPendingRunStorageKey('user-1', CANVAS_ID, targetId)

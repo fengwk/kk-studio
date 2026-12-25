@@ -11,9 +11,9 @@ import type {
 } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 /**
- * 390 宽 Composer 控件行回归基座：`?locale=zh-CN|en-US`。
+ * 390 宽 Composer 控件行基座：`?locale=zh-CN|en-US`。
  *
- * 模型名与 variant 后缀使用 R2-9 截图中的真实值（`gpt-mock-large (default)`），
+ * 模型名与 variant 后缀使用固定示例值（`gpt-mock-large (default)`），
  * 用来验证窄屏下模型仍保留可辨认的前缀。
  * 页面只铺满视口，不加额外内边距，使 Composer 的行宽与真实 Thread 面板一致。
  */

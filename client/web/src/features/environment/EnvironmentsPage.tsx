@@ -111,7 +111,7 @@ export function EnvironmentsPage() {
   const environmentsQuery = useQuery(ownEnvironmentsQuery)
 
   // 环境事实（注册表与连接租约，含心跳续租、断线与注销）由服务端在提交后推送 changed：
-  // 只提示回读权威列表，因此不再用固定轮询掩盖状态变化；订阅建立（首订与重连重订阅）
+  // 只触发回读权威列表，不做固定轮询；订阅建立（首订与重连重订阅）
   // 与 resync 同样回读，关闭断线窗口。
   useResourceSync({ kind: 'environments' }, {
     sync: invalidateEnvironments,

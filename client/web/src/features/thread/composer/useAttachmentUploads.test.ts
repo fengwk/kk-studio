@@ -219,7 +219,7 @@ describe('Attachment uploads lifecycle & safety', () => {
     expect(service.uploadFile).toHaveBeenCalledTimes(2)
   })
 
-  describe('H06: Worker hashing error handling & abort', () => {
+  describe('Worker hashing error handling & abort', () => {
     it('rejects all pending promises and recreates worker on fatal error event', async () => {
       // 测试意图：验证 Worker 运行时 error 发生时拒绝所有等待中的 hash Promise，并清理 terminate 重新实例化
       let workerInstanceCount = 0
@@ -380,7 +380,7 @@ describe('Attachment uploads lifecycle & safety', () => {
     })
   })
 
-  describe('H07: AbortController per upload and unmount cleanup contracts', () => {
+  describe('AbortController per upload and unmount cleanup contracts', () => {
     it('aborts active upload fetch when releaseUpload is called', async () => {
       // 测试意图：验证用户主动移除附件时通过 AbortController 真正中断在途 PUT 请求
       let capturedSignal: AbortSignal | undefined
@@ -481,7 +481,7 @@ describe('Attachment uploads lifecycle & safety', () => {
     })
   })
 
-  describe('H03: Ambiguous complete retention, reload restoration & retry', () => {
+  describe('Ambiguous complete retention, reload restoration & retry', () => {
     it('classifies 5xx/408/429 and network errors as ambiguous outcome', () => {
       // 测试意图：验证 isAmbiguousUploadOutcome 对网络异常、5xx、408、429 正确定位为结果未知
       expect(isAmbiguousUploadOutcome(new ApiError('network down'))).toBe(true)

@@ -2191,7 +2191,7 @@ describe('useCanvasController real snapshot runtime', () => {
     const { result: reopened } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
     await waitFor(() => expect(reopened.current.state.drafts[NODE_NOTE]?.text?.markdown).toBe('persisted draft'))
 
-    // 关键回归：已落盘草稿没有被“空状态 diff”删除。
+    // 已落盘草稿不被“空状态 diff”删除。
     const stored = await loadCanvasDrafts(CANVAS_ID, { userId: USER_ID, viewSlot: 0 })
     expect(stored[NODE_NOTE]?.text?.markdown).toBe('persisted draft')
     await waitFor(() => expect(reopened.current.snapshot?.document.id).toBe(CANVAS_ID))
@@ -2282,7 +2282,7 @@ describe('useCanvasController real snapshot runtime', () => {
     await waitFor(() => expect(result.current.state.conflictMessage).toBeNull())
   })
 
-  it('I03 保存状态 fail-closed：草稿落盘失败时不推进基线，维持 dirty 状态与 storageError', async () => {
+  it('保存状态 fail-closed：草稿落盘失败时不推进基线，维持 dirty 状态与 storageError', async () => {
     const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
     await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
 
@@ -2307,7 +2307,7 @@ describe('useCanvasController real snapshot runtime', () => {
     expect(result.current.state.draftPersistPending).toBe(false)
   })
 
-  it('I04 变换批次递增世代并携带世代 ACK，落盘 ACK 只精准清除对应世代', async () => {
+  it('变换批次递增世代并携带世代 ACK，落盘 ACK 只精准清除对应世代', async () => {
     const release = deferred<CanvasPatchDTO>()
     vi.mocked(postCanvasCommands).mockImplementationOnce(async (_canvasId, request) => {
       commands.push(request)

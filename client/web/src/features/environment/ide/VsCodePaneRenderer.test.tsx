@@ -727,7 +727,7 @@ describe('VsCodePaneRenderer', () => {
     expect(onTitleChange).toHaveBeenLastCalledWith('VS Code · dev-box')
   })
 
-  // 意图：验证 New Window 的 postMessage 保留同源/source/epoch 校验，并走统一 open 路径（不再调用 openBeside）。
+  // 意图：验证 New Window 的 postMessage 校验同源/source/epoch，并通过 open 路径打开。
   it('validates postMessage source/origin/epoch and routes new-window through open instead of openBeside', async () => {
     const open = vi.fn()
     const openBeside = vi.fn()

@@ -256,7 +256,7 @@ describe('thread realtime state', () => {
     expect(parseRealtimeToolPartial({ ...base, eventId: 7 })).toBeNull()
     expect(parseRealtimeToolPartial({ ...base, eventId: 'not-a-uuid' })).toBeNull()
     expect(parseRealtimeToolPartial({ ...base, eventId: '1-2-3-4-5' })).toBeNull()
-    // H09: eventId 必须是规范全小写 canonical UUID：大写或大小写混合变体必须严格拒绝。
+    // eventId 必须是规范全小写 canonical UUID：大写或大小写混合变体必须严格拒绝。
     expect(parseRealtimeToolPartial({ ...base, eventId: DEFAULT_PARTIAL_EVENT_ID.toUpperCase() })).toBeNull()
     expect(parseRealtimeToolPartial({ ...base, eventId: '00000000-0000-4000-8000-0000000000E1' })).toBeNull()
     expect(parseRealtimeToolPartial({ ...base, eventId: 'A0000000-0000-4000-8000-000000000001' })).toBeNull()
@@ -760,13 +760,13 @@ describe('thread realtime state', () => {
       ...event(1, 'TEXT_DELTA', 'x'),
       createdAt: 42,
     })).toBeNull()
-    // 顶层是数组 JSON：非 record 拒绝（L97）。
+    // 顶层是数组 JSON：非 record 拒绝。
     expect(parseRealtimeModelDelta('[{"a":1}]')).toBeNull()
   })
 
   it('merges tool-call identity fragments from an empty base and skips duplicate tail blocks', () => {
     // 新 draft 的 identity 从空字符串起步：第一块只有 name 时 id 保持空，
-    // 后续同 index 的完整 id/name 以 grow-only 方式合并（L291 空 current 分支）。
+    // 后续同 index 的完整 id/name 以 grow-only 方式合并。
     const first = parseRealtimeModelDelta(toolCallEvent(1, {
       index: 0,
       id: null,

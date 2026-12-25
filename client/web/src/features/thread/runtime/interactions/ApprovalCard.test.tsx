@@ -201,7 +201,7 @@ it('409 围栏不可重试且保留参数和拒绝按钮的 danger 语义', asyn
 })
 
 it('普通 Error 文本中的 409 不构成结构化冲突', async () => {
-  // 测试意图：只有 ApiError(status=409) 触发不可恢复围栏，响应文本不再参与判断。
+  // 测试意图：只有 ApiError(status=409) 触发不可恢复围栏，响应文本不参与判断。
   vi.spyOn(harnessService, 'decideApproval').mockRejectedValue(new Error('409 stale transport'))
   render(<ApprovalCard {...props} />, { wrapper })
   fireEvent.click(screen.getByRole('button', { name: '允许' }))

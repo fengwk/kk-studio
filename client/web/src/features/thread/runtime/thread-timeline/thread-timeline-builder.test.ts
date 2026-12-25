@@ -469,7 +469,7 @@ describe('thread timeline edge branches', () => {
 
   it('skips overlay projection for non-tool-call messages and malformed approvals', () => {
     // durable tool result 消息（phase 'result'）不在 invocation overlay 匹配范围
-    // （L313-314 只处理 phase 'call' 的 tool 消息），不会因此抛出或篡改。
+    // （overlay 只处理 phase 'call' 的 tool 消息），不会因此抛出或篡改。
     const invocation: ToolInvocationDTO = {
       id: 'inv-1',
       threadId: 'thread-1',

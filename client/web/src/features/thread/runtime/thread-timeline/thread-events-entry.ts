@@ -362,7 +362,7 @@ function projectMessageRecord(
     ...base,
     kind,
     status: 'completed',
-    // 标题用消息真实角色（USER/ASSISTANT/TOOL/SYSTEM），不再被 entryType 覆盖成 "MESSAGE"。
+    // 标题取消息真实角色（USER/ASSISTANT/TOOL/SYSTEM）。
     title: role,
     summary: summarizeField(text, role),
     details: withTime([

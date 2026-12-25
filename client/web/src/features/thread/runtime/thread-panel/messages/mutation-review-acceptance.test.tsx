@@ -255,7 +255,7 @@ describe('Slice F 审查与审批组件验收测试', () => {
 
     const { container } = render(<ToolMessageBlock message={reviewedCallMsg} />)
 
-    // 多条目在 Header 上表现为变更数量，不再逐条展开输入。
+    // 多条目在 Header 上显示变更数量，不逐条展开输入。
     expect(container.querySelector('.thread-tool-summary-detail'))
       .toHaveTextContent('/src/App.tsx [2 changes]')
     expect(container.querySelectorAll('.thread-tool-preview-input-block')).toHaveLength(0)
@@ -1503,7 +1503,7 @@ describe('待审批 mutation 的冻结审查材料只出现一次', () => {
     expect(container.querySelectorAll('.thread-tool-preview-body.is-edit')).toHaveLength(1)
   })
 
-  it('审批卡可见时 write 工具卡不再重复冻结正文，无卡的只读记录保留冻结 diff', () => {
+  it('审批卡可见时 write 工具卡不重复展示冻结正文，无卡的只读记录保留冻结 diff', () => {
     const message = pendingMutation('write', 'inv-write-card', writeArguments, writeReview)
     const { container, rerender } = render(
       rootPaneView(

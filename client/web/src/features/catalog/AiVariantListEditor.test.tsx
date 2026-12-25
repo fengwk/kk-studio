@@ -63,7 +63,7 @@ describe('VariantListEditor model cache state', () => {
     const user = userEvent.setup()
     render(<Editor modelCapabilities={capabilities('CONFIGURABLE', ['NONE', 'SHORT', 'LONG'], 'SHORT')} />)
 
-    // 摘要行不再存在：状态只由字段自身表达。
+    // 状态只由字段自身表达。
     expect(screen.queryByText(/自动缓存/)).not.toBeInTheDocument()
     expect(screen.queryByText(/服务商默认值/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '提示缓存留存 1' }))

@@ -979,7 +979,7 @@ describe('decodeServerMessage', () => {
         JSON.stringify({ ...interactionsChanged, cursor: '0' }),
       ),
     ).toBeNull()
-    // 旧 thread-tree changed 组合不再是合法 wire 消息。
+    // thread-tree changed 的 data 缺少必需字段时不是合法 wire 消息。
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: treeResource, name: 'changed', data: {},
     }))).toBeNull()
@@ -1090,7 +1090,7 @@ describe('backend wire samples', () => {
         `{"type":"subscribed","resource":{"kind":"thread-tree","id":"${THREAD_ID}"},"cursor":"${cursor}"}`,
       ),
     ).toEqual({ type: 'subscribed', resource: { kind: 'thread-tree', id: THREAD_ID }, cursor })
-    // 旧资源名不再被客户端接受。
+    // 未定义的资源名不被客户端接受。
     expect(decodeServerMessage(
       `{"type":"event","resource":{"kind":"tree","id":"${THREAD_ID}"},"name":"changed","data":{}}`,
     )).toBeNull()

@@ -132,7 +132,7 @@ describe('useHarnessThreadRealtime', () => {
         body: { invocationId: 'inv-1', attempt: 1 },
       }),
     )
-    // ACK 只用于追帧，不再触发 snapshot HTTP 或 query invalidation。
+    // ACK 只用于追帧，不触发 snapshot HTTP 或 query invalidation。
     expect(invalidate).not.toHaveBeenCalled()
     expect(requestStreamCatchup).toHaveBeenCalledTimes(1)
 
@@ -671,7 +671,7 @@ describe('useHarnessThreadRealtime', () => {
     // 空 eventId 与非 canonical eventId 的 partial 一律被拒绝：只保留后续合法事件。
     emitRealtime(sockets, toolPartial('bad', 'inv-tool-1', 1, ''))
     emitRealtime(sockets, toolPartial('bad', 'inv-tool-1', 1, 'not-a-uuid'))
-    // H09: 大写与混合大小写 UUID 亦被拒绝（只允许小写规范 canonical UUID）
+    // 大写与混合大小写 UUID 亦被拒绝（只允许小写规范 canonical UUID）
     emitRealtime(sockets, toolPartial('bad-upper', 'inv-tool-1', 1, '44444444-4444-4444-8444-44444444444A'))
     emitRealtime(sockets, toolPartial('bad-mixed', 'inv-tool-1', 1, '44444444-4444-4444-8444-44444444444B'))
     emitRealtime(sockets, toolPartial('ok', 'inv-tool-1', 1, '44444444-4444-4444-8444-444444444444'))
@@ -1325,7 +1325,7 @@ describe('useHarnessThreadRealtime', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(result.current?.modelStream).toMatchObject({ text: 'durable done', status: 'done' })
-      // 终态投影后 gap 已清空（L104）：再等一个恢复窗口，确认没有新的 refetch。
+      // 终态投影后 gap 已清空：再等一个恢复窗口，确认没有新的 refetch。
       const callsAfterTerminal = invalidate.mock.calls.length
       await act(async () => {
         await vi.advanceTimersByTimeAsync(600)
@@ -1346,7 +1346,7 @@ describe('useHarnessThreadRealtime', () => {
       })
       sockets.openLatest()
 
-      // gapRef 已在非 streaming 分支置位（L104 行内条件全部满足）：
+      // gapRef 在非 streaming 分支置位：
       // 先有 gap delta（record gap），再让终态 snapshot 的 sequence 赶上
       // gap.sequence，走「gap != null 且 snapshot.sequence >= gap.sequence」清理。
       emitRealtime(sockets, realtime(3, 'missing'))

@@ -33,7 +33,7 @@ describe('MessageList tool renderer dispatch', () => {
   })
 
   it('does not pair a tool call and result by tool name when both toolCallIds are absent', () => {
-    // 没有调用身份时不再按工具名粗配，避免把无关结果并进同一张卡片。
+    // 没有调用身份时不按工具名配对，避免把无关结果并进同一张卡片。
     const call: ToolDialogueMessage = {
       ...message,
       id: 'call-no-id',

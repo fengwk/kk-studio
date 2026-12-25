@@ -86,7 +86,7 @@ describe('model create kind tabs', () => {
     expect(within(panel).getByRole('region', { name: '基本信息' })).toBeInTheDocument()
   })
 
-  // 测试意图：点击与方向键/Home 都切换资源类型（选中态与焦点一起移动），不再需要逐个 Tab。
+  // 测试意图：点击与方向键/Home 都切换资源类型，选中态与焦点一起移动。
   it('switches kind by click and arrow keys, moving focus and the panel with it', async () => {
     setLocale('zh-CN')
     const user = userEvent.setup()

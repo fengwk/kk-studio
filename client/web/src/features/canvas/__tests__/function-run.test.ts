@@ -167,7 +167,7 @@ describe('patchSnapshotRun basis-CAS', () => {
   })
 })
 
-describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () => {
+describe('Function Run 幂等 Attempt 全量持久化与重试对账', () => {
   const userId = 'user-1'
   const canvasId = CANVAS_ID
   const nodeId = NODE_FN
@@ -1097,7 +1097,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
   })
 
   it('用户提示按当前 locale 从 canvas catalog 生成', async () => {
-    // 意图：运行提示不再硬编码中文；同一路径在英文 locale 下必须给出英文指引。
+    // 意图：运行提示按 locale 生成，英文 locale 下给出英文指引。
     cleanupTestStorage()
     setLocale('en-US')
     const { result, setToast } = setupHook({ resolveFunctionVersion: () => null })

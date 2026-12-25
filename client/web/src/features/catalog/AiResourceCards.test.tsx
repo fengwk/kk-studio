@@ -326,11 +326,11 @@ describe('AI resource cards', () => {
     expect(screen.getByText('180 秒')).toBeInTheDocument()
     expect(screen.getByText('1500 毫秒')).toBeInTheDocument()
     expect(screen.getByText('已配置')).toBeInTheDocument()
-    // 端点标签复用表单字段文案，不再单独定义裸“URL”。
+    // 端点标签复用表单字段文案“基础 URL”。
     expect(screen.getByText('基础 URL')).toBeInTheDocument()
     expect(screen.queryByText('URL')).toBeNull()
 
-    // 超时与空闲与其它元信息一样各占一行，共用卡片标签列（不再是一行两项）。
+    // 超时与空闲与其它元信息一样各占一行，共用卡片标签列。
     const card = screen.getByRole('heading', { level: 3 }).closest('article')
     expect(card?.querySelectorAll('.resource-card-pairs')).toHaveLength(0)
     expect(

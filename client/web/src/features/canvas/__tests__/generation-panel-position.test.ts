@@ -71,7 +71,7 @@ describe('generationPanelPosition', () => {
   })
 
   it('uses the larger vertical space instead of clamping a marginal below placement over the node', () => {
-    // Regression geometry from OpenCLI at 1266px: below is comfortable but much smaller than above.
+    // Geometry at 1266px: below is comfortable but much smaller than above.
     expect(generationPanelPosition({
       node: { x: 875, y: 204, width: 296, height: 241 },
       viewport: { x: 0, y: 0, zoom: 1 },

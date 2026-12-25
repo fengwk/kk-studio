@@ -125,7 +125,7 @@ describe('ResourceCard', () => {
     // 0 是真实数值，原样显示。
     expect(screen.getByText('0')).toBeInTheDocument()
 
-    // ReactNode 值保留自身无障碍语义，不再叠加 title 提示。
+    // ReactNode 值保留自身无障碍语义，不叠加 title 提示。
     const node = screen.getByLabelText('缺少 Agent')
     expect(node).toBeInTheDocument()
     expect(node).not.toHaveAttribute('title')

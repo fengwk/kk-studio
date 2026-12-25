@@ -1,7 +1,7 @@
 import { expect, test } from './fixture'
 
 /**
- * H 切片浏览器回归：真实 React MessageList + 现行 styles，验证完整成功压缩摘要系统卡片。
+ * 压缩摘要浏览器测试：真实 React MessageList + 现行 styles，验证完整成功压缩摘要系统卡片。
  * 覆盖 desktop/mobile、默认 0 行、展开完整正文与保留标签逐行、普通 Markdown、
  * 安全 HTML 不执行/不请求、展开后无内部滚动区与刷新展开稳定。
  */

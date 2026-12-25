@@ -13,7 +13,7 @@ const harnessLocale: AppLocale = harnessParams.get('locale') === 'en-US' ? 'en-U
 setLocale(harnessLocale)
 
 /**
- * 视觉矩阵用的长失败原因：超过旧实现 120 码点的截断阈值，且带有不可断的
+ * 视觉矩阵用的长失败原因：长度超过 120 码点，且带有不可断的
  * 对象名，用来验证提示条换行后仍完整可读而不是被省略。
  */
 const LONG_UPLOAD_FAILURE_REASON: Record<AppLocale, string> = {
@@ -33,9 +33,9 @@ declare global {
 }
 window.imageUploadTestResult = { request: null, uploaded: null }
 
-/** 浏览器回归可控失败开关：下一次 reserve 在延迟后失败，便于在异步失败前发起 IME 组合。 */
+/** 可控失败开关：下一次 reserve 在延迟后失败，便于在异步失败前发起 IME 组合。 */
 let failNextUpload = false
-/** 下一次失败使用的服务端原因；默认沿用回归用例的短原因。 */
+/** 下一次失败使用的服务端原因；默认沿用测试用例的短原因。 */
 let nextUploadFailureReason = 'reserve unavailable'
 let uploadCounter = 0
 
