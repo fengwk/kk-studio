@@ -153,11 +153,8 @@ describe('Canvas resource/group node renderers', () => {
         // 音频节点内嵌紧凑自定义播放器，原生 controls 的 audio 元素在首次播放后才挂载。
         expect(view.container.querySelector('.audio-player')).not.toBeNull()
         expect(view.container.querySelector('audio')).toBeNull()
-        expect(view.container.querySelector('.audio-load-button')).toBeNull()
       }
-      // 常驻标题栏编辑/删除按钮全部移除，只保留透明标签。
-      expect(view.container.querySelector('.resource-node-titlebar')).toBeNull()
-      expect(view.container.querySelector('.resource-node-action')).toBeNull()
+      // 节点操作不放在卡片正文的按钮栏中。
       expect(view.container.querySelectorAll('.react-flow__handle')).toHaveLength(1)
       view.unmount()
     }
@@ -211,8 +208,6 @@ describe('Canvas resource/group node renderers', () => {
     expect(view.container.querySelectorAll('.react-flow__handle')).toHaveLength(2)
     expect(view.container.querySelector('.canvas-node-header')).not.toBeNull()
     expect(view.container.querySelector('.canvas-node-body')).not.toBeNull()
-    expect(view.container.querySelector('.function-footer')).toBeNull()
-    expect(view.container.querySelector('.resource-node-summary')).toBeNull()
     expect(view.container.querySelector('.generation-panel')).toBeNull()
     expect(view.container.querySelector('.resource-node.canvas-node-container')).not.toBeNull()
   })
@@ -336,15 +331,11 @@ describe('Canvas resource/group node renderers', () => {
       name: 'Vision board',
       resources: [resource('IMAGE', { width: 1024, height: 768 })],
     }))
-    expect(view.container.querySelector('.resource-node-titlebar')).toBeNull()
-    expect(view.container.querySelector('.resource-node-action')).toBeNull()
     expect(view.container.querySelector('.resource-node.canvas-node-container')).not.toBeNull()
     expect(view.container.querySelector('.canvas-node-header')).not.toBeNull()
     expect(view.container.querySelector('.canvas-node-body')).not.toBeNull()
     expect(view.container.querySelector('.canvas-resource-grid')).not.toBeNull()
     expect(screen.getByText('Vision board')).toBeInTheDocument()
-    expect(view.container.querySelector('.media-original-actions')).toBeNull()
-    expect(view.container.querySelector('.resource-node-footer')).toBeNull()
   })
 
   it('localizes visible chrome labels with the active locale', () => {

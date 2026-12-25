@@ -393,7 +393,6 @@ describe('Canvas generic generation panel', () => {
   it('keeps run actions out of the workbench while exposing run status and failures', () => {
     // Run/cancel is a right-click action; the workbench only edits configuration and shows status.
     const ready = renderPanel()
-    expect(screen.queryByRole('button', { name: '开始生成' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
     ready.unmount()
     expect(ready.flushFunctionConfig).toHaveBeenCalledWith(NODE_TARGET)

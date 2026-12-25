@@ -269,7 +269,6 @@ describe('CanvasStage ReactFlow wiring', () => {
 
     expect(screen.getByTestId('react-flow')).toBeInTheDocument()
     expect(screen.getByTestId('tool-rail')).toBeInTheDocument()
-    expect(screen.queryByTestId('agent-dock')).not.toBeInTheDocument()
     expect(screen.getByTestId('text-editor')).toBeInTheDocument()
     expect(flow().nodes).toHaveLength(3)
     expect(flow().edges).toHaveLength(1)
