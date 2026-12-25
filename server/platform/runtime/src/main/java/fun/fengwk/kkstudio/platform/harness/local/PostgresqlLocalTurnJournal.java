@@ -588,9 +588,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation, CommitOptions options) {
     return store.transaction(
         tx -> {
-          if (route != null) {
-            requireRoute(tx, route);
-          }
           var local = tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
           var initial = local.find(claim.target().id()).orElseThrow(ClaimLostSignal::new);
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
@@ -606,6 +603,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
+          // Daemon admission locks the environment before its connection row; take the row last.
+          if (route != null) {
+            requireRoute(tx, route);
+          }
           var thread = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
           var queue =
               options.lockQueue()

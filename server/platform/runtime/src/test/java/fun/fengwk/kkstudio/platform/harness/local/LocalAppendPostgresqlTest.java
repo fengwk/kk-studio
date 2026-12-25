@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -37,13 +38,22 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.*;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 class LocalAppendPostgresqlTest {
   private final HarnessStore store = resetStore();
@@ -53,6 +63,8 @@ class LocalAppendPostgresqlTest {
   private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
   private final Seed seed;
   private final PostgresqlLocalTurnJournal journal;
+  private final PostgresqlLocalTurnJournal.Preparation preparation =
+      mock(PostgresqlLocalTurnJournal.Preparation.class);
   private ClaimedWork claim;
   private int sequence;
 
@@ -69,7 +81,6 @@ class LocalAppendPostgresqlTest {
             LocalAgentDriver.configHash(
                 preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}")));
     connectEnvironment(environment, node, route.instance(), route.generation());
-    var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
     when(preparation.prepare(any(), any(), any(), any(), any()))
         .thenAnswer(
             call ->
@@ -180,6 +191,64 @@ class LocalAppendPostgresqlTest {
     assertEquals("append-" + number, steer.input().text());
     assertTrue(journal.recordSteer(claim, route, steer, snapshot("{\"kind\":\"accepted\"}")));
     return steer;
+  }
+
+  /** Daemon 重连先锁环境再写连接行；回合事务须在授权锁之后才锁连接行，否则两者互相等待。 */
+  @Test
+  void daemonReconnectDuringAuthorizationDoesNotDeadlock() throws Exception {
+    append(1);
+    String token = "reconnect-token";
+    jdbc()
+        .update(
+            "update environment set registration_token_hash = ? where id = ?",
+            RegistrationTokens.hash(token),
+            environment.value());
+    var registry =
+        new EnvironmentRegistry(
+            JdbcClient.create(jdbc()),
+            UUID.randomUUID(),
+            Clock.systemUTC(),
+            new DataSourceTransactionManager(jdbc().getDataSource()),
+            mock(EnvironmentChangeNotifier.class),
+            new StudioUserLock(JdbcClient.create(jdbc())));
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var reconnect = new AtomicReference<Future<LeaseBindResult>>();
+      doAnswer(
+              call -> {
+                var pending =
+                    executor.submit(
+                        () ->
+                            registry.tryAcquire(
+                                environment,
+                                token,
+                                UUID.randomUUID(),
+                                new byte[32],
+                                route.generation(),
+                                Duration.ofMinutes(1)));
+                reconnect.set(pending);
+                long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+                while (!pending.isDone() && !waitingForLock()) {
+                  assertTrue(System.nanoTime() < deadline, "reconnect neither finished nor waited");
+                  Thread.sleep(10);
+                }
+                jdbc()
+                    .queryForList(
+                        "select id from environment where id = ? for share", environment.value());
+                return null;
+              })
+          .when(preparation)
+          .lockAuthorization(any(), any());
+
+      assertEquals("append-1", journal.reserveSteer(claim, route, snapshot("")).input().text());
+      assertInstanceOf(LeaseBindResult.RetryLater.class, reconnect.get().get(10, TimeUnit.SECONDS));
+    }
+  }
+
+  private static boolean waitingForLock() {
+    return Boolean.TRUE.equals(
+        jdbc()
+            .queryForObject(
+                "select exists (select 1 from pg_locks where not granted)", Boolean.class));
   }
 
   private List<Entry> history() {
