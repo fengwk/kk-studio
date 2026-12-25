@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const lockHelperUsage = "usage: lock-helper hold <directory> | lock-helper wait <directory> <timeout-seconds>\n"
+const lockHelperUsage = "usage: install-lock hold <directory> | install-lock wait <directory> <timeout-seconds>\n"
 
 var lockTimeoutPattern = regexp.MustCompile(`^[0-9]{1,4}$`)
 

@@ -1,4 +1,4 @@
-// Package toolcli contains client-side parsing and rendering shared by the K3 CLI and daemon wrappers.
+// Package toolcli parses tool arguments and renders tool results for kk-cli and the host MCP services.
 package toolcli
 
 import (
