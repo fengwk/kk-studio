@@ -16,7 +16,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
@@ -266,13 +265,7 @@ class PluginRuntimeToolCatalogSourceTest {
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
-        new ToolBinding(
-            hostTool.definition(),
-            new ContributorBinding("app.host.tools", "echo-tool"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
+        new ToolBinding(hostTool.definition(), EnvironmentSupport.NONE, null, null, null);
 
     ToolContribution matched = lease.require(binding);
     assertSame(hostTool, matched);
@@ -285,13 +278,7 @@ class PluginRuntimeToolCatalogSourceTest {
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
-        new ToolBinding(
-            builtinTool.definition(),
-            new ContributorBinding("builtin.system", "calc-tool"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
+        new ToolBinding(builtinTool.definition(), EnvironmentSupport.NONE, null, null, null);
 
     ToolContribution matched = lease.require(binding);
     assertSame(builtinTool, matched);
@@ -309,13 +296,7 @@ class PluginRuntimeToolCatalogSourceTest {
             ToolVisibility.SELECTABLE);
 
     ToolBinding binding =
-        new ToolBinding(
-            missingDefinition,
-            new ContributorBinding("app.host.tools", "missing-tool"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
+        new ToolBinding(missingDefinition, EnvironmentSupport.NONE, null, null, null);
 
     ToolBindingMismatchException ex =
         assertThrows(ToolBindingMismatchException.class, () -> lease.require(binding));
@@ -335,60 +316,12 @@ class PluginRuntimeToolCatalogSourceTest {
             ToolVisibility.SELECTABLE);
 
     ToolBinding binding =
-        new ToolBinding(
-            driftedDefinition,
-            new ContributorBinding("app.host.tools", "echo-tool"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
+        new ToolBinding(driftedDefinition, EnvironmentSupport.NONE, null, null, null);
 
     ToolBindingMismatchException ex =
         assertThrows(ToolBindingMismatchException.class, () -> lease.require(binding));
     assertEquals(ToolBindingMismatchException.Reason.DEFINITION, ex.reason());
     assertTrue(ex.getMessage().contains("does not match its catalog definition"));
-  }
-
-  @Test
-  void require_mismatch_contributorId_failsWithContributorReason() {
-    // 意图：验证 contributorId 不一致时拒绝并报告 CONTRIBUTOR mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
-    RuntimeToolCatalogSource.Lease lease = source.acquire();
-
-    ToolBinding binding =
-        new ToolBinding(
-            hostTool.definition(),
-            new ContributorBinding("other.contributor", "echo-tool"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
-
-    ToolBindingMismatchException ex =
-        assertThrows(ToolBindingMismatchException.class, () -> lease.require(binding));
-    assertEquals(ToolBindingMismatchException.Reason.CONTRIBUTOR, ex.reason());
-    assertTrue(ex.getMessage().contains("does not match the catalog contribution"));
-  }
-
-  @Test
-  void require_mismatch_localName_failsWithContributorReason() {
-    // 意图：验证 contributor localName 不一致时拒绝并报告 CONTRIBUTOR mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
-    RuntimeToolCatalogSource.Lease lease = source.acquire();
-
-    ToolBinding binding =
-        new ToolBinding(
-            hostTool.definition(),
-            new ContributorBinding("app.host.tools", "other-local"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
-
-    ToolBindingMismatchException ex =
-        assertThrows(ToolBindingMismatchException.class, () -> lease.require(binding));
-    assertEquals(ToolBindingMismatchException.Reason.CONTRIBUTOR, ex.reason());
-    assertTrue(ex.getMessage().contains("does not match the catalog contribution"));
   }
 
   @Test
@@ -399,13 +332,7 @@ class PluginRuntimeToolCatalogSourceTest {
 
     // 目录中的 hostTool 的 requirements 是 NONE，而 binding 声明 OPTIONAL
     ToolBinding binding =
-        new ToolBinding(
-            hostTool.definition(),
-            new ContributorBinding("app.host.tools", "echo-tool"),
-            EnvironmentSupport.ROUTED,
-            null,
-            null,
-            null);
+        new ToolBinding(hostTool.definition(), EnvironmentSupport.ROUTED, null, null, null);
 
     ToolBindingMismatchException ex =
         assertThrows(ToolBindingMismatchException.class, () -> lease.require(binding));
@@ -453,13 +380,7 @@ class PluginRuntimeToolCatalogSourceTest {
     assertEquals("runtime tool catalog lease is closed", catalogEx.getMessage());
 
     ToolBinding binding =
-        new ToolBinding(
-            hostTool.definition(),
-            new ContributorBinding("app.host.tools", "echo-tool"),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
+        new ToolBinding(hostTool.definition(), EnvironmentSupport.NONE, null, null, null);
     IllegalStateException requireEx =
         assertThrows(IllegalStateException.class, () -> lease.require(binding));
     assertEquals("runtime tool catalog lease is closed", requireEx.getMessage());

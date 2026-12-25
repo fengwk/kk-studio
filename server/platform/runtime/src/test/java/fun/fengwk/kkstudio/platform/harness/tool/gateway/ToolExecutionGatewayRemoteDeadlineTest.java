@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
@@ -639,8 +638,6 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         new ToolCall(callId, "remote-tool", argumentsJson),
         new ToolBinding(
             contribution.definition(),
-            new ContributorBinding(
-                contribution.id().contributorId().value(), contribution.id().localName()),
             EnvironmentSupport.REQUIRED,
             ENV,
             "remote-env",

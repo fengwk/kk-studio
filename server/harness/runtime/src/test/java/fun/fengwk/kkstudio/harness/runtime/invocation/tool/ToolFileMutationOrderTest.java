@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -93,7 +92,6 @@ class ToolFileMutationOrderTest {
     ToolBinding binding =
         new ToolBinding(
             new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-            new ContributorBinding("builtin", toolName),
             environmentId == null ? EnvironmentSupport.NONE : EnvironmentSupport.ROUTED,
             environmentId,
             environmentId == null ? null : "test",

@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
@@ -89,13 +88,7 @@ class HistoryPayloadMapperTest {
             response,
             List.of(
                 binding(),
-                new ToolBinding(
-                    definition("grep"),
-                    new ContributorBinding("core", "grep"),
-                    EnvironmentSupport.NONE,
-                    null,
-                    null,
-                    null)),
+                new ToolBinding(definition("grep"), EnvironmentSupport.NONE, null, null, null)),
             null,
             null,
             null);
@@ -234,14 +227,7 @@ class HistoryPayloadMapperTest {
     MessagePayload unbound =
         BUILTIN_MAPPER.assistantPayload(
             response,
-            List.of(
-                new ToolBinding(
-                    definition("grep"),
-                    new ContributorBinding("core", "grep"),
-                    EnvironmentSupport.NONE,
-                    null,
-                    null,
-                    null)),
+            List.of(new ToolBinding(definition("grep"), EnvironmentSupport.NONE, null, null, null)),
             null,
             null,
             null);
@@ -267,7 +253,6 @@ class HistoryPayloadMapperTest {
     ToolBinding environmentBinding =
         new ToolBinding(
             definition("fs_read"),
-            new ContributorBinding("core", "fs.read"),
             EnvironmentSupport.REQUIRED,
             new EnvironmentId(id(1)),
             "dev",
@@ -641,13 +626,7 @@ class HistoryPayloadMapperTest {
   }
 
   private static ToolBinding binding() {
-    return new ToolBinding(
-        definition("bash"),
-        new ContributorBinding("core", "bash"),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(definition("bash"), EnvironmentSupport.NONE, null, null, null);
   }
 
   private static AgentToolDefinition definition(String name) {

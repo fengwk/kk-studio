@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
@@ -78,13 +77,7 @@ class ToolExecutionGatewayPreflightTest {
     for (String name : List.of("job_list", "job_cancel")) {
       var contribution = catalog.findTool(name).orElseThrow();
       var binding =
-          new ToolBinding(
-              contribution.definition(),
-              new ContributorBinding("builtin", contribution.id().localName()),
-              EnvironmentSupport.NONE,
-              null,
-              null,
-              null);
+          new ToolBinding(contribution.definition(), EnvironmentSupport.NONE, null, null, null);
       var input =
           name.equals("job_list") ? "{}" : "{\"ids\":[\"00000000-0000-0000-0000-000000000001\"]}";
       assertInstanceOf(
@@ -167,7 +160,6 @@ class ToolExecutionGatewayPreflightTest {
                     new ToolCall("unknown", "missing", "{}"),
                     new ToolBinding(
                         new AgentToolDefinition(unknown, ToolVisibility.SELECTABLE),
-                        new ContributorBinding("test", "missing"),
                         EnvironmentSupport.NONE,
                         null,
                         null,
@@ -189,12 +181,7 @@ class ToolExecutionGatewayPreflightTest {
                 new ToolInvocationRequest(
                     new ToolCall("mismatch", "demo", "{}"),
                     new ToolBinding(
-                        hostDefinition(mismatched),
-                        new ContributorBinding("test", "host-tool"),
-                        EnvironmentSupport.NONE,
-                        null,
-                        null,
-                        null)),
+                        hostDefinition(mismatched), EnvironmentSupport.NONE, null, null, null)),
                 SCOPE));
     assertEquals(ToolErrorClassifier.TOOL_DEFINITION_MISMATCH_KIND, mismatchDeny.error().kind());
     assertTrue(
@@ -219,12 +206,7 @@ class ToolExecutionGatewayPreflightTest {
         new ToolInvocationRequest(
             new ToolCall("call-1", PREFLIGHT_DESCRIPTOR.name(), argumentsJson),
             new ToolBinding(
-                hostDefinition(PREFLIGHT_DESCRIPTOR),
-                new ContributorBinding("test", "host-tool"),
-                EnvironmentSupport.NONE,
-                null,
-                null,
-                null));
+                hostDefinition(PREFLIGHT_DESCRIPTOR), EnvironmentSupport.NONE, null, null, null));
     ToolExecutionGateway gateway =
         ToolGatewayTestSupport.gateway(
             ToolGatewayTestSupport.defaultCatalog(
@@ -308,7 +290,6 @@ class ToolExecutionGatewayPreflightTest {
                 "{\"path\":\"/repo/a.txt\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}"),
             new ToolBinding(
                 edit.definition(),
-                new ContributorBinding(edit.id().contributorId().value(), edit.id().localName()),
                 EnvironmentSupport.REQUIRED,
                 environmentId,
                 "test-env",
@@ -360,7 +341,6 @@ class ToolExecutionGatewayPreflightTest {
             new ToolCall("call-write", "write", "{\"path\":\"/repo/new.txt\",\"content\":\"new\"}"),
             new ToolBinding(
                 write.definition(),
-                new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
                 EnvironmentSupport.REQUIRED,
                 environmentId,
                 "test-env",
@@ -409,7 +389,6 @@ class ToolExecutionGatewayPreflightTest {
                 "call-write-overwrite", "write", "{\"path\":\"/repo/a.txt\",\"content\":\"new\"}"),
             new ToolBinding(
                 write.definition(),
-                new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
                 EnvironmentSupport.REQUIRED,
                 environmentId,
                 "test-env",
@@ -482,15 +461,11 @@ class ToolExecutionGatewayPreflightTest {
             new ToolGatewayTestSupport.FakeTransport(),
             new ToolGatewayTestSupport.FakeResourceStager(),
             settings);
-    ContributorBinding contributor =
-        new ContributorBinding(
-            contribution.id().contributorId().value(), contribution.id().localName());
     ToolInvocationRequest request =
         new ToolInvocationRequest(
             new ToolCall("call-1", "read", argumentsJson),
             new ToolBinding(
                 contribution.definition(),
-                contributor,
                 EnvironmentSupport.ROUTED,
                 environmentId,
                 "test-env",
@@ -517,12 +492,7 @@ class ToolExecutionGatewayPreflightTest {
         new ToolInvocationRequest(
             new ToolCall("call-1", PREFLIGHT_DESCRIPTOR.name(), argumentsJson),
             new ToolBinding(
-                hostDefinition(PREFLIGHT_DESCRIPTOR),
-                new ContributorBinding("test", "host-tool"),
-                EnvironmentSupport.NONE,
-                null,
-                null,
-                null));
+                hostDefinition(PREFLIGHT_DESCRIPTOR), EnvironmentSupport.NONE, null, null, null));
     return gateway.preflight(request, SCOPE);
   }
 

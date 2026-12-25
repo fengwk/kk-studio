@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -1126,7 +1125,6 @@ public final class ThreadProcessorTestSupport {
             Duration.ofSeconds(30));
     return new ToolBinding(
         new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", name),
         EnvironmentSupport.ROUTED,
         ENV_ID,
         "dev",
@@ -1421,13 +1419,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   private static ToolBinding hostBinding(String name) {
-    return new ToolBinding(
-        toolDefinition(name),
-        new ContributorBinding("core", name),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(toolDefinition(name), EnvironmentSupport.NONE, null, null, null);
   }
 
   /** 构造带自定义输入 schema 的 host binding，用于验证 terminal Model apply 的参数边界。 */
@@ -1441,23 +1433,11 @@ public final class ThreadProcessorTestSupport {
             ToolSideEffect.READ_ONLY,
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
-    return new ToolBinding(
-        definition,
-        new ContributorBinding("core", name),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(definition, EnvironmentSupport.NONE, null, null, null);
   }
 
   static ToolBinding declarativeBinding(String name, String contributorId, String localName) {
-    return new ToolBinding(
-        toolDefinition(name),
-        new ContributorBinding(contributorId, localName),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(toolDefinition(name), EnvironmentSupport.NONE, null, null, null);
   }
 
   private static ToolDescriptor toolDescriptor(String name) {

@@ -8,7 +8,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -53,7 +52,6 @@ class CanonicalPathPermissionTest {
     ToolBinding binding =
         new ToolBinding(
             new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-            new ContributorBinding("builtin", "read"),
             EnvironmentSupport.ROUTED,
             EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
             "dev",

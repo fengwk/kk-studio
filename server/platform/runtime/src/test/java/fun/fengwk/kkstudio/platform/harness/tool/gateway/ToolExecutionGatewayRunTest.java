@@ -405,7 +405,6 @@ class ToolExecutionGatewayRunTest {
             hostRequest.call(),
             new ToolBinding(
                 hostBinding.definition(),
-                hostBinding.contributor(),
                 EnvironmentSupport.REQUIRED,
                 ToolGatewayTestSupport.ENV_A,
                 "test-env",

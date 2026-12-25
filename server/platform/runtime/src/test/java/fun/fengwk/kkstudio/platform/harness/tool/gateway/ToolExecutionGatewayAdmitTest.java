@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
@@ -302,21 +301,6 @@ class ToolExecutionGatewayAdmitTest {
     assertTrue(
         mismatch.error().message().contains(ToolErrorGuidance.ExecutionFact.NOT_EXECUTED.fact()));
 
-    // 贡献身份（provenance）不一致。
-    ToolInvocationRequest hostRequest = ToolGatewayTestSupport.hostRequest("call-3", DESCRIPTOR);
-    ToolInvocationRequest forged =
-        new ToolInvocationRequest(
-            hostRequest.call(),
-            new ToolBinding(
-                hostRequest.binding().definition(),
-                new ContributorBinding("test", "forged-name"),
-                EnvironmentSupport.NONE,
-                null,
-                null,
-                null));
-    assertInstanceOf(
-        ToolGateway.Rejected.class, gateway.admit(ToolGatewayTestSupport.execution(forged)));
-
     assertTrue(tool.requests.isEmpty());
     assertTrue(transport.invocations.isEmpty());
     admission.tryAcquire().orElseThrow().close();
@@ -506,13 +490,7 @@ class ToolExecutionGatewayAdmitTest {
     ToolInvocationRequest request =
         new ToolInvocationRequest(
             new ToolCall("call-host-edit", "edit", "{}"),
-            new ToolBinding(
-                contribution.definition(),
-                new ContributorBinding("host-contrib", "edit"),
-                EnvironmentSupport.NONE,
-                null,
-                null,
-                null));
+            new ToolBinding(contribution.definition(), EnvironmentSupport.NONE, null, null, null));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     ToolExecutionGateway gateway =
         ToolGatewayTestSupport.gateway(
@@ -545,7 +523,6 @@ class ToolExecutionGatewayAdmitTest {
             "{\"path\":\"/workspace/a.txt\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}"),
         new ToolBinding(
             edit.definition(),
-            new ContributorBinding(edit.id().contributorId().value(), edit.id().localName()),
             EnvironmentSupport.REQUIRED,
             ToolGatewayTestSupport.ENV_A,
             "test-env",
@@ -558,7 +535,6 @@ class ToolExecutionGatewayAdmitTest {
         new ToolCall(callId, "write", "{\"path\":\"/workspace/new.txt\",\"content\":\"new\"}"),
         new ToolBinding(
             write.definition(),
-            new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
             EnvironmentSupport.REQUIRED,
             ToolGatewayTestSupport.ENV_A,
             "test-env",

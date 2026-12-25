@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderRequest;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
@@ -40,7 +39,6 @@ class ToolHistoryActionsNulTest {
     ToolBinding binding =
         new ToolBinding(
             new AgentToolDefinition(grep.descriptor(), ToolVisibility.SELECTABLE),
-            new ContributorBinding("builtin", "environment.grep"),
             EnvironmentSupport.REQUIRED,
             EnvironmentId.of(UUID.randomUUID()),
             "env",

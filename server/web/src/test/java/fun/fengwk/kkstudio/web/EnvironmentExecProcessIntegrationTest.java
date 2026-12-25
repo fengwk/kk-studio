@@ -2015,7 +2015,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             Duration.ofSeconds(90));
     return new ToolBinding(
         new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-        StoreTestSupport.hostBinding().contributor(),
         EnvironmentSupport.REQUIRED,
         EnvironmentId.of(environment),
         "source",

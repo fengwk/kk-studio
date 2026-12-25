@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
@@ -173,8 +172,8 @@ class CatalogToolHistoryActionResolverTest {
   }
 
   @Test
-  void mismatchedContributorIdReturnsEmptyAndNeverCallsRenderer() {
-    // 验证 contributorId 不一致时，返回 empty 且绝不触发 renderer 调用
+  void mismatchedRequirementsReturnsEmptyAndNeverCallsRenderer() {
+    // 验证环境需求不一致时返回 empty，绝不触发 renderer
     SourceFixture fixture = new SourceFixture();
     CatalogToolHistoryActionResolver resolver = fixture.resolver();
 
@@ -187,43 +186,10 @@ class CatalogToolHistoryActionResolverTest {
     when(tool.requirements()).thenReturn(requirements);
     when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
 
-    // Catalog 中来自 custom.contributor
     fixture.requireFails(
         new ToolBindingMismatchException(
-            ToolBindingMismatchException.Reason.CONTRIBUTOR, "contributor mismatch"));
+            ToolBindingMismatchException.Reason.REQUIREMENTS, "requirements mismatch"));
 
-    // Binding 中冻结的是 builtin.environment
-    ToolBinding binding =
-        createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
-    ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
-
-    Optional<String> action = resolver.resolve(binding, call);
-
-    assertTrue(action.isEmpty());
-    verify(renderer, never()).render(any());
-  }
-
-  @Test
-  void mismatchedLocalNameReturnsEmptyAndNeverCallsRenderer() {
-    // 验证 localName 不一致时，返回 empty 且绝不触发 renderer 调用
-    SourceFixture fixture = new SourceFixture();
-    CatalogToolHistoryActionResolver resolver = fixture.resolver();
-
-    ToolDescriptor descriptor = testDescriptor(TOOL_NAME);
-    ToolRequirements requirements = ToolRequirements.none();
-    ToolHistoryRenderer renderer = mock(ToolHistoryRenderer.class);
-
-    Tool tool = mock(Tool.class);
-    when(tool.descriptor()).thenReturn(descriptor);
-    when(tool.requirements()).thenReturn(requirements);
-    when(tool.historyRenderer()).thenReturn(Optional.of(renderer));
-
-    // Catalog 中 localName 为 read.v2
-    fixture.requireFails(
-        new ToolBindingMismatchException(
-            ToolBindingMismatchException.Reason.CONTRIBUTOR, "local name mismatch"));
-
-    // Binding 中 localName 为 read
     ToolBinding binding =
         createBinding(CONTRIBUTOR_ID, LOCAL_NAME, descriptor, EnvironmentSupport.NONE, null, null);
     ToolCall call = new ToolCall("call-1", TOOL_NAME, "{}");
@@ -439,10 +405,8 @@ class CatalogToolHistoryActionResolverTest {
       EnvironmentId environmentId,
       String environmentName) {
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
-    ContributorBinding contributor = new ContributorBinding(contributorId, localName);
     return new ToolBinding(
         definition,
-        contributor,
         environmentSupport,
         environmentId,
         environmentName,

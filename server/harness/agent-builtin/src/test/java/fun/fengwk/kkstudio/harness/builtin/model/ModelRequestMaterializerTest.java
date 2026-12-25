@@ -59,7 +59,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
@@ -1144,7 +1143,6 @@ class ModelRequestMaterializerTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "fs.read"),
         EnvironmentSupport.REQUIRED,
         new EnvironmentId(id(9L)),
         environmentName,
@@ -1246,7 +1244,6 @@ class ModelRequestMaterializerTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("test", name),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -1272,7 +1269,6 @@ class ModelRequestMaterializerTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
         null,

@@ -3,8 +3,7 @@ package fun.fengwk.kkstudio.harness.api.tool;
 /**
  * 内置工具中需要被识别的身份。
  *
- * <p>Contributor 用这些名称注册工具；Runtime、历史映射与参数规范化按冻结的 {@link ContributorBinding} 或 durable 元数据识别同一工具，
- * 不依赖工具实现。
+ * <p>内置工具目录按这些名称注册工具；Runtime、历史映射与参数规范化按冻结工具名识别同一工具，不依赖工具实现。
  */
 public final class BuiltinTools {
 

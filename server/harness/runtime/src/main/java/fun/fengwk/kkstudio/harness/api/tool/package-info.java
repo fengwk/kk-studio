@@ -4,8 +4,7 @@
  * <p>{@link fun.fengwk.kkstudio.harness.api.tool.ToolInvocation} 是作为 {@code
  * harness_tool_invocation} 当前状态持久化的 聚合，{@link
  * fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus} 是它的业务状态；{@link
- * fun.fengwk.kkstudio.harness.api.tool.ToolBinding} 与 {@link
- * fun.fengwk.kkstudio.harness.api.tool.ContributorBinding} 冻结定义与贡献 provenance，{@link
+ * fun.fengwk.kkstudio.harness.api.tool.ToolBinding} 冻结工具定义与环境绑定，{@link
  * fun.fengwk.kkstudio.harness.api.tool.ToolApproval} 与 {@link
  * fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt} 记录人工介入事实，{@link
  * fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError} 是终态输出。

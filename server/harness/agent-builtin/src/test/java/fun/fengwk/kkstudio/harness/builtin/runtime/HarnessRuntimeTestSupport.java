@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -752,7 +751,6 @@ public final class HarnessRuntimeTestSupport {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
         null,
@@ -1342,13 +1340,7 @@ public final class HarnessRuntimeTestSupport {
     List<ToolBinding> bindings = new ArrayList<>();
     for (String name : toolNames) {
       bindings.add(
-          new ToolBinding(
-              toolDefinition(name),
-              new ContributorBinding("core", name),
-              EnvironmentSupport.NONE,
-              null,
-              null,
-              null));
+          new ToolBinding(toolDefinition(name), EnvironmentSupport.NONE, null, null, null));
     }
     return spec(
         ProviderType.OPENAI,
@@ -1494,13 +1486,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   private static ToolBinding hostBinding() {
-    return new ToolBinding(
-        toolDefinition("bash"),
-        new ContributorBinding("core", "bash"),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
+    return new ToolBinding(toolDefinition("bash"), EnvironmentSupport.NONE, null, null, null);
   }
 
   private static ToolDescriptor toolDescriptor(String name) {

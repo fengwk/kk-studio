@@ -1,15 +1,12 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributionId;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 
 import java.util.Objects;
 
-/** 冻结 binding 与当前运行时目录的一致性校验：工具不存在，或完整定义、贡献身份、requirements 任一变化都拒绝，绝不按新定义执行旧参数。 */
+/** 冻结 binding 与当前运行时目录的一致性校验：工具不存在，或完整定义、环境需求任一变化都拒绝，绝不按新定义执行旧参数。 */
 public final class FrozenToolBindingVerifier {
 
   private FrozenToolBindingVerifier() {}
@@ -32,19 +29,6 @@ public final class FrozenToolBindingVerifier {
       throw new ToolBindingMismatchException(
           ToolBindingMismatchException.Reason.DEFINITION,
           "Frozen tool definition " + toolName + " does not match its catalog definition");
-    }
-    ContributorBinding frozenContributor = binding.contributor();
-    ContributionId expectedContributionId =
-        new ContributionId(
-            new ContributorId(frozenContributor.contributorId()), frozenContributor.localName());
-    if (!contribution.id().equals(expectedContributionId)) {
-      throw new ToolBindingMismatchException(
-          ToolBindingMismatchException.Reason.CONTRIBUTOR,
-          "Frozen contributor binding "
-              + frozenContributor.contributorId()
-              + "/"
-              + frozenContributor.localName()
-              + " does not match the catalog contribution");
     }
     ToolRequirements requirements = contribution.requirements();
     if (binding.environmentSupport() != requirements.environmentSupport()) {

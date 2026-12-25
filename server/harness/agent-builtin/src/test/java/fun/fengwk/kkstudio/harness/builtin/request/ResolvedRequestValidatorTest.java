@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
@@ -206,7 +205,6 @@ class ResolvedRequestValidatorTest {
   private static ToolBinding environmentTool(EnvironmentId environment) {
     return new ToolBinding(
         toolDefinition("test.fs"),
-        new ContributorBinding("base", "fs"),
         EnvironmentSupport.REQUIRED,
         environment,
         "dev",

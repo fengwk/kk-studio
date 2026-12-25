@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -315,9 +314,6 @@ public final class DatabaseAgentTurnContextResolver {
         throw rejection("tool not found: " + toolName);
       }
       EnvironmentSupport environmentSupport = contribution.requirements().environmentSupport();
-      ContributorBinding contributor =
-          new ContributorBinding(
-              contribution.id().contributorId().value(), contribution.id().localName());
       EnvironmentId boundEnvironmentId =
           environmentSupport == EnvironmentSupport.NONE ? null : environmentId;
       String boundEnvironmentName =
@@ -325,7 +321,6 @@ public final class DatabaseAgentTurnContextResolver {
       bindings.add(
           new ToolBinding(
               contribution.definition(),
-              contributor,
               environmentSupport,
               boundEnvironmentId,
               boundEnvironmentName,

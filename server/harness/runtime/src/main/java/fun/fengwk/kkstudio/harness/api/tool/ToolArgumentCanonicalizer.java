@@ -72,10 +72,9 @@ public final class ToolArgumentCanonicalizer {
     if (!raw.toolName().equals(binding.descriptor().name())) {
       throw new IllegalArgumentException("toolName does not match descriptor");
     }
-    boolean builtin = BuiltinTools.CONTRIBUTOR_ID.equals(binding.contributor().contributorId());
-    boolean pathTool = builtin && PATH_TOOLS.contains(raw.toolName());
-    boolean shell = builtin && BuiltinTools.SHELL.equals(raw.toolName());
-    boolean task = builtin && BuiltinTools.TASK.equals(raw.toolName());
+    boolean pathTool = PATH_TOOLS.contains(raw.toolName());
+    boolean shell = BuiltinTools.SHELL.equals(raw.toolName());
+    boolean task = BuiltinTools.TASK.equals(raw.toolName());
     InputSchema schema = binding.descriptor().inputSchema();
     ObjectNode args = (ObjectNode) JsonValues.readTree(raw.argumentsJson());
     if (schema.properties().containsKey("path") && !args.has("path")) {

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
@@ -156,7 +155,6 @@ final class ToolGatewayTestSupport {
         new ToolCall(callId, descriptor.name(), "{}"),
         new ToolBinding(
             new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
-            new ContributorBinding("test", "host-tool"),
             EnvironmentSupport.NONE,
             null,
             null,
@@ -174,14 +172,10 @@ final class ToolGatewayTestSupport {
       String callId, EnvironmentId environmentId, String argumentsJson) {
     HarnessCatalog catalog = defaultCatalog();
     ToolContribution shellContribution = catalog.findTool("shell").orElseThrow();
-    ContributorBinding contributor =
-        new ContributorBinding(
-            shellContribution.id().contributorId().value(), shellContribution.id().localName());
     return new ToolInvocationRequest(
         new ToolCall(callId, "shell", argumentsJson),
         new ToolBinding(
             shellContribution.definition(),
-            contributor,
             EnvironmentSupport.REQUIRED,
             environmentId,
             "test-env",

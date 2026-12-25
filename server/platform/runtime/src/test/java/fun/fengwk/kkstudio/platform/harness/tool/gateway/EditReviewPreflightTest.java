@@ -10,7 +10,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
 import fun.fengwk.kkstudio.harness.codec.ToolEditReviewJsonCodec;
@@ -496,16 +495,12 @@ class EditReviewPreflightTest {
   private static ToolInvocationRequest createRequest() {
     ToolContribution contribution =
         ToolGatewayTestSupport.defaultCatalog().findTool("edit").orElseThrow();
-    ContributorBinding contributor =
-        new ContributorBinding(
-            contribution.id().contributorId().value(), contribution.id().localName());
     String args =
         "{\"path\":\"/srv/repo/App.java\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}";
     return new ToolInvocationRequest(
         new ToolCall("call-1", "edit", args),
         new ToolBinding(
             contribution.definition(),
-            contributor,
             EnvironmentSupport.REQUIRED,
             ENV_ID,
             "env-1",
@@ -524,7 +519,6 @@ class EditReviewPreflightTest {
     ToolBinding binding =
         new ToolBinding(
             old.definition(),
-            old.contributor(),
             old.environmentSupport(),
             old.environmentId(),
             old.environmentName(),

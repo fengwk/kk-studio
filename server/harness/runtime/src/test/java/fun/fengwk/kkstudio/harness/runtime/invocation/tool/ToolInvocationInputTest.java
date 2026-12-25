@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
@@ -80,7 +79,6 @@ class ToolInvocationInputTest {
   private static ToolBinding askUserBinding() {
     return new ToolBinding(
         new AgentToolDefinition(descriptor("ask_user"), ToolVisibility.SELECTABLE),
-        new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
         null,
