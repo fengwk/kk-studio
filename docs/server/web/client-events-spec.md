@@ -17,6 +17,7 @@
   - **无 ID（4 类）**：`actor-threads`、`interactions`、`environments`、`chat-spaces`。
 - **树增量基线**：空间目录游标为 `treeVersion` 的规范非负十进制字符串；执行树游标为当前用户可见节点列表规范 JSON 的 SHA-256 小写十六进制串，增量以 `fromCursor` 标明起点，携带 `nodes` 和 `removedThreadIds`。
 - **`refresh` 动作**：支持对已订阅的 `thread`、`thread-tree` 主动索取最新完整快照；其它资源回 `INVALID_REFRESH_RESOURCE`，未订阅资源回 `RESOURCE_NOT_SUBSCRIBED`。
+- **资源级错误**：`RESOURCE_NOT_FOUND`（未知资源或失权）、`INVALID_REFRESH_RESOURCE`、`RESOURCE_NOT_SUBSCRIBED`、`THREAD_SNAPSHOT_FAILED` 与 `TREE_SNAPSHOT_FAILED` 只影响对应资源，保留事件流。
 
 ## 背压、租约与授权契约
 

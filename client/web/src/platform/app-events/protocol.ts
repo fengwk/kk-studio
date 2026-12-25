@@ -2,12 +2,12 @@
  * 应用事件 JSON 消息协议；由 /ws/client 上 Mux 的 events 流承载。
  *
  * client -> server（JSON 文本）：
- * - Thread subscribe 可附带 afterEntryId（canonical UUID）；目录可附带 afterTreeVersion，执行树可附带 afterTreeCursor（SHA-256 hex）。
- * - {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"chat-spaces"}}
- * - {"type":"subscribe","resource":{"kind":"chat-space","id":"<UUID>"}}
- * - {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<UUID>"},"afterTreeVersion":"<canonical>"}
+ * - {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<UUID>"}}
+ *   Thread 可附带 afterEntryId（canonical UUID）；chat-space-tree 可附带 afterTreeVersion（canonical decimal）；
+ *   thread-tree 可附带 afterTreeCursor（lowercase SHA-256 hex）。
+ * - {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
  * - {"type":"unsubscribe","resource":{...}}
- * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<UUID>"}}（已订阅资源的最新完整快照）
+ * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<UUID>"}}（已订阅资源的完整快照）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>","publicKey":"<base64url>",
  *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
  * - {"type":"file-grant","requestId":"<UUID>","publicKey":"<base64url>",...FileGrantIntent}
@@ -19,7 +19,7 @@
  *   实际使用的文本 heartbeat 间隔，客户端以它推导失联预算，不写死默认值。
  * - {"type":"subscribed","resource":{...},"cursor":"<canonical>"}
  *   订阅已在 wire 上建立（首次与重连后都会发送）；Thread 与提示型资源 cursor 恒为 0。
- * - {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed"|"revision","data":{...},"cursor":"<canonical>"}
+ * - {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed"|"revision","data":{...}[,"cursor":"<canonical>"]}
  *   - thread snapshot：data 为 HarnessThreadSnapshotDTO，不带 cursor；订阅 ACK cursor 恒为 0。
  *   - thread realtime：data 为 lossy realtime delta envelope 的 JSON 对象（如 MODEL_DELTA），
  *     绝不携带 cursor。
@@ -28,24 +28,24 @@
  *   - thread-tree snapshot：resource 带执行根 id；data 为 {nodes:[HarnessThreadTreeNodeDTO]}，cursor 为投影的 SHA-256 hex。
  *   - 两种树的 delta 均携带新 cursor，data.fromCursor 标明其精确基线；data 含变化项与删除 ID。
  *   - interactions changed：data {"rootThreadId":"<UUID>"}，只提示回读待处理交互与全局角标，不带 cursor。
- *   - environments changed：data 恒为 {}，只提示回读环境列表，不带 cursor。
- *   - chat-space/chat-spaces changed {}：ChatSpace 与当前用户空间列表失效提示，不带 cursor。
+ *   - actor-threads/environments changed：data 恒为 {}，只提示回读，不带 cursor。
+ *   - chat-space/chat-spaces changed：data 恒为 {}，分别提示回读 ChatSpace 元数据与当前用户空间列表，不带 cursor。
  * - {"type":"snapshot-ref","resource":{...}[,"version":"<canonical>"]}：该资源快照本身超出单帧预算，
  *   服务端不发送它，客户端必须回读 HTTP 权威事实。Thread 必带顶层真实权威 version（canonical
- *   非负十进制，取自 DTO 而不是合成游标），两种树都不带 version。它只是该资源的恢复提示，
+ *   非负十进制，取自 DTO 而不是合成游标），thread-tree 与 chat-space-tree 都不带 version。它只是该资源的恢复提示，
  *   不改变物理连接与其他资源的订阅。
  * - {"type":"resync","resource":{...}}：需要整体替换为全量快照。
  * - {"type":"heartbeat"}：连接级文本保活；客户端严格解码后静默消费。
  * - {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<UUID>","claimId":"<UUID>","intentRevision":"<positive decimal>"}]}：ide-use 列表与各意图初始 revision 已确认。
- * - {"type":"file-grant-result","requestId":"<UUID>","grant":DaemonTarget} 或使用旧的 status 错误码。
+ * - {"type":"file-grant-result","requestId":"<UUID>","grant":DaemonTarget} 或 {"requestId":"<UUID>","status":"DENIED"|"OFFLINE"|"EXPIRED"|"UNAVAILABLE"|"INVALID_METADATA"|"FAILED"}。
  * - {"type":"p2p-answer","signalId":"<UUID>","answer":"<SDP>"} 或 {"signalId":"<UUID>","failure":"<code>"}.
  * - {"type":"error","resource"?:{...},"code":"<string>","message":"<string>"}
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
  * resource 精确只有 kind+id 且 id 必须是 canonical UUID（小写十六进制）；
- * 全局 interactions/environments/chat-spaces resource 不带 id；
+ * 全局 actor-threads/interactions/environments/chat-spaces resource 不带 id；
  * resource/name 组合必须合法（thread 仅 snapshot|realtime，canvas 仅 revision，
- * 提示型资源仅 changed，两种树仅 snapshot|delta）；Canvas 与目录基线的 cursor 是相应数据中的十进制版本。
+ * 提示型资源仅 changed，两种树仅 snapshot|delta）；Canvas revision 与两种树的 cursor 是相应数据中的十进制版本或 SHA-256 hex。
  * Thread 与提示型资源的 ack cursor 恒为 '0'，其事件不携带 cursor；realtime data 必须是非数组 JSON
  * 对象且不得携带 cursor。connected 的两个身份与 heartbeatIntervalMillis（不超过
  * Number.MAX_SAFE_INTEGER 的正毫秒数）、revision 与 bindingEpoch 都是
@@ -208,7 +208,7 @@ export interface ApplicationEventIdeUse {
 export type ApplicationEventClientMessage =
   | { type: 'subscribe'; resource: ApplicationEventResource; afterEntryId?: string; afterTreeVersion?: string; afterTreeCursor?: string }
   | { type: 'unsubscribe'; resource: ApplicationEventResource }
-  | { type: 'refresh'; resource: ApplicationEventResource }
+  | { type: 'refresh'; resource: Extract<ApplicationEventResource, { kind: 'thread' | 'thread-tree' }> }
   | {
       type: 'ide-use'
       browserSessionId: string

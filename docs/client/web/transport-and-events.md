@@ -39,12 +39,12 @@ flowchart TD
 
 | 资源 | 内容加载方式 |
 | --- | --- |
-| [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 首次直接用 WebSocket 快照，不并发请求 HTTP。重订阅可带 `afterTreeVersion`，只合并与当前版本衔接的增量；缺口无法补齐时重新取快照 |
-| 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
+| [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 首次直接用 WebSocket 快照，不并发请求 HTTP。重订阅可带 `afterTreeVersion`，只合并与当前版本衔接的增量；缺口无法补齐时重新取快照。基线失败显示失败与重试，重试统一重新订阅（不带旧游标），由服务端再次发送快照或 `snapshot-ref`；重连后收到 `subscribed` 即清除失败提示 |
+| 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
 | [画布](../../../client/web/src/features/canvas/canvas-version-events.ts) | 事件只提示版本。首次订阅、重连订阅成功、收到更高版本或要求重新同步、出错时，通过 HTTP 核对画布快照，保留本地待确认命令和草稿 |
 | 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
 
-分支快照、执行树或空间目录的快照或增量装不进一帧时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容。其他资源的订阅可以继续。
+分支快照、执行树或空间目录的快照或增量装不进一帧时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容；快照投影失败时只返回资源级错误 `THREAD_SNAPSHOT_FAILED` 或 `TREE_SNAPSHOT_FAILED`，不终止连接。其他资源的订阅可以继续。
 
 ## 端到端 Mux 与临时文件传输
 

@@ -541,7 +541,7 @@ final class EventFrameCodec {
   /**
    * 编码 {@code snapshot-ref} 帧：单帧放不下的权威快照按资源逻辑交付，正文由客户端回读 HTTP 权威事实。
    *
-   * <p>Thread 必须传入真实 DTO {@code version}（{@code version} 是顶层字段，与 {@code resource} 同级）；执行树不允许携带
+   * <p>Thread 必须传入真实 DTO {@code version}（{@code version} 是顶层字段，与 {@code resource} 同级）；两种树都不允许携带
    * {@code version}。缺失或越界的 {@code version} 是编码错误，绝不合成替代值。
    */
   String snapshotRef(ResourceKey resource, Long version) {
@@ -558,7 +558,7 @@ final class EventFrameCodec {
       throw new IllegalArgumentException("thread snapshot-ref version must be non-negative");
     }
     if (!thread && version != null) {
-      throw new IllegalArgumentException("thread-tree snapshot-ref must not carry a version");
+      throw new IllegalArgumentException("tree snapshot-ref must not carry a version");
     }
     ObjectNode node = NODES.objectNode();
     node.put("type", "snapshot-ref");
