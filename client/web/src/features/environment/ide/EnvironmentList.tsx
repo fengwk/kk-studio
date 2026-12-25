@@ -10,7 +10,7 @@ import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import type { VsCodeTarget } from './ide-workspace-context'
 import type { IdePaneLocation } from '@/features/chat-space/pane-target'
 import { IdeViewsDialog } from './IdeViewsDialog'
-import { EnvironmentConnectionRoute } from './EnvironmentConnectionRoute'
+import { ConnectionRouteLabel } from '@/platform/mux/ConnectionRouteLabel'
 import './environment-list.css'
 
 export interface EnvironmentListProps {
@@ -55,7 +55,7 @@ export function EnvironmentList({ environments, userId, open, actions, paneLocat
                 <span>{connection}</span>
                 <SpaceAssetOwnership owned={owned} sharedInSpace={environment.sharedInSpace} />
               </div>
-              {environment.ready && <EnvironmentConnectionRoute environmentId={environment.id} className="environment-list__route" />}
+              {environment.ready && <ConnectionRouteLabel environmentId={environment.id} className="environment-list__route" testId="environment-connection-route" />}
             </div>
             <div className="environment-list__actions">
               {open && <IdeOpenButton environment={environment} open={open} />}
