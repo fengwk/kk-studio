@@ -139,7 +139,7 @@ test('regular user sees personal settings and a direct admin address redirects',
   await page.goto(`${harness}#/settings/users`)
   await expect(page).toHaveURL(/settings\/preferences$/)
   const nav = page.getByRole('navigation', { name: '设置分类' })
-  await expect(nav.getByRole('link')).toHaveText(['偏好', 'Agent', '模型', '提供商', '环境', '插件', '同步'])
+  await expect(nav.getByRole('link')).toHaveText(['偏好', 'Agent', '模型', '提供商', '技能', '环境', '插件', '同步'])
   await nav.getByRole('link', { name: '同步', exact: true }).click()
   await expect(page).toHaveURL(/settings\/sync$/)
 })
