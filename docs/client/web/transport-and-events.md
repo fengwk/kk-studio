@@ -1,6 +1,6 @@
 # 传输、契约与事件通道
 
-打开工作台后，浏览器用 HTTP 提交修改、分页读取历史，用 `/ws/client` 订阅快照和变化。传临时附件或操作 IDE 终端时，浏览器还会与执行环境建立加密会话。图中的 Mux 表示一条连接可以同时传多条独立的逻辑流。
+打开工作台后，浏览器用 HTTP 提交修改、按游标续读历史，用 `/ws/client` 订阅快照和变化。传临时附件或操作 IDE 终端时，浏览器还会与执行环境建立加密会话。图中的 Mux 表示一条连接可以同时传多条独立的逻辑流。
 
 ```mermaid
 ---
@@ -19,7 +19,7 @@ flowchart TD
 
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
 - **前后端契约单一来源**：[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)（HTTP 路由与 DTO）和同目录 9 份 Protobuf 生成模块全部从服务端源码自动生成，并由仓库门禁守护不漂移。
-- **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、资源、存储与会话过期）。空间、画布、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB、Worker 流式 SHA-256 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
+- **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源、技能库、系统上下文、存储与会话过期）。空间、画布、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB、Worker 流式 SHA-256 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
 
 ## 单连接事件通道（`/ws/client`）
 
@@ -31,7 +31,7 @@ flowchart TD
   - `4000`（`reason = STUDIO_VERSION_CHANGED`）：停止重连并提示刷新页面加载新版本；
   - `4001`：触发锁屏重登；
   - `1002` / `1008`：协议或策略错误，停止自动重连。
-- **9 类资源与单资源故障隔离**：支持 5 类带 UUID 的资源（`thread`、`canvas`、`thread-tree`、`chat-space`、`chat-space-tree`）与 4 类全局提示（`actor-threads`、`interactions`、`environments`、`chat-spaces`）。无法定位资源的坏帧直接断连重建；已定位但载荷非法的帧仅报告该资源 `INVALID_EVENT_PAYLOAD`，绝不波及其他窗格或托管 IDE。
+- **9 类资源与单资源故障隔离**：支持 5 类带 UUID 的资源（`thread`、`canvas`、`thread-tree`、`chat-space`、`chat-space-tree`）与 4 类全局提示（`actor-threads`、`interactions`、`environments`、`chat-spaces`）。无法定位资源的坏帧终止连接且不再自动重连；已定位但载荷非法的帧仅报告该资源 `INVALID_EVENT_PAYLOAD`，绝不波及其他窗格或托管 IDE。
 
 ## 首次打开与断线恢复
 
