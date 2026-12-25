@@ -137,7 +137,7 @@ public record ProviderResponse(
         value, stopReason, usage, requestId, serviceTier, toolCallDiagnostics, durationMillis);
   }
 
-  /** 将有序内容块中的通用语义投影为兼容读取视图。 */
+  /** 按顺序拼接全部正文块。 */
   public String text() {
     StringBuilder value = new StringBuilder();
     for (ProviderContentBlock block : blocks) {
