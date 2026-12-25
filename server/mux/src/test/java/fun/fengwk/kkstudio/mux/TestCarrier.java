@@ -55,6 +55,11 @@ final class TestCarrier implements MuxTransport {
     return output;
   }
 
+  /** Ends this side's output; the peer can still read every record sent before. */
+  void endOutput() throws IOException {
+    socket.shutdownOutput();
+  }
+
   @Override
   public void close() throws IOException {
     socket.close();

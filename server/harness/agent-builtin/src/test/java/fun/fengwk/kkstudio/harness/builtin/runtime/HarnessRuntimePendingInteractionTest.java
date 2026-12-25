@@ -110,10 +110,6 @@ class HarnessRuntimePendingInteractionTest {
         NullPointerException.class, () -> new EnvironmentToolWait(null, null, false, false, null));
     assertThrows(
         IllegalArgumentException.class, () -> new EnvironmentToolWait(id, null, true, true, null));
-    assertThrows(
-        NullPointerException.class, () -> new EnvironmentToolWait(null, null, false, false, null));
-    assertThrows(
-        IllegalArgumentException.class, () -> new EnvironmentToolWait(id, null, true, true, null));
     assertNull(new EnvironmentToolWait(id, null, false, false, null).workFreshnessAt());
     assertNull(new EnvironmentToolWait(id, null, false, false, null).environmentId());
   }

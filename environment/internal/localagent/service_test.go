@@ -245,6 +245,94 @@ func TestRejectedControlValidationKeepsExecutionIdentity(t *testing.T) {
 	}
 }
 
+type controlCallHost struct {
+	startTestHost
+	calls int
+}
+
+func (h *controlCallHost) call() (ControlResult, error) {
+	h.calls++
+	return ControlResult{Kind: "accepted"}, nil
+}
+func (h *controlCallHost) Abort(context.Context, string) (ControlResult, error) { return h.call() }
+func (h *controlCallHost) Steer(context.Context, string, string, string) (ControlResult, error) {
+	return h.call()
+}
+func (h *controlCallHost) Answer(context.Context, string, string, QuestionAnswer) (ControlResult, error) {
+	return h.call()
+}
+
+// The Server decides from these codes whether a message is queued again or an answer is refused,
+// so a rejected request must never reach the native runtime.
+func TestControlRejectedBeforeDelivery(t *testing.T) {
+	instance, run, execution := uuid.New(), uuid.New(), uuid.New()
+	steer := func(execution string) *p.LocalTurnControl {
+		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "more"}}}
+	}
+	answer := func(question string) *p.LocalTurnControl {
+		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: execution, QuestionId: question, AnswerJson: `{"kind":"declined"}`}}}
+	}
+	abort := &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	receipt := steer(execution)
+	receipt.ReceiptOnly = true
+	otherRun := steer(execution)
+	otherRun.RunId = uuid.New()
+	stopped := func(s *Service, _ *journalRecord) { delete(s.live, run) }
+	requests := func(count int) func(*Service, *journalRecord) {
+		return func(_ *Service, r *journalRecord) {
+			for range count {
+				r.Requests[uuid.New()] = requestReceipt{}
+			}
+		}
+	}
+	ready := make(chan struct{})
+	close(ready)
+	for _, tc := range []struct {
+		name    string
+		control *p.LocalTurnControl
+		change  func(*Service, *journalRecord)
+		want    string
+		calls   int
+	}{
+		{name: "unknown run", control: otherRun, want: "UNKNOWN_EXECUTION"},
+		{name: "another execution", control: steer(instance), want: "UNKNOWN_EXECUTION"},
+		{name: "no action", control: &p.LocalTurnControl{RunId: run, RequestId: "request"}, want: "INVALID_REQUEST"},
+		{name: "run without a live process", control: steer(execution), change: stopped, want: "NOT_ACTIVE"},
+		{name: "ended run", control: abort, change: func(_ *Service, r *journalRecord) { r.Terminal = &p.LocalTurnTerminal{} }, want: "NOT_ACTIVE"},
+		{name: "input over another Daemon instance", control: steer(execution), change: func(_ *Service, r *journalRecord) { r.Authorization.DaemonInstanceId = uuid.New() }, want: "UNKNOWN_EXECUTION"},
+		{name: "answer to another question", control: answer("earlier"), want: "STALE_QUESTION"},
+		{name: "second answer", control: answer("question"), change: func(_ *Service, r *journalRecord) { r.Requests["first"] = requestReceipt{Question: "question"} }, want: "ANSWER_ALREADY_SUBMITTED"},
+		{name: "receipt of an unseen request", control: receipt, want: "DELIVERY_UNKNOWN"},
+		{name: "receipt after the process ended", control: receipt, change: stopped, want: "NOT_ACTIVE"},
+		{name: "request budget", control: steer(execution), change: requests(requestBudget), want: "CAPACITY"},
+		{name: "stop uses its reserved slot", control: abort, change: requests(requestBudget), calls: 1},
+		{name: "stop budget", control: abort, change: requests(requestBudget + 1), want: "CAPACITY"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := new(controlCallHost)
+			s := startTestService(t, host, 1)
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: execution, DaemonInstanceId: instance}, State: running, Epoch: "epoch", Question: "question", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+			s.mu.Lock()
+			s.records[run], s.live[run] = r, &liveTurn{ready: ready, revoke: func() {}}
+			if tc.change != nil {
+				tc.change(s, r)
+			}
+			s.mu.Unlock()
+			got := s.Control(t.Context(), Route{Instance: instance}, tc.control, true)
+			wantExecution := execution
+			switch tc.name {
+			case "another execution":
+				wantExecution = instance
+			case "no action":
+				wantExecution = ""
+			}
+			if got.ErrorCode != tc.want || got.RunId != tc.control.RunId || got.RequestId != "request" || got.ExecutionId != wantExecution || host.calls != tc.calls {
+				t.Fatalf("code=%q execution=%q calls=%d, want %q %q %d", got.ErrorCode, got.ExecutionId, host.calls, tc.want, wantExecution, tc.calls)
+			}
+		})
+	}
+}
+
 // A runtime frame waits for the subscriber's committed cursor before trimming;
 // releasing the ACK lets the producer continue without holding the journal lock.
 func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {

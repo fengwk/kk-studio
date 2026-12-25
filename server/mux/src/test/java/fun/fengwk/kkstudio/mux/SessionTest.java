@@ -93,6 +93,32 @@ class SessionTest {
   }
 
   @Test
+  void onlyFinMakesAStreamCompleteWhenThePeerEndsItsCarrier() throws Exception {
+    TestCarrier[] pipe = TestCarrier.pair();
+    try (MuxSession client = MuxSession.plaintext(pipe[0], true);
+        MuxSession server = MuxSession.plaintext(pipe[1], false)) {
+      MuxStream finished = client.open("file", 2, EMPTY);
+      MuxStream received = server.accept();
+      received.acknowledge(EMPTY);
+      MuxStream unfinished = client.open("file", 2, EMPTY);
+      MuxStream truncated = server.accept();
+      truncated.acknowledge(EMPTY);
+      finished.output().write(bytes("whole"));
+      finished.output().close();
+      received.output().close();
+      assertEquals(-1, finished.input().read());
+      unfinished.output().write(bytes("partial"));
+
+      pipe[0].endOutput();
+
+      // The accept loop ends once every record sent before the end has been processed.
+      assertThrows(IOException.class, server::accept);
+      assertArrayEquals(bytes("whole"), received.input().readAllBytes());
+      assertThrows(IOException.class, () -> truncated.input().readAllBytes());
+    }
+  }
+
+  @Test
   void relayCarriesFullNoiseConnectionAndIndependentFlowControl() throws Exception {
     TestCarrier[] pipe = TestCarrier.pair();
     PrivateKey clientKey = privateKey();
