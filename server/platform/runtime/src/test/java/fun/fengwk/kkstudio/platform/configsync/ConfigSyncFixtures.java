@@ -284,7 +284,7 @@ final class ConfigSyncFixtures {
   static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
   static PluginConfigurationRow pluginRow(String pluginId, long revision, String valuesJson) {
-    return new PluginConfigurationRow(OWNER_USER_ID, pluginId, revision, valuesJson);
+    return new PluginConfigurationRow(pluginId, revision, valuesJson);
   }
 
   static PluginRegistry registry(Plugin... plugins) {

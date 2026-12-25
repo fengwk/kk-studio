@@ -187,7 +187,7 @@ class TurnPreparationTest {
     var configurations = mock(PluginConfigurationRepository.class);
     for (String id : List.of("usable.tool", "no-credential.tool", "canvas.only")) {
       when(configurations.find(ACTOR, id))
-          .thenReturn(Optional.of(new PluginConfigurationRow(ACTOR, id, 1, "{}")));
+          .thenReturn(Optional.of(new PluginConfigurationRow(id, 1, "{}")));
     }
     var plugins =
         new PluginCatalogRuntime(

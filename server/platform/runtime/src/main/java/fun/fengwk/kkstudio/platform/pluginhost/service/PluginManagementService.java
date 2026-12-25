@@ -399,7 +399,7 @@ public final class PluginManagementService {
         .orElseGet(
             () ->
                 new PluginConfigurationRow(
-                    ownerUserId, pluginId, 1L, plugin.configurationSchema().defaultsJson()));
+                    pluginId, 1L, plugin.configurationSchema().defaultsJson()));
   }
 
   private Plugin requirePlugin(String pluginId) {

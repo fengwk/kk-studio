@@ -91,13 +91,11 @@ class PluginConfigurationServiceTest {
             new InMemoryTransactionManager(),
             notificationBus);
     when(configurations.lock(OWNER_USER_ID, STATIC_ID))
-        .thenReturn(
-            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)));
+        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 3L, VALUES_A)));
     when(configurations.lock(OWNER_USER_ID, DEEPLINK_ID))
-        .thenReturn(Optional.of(new PluginConfigurationRow(OWNER_USER_ID, DEEPLINK_ID, 7L, "{}")));
+        .thenReturn(Optional.of(new PluginConfigurationRow(DEEPLINK_ID, 7L, "{}")));
     when(configurations.find(OWNER_USER_ID, STATIC_ID))
-        .thenReturn(
-            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)));
+        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 3L, VALUES_A)));
     when(configurations.update(eq(OWNER_USER_ID), anyString(), anyLong(), anyString()))
         .thenReturn(true);
     when(credentials.find(eq(OWNER_USER_ID), anyString())).thenReturn(Optional.empty());
@@ -236,8 +234,8 @@ class PluginConfigurationServiceTest {
 
     when(configurations.find(OWNER_USER_ID, STATIC_ID))
         .thenReturn(
-            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)),
-            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A)));
+            Optional.of(new PluginConfigurationRow(STATIC_ID, 3L, VALUES_A)),
+            Optional.of(new PluginConfigurationRow(STATIC_ID, 4L, VALUES_A)));
     when(configurations.update(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)).thenReturn(false);
     assertThrows(
         DomainException.class,

@@ -142,20 +142,20 @@ class PluginPersistencePostgresIntegrationTest {
   void configurationSeedsOnceAndSavesWithRevisionCas() {
     configurations.insertIfMissing(OWNER_1, PLUGIN, "{\"enabled\":false}");
     assertEquals(
-        new PluginConfigurationRow(OWNER_1, PLUGIN, 1L, "{\"enabled\":true}"),
+        new PluginConfigurationRow(PLUGIN, 1L, "{\"enabled\":true}"),
         configurations.find(OWNER_1, PLUGIN).orElseThrow());
 
     assertTrue(configurations.update(OWNER_1, PLUGIN, 1L, "{\"enabled\":false}"));
     assertFalse(configurations.update(OWNER_1, PLUGIN, 1L, "{\"enabled\":true}"));
     assertEquals(
-        new PluginConfigurationRow(OWNER_1, PLUGIN, 2L, "{\"enabled\":false}"),
+        new PluginConfigurationRow(PLUGIN, 2L, "{\"enabled\":false}"),
         configurations.find(OWNER_1, PLUGIN).orElseThrow());
     List<PluginConfigurationRow> allConfigurations = configurations.findAll(OWNER_1);
     assertEquals(2, allConfigurations.size());
     assertEquals(
         Set.of(
-            new PluginConfigurationRow(OWNER_1, PLUGIN, 2L, "{\"enabled\":false}"),
-            new PluginConfigurationRow(OWNER_1, OTHER, 1L, "{}")),
+            new PluginConfigurationRow(PLUGIN, 2L, "{\"enabled\":false}"),
+            new PluginConfigurationRow(OTHER, 1L, "{}")),
         Set.copyOf(allConfigurations));
     assertEquals(Optional.empty(), configurations.find(OWNER_1, "ghost"));
   }
@@ -611,10 +611,10 @@ class PluginPersistencePostgresIntegrationTest {
     credentials.upsertConnected(OWNER_2, PLUGIN, "{\"token\":\"owner-two\"}", null, null, null);
 
     assertEquals(
-        new PluginConfigurationRow(OWNER_1, PLUGIN, 2L, "{}"),
+        new PluginConfigurationRow(PLUGIN, 2L, "{}"),
         configurations.find(OWNER_1, PLUGIN).orElseThrow());
     assertEquals(
-        new PluginConfigurationRow(OWNER_2, PLUGIN, 3L, "{}"),
+        new PluginConfigurationRow(PLUGIN, 3L, "{}"),
         configurations.find(OWNER_2, PLUGIN).orElseThrow());
     assertEquals(2, configurations.findAll(OWNER_1).size());
     assertEquals(1, configurations.findAll(OWNER_2).size());
