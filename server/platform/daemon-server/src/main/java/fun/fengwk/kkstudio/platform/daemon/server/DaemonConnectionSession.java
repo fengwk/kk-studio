@@ -2,13 +2,11 @@ package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
-import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
-import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
@@ -326,21 +324,7 @@ final class DaemonConnectionSession implements DaemonSession {
   Optional<DaemonRuntimeSnapshot> runtimeStatus() {
     stateLock.lock();
     try {
-      DaemonRuntimeSnapshot current = runtimeStatus.current();
-      if (current == null) {
-        return Optional.empty();
-      }
-      List<DaemonCapabilityConfigurationStatus> capabilityStatuses =
-          capabilityConfig.capabilityStatuses();
-      DaemonRuntimeStatus status = current.status();
-      return Optional.of(
-          new DaemonRuntimeSnapshot(
-              current.revision(),
-              new DaemonRuntimeStatus(
-                  status.daemonVersion(),
-                  status.update(),
-                  status.configuration(),
-                  capabilityStatuses)));
+      return Optional.ofNullable(runtimeStatus.current());
     } finally {
       stateLock.unlock();
     }

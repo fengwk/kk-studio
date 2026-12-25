@@ -347,9 +347,8 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
         List.of(
             new DaemonCapabilityConfigurationStatus(
                 "lsp",
-                7L,
                 new DaemonCapabilityConfigurationError(8L, "INVALID_COMMAND", "lsp.command")),
-            new DaemonCapabilityConfigurationStatus("mcp", 7L, null));
+            new DaemonCapabilityConfigurationStatus("mcp", null));
     assertTrue(registry1.updateCapabilityConfigurationProblems(DEV, lease, statuses));
 
     var sharedProblems = registry2.find(DEV).orElseThrow().configurationProblems();

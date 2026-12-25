@@ -9,12 +9,12 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfigResult;
@@ -36,6 +36,7 @@ import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -128,28 +129,16 @@ class CapabilityConfigurationInteropTest {
           assertEquals(7L, result.getVersion());
         }
         assertEquals(Set.of("lsp", "mcp"), results);
-        var configurations =
-            fixture
-                .server
-                .runtimeStatus(ENVIRONMENT_ID)
-                .orElseThrow()
-                .status()
-                .capabilityConfigurations();
-        for (String capability : Set.of("lsp", "mcp")) {
-          DaemonCapabilityConfigurationStatus status =
-              configurations.stream()
-                  .filter(item -> item.capability().equals(capability))
-                  .findFirst()
-                  .orElseThrow();
-          if (capability.equals("lsp")) {
-            assertNotNull(status.error());
-            assertEquals(7L, status.error().version());
-            assertEquals("VALIDATION_FAILED", status.error().code());
-          } else {
-            assertEquals(7L, status.appliedVersion());
-            assertNull(status.error());
-          }
-        }
+        List<DaemonCapabilityConfigurationStatus> persisted =
+            fixture.leaseStore.persistedCapabilityStatuses;
+        assertEquals(
+            List.of(
+                new DaemonCapabilityConfigurationStatus(
+                    "lsp",
+                    new DaemonCapabilityConfigurationError(
+                        7L, "VALIDATION_FAILED", "lsp.servers.go.extensions")),
+                new DaemonCapabilityConfigurationStatus("mcp", null)),
+            persisted);
       } finally {
         if (!peer.waitFor(10, TimeUnit.SECONDS)) {
           peer.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
