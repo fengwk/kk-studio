@@ -40,5 +40,11 @@ public final class BuiltinTools {
   /** 子代理委派工具。 */
   public static final String TASK = "task";
 
+  /** 后台任务列表工具。 */
+  public static final String JOB_LIST = "job_list";
+
+  /** 后台任务取消工具。 */
+  public static final String JOB_CANCEL = "job_cancel";
+
   private BuiltinTools() {}
 }

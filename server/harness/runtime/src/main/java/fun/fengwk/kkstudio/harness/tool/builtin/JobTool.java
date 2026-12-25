@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.job.JobOperations;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.harness.tool.Tool;
@@ -32,7 +33,7 @@ public final class JobTool implements Tool {
 
   @Override
   public ToolDescriptor descriptor() {
-    String name = cancel ? "job_cancel" : "job_list";
+    String name = cancel ? BuiltinTools.JOB_CANCEL : BuiltinTools.JOB_LIST;
     InputSchema schema =
         new SchemaJsonCodec()
             .decode(

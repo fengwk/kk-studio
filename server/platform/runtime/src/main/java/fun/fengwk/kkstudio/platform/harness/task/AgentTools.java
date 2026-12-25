@@ -11,9 +11,6 @@ import java.util.List;
  */
 public final class AgentTools {
 
-  public static final String JOB_LIST = "job_list";
-  public static final String JOB_CANCEL = "job_cancel";
-
   private AgentTools() {}
 
   /** Configured tools that remain usable for the current subagent availability. */
@@ -35,8 +32,8 @@ public final class AgentTools {
       names.add(tool);
     }
     if (names.contains(BuiltinTools.TASK) || names.contains(BuiltinTools.SHELL)) {
-      names.add(JOB_LIST);
-      names.add(JOB_CANCEL);
+      names.add(BuiltinTools.JOB_LIST);
+      names.add(BuiltinTools.JOB_CANCEL);
     }
     return List.copyOf(names);
   }

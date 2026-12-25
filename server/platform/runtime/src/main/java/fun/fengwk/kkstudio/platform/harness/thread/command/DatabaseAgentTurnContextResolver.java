@@ -168,7 +168,8 @@ public final class DatabaseAgentTurnContextResolver {
           toolBindings.stream()
               .anyMatch(binding -> BuiltinTools.SHELL.equals(binding.descriptor().name()));
       boolean read =
-          toolBindings.stream().anyMatch(binding -> "read".equals(binding.descriptor().name()));
+          toolBindings.stream()
+              .anyMatch(binding -> BuiltinTools.READ.equals(binding.descriptor().name()));
       if (shell && existing.containsKey(SystemSection.CLI.key())) {
         sections.put(SystemSection.CLI.key(), existing.get(SystemSection.CLI.key()));
       } else if (!shell) {

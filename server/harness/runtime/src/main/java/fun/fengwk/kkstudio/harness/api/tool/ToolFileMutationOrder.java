@@ -25,7 +25,7 @@ public final class ToolFileMutationOrder {
       return Optional.empty();
     }
     String toolName = invocation.call().toolName();
-    if (!"edit".equals(toolName) && !"write".equals(toolName)) {
+    if (!BuiltinTools.EDIT.equals(toolName) && !BuiltinTools.WRITE.equals(toolName)) {
       return Optional.empty();
     }
     try {

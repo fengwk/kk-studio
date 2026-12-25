@@ -39,7 +39,7 @@ public final class AgentPromptComposer {
           SystemSection.CLI.key(), render("3-kk-cli.md", input.collaboration().cliValues()));
     }
 
-    if (tools.contains("read") && !input.hostContext().skills().isEmpty()) {
+    if (tools.contains(BuiltinTools.READ) && !input.hostContext().skills().isEmpty()) {
       sections.put(SystemSection.SKILLS.key(), SkillsPrompt.builtin(input.hostContext().skills()));
     }
 

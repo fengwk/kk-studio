@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -303,7 +304,7 @@ public class InteractionQueryService {
       String rootId = thread.root().rootId().toString();
       if (row.status() == ToolInvocationStatus.WAITING_APPROVAL) {
         int queuedSameFileCount =
-            "edit".equals(row.toolName()) || "write".equals(row.toolName())
+            BuiltinTools.EDIT.equals(row.toolName()) || BuiltinTools.WRITE.equals(row.toolName())
                 ? runtime.countQueuedSameFileMutationsAfter(row.invocationId())
                 : 0;
         return new InteractionDTO.Approval(
