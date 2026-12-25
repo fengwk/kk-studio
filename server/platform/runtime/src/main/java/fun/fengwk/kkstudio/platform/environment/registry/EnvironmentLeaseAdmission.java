@@ -155,9 +155,9 @@ final class EnvironmentLeaseAdmission {
             newRouteGeneration,
             connectingEvent);
     if (acquired.isEmpty()) {
-      return new LeaseBindResult.RetryLater("route acquisition returned no row: " + environmentId);
+      return new LeaseBindResult.RetryLater();
     }
-    return toBindResult(environmentId, acquired.get());
+    return toBindResult(acquired.get());
   }
 
   /** 构造随租约一起写入的事件；{@code message} 是固定事实，绝不承载 Daemon 输入。 */
@@ -231,23 +231,14 @@ final class EnvironmentLeaseAdmission {
         });
   }
 
-  private static LeaseBindResult toBindResult(EnvironmentId environmentId, AcquireRow row) {
+  private static LeaseBindResult toBindResult(AcquireRow row) {
     if (row.leaseToken() != null && row.routeGeneration() != null) {
       return new LeaseBindResult.Acquired(row.leaseToken(), row.routeGeneration());
     }
     return switch (row.resultType()) {
-      case "NOT_FOUND" -> new LeaseBindResult.Rejected("environment not found: " + environmentId);
-      case "DELETED" -> new LeaseBindResult.Rejected("environment is deleted: " + environmentId);
-      case "INVALID_TOKEN" -> new LeaseBindResult.Rejected(
-          "invalid registration token for environment: " + environmentId);
-      case "STALE_GENERATION" -> new LeaseBindResult.Rejected(
-          "environment route generation is stale: " + environmentId);
-      case "ACTIVE_ROUTE" -> new LeaseBindResult.RetryLater(
-          "environment " + environmentId + " is actively held by another connection");
-      case "OWNER_DISABLED" -> new LeaseBindResult.RetryLater(
-          "environment owner is temporarily disabled: " + environmentId);
-      default -> new LeaseBindResult.RetryLater(
-          "route acquisition failed for environment: " + environmentId);
+      case "NOT_FOUND", "DELETED", "INVALID_TOKEN", "STALE_GENERATION" -> new LeaseBindResult
+          .Rejected();
+      default -> new LeaseBindResult.RetryLater();
     };
   }
 

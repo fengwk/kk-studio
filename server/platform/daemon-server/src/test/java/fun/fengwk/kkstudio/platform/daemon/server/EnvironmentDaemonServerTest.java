@@ -2691,7 +2691,6 @@ class EnvironmentDaemonServerTest {
     String operationId = UUID.randomUUID().toString();
 
     fixture.server.beginUpdate(ENVIRONMENT_ID, operationId);
-    assertTrue(fixture.server.isUpdating(ENVIRONMENT_ID));
     assertThrows(
         EnvironmentCapabilityBusyException.class,
         () ->
@@ -2704,7 +2703,6 @@ class EnvironmentDaemonServerTest {
         () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
 
     fixture.server.endUpdate(ENVIRONMENT_ID, operationId);
-    assertFalse(fixture.server.isUpdating(ENVIRONMENT_ID));
 
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
     assertEquals(List.of(MessageType.SETTINGS, MessageType.INVOKE), channel.messageTypes());
@@ -2723,20 +2721,23 @@ class EnvironmentDaemonServerTest {
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
         () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
-    assertFalse(fixture.server.isUpdating(ENVIRONMENT_ID));
+    FakeControlChannel reconnected = fixture.connectReady("channel-update-reconnect");
+    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+    assertEquals(List.of(MessageType.SETTINGS, MessageType.INVOKE), reconnected.messageTypes());
   }
 
   /** 测试意图：存在在途普通调用时不得开始更新（busy），避免替换二进制打断执行。 */
   @Test
   void updateAdmissionRejectsWhenInvocationInFlight() {
     Fixture fixture = new Fixture();
-    fixture.connectReady("channel-update-inflight");
+    FakeControlChannel channel = fixture.connectReady("channel-update-inflight");
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
 
     assertThrows(
         EnvironmentCapabilityBusyException.class,
         () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
-    assertFalse(fixture.server.isUpdating(ENVIRONMENT_ID));
+    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_TWO), new RecordingListener());
+    assertEquals(2, channel.countOf(MessageType.INVOKE));
   }
 
   /** 测试意图：更新命令只在同一 operation 已准入时下发；下发即写出 UPDATE 帧，非活动 operation 被 busy 拒绝。 */

@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityS
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
-import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -76,7 +75,7 @@ final class DaemonAdmissionCoordinator {
     lock.lock();
     try {
       if (draining) {
-        return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
+        return new DaemonAdmission.RetryLater();
       }
       return admitLocked(registration, closeTransport);
     } finally {
@@ -220,8 +219,7 @@ final class DaemonAdmissionCoordinator {
             Objects.requireNonNull(settingsSupplier.get(), "settings").heartbeatTimeout());
     return switch (bind) {
       case LeaseBindResult.Rejected rejected -> new DaemonAdmission.Rejected();
-      case LeaseBindResult.RetryLater retryLater -> new DaemonAdmission.RetryLater(
-          Duration.ofSeconds(5));
+      case LeaseBindResult.RetryLater ignored -> new DaemonAdmission.RetryLater();
       case LeaseBindResult.Acquired acquired -> {
         AdmissionState state =
             admissions.computeIfAbsent(environmentId, ignored -> new AdmissionState());

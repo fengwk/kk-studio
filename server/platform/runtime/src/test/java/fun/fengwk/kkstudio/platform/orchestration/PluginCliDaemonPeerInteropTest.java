@@ -378,7 +378,7 @@ class PluginCliDaemonPeerInteropTest {
     var configuration = DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build();
     return new EnvironmentDaemonServer(
         leaseStore,
-        environment -> Optional.of(new EnvironmentConfigSnapshot(0, configuration)),
+        environment -> Optional.of(new EnvironmentConfigSnapshot(0, configuration, Map.of())),
         new EnvironmentSessionListener() {
           @Override
           public void onEnvironmentReady(EnvironmentId environmentId) {}

@@ -44,7 +44,6 @@ final class DaemonTransferCoordinator {
       DaemonConnectionSession session,
       ActiveInvocation active,
       UUID transferId,
-      DaemonResourceTicketService.TransferRequest request,
       UUID commitUploadId,
       DaemonResourceTicketService.Ticket directTicket) {}
 
@@ -59,7 +58,6 @@ final class DaemonTransferCoordinator {
           session,
           active,
           transferId,
-          null,
           null,
           new DaemonResourceTicketService.Ticket.Failed(
               ToolOutputLimit.exceededMessage(request.getSize(), maxOutputBytes)));
@@ -79,7 +77,7 @@ final class DaemonTransferCoordinator {
           throw new ControlProtocolException(
               "resource transfer is already bound to a different request: " + transferId);
         }
-        return new PreparedTransfer(session, active, transferId, existing.request, null, null);
+        return new PreparedTransfer(session, active, transferId, null, null);
       }
       if (active.transfers.size() >= MAX_TRANSFERS_PER_INVOCATION) {
         throw new ControlProtocolException(
@@ -93,7 +91,7 @@ final class DaemonTransferCoordinator {
     } finally {
       active.transfersLock.unlock();
     }
-    return new PreparedTransfer(session, active, transferId, serviceRequest, null, null);
+    return new PreparedTransfer(session, active, transferId, null, null);
   }
 
   PreparedTransfer prepareUploadCommit(
@@ -124,7 +122,7 @@ final class DaemonTransferCoordinator {
     } finally {
       active.transfersLock.unlock();
     }
-    return new PreparedTransfer(session, active, transferId, null, commitUploadId, null);
+    return new PreparedTransfer(session, active, transferId, commitUploadId, null);
   }
 
   void executeTransfer(

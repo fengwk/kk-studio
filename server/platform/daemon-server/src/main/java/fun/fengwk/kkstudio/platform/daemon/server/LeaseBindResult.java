@@ -15,16 +15,8 @@ public sealed interface LeaseBindResult {
   }
 
   /** 环境被其他活跃连接持有；daemon 应退避重试。 */
-  record RetryLater(String message) implements LeaseBindResult {
-    public RetryLater {
-      message = message == null ? "environment route is actively held" : message;
-    }
-  }
+  record RetryLater() implements LeaseBindResult {}
 
   /** 注册凭据或环境本身被拒绝；daemon 不得重试。 */
-  record Rejected(String message) implements LeaseBindResult {
-    public Rejected {
-      message = message == null ? "environment registration rejected" : message;
-    }
-  }
+  record Rejected() implements LeaseBindResult {}
 }

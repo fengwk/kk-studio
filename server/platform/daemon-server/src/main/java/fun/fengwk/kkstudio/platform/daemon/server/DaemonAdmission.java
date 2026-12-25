@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
-import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -39,15 +38,6 @@ public sealed interface DaemonAdmission {
   /** 准入被明确拒绝。 */
   record Rejected() implements DaemonAdmission {}
 
-  /**
-   * 暂不可准入，建议稍后重试。
-   *
-   * @param retryAfter 建议重试等待时长
-   */
-  record RetryLater(Duration retryAfter) implements DaemonAdmission {
-
-    public RetryLater {
-      Objects.requireNonNull(retryAfter, "retryAfter must not be null");
-    }
-  }
+  /** 暂不可准入，建议稍后重试。 */
+  record RetryLater() implements DaemonAdmission {}
 }
