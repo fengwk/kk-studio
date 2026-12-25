@@ -64,7 +64,7 @@ class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation 
     }
     int end = Math.min(entries.size(), start + PAGE_SIZE);
     List<Entry> page = entries.subList(start, end);
-    var lookup = catalog.lookup(List.of(), page, List.of(), List.of());
+    var lookup = catalog.lookup(List.of(), page, List.of());
     List<HarnessSessionEntryDTO> items =
         page.stream()
             .map(entry -> HarnessRuntimeResponseMapper.toEntryDto(entry, null, lookup))

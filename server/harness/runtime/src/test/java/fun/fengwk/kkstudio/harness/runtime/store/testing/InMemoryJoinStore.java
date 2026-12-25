@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
@@ -144,8 +143,6 @@ final class InMemoryJoinStore implements JoinStore {
                       .orElse(null);
               int calls = tools.size();
               boolean count = false;
-              String model = null;
-              String modelIdentity = null;
               for (Entry entry : path.entries()) {
                 if (entry.id().equals(source.appliedEntryId())) {
                   count = true;
@@ -154,22 +151,6 @@ final class InMemoryJoinStore implements JoinStore {
                     && entry.payload() instanceof MessagePayload m
                     && m.message().role() == AgentMessageRole.TOOL) {
                   calls++;
-                }
-                if (entry.payload() instanceof TurnStartPayload start
-                    && child.id().equals(start.ownerThreadId())
-                    && start.identity() != null) {
-                  String execution =
-                      start.settings().execution() == null
-                          ? null
-                          : start.settings().execution().settingsJson();
-                  if (execution != null) {
-                    var settings = HarnessJson.STRICT.readTree(execution);
-                    String configured = settings.path("modelId").asString(null);
-                    model = configured != null ? configured : settings.path("model").asString(null);
-                    if (configured != null && start.identity() != null) {
-                      modelIdentity = start.identity().agent().ownerId() + ":" + configured;
-                    }
-                  }
                 }
               }
               int waiting = countIncompleteChildren(child.id());
@@ -183,8 +164,6 @@ final class InMemoryJoinStore implements JoinStore {
               return new ChildJobFacts(
                   child.id(),
                   child.executionControl().isStopped(),
-                  model,
-                  modelIdentity,
                   ThreadLifecycleCoordinator.countActualTurns(tx, path, join),
                   calls,
                   tool == null ? null : tool.call().toolName(),

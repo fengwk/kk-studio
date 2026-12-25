@@ -63,7 +63,6 @@ class JobToolTest {
                     "Review",
                     null,
                     null,
-                    "helper",
                     "read: file",
                     2,
                     1,

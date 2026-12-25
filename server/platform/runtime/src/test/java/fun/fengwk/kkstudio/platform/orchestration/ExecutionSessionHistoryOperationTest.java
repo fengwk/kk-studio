@@ -82,7 +82,7 @@ class ExecutionSessionHistoryOperationTest {
     ExecutionSessionHistory histories = mock(ExecutionSessionHistory.class);
     when(histories.currentPath(execution, threadId)).thenReturn(path);
     HarnessResponseCatalog catalog = mock(HarnessResponseCatalog.class);
-    when(catalog.lookup(any(), any(), any(), any()))
+    when(catalog.lookup(any(), any(), any()))
         .thenReturn(
             new HarnessResponseCatalog.Lookup(
                 Map.of(settings.agentId(), "shared-agent"),
@@ -129,8 +129,7 @@ class ExecutionSessionHistoryOperationTest {
 
   private static HarnessResponseCatalog catalog() {
     HarnessResponseCatalog catalog = mock(HarnessResponseCatalog.class);
-    when(catalog.lookup(any(), any(), any(), any()))
-        .thenReturn(HarnessResponseCatalog.Lookup.empty());
+    when(catalog.lookup(any(), any(), any())).thenReturn(HarnessResponseCatalog.Lookup.empty());
     return catalog;
   }
 

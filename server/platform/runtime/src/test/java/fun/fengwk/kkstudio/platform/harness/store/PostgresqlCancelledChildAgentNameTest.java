@@ -111,8 +111,7 @@ class PostgresqlCancelledChildAgentNameTest {
             new ModelGroupConfigCodec(JsonMapper.builder().build()));
     var snapshot = runtime.getThreadSnapshot(parent.threadId());
 
-    var lookup =
-        catalog.lookup(List.of(), snapshot.entrySlice().entries(), List.of(childThread), List.of());
+    var lookup = catalog.lookup(List.of(), snapshot.entrySlice().entries(), List.of(childThread));
     assertEquals("reviewer", lookup.childAgentName(childThread));
     var notification =
         HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of(), lookup).getEntries().stream()
@@ -125,13 +124,9 @@ class PostgresqlCancelledChildAgentNameTest {
     jdbc.update("update agent set name = 'auditor' where id = ?", AGENT_ID);
     assertEquals(
         "auditor",
-        catalog
-            .lookup(List.of(), List.of(), List.of(childThread), List.of())
-            .childAgentName(childThread));
+        catalog.lookup(List.of(), List.of(), List.of(childThread)).childAgentName(childThread));
     jdbc.update("update agent set deleted_at = current_timestamp where id = ?", AGENT_ID);
     assertNull(
-        catalog
-            .lookup(List.of(), List.of(), List.of(childThread), List.of())
-            .childAgentName(childThread));
+        catalog.lookup(List.of(), List.of(), List.of(childThread)).childAgentName(childThread));
   }
 }

@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.*;
 import fun.fengwk.kkstudio.harness.api.history.*;
@@ -12,15 +15,19 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.*;
 import fun.fengwk.kkstudio.harness.api.join.*;
 import fun.fengwk.kkstudio.harness.api.thread.*;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.SubagentJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 import java.util.List;
@@ -28,14 +35,22 @@ import java.util.UUID;
 import java.util.concurrent.atomic.*;
 
 class PostgresqlSubagentJobsTest {
+  private static final UUID CHILD_AGENT = new UUID(0L, 7L);
+  private static final String MODEL_CONFIG =
+      """
+      {"limit":{"context":128000,"output":8192},
+       "abilities":{"tools":true,"reasoning":true,"inputModalities":["TEXT"]},
+       "defaultVariant":"default",
+       "variants":[{"id":"default","promptCacheRetention":"NONE"}],
+       "pricing":{"base":{"input":"0","output":"0","cacheRead":"0","cacheWrite":"0",
+         "cacheWriteByTtl":{},"reasoning":null},"rules":[],"changes":[]}}
+      """;
   private HarnessStore store;
   private Baseline root;
   private HarnessRuntime runtime;
   private final AtomicInteger queries = new AtomicInteger();
   private final AtomicReference<String> plan = new AtomicReference<>("");
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
-  private UUID modelId;
-  private UUID ownerId;
 
   @BeforeEach
   void setup() {
@@ -48,8 +63,6 @@ class PostgresqlSubagentJobsTest {
             PostgresqlEntrySliceProbe.probingDataSource(
                 counting, plan, "with recursive jobs as materialized", 1));
     root = seedThreadBaseline(store);
-    modelId = UUID.nameUUIDFromBytes("model-test".getBytes(StandardCharsets.UTF_8));
-    ownerId = UUID.randomUUID();
     runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
   }
@@ -75,8 +88,6 @@ class PostgresqlSubagentJobsTest {
             .toList(),
         many.jobs());
     var job = many.jobs().getFirst();
-    assertEquals(modelId.toString(), job.model());
-    assertEquals(ownerId + ":" + modelId, job.modelIdentity());
     assertEquals(1, job.turns());
     assertEquals(0, job.toolCalls());
     assertEquals(JobKind.SUBAGENT, job.kind());
@@ -114,6 +125,64 @@ class PostgresqlSubagentJobsTest {
     assertFalse(stopped.stoppable());
   }
 
+  /** 子任务创建时不带模型覆盖，因此显示子 Agent 当前的默认模型，更换默认模型后随之变化。 */
+  @Test
+  void runningJobShowsTheCurrentModelOfItsAgent() {
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    UUID owner = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, 'owner', 'x', 'USER')",
+        owner);
+    UUID provider = UUID.randomUUID();
+    jdbc.update(
+        "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
+        provider,
+        owner);
+    UUID first = insertModel(jdbc, owner, provider, "first-model");
+    UUID second = insertModel(jdbc, owner, provider, "second-model");
+    jdbc.update(
+        "insert into agent (id, owner_user_id, name, driver, default_model_id) values (?, ?, 'reviewer', 'builtin', ?)",
+        CHILD_AGENT,
+        owner,
+        first);
+    UUID child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false).childThreadId();
+
+    assertEquals("first-model", shownModel(child));
+    jdbc.update("update agent set default_model_id = ? where id = ?", second, CHILD_AGENT);
+    assertEquals("second-model", shownModel(child));
+  }
+
+  private static UUID insertModel(JdbcTemplate jdbc, UUID owner, UUID provider, String name) {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values (?, ?, ?, 'MODEL', ?, 'wire', ?::jsonb)",
+        id,
+        owner,
+        name,
+        provider,
+        MODEL_CONFIG);
+    return id;
+  }
+
+  private String shownModel(UUID child) {
+    var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
+    var mapper = JsonMapper.builder().build();
+    var snapshot = runtime.getThreadSnapshot(root.threadId());
+    var lookup =
+        new HarnessResponseCatalog(
+                new AgentAccessQuery(jdbc),
+                new ModelRepository(jdbc),
+                new HarnessThreadTreeActorQuery(jdbc),
+                new ModelRuntimeConfigParser(mapper),
+                new ModelGroupConfigCodec(mapper))
+            .lookup(List.of(), List.of(), List.of(child));
+    var job =
+        HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of(), lookup).getJobs().getFirst();
+    assertEquals(child.toString(), job.getChildThreadId());
+    assertEquals("reviewer", job.getAgent());
+    return job.getModel();
+  }
+
   private ThreadJoin seed(UUID parent, JoinDelivery delivery, boolean stopped) {
     return store.transaction(
         tx -> {
@@ -123,7 +192,7 @@ class PostgresqlSubagentJobsTest {
           }
           UUID child = tx.nextId();
           UUID start = tx.nextId();
-          var settings = new BranchSettings(new UUID(0L, 7L), BuiltinExecution.of(modelId, null));
+          var settings = new BranchSettings(CHILD_AGENT, null);
           tx.entries()
               .insert(
                   new Entry(
@@ -139,7 +208,8 @@ class PostgresqlSubagentJobsTest {
                               start,
                               child,
                               new UUID(0L, 999L),
-                              new TurnIdentity.AgentRef(settings.agentId(), ownerId, "builtin"),
+                              new TurnIdentity.AgentRef(
+                                  settings.agentId(), UUID.randomUUID(), "builtin"),
                               new TurnIdentity.Placement(child, new UUID(0L, 998L), "/"),
                               List.of(),
                               root.rootEntryId(),

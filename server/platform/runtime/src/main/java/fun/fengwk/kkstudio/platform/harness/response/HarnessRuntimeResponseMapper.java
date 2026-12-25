@@ -644,13 +644,14 @@ public final class HarnessRuntimeResponseMapper {
 
   private static HarnessJobDTO toJobDto(JobView job, HarnessResponseCatalog.Lookup lookup) {
     var dto = new HarnessJobDTO();
-    dto.setAgent(job.childThreadId() == null ? null : lookup.childAgentName(job.childThreadId()));
+    UUID child = job.childThreadId();
+    dto.setAgent(child == null ? null : lookup.childAgentName(child));
     dto.setJobId(job.jobId());
     dto.setKind(job.kind());
     dto.setStatus(job.status());
     dto.setTitle(job.title());
     dto.setToolCallId(job.toolCallId());
-    dto.setModel(job.modelIdentity() == null ? job.model() : lookup.modelName(job.modelIdentity()));
+    dto.setModel(child == null ? job.model() : lookup.childModelName(child));
     dto.setActivity(job.activity());
     dto.setWaitingJobs(job.waitingJobs());
     dto.setTurns(job.turns());
@@ -658,7 +659,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setStartedAt(job.startedAt());
     dto.setDeadlineAt(job.deadlineAt());
     dto.setStoppable(job.stoppable());
-    dto.setChildThreadId(job.childThreadId() == null ? null : job.childThreadId().toString());
+    dto.setChildThreadId(child == null ? null : child.toString());
     return dto;
   }
 }

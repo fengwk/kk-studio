@@ -78,7 +78,7 @@ abstract class HarnessThreadControllerTestSupport {
     catalogAgents = mock(AgentRuntimeReader.class);
     hostQueries = mock(EnvironmentHostQueries.class);
     responseCatalog = mock(HarnessResponseCatalog.class);
-    when(responseCatalog.lookup(any(), any(), any(), any()))
+    when(responseCatalog.lookup(any(), any(), any()))
         .thenReturn(HarnessResponseCatalog.Lookup.empty());
     activeTurn = mock(TurnIdentity.class);
     when(activeTurn.turnId()).thenReturn(id(500));

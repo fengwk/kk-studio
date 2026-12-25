@@ -50,7 +50,6 @@ public record LocalStepView(List<Content> contents, List<JobView> jobs) {
                   job.title(),
                   job.toolCallId(),
                   job.model(),
-                  job.modelIdentity(),
                   job.activity(),
                   job.waitingJobs(),
                   job.turns(),

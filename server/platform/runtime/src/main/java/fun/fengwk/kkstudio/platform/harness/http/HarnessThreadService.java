@@ -207,10 +207,7 @@ public class HarnessThreadService {
           var threadIds = nodes.stream().map(node -> node.thread().id()).toList();
           var lookup =
               responseCatalog.lookup(
-                  nodes.stream().map(node -> node.branchSettings()).toList(),
-                  List.of(),
-                  List.of(),
-                  List.of());
+                  nodes.stream().map(node -> node.branchSettings()).toList(), List.of(), List.of());
           var result =
               HarnessRuntimeResponseMapper.toThreadTreeDtos(
                   nodes, treeActorQuery.currentActors(threadIds), lookup);
@@ -325,8 +322,7 @@ public class HarnessThreadService {
             snapshots.stream()
                 .flatMap(captured -> captured.snapshot().entrySlice().entries().stream())
                 .toList(),
-            childThreadIds(snapshots.stream().map(captured -> captured.snapshot()).toList()),
-            snapshots.stream().flatMap(captured -> captured.snapshot().jobs().stream()).toList());
+            childThreadIds(snapshots.stream().map(captured -> captured.snapshot()).toList()));
     Map<UUID, HarnessUsageCostDTO> usageCosts = new HashMap<>();
     for (var captured : snapshots) {
       var snapshot = captured.snapshot();
@@ -507,8 +503,7 @@ public class HarnessThreadService {
     return responseCatalog.lookup(
         List.of(snapshot.entryState().baseSettings()),
         snapshot.entrySlice().entries(),
-        childThreadIds(List.of(snapshot)),
-        snapshot.jobs());
+        childThreadIds(List.of(snapshot)));
   }
 
   private static List<UUID> childThreadIds(List<ThreadSnapshot> snapshots) {

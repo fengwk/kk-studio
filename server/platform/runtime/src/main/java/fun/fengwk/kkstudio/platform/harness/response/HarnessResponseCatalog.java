@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -46,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Batched catalog projection for response-only Agent names, model display data and context limits.
@@ -86,12 +86,12 @@ public final class HarnessResponseCatalog {
   public record Lookup(
       Map<UUID, String> agentNames,
       Map<String, String> modelNames,
-      Map<UUID, String> childAgentNames,
+      Map<UUID, UUID> childAgentIds,
       Map<BranchSettings, BranchView> branches) {
     public Lookup {
       agentNames = Collections.unmodifiableMap(new HashMap<>(agentNames));
       modelNames = Collections.unmodifiableMap(new HashMap<>(modelNames));
-      childAgentNames = Collections.unmodifiableMap(new HashMap<>(childAgentNames));
+      childAgentIds = Collections.unmodifiableMap(new HashMap<>(childAgentIds));
       branches = Collections.unmodifiableMap(new HashMap<>(branches));
     }
 
@@ -108,7 +108,13 @@ public final class HarnessResponseCatalog {
     }
 
     public @Nullable String childAgentName(UUID childThreadId) {
-      return childAgentNames.get(childThreadId);
+      return agentNames.get(childAgentIds.get(childThreadId));
+    }
+
+    /** A delegated task never overrides the model, so it runs on its Agent's current default. */
+    public @Nullable String childModelName(UUID childThreadId) {
+      UUID agentId = childAgentIds.get(childThreadId);
+      return agentId == null ? null : branchModelName(new BranchSettings(agentId, null));
     }
 
     public @Nullable String branchDriver(BranchSettings settings) {
@@ -140,8 +146,7 @@ public final class HarnessResponseCatalog {
   public Lookup lookup(
       Collection<BranchSettings> branches,
       Collection<Entry> entries,
-      Collection<UUID> childThreadIds,
-      Collection<JobView> jobs) {
+      Collection<UUID> childThreadIds) {
     Set<BranchSettings> allBranches = new LinkedHashSet<>(branches);
     Set<UUID> children = new LinkedHashSet<>(childThreadIds);
     for (Entry entry : entries) {
@@ -155,37 +160,17 @@ public final class HarnessResponseCatalog {
         allBranches.add(settings);
       }
     }
-    Map<UUID, UUID> threadAgentIds =
-        children.isEmpty() ? Map.of() : treeActors.currentAgentIds(children);
-    Set<UUID> agentIds = new LinkedHashSet<>();
-    for (BranchSettings branch : allBranches) {
-      agentIds.add(branch.agentId());
+    Map<UUID, UUID> childAgentIds = treeActors.currentAgentIds(children);
+    for (UUID agentId : childAgentIds.values()) {
+      allBranches.add(new BranchSettings(agentId, null));
     }
-    agentIds.addAll(threadAgentIds.values());
-    Map<UUID, DisplayRow> agents = loadAgents(agentIds);
+    Map<UUID, DisplayRow> agents =
+        loadAgents(allBranches.stream().map(BranchSettings::agentId).collect(Collectors.toSet()));
     Map<UUID, String> agentNames = new LinkedHashMap<>();
     agents.values().stream()
         .filter(agent -> !agent.deleted())
         .forEach(agent -> agentNames.put(agent.id(), agent.name()));
-    Map<UUID, String> childAgentNames = new LinkedHashMap<>();
-    for (Map.Entry<UUID, UUID> entry : threadAgentIds.entrySet()) {
-      String name = agentNames.get(entry.getValue());
-      if (name != null) {
-        childAgentNames.put(entry.getKey(), name);
-      }
-    }
-
     Set<FrozenModelIdentity> modelIdentities = new LinkedHashSet<>();
-    for (JobView job : jobs) {
-      if (job.modelIdentity() == null) {
-        continue;
-      }
-      try {
-        modelIdentities.add(FrozenModelIdentity.decode(job.modelIdentity()));
-      } catch (IllegalArgumentException ignored) {
-        // Malformed job metadata has no current model display name.
-      }
-    }
     for (Entry entry : entries) {
       ModelSelection selection = modelSelection(entry);
       if (selection == null) {
@@ -202,14 +187,9 @@ public final class HarnessResponseCatalog {
       modelIds.add(identity.assetId());
     }
     for (BranchSettings branch : allBranches) {
-      DisplayRow agent = agents.get(branch.agentId());
-      UUID modelId = branchBuiltinModelId(branch, agent);
+      UUID modelId = branchBuiltinModelId(branch, agents.get(branch.agentId()));
       if (modelId != null) {
         modelIds.add(modelId);
-        if (agent != null) {
-          FrozenModelIdentity identity = new FrozenModelIdentity(agent.ownerUserId(), modelId);
-          modelIdentities.add(identity);
-        }
       }
     }
     Map<UUID, Model> models = loadModels(modelIds);
@@ -227,7 +207,7 @@ public final class HarnessResponseCatalog {
       branchViews.put(
           branch, branchView(branch, agents.get(branch.agentId()), models, groupMembers));
     }
-    return new Lookup(agentNames, modelNames, childAgentNames, branchViews);
+    return new Lookup(agentNames, modelNames, childAgentIds, branchViews);
   }
 
   static @Nullable BranchSettings branchSettings(EntryPayload payload) {

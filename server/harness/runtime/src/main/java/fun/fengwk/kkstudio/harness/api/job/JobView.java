@@ -11,8 +11,7 @@ import java.util.UUID;
  *
  * @param jobId 云端为发起它的工具调用 ID，本地为本机程序的任务 ID
  * @param toolCallId 发起它的工具调用；无法关联时为 null
- * @param model 非 Builtin 模型显示的模型名称或标识
- * @param modelIdentity Builtin 模型的冻结身份，用于按当前目录解析显示名
+ * @param model 本机程序上报的模型；云端子任务为 null，展示时取子 Thread 当前 Agent 的模型
  * @param activity 当前动作的单行说明
  * @param childThreadId 云端子任务的子 Thread；其他任务为 null
  * @param stoppable 能否单独停止
@@ -24,7 +23,6 @@ public record JobView(
     String title,
     String toolCallId,
     String model,
-    String modelIdentity,
     String activity,
     Integer waitingJobs,
     Integer turns,

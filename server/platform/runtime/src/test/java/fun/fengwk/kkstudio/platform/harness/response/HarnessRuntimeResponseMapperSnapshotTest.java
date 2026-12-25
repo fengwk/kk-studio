@@ -92,15 +92,32 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             JobStatus.RUNNING,
             "build",
             "call",
-            "agent",
-            "owner:model-id",
+            "claude",
             "compiling",
             null,
             2,
             3,
-            id(97),
+            null,
             NOW,
             NOW.plusSeconds(60),
+            null,
+            true);
+    var child = id(97);
+    var subagentJob =
+        new JobView(
+            "subagent-job",
+            JobKind.SUBAGENT,
+            JobStatus.RUNNING,
+            "review",
+            "subagent-call",
+            null,
+            null,
+            null,
+            1,
+            0,
+            child,
+            NOW,
+            null,
             null,
             true);
     var snapshot =
@@ -115,13 +132,20 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             base.unconfirmedExecutions(),
             ThreadRuntimeStatus.WAITING,
             null,
-            List.of(job));
+            List.of(job, subagentJob));
+    var childAgent = id(98);
     var dto =
         HarnessRuntimeResponseMapper.toSnapshotDto(
             snapshot,
             Map.of(),
             new HarnessResponseCatalog.Lookup(
-                Map.of(), Map.of("owner:model-id", "Current Model"), Map.of(), Map.of()));
+                Map.of(childAgent, "reviewer"),
+                Map.of(),
+                Map.of(child, childAgent),
+                Map.of(
+                    new BranchSettings(childAgent, null),
+                    new HarnessResponseCatalog.BranchView(
+                        "builtin", "Current Model", "default", null, 128000))));
     assertEquals(ThreadRuntimeStatus.WAITING, dto.getThread().getStatus());
     var mapped = dto.getJobs().getFirst();
     assertEquals(job.jobId(), mapped.getJobId());
@@ -129,14 +153,19 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals(job.status(), mapped.getStatus());
     assertEquals(job.title(), mapped.getTitle());
     assertEquals(job.toolCallId(), mapped.getToolCallId());
-    assertEquals("Current Model", mapped.getModel());
+    assertEquals("claude", mapped.getModel());
+    assertNull(mapped.getAgent());
     assertEquals(job.activity(), mapped.getActivity());
     assertEquals(job.turns(), mapped.getTurns());
     assertEquals(job.toolCalls(), mapped.getToolCalls());
-    assertEquals(job.childThreadId().toString(), mapped.getChildThreadId());
+    assertNull(mapped.getChildThreadId());
     assertEquals(job.startedAt(), mapped.getStartedAt());
     assertEquals(job.deadlineAt(), mapped.getDeadlineAt());
     assertTrue(mapped.isStoppable());
+    var mappedSubagent = dto.getJobs().getLast();
+    assertEquals(child.toString(), mappedSubagent.getChildThreadId());
+    assertEquals("reviewer", mappedSubagent.getAgent());
+    assertEquals("Current Model", mappedSubagent.getModel());
   }
 
   @Test

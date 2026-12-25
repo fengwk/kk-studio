@@ -148,7 +148,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
   }
 
   private HarnessResponseCatalog.Lookup lookup(BranchSettings branch) {
-    return catalog.lookup(List.of(branch), List.of(), List.of(), List.of());
+    return catalog.lookup(List.of(branch), List.of(), List.of());
   }
 
   private void insertUser(UUID id) {

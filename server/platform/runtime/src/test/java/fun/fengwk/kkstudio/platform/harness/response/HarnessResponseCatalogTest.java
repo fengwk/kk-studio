@@ -26,9 +26,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
-import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
@@ -91,22 +89,17 @@ class HarnessResponseCatalogTest {
     when(models.listGroupMemberRows(any())).thenReturn(List.of());
     HarnessResponseCatalog catalog = catalog(agents, models);
     BranchSettings branch = new BranchSettings(AGENT_ID, null);
-    JobView job = job(MODEL_ID, OWNER_ID);
 
-    HarnessResponseCatalog.Lookup lookup =
-        catalog.lookup(List.of(branch), List.of(), List.of(), List.of(job));
+    HarnessResponseCatalog.Lookup lookup = catalog.lookup(List.of(branch), List.of(), List.of());
 
     assertEquals("assistant", lookup.agentName(AGENT_ID));
-    assertEquals("Current Model", lookup.modelName(job.modelIdentity()));
     assertEquals("Current Model", lookup.branchModelName(branch));
     assertEquals("default", lookup.branchVariant(branch));
     assertNull(lookup.executionModelName(branch));
     assertEquals(128000, lookup.contextWindow(branch));
 
     when(models.listByIds(any())).thenReturn(List.of());
-    HarnessResponseCatalog.Lookup deleted =
-        catalog.lookup(List.of(branch), List.of(), List.of(), List.of(job));
-    assertNull(deleted.modelName(job.modelIdentity()));
+    HarnessResponseCatalog.Lookup deleted = catalog.lookup(List.of(branch), List.of(), List.of());
     assertNull(deleted.branchModelName(branch));
     assertNull(deleted.branchVariant(branch));
     assertNull(deleted.contextWindow(branch));
@@ -213,7 +206,6 @@ class HarnessResponseCatalogTest {
                 localModelOnly,
                 localModelAndEffort),
             List.of(),
-            List.of(),
             List.of());
 
     assertView(lookup, builtinDefault, "Current Model", "default", null, 128000);
@@ -282,7 +274,7 @@ class HarnessResponseCatalogTest {
                   TurnStartReason.INPUT, settings, UUID.randomUUID(), null, null)));
     }
 
-    HarnessResponseCatalog.Lookup lookup = catalog.lookup(List.of(), entries, List.of(), List.of());
+    HarnessResponseCatalog.Lookup lookup = catalog.lookup(List.of(), entries, List.of());
 
     assertEquals("assistant", lookup.agentName(AGENT_ID));
     assertEquals("other", lookup.agentName(secondAgent));
@@ -351,16 +343,16 @@ class HarnessResponseCatalogTest {
             new ModelRuntimeConfigParser(JsonMapper.builder().build()),
             new ModelGroupConfigCodec(JsonMapper.builder().build()));
     BranchSettings shared = new BranchSettings(sharedAgent, null);
-    BranchSettings delegated = new BranchSettings(subagent, null);
 
     HarnessResponseCatalog.Lookup lookup =
-        catalog.lookup(List.of(shared, delegated), List.of(), List.of(childThreadId), List.of());
+        catalog.lookup(List.of(shared), List.of(), List.of(childThreadId));
 
     assertEquals("shared-agent", lookup.agentName(sharedAgent));
     assertEquals("Shared Model", lookup.branchModelName(shared));
     assertEquals("subagent", lookup.childAgentName(childThreadId));
-    assertEquals("subagent", lookup.agentName(subagent));
-    assertEquals("Subagent Model", lookup.branchModelName(delegated));
+    assertEquals("Subagent Model", lookup.childModelName(childThreadId));
+    assertNull(lookup.childAgentName(UUID.randomUUID()));
+    assertNull(lookup.childModelName(UUID.randomUUID()));
   }
 
   @Test
@@ -394,7 +386,7 @@ class HarnessResponseCatalogTest {
               List.of(
                   new AgentAccessQuery.DisplayRow(
                       AGENT_ID, OWNER_ID, name, "builtin", MODEL_ID, null, null, null, deleted)));
-      var lookup = catalog.lookup(List.of(), List.of(entry), List.of(), List.of());
+      var lookup = catalog.lookup(List.of(), List.of(entry), List.of());
       var payload = HarnessRuntimeResponseMapper.toEntryDto(entry, null, lookup).getPayload();
       assertEquals(deleted ? null : name, payload.path("job").path("agent").asString(null));
       assertEquals(original, NotificationText.render(notification));
@@ -413,26 +405,6 @@ class HarnessResponseCatalogTest {
     assertEquals(variant, lookup.branchVariant(branch));
     assertEquals(executionModelName, lookup.executionModelName(branch));
     assertEquals(contextWindow, lookup.contextWindow(branch));
-  }
-
-  private static JobView job(UUID modelId, UUID ownerId) {
-    return new JobView(
-        "job-1",
-        JobKind.SUBAGENT,
-        JobStatus.RUNNING,
-        "work",
-        "call",
-        modelId.toString(),
-        new FrozenModelIdentity(ownerId, modelId).encode(),
-        null,
-        null,
-        1,
-        0,
-        UUID.randomUUID(),
-        Instant.EPOCH,
-        null,
-        null,
-        true);
   }
 
   private static Entry entry(UUID sessionId, UUID parentId, EntryPayload payload) {

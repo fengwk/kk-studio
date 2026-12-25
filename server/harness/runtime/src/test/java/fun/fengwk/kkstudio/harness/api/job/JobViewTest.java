@@ -19,7 +19,6 @@ class JobViewTest {
         title,
         null,
         null,
-        null,
         activity,
         null,
         null,
