@@ -414,7 +414,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               "rejected".equals(kind)
                   || "unsupported".equals(kind)
                   || "UNSUPPORTED_CAPABILITY".equals(reply.error())
-                  || "NOT_FOUND".equals(reply.error())
                   || "NOT_ACTIVE".equals(reply.error());
           if (rejected) {
             stops.remove(stop.jobId());
