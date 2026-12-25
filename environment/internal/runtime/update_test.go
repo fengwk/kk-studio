@@ -150,7 +150,7 @@ func TestRuntimeUpdateThrownErrorsUseSafeMessages(t *testing.T) {
 		message string
 	}{
 		{name: "message", err: errors.New("installer verification failed"), message: "installer verification failed"},
-		{name: "blank", err: errors.New("  "), message: "capability execution failed"},
+		{name: "blank", err: errors.New("  "), message: "managed update failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			connection := newTestConnection()

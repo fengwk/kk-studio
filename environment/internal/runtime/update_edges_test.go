@@ -54,10 +54,10 @@ func TestRuntimeExecuteUpdateFailureBranches(t *testing.T) {
 		wantMsg string
 	}{
 		{"stop error", &testUpdateRunner{stopError: errors.New("IDE shutdown failed")}, "IDE shutdown failed"},
-		{"blank stop error", &testUpdateRunner{stopError: errors.New("  ")}, "capability execution failed"},
+		{"blank stop error", &testUpdateRunner{stopError: errors.New("  ")}, "managed update failed"},
 		{"runner error", &testUpdateRunner{runError: errors.New("installer failed")}, "installer failed"},
 		{"blank failed outcome", &testUpdateRunner{outcome: update.Outcome{Phase: update.PhaseFailed}}, "managed update failed"},
-		{"unexpected phase", &testUpdateRunner{outcome: update.Outcome{Phase: update.PhaseAccepted}}, "capability execution failed"},
+		{"unexpected phase", &testUpdateRunner{outcome: update.Outcome{Phase: update.PhaseAccepted}}, "managed update failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

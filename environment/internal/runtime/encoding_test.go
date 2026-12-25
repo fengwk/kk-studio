@@ -68,15 +68,15 @@ func TestRuntimeRejectsResultOverResourceBudgetBeforeUpload(t *testing.T) {
 	}
 }
 
-// Replaces blank capability errors with the fixed safe fallback.
-func TestSafeCapabilityErrorUsesFallbackForBlankMessages(t *testing.T) {
-	if got := safeCapabilityError(errors.New("  \t")); got != "capability execution failed" {
+// Replaces blank errors with the caller's fixed safe fallback.
+func TestSafeErrorMessageUsesFallbackForBlankMessages(t *testing.T) {
+	if got := safeErrorMessage(errors.New("  \t"), "capability execution failed"); got != "capability execution failed" {
 		t.Fatalf("blank error fallback = %q", got)
 	}
-	if got := safeCapabilityError(nil); got != "capability execution failed" {
+	if got := safeErrorMessage(nil, "managed update failed"); got != "managed update failed" {
 		t.Fatalf("nil error fallback = %q", got)
 	}
-	if got := safeCapabilityError(errors.New("specific failure")); got != "specific failure" {
+	if got := safeErrorMessage(errors.New("specific failure"), "capability execution failed"); got != "specific failure" {
 		t.Fatalf("specific error message = %q", got)
 	}
 }
