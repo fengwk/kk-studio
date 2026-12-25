@@ -532,8 +532,7 @@ class PluginManagementServiceTest {
   }
 
   private PluginAuthAttemptRow claim(String region) {
-    return new PluginAuthAttemptRow(
-        OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 1L, region, NOW.plusSeconds(60));
+    return new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 1L, region);
   }
 
   private static PluginCredentialMaterial material(String region, Instant expiresAt) {

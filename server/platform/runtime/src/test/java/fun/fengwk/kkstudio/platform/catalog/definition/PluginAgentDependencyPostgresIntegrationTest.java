@@ -48,8 +48,6 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -114,7 +112,6 @@ class PluginAgentDependencyPostgresIntegrationTest {
             configurationRepository,
             credentialRepository,
             authAttemptRepository,
-            Clock.fixed(Instant.parse("2026-10-01T12:00:00Z"), ZoneOffset.UTC),
             new PluginContextFactory(
                 new DatabasePluginCredentialStore(credentialRepository, Clock.systemUTC()),
                 () -> null,

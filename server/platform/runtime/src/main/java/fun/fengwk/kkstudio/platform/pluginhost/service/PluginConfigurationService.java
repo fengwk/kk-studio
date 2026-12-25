@@ -30,9 +30,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.net.URI;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -59,7 +57,6 @@ public final class PluginConfigurationService {
   private final PluginConfigurationRepository configurations;
   private final PluginCredentialRepository credentials;
   private final PluginAuthAttemptRepository authAttempts;
-  private final Clock clock;
   private final PluginContextFactory contextFactory;
   private final PluginAgentDependencies agentDependencies;
   private final TransactionTemplate transactions;
@@ -71,7 +68,6 @@ public final class PluginConfigurationService {
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginAuthAttemptRepository authAttempts,
-      Clock clock,
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
@@ -81,7 +77,6 @@ public final class PluginConfigurationService {
     this.configurations = Objects.requireNonNull(configurations, "configurations");
     this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.authAttempts = Objects.requireNonNull(authAttempts, "authAttempts");
-    this.clock = Objects.requireNonNull(clock, "clock");
     this.contextFactory = Objects.requireNonNull(contextFactory, "contextFactory");
     this.agentDependencies = Objects.requireNonNull(agentDependencies, "agentDependencies");
     this.transactions = new TransactionTemplate(transactionManager);
@@ -173,11 +168,9 @@ public final class PluginConfigurationService {
           configurations.insertIfMissing(
               ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
           long version = lockConfiguration(ownerUserId, pluginId).version();
-          Instant now = clock.instant();
           authAttempts.replace(
-              new PluginAuthAttemptRow(
-                  ownerUserId, pluginId, nonceHash, version, region, now.plus(AUTH_ATTEMPT_TTL)),
-              now);
+              new PluginAuthAttemptRow(ownerUserId, pluginId, nonceHash, version, region),
+              AUTH_ATTEMPT_TTL);
         });
   }
 
@@ -188,7 +181,7 @@ public final class PluginConfigurationService {
         status -> {
           long version = lockConfiguration(ownerUserId, pluginId).version();
           return authAttempts
-              .claim(ownerUserId, pluginId, nonceHash, claimHash, version, clock.instant())
+              .claim(ownerUserId, pluginId, nonceHash, claimHash, version)
               .orElseThrow(PluginConfigurationService::invalidAttempt);
         });
   }
@@ -200,8 +193,7 @@ public final class PluginConfigurationService {
     transactions.executeWithoutResult(
         status -> {
           PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
-          if (current.version() != claim.configVersion()
-              || !authAttempts.consumeClaim(claim, clock.instant())) {
+          if (current.version() != claim.configVersion() || !authAttempts.consumeClaim(claim)) {
             throw invalidAttempt();
           }
           credentials.upsertConnected(

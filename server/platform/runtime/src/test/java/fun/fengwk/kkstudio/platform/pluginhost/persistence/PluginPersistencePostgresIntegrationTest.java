@@ -77,6 +77,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /** 插件配置、凭据与认证 attempt 三个仓储在真实 PostgreSQL 上的 SQL 契约。 */
@@ -229,7 +230,7 @@ class PluginPersistencePostgresIntegrationTest {
             () -> null,
             () -> null,
             () -> null);
-    var service = configurationService(plugin, clock, contexts, mock(NotificationBus.class));
+    var service = configurationService(plugin, contexts, mock(NotificationBus.class));
 
     long revision =
         service.configure(
@@ -304,7 +305,7 @@ class PluginPersistencePostgresIntegrationTest {
             () -> null,
             () -> null);
     NotificationBus notifications = mock(NotificationBus.class);
-    var service = configurationService(plugin, clock, contexts, notifications);
+    var service = configurationService(plugin, contexts, notifications);
     credentials.upsertConnected(OWNER_1, OTHER, "{\"key\":\"before\"}", null, null, null);
     var before = credentials.find(OWNER_1, OTHER).orElseThrow();
 
@@ -355,13 +356,12 @@ class PluginPersistencePostgresIntegrationTest {
   }
 
   private PluginConfigurationService configurationService(
-      Plugin plugin, Clock clock, PluginContextFactory contexts, NotificationBus notificationBus) {
+      Plugin plugin, PluginContextFactory contexts, NotificationBus notificationBus) {
     return new PluginConfigurationService(
         new PluginRegistry(List.of(plugin)),
         configurations,
         credentials,
         attempts,
-        clock,
         contexts,
         mock(PluginAgentDependencies.class),
         new DataSourceTransactionManager(dataSource),
@@ -821,44 +821,143 @@ class PluginPersistencePostgresIntegrationTest {
     assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, lease("next")).isEmpty());
   }
 
-  /** 认领轮换摘要；两个阶段都检查有效期，最终只能消费精确认领一次。 */
+  /** 认领轮换摘要；两个阶段都检查数据库时钟有效期，最终只能消费精确认领一次。 */
   @Test
-  void authAttemptHasOneOwnerUntilExpiry() {
+  void authAttemptHasOneOwnerUntilConsumed() {
     new TransactionTemplate(new DataSourceTransactionManager(dataSource))
         .executeWithoutResult(
             status -> {
               long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
               attempts.replace(
-                  new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN", at(60)), NOW);
-              assertTrue(
-                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version, at(60)).isEmpty());
-              assertTrue(
-                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version + 1, NOW).isEmpty());
+                  new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN"),
+                  Duration.ofMinutes(10));
+              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version + 1).isEmpty());
               PluginAuthAttemptRow claim =
-                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version, NOW).orElseThrow();
+                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).orElseThrow();
               assertEquals(HASH_2, claim.nonceHash());
-              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_3, version, NOW).isEmpty());
-              assertFalse(attempts.consumeClaim(claim, at(60)));
+              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_3, version).isEmpty());
               assertFalse(
                   attempts.consumeClaim(
-                      new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_3, version, "CN", at(60)),
-                      NOW));
-              assertTrue(attempts.consumeClaim(claim, NOW));
-              assertFalse(attempts.consumeClaim(claim, NOW));
+                      new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_3, version, "CN")));
+              assertTrue(attempts.consumeClaim(claim));
+              assertFalse(attempts.consumeClaim(claim));
             });
   }
 
-  /** 事务开始更早、拿到配置锁更晚的覆盖写入不能让更新时间早于发起时间。 */
+  @Test
+  void expiredAuthAttemptCannotBeClaimedOrConsumed() {
+    new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+        .executeWithoutResult(
+            status -> {
+              long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
+              attempts.replace(
+                  new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN"),
+                  Duration.ofMinutes(10));
+              expireAttempt();
+              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).isEmpty());
+
+              attempts.replace(
+                  new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN"),
+                  Duration.ofMinutes(10));
+              PluginAuthAttemptRow claim =
+                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).orElseThrow();
+              expireAttempt();
+              assertFalse(attempts.consumeClaim(claim));
+              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_2, HASH_3, version).isEmpty());
+            });
+  }
+
+  /** 事务开始更早、拿到配置锁更晚的认领仍以数据库语句时刻更新，不早于发起时间。 */
+  @Test
+  void claimAfterEarlierTransactionWaitsForConfigurationKeepsTimeOrder() throws Exception {
+    TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    CountDownLatch earlierStarted = new CountDownLatch(1);
+    CountDownLatch tryLock = new CountDownLatch(1);
+    CountDownLatch laterReplaced = new CountDownLatch(1);
+    CountDownLatch commitLater = new CountDownLatch(1);
+    AtomicReference<String> earlierTimestamp = new AtomicReference<>();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var earlier =
+          executor.submit(
+              () ->
+                  tx.execute(
+                      status -> {
+                        earlierTimestamp.set(
+                            jdbc.sql("select transaction_timestamp()::text")
+                                .query(String.class)
+                                .single());
+                        earlierStarted.countDown();
+                        await(tryLock);
+                        long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
+                        awaitAfterViewCreated();
+                        return attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version);
+                      }));
+      var later =
+          executor.submit(
+              () ->
+                  tx.execute(
+                      status -> {
+                        await(earlierStarted);
+                        long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
+                        awaitDatabaseClockAfter(earlierTimestamp.get());
+                        attempts.replace(
+                            new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, version, "CN"),
+                            Duration.ofMinutes(10));
+                        laterReplaced.countDown();
+                        await(commitLater);
+                        return version;
+                      }));
+      try {
+        assertTrue(earlierStarted.await(10, TimeUnit.SECONDS));
+        assertTrue(laterReplaced.await(10, TimeUnit.SECONDS));
+        tryLock.countDown();
+        awaitLockWaiter();
+        commitLater.countDown();
+        assertTrue(later.get(20, TimeUnit.SECONDS) > 0);
+        assertTrue(earlier.get(20, TimeUnit.SECONDS).isPresent());
+      } finally {
+        commitLater.countDown();
+      }
+    }
+    assertTrue(
+        jdbc.sql("select updated_at >= created_at from plugin_auth_attempt")
+            .query(Boolean.class)
+            .single());
+  }
+
+  private void awaitDatabaseClockAfter(String timestamp) {
+    while (!jdbc.sql("select clock_timestamp() > ?::timestamptz + interval '2 milliseconds'")
+        .param(timestamp)
+        .query(Boolean.class)
+        .single()) {
+      Thread.onSpinWait();
+    }
+  }
+
+  private void awaitAfterViewCreated() {
+    while (!jdbc.sql(
+            "select clock_timestamp() >= created_at + interval '1 millisecond'"
+                + " from plugin_auth_attempt where owner_user_id = ? and plugin_id = ?")
+        .params(OWNER_1, PLUGIN)
+        .query(Boolean.class)
+        .single()) {
+      Thread.onSpinWait();
+    }
+  }
+
+  /** 覆盖写入用同一数据库语句时刻重写全部时间列，既有行的时间偏差不影响时间约束。 */
   @Test
   void replacedAuthAttemptKeepsItsTimeOrder() {
-    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN", at(60)), NOW);
+    attempts.replace(
+        new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN"), Duration.ofMinutes(10));
     jdbc.sql(
             "update plugin_auth_attempt set created_at = current_timestamp + interval '1 hour',"
                 + " updated_at = current_timestamp + interval '1 hour',"
                 + " expires_at = current_timestamp + interval '2 hours'")
         .update();
 
-    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_2, 1, "CN", at(60)), NOW);
+    attempts.replace(
+        new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_2, 1, "CN"), Duration.ofMinutes(10));
 
     assertTrue(
         jdbc.sql("select updated_at = created_at from plugin_auth_attempt")
@@ -877,7 +976,7 @@ class PluginPersistencePostgresIntegrationTest {
   @Test
   void authAttemptExpiryMustBeAfterCreation() {
     attempts.replace(
-        new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN", NOW.plusSeconds(600)), NOW);
+        new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN"), Duration.ofMinutes(10));
     DataIntegrityViolationException error =
         assertThrows(
             DataIntegrityViolationException.class,
@@ -888,6 +987,41 @@ class PluginPersistencePostgresIntegrationTest {
                     .params(OWNER_1, PLUGIN)
                     .update());
     assertTrue(error.getMessage().contains("ck_plugin_auth_attempt_expiry_order"));
+  }
+
+  private void expireAttempt() {
+    jdbc.sql(
+            "update plugin_auth_attempt set created_at = statement_timestamp() - interval '1 hour',"
+                + " updated_at = statement_timestamp() - interval '1 hour',"
+                + " expires_at = statement_timestamp() - interval '1 second'"
+                + " where owner_user_id = ? and plugin_id = ?")
+        .params(OWNER_1, PLUGIN)
+        .update();
+  }
+
+  private void awaitLockWaiter() throws Exception {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (jdbc.sql(
+                "select count(*) from pg_stat_activity where datname = current_database()"
+                    + " and state = 'active' and wait_event_type = 'Lock'")
+            .query(Long.class)
+            .single()
+        < 1) {
+      assertTrue(System.nanoTime() < deadline, "timed out waiting for lock waiter");
+      Thread.onSpinWait();
+    }
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      if (!latch.await(20, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("timed out waiting for orchestration latch");
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(
+          "interrupted while awaiting orchestration latch", interrupted);
+    }
   }
 
   /** 相同插件的回调句柄只认领创建它的所有者 attempt。 */
@@ -1047,7 +1181,6 @@ class PluginPersistencePostgresIntegrationTest {
               configurations,
               credentials,
               attempts,
-              clock,
               contexts,
               mock(PluginAgentDependencies.class),
               new DataSourceTransactionManager(dataSource),

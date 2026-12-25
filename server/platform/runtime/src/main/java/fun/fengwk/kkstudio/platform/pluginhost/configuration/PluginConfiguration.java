@@ -79,7 +79,6 @@ public class PluginConfiguration {
         configurations,
         credentials,
         authAttempts,
-        Clock.systemUTC(),
         contextFactory,
         agentDependencies,
         transactionManager,

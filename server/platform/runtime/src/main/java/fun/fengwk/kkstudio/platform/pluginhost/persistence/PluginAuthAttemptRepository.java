@@ -1,14 +1,10 @@
 package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
-import static fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes.toInstant;
-import static fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes.toOffsetDateTime;
-
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,8 +20,7 @@ public class PluginAuthAttemptRepository {
               rs.getString("plugin_id"),
               rs.getString("nonce_hash"),
               rs.getLong("config_version"),
-              rs.getString("region"),
-              toInstant(rs.getObject("expires_at", OffsetDateTime.class)));
+              rs.getString("region"));
 
   private final JdbcClient jdbc;
 
@@ -33,16 +28,20 @@ public class PluginAuthAttemptRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** 写入新的 attempt，同一所有者同一 Plugin 的旧 attempt 立即失效；发起与过期使用同一应用时钟。 */
-  public void replace(PluginAuthAttemptRow attempt, Instant now) {
-    OffsetDateTime timestamp = toOffsetDateTime(now);
+  /** 写入新的 attempt，同一所有者同一 Plugin 的旧 attempt 立即失效；时间全部取自数据库时钟。 */
+  public void replace(PluginAuthAttemptRow attempt, Duration ttl) {
+    Objects.requireNonNull(ttl, "ttl");
+    if (ttl.isZero() || ttl.isNegative()) {
+      throw new IllegalArgumentException("ttl must be positive");
+    }
     jdbc.sql(
             """
             insert into plugin_auth_attempt (
                 owner_user_id, plugin_id, nonce_hash, config_version, region, expires_at,
                 created_at, updated_at)
-            values (:ownerUserId, :pluginId, :nonceHash, :configVersion, :region, :expiresAt,
-                :createdAt, :updatedAt)
+            values (:ownerUserId, :pluginId, :nonceHash, :configVersion, :region,
+                statement_timestamp() + make_interval(secs => :ttlSeconds),
+                statement_timestamp(), statement_timestamp())
             on conflict (owner_user_id, plugin_id) do update
             set nonce_hash = excluded.nonce_hash, config_version = excluded.config_version,
                 region = excluded.region, expires_at = excluded.expires_at,
@@ -53,26 +52,20 @@ public class PluginAuthAttemptRepository {
         .param("nonceHash", attempt.nonceHash())
         .param("configVersion", attempt.configVersion())
         .param("region", attempt.region())
-        .param("expiresAt", toOffsetDateTime(attempt.expiresAt()))
-        .param("createdAt", timestamp)
-        .param("updatedAt", timestamp)
+        .param("ttlSeconds", ttl.toMillis() / 1000.0)
         .update();
   }
 
   /** 将命中的公开 nonce 摘要替换为只在服务内使用的认领摘要。 */
   public Optional<PluginAuthAttemptRow> claim(
-      UUID ownerUserId,
-      String pluginId,
-      String nonceHash,
-      String claimHash,
-      long currentVersion,
-      Instant now) {
+      UUID ownerUserId, String pluginId, String nonceHash, String claimHash, long currentVersion) {
     return jdbc.sql(
             """
-            update plugin_auth_attempt set nonce_hash = :claimHash, updated_at = :now
+            update plugin_auth_attempt
+            set nonce_hash = :claimHash, updated_at = statement_timestamp()
             where owner_user_id = :ownerUserId and plugin_id = :pluginId
               and nonce_hash = :nonceHash and config_version = :configVersion
-              and expires_at > :now
+              and expires_at > statement_timestamp()
             returning *
             """)
         .param("ownerUserId", ownerUserId)
@@ -80,25 +73,23 @@ public class PluginAuthAttemptRepository {
         .param("nonceHash", nonceHash)
         .param("claimHash", claimHash)
         .param("configVersion", currentVersion)
-        .param("now", toOffsetDateTime(now))
         .query(ROW_MAPPER)
         .optional();
   }
 
   /** 仅消费本次所有者、Plugin 与认领摘要匹配且仍未过期的行。 */
-  public boolean consumeClaim(PluginAuthAttemptRow claim, Instant now) {
+  public boolean consumeClaim(PluginAuthAttemptRow claim) {
     return jdbc.sql(
                 """
                 delete from plugin_auth_attempt
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
                   and nonce_hash = :claimHash and config_version = :configVersion
-                  and expires_at > :now
+                  and expires_at > statement_timestamp()
                 """)
             .param("ownerUserId", claim.ownerUserId())
             .param("pluginId", claim.pluginId())
             .param("claimHash", claim.nonceHash())
             .param("configVersion", claim.configVersion())
-            .param("now", toOffsetDateTime(now))
             .update()
         == 1;
   }
