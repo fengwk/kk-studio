@@ -602,7 +602,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
-          // Daemon admission locks the environment before its connection row; take the row last.
+          // Daemon admission locks the environment before its connection row; take the connection
+          // row after the authorization and ancestor-chain locks.
           if (route != null) {
             requireRoute(tx, route);
           }
