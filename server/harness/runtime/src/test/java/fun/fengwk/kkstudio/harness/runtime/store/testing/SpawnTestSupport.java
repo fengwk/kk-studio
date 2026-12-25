@@ -112,30 +112,19 @@ public final class SpawnTestSupport {
       AcceptancePreflight preflight) {
     return runtime.spawn(
         request(source.thread(), source.session(), settings, source.command(), null, ticket),
-        (session, commands, copied) ->
-            preflight.prepare(session, commands, copied).stream()
-                .map(
-                    command -> {
-                      ThreadCommandPayload payload = command.payload();
-                      if (payload instanceof UserMessageCommandPayload message
-                          && message.identity() == null) {
-                        return new NewThreadCommand(
-                            new UserMessageCommandPayload(
-                                message.message(),
-                                TurnControlCommands.identity(
-                                    command.idempotencyKey(),
-                                    source.thread(),
-                                    source.thread(),
-                                    settings),
-                                null,
-                                null,
-                                null),
-                            command.idempotencyKey(),
-                            command.requestHash());
-                      }
-                      return command;
-                    })
-                .toList());
+        (session, input) -> {
+          ThreadCommandPayload prepared = preflight.prepare(session, input);
+          if (prepared instanceof UserMessageCommandPayload message && message.identity() == null) {
+            return new UserMessageCommandPayload(
+                message.message(),
+                TurnControlCommands.identity(
+                    source.thread(), source.thread(), source.thread(), settings),
+                null,
+                null,
+                null);
+          }
+          return prepared;
+        });
   }
 
   public static ThreadState acceptAndJoin(

@@ -32,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -435,10 +435,9 @@ class SubagentTaskRunnerTest {
     assertEquals(10, accepted1.budget().maxTurns().intValue());
     assertEquals(request(null, null).requestHash(), accepted1.requestHash());
     when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
-    List<NewThreadCommand> prepared =
-        preflight.getValue().prepare(mock(Session.class), List.of(accepted1.command()), List.of());
-    UserMessageCommandPayload payload =
-        assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
+    ThreadCommandPayload prepared =
+        preflight.getValue().prepare(mock(Session.class), accepted1.command().payload());
+    UserMessageCommandPayload payload = assertInstanceOf(UserMessageCommandPayload.class, prepared);
     TurnIdentity childIdentity = payload.identity();
     assertEquals(parentActorId, childIdentity.actorId());
     assertEquals(parentPlacement, childIdentity.placement());
@@ -447,7 +446,6 @@ class SubagentTaskRunnerTest {
     assertEquals(
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/turn/"),
         childIdentity.turnId());
-    assertEquals(accepted1.command().requestHash(), prepared.getFirst().requestHash());
     assertEquals(3, accepted1.budget().maxDepth());
     assertEquals(4, accepted1.budget().maxConcurrentChildren());
     assertEquals(Integer.MAX_VALUE, accepted1.budget().maxConcurrentThreads());
@@ -470,12 +468,9 @@ class SubagentTaskRunnerTest {
         ArgumentCaptor.forClass(AcceptancePreflight.class);
     verify(runtime).spawn(spawn.capture(), preflight.capture());
     when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
-    List<NewThreadCommand> prepared =
-        preflight
-            .getValue()
-            .prepare(mock(Session.class), List.of(spawn.getValue().command()), List.of());
-    UserMessageCommandPayload payload =
-        assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
+    ThreadCommandPayload prepared =
+        preflight.getValue().prepare(mock(Session.class), spawn.getValue().command().payload());
+    UserMessageCommandPayload payload = assertInstanceOf(UserMessageCommandPayload.class, prepared);
     assertEquals(List.of(rootAgentId, parentAgentId), payload.identity().delegationPath());
     assertEquals(parentSpaceId, payload.identity().spaceId());
     assertEquals(parentActorId, payload.identity().actorId());

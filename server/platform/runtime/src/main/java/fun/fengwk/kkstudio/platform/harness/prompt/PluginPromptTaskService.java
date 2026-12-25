@@ -286,9 +286,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       UUID spaceId,
       String systemText,
       List<PluginPromptContent> contents) {
-    return (session, commands, copiedEntries) -> {
-      if (commands.size() != 1
-          || !(commands.getFirst().payload() instanceof UserMessageCommandPayload)) {
+    return (session, input) -> {
+      if (!(input instanceof UserMessageCommandPayload)) {
         throw new IllegalStateException("prompt task acceptance received an unexpected command");
       }
       Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
@@ -313,12 +312,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
               anchor.headEntryId(),
               anchor.authorizationEpoch());
       AgentMessage message = durableMessage(session.id(), systemText, contents);
-      NewThreadCommand source = commands.getFirst();
-      return List.of(
-          new NewThreadCommand(
-              new UserMessageCommandPayload(message, identity, null, null, null),
-              source.idempotencyKey(),
-              source.requestHash()));
+      return new UserMessageCommandPayload(message, identity, null, null, null);
     };
   }
 

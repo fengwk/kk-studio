@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -271,12 +272,12 @@ public final class AgentSpawner {
     }
     SpawnTickets.admit(tx, request, false);
     Session session = tx.sessions().find(thread.sessionId()).orElseThrow();
-    NewThreadCommand prepared = ThreadCreations.prepareSingle(preflight, session, command);
+    ThreadCommandPayload prepared = ThreadCreations.prepareInput(preflight, session, command);
     ThreadCommand inserted =
         ThreadInputs.accept(
             tx,
             thread,
-            prepared.payload(),
+            prepared,
             command.idempotencyKey(),
             command.requestHash(),
             null,

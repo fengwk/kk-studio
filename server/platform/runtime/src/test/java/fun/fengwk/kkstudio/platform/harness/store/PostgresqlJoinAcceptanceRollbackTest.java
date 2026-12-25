@@ -161,7 +161,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 runtime,
                 command,
                 join,
-                (current, commands, copiedEntries) -> {
+                (current, input) -> {
                   throw new IllegalStateException(
                       "preflight rejected: insufficient balance or policy denial");
                 }));
@@ -350,7 +350,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       newSessionChild(
                           child1SessionId, child1ThreadId, baseline.threadId(), "task 1"),
                       joinRequest(join1Id, baseline.threadId(), baseline.rootEntryId(), 5, 5),
-                      (current, commands, copiedEntries) -> {
+                      (current, input) -> {
                         tx1HoldingLock.countDown();
                         try {
                           if (!tx1CanCommit.await(10, TimeUnit.SECONDS)) {
@@ -360,7 +360,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                           Thread.currentThread().interrupt();
                           throw new IllegalStateException(e);
                         }
-                        return commands;
+                        return input;
                       }));
 
       // 等待线程 1 已经拿到树锁并进入 preflight
@@ -471,10 +471,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       request,
                       join,
-                      (current, commands, copiedEntries) -> {
+                      (current, input) -> {
                         tx1HoldingTreeLock.countDown();
                         awaitOrFail(tx1CanCommit);
-                        return commands;
+                        return input;
                       }));
       assertTrue(tx1HoldingTreeLock.await(10, TimeUnit.SECONDS));
 
@@ -534,10 +534,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       request,
                       ticket,
-                      (current, commands, copiedEntries) -> {
+                      (current, input) -> {
                         tx1HoldingTreeLock.countDown();
                         awaitOrFail(tx1CanCommit);
-                        return commands;
+                        return input;
                       }));
       assertTrue(tx1HoldingTreeLock.await(10, TimeUnit.SECONDS));
 
@@ -641,7 +641,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 runtime,
                 newSessionChild(abortedSessionId, abortedThreadId, baseline.threadId(), "garbage"),
                 joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 5, 3),
-                (current, commands, copiedEntries) -> {
+                (current, input) -> {
                   throw new RuntimeException("abort");
                 }));
     assertEquals(
@@ -814,10 +814,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       requestA,
                       joinA,
-                      (current, commands, copiedEntries) -> {
+                      (current, input) -> {
                         tx1HoldingAdmission.countDown();
                         awaitOrFail(tx1CanCommit);
-                        return commands;
+                        return input;
                       }));
       assertTrue(tx1HoldingAdmission.await(10, TimeUnit.SECONDS));
 

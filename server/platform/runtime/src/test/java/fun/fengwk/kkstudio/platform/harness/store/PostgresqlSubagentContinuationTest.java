@@ -64,7 +64,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -386,17 +385,9 @@ class PostgresqlSubagentContinuationTest {
   }
 
   private static AcceptancePreflight subagentInputPreflight(TurnIdentity identity) {
-    return (session, commands, copiedEntries) -> {
-      List<NewThreadCommand> accepted = new ArrayList<>(commands);
-      NewThreadCommand draft = accepted.getLast();
-      UserMessageCommandPayload message = (UserMessageCommandPayload) draft.payload();
-      accepted.set(
-          accepted.size() - 1,
-          new NewThreadCommand(
-              new UserMessageCommandPayload(message.message(), identity, null, null, null),
-              draft.idempotencyKey(),
-              draft.requestHash()));
-      return List.copyOf(accepted);
+    return (session, input) -> {
+      UserMessageCommandPayload message = (UserMessageCommandPayload) input;
+      return new UserMessageCommandPayload(message.message(), identity, null, null, null);
     };
   }
 

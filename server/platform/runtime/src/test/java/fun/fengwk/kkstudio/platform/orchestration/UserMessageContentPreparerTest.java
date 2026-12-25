@@ -85,10 +85,8 @@ class UserMessageContentPreparerTest {
                             ResourceMessageContent.media(
                                 thirdImage, "third.png", null, ImageInputTier.P720))))));
 
-    NewThreadCommand prepared =
-        preparer.prepare(UUID.randomUUID(), sessionId, List.of(command), 1).getFirst();
-    List<AgentMessageContent> contents =
-        ((UserMessageCommandPayload) prepared.payload()).message().contents();
+    AgentMessage prepared = preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), 1);
+    List<AgentMessageContent> contents = prepared.contents();
 
     assertEquals(3, contents.size());
     assertInstanceOf(TextMessageContent.class, contents.get(0));
@@ -145,13 +143,7 @@ class UserMessageContentPreparerTest {
                                 thirdImage, "third.png", null, ImageInputTier.P720))))));
 
     List<AgentMessageContent> contents =
-        ((UserMessageCommandPayload)
-                preparer
-                    .prepare(UUID.randomUUID(), sessionId, List.of(command), null)
-                    .getFirst()
-                    .payload())
-            .message()
-            .contents();
+        preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), null).contents();
 
     assertEquals(3, contents.size());
     assertTrue(((TextMessageContent) contents.getLast()).text().contains("omitted 1 additional"));
@@ -195,7 +187,7 @@ class UserMessageContentPreparerTest {
               ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)));
 
       assertThrows(
-          DomainException.class, () -> preparer.prepare(user, session, List.of(command), null));
+          DomainException.class, () -> preparer.prepare(user, session, messageOf(command), null));
       verify(refs, never()).retainRef(session, omitted);
       verify(uploads).delete(upload);
       verify(refs).contains(session, omitted);
@@ -229,7 +221,7 @@ class UserMessageContentPreparerTest {
 
     assertThrows(
         DomainException.class,
-        () -> preparer.prepare(UUID.randomUUID(), sessionId, List.of(command), null));
+        () -> preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), null));
 
     verify(refs).contains(sessionId, blobId);
     verify(blobs, never()).getBlob(blobId);
@@ -266,13 +258,10 @@ class UserMessageContentPreparerTest {
                         AgentMessageRole.USER,
                         List.of(new AttachmentMessageContent(uploadId, null))))));
 
-    NewThreadCommand prepared =
-        preparer.prepare(userId, sessionId, List.of(command), null).getFirst();
+    AgentMessage prepared = preparer.prepare(userId, sessionId, messageOf(command), null);
 
     ResourceMessageContent resource =
-        assertInstanceOf(
-            ResourceMessageContent.class,
-            ((UserMessageCommandPayload) prepared.payload()).message().contents().getFirst());
+        assertInstanceOf(ResourceMessageContent.class, prepared.contents().getFirst());
     assertEquals(ImageInputTier.ORIGINAL, resource.imageTier());
     var order = inOrder(uploads, refs);
     order.verify(uploads).lockReady(uploadId, userId);
@@ -312,12 +301,10 @@ class UserMessageContentPreparerTest {
                         AgentMessageRole.USER,
                         List.of(new AttachmentMessageContent(uploadId, ImageInputTier.P720))))));
 
-    NewThreadCommand prepared = preparer.prepare(userId, sessionId, List.of(command), null).get(0);
+    AgentMessage prepared = preparer.prepare(userId, sessionId, messageOf(command), null);
 
     ResourceMessageContent resource =
-        assertInstanceOf(
-            ResourceMessageContent.class,
-            ((UserMessageCommandPayload) prepared.payload()).message().contents().get(0));
+        assertInstanceOf(ResourceMessageContent.class, prepared.contents().get(0));
     verify(uploads).lockReady(uploadId, userId);
     verify(refs).retainRef(sessionId, blobId);
     assertEquals("scan.png", resource.name());
@@ -327,5 +314,9 @@ class UserMessageContentPreparerTest {
     assertEquals(1280, resource.displayWidth());
     assertEquals(960, resource.displayHeight());
     assertEquals(ImageInputTier.P720, resource.imageTier());
+  }
+
+  private static AgentMessage messageOf(NewThreadCommand command) {
+    return ((UserMessageCommandPayload) command.payload()).message();
   }
 }

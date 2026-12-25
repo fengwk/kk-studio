@@ -5,8 +5,8 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -151,15 +151,9 @@ final class TurnAdmission {
       boolean clearYolo,
       Instant now) {
     var session = tx.sessions().find(root.sessionId()).orElseThrow();
-    var request = List.of(new NewThreadCommand(input, command.idempotencyKey(), digest));
-    var prepared = preflight.prepare(session, request, List.of());
-    if (prepared == null
-        || prepared.size() != 1
-        || !(prepared.getFirst().payload() instanceof UserMessageCommandPayload preparedMessage)
-        || !prepared.getFirst().idempotencyKey().equals(command.idempotencyKey())
-        || !prepared.getFirst().requestHash().equals(digest)) {
-      throw new IllegalStateException(
-          "command preflight must return the single user message with its original identity");
+    ThreadCommandPayload prepared = preflight.prepare(session, input);
+    if (!(prepared instanceof UserMessageCommandPayload preparedMessage)) {
+      throw new IllegalStateException("command preflight must return a user message payload");
     }
     String preparationJson =
         command instanceof TurnCommand.Start start ? start.preparationJson() : null;

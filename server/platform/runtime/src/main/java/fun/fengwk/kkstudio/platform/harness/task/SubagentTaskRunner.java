@@ -335,7 +335,7 @@ public class SubagentTaskRunner implements SubagentRunner {
       AgentRuntime snapshot,
       String preparationJson,
       Supplier<UUID> acceptedHead) {
-    return (session, commands, entries) -> {
+    return (session, input) -> {
       var delegationPath = new ArrayList<>(parent.identity().delegationPath());
       delegationPath.add(parent.identity().agent().agentId());
       var identity =
@@ -348,15 +348,12 @@ public class SubagentTaskRunner implements SubagentRunner {
               delegationPath,
               acceptedHead.get(),
               parent.identity().authorizationEpoch());
-      ThreadCommandPayload payload =
-          new UserMessageCommandPayload(
-              AgentMessage.user(request.prompt()),
-              identity,
-              null,
-              new BranchSettings(snapshot.agentId(), null),
-              preparationJson);
-      NewThreadCommand source = commands.getFirst();
-      return List.of(new NewThreadCommand(payload, source.idempotencyKey(), source.requestHash()));
+      return new UserMessageCommandPayload(
+          AgentMessage.user(request.prompt()),
+          identity,
+          null,
+          new BranchSettings(snapshot.agentId(), null),
+          preparationJson);
     };
   }
 

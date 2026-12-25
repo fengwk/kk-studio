@@ -108,7 +108,7 @@ class HarnessRuntimeJoinAcceptanceTest {
                 runtime,
                 child(26, 27, first.id()),
                 secondJoin,
-                (current, commands, copiedEntries) -> {
+                (current, input) -> {
                   throw new IllegalStateException("reject");
                 }));
     assertTrue(runtime.findJoin(secondJoin.invocationId()).isEmpty());

@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -112,24 +111,18 @@ class HarnessRuntimeAcceptThreadTest {
             new TurnIdentity.Placement(TestIds.id(6), TestIds.id(5), "/"),
             TestIds.id(7));
     AcceptancePreflight materialize =
-        (session, commands, copiedEntries) -> {
-          assertTrue(copiedEntries.isEmpty());
-          NewThreadCommand command = commands.getFirst();
-          UserMessageCommandPayload user = (UserMessageCommandPayload) command.payload();
-          return List.of(
-              new NewThreadCommand(
-                  new UserMessageCommandPayload(
-                      new AgentMessage(
-                          AgentMessageRole.USER,
-                          List.of(
-                              ResourceMessageContent.media(TestIds.id(88), "photo.png"),
-                              new TextMessageContent("please summarize"))),
-                      user.identity(),
-                      user.appendToTurnId(),
-                      user.settings(),
-                      user.preparationJson()),
-                  command.idempotencyKey(),
-                  command.requestHash()));
+        (session, input) -> {
+          UserMessageCommandPayload user = (UserMessageCommandPayload) input;
+          return new UserMessageCommandPayload(
+              new AgentMessage(
+                  AgentMessageRole.USER,
+                  List.of(
+                      ResourceMessageContent.media(TestIds.id(88), "photo.png"),
+                      new TextMessageContent("please summarize"))),
+              user.identity(),
+              user.appendToTurnId(),
+              user.settings(),
+              user.preparationJson());
         };
 
     TurnReceipt first = runtime.submitTurn(turn, materialize);
@@ -146,7 +139,7 @@ class HarnessRuntimeAcceptThreadTest {
     TurnReceipt replay =
         runtime.submitTurn(
             turn,
-            (session, commands, copied) -> {
+            (session, input) -> {
               throw new AssertionError("replay must not run preflight");
             });
     assertEquals(first, replay);
@@ -167,7 +160,7 @@ class HarnessRuntimeAcceptThreadTest {
         () ->
             runtime.submitTurn(
                 turn,
-                (session, commands, copied) -> {
+                (session, input) -> {
                   throw new IllegalStateException("materialization failed");
                 }));
 

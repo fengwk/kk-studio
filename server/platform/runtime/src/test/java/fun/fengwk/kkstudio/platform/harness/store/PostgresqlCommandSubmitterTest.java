@@ -87,9 +87,9 @@ class PostgresqlCommandSubmitterTest {
     var command = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "message");
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
-        (session, commands, entries) -> {
+        (session, input) -> {
           preflightCalls.incrementAndGet();
-          return commands;
+          return input;
         };
     var ready = new CyclicBarrier(2);
     try (var executor = Executors.newFixedThreadPool(2)) {
@@ -160,7 +160,7 @@ class PostgresqlCommandSubmitterTest {
           winner,
           runtime.submitTurn(
               firstReceipt != null ? a : b,
-              (session, commands, entries) -> {
+              (session, input) -> {
                 throw new AssertionError("replay must not prepare");
               }));
       assertEquals(1, queued(root.threadId()).size());

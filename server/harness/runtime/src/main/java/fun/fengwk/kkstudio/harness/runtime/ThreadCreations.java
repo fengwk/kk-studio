@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -27,7 +28,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -81,13 +81,13 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    NewThreadCommand prepared = prepareSingle(preflight, session, command);
+    ThreadCommandPayload prepared = prepareInput(preflight, session, command);
     ThreadInputs.accept(
         tx,
         thread,
-        prepared.payload(),
-        prepared.idempotencyKey(),
-        prepared.requestHash(),
+        prepared,
+        command.idempotencyKey(),
+        command.requestHash(),
         submittedBy,
         false,
         now);
@@ -168,13 +168,13 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    NewThreadCommand prepared = prepareSingle(preflight, session(tx, thread), request.command());
+    ThreadCommandPayload prepared = prepareInput(preflight, session(tx, thread), request.command());
     ThreadInputs.accept(
         tx,
         thread,
-        prepared.payload(),
-        prepared.idempotencyKey(),
-        prepared.requestHash(),
+        prepared,
+        request.command().idempotencyKey(),
+        request.command().requestHash(),
         null,
         false,
         now);
@@ -274,18 +274,13 @@ final class ThreadCreations {
     return Names.defaultSessionName(sessionId);
   }
 
-  static NewThreadCommand prepareSingle(
+  static ThreadCommandPayload prepareInput(
       AcceptancePreflight preflight, Session session, NewThreadCommand command) {
-    List<NewThreadCommand> prepared = preflight.prepare(session, List.of(command), List.of());
-    if (prepared == null
-        || prepared.size() != 1
-        || prepared.getFirst() == null
-        || !prepared.getFirst().idempotencyKey().equals(command.idempotencyKey())
-        || !prepared.getFirst().requestHash().equals(command.requestHash())) {
-      throw new IllegalStateException(
-          "command preflight must preserve the single command identity and hash");
+    ThreadCommandPayload prepared = preflight.prepare(session, command.payload());
+    if (prepared == null) {
+      throw new IllegalStateException("command preflight returned null");
     }
-    return prepared.getFirst();
+    return prepared;
   }
 
   private static Session session(HarnessStore.Transaction tx, ThreadState thread) {
