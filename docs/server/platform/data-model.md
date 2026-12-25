@@ -649,7 +649,7 @@ block-beta
 | --- | --- | --- | --- |
 | `thread_id` | `uuid` | 复合 PK，`NOT NULL`，FK `harness_thread` | 被订阅的 Thread UUID（复合 PK 前缀，FK cascade） |
 | `cluster_node_id` | `uuid` | 复合 PK，`NOT NULL` | 无外键：读取时连接 cluster_node 校验节点租约；订阅方节点 ID |
-| `lease_until` | `timestamptz(3)` | `NOT NULL` | 订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租 |
+| `lease_until` | `timestamptz(3)` | `NOT NULL` | 订阅租约到期时间（毫秒精度），每次节点心跳顺延一个节点租约时长 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
