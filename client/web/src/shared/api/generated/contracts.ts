@@ -3382,10 +3382,6 @@ export interface ApiRoutes {
     query: { agentId: string }
     response: HarnessLocalModelsDTO
   }
-  'GET /api/harness/threads/{threadId}/local-turns/{runId}/question': {
-    path: { runId: string; threadId: string }
-    response: unknown
-  }
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }
     response: HarnessThreadTreeNodeDTO[]

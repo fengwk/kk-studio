@@ -83,7 +83,7 @@
 | --- | --- | --- |
 | **回合与视图** | `POST /threads/{threadId}/turns`、`GET /threads/{threadId}`、`GET /threads/{threadId}/tree`、`GET /threads/{threadId}/local-models`、`GET /actor-threads` | 提交回合（必带 `Idempotency-Key`）、读线程快照（`afterEntryId`）与执行树、查 Local 模型、列活跃线程 |
 | **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/{jobId}/cancel`、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
-| **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`GET/POST /threads/{threadId}/local-turns/{runId}/question` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、读写 Local 原生问题 |
+| **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`POST /threads/{threadId}/local-turns/{runId}/question` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、提交 Local 原生问题 |
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
 | **Builtin 调试** | `GET /builtin/threads/{threadId}/request-summary`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 读取请求摘要与历史输出前的请求摘要（不含提示词、工具定义或冻结请求正文），主动触发检查点追帧 |
 

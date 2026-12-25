@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,12 +19,6 @@ public class LocalQuestionController {
 
   public LocalQuestionController(LocalQuestionService service) {
     this.service = service;
-  }
-
-  @GetMapping
-  public JsonNode get(
-      @PathVariable UUID threadId, @PathVariable UUID runId, StudioPrincipal actor) {
-    return service.get(actor, threadId, runId);
   }
 
   @PostMapping
