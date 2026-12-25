@@ -231,6 +231,7 @@ public class SkillLibraryService {
     List<BlobChange> blobChanges = new ArrayList<>();
     removed.forEach(skill -> blobChanges.add(new BlobChange(skill.blobId(), null)));
 
+    uploads.lockUploads(staged.values());
     boolean refreshInstalled = false;
     for (Map.Entry<String, UUID> upload : staged.entrySet()) {
       Candidate candidate = selected.get(upload.getKey());

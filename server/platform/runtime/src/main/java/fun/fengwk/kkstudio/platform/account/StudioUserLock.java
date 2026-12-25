@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 
 import java.sql.ResultSet;
@@ -90,15 +89,6 @@ public class StudioUserLock {
 
   public StudioUserLock(JdbcClient jdbc) {
     this.jdbc = jdbc;
-  }
-
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void acquire(UUID userId) {
-    jdbc.sql("select id from studio_user where id = :id for update")
-        .param("id", userId)
-        .query(UUID.class)
-        .optional()
-        .orElseThrow(() -> DomainException.notFound("user"));
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
