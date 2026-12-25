@@ -6,8 +6,4 @@ public class EnvironmentCapabilityBusyException extends RuntimeException {
   public EnvironmentCapabilityBusyException(String message) {
     super(message);
   }
-
-  public EnvironmentCapabilityBusyException(String message, Throwable cause) {
-    super(message, cause);
-  }
 }

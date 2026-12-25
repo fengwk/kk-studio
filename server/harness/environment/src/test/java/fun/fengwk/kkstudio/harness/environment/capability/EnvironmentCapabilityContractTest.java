@@ -192,7 +192,9 @@ class EnvironmentCapabilityContractTest {
             new EnvironmentCapabilityCall(
                 "write-call", "{\"path\":\"/srv/new.txt\",\"content\":\"x\"}"),
             Duration.ZERO,
-            newFile);
+            newFile,
+            null,
+            null);
 
     assertEquals(newFile, request.expectedFile());
     assertThrows(
@@ -204,7 +206,9 @@ class EnvironmentCapabilityContractTest {
                     "edit-call",
                     "{\"path\":\"/srv/a.txt\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"}]}"),
                 Duration.ZERO,
-                newFile));
+                newFile,
+                null,
+                null));
   }
 
   /** Capability result 的 details JSON 默认值、object 校验和 content 数量边界。 */

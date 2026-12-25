@@ -9,12 +9,4 @@ public final class EnvironmentCapabilityCancelledException extends RuntimeExcept
             ? "Environment capability execution cancelled."
             : message);
   }
-
-  public EnvironmentCapabilityCancelledException(String message, Throwable cause) {
-    super(
-        message == null || message.isBlank()
-            ? "Environment capability execution cancelled."
-            : message,
-        cause);
-  }
 }
