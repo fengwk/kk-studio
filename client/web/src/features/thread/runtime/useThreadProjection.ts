@@ -44,7 +44,7 @@ export function useThreadProjection(threadId: string) {
   )
   const realtime = useHarnessThreadRealtime(
     threadId,
-    !unavailable && Boolean(threadId) && snapshotQuery.isSuccess,
+    !unavailable && Boolean(threadId) && snapshotQuery.data != null,
     thread?.version,
     activeAssistantOutput,
     toolInvocations,
