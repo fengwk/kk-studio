@@ -182,7 +182,6 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
   boolean cancel(UUID invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     E execution;
-    boolean cancelled;
     ReentrantLock lock = lockFor(invocationId);
     lock.lock();
     try {
@@ -193,14 +192,13 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
       current.superseded = true;
       execution = current.execution;
       entries.remove(invocationId, current);
-      cancelled = true;
     } finally {
       lock.unlock();
     }
     if (execution != null) {
       execution.abandon();
     }
-    return cancelled;
+    return true;
   }
 
   void releaseExecution(E execution) {
