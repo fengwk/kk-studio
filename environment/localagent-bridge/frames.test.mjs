@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clip, toolFrame, Metrics } from './frames.mjs';
+import { encodeFrame } from './protocol.mjs';
 test('tool actions use OAR and previews preserve UTF8 head and tail without binary bodies', () => {
   const frame = toolFrame('claude', { kind: 'tool_call_started', callId: '🙂'.repeat(100), tool: 'Bash', input: JSON.stringify({ command: 'echo hello' }) });
   assert.equal(frame.action.kind, 'run_command');
@@ -54,4 +55,46 @@ test('unreported token and context fields stay absent', () => {
   metrics.event({ kind: 'usage', usage: { tokens: { input: 100, output: 20 } } });
   assert.equal(steps.metrics.usage, undefined);
   assert.equal(steps.metrics.context, undefined);
+});
+
+test('tool frames map OAR file change kind to the required status field', () => {
+  const changes = [
+    { path: 'a.txt', kind: 'added' },
+    { path: 'b.txt', kind: 'modified', moveTo: 'c.txt' },
+    { path: 'd.txt', kind: 'deleted' },
+    { path: 'e.txt', kind: 'unknown' },
+  ];
+  const ended = toolFrame('codex', { kind: 'tool_call_ended', callId: 'f', result: 'ok', content: [], fileChanges: changes });
+  assert.deepEqual(ended.fileChanges, changes.map(({ path, kind }) => ({ path, status: kind })));
+  const many = Array.from({ length: 40 }, (_, index) => ({ path: `p${index}`, kind: 'added' }));
+  const bounded = toolFrame('codex', { kind: 'tool_call_ended', callId: 'f', result: 'ok', fileChanges: many });
+  assert.equal(bounded.fileChanges.length, 32);
+  assert.deepEqual(bounded.fileChanges.at(-1), { path: 'p31', status: 'added' });
+});
+
+test('tool frames report native exit status as a signed 32-bit value', () => {
+  assert.equal(toolFrame('pi', { kind: 'tool_call_ended', callId: 'c', result: 'failed', exitCode: 0xC0000005 }).exitCode, -1073741819);
+  assert.equal(toolFrame('pi', { kind: 'tool_call_ended', callId: 'c', result: 'ok', exitCode: 0 }).exitCode, 0);
+  assert.equal('exitCode' in toolFrame('pi', { kind: 'tool_call_ended', callId: 'c', result: 'ok', exitCode: null }), false);
+});
+
+test('frame encoding omits null fields while redacting the execution handle', () => {
+  const encoded = encodeFrame({ type: 'step', model: 'm', effort: null, nested: { keep: null, ok: 1 }, note: 'secret' }, 'secret');
+  assert.deepEqual(JSON.parse(encoded), { type: 'step', model: 'm', nested: { ok: 1 }, note: '[redacted]' });
+});
+
+test('non-integer token and context reports stay absent', () => {
+  const steps = { metrics: {} };
+  const metrics = new Metrics(steps, { contextUsage: () => ({ value: { tokens: 1.5, contextWindow: 10 } }) }, 'pi');
+  metrics.event({ kind: 'usage', usage: { tokens: { input: 10, output: 2.5, cacheRead: 0, cacheWrite: 0 } } });
+  assert.equal(steps.metrics.usage, undefined);
+  assert.equal(steps.metrics.context, undefined);
+});
+
+test('decreasing native token totals report no negative delta', () => {
+  const steps = { metrics: {} };
+  const metrics = new Metrics(steps, {}, 'pi');
+  metrics.event({ kind: 'usage', usage: { tokens: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0 } } });
+  metrics.event({ kind: 'usage', usage: { tokens: { input: 20, output: 4, cacheRead: 0, cacheWrite: 0 } } });
+  assert.deepEqual(steps.metrics.usage, { input: 10, output: 0, cacheRead: 0, cacheWrite: 0 });
 });
