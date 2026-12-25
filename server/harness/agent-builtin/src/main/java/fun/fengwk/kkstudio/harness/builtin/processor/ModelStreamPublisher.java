@@ -305,7 +305,7 @@ final class ModelStreamPublisher {
       }
       gaps.add(new Publish(gap, sequence));
     }
-    return new Completion(completion.response(), List.copyOf(gaps));
+    return new Completion(List.copyOf(gaps));
   }
 
   /** 当前累计的可恢复快照；lock 内调用。 */
@@ -462,8 +462,8 @@ final class ModelStreamPublisher {
     }
   }
 
-  /** 已收敛的最终 response 与按发送顺序编号的尾部 gap。 */
-  record Completion(ProviderResponse response, List<Publish> gaps) {}
+  /** 按发送顺序编号的尾部 gap。 */
+  record Completion(List<Publish> gaps) {}
 
   /** 提交终态时读取的流式进度快照。 */
   record Snapshot(long lastSafeSequence, String text, String thinking) {}

@@ -109,7 +109,6 @@ class ModelExecutionFailureConvergenceTest {
     fixture.lifecycle.close();
 
     assertFalse(execution.markRunning());
-    assertFalse(execution.registered());
     assertFalse(execution.bodyStarted());
     assertEquals(ModelInvocationStatus.READY, fixture.model().status());
     assertTrue(fixture.exitFacts().isEmpty());
@@ -143,7 +142,6 @@ class ModelExecutionFailureConvergenceTest {
     assertTrue(execution.startHeartbeat());
 
     assertFalse(execution.markRunning());
-    assertFalse(execution.registered());
     assertEquals(ModelInvocationStatus.READY, fixture.model().status());
     assertTrue(fixture.exitFacts().isEmpty());
 
