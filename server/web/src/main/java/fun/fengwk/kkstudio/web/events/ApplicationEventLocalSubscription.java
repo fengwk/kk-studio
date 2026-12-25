@@ -21,7 +21,7 @@ final class ApplicationEventLocalSubscription implements Subscription {
   private final int maxBufferedSignals;
   private final Sink sink;
   private final Release release;
-  private final Runnable onActivate;
+  private final Runnable initialSnapshotRequest;
   private final Object lock = new Object();
   private boolean active;
   private boolean closed;
@@ -36,13 +36,13 @@ final class ApplicationEventLocalSubscription implements Subscription {
       Sink sink,
       int maxBufferedSignals,
       Release release,
-      Runnable onActivate) {
+      Runnable initialSnapshotRequest) {
     this.resource = resource;
     this.cursor = cursor;
     this.sink = sink;
     this.maxBufferedSignals = maxBufferedSignals;
     this.release = release;
-    this.onActivate = onActivate;
+    this.initialSnapshotRequest = initialSnapshotRequest;
   }
 
   @Override
@@ -79,7 +79,7 @@ final class ApplicationEventLocalSubscription implements Subscription {
         return;
       }
     }
-    onActivate.run();
+    initialSnapshotRequest.run();
   }
 
   @Override

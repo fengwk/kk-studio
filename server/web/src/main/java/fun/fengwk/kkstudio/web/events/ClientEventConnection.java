@@ -316,9 +316,7 @@ final class ClientEventConnection {
   }
 
   void close() {
-    List<ClientEventSubscriptions.ActiveSubscription> released = List.of();
-    List<EnvironmentId> endedEnvironments = List.of();
-    closeLock.lock();
+    subscriptions.lockClose();
     try {
       if (closed) {
         return;
@@ -326,23 +324,13 @@ final class ClientEventConnection {
       closed = true;
       // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧。
       sender.discard();
-      released = subscriptions.detachAll();
-      endedEnvironments = browserUseRegistry.unregister(identity, generation);
+      subscriptions.detachAll();
+      List<EnvironmentId> endedEnvironments = browserUseRegistry.unregister(identity, generation);
+      subscriptions.runAfterUnlock(
+          () -> browserUseRegistry.publishConnectionEnded(identity, endedEnvironments));
     } finally {
-      closeLock.unlock();
+      subscriptions.unlockClose();
     }
-    final List<ClientEventSubscriptions.ActiveSubscription> toRelease = released;
-    final List<EnvironmentId> ended = endedEnvironments;
-    Runnable finish =
-        () -> {
-          browserUseRegistry.publishConnectionEnded(identity, ended);
-          subscriptions.releaseSubscriptions(toRelease);
-        };
-    if (closeLock.isHeldByCurrentThread()) {
-      subscriptions.runAfterUnlock(finish);
-      return;
-    }
-    finish.run();
   }
 
   /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */

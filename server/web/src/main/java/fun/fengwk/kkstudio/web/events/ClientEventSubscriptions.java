@@ -56,8 +56,7 @@ final class ClientEventSubscriptions {
    */
   private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
 
-  private final List<ActiveSubscription> pendingReleases = new ArrayList<>();
-  private final List<Runnable> pendingAfterUnlock = new ArrayList<>();
+  private final List<Runnable> pendingActions = new ArrayList<>();
 
   ClientEventSubscriptions(
       ReentrantLock closeLock,
@@ -286,10 +285,6 @@ final class ClientEventSubscriptions {
       handle.close();
       return false;
     }
-    if (connection.isClosed()) {
-      handle.close();
-      return true;
-    }
     handle.requestInitialSnapshot();
     return true;
   }
@@ -395,23 +390,16 @@ final class ClientEventSubscriptions {
   }
 
   void unsubscribe(ResourceKey resource) {
-    ActiveSubscription released = null;
     lockClose();
     try {
       ActiveSubscription subscription = subscriptions.get(resource);
       if (subscription != null) {
         sender.discardMatching(guard -> ((FrameAdmission) guard).subscription == subscription);
-        released = detach(resource);
-        if (closeLock.getHoldCount() > 1) {
-          pendingReleases.add(released);
-          released = null;
-        }
+        ActiveSubscription released = detach(resource);
+        runAfterUnlock(() -> releaseSubscriptions(List.of(released)));
       }
     } finally {
       unlockClose();
-    }
-    if (released != null) {
-      releaseSubscriptions(List.of(released));
     }
   }
 
@@ -427,30 +415,49 @@ final class ClientEventSubscriptions {
     closeLock.lock();
   }
 
-  /** 在当前线程仍持有外层 closeLock 时，把必须在锁外执行的动作推迟到最外层 {@link #unlockClose()}。 */
+  /** 持有连接锁时把动作排到最外层 {@link #unlockClose()} 之后；未持锁时立即执行。 */
   void runAfterUnlock(Runnable action) {
-    pendingAfterUnlock.add(action);
-  }
-
-  /** 释放 closeLock；最外层释放后，先执行延迟动作，再在锁外逐个释放持锁期间延迟的订阅。 */
-  void unlockClose() {
-    List<ActiveSubscription> released = List.of();
-    List<Runnable> actions = List.of();
-    if (closeLock.getHoldCount() == 1) {
-      if (!pendingReleases.isEmpty()) {
-        released = List.copyOf(pendingReleases);
-        pendingReleases.clear();
-      }
-      if (!pendingAfterUnlock.isEmpty()) {
-        actions = List.copyOf(pendingAfterUnlock);
-        pendingAfterUnlock.clear();
-      }
-    }
-    closeLock.unlock();
-    for (Runnable action : actions) {
+    if (closeLock.isHeldByCurrentThread()) {
+      pendingActions.add(action);
+    } else {
       action.run();
     }
-    releaseSubscriptions(released);
+  }
+
+  /** 释放 closeLock；最外层释放后逐个执行排队动作，全部执行后抛出首个异常并附带其余异常。 */
+  void unlockClose() {
+    List<Runnable> actions = List.of();
+    if (closeLock.getHoldCount() == 1 && !pendingActions.isEmpty()) {
+      actions = List.copyOf(pendingActions);
+      pendingActions.clear();
+    }
+    closeLock.unlock();
+    runAll(actions);
+  }
+
+  private static void runAll(List<Runnable> actions) {
+    Throwable fatal = null;
+    for (Runnable action : actions) {
+      try {
+        action.run();
+      } catch (RuntimeException | Error error) {
+        if (fatal == null) {
+          fatal = error;
+        } else {
+          fatal.addSuppressed(error);
+        }
+      }
+    }
+    rethrow(fatal);
+  }
+
+  private static void rethrow(Throwable fatal) {
+    if (fatal instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    if (fatal instanceof Error error) {
+      throw error;
+    }
   }
 
   /**
@@ -464,7 +471,6 @@ final class ClientEventSubscriptions {
     boolean thread = resource.kind() == ResourceKind.THREAD;
     boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
     final ActiveSubscription subscription;
-    RuntimeException authorizationFailure = null;
     lockClose();
     try {
       if (connection.isClosed()) {
@@ -485,22 +491,19 @@ final class ClientEventSubscriptions {
             resource);
         return;
       }
-      final boolean readable;
-      try {
-        readable = canRead(resource, actor);
-      } catch (RuntimeException error) {
-        authorizationFailure = error;
-        return;
-      }
-      if (!readable) {
-        deny(resource, subscription);
-        return;
-      }
     } finally {
       unlockClose();
-      if (authorizationFailure != null) {
-        connection.authorizationFailed(authorizationFailure);
-      }
+    }
+    final boolean readable;
+    try {
+      readable = canRead(resource, actor);
+    } catch (RuntimeException error) {
+      connection.authorizationFailed(error);
+      return;
+    }
+    if (!readable) {
+      deny(resource, subscription);
+      return;
     }
     boolean requested =
         thread
@@ -739,18 +742,16 @@ final class ClientEventSubscriptions {
     };
   }
 
-  /** 在 closeLock 内清空全部订阅状态并返回需在锁外释放的句柄；持锁重入时延迟到最外层 unlock。 */
-  List<ActiveSubscription> detachAll() {
+  /** 在 closeLock 内清空全部订阅状态，并把释放句柄的动作排到最外层解锁之后。 */
+  void detachAll() {
     List<ActiveSubscription> released = List.copyOf(subscriptions.values());
     subscriptions.clear();
     chatSpaceTreeStates.clear();
     threadTreeStates.clear();
     overflowedSnapshotVersions.clear();
-    if (closeLock.getHoldCount() > 1) {
-      pendingReleases.addAll(released);
-      return List.of();
+    if (!released.isEmpty()) {
+      runAfterUnlock(() -> releaseSubscriptions(released));
     }
-    return released;
   }
 
   void releaseSubscriptions(List<ActiveSubscription> released) {
@@ -766,11 +767,6 @@ final class ClientEventSubscriptions {
         }
       }
     }
-    if (fatal instanceof RuntimeException runtime) {
-      throw runtime;
-    }
-    if (fatal instanceof Error error) {
-      throw error;
-    }
+    rethrow(fatal);
   }
 }

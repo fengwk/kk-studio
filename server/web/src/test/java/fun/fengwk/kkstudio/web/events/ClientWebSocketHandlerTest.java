@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -852,6 +853,45 @@ class ClientWebSocketHandlerTest {
                             + "\"}}")));
 
     assertSame(releaseFailure, thrown);
+    assertEquals(1, threadCloses.get());
+    assertEquals(1, canvasCloses.get());
+  }
+
+  /** 背压关闭在持锁路径上推迟释放；发布结束事件抛异常时仍须释放全部订阅，并传播首个异常。 */
+  @Test
+  void backpressureCloseReleasesSubscriptionsWhenPublishConnectionEndedFails() throws Exception {
+    AtomicInteger threadCloses = new AtomicInteger();
+    AtomicInteger canvasCloses = new AtomicInteger();
+    when(threadSnapshotSource.subscribe(any(), any()))
+        .thenReturn(subscribed(0L, threadCloses::incrementAndGet));
+    when(canvasVersionSource.subscribe(any(), any()))
+        .thenReturn(new SourceSubscribed(3L, canvasCloses::incrementAndGet));
+    RuntimeException publishFailure = new RuntimeException("publish failed");
+    IdeBrowserUseRegistry registry = mock(IdeBrowserUseRegistry.class);
+    when(registry.register(any(), any(), any())).thenReturn(1L);
+    when(registry.unregister(any(), anyLong()))
+        .thenReturn(List.of(EnvironmentId.parse(IDE_ENVIRONMENT.toString())));
+    doThrow(publishFailure).when(registry).publishConnectionEnded(any(), any());
+    browserUseRegistry = registry;
+    rebuildHandler(2);
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(canvasSubscribeFrame(CANVAS_KEY.id())));
+    assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
+    doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
+
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                handleMessage(
+                    null,
+                    textMessage(
+                        "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                            + THREAD
+                            + "\"}}")));
+
+    assertSame(publishFailure, thrown);
     assertEquals(1, threadCloses.get());
     assertEquals(1, canvasCloses.get());
   }
