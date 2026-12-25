@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
@@ -289,10 +290,11 @@ class ComfyuiCanvasFunctionDirectTest {
             H3AdapterState.decode(Map.of()).encode(),
             List.of());
 
-    ComfyuiRequestNotSentException failure =
-        assertThrows(ComfyuiRequestNotSentException.class, () -> adapter.submit(context, fresh));
+    CanvasFunctionNotSubmittedException failure =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, fresh));
 
-    assertEquals("ComfyUI request was not sent: credential is unavailable", failure.getMessage());
+    assertEquals("ComfyUI generation was not created: REQUEST_NOT_SENT", failure.getMessage());
     assertFalse(failure.getMessage().contains("sensitive credential detail"));
     assertEquals(
         List.of(

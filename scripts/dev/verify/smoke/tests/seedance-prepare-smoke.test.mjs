@@ -20,8 +20,16 @@ const run = promisify(execFile)
 async function runSmoke({ origin, apiKey = 'test-api-key' } = {}) {
   const requests = []
   const server = createServer((request, response) => {
-    requests.push({ url: request.url, authorization: request.headers.authorization })
-    response.writeHead(500).end()
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () => {
+      requests.push({
+        url: request.url,
+        authorization: request.headers.authorization,
+        body: Buffer.concat(chunks).toString('utf8'),
+      })
+      response.writeHead(500).end()
+    })
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const local = `http://127.0.0.1:${server.address().port}`
@@ -80,4 +88,8 @@ test('test intent: a valid origin is normalized before the first request and car
   assert.equal(result.requests.length, 1, result.stdout + result.stderr)
   assert.equal(result.requests[0].url, '/api/opencli/execute')
   assert.equal(result.requests[0].authorization, 'Bearer explicit-caller-token')
+  const argv = JSON.parse(result.requests[0].body).argv
+  assert.ok(argv.includes('--model-version'))
+  assert.ok(argv.includes('seedance2.0fast'))
+  assert.ok(!argv.includes('--model_version'))
 })

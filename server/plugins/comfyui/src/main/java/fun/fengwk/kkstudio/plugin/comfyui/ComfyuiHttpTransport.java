@@ -21,7 +21,12 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.PortUnreachableException;
 import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
@@ -128,8 +133,7 @@ final class ComfyuiHttpTransport {
     try (DeadlineResponseBody content = response.body()) {
       if (response.statusCode() / 100 != 2) {
         // 远端正文不受控，公开错误只保留 HTTP 数值事实。
-        throw new IllegalStateException(
-            "ComfyUI request failed with HTTP " + response.statusCode());
+        throw new ComfyuiHttpStatusException(response.statusCode());
       }
       byte[] bytes = readBounded(content, MAX_JSON_BYTES);
       return JsonCodecSupport.readTree(mapper, bytes);
@@ -359,6 +363,16 @@ final class ComfyuiHttpTransport {
     for (Throwable current = error; current != null; current = current.getCause()) {
       if (current instanceof UploadContentException upload) {
         return new UncheckedIOException(new UploadContentException(upload.getMessage()));
+      }
+    }
+    for (Throwable current = error; current != null; current = current.getCause()) {
+      if (current instanceof HttpConnectTimeoutException
+          || current instanceof ConnectException
+          || current instanceof UnknownHostException
+          || current instanceof NoRouteToHostException
+          || current instanceof PortUnreachableException) {
+        return new ComfyuiRequestNotSentException(
+            "ComfyUI request was not sent: connection could not be established");
       }
     }
     if (error instanceof HttpTimeoutException) {

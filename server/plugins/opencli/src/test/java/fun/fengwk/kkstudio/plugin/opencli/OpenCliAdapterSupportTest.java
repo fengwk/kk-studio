@@ -210,9 +210,10 @@ class OpenCliAdapterSupportTest {
     when(context.isRunning()).thenReturn(true);
 
     Execution running =
-        new Execution("exec-1", OpenCliHubClient.ExecutionStatus.RUNNING, "", "", List.of());
+        new Execution("exec-1", OpenCliHubClient.ExecutionStatus.RUNNING, "", "", List.of(), true);
     Execution succeeded =
-        new Execution("exec-1", OpenCliHubClient.ExecutionStatus.SUCCEEDED, "ok", "", List.of());
+        new Execution(
+            "exec-1", OpenCliHubClient.ExecutionStatus.SUCCEEDED, "ok", "", List.of(), true);
     when(client.getExecution(anyString(), anyInt())).thenReturn(running, succeeded);
 
     // 成功轮询完成

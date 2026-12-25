@@ -148,7 +148,7 @@ class OpenCliResponseDeadlineTest {
     // 正常响应、媒体 EOF 与看门狗注销须保留原契约；远端错误只保留 HTTP 状态。
     String json =
         """
-        {"status":200,"code":"OK","data":{"id":"exec-1","status":"SUCCEEDED",
+        {"status":200,"code":"OK","success":true,"data":{"id":"exec-1","status":"SUCCEEDED",
         "stdout":"","stderr":"","stdoutTruncated":false,"stderrTruncated":false}}
         """;
     try (Endpoint endpoint =
@@ -248,7 +248,7 @@ class OpenCliResponseDeadlineTest {
 
     String status = "sk-live-status-4c1d";
     String json =
-        "{\"status\":200,\"code\":\"OK\",\"data\":{\"id\":\"exec-1\",\"status\":\""
+        "{\"status\":200,\"code\":\"OK\",\"success\":true,\"data\":{\"id\":\"exec-1\",\"status\":\""
             + status
             + "\",\"stdout\":\"\",\"stderr\":\"\",\"stdoutTruncated\":false,"
             + "\"stderrTruncated\":false}}";

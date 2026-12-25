@@ -84,6 +84,7 @@ record OpenCliSettings(
       boolean enabled,
       String workspaceId,
       int retry,
+      Integer maxCredits,
       long hubExecutionTimeoutMillis,
       long statusPollIntervalMillis,
       long maxWaitMillis) {
@@ -97,6 +98,9 @@ record OpenCliSettings(
             "seedance.workspaceId is required when seedance is enabled");
       }
       OpenCliSettingsValidation.requireBounded(retry, 0, 5, "retry");
+      if (maxCredits != null) {
+        OpenCliSettingsValidation.requireBounded(maxCredits, 0, Integer.MAX_VALUE, "maxCredits");
+      }
       OpenCliSettingsValidation.requireBounded(
           hubExecutionTimeoutMillis, 1_000L, 30L * 60 * 1000, "hubExecutionTimeoutMillis");
       OpenCliSettingsValidation.requireBounded(

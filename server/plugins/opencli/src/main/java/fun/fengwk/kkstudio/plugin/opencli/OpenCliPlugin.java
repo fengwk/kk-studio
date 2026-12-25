@@ -120,6 +120,9 @@ public final class OpenCliPlugin implements Plugin {
             new StringSchema("optional Seedance workspace identifier"),
             "retry",
             new IntegerSchema("retry attempt count"),
+            "maxCredits",
+            new IntegerSchema(
+                "maximum credits for automatic confirmation after submit; unset never auto-confirms"),
             "hubExecutionTimeoutMillis",
             new IntegerSchema("Hub execution timeout in milliseconds"),
             "statusPollIntervalMillis",

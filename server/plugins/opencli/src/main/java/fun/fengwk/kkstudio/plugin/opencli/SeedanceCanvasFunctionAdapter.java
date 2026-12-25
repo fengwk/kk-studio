@@ -54,6 +54,14 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       "Seedance submission outcome unknown; automatic resubmission is forbidden";
   private static final String UNKNOWN_STATUS =
       "Seedance asset result could not be recovered; resume to query the original asset";
+  private static final String CARD_PENDING =
+      "Seedance generation is waiting for credit confirmation in Jimeng; confirm the credits in Jimeng and resume this run";
+  private static final String NOT_CREATED_REASON = "Seedance generation was not created";
+  private static final String NEVER_STARTED_CODE = "HUB_NEVER_STARTED";
+  private static final String PREPARATION_FAILED = "PREPARATION_FAILED";
+  private static final List<String> NOT_CREATED_PREFIXES =
+      List.of("JIMENG_PREPARE_FAILED", "JIMENG_SUBMIT_FAILED", "JIMENG_SUBMIT_REJECTED");
+  private static final String UNCONFIRMED_PREFIX = "JIMENG_SUBMIT_UNCONFIRMED";
   private static final String STATUS_WAITING = "SEEDANCE_STATUS_WAITING";
 
   private static final JsonObject ARGS_SCHEMA =
@@ -227,46 +235,55 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
   public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     preflight(run);
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
-    OpenCliAdapterState.bindSubmission(run, state, hubOrigin);
-    String assetId = OpenCliAdapterState.optionalString(state, OpenCliAdapterState.ASSET_ID);
-    String executionId =
-        OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
-    if (assetId != null) {
-      return;
-    }
-
-    if (executionId == null) {
-      if ("SEEDANCE_SUBMITTING".equals(run.stage())) {
-        throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
-      }
+    OpenCliAdapterState.bindSubmission(state, hubOrigin);
+    List<String> argv;
+    try {
       OpenCliReferenceUploader.UploadResult uploadResult = uploader.uploadAll(context, run, state);
       List<OpenCliAdapterState.UploadedInput> uploads = uploadResult.uploads();
       state = uploadResult.state();
+      String assetId = newAssetId();
+      state.put(OpenCliAdapterState.ASSET_ID, assetId);
       context.checkpoint("SEEDANCE_SUBMITTING", state);
-      Execution submitted;
-      try {
-        submitted =
-            client.execute(
-                buildSubmitArgv(run, uploads), settings.seedance().hubExecutionTimeoutMillis());
-      } catch (RuntimeException failure) {
-        // 提交失败意味着外部任务可能已创建；只按 type 记录，不把原始 message/cause 交给人工决议。
-        log.warn("Seedance submission outcome unknown type={}", failure.getClass().getSimpleName());
-        throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+      argv = buildSubmitArgv(run, uploads, assetId);
+    } catch (RuntimeException failure) {
+      if (!context.isRunning() || failure instanceof CanvasFunctionUnknownException) {
+        throw failure;
       }
-      executionId = submitted.id();
-      state.put(OpenCliAdapterState.EXECUTION_ID, executionId);
-      context.checkpoint("SEEDANCE_SUBMISSION_POLLING", state);
+      log.warn(
+          "Seedance preparation before submission failed type={}",
+          failure.getClass().getSimpleName());
+      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + PREPARATION_FAILED);
     }
-    resolveSubmittedAsset(context, executionId, state);
+    Execution submitted;
+    try {
+      submitted = client.execute(argv, settings.seedance().hubExecutionTimeoutMillis());
+    } catch (RuntimeException failure) {
+      if (!context.isRunning()) {
+        throw failure;
+      }
+      if (failure instanceof OpenCliHubException hubFailure
+          && OpenCliAdapterState.provesSubmitNotCreated(hubFailure)) {
+        log.warn("Seedance submission rejected before creation kind={}", hubFailure.kind());
+        throw new CanvasFunctionNotSubmittedException(
+            NOT_CREATED_REASON + ": " + hubFailure.kind().name());
+      }
+      // 其余失败可能发生在 Hub 已受理后；只按 type 记录，不把原始 message/cause 交给人工决议。
+      log.warn("Seedance submission outcome unknown type={}", failure.getClass().getSimpleName());
+      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+    }
+    String executionId = submitted.id();
+    state.put(OpenCliAdapterState.EXECUTION_ID, executionId);
+    context.checkpoint("SEEDANCE_SUBMISSION_POLLING", state);
+    confirmSubmission(context, executionId, state);
   }
 
-  private String resolveSubmittedAsset(
+  private void confirmSubmission(
       CanvasFunctionExecutionContext context, String executionId, Map<String, Object> state) {
     Execution submission;
     try {
       submission = awaitHubExecution(context, executionId, seedanceHubExecutionTimeout());
     } catch (RuntimeException failure) {
-      if (!context.isRunning() && failure instanceof IllegalStateException) {
+      if (!context.isRunning()) {
         throw failure;
       }
       log.warn(
@@ -274,63 +291,87 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
           failure.getClass().getSimpleName());
       throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
     }
-    String assetId = extractConfirmedAssetId(submission);
+    rejectDefinitelyNotCreated(submission);
+    JsonNode row =
+        submission.status() == ExecutionStatus.SUCCEEDED && submission.started()
+            ? singleResultRow(submission.stdout())
+            : null;
+    if (!submittedRow(row)) {
+      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+    }
     state.remove(OpenCliAdapterState.EXECUTION_ID);
-    state.put(OpenCliAdapterState.ASSET_ID, assetId);
     state.put(OpenCliAdapterState.POLL_STARTED_AT, clock.instant().toString());
     context.checkpoint(STATUS_WAITING, state);
-    return assetId;
   }
 
-  private String extractConfirmedAssetId(Execution submission) {
-    JsonNode submitted = trySingleStdoutObject(submission.stdout());
-    if (submission.status() == ExecutionStatus.SUCCEEDED
-        || submission.status() == ExecutionStatus.FAILED) {
-      if (submitted != null && isConfirmedNotSubmitted(submitted)) {
-        throw new CanvasFunctionNotSubmittedException();
-      }
-    }
-    if (submission.status() != ExecutionStatus.SUCCEEDED || submitted == null) {
-      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
-    }
-    JsonNode submittedFlag = submitted.get("submitted");
-    JsonNode statusField = submitted.get("status");
-    JsonNode assetNode = submitted.get("assetId");
-    if (submittedFlag == null
-        || !submittedFlag.isBoolean()
-        || !submittedFlag.booleanValue()
-        || statusField == null
-        || !statusField.isTextual()
-        || !"submitted".equals(statusField.textValue())
-        || assetNode == null
-        || !assetNode.isTextual()
-        || !ASSET_ID.matcher(assetNode.textValue()).matches()) {
-      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
-    }
-    return assetNode.textValue();
+  private static boolean submittedRow(JsonNode row) {
+    JsonNode submitted = row == null ? null : row.get("submitted");
+    return submitted != null && submitted.isBoolean() && submitted.booleanValue();
   }
 
-  private static boolean isConfirmedNotSubmitted(JsonNode stdoutObject) {
-    JsonNode submittedFlag = stdoutObject.get("submitted");
-    if (submittedFlag == null || !submittedFlag.isBoolean() || submittedFlag.booleanValue()) {
-      return false;
+  /** 只有可证明未创建外部任务的终态才能抛出 NotSubmitted；原因只保留固定文案与错误码。 */
+  private void rejectDefinitelyNotCreated(Execution execution) {
+    if (!execution.status().terminal() || execution.status() == ExecutionStatus.SUCCEEDED) {
+      return;
     }
-    if (!"failed".equals(statusText(stdoutObject))) {
-      return false;
+    String prefix = failurePrefix(execution.stdout());
+    if (UNCONFIRMED_PREFIX.equals(prefix)) {
+      return;
     }
-    // prepared 只证明 dry-run；失败也必须明确报告未发出提交请求。
-    boolean zeroCount = false;
-    for (String countKey :
-        List.of("submitRequestCount", "submit_request_count", "submit-request-count")) {
-      JsonNode countNode = stdoutObject.get(countKey);
-      if (countNode != null) {
-        if (!countNode.isIntegralNumber() || countNode.bigIntegerValue().signum() != 0) {
-          return false;
-        }
-        zeroCount = true;
+    if (!execution.started()) {
+      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + NEVER_STARTED_CODE);
+    }
+    if (prefix != null) {
+      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + prefix);
+    }
+  }
+
+  private String failurePrefix(String stdout) {
+    if (stdout == null || stdout.isBlank()) {
+      return null;
+    }
+    JsonNode root;
+    try {
+      root = mapper.readTree(stdout);
+    } catch (JacksonException exception) {
+      log.warn(
+          "Seedance failure stdout is not valid JSON type={}",
+          exception.getClass().getSimpleName());
+      return null;
+    }
+    if (root == null || !root.isObject()) {
+      return null;
+    }
+    JsonNode ok = root.get("ok");
+    if (ok == null || !ok.isBoolean() || ok.booleanValue()) {
+      return null;
+    }
+    JsonNode error = root.get("error");
+    if (error == null || !error.isObject()) {
+      return null;
+    }
+    JsonNode message = error.get("message");
+    if (message == null || !message.isTextual()) {
+      return null;
+    }
+    String text = message.textValue().stripLeading();
+    for (String prefix : NOT_CREATED_PREFIXES) {
+      if (hasCodePrefix(text, prefix)) {
+        return prefix;
       }
     }
-    return zeroCount;
+    return hasCodePrefix(text, UNCONFIRMED_PREFIX) ? UNCONFIRMED_PREFIX : null;
+  }
+
+  private static boolean hasCodePrefix(String text, String code) {
+    if (!text.startsWith(code)) {
+      return false;
+    }
+    if (text.length() == code.length()) {
+      return true;
+    }
+    char next = text.charAt(code.length());
+    return next == ':' || Character.isWhitespace(next);
   }
 
   @Override
@@ -340,16 +381,16 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
     String assetId = OpenCliAdapterState.optionalString(state, OpenCliAdapterState.ASSET_ID);
     if (assetId == null) {
+      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+    }
+    if ("SUBMITTED".equals(run.stage())) {
       String submissionExecutionId =
           OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
-      // 状态查询只有拿到 assetId 后才创建；RESUME 会把阶段改写为 SUBMITTED。
-      if (submissionExecutionId != null) {
-        assetId = resolveSubmittedAsset(context, submissionExecutionId, state);
-      } else {
-        throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+      if (submissionExecutionId != null && optionalPollStartedAt(state) == null) {
+        // 人工恢复未确认提交：只检查原提交是否可证明未创建，随后一律按资产编号查询。
+        inspectResumedSubmission(context, submissionExecutionId);
+        state.remove(OpenCliAdapterState.EXECUTION_ID);
       }
-    } else if ("SUBMITTED".equals(run.stage())) {
-      // 首次进入查询或人工 RESUME：先持久化新窗口；普通重领取沿用已有窗口。
       state.put(OpenCliAdapterState.POLL_STARTED_AT, clock.instant().toString());
       context.checkpoint(STATUS_WAITING, state);
     }
@@ -398,23 +439,58 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       state.remove(OpenCliAdapterState.EXECUTION_ID);
       JsonNode row =
           statusResult.status() == ExecutionStatus.SUCCEEDED
+                  && statusResult.started()
                   && clock.instant().isBefore(queryDeadline)
-              ? trySingleStdoutObject(statusResult.stdout())
+              ? singleResultRow(statusResult.stdout())
               : null;
       String status = statusText(row);
       if ("failed".equals(status) || "cancelled".equals(status)) {
+        context.checkpoint(STATUS_WAITING, state);
         throw new OpenCliHubException("Seedance asset ended as " + status);
       }
-      boolean ready = "ready".equals(status);
-      // 查询已终结：无论结果是否可信，恢复时都不复用这个 ID。
-      context.checkpoint(ready ? "SEEDANCE_MATERIALIZING" : STATUS_WAITING, state);
-      if (ready) {
+      if ("ready".equals(status)) {
+        context.checkpoint("SEEDANCE_MATERIALIZING", state);
         return materializeReady(context, run, row, statusResult.resources());
       }
-      if (!"generating".equals(status) && !"not_found".equals(status)) {
+      context.checkpoint(STATUS_WAITING, state);
+      if ("card_pending".equals(status)) {
+        throw new CanvasFunctionUnknownException(CARD_PENDING);
+      }
+      if (!"generating".equals(status)
+          && !"not_found".equals(status)
+          && !"unknown".equals(status)) {
         throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
       }
     }
+  }
+
+  private void inspectResumedSubmission(
+      CanvasFunctionExecutionContext context, String submissionExecutionId) {
+    Execution execution;
+    try {
+      execution = client.getExecution(submissionExecutionId, 0);
+    } catch (RuntimeException failure) {
+      if (!context.isRunning()) {
+        throw failure;
+      }
+      log.warn(
+          "Seedance resumed submission inspection failed type={}",
+          failure.getClass().getSimpleName());
+      return;
+    }
+    rejectDefinitelyNotCreated(execution);
+  }
+
+  private static String optionalPollStartedAt(Map<String, Object> state) {
+    return OpenCliAdapterState.optionalString(state, OpenCliAdapterState.POLL_STARTED_AT);
+  }
+
+  private static String newAssetId() {
+    String assetId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    if (!ASSET_ID.matcher(assetId).matches()) {
+      throw new IllegalStateException("generated Seedance asset id is invalid");
+    }
+    return assetId;
   }
 
   private List<UUID> materializeReady(
@@ -480,7 +556,9 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
   }
 
   private List<String> buildSubmitArgv(
-      CanvasFunctionFrozenRun run, List<OpenCliAdapterState.UploadedInput> uploads) {
+      CanvasFunctionFrozenRun run,
+      List<OpenCliAdapterState.UploadedInput> uploads,
+      String assetId) {
     OpenCliAdapterState.requireCompleteUploads(run, uploads);
     String ratio = extractText(run.args(), "ratio", "16:9");
     int duration = extractInt(run.args(), "duration", 5);
@@ -494,10 +572,12 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
             settings.seedance().workspaceId(),
             "--ratio",
             ratio,
-            "--model_version",
+            "--model-version",
             run.definition().name(),
             "--duration",
-            Integer.toString(duration)));
+            Integer.toString(duration),
+            "--asset-id",
+            assetId));
     for (int index = 0; index < run.manifest().size(); index++) {
       argv.add(referenceFlag(run.manifest().get(index).kind()));
       argv.add(uploads.get(index).resourcePath());
@@ -508,6 +588,11 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     argv.add("1");
     argv.add("--retry");
     argv.add(Integer.toString(settings.seedance().retry()));
+    Integer maxCredits = settings.seedance().maxCredits();
+    if (maxCredits != null) {
+      argv.add("--max-credits");
+      argv.add(Integer.toString(maxCredits));
+    }
     return List.copyOf(argv);
   }
 
@@ -517,7 +602,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
         "status",
         "--workspace",
         settings.seedance().workspaceId(),
-        "--search_key",
+        "--search-key",
         assetId,
         "--download",
         "1",
@@ -525,7 +610,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
         "video",
         "--limit",
         "1",
-        "--max_pages",
+        "--max-pages",
         "5");
   }
 
@@ -534,15 +619,13 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     return OpenCliAdapterState.awaitTerminal(client, context, executionId, maxWait, "Seedance");
   }
 
-  private JsonNode trySingleStdoutObject(String stdout) {
+  /** CLI 结果行固定为单元素数组；其他形状一律视为不可信响应。 */
+  private JsonNode singleResultRow(String stdout) {
     if (stdout == null || stdout.isBlank()) {
       return null;
     }
     try {
       JsonNode root = mapper.readTree(stdout);
-      if (root != null && root.isObject()) {
-        return root;
-      }
       if (root instanceof ArrayNode array && array.size() == 1 && array.get(0).isObject()) {
         return array.get(0);
       }

@@ -90,6 +90,32 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
     expect(within(secretItemInstanceId).getByText('已配置')).toBeInTheDocument()
   })
 
+  it('keeps optional seedance maxCredits unset when blank and removes it again through the unset control', async () => {
+    const user = userEvent.setup()
+    vi.mocked(request).mockResolvedValue(opencliPluginFixture)
+    renderModal()
+
+    const seedanceFieldset = screen.getByRole('group', { name: 'seedance' })
+    const maxCredits = within(seedanceFieldset).getByRole('textbox', { name: 'maxCredits' })
+    expect(maxCredits).toHaveValue('')
+    expect(within(seedanceFieldset).queryByRole('button', { name: '未设置 maxCredits' }))
+      .not.toBeInTheDocument()
+
+    await user.type(maxCredits, '25')
+    expect(maxCredits).toHaveValue('25')
+    await user.click(within(seedanceFieldset).getByRole('button', { name: '未设置 maxCredits' }))
+    expect(maxCredits).toHaveValue('')
+    expect(within(seedanceFieldset).queryByRole('button', { name: '未设置 maxCredits' }))
+      .not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    const parsedValues = JSON.parse(savedPayload().valuesJson) as {
+      seedance: Record<string, unknown>
+    }
+    expect(parsedValues.seedance).not.toHaveProperty('maxCredits')
+  })
+
   it('edits nested schema properties and saves with expected coordinates and KEEP secret operations', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(opencliPluginFixture)

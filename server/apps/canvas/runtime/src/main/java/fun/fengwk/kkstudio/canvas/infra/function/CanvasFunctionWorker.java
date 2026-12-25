@@ -254,8 +254,8 @@ public class CanvasFunctionWorker {
             claim.requestId());
         markUnknown(claim, unknown.getMessage());
       }
-      case CanvasFunctionNotSubmittedException ignored -> fail(
-          claim, "External task was not created");
+      case CanvasFunctionNotSubmittedException notSubmitted -> fail(
+          claim, notSubmitted.getMessage());
       case CanvasFunctionInternalCancellation ignored -> {
         var frozen = stateCodec.decode(claim.run().stateJson());
         transactions.stopIfRevoked(frozen.canvasId(), claim.nodeId(), claim.requestId());

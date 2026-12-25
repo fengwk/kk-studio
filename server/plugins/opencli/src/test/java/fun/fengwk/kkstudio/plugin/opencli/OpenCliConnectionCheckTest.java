@@ -299,6 +299,7 @@ class OpenCliConnectionCheckTest {
             new Case(
                 Kind.CREDENTIAL_UNAVAILABLE, Reachability.NOT_CHECKED, Authentication.UNAVAILABLE),
             new Case(Kind.AUTH_REJECTED, Reachability.REACHABLE, Authentication.REJECTED),
+            new Case(Kind.HTTP_CLIENT_ERROR, Reachability.REACHABLE, Authentication.NOT_CHECKED),
             new Case(Kind.HTTP_STATUS, Reachability.REACHABLE, Authentication.NOT_CHECKED),
             new Case(Kind.PROTOCOL, Reachability.REACHABLE, Authentication.NOT_CHECKED),
             new Case(Kind.TRANSPORT, Reachability.UNREACHABLE, Authentication.NOT_CHECKED),

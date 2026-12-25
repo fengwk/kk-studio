@@ -23,7 +23,7 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 
 ## 各插件核心契约
 
-- **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可通过 `promptAgentId` / `promptMaxWaitMillis` 委托个人 Builtin Agent 处理提示词。该任务不使用工具，不绑定 Environment；成员失权或账号停用时按画布撤权规则停止。访问回环或私网地址须符合部署的出站白名单，直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。
+- **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可通过 `promptAgentId` / `promptMaxWaitMillis` 委托个人 Builtin Agent 处理提示词。该任务不使用工具，不绑定 Environment；成员失权或账号停用时按画布撤权规则停止。访问回环或私网地址须符合部署的出站白名单，直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。出站前未发出请求、连接未建立或 `/prompt` 返回 4xx 时记为未创建 `FAILED`；已连接后的读写失败、5xx、超时与出站策略拒绝保留 `UNKNOWN`。
 - **Media（`media`）**：仅配置 `enabled`（默认 `true`），无需凭据或外部图像服务；仅处理已获准读取的存储资源，先读图像头核对单边与总像素上限再解码裁剪输出 PNG。
 - **MiniMax Mavis（`minimax-mavis`）**：采用固定 `CN` / `EN` 区域的 `DeepLink` 两阶段授权与后台租约自动续期。普通配置仅含 `enabled`（默认 `true`），HTTPS 直连固定 IP、不跟随重定向且不确定结果不重放。工具输入 schema 与网关工具目录的请求结构一致，参数原样作为请求体发送；URL 字段接受公开 HTTP(S) 地址或当前会话的 `resource://files/<uuid>`，后者在发送前解析为短期 HTTPS 地址。提供 15 项 `PluginTool`：
   - 搜索与提取：`mavis_web_search`、`mavis_extract_web`、`mavis_image_search`、`mavis_reverse_image`；
@@ -31,7 +31,7 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
   - 语音与音色：`mavis_asr`、`mavis_tts`、`mavis_tts_batch`、`mavis_list_voices`；
   - 内容生成：`mavis_generate_image`、`mavis_generate_music`、`mavis_submit_video`、`mavis_query_video`；
   - 返回结果：图片搜索与以图搜图返回网关 JSON，不下载图片。语音、图片、音乐生成和已完成的视频查询把媒体转存为会话资源；视频未完成时返回网关 JSON。批量工具按顺序转存全部成功项，有失败项时在资源之后附上 `failed_items`。成功项超过 10 个、媒体地址缺失或不是 HTTPS 时返回错误。部署没有资源网关时，生成类工具不发送请求。
-- **OpenCLI（`opencli`）**：`apiKey`（修改 `baseUrl` 须清除旧凭据）与可选受保护 `instanceId` 仅经 Secret API 管理。支持只读连接检查、固定 IP 直连、单调总截止时间与看门狗关流，以及响应与 Header 全程脱敏。检查点绑定规范化 Hub 源与外部任务 ID，仅在同 Hub 下恢复或取消。Seedance 仅在 Hub 终态明确证明 `submitted: false` 且提交计数为 0 时判定未创建，其余不确定状态一律进入 `UNKNOWN` 等待人工核查。
+- **OpenCLI（`opencli`）**：`apiKey`（修改 `baseUrl` 须清除旧凭据）与可选受保护 `instanceId` 仅经 Secret API 管理。支持只读连接检查、固定 IP 直连、单调总截止时间与看门狗关流，以及响应与 Header 全程脱敏。Hub 的异步提交按 HTTP 2xx 与 `success: true` 信封确认，响应体 `status` / `code` 不作为判定条件。检查点绑定规范化 Hub 源、Seedance 资产编号与外部执行 ID，仅在同 Hub 下恢复或取消。Seedance 提交前生成并检查点化资产编号，以 `--asset-id` 传给 `jimeng-agent video`，再按 Hub 终态与 CLI 的 `submitted: true` 结果行确认提交；状态查询使用 `jimeng-agent status --search-key`；可选 `maxCredits` 仅在设置后传递为 `--max-credits`。本地准备失败、凭据缺失、Hub 明确 4xx 未受理、连接未建立，或终态证明未创建（执行 `startedAt` 为空，或错误信封前缀为 `JIMENG_PREPARE_FAILED` / `JIMENG_SUBMIT_FAILED` / `JIMENG_SUBMIT_REJECTED`）时运行记为 `FAILED`；`JIMENG_SUBMIT_UNCONFIRMED`、未知状态、`card_pending`（需在即梦确认额度后人工恢复）、未回报 `submitted: true` 的终态结果及其他无法证明未创建的失败保留 `UNKNOWN`。
 
 ## 验证入口
 

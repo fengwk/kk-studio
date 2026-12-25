@@ -86,6 +86,118 @@ function chatCompletionsSse(model) {
 const EXECUTION_PATH = /^\/api\/executions\/([A-Za-z0-9-]+)$/
 const EXECUTION_CANCEL_PATH = /^\/api\/executions\/([A-Za-z0-9-]+)\/cancel$/
 
+/** 与本仓库适配器一致的 OpenCLI 命令声明：只接受真实 CLI 的连字符选项。 */
+const OPENCLI_FAKE_COMMANDS = new Map([
+  [
+    'chatgpt-agent/ask',
+    {
+      options: ['session', 'timeout', 'file', 'op'],
+      requiredOptions: [],
+      positionals: ['prompt'],
+      requiredPositionals: 1,
+    },
+  ],
+  [
+    'jimeng-agent/video',
+    {
+      options: [
+        'workspace',
+        'image',
+        'video',
+        'audio',
+        'prompt',
+        'duration',
+        'ratio',
+        'model-version',
+        'retry',
+        'submit',
+        'asset-id',
+        'max-credits',
+      ],
+      requiredOptions: ['workspace', 'ratio', 'model-version'],
+      positionals: [],
+      requiredPositionals: 0,
+    },
+  ],
+  [
+    'jimeng-agent/status',
+    {
+      options: ['workspace', 'search-key', 'download', 'type', 'limit', 'max-pages', 'op'],
+      requiredOptions: ['workspace', 'search-key'],
+      positionals: [],
+      requiredPositionals: 0,
+    },
+  ],
+])
+
+/** Parse argv against the declared hyphenated command contract; reject undeclared options before any execution exists. */
+function parseOpenCliArgv(argv) {
+  if (!Array.isArray(argv) || argv.length < 2) {
+    throw new ValueError('argv must start with <site> <command>')
+  }
+  const [site, name] = argv
+  if (typeof site !== 'string' || site.length === 0 || typeof name !== 'string' || name.length === 0) {
+    throw new ValueError('argv site and command must not be blank')
+  }
+  const key = `${site}/${name}`
+  const command = OPENCLI_FAKE_COMMANDS.get(key)
+  if (command === undefined) {
+    throw new ValueError(`unsupported OpenCLI command: ${key}`)
+  }
+  const options = new Map()
+  const positionals = []
+  let cursor = 2
+  while (cursor < argv.length) {
+    const token = argv[cursor]
+    if (typeof token !== 'string' || token.length === 0) {
+      throw new ValueError(`argv token at position ${cursor} must be a non-empty string`)
+    }
+    if (token === '--') {
+      throw new ValueError('literal -- separator is not supported')
+    }
+    if (token.startsWith('--')) {
+      const equals = token.indexOf('=')
+      const optionName = equals > 0 ? token.slice(2, equals) : token.slice(2)
+      if (!command.options.includes(optionName)) {
+        throw new ValueError(`undeclared OpenCLI option: --${optionName}`)
+      }
+      let value
+      if (equals > 0) {
+        value = token.slice(equals + 1)
+        cursor += 1
+      } else {
+        if (cursor + 1 >= argv.length) {
+          throw new ValueError(`OpenCLI option requires a value: --${optionName}`)
+        }
+        value = argv[cursor + 1]
+        cursor += 2
+      }
+      if (typeof value !== 'string' || value.length === 0) {
+        throw new ValueError(`OpenCLI option value must be a non-empty string: --${optionName}`)
+      }
+      options.set(optionName, value)
+      continue
+    }
+    if (token.startsWith('-')) {
+      throw new ValueError(`undeclared OpenCLI option: ${token}`)
+    }
+    positionals.push(token)
+    cursor += 1
+  }
+  if (positionals.length > command.positionals.length) {
+    throw new ValueError(`unexpected positional argument for ${key}`)
+  }
+  if (positionals.length < command.requiredPositionals) {
+    throw new ValueError(`missing required positional argument for ${key}`)
+  }
+  for (const required of command.requiredOptions) {
+    if (!options.has(required)) {
+      throw new ValueError(`missing required OpenCLI option: --${required}`)
+    }
+  }
+  return { key, options, positionals }
+}
+
 function readBody(request) {
   return new Promise((resolve, reject) => {
     const chunks = []
@@ -125,24 +237,53 @@ class Mock {
     response.end(request.method === 'HEAD' ? undefined : body)
   }
 
-  result(response, request, data, status = 200) {
+  result(response, request, data, status = 200, bodyStatus = status) {
     this.sendJson(response, request, status, {
-      status,
-      code: status === 201 ? 'CREATED' : 'OK',
+      status: bodyStatus,
+      code: bodyStatus === 201 ? 'CREATED' : 'OK',
       success: true,
       data,
     })
   }
 
-  execution(id, stdout, resources) {
+  pendingExecution(id, argv, timeoutMillis) {
     return {
       id,
-      status: 'SUCCEEDED',
-      stdout,
+      instanceId: 'fake-instance',
+      instanceCode: 'primary',
+      commandKey: `${argv[0]}/${argv[1]}`,
+      site: argv[0],
+      siteSession: null,
+      reuseInstance: false,
+      argv,
+      status: 'PENDING',
+      exitCode: null,
+      stdout: null,
       stdoutTruncated: false,
-      stderr: '',
+      stderr: null,
       stderrTruncated: false,
+      errorMessage: null,
+      timeoutMillis: Number.isFinite(timeoutMillis) ? timeoutMillis : 1000,
+      queuedMillis: 0,
+      durationMillis: 0,
+      resources: null,
+      queuedAt: '2026-01-01T00:00:00.000Z',
+      startedAt: null,
+      finishedAt: null,
+    }
+  }
+
+  completedExecution(pending, stdout, resources) {
+    return {
+      ...pending,
+      status: 'SUCCEEDED',
+      exitCode: 0,
+      stdout,
+      stderr: '',
+      durationMillis: 1,
       resources,
+      startedAt: '2026-01-01T00:00:00.000Z',
+      finishedAt: '2026-01-01T00:00:00.001Z',
     }
   }
 
@@ -213,38 +354,58 @@ class Mock {
     }
 
     if (method === 'POST' && requestPath === '/api/opencli/execute') {
-      const { argv } = JSON.parse(body.toString('utf8'))
-      if (!Array.isArray(argv)) {
-        this.sendJson(response, request, 400, { error: 'argv required' })
+      let payload
+      try {
+        payload = JSON.parse(body.toString('utf8'))
+      } catch (error) {
+        this.sendJson(response, request, 400, { error: `invalid execute body: ${error.message}` })
         return true
       }
+      if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        this.sendJson(response, request, 400, { error: 'execute body must be a JSON object' })
+        return true
+      }
+      let parsed
+      try {
+        parsed = parseOpenCliArgv(payload.argv)
+      } catch (error) {
+        if (error instanceof ValueError) {
+          this.sendJson(response, request, 400, { error: error.message })
+          return true
+        }
+        throw error
+      }
+      const { argv } = payload
       this.executionCounter += 1
       const executionId = `fake-${this.executionCounter}`
       let resources = []
       let stdout
-      const command = argv.slice(0, 2).join(' ')
-      if (command === 'chatgpt-agent ask') {
+      if (parsed.key === 'chatgpt-agent/ask') {
         resources = this.mediaResource(executionId, 'output.png', 'image/png', 'tiny.png')
         stdout = '[]'
-      } else if (command === 'jimeng-agent video') {
-        const submitIndex = argv.indexOf('--submit')
-        if (submitIndex === -1) {
-          throw new ValueError('--submit is not in argv')
-        }
-        const submitted = argv[submitIndex + 1] === '1'
+      } else if (parsed.key === 'jimeng-agent/video') {
+        const submitted = parsed.options.get('submit') === '1'
+        const assetId = parsed.options.get('asset-id') ?? '0123456789abcdef'
         stdout = JSON.stringify([
-          { status: submitted ? 'submitted' : 'prepared', submitted, assetId: '0123456789abcdef' },
+          { status: submitted ? 'submitted' : 'prepared', submitted, 'asset-id': assetId },
         ])
-      } else if (command === 'jimeng-agent status') {
+      } else if (parsed.key === 'jimeng-agent/status') {
         resources = this.mediaResource(executionId, 'output.mp4', 'video/mp4', 'tiny.mp4')
-        stdout = '[{"status":"ready","downloaded":true}]'
-      } else {
-        this.sendJson(response, request, 400, { error: 'unsupported fake argv', argv })
-        return true
+        stdout = JSON.stringify([
+          {
+            status: 'ready',
+            workspace: parsed.options.get('workspace'),
+            'search-key': parsed.options.get('search-key'),
+            downloaded: true,
+          },
+        ])
       }
-      const execution = this.execution(executionId, stdout, resources)
-      this.executions.set(executionId, execution)
-      this.result(response, request, execution)
+      const pending = this.pendingExecution(executionId, argv, payload.timeoutMillis)
+      this.executions.set(executionId, {
+        pending,
+        completed: this.completedExecution(pending, stdout, resources),
+      })
+      this.result(response, request, pending, 202, 200)
       return true
     }
 
@@ -269,11 +430,11 @@ class Mock {
   }
 
   respondExecution(response, request, executionId) {
-    const execution = this.executions.get(executionId)
-    if (execution === undefined) {
+    const entry = this.executions.get(executionId)
+    if (entry === undefined) {
       this.sendJson(response, request, 404, { error: 'execution not found' })
     } else {
-      this.result(response, request, execution)
+      this.result(response, request, entry.completed)
     }
   }
 

@@ -10,7 +10,7 @@
  *   scripts/dev/verify/smoke/seedance-prepare.mjs --confirm-prepare-only
  *
  * This script calls OpenCLI Hub directly. It is hard-coded to:
- *   model_version=seedance2.0fast
+ *   model-version=seedance2.0fast
  *   duration=4
  *   submit=0
  *
@@ -31,7 +31,7 @@ const USAGE = `Usage:
   scripts/dev/verify/smoke/seedance-prepare.mjs --confirm-prepare-only
 
 This script calls OpenCLI Hub directly. It is hard-coded to:
-  model_version=seedance2.0fast
+  model-version=seedance2.0fast
   duration=4
   submit=0
 
@@ -68,7 +68,7 @@ export function buildRequestBody({ workspaceId, prompt, instanceId }) {
       workspaceId,
       '--ratio',
       '16:9',
-      '--model_version',
+      '--model-version',
       'seedance2.0fast',
       '--duration',
       '4',

@@ -44,7 +44,8 @@ final class OpenCliConnectionCheck implements PluginConnectionCheck {
       case DISABLED -> result(Reachability.NOT_CHECKED, Authentication.NOT_CHECKED);
       case CREDENTIAL_UNAVAILABLE -> result(Reachability.NOT_CHECKED, Authentication.UNAVAILABLE);
       case AUTH_REJECTED -> result(Reachability.REACHABLE, Authentication.REJECTED);
-      case HTTP_STATUS, PROTOCOL -> result(Reachability.REACHABLE, Authentication.NOT_CHECKED);
+      case HTTP_CLIENT_ERROR, HTTP_STATUS, PROTOCOL -> result(
+          Reachability.REACHABLE, Authentication.NOT_CHECKED);
       case DESTINATION_REJECTED -> throw DomainException.validation("plugin", failure.getMessage());
       case TRANSPORT -> result(Reachability.UNREACHABLE, Authentication.NOT_CHECKED);
       case INDETERMINATE -> result(Reachability.INDETERMINATE, Authentication.NOT_CHECKED);

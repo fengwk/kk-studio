@@ -181,18 +181,45 @@ test('test intent: protected endpoints serve the fake Hub flow with a valid bear
     const upload = JSON.parse(response.payload.toString('utf8')).data
     assert.ok(upload.items[0].resourcePath.startsWith('/resources/fake/upload-'))
 
-    // 2. Execute chatgpt-agent ask
-    response = await execute(['chatgpt-agent', 'ask'])
-    assert.equal(response.status, 200)
-    const execution = JSON.parse(response.payload.toString('utf8')).data
-    assert.equal(execution.status, 'SUCCEEDED')
-    assert.equal(execution.resources.length, 1)
-    const resourcePath = execution.resources[0].downloadUrl
+    // 2. Execute chatgpt-agent ask: async execute returns HTTP 202 with body status 200
+    response = await execute([
+      'chatgpt-agent',
+      'ask',
+      'draw a cat',
+      '--file',
+      '/tmp/reference.png',
+      '--timeout',
+      '900',
+    ])
+    assert.equal(response.status, 202)
+    const executeEnvelope = JSON.parse(response.payload.toString('utf8'))
+    assert.equal(executeEnvelope.status, 200)
+    assert.equal(executeEnvelope.code, 'OK')
+    assert.equal(executeEnvelope.success, true)
+    const execution = executeEnvelope.data
+    assert.equal(execution.status, 'PENDING')
+    assert.equal(execution.startedAt, null)
+    assert.equal(execution.resources, null)
+    assert.deepEqual(execution.argv, [
+      'chatgpt-agent',
+      'ask',
+      'draw a cat',
+      '--file',
+      '/tmp/reference.png',
+      '--timeout',
+      '900',
+    ])
 
-    // 3. Query execution
+    // 3. Query execution: pending execution transitions to terminal SUCCEEDED
     response = await mock.request('GET', `/api/executions/${execution.id}`, undefined, auth)
     assert.equal(response.status, 200)
-    assert.equal(JSON.parse(response.payload.toString('utf8')).data.id, execution.id)
+    const completed = JSON.parse(response.payload.toString('utf8')).data
+    assert.equal(completed.id, execution.id)
+    assert.equal(completed.status, 'SUCCEEDED')
+    assert.equal(completed.exitCode, 0)
+    assert.ok(completed.startedAt)
+    assert.equal(completed.resources.length, 1)
+    const resourcePath = completed.resources[0].downloadUrl
 
     // 4. Download resource
     response = await mock.request('GET', resourcePath, undefined, auth)
@@ -205,15 +232,97 @@ test('test intent: protected endpoints serve the fake Hub flow with a valid bear
     assert.equal(response.status, 200)
     assert.equal(JSON.parse(response.payload.toString('utf8')).data.id, execution.id)
 
-    // 6. Execute jimeng-agent video (submit=0)
-    response = await execute(['jimeng-agent', 'video', '--submit', '0'])
+    // 6. Execute jimeng-agent video (submit=0): PENDING envelope then terminal prepared row
+    response = await execute([
+      'jimeng-agent',
+      'video',
+      '--workspace',
+      'workspace-1',
+      '--ratio',
+      '16:9',
+      '--model-version',
+      'seedance2.0fast',
+      '--submit',
+      '0',
+      '--retry',
+      '0',
+    ])
+    assert.equal(response.status, 202)
+    const videoPending = JSON.parse(response.payload.toString('utf8')).data
+    assert.equal(videoPending.status, 'PENDING')
+    response = await mock.request('GET', `/api/executions/${videoPending.id}`, undefined, auth)
     assert.equal(response.status, 200)
-    assert.ok(JSON.parse(response.payload.toString('utf8')).data.stdout.includes('"status":"prepared"'))
+    const videoCompleted = JSON.parse(response.payload.toString('utf8')).data
+    assert.equal(videoCompleted.status, 'SUCCEEDED')
+    assert.ok(videoCompleted.stdout.includes('"status":"prepared"'))
+    assert.ok(videoCompleted.stdout.includes('"asset-id":"0123456789abcdef"'))
 
-    // 7. Execute jimeng-agent status
-    response = await execute(['jimeng-agent', 'status'])
+    // 7. Execute jimeng-agent status with hyphenated fields
+    response = await execute([
+      'jimeng-agent',
+      'status',
+      '--workspace',
+      'workspace-1',
+      '--search-key',
+      '0123456789abcdef',
+      '--download',
+      '1',
+      '--type',
+      'video',
+      '--limit',
+      '1',
+      '--max-pages',
+      '5',
+    ])
+    assert.equal(response.status, 202)
+    const statusPending = JSON.parse(response.payload.toString('utf8')).data
+    assert.equal(statusPending.status, 'PENDING')
+    response = await mock.request('GET', `/api/executions/${statusPending.id}`, undefined, auth)
     assert.equal(response.status, 200)
-    assert.ok(JSON.parse(response.payload.toString('utf8')).data.stdout.includes('"status":"ready"'))
+    const statusCompleted = JSON.parse(response.payload.toString('utf8')).data
+    assert.equal(statusCompleted.status, 'SUCCEEDED')
+    assert.ok(statusCompleted.stdout.includes('"status":"ready"'))
+    assert.ok(statusCompleted.stdout.includes('"search-key":"0123456789abcdef"'))
+  } finally {
+    await mock.close()
+  }
+})
+
+test('test intent: fake Hub rejects undeclared or missing OpenCLI options before creating an execution', async () => {
+  const mock = await startMock({ fixtures: true, token: TOKEN })
+  try {
+    const auth = { Authorization: `Bearer ${TOKEN}` }
+    const invalidArgvs = [
+      ['jimeng-agent', 'video', '--workspace', 'w', '--ratio', '16:9', '--model_version', 'seedance2.0fast'],
+      [
+        'jimeng-agent',
+        'status',
+        '--workspace',
+        'w',
+        '--search_key',
+        '0123456789abcdef',
+      ],
+      [
+        'jimeng-agent',
+        'status',
+        '--workspace',
+        'w',
+        '--search-key',
+        '0123456789abcdef',
+        '--max_pages',
+        '5',
+      ],
+      ['chatgpt-agent', 'ask', 'draw a cat', '--prompt', 'draw a cat'],
+      ['jimeng-agent', 'video', '--workspace', 'w', '--ratio', '16:9'],
+    ]
+    for (const argv of invalidArgvs) {
+      const response = await postJson(mock, '/api/opencli/execute', { argv }, auth)
+      assert.equal(response.status, 400, JSON.stringify(argv))
+      const payload = JSON.parse(response.payload.toString('utf8'))
+      assert.match(payload.error, /undeclared OpenCLI option|missing required OpenCLI option/)
+    }
+    const lookup = await mock.request('GET', '/api/executions/fake-1', undefined, auth)
+    assert.equal(lookup.status, 404)
   } finally {
     await mock.close()
   }

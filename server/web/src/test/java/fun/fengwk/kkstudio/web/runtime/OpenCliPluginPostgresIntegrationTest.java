@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +58,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
@@ -293,9 +295,8 @@ class OpenCliPluginPostgresIntegrationTest {
                     Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-2")),
                     false);
 
-                assertThrows(
-                    CanvasFunctionUnknownException.class,
-                    () -> submit(oldAdapter, "after rotation"));
+                assertNotCreated(
+                    () -> submit(oldAdapter, "after rotation"), "CREDENTIAL_UNAVAILABLE");
                 assertTrue(requests.isEmpty(), "the rotated scope must not reach the Hub");
               }
 
@@ -307,9 +308,9 @@ class OpenCliPluginPostgresIntegrationTest {
 
                 // 原样保存配置，无密钥更新；保留密钥不等于保留旧租约的权限。
                 configuration.configure(OWNER_USER_ID, PLUGIN_ID, 3L, values, Map.of(), false);
-                assertThrows(
-                    CanvasFunctionUnknownException.class,
-                    () -> submit(rotatedAdapter, "after plain configuration save"));
+                assertNotCreated(
+                    () -> submit(rotatedAdapter, "after plain configuration save"),
+                    "CREDENTIAL_UNAVAILABLE");
                 assertTrue(requests.isEmpty(), "the superseded revision must not reach the Hub");
 
                 try (var currentLease = runtime.acquire(OWNER_USER_ID)) {
@@ -348,18 +349,17 @@ class OpenCliPluginPostgresIntegrationTest {
                 configuration.configure(OWNER_USER_ID, PLUGIN_ID, 2L, moved, Map.of(), true);
 
                 assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
-                assertThrows(
-                    CanvasFunctionUnknownException.class,
-                    () -> submit(oldAdapter, "old target after configuration change"));
+                assertNotCreated(
+                    () -> submit(oldAdapter, "old target after configuration change"),
+                    "CREDENTIAL_UNAVAILABLE");
                 assertTrue(
                     oldRequests.isEmpty(), "the stale lease must not reach the old endpoint");
                 assertTrue(
                     newRequests.isEmpty(), "the stale lease must not reach the new endpoint");
                 try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
                   CanvasFunctionAdapter newAdapter = adapter(newLease);
-                  assertThrows(
-                      CanvasFunctionUnknownException.class,
-                      () -> submit(newAdapter, "new target without key"));
+                  assertNotCreated(
+                      () -> submit(newAdapter, "new target without key"), "CREDENTIAL_UNAVAILABLE");
                 }
               }
               assertTrue(
@@ -426,9 +426,9 @@ class OpenCliPluginPostgresIntegrationTest {
                     Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-2")),
                     true);
 
-                assertThrows(
-                    CanvasFunctionUnknownException.class,
-                    () -> submit(oldAdapter, "stale lease after endpoint change"));
+                assertNotCreated(
+                    () -> submit(oldAdapter, "stale lease after endpoint change"),
+                    "CREDENTIAL_UNAVAILABLE");
                 var oldCheckResult = oldCheck.check();
                 assertEquals(Reachability.NOT_CHECKED, oldCheckResult.reachability());
                 assertEquals(Authentication.UNAVAILABLE, oldCheckResult.authentication());
@@ -487,13 +487,11 @@ class OpenCliPluginPostgresIntegrationTest {
                     false);
 
                 assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
-                assertThrows(
-                    CanvasFunctionUnknownException.class,
-                    () -> submit(oldAdapter, "after clear in old lease"));
+                assertNotCreated(
+                    () -> submit(oldAdapter, "after clear in old lease"), "CREDENTIAL_UNAVAILABLE");
                 try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
                   CanvasFunctionAdapter newAdapter = adapter(newLease);
-                  assertThrows(
-                      CanvasFunctionUnknownException.class, () -> submit(newAdapter, "fresh"));
+                  assertNotCreated(() -> submit(newAdapter, "fresh"), "CREDENTIAL_UNAVAILABLE");
                 }
               }
               assertTrue(requests.isEmpty(), "neither lease may reach the Hub after clearing");
@@ -670,8 +668,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   management.getPlugin(OWNER_USER_ID, PLUGIN_ID).getStatus());
               try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionAdapter adapter = adapter(lease);
-                assertThrows(
-                    CanvasFunctionUnknownException.class, () -> submit(adapter, "no api key"));
+                assertNotCreated(() -> submit(adapter, "no api key"), "CREDENTIAL_UNAVAILABLE");
               }
               assertEquals(1, requests.size(), "no request may reach the Hub without an api key");
             });
@@ -754,7 +751,7 @@ class OpenCliPluginPostgresIntegrationTest {
               transactions.start(canvasId, nodeId, requestId.toString(), version, PRINCIPAL);
               ClaimedRun original =
                   workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
-              // 只持久化旧提交的执行 ID，未确认的提交由生产 RESUME 推进为 SUBMITTED。
+              // 持久化提交前已写入的资产编号与原执行 ID；未确认的提交由生产 RESUME 推进为 SUBMITTED。
               transactions.beginSubmit(
                   codec.decode(original.run().stateJson()), original.leaseToken());
               transactions.checkpoint(
@@ -763,7 +760,10 @@ class OpenCliPluginPostgresIntegrationTest {
                   requestId,
                   original.leaseToken(),
                   "SEEDANCE_SUBMISSION_POLLING",
-                  Map.of("hubOrigin", hubOrigin, "executionId", executionId));
+                  Map.of(
+                      "hubOrigin", hubOrigin,
+                      "executionId", executionId,
+                      "assetId", assetId));
               assertTrue(
                   transactions.markUnknown(
                       nodeId, requestId, original.leaseToken(), "Submission outcome unknown"));
@@ -786,10 +786,14 @@ class OpenCliPluginPostgresIntegrationTest {
               assertEquals(CanvasFunctionSubmitState.SUBMITTED, frozen.submitState());
               assertEquals("SUBMITTED", frozen.stage());
               assertEquals(executionId, frozen.adapterState().get("executionId"));
+              assertEquals(assetId, frozen.adapterState().get("assetId"));
               context.getBean(CanvasFunctionWorker.class).run(resumed);
 
               assertEquals(
-                  List.of("GET /api/executions/" + executionId, "POST /api/opencli/execute"),
+                  List.of(
+                      "GET /api/executions/" + executionId,
+                      "POST /api/opencli/execute",
+                      "GET /api/executions/seedance-status-query"),
                   requests.stream()
                       .map(request -> request.method() + " " + request.path())
                       .toList());
@@ -802,6 +806,112 @@ class OpenCliPluginPostgresIntegrationTest {
               assertEquals(CanvasFunctionRunStatus.FAILED, terminal.status());
               assertEquals(
                   assetId, codec.decode(terminal.stateJson()).adapterState().get("assetId"));
+              assertFalse(
+                  codec.decode(terminal.stateJson()).adapterState().containsKey("executionId"));
+            });
+  }
+
+  /** 真实 CanvasFunctionWorker + GPT Image 2 适配器：Hub 4xx 证明未创建，Run 以公开固定原因 FAILED。 */
+  @Test
+  void http4xxDuringOpenCliSubmitFailsRunWithPublicReason() throws Exception {
+    List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            String body =
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            requests.add(
+                new RecordedRequest(
+                    exchange.getRequestMethod(),
+                    exchange.getRequestURI().getPath(),
+                    exchange.getRequestHeaders().getFirst("Authorization"),
+                    body));
+            byte[] response =
+                "{\"status\":429,\"code\":\"INSTANCE_QUEUE_FULL\",\"success\":false}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(429, response.length);
+            exchange.getResponseBody().write(response);
+          }
+        });
+    server.start();
+    runningServers.add(server);
+    String hubOrigin = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+    String values =
+        """
+        {"enabled":true,"baseUrl":"%s","gptImage2":{"paidEnabled":true}}
+        """
+            .formatted(hubOrigin);
+
+    createContextRunner()
+        .withUserConfiguration(SeedanceRecoveryRuntimeConfiguration.class)
+        .withBean(JdbcClient.class, () -> JdbcClient.create(dataSource))
+        .withBean(PlatformTransactionManager.class, () -> transactionManager)
+        .withBean(NotificationBus.class, () -> mock(NotificationBus.class))
+        .run(
+            context -> {
+              context.getBean("canvasFunctionDispatcherLifecycle", SmartLifecycle.class).stop();
+              context
+                  .getBean("canvasFunctionDrainExecutor", ExecutorService.class)
+                  .submit(() -> {})
+                  .get(10, TimeUnit.SECONDS);
+              PluginCatalogRuntime catalogRuntime = context.getBean(PluginCatalogRuntime.class);
+              configurationService(context)
+                  .configure(
+                      OWNER_USER_ID,
+                      PLUGIN_ID,
+                      1L,
+                      values,
+                      Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
+                      false);
+              CanvasFunctionVersion version;
+              try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire(OWNER_USER_ID)) {
+                CanvasFunctionDefinition definition =
+                    PluginCanvasFunctionCatalog.of(lease.snapshot())
+                        .catalog()
+                        .find(GPT_IMAGE_FUNCTION)
+                        .orElseThrow()
+                        .function();
+                version =
+                    new CanvasFunctionVersion(
+                        CanvasFunctionCatalog.definitionFingerprint(definition));
+              }
+              PostgresqlCanvasStore canvasStore = context.getBean(PostgresqlCanvasStore.class);
+              PostgresqlCanvasFunctionRunRepository runs =
+                  context.getBean(PostgresqlCanvasFunctionRunRepository.class);
+              CanvasFunctionRunTransactions transactions =
+                  context.getBean(CanvasFunctionRunTransactions.class);
+              CanvasFunctionWorkStore workStore = context.getBean(CanvasFunctionWorkStore.class);
+              UUID canvasId = UUID.randomUUID();
+              UUID nodeId = UUID.randomUUID();
+              UUID requestId = UUID.randomUUID();
+              canvasStore.addDocument(canvasId, "OpenCLI not created");
+              canvasStore.addNode(
+                  new NodeRecord(
+                      nodeId,
+                      canvasId,
+                      "image",
+                      new CanvasTransform(0, 0, 100, 100),
+                      null,
+                      new CanvasFunction(
+                          GPT_IMAGE_FUNCTION,
+                          new JsonObject(Map.of("prompt", new JsonText("draw"))))));
+              transactions.start(canvasId, nodeId, requestId.toString(), version, PRINCIPAL);
+              ClaimedRun claim =
+                  workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
+              context.getBean(CanvasFunctionWorker.class).run(claim);
+
+              CanvasFunctionRun terminal = runs.findByNodeId(nodeId).orElseThrow();
+              assertEquals(CanvasFunctionRunStatus.FAILED, terminal.status());
+              assertEquals(
+                  "GPT Image generation was not created: HTTP_CLIENT_ERROR", terminal.error());
+              assertEquals(1, requests.size());
+              assertEquals(
+                  "POST /api/opencli/execute",
+                  requests.get(0).method() + " " + requests.get(0).path());
+              assertEquals("Bearer key-1", requests.get(0).authorization());
             });
   }
 
@@ -823,32 +933,46 @@ class OpenCliPluginPostgresIntegrationTest {
                     body);
             requests.add(request);
             String responseId;
+            String responseStatus;
+            String startedAt;
             String stdout;
+            int httpStatus = 200;
             if (requests.size() == 1
                 && "GET".equals(request.method())
                 && ("/api/executions/" + executionId).equals(request.path())) {
               responseId = executionId;
-              stdout =
-                  "{\"status\":\"submitted\",\"submitted\":true,\"assetId\":\"" + assetId + "\"}";
+              responseStatus = "FAILED";
+              startedAt = "\"2026-01-01T00:00:00\"";
+              stdout = "\"\"";
             } else if (requests.size() == 2
                 && "POST".equals(request.method())
                 && "/api/opencli/execute".equals(request.path())
                 && isSeedanceStatusRequest(body, assetId)) {
               responseId = "seedance-status-query";
-              stdout = "{\"status\":\"cancelled\"}";
+              responseStatus = "PENDING";
+              startedAt = "null";
+              stdout = "null";
+              httpStatus = 202;
+            } else if (requests.size() == 3
+                && "GET".equals(request.method())
+                && "/api/executions/seedance-status-query".equals(request.path())) {
+              responseId = "seedance-status-query";
+              responseStatus = "SUCCEEDED";
+              startedAt = "\"2026-01-01T00:00:01\"";
+              stdout = HTTP_MAPPER.writeValueAsString("[{\"status\":\"cancelled\"}]");
             } else {
               exchange.sendResponseHeaders(400, -1);
               return;
             }
             byte[] response =
                 """
-            {"status":200,"code":"OK","success":true,"data":{"id":"%s","status":"SUCCEEDED",
-             "stdoutTruncated":false,"stderrTruncated":false,"stdout":%s,"resources":[]}}
+            {"status":200,"code":"OK","success":true,"data":{"id":"%s","status":"%s","stdoutTruncated":false,"stderrTruncated":false,"startedAt":%s,"stdout":%s,"resources":[]}}
             """
-                    .formatted(responseId, HTTP_MAPPER.writeValueAsString(stdout))
+                    .formatted(
+                        responseId, responseStatus, startedAt, stdout.isEmpty() ? "null" : stdout)
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, response.length);
+            exchange.sendResponseHeaders(httpStatus, response.length);
             exchange.getResponseBody().write(response);
           }
         });
@@ -863,9 +987,9 @@ class OpenCliPluginPostgresIntegrationTest {
       return false;
     }
     List<String> argv = args.valueStream().map(JsonNode::asString).toList();
-    int searchKey = argv.indexOf("--search_key");
+    int searchKey = argv.indexOf("--search-key");
     return searchKey >= 2
-        && searchKey == argv.lastIndexOf("--search_key")
+        && searchKey == argv.lastIndexOf("--search-key")
         && searchKey + 1 < argv.size()
         && argv.subList(0, 2).equals(List.of("jimeng-agent", "status"))
         && assetId.equals(argv.get(searchKey + 1))
@@ -888,6 +1012,13 @@ class OpenCliPluginPostgresIntegrationTest {
 
   private void submit(CanvasFunctionAdapter adapter, String prompt) {
     adapter.submit(execContext, createTestRun(adapter.functions().get(0), prompt));
+  }
+
+  private static void assertNotCreated(Runnable submit, String kind) {
+    CanvasFunctionNotSubmittedException failure =
+        assertThrows(CanvasFunctionNotSubmittedException.class, submit::run);
+    assertEquals("GPT Image generation was not created: " + kind, failure.getMessage());
+    assertNull(failure.getCause());
   }
 
   private static void assertSingleSubmission(List<RecordedRequest> requests, String key) {

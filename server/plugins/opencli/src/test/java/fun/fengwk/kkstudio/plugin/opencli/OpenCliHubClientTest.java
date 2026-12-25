@@ -222,7 +222,7 @@ class OpenCliHubClientTest {
         exchange -> {
           assertEquals("Bearer " + API_KEY, exchange.getRequestHeaders().getFirst("Authorization"));
           executeBody.set(mapper.readTree(exchange.getRequestBody()));
-          respond(exchange, 200, envelope(execution("exec-1", "PENDING", false, "", "[]")));
+          respond(exchange, 202, envelope(execution("exec-1", "PENDING", false, "", "[]")));
         });
     server.createContext(
         "/api/executions/exec-1",
@@ -257,7 +257,7 @@ class OpenCliHubClientTest {
         "/api/opencli/execute",
         exchange -> {
           executeBody.set(mapper.readTree(exchange.getRequestBody()));
-          respond(exchange, 200, envelope(execution("exec-1", "PENDING", false, "", "[]")));
+          respond(exchange, 202, envelope(execution("exec-1", "PENDING", false, "", "[]")));
         });
     OpenCliHubClient anonymousClient =
         OpenCliHubClientTestFixture.client(settings, mapper, fakeCredentialAccess(API_KEY, null));

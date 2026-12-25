@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -29,6 +30,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
@@ -46,7 +48,9 @@ import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -293,6 +297,107 @@ class ComfyuiCanvasFunctionAdapterTest {
   private static long contextSeed(RecordingContext context) {
     Object seed = context.lastAdapterState.get("seed");
     return ((Number) seed).longValue();
+  }
+
+  /** ComfyUI 提交边界：未发出请求、未建立连接、/prompt 4xx 证明未创建；5xx 与超时保持 UNKNOWN。 */
+  @Test
+  void comfySubmissionNotSentOr4xxIsNotSubmittedWhile5xxAndTimeoutStayUnknown() {
+    Map<String, Object> preEnhanced =
+        H3AdapterState.decode(Map.of()).withSeed(1L).withEnhancedPrompt("enhanced").encode();
+    when(comfy.upload(anyString(), anyString(), anyLong(), any(), any()))
+        .thenReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"));
+    for (int status : List.of(400, 403, 429)) {
+      doThrow(new ComfyuiHttpStatusException(status)).when(comfy).submit(any(), anyString());
+      CanvasFunctionNotSubmittedException error =
+          assertThrows(
+              CanvasFunctionNotSubmittedException.class,
+              () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+      assertEquals("ComfyUI generation was not created: HTTP_" + status, error.getMessage());
+      assertNull(error.getCause());
+    }
+    for (RuntimeException unknownFailure :
+        List.of(
+            new ComfyuiHttpStatusException(500),
+            new ComfyuiHttpStatusException(503),
+            new UncheckedIOException(new HttpTimeoutException("ComfyUI request timed out")))) {
+      doThrow(unknownFailure).when(comfy).submit(any(), anyString());
+      CanvasFunctionUnknownException error =
+          assertThrows(
+              CanvasFunctionUnknownException.class,
+              () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+      assertEquals(
+          "workflow minimax-h3-ref2va ComfyUI submission outcome unknown;"
+              + " automatic resubmission is forbidden",
+          error.getMessage());
+      assertNull(error.getCause());
+    }
+    doThrow(
+            new ComfyuiRequestNotSentException(
+                "ComfyUI request was not sent: connection could not be established"))
+        .when(comfy)
+        .submit(any(), anyString());
+    CanvasFunctionNotSubmittedException notSent =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class,
+            () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+    assertEquals("ComfyUI generation was not created: REQUEST_NOT_SENT", notSent.getMessage());
+    assertNull(notSent.getCause());
+  }
+
+  /** 提交前上传/绑定失败证明未创建；Run 已停止时原异常不被改写。 */
+  @Test
+  void comfyPreparationFailuresAreNotSubmittedAndStoppedRunIsPreserved() {
+    Map<String, Object> preEnhanced =
+        H3AdapterState.decode(Map.of()).withSeed(1L).withEnhancedPrompt("enhanced").encode();
+    String marker = "sensitive-upload-detail";
+    doThrow(new IllegalStateException(marker))
+        .when(comfy)
+        .upload(anyString(), anyString(), anyLong(), any(), any());
+    CanvasFunctionNotSubmittedException uploadFailure =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class,
+            () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+    assertEquals(
+        "ComfyUI generation was not created: PREPARATION_FAILED", uploadFailure.getMessage());
+    assertFalse(uploadFailure.getMessage().contains(marker));
+    verify(comfy, never()).submit(any(), anyString());
+
+    doReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"))
+        .when(comfy)
+        .upload(anyString(), anyString(), anyLong(), any(), any());
+    Map<String, CanvasJson> invalidArgs = new LinkedHashMap<>();
+    invalidArgs.put("prompt", new JsonText("animate it"));
+    invalidArgs.put("ratio", new JsonText("16:9"));
+    invalidArgs.put("duration", new JsonText("not-an-integer"));
+    CanvasFunctionFrozenRun bindFailureRun =
+        new CanvasFunctionFrozenRun(
+            CANVAS,
+            SPACE,
+            NODE,
+            "h3",
+            REQUEST,
+            new CanvasFunctionBinding(adapter.functions().get(0)),
+            new JsonObject(invalidArgs),
+            List.of(imageReference(RESOURCE)),
+            List.of(
+                new CanvasFunctionFrozenOutput(TARGET, 0, CanvasResourceKind.VIDEO, "result.mp4")),
+            CanvasFunctionSubmitState.SUBMITTED,
+            "QUEUED",
+            preEnhanced);
+    CanvasFunctionNotSubmittedException bindFailure =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class,
+            () -> adapter.submit(new RecordingContext(), bindFailureRun));
+    assertEquals(
+        "ComfyUI generation was not created: PREPARATION_FAILED", bindFailure.getMessage());
+    verify(comfy, never()).submit(any(), anyString());
+
+    RecordingContext stopped = new RecordingContext();
+    stopped.running = false;
+    IllegalStateException stoppedError =
+        assertThrows(
+            IllegalStateException.class, () -> adapter.submit(stopped, run("QUEUED", preEnhanced)));
+    assertTrue(stoppedError.getMessage().contains("run is no longer RUNNING"));
   }
 
   /** 提交前的输入准备失败仍按 FAILED 清理 staged media，且不得调用 submit。 */

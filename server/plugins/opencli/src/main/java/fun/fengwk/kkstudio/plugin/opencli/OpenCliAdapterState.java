@@ -29,13 +29,17 @@ final class OpenCliAdapterState {
     return new LinkedHashMap<>(source);
   }
 
-  /** 仅全新的提交可绑定当前 Hub；不能给旧外部引用补猜来源。 */
-  static void bindSubmission(CanvasFunctionFrozenRun run, Map<String, Object> state, URI origin) {
-    if (origin != null && !run.submitted() && state.isEmpty()) {
-      state.put(HUB_ORIGIN, origin.toString());
-    } else {
-      requireOrigin(state, origin);
+  /** 仅全新的提交可绑定当前 Hub；已有状态不能再绑定或猜测来源。 */
+  static void bindSubmission(Map<String, Object> state, URI origin) {
+    if (origin == null) {
+      throw new CanvasFunctionUnknownException(
+          "OpenCLI Hub origin could not be verified; verify the external result manually");
     }
+    if (!state.isEmpty()) {
+      requireOrigin(state, origin);
+      return;
+    }
+    state.put(HUB_ORIGIN, origin.toString());
   }
 
   static boolean matchesOrigin(Map<String, Object> state, URI origin) {
@@ -108,6 +112,14 @@ final class OpenCliAdapterState {
         throw new IllegalArgumentException("checkpoint uploads do not match frozen manifest");
       }
     }
+  }
+
+  /** 只有远端明确未受理、认证/凭据在出网前失败或连接从未建立时，才能确认清求未被接受。 */
+  static boolean provesSubmitNotCreated(OpenCliHubException failure) {
+    return switch (failure.kind()) {
+      case CREDENTIAL_UNAVAILABLE, DISABLED, AUTH_REJECTED, HTTP_CLIENT_ERROR, TRANSPORT -> true;
+      case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
+    };
   }
 
   static Execution awaitTerminal(
