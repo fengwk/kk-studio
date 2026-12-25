@@ -6,7 +6,7 @@ export function PersonalSetupGuide() {
   const { t } = useI18n()
   const { state } = useLocation()
   const { resources, queries } = useAiConsoleResourceQueries({ providers: true, models: true, agents: true, tools: false })
-  if (!queries.agents.isSuccess || resources.agents.length > 0) return null
+  if (queries.agents.data == null || resources.agents.length > 0) return null
 
   return <section className="settings-card" aria-labelledby="personal-setup-title">
     <header className="settings-card-header">
@@ -14,9 +14,9 @@ export function PersonalSetupGuide() {
       <p>{t('settings.setup.description')}</p>
     </header>
     <div className="settings-setup-actions">
-      {queries.providers.isSuccess && resources.providers.length === 0 &&
+      {queries.providers.data != null && resources.providers.length === 0 &&
         <Link className="btn-secondary" to="/settings/providers" replace state={state}>{t('ai.catalog.createProvider')}</Link>}
-      {queries.models.isSuccess && resources.models.length === 0 && resources.providers.length > 0 &&
+      {queries.models.data != null && resources.models.length === 0 && resources.providers.length > 0 &&
         <Link className="btn-secondary" to="/settings/models" replace state={state}>{t('ai.catalog.createModel')}</Link>}
       <Link className="btn-secondary" to="/settings/agents" replace state={state}>{t('ai.catalog.createAgent')}</Link>
     </div>
