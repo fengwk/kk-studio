@@ -81,7 +81,6 @@ it('cancels all three outstanding placement reads when their last observer leave
   for (const signal of signals) expect(signal?.aborted).toBe(true)
 })
 
-
 it('keeps loaded placement choices when a background refetch fails', async () => {
   vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
     { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] },

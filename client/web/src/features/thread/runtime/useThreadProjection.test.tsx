@@ -89,7 +89,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(
       createSnapshot([
         {
-          threadId: LIVE_THREAD_ID,
+          threadId: THREAD_ID,
           sequence: '1',
           type: 'CUSTOM_MESSAGE',
           state: 'QUEUED',
@@ -104,7 +104,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
           createdAt: 1774958410,
         },
         {
-          threadId: LIVE_THREAD_ID,
+          threadId: THREAD_ID,
           sequence: '2',
           type: 'USER_MESSAGE',
           state: 'QUEUED',
@@ -121,7 +121,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
       ]),
     )
 
-    const { result } = renderHook(() => useThreadProjection(LIVE_THREAD_ID), { wrapper })
+    const { result } = renderHook(() => useThreadProjection(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.snapshotQuery.isSuccess).toBe(true))
 
     // queuedCustomMessages 包含只读派生内容
@@ -142,7 +142,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     const getSnapshot = vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(
       createSnapshot([
         {
-          threadId: LIVE_THREAD_ID,
+          threadId: THREAD_ID,
           sequence: '1',
           type: 'CUSTOM_MESSAGE',
           state: 'QUEUED',
@@ -159,7 +159,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
       ]),
     )
 
-    const { result } = renderHook(() => useThreadProjection(LIVE_THREAD_ID), { wrapper })
+    const { result } = renderHook(() => useThreadProjection(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.snapshotQuery.isSuccess).toBe(true))
     expect(result.current.queuedCustomMessages).toHaveLength(1)
 
@@ -167,7 +167,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     getSnapshot.mockResolvedValue(
       createSnapshot([
         {
-          threadId: LIVE_THREAD_ID,
+          threadId: THREAD_ID,
           sequence: '1',
           type: 'CUSTOM_MESSAGE',
           state: 'APPLIED',

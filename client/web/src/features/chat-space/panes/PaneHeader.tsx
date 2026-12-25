@@ -25,6 +25,7 @@ export type PaneHeaderProps = {
 }
 
 const DRAG_TYPE = 'application/x-kkstudio-pane'
+
 export function PaneHeader({ pane, choices, active, narrow, fullscreen, splitBlocked, actions, leading,
   onSplit, onSwitch, onFullscreenChange, onClose, onSwap }: PaneHeaderProps) {
   const { t } = useI18n()

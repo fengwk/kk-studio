@@ -20,7 +20,7 @@ interface IdeViewCommandsOptions {
     patch: Partial<IdeViewState>,
   ) => IdeViewState | null
   commitViews: (next: Record<string, IdeViewState>) => void
-  /** 关闭成功后丢弃该视图的快照记录。 */
+  /** 关闭成功后丢弃该视图的本地运行记录：挂载标记、定时器与计时。 */
   forgetView: (viewId: string) => void
   writeSession: () => boolean
   registerUsageNow: (override: {

@@ -56,7 +56,6 @@ it('always derives an independent UUID without reusing recovered views or claimi
   expect(openIdeView).not.toHaveBeenCalled()
 })
 
-
 it('reconciles retained environments when access verification ends during a failed refetch', async () => {
   const DAEMON = 'd1000000-0000-4000-8000-000000000001'
   const NODE = 'e1000000-0000-4000-8000-000000000001'
