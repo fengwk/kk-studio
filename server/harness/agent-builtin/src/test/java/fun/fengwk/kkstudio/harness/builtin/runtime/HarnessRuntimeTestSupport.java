@@ -609,7 +609,7 @@ public final class HarnessRuntimeTestSupport {
 
   /**
    * {@code ask_user} TOOL baseline：ROOT -&gt; TURN_START(INPUT) -&gt; USER -&gt; ASSISTANT(ask_user
-   * call)， 挂一个 SUCCEEDED Model 与 READY ToolInvocation；binding 来自内置 contributor（provenance 是身份判据）。
+   * call)， 挂一个 SUCCEEDED Model 与 READY ToolInvocation。
    *
    * <p>可指定父 Thread、初始生命周期状态与冻结问卷原文，用于两类边界：子树中的子 Thread 等待人工输入（祖先递归状态断言），以及 模型/持久化给出不合规 ask_user
    * 参数导致冻结问卷损坏时的 fail-closed 断言。
@@ -725,7 +725,7 @@ public final class HarnessRuntimeTestSupport {
         List.of());
   }
 
-  /** 内置 contributor 贡献的 {@code ask_user}：只有该 provenance 才会被运行时视为人工输入等待。 */
+  /** 人工输入工具 {@code ask_user} 的 binding。 */
   private static ToolBinding askUserBinding() {
     InputSchema schema =
         new InputSchema(

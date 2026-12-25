@@ -41,7 +41,7 @@ public final class MiniMaxMavisPlugin implements Plugin {
       List.copyOf(
           Arrays.stream(MavisRegion.values()).map(MiniMaxMavisAuthHandler::regionId).toList());
 
-  /** 唯一安装身份，同时是 Contributor descriptor 的事实源。 */
+  /** 唯一安装身份。 */
   static final PluginDescriptor DESCRIPTOR =
       new PluginDescriptor(PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION);
 

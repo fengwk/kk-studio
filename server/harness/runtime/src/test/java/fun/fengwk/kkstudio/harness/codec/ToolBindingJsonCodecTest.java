@@ -149,16 +149,10 @@ class ToolBindingJsonCodecTest {
             + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
 
-    // 未知字段，包括已删除的 contributor 字段
+    // 未知字段
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(valid.substring(0, valid.length() - 1) + ",\"extra\":true}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                valid.substring(0, valid.length() - 1)
-                    + ",\"contributor\":{\"contributorId\":\"core\",\"localName\":\"bash\"}}"));
 
     // 缺少必要字段
     assertThrows(

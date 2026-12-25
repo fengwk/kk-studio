@@ -175,21 +175,17 @@ public final class ToolProcessorTestSupport {
   record Scenario(
       String toolName, String argumentsJson, ToolSideEffect sideEffect, ToolBinding binding) {}
 
-  /** 普通 host 工具场景（contributor core）。 */
+  /** 普通 host 工具场景。 */
   static Scenario bashScenario(ToolSideEffect sideEffect) {
     return new Scenario("bash", "{}", sideEffect, hostBinding(sideEffect));
   }
 
-  /** 远端工具场景（contributor core + EnvironmentSupport.REQUIRED）。 */
+  /** 远端工具场景（EnvironmentSupport.REQUIRED）。 */
   static Scenario remoteScenario(ToolSideEffect sideEffect) {
     return new Scenario("bash", "{}", sideEffect, remoteBinding(sideEffect));
   }
 
-  /**
-   * 内部人工输入场景：内置 contributor 贡献的 {@code ask_user}，冻结参数就是问卷原文。
-   *
-   * <p>只有内置 provenance 才会被运行时视为人输入等待，因此 fixture 必须真实给出 {@code builtin} contributor。
-   */
+  /** 人工输入场景：{@code ask_user} 的冻结参数就是问卷原文。 */
   static Scenario askUserScenario(String argumentsJson) {
     return new Scenario("ask_user", argumentsJson, ToolSideEffect.READ_ONLY, askUserBinding());
   }
@@ -374,7 +370,7 @@ public final class ToolProcessorTestSupport {
       Seeded seeded,
       ToolProcessor processor) {}
 
-  /** {@code ask_user} fixture：READY 调用携带给定问卷，binding 来自内置 contributor。 */
+  /** {@code ask_user} fixture：READY 调用携带给定问卷。 */
   static Fixture askUserFixture(String argumentsJson) {
     return new Fixture(NO_RETRY, false, newScheduler(), askUserScenario(argumentsJson));
   }

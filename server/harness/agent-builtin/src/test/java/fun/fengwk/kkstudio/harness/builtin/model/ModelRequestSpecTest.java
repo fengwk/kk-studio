@@ -112,24 +112,6 @@ class ModelRequestSpecTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> specWithBindings(List.of(host("bash"), environment("bash")), List.of()));
-    // 不同 contributor 提供的同名工具同样拒绝：模型可见 tool name 唯一。
-    ToolBinding tool1 =
-        new ToolBinding(
-            new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
-    ToolBinding tool2 =
-        new ToolBinding(
-            new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
-    assertThrows(
-        IllegalArgumentException.class, () -> specWithBindings(List.of(tool1, tool2), List.of()));
-
     assertThrows(
         IllegalArgumentException.class,
         () ->

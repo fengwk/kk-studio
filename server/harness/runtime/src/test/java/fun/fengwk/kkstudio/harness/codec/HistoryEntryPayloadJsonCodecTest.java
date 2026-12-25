@@ -1236,14 +1236,14 @@ class HistoryEntryPayloadJsonCodecTest {
             CODEC.decode(
                 EntryType.CUSTOM_MESSAGE,
                 "{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"s\"}]}}"));
-    // 旧版固定元数据与 details 字段不再属于契约
+    // 未知字段
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.CUSTOM_MESSAGE,
                 "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"u\"}]},"
-                    + "\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\",\"details\":{}}"));
+                    + "\"extra\":true}"));
     // message 类型错误或 null
     assertThrows(
         IllegalArgumentException.class,

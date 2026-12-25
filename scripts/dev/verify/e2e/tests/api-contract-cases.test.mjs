@@ -127,7 +127,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
 })
 
 test('tool catalog case accepts its public fields and rejects extra fields', async () => {
-  // 真实 case 检查工具目录形状，不允许未知成员或已移除的 provider 字段绕过。
+  // 真实 case 检查工具目录形状，不允许未知成员绕过。
   const entries = [{
     name: 'task',
     description: 'fixture',
@@ -138,10 +138,6 @@ test('tool catalog case accepts its public fields and rejects extra fields', asy
   await run(entries)
   await assert.rejects(run([...entries, { ...entries[0], name: 'job_list' }]), /incorrect tool visibility/)
   await assert.rejects(run([{ ...entries[0], unexpected: true }]), /fields must be/)
-  await assert.rejects(
-    run([{ ...entries[0], provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' } }]),
-    /fields must be/,
-  )
 })
 
 test('run-matrix --list/--docs execute fully offline and include the new contract cases', () => {

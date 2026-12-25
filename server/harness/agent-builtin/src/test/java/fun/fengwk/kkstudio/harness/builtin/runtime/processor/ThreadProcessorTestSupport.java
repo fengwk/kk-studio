@@ -1436,10 +1436,6 @@ public final class ThreadProcessorTestSupport {
     return new ToolBinding(definition, EnvironmentSupport.NONE, null, null, null);
   }
 
-  static ToolBinding declarativeBinding(String name, String contributorId, String localName) {
-    return new ToolBinding(toolDefinition(name), EnvironmentSupport.NONE, null, null, null);
-  }
-
   private static ToolDescriptor toolDescriptor(String name) {
     return new ToolDescriptor(
         name,

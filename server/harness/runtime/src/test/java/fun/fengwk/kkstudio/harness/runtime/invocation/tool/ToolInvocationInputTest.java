@@ -75,7 +75,6 @@ class ToolInvocationInputTest {
         receipt);
   }
 
-  /** 内置 contributor 贡献的 {@code ask_user}：descriptor 名与调用名一致，localName 可与其不同。 */
   private static ToolBinding askUserBinding() {
     return new ToolBinding(
         new AgentToolDefinition(descriptor("ask_user"), ToolVisibility.SELECTABLE),
