@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -318,7 +317,6 @@ class HarnessContractTest {
   @Test
   void boundEnvironmentContract() {
     DummyBoundEnvironment env = new DummyBoundEnvironment();
-    assertEquals("11111111-1111-1111-1111-111111111111", env.environmentId().toString());
 
     EnvironmentCapabilityDescriptor cap =
         new EnvironmentCapabilityDescriptor(
@@ -447,11 +445,6 @@ class HarnessContractTest {
   }
 
   private static final class DummyBoundEnvironment implements BoundEnvironment {
-    @Override
-    public EnvironmentId environmentId() {
-      return EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    }
-
     @Override
     public ToolResult execute(
         EnvironmentCapabilityDescriptor capability,
