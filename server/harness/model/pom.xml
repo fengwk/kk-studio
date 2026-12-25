@@ -83,7 +83,6 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicReasoningEffort</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicEncodedAssistant</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicAssembledResponse</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicUsageSnapshot</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicWireMessages</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiEndpoints</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiEncodedRequest</include>
