@@ -87,7 +87,6 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
 
   private final ToolInvocationRequest request;
   private final ToolProcessorConfig config;
-  private final ToolResultHistoryMaterializer toolResultHistoryMaterializer;
   private final ToolTerminalWrites terminalWrites;
   private final Clock clock;
   private final WorkHeartbeat heartbeat;
@@ -142,8 +141,6 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
             config.leaseConfigProvider().get(),
             this::abandon);
     this.ownerRelease = Objects.requireNonNull(ownerRelease, "ownerRelease");
-    this.toolResultHistoryMaterializer =
-        Objects.requireNonNull(toolResultHistoryMaterializer, "toolResultHistoryMaterializer");
     this.terminalWrites = new ToolTerminalWrites(store, toolResultHistoryMaterializer);
   }
 
