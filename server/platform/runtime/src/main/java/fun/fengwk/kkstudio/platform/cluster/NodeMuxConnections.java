@@ -79,7 +79,7 @@ public final class NodeMuxConnections implements AutoCloseable {
     throw new IllegalStateException("Missing generated Studio release version");
   }
 
-  // Mutable pair state is protected by the manager monitor. Never wait for I/O under it.
+  // Mutable pair state is protected by the instance ReentrantLock. Never wait for I/O under it.
   private static final class Pair {
     final UUID peer;
     final URI origin;
