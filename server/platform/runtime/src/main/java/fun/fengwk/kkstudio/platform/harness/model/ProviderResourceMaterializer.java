@@ -201,7 +201,7 @@ public final class ProviderResourceMaterializer {
     if (role != ProviderMessageRole.USER) {
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, blob)));
     }
-    ModelInputModality modality = modalityOf(blob.getMediaType());
+    ModelInputModality modality = ModelInputModality.fromMediaType(blob.getMediaType());
     if (modality == null) {
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, blob)));
     }
@@ -279,7 +279,7 @@ public final class ProviderResourceMaterializer {
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, null)));
     }
-    ModelInputModality modality = modalityOf(blob.getMediaType());
+    ModelInputModality modality = ModelInputModality.fromMediaType(blob.getMediaType());
     if (modality == null) {
       // DOCUMENT 只接受 application/pdf：其它应用文件保持既有文本回退，绝不编造媒体。
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, blob)));
@@ -396,7 +396,7 @@ public final class ProviderResourceMaterializer {
       StorageBlob blob,
       Set<ModelInputModality> inputModalities,
       ProviderMediaCapabilities mediaCapabilities) {
-    ModelInputModality modality = modalityOf(blob.getMediaType());
+    ModelInputModality modality = ModelInputModality.fromMediaType(blob.getMediaType());
     String reason;
     if (modality == null || !inputModalities.contains(modality)) {
       reason = "the selected model does not declare " + modality + " input";
@@ -411,27 +411,6 @@ public final class ProviderResourceMaterializer {
         + ") cannot be sent: "
         + reason
         + "; it must not be silently degraded to a text description";
-  }
-
-  /** Blob MIME 到输入模态的映射；未支持类型返回 null（继续走确定性文本回退）。 */
-  private static ModelInputModality modalityOf(String mediaType) {
-    if (mediaType == null) {
-      return null;
-    }
-    if (mediaType.startsWith("image/")) {
-      return ModelInputModality.IMAGE;
-    }
-    if (mediaType.startsWith("audio/")) {
-      return ModelInputModality.AUDIO;
-    }
-    if (mediaType.startsWith("video/")) {
-      return ModelInputModality.VIDEO;
-    }
-    // DOCUMENT 只接受 PDF：不做通用 document 编造。
-    if ("application/pdf".equals(mediaType)) {
-      return ModelInputModality.DOCUMENT;
-    }
-    return null;
   }
 
   /** 工具结果中因协议原生位置不可用而延迟到 USER 消息的媒体。 */
