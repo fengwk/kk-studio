@@ -7,16 +7,9 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
+import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderResponseJsonCodec;
 
 import java.util.HashSet;
 import java.util.Objects;
@@ -38,6 +31,8 @@ import java.util.Set;
 final class ModelResponseValidator {
 
   private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT;
+  private static final ProviderResponseJsonCodec RESPONSE_JSON_CODEC =
+      new ProviderResponseJsonCodec();
 
   private ModelResponseValidator() {}
 
@@ -67,65 +62,9 @@ final class ModelResponseValidator {
   }
 
   private static void requireNoResidualNul(ProviderResponse response) {
-    requireNoNul(response.requestId(), "requestId");
-    requireNoNul(response.serviceTier(), "serviceTier");
-    for (ProviderToolCall call : response.toolCalls()) {
-      requireNoNul(call.id(), "tool call id");
-      requireNoNul(call.name(), "tool call name");
-      requireNoNul(call.argumentsJson(), "tool call argumentsJson");
-      requireNoNul(call.historyAction(), "tool call historyAction");
-    }
-    for (ProviderToolCallDiagnostic diagnostic : response.toolCallDiagnostics()) {
-      requireNoNul(diagnostic.id(), "diagnostic id");
-      requireNoNul(diagnostic.name(), "diagnostic name");
-      requireNoNul(diagnostic.partialArguments(), "diagnostic partialArguments");
-      requireNoNul(diagnostic.message(), "diagnostic message");
-    }
-    int index = 0;
-    for (ProviderContentBlock block : response.blocks()) {
-      String path = "blocks[" + index + "]";
-      if (block instanceof ProviderTextBlock text) {
-        requireNoNul(text.text(), path + ".text");
-        requireNoOpaqueNul(text.providerBlockData(), path + ".providerBlockData");
-      } else if (block instanceof ProviderThinkingBlock thinking) {
-        requireNoNul(thinking.thinking(), path + ".thinking");
-        requireNoOpaqueNul(thinking.providerBlockData(), path + ".providerBlockData");
-      } else if (block instanceof ProviderToolCallBlock call) {
-        requireNoNul(call.toolCall().argumentsJson(), path + ".argumentsJson");
-        requireNoOpaqueNul(call.providerBlockData(), path + ".providerBlockData");
-      } else if (block instanceof ProviderRedactedThinkingBlock redacted) {
-        requireNoNul(redacted.data(), path + ".data");
-        requireNoOpaqueNul(redacted.providerBlockData(), path + ".providerBlockData");
-      } else if (block instanceof ProviderOpaqueBlock opaque) {
-        requireNoNul(opaque.blockType(), path + ".blockType");
-        requireNoOpaqueNul(opaque.providerBlockData(), path + ".providerBlockData");
-      }
-      index++;
-    }
-  }
-
-  private static void requireNoOpaqueNul(ProviderBlockData data, String path) {
-    if (data == null) {
-      return;
-    }
-    requireNoNul(data.signature(), path + ".signature");
-    requireNoNul(data.encryptedContent(), path + ".encryptedContent");
-    requireNoNul(data.itemId(), path + ".itemId");
-    requireNoNul(data.itemType(), path + ".itemType");
-    requireNoNul(data.contentType(), path + ".contentType");
-    Optional<String> nativePath = NullCharacters.firstNullPath(data.nativeFields());
-    if (nativePath.isPresent()) {
-      throw new IllegalArgumentException(
-          "provider response must not contain NUL at "
-              + path
-              + ".nativeFields"
-              + (nativePath.get().isEmpty() ? "" : "." + nativePath.get()));
-    }
-  }
-
-  private static void requireNoNul(String value, String path) {
-    if (value != null && value.indexOf('\0') >= 0) {
-      throw new IllegalArgumentException("provider response must not contain NUL at " + path);
+    Optional<String> path = NullCharacters.firstNullPath(RESPONSE_JSON_CODEC.encodeNode(response));
+    if (path.isPresent()) {
+      throw new IllegalArgumentException("provider response must not contain NUL at " + path.get());
     }
   }
 
