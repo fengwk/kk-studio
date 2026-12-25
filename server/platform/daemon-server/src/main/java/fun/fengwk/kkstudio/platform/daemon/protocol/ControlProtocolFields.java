@@ -31,6 +31,7 @@ final class ControlProtocolFields {
 
   static final int MAX_FAILURE_MESSAGE_CHARS = 512;
   static final int MAX_ERROR_MESSAGE_CHARS = 4096;
+  static final int MAX_UPDATE_MESSAGE_CHARS = 500;
   static final int MAX_IDE_PATH_CHARS = 4096;
   static final Pattern SHA256_LOWER_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
   static final Pattern MEDIA_TYPE_PATTERN =

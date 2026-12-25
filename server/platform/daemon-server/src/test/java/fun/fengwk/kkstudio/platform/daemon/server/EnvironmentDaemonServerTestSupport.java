@@ -20,8 +20,8 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonPresignedPut;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
+import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
@@ -515,7 +515,7 @@ final class EnvironmentDaemonServerTestSupport {
     final List<EnvironmentId> capabilitiesAppliedNotifications = new ArrayList<>();
     final List<Set<String>> appliedCapabilities = new ArrayList<>();
     final List<EnvironmentId> updateResultEnvironments = new ArrayList<>();
-    final List<DaemonUpdateResult> updateResults = new ArrayList<>();
+    final List<DaemonUpdatePhase> updatePhases = new ArrayList<>();
     final AtomicReference<EnvironmentServerSettings> settings =
         new AtomicReference<>(defaultSettings());
     final Map<EnvironmentId, EnvironmentConfigSnapshot> configs = new ConcurrentHashMap<>();
@@ -580,7 +580,7 @@ final class EnvironmentDaemonServerTestSupport {
                   throwUnchecked(updateNotificationFailure);
                 }
                 updateResultEnvironments.add(environmentId);
-                updateResults.add(result);
+                updatePhases.add(result);
               },
               ticketService,
               () -> {

@@ -2792,10 +2792,9 @@ class EnvironmentDaemonServerTest {
     assertFalse(channel.closed());
     assertEquals(
         List.of(ENVIRONMENT_ID, ENVIRONMENT_ID, ENVIRONMENT_ID), fixture.updateResultEnvironments);
-    assertEquals(DaemonUpdatePhase.PREPARED, fixture.updateResults.get(0).phase());
-    assertEquals(DaemonUpdatePhase.ACCEPTED, fixture.updateResults.get(1).phase());
-    assertEquals(DaemonUpdatePhase.FAILED, fixture.updateResults.get(2).phase());
-    assertEquals("failed", fixture.updateResults.get(2).message());
+    assertEquals(
+        List.of(DaemonUpdatePhase.PREPARED, DaemonUpdatePhase.ACCEPTED, DaemonUpdatePhase.FAILED),
+        fixture.updatePhases);
 
     fixture.receive(
         channel,

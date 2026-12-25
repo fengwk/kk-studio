@@ -10,8 +10,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
-
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -262,7 +260,7 @@ final class ControlProtocolIdeChecks {
         result.hasMessage(),
         result.getMessage(),
         "ideResult.message",
-        DaemonUpdateResult.MAX_MESSAGE_CHARS,
+        ControlProtocolFields.MAX_UPDATE_MESSAGE_CHARS,
         true);
   }
 
