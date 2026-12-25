@@ -125,7 +125,8 @@ class OpenCliExecutionsTest {
   /** 到时限仍读不到时抛出读取失败，而不是声称执行没有完成；重试不会越过时限。 */
   @Test
   void reportsTheReadFailureWhenTheLimitIsReachedWhileUnreadable() {
-    OpenCliHubException failure = new OpenCliHubException("connection reset");
+    OpenCliHubException failure =
+        new OpenCliHubException(OpenCliHubException.Kind.INDETERMINATE, "connection reset");
     when(client.getExecution("exec-1", 0)).thenThrow(failure);
 
     assertSame(

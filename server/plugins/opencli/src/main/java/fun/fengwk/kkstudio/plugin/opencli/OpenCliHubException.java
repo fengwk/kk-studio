@@ -41,13 +41,7 @@ public class OpenCliHubException extends RuntimeException {
     INDETERMINATE
   }
 
-  private static final Kind DEFAULT_KIND = Kind.INDETERMINATE;
-
   private final Kind kind;
-
-  public OpenCliHubException(String message) {
-    this(DEFAULT_KIND, message, null);
-  }
 
   public OpenCliHubException(Kind kind, String message) {
     this(kind, message, null);

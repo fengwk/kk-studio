@@ -271,7 +271,9 @@ class OpenCliCanvasFunctionAdaptersTest {
     when(gptClient.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
         .thenReturn(new UploadedResource("/resources/u/a.png"));
     when(gptClient.execute(any(), anyLong()))
-        .thenThrow(new OpenCliHubException("OpenCLI Hub request failed: " + marker));
+        .thenThrow(
+            new OpenCliHubException(
+                OpenCliHubException.Kind.INDETERMINATE, "OpenCLI Hub request failed: " + marker));
     GptImage2CanvasFunctionAdapter gpt = gptAdapter(gptClient);
     CanvasFunctionFrozenRun gptRun =
         run(
@@ -293,7 +295,9 @@ class OpenCliCanvasFunctionAdaptersTest {
     when(seedanceClient.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
         .thenReturn(new UploadedResource("/resources/u/a.png"));
     when(seedanceClient.execute(any(), anyLong()))
-        .thenThrow(new OpenCliHubException("OpenCLI Hub request failed: " + marker));
+        .thenThrow(
+            new OpenCliHubException(
+                OpenCliHubException.Kind.INDETERMINATE, "OpenCLI Hub request failed: " + marker));
     SeedanceCanvasFunctionAdapter seedance = seedanceAdapter(seedanceClient, ignored -> {});
     CanvasFunctionFrozenRun seedanceRun =
         run(
@@ -895,7 +899,8 @@ class OpenCliCanvasFunctionAdaptersTest {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     ManualClock clock = new ManualClock();
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, clock, clock::sleep);
-    OpenCliHubException unreadable = new OpenCliHubException("Hub poll network failure");
+    OpenCliHubException unreadable =
+        new OpenCliHubException(OpenCliHubException.Kind.INDETERMINATE, "Hub poll network failure");
     when(client.getExecution("submit", 0)).thenThrow(unreadable);
     RecordingContext context = new RecordingContext(Map.of());
     CanvasFunctionFrozenRun submitted = seedanceSubmittedRun(adapter, "submit");
@@ -1103,7 +1108,8 @@ class OpenCliCanvasFunctionAdaptersTest {
     ManualClock clock = new ManualClock();
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, clock, clock::sleep);
     statusQueryReturnsReadyVideo(client);
-    OpenCliHubException unreadable = new OpenCliHubException("provider-secret-marker");
+    OpenCliHubException unreadable =
+        new OpenCliHubException(OpenCliHubException.Kind.INDETERMINATE, "provider-secret-marker");
     Execution ready = client.getExecution("status", 0);
     doThrow(unreadable).when(client).getExecution("status", 0);
     RecordingContext context = new RecordingContext(Map.of());
