@@ -200,7 +200,7 @@ public class OpenCliHubClient implements AutoCloseable {
   }
 
   /** 打开通过同源校验的产物响应流；调用方必须关闭返回值。 */
-  public HubResourceStream openResource(ExecutionResource resource) {
+  public InputStream openResource(ExecutionResource resource) {
     requireEnabled();
     Objects.requireNonNull(resource, "resource");
     URI uri =
@@ -225,13 +225,8 @@ public class OpenCliHubClient implements AutoCloseable {
         throw new OpenCliHubException(
             Kind.PROTOCOL, "OpenCLI Hub resource Content-Length does not match metadata");
       }
-      String mediaType = response.headers().firstValue("Content-Type").orElse(resource.mimeType());
-      if (mediaType == null || mediaType.isBlank()) {
-        throw new OpenCliHubException(
-            Kind.PROTOCOL, "OpenCLI Hub resource response requires Content-Type");
-      }
       body.expectLength(contentLength);
-      return new HubResourceStream(body, contentLength, mediaType.strip());
+      return body;
     } catch (RuntimeException | Error exception) {
       OpenCliHubTransport.closeAfterFailure(body, exception);
       throw exception;
@@ -354,36 +349,6 @@ public class OpenCliHubClient implements AutoCloseable {
 
   public record ExecutionResource(
       String fileName, String mimeType, long size, String contentUrl, String downloadUrl) {}
-
-  public static final class HubResourceStream implements AutoCloseable {
-
-    private final InputStream content;
-    private final long size;
-    private final String mediaType;
-
-    HubResourceStream(InputStream content, long size, String mediaType) {
-      this.content = content;
-      this.size = size;
-      this.mediaType = mediaType;
-    }
-
-    public InputStream content() {
-      return content;
-    }
-
-    public long size() {
-      return size;
-    }
-
-    public String mediaType() {
-      return mediaType;
-    }
-
-    @Override
-    public void close() throws IOException {
-      content.close();
-    }
-  }
 
   /** 上传流不可越过声明长度，提前 EOF 必须使 JDK publisher 失败。 */
   private static final class FixedLengthInputStream extends FilterInputStream {

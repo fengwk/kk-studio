@@ -568,11 +568,9 @@ class StandardComfyuiClientTest {
 
   @Test
   void downloadsStreamingWithEncodedQueryAndDeletesPendingOnly() throws IOException {
-    try (H3ComfyDownload download =
+    try (InputStream download =
         client.download(new H3OutputDescriptor("result file.mp4", "video/out", "output"))) {
-      assertEquals(4L, download.length());
-      assertEquals("video/mp4", download.mediaType());
-      assertArrayEquals(new byte[] {4, 5, 6, 7}, download.content().readAllBytes());
+      assertArrayEquals(new byte[] {4, 5, 6, 7}, download.readAllBytes());
     }
     assertTrue(viewQuery.get().contains("filename=result%20file.mp4"));
     assertTrue(viewQuery.get().contains("subfolder=video%2Fout"));
@@ -680,9 +678,9 @@ class StandardComfyuiClientTest {
     assertNull(authorization.get());
     client.upload("a.mp4", "video/mp4", 1L, new ByteArrayInputStream(new byte[] {1}), CANVAS);
     assertNull(authorization.get());
-    try (H3ComfyDownload download =
+    try (InputStream download =
         client.download(new H3OutputDescriptor("result file.mp4", "video/out", "output"))) {
-      download.content().readAllBytes();
+      download.readAllBytes();
     } catch (IOException error) {
       throw new UncheckedIOException(error);
     }
@@ -707,9 +705,9 @@ class StandardComfyuiClientTest {
     assertEquals("Bearer secret", authorization.get());
     assertTrue(bearer.cancelPending("pending-id"));
     assertEquals("Bearer secret", authorization.get());
-    try (H3ComfyDownload download =
+    try (InputStream download =
         bearer.download(new H3OutputDescriptor("result file.mp4", "video/out", "output"))) {
-      download.content().readAllBytes();
+      download.readAllBytes();
     } catch (IOException error) {
       throw new UncheckedIOException(error);
     }

@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -179,7 +178,7 @@ class OpenCliExecutionsTest {
     ExecutionResource resource =
         new ExecutionResource("image.png", "image/png", 1L, null, "/api/resources/image.png");
     InputStream content = new ByteArrayInputStream(new byte[] {1});
-    when(client.openResource(resource)).thenReturn(new HubResourceStream(content, 1L, "image/png"));
+    when(client.openResource(resource)).thenReturn(content);
     when(context.materializeOutput(output, content)).thenReturn(saved);
 
     assertEquals(saved, executions.saveOutput(context, output, resource));
@@ -191,7 +190,7 @@ class OpenCliExecutionsTest {
             throw new IOException("private path");
           }
         };
-    when(client.openResource(resource)).thenReturn(new HubResourceStream(failing, 1L, "image/png"));
+    when(client.openResource(resource)).thenReturn(failing);
     UncheckedIOException error =
         assertThrows(
             UncheckedIOException.class, () -> executions.saveOutput(context, output, resource));

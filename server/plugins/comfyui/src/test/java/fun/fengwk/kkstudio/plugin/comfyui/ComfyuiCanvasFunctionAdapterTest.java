@@ -140,9 +140,7 @@ class ComfyuiCanvasFunctionAdapterTest {
         .thenReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"));
     when(comfy.submit(any(), anyString())).thenReturn("p1");
     when(comfy.history("p1")).thenReturn(historySuccess("result.mp4", "video", "output"));
-    when(comfy.download(any()))
-        .thenReturn(
-            new H3ComfyDownload(new ByteArrayInputStream(new byte[] {9, 8, 7}), 3L, "video/mp4"));
+    when(comfy.download(any())).thenReturn(new ByteArrayInputStream(new byte[] {9, 8, 7}));
 
     Map<String, Object> submitted =
         adapter.prepare(context, run("QUEUED", Map.of())).orElseThrow().submit();
@@ -564,8 +562,7 @@ class ComfyuiCanvasFunctionAdapterTest {
             .withUpload(RESOURCE, uploaded);
     when(comfy.submit(any(), anyString())).thenReturn("p1");
     when(comfy.history("p1")).thenReturn(historySuccess("result.mp4", "video", "output"));
-    when(comfy.download(any()))
-        .thenReturn(new H3ComfyDownload(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+    when(comfy.download(any())).thenReturn(new ByteArrayInputStream(new byte[] {1}));
 
     adapter
         .prepare(
@@ -578,7 +575,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     H3AdapterState cancelState = state.withHarnessThreadId(THREAD_ID).withPromptId("p1");
     PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
     adapter.cancel(run("SUBMITTED", cancelState.encode()));
-    verify(promptTasks, never()).stop(origin, THREAD_ID);
+    verify(promptTasks, never()).stop(origin);
     verify(comfy).cancelPending("p1");
   }
 
@@ -628,8 +625,7 @@ class ComfyuiCanvasFunctionAdapterTest {
         .thenReturn(H3ComfyHistory.pending())
         .thenReturn(historySuccess("result.mp4", "video", "output"))
         .thenThrow(unavailable);
-    when(comfy.download(any()))
-        .thenReturn(new H3ComfyDownload(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+    when(comfy.download(any())).thenReturn(new ByteArrayInputStream(new byte[] {1}));
 
     assertEquals(List.of(TARGET), adapter.execute(new RecordingContext(), submittedRun()));
     verify(comfy, times(5)).history("p1");
@@ -687,7 +683,7 @@ class ComfyuiCanvasFunctionAdapterTest {
             .withPromptId("p1");
     doThrow(new IllegalStateException("delete failed")).when(comfy).cancelPending("p1");
     assertDoesNotThrow(() -> adapter.cancel(run("SUBMITTED", state.encode())));
-    verify(promptTasks, never()).stop(new PluginPromptTaskOrigin(NODE, REQUEST), THREAD_ID);
+    verify(promptTasks, never()).stop(new PluginPromptTaskOrigin(NODE, REQUEST));
   }
 
   private static H3AdapterState submittedState() {

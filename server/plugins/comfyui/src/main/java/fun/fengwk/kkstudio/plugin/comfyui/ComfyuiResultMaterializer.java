@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -87,8 +88,8 @@ final class ComfyuiResultMaterializer {
       List<H3OutputDescriptor> outputs) {
     for (int index = 0; index < outputs.size(); index++) {
       ComfyuiRunGuard.ensureRunning(context);
-      try (H3ComfyDownload download = client.download(outputs.get(index))) {
-        context.materializeOutput(run.output(index), download.content());
+      try (InputStream content = client.download(outputs.get(index))) {
+        context.materializeOutput(run.output(index), content);
       } catch (IOException error) {
         throw new IllegalStateException("cannot close ComfyUI output stream", error);
       }

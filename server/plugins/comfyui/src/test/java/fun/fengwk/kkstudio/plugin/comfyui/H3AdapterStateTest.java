@@ -10,7 +10,6 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 
-import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -181,11 +180,5 @@ class H3AdapterStateTest {
     assertThrows(IllegalArgumentException.class, () -> new H3UploadedFile("a", "b", "output"));
     assertThrows(IllegalArgumentException.class, () -> new H3UploadedFile("a", " ", "input"));
     assertThrows(IllegalArgumentException.class, () -> new H3OutputDescriptor(" ", "", "output"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new H3ComfyDownload(new ByteArrayInputStream(new byte[0]), 0, "video/mp4"));
-    assertEquals(
-        "application/octet-stream",
-        new H3ComfyDownload(new ByteArrayInputStream(new byte[0]), 1, " ").mediaType());
   }
 }

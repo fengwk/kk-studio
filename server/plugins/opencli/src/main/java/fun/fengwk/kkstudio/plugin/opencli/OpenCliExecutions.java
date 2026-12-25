@@ -7,9 +7,9 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -95,8 +95,8 @@ final class OpenCliExecutions {
       CanvasFunctionExecutionContext context,
       CanvasFunctionFrozenOutput output,
       ExecutionResource resource) {
-    try (HubResourceStream stream = client.openResource(resource)) {
-      return context.materializeOutput(output, stream.content());
+    try (InputStream content = client.openResource(resource)) {
+      return context.materializeOutput(output, content);
     } catch (IOException failure) {
       // 原始 IOException 可能含 URI/path，只抛固定文案。
       throw new UncheckedIOException(new IOException("failed to close OpenCLI Hub resource"));

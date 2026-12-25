@@ -17,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -74,15 +75,14 @@ class StandardComfyuiClientDeadlineTest {
     // 流交给调用方后仍共享原始预算；read 阻塞时关闭 body 必须打断它，close 幂等且不重试底层关闭。
     try (Endpoint endpoint = new Endpoint(200, "100", "video/mp4", "x", true)) {
       StandardComfyuiClient client = endpoint.client(Duration.ofMillis(1000));
-      H3ComfyDownload download = client.download(new H3OutputDescriptor("a.mp4", "out", "output"));
+      InputStream download = client.download(new H3OutputDescriptor("a.mp4", "out", "output"));
       try {
-        assertEquals('x', download.content().read());
-        HttpTimeoutException timeout =
-            assertThrows(HttpTimeoutException.class, () -> download.content().read());
+        assertEquals('x', download.read());
+        HttpTimeoutException timeout = assertThrows(HttpTimeoutException.class, download::read);
         assertNull(timeout.getCause());
         download.close();
         download.close();
-        assertThrows(HttpTimeoutException.class, () -> download.content().read());
+        assertThrows(HttpTimeoutException.class, download::read);
         assertEquals(-1, endpoint.peerRead.get(2, TimeUnit.SECONDS));
       } finally {
         download.close();
@@ -106,11 +106,11 @@ class StandardComfyuiClientDeadlineTest {
       } finally {
         headers.countDown();
       }
-      try (H3ComfyDownload download = opening.get(2, TimeUnit.SECONDS)) {
+      try (InputStream download = opening.get(2, TimeUnit.SECONDS)) {
         // 预算从 send 前冻结：headers 阶段耗尽的额度必须在返回流上体现，先观察到看门狗关闭连接，
         // 再读到明确的超时失败；若返回时重置预算，这里会先读到数据而非 -1。
         assertEquals(-1, endpoint.peerRead.get(1200, TimeUnit.MILLISECONDS));
-        assertThrows(HttpTimeoutException.class, () -> download.content().readAllBytes());
+        assertThrows(HttpTimeoutException.class, download::readAllBytes);
       }
     } finally {
       headers.countDown();
@@ -122,16 +122,15 @@ class StandardComfyuiClientDeadlineTest {
     // 声明 100 字节却只发 3 字节：JDK 断流按读取失败固定分类，不返回部分媒体、不外抛原始 cause。
     try (Endpoint endpoint = new Endpoint(200, "100", "video/mp4", "abc", false)) {
       StandardComfyuiClient client = endpoint.client(Duration.ofSeconds(2));
-      H3ComfyDownload download = client.download(new H3OutputDescriptor("a.mp4", "out", "output"));
+      InputStream download = client.download(new H3OutputDescriptor("a.mp4", "out", "output"));
       try {
-        IOException failure =
-            assertThrows(IOException.class, () -> download.content().readAllBytes());
+        IOException failure = assertThrows(IOException.class, download::readAllBytes);
         // 底层断流不证明 body 已 EOF，因此只归类为读取失败，不谎称长度或 ended。
         assertEquals("response body read failed", failure.getMessage());
         assertNull(failure.getCause());
         assertFalse(failure instanceof HttpTimeoutException);
         // 失败后流已关闭，不复用同一 body。
-        assertThrows(IOException.class, () -> download.content().read());
+        assertThrows(IOException.class, download::read);
       } finally {
         download.close();
       }
@@ -230,11 +229,10 @@ class StandardComfyuiClientDeadlineTest {
     // 正常响应仍保留原契约：精确字节、EOF、close 幂等。
     try (Endpoint endpoint = new Endpoint(200, "2", "video/mp4", "ok", false)) {
       StandardComfyuiClient client = endpoint.client(Duration.ofSeconds(2));
-      H3ComfyDownload download = client.download(new H3OutputDescriptor("a.mp4", "out", "output"));
+      InputStream download = client.download(new H3OutputDescriptor("a.mp4", "out", "output"));
       try {
-        assertEquals("ok", new String(download.content().readAllBytes(), StandardCharsets.UTF_8));
-        assertEquals(2L, download.length());
-        assertEquals(-1, download.content().read());
+        assertEquals("ok", new String(download.readAllBytes(), StandardCharsets.UTF_8));
+        assertEquals(-1, download.read());
         download.close();
         download.close();
       } finally {

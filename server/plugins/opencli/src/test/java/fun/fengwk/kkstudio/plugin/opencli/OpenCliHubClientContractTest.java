@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,7 +31,6 @@ import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -299,9 +299,9 @@ class OpenCliHubClientContractTest {
             throw new IOException("close " + marker);
           }
         };
-    HubResourceStream both =
+    InputStream both =
         clientReturning(streamResponse(5L, readAndCloseFail)).openResource(resource(5L));
-    IOException readError = assertThrows(IOException.class, () -> both.content().readAllBytes());
+    IOException readError = assertThrows(IOException.class, both::readAllBytes);
     // 主读取失败优先，次要关闭失败已收敛为固定诊断，不进入 cause/suppressed。
     assertEquals("response body read failed", readError.getMessage());
     assertNull(readError.getCause());
@@ -323,9 +323,9 @@ class OpenCliHubClientContractTest {
             throw new IOException("close " + marker);
           }
         };
-    HubResourceStream closeOnly =
+    InputStream closeOnly =
         clientReturning(streamResponse(5L, closeFail)).openResource(resource(5L));
-    assertEquals(1, closeOnly.content().read());
+    assertEquals(1, closeOnly.read());
     IOException closeError = assertThrows(IOException.class, closeOnly::close);
     assertEquals("response body close failed", closeError.getMessage());
     assertNull(closeError.getCause());
@@ -339,8 +339,8 @@ class OpenCliHubClientContractTest {
   void closingResourceStreamClosesItsResponseBodyBeforeEof() throws IOException {
     TrackingInputStream body = new TrackingInputStream(new byte[] {1, 2, 3});
     try (OpenCliHubClient client = clientReturning(streamResponse(3L, body))) {
-      try (HubResourceStream stream = client.openResource(resource(3L))) {
-        assertEquals(1, stream.content().read());
+      try (InputStream stream = client.openResource(resource(3L))) {
+        assertEquals(1, stream.read());
         assertFalse(body.closed, "尚未读到 EOF，不能由读完正文自动关闭掩盖 close 契约");
       }
       assertTrue(body.closed, "关闭返回值必须关闭实际响应正文");
@@ -348,33 +348,20 @@ class OpenCliHubClientContractTest {
   }
 
   @Test
-  void validatesResourceOriginPathLengthAndMediaTypeBeforeExposingStream() throws IOException {
+  void validatesResourceOriginPathAndLengthBeforeExposingStream() throws IOException {
     byte[] media = new byte[] {1, 2, 3};
     OpenCliHubClient success = clientReturning(response(200, Map.of("Content-Length", "3"), media));
-    ExecutionResource fallbackMime =
-        new ExecutionResource("a.png", "image/png", 3L, null, "/api/resources/a.png");
-    try (HubResourceStream stream = success.openResource(fallbackMime)) {
-      assertEquals("image/png", stream.mediaType());
-      assertEquals(3L, stream.size());
-      assertEquals(3, stream.content().readAllBytes().length);
+    try (InputStream stream = success.openResource(resource(3L))) {
+      assertArrayEquals(media, stream.readAllBytes());
     }
 
     OpenCliHubClient mismatch =
-        clientReturning(
-            response(200, Map.of("Content-Length", "3", "Content-Type", "image/png"), media));
+        clientReturning(response(200, Map.of("Content-Length", "3"), media));
     assertThrows(
         OpenCliHubException.class,
         () ->
             mismatch.openResource(
                 new ExecutionResource("a.png", "image/png", 2L, null, "/api/resources/a.png")));
-
-    OpenCliHubClient missingType =
-        clientReturning(response(200, Map.of("Content-Length", "3"), media));
-    assertThrows(
-        OpenCliHubException.class,
-        () ->
-            missingType.openResource(
-                new ExecutionResource("a", null, 3L, null, "/api/resources/a")));
 
     AtomicInteger resolveCount = new AtomicInteger();
     PluginCredentialAccess countedAccess =
@@ -691,7 +678,7 @@ class OpenCliHubClientContractTest {
     client.cancelPendingBestEffort("exec-1");
     client.upload(
         "test.bin", "application/octet-stream", 4L, new ByteArrayInputStream(new byte[4]));
-    try (HubResourceStream stream =
+    try (InputStream stream =
         client.openResource(
             new ExecutionResource("test.png", "image/png", 4L, null, "/api/resources/test.png"))) {
       assertNotNull(stream);

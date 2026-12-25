@@ -153,7 +153,8 @@ public final class StandardComfyuiClient {
     return H3ComfyHistory.success(object(required(entry, "outputs"), "history outputs"));
   }
 
-  public H3ComfyDownload download(H3OutputDescriptor output) {
+  /** 打开输出文件的下载流；调用方必须关闭返回值。 */
+  public InputStream download(H3OutputDescriptor output) {
     Objects.requireNonNull(output, "output");
     URI uri =
         transport.endpoint(
@@ -185,10 +186,8 @@ public final class StandardComfyuiClient {
       if (length <= 0L) {
         throw new IllegalArgumentException("ComfyUI view Content-Length must be positive");
       }
-      String mediaType =
-          response.headers().firstValue("Content-Type").orElse("application/octet-stream");
       response.body().expectLength(length);
-      return new H3ComfyDownload(response.body(), length, mediaType);
+      return response.body();
     } catch (RuntimeException error) {
       ComfyuiHttpTransport.closeQuietly(response.body());
       throw error;

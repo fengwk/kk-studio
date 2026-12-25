@@ -45,9 +45,6 @@ public interface PluginPromptTasks {
       Duration timeout,
       BooleanSupplier continueWaiting);
 
-  /** 停止任务：只作用于该来源操作接受的任务，并容忍任务已经不存在。 */
-  void stop(PluginPromptTaskOrigin origin, UUID taskId);
-
-  /** 停止该来源操作唯一派生的任务；供 Canvas 在终止事务内撤销关联任务。 */
+  /** 停止该来源操作的任务，并容忍任务已经不存在；供 Canvas 在终止事务内撤销关联任务。 */
   void stop(PluginPromptTaskOrigin origin);
 }

@@ -56,7 +56,6 @@ import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.UploadedResource;
 
 import java.io.ByteArrayInputStream;
@@ -181,10 +180,7 @@ class OpenCliCanvasFunctionAdaptersTest {
         new Execution("gpt-exec", ExecutionStatus.SUCCEEDED, "", "", List.of(output), true);
     when(client.execute(any(), anyLong())).thenReturn(succeeded);
     when(client.getExecution("gpt-exec", 0)).thenReturn(succeeded);
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(
-                new ByteArrayInputStream(new byte[] {1, 2, 3, 4}), 4L, "image/png"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1, 2, 3, 4}));
     RecordingContext context =
         new RecordingContext(Map.of(RESOURCE_100, bytes(100), RESOURCE_101, bytes(101)));
 
@@ -327,9 +323,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     Execution success =
         new Execution("existing", ExecutionStatus.SUCCEEDED, "", "", List.of(output), true);
     when(client.getExecution("existing", 0)).thenReturn(success);
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {7}), 1L, "image/png"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {7}));
     Map<String, Object> state = new LinkedHashMap<>();
     state.put("executionId", "existing");
     state.put(
@@ -457,9 +451,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {4, 5, 6}), 3L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {4, 5, 6}));
     RecordingContext context =
         new RecordingContext(
             Map.of(RESOURCE_100, bytes(1), RESOURCE_101, bytes(2), RESOURCE_102, bytes(3)));
@@ -608,9 +600,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {9}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {9}));
     Map<String, Object> state = new LinkedHashMap<>();
     state.put("uploads", List.of());
     state.put("assetId", "0123456789abcdef");
@@ -727,9 +717,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                     ? new Execution("existing", ExecutionStatus.RUNNING, "", "", List.of(), true)
                     : new Execution(
                         "existing", ExecutionStatus.SUCCEEDED, "", "", List.of(output), true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {1}), 1L, "image/png"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));
     CanvasFunctionFrozenRun run =
         run(
             adapter.functions().get(0),
@@ -782,9 +770,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {8}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {8}));
     CanvasFunctionFrozenRun run =
         run(
             adapter.functions().get(0),
@@ -1014,9 +1000,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     if ("download".equals(failurePoint)) {
       when(client.openResource(output)).thenThrow(saveFailure);
     } else if ("save".equals(failurePoint)) {
-      when(client.openResource(output))
-          .thenReturn(
-              new HubResourceStream(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+      when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));
       doThrow(saveFailure).when(first).materializeOutput(any(), any());
     }
 
@@ -1040,9 +1024,7 @@ class OpenCliCanvasFunctionAdaptersTest {
 
     clock.sleep(7_200_000L);
     String resumedAt = clock.instant().toString();
-    doReturn(new HubResourceStream(new ByteArrayInputStream(new byte[] {2}), 1L, "video/mp4"))
-        .when(client)
-        .openResource(output);
+    doReturn(new ByteArrayInputStream(new byte[] {2})).when(client).openResource(output);
     when(client.execute(any(), anyLong()))
         .thenReturn(new Execution("status-new", ExecutionStatus.PENDING, "", "", List.of(), true));
     when(client.getExecution("status-new", 0))
@@ -1086,9 +1068,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                   List.of(output),
                   true);
             });
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {7}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {7}));
     RecordingContext context = new RecordingContext(Map.of());
 
     assertEquals(
@@ -1213,9 +1193,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));
     RecordingContext context = spy(new RecordingContext(Map.of()));
     RuntimeException cancellation = new RuntimeException("simulated CAS cancellation");
     doAnswer(
@@ -1445,9 +1423,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {7}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {7}));
     RecordingContext context = new RecordingContext(Map.of());
     CanvasFunctionFrozenRun run =
         run(
@@ -1668,9 +1644,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {5}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {5}));
     CanvasFunctionFrozenRun run =
         run(
             adapter.functions().get(0),
@@ -1973,8 +1947,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             new Execution(
                 "exec-polling", ExecutionStatus.SUCCEEDED, "", "", List.of(imageResource), true));
     when(client.openResource(imageResource))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {1, 2, 3}), 3L, "image/png"));
+        .thenReturn(new ByteArrayInputStream(new byte[] {1, 2, 3}));
 
     RecordingContext context = new RecordingContext(Map.of());
     List<UUID> result =
@@ -2268,9 +2241,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "",
                 List.of(output),
                 true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+    when(client.openResource(output)).thenReturn(new ByteArrayInputStream(new byte[] {1}));
   }
 
   /** 只向 Hub 发起过一次执行，且是按资产编号的查询。 */

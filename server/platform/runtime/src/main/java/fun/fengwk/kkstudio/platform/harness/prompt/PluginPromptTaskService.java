@@ -225,7 +225,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           if (result != null) {
             return result;
           }
-          stop(origin, taskId);
+          stop(origin);
           throw new IllegalStateException("prompt task timed out after " + timeout);
         }
         long sliceNanos = Math.min(remaining, CALLER_CHECK_NANOS);
@@ -241,10 +241,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   }
 
   @Override
-  public void stop(PluginPromptTaskOrigin origin, UUID taskId) {
-    Objects.requireNonNull(origin, "origin");
-    Objects.requireNonNull(taskId, "taskId");
-    requireTaskId(origin, taskId);
+  public void stop(PluginPromptTaskOrigin origin) {
+    UUID taskId = taskId(Objects.requireNonNull(origin, "origin"));
     transactions.execute(
         status -> {
           origins.lockAcceptedActor(origin);
@@ -253,12 +251,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           }
           return null;
         });
-  }
-
-  @Override
-  public void stop(PluginPromptTaskOrigin origin) {
-    Objects.requireNonNull(origin, "origin");
-    stop(origin, taskId(origin));
   }
 
   /**

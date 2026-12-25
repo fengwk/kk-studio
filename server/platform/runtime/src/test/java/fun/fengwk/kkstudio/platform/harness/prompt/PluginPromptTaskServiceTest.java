@@ -204,7 +204,7 @@ class PluginPromptTaskServiceTest {
   }
 
   private void stopTask(UUID taskId) {
-    service.stop(taskOrigins.get(taskId), taskId);
+    service.stop(taskOrigins.get(taskId));
   }
 
   private static List<PluginPromptContent> textContents() {
@@ -438,9 +438,9 @@ class PluginPromptTaskServiceTest {
     verify(origins, never()).admissionAnchor(any(UUID.class), any(UUID.class));
   }
 
-  /** A task handle cannot be observed or stopped under a different accepted Canvas operation. */
+  /** A task handle cannot be observed under a different accepted Canvas operation. */
   @Test
-  void awaitAndStopRejectTaskFromAnotherOriginBeforeReadingItsReceipt() {
+  void awaitRejectsTaskFromAnotherOriginBeforeReadingItsReceipt() {
     UUID taskId = newTaskId();
     PluginPromptTaskOrigin foreign =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
@@ -448,8 +448,6 @@ class PluginPromptTaskServiceTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> service.await(foreign, taskId, Duration.ofSeconds(1), () -> true));
-    assertThrows(IllegalArgumentException.class, () -> service.stop(foreign, taskId));
-    verify(runtime, never()).stopRoot(any());
     verify(runtime, never()).projectJoinReceipt(any(UUID.class));
     verify(runtime, never()).getThreadSnapshot(any());
   }
@@ -484,7 +482,7 @@ class PluginPromptTaskServiceTest {
     assertThrows(
         IllegalStateException.class,
         () -> unbound.await(ORIGIN, taskId, Duration.ofSeconds(1), () -> true));
-    assertThrows(IllegalStateException.class, () -> unbound.stop(ORIGIN, taskId));
+    assertThrows(IllegalStateException.class, () -> unbound.stop(ORIGIN));
   }
 
   /** 接受事务只接受本服务产生的唯一 CUSTOM_MESSAGE 批：其它形态必须受控失败，绝不静默改写。 */
@@ -769,8 +767,6 @@ class PluginPromptTaskServiceTest {
   /** 缺失任务不调用运行时；存在时先锁定来源，再按根 ID 委托一次。 */
   @Test
   void stopDelegatesOnceForAnExistingTaskAfterLockingItsOrigin() {
-    assertThrows(NullPointerException.class, () -> service.stop(ORIGIN, null));
-
     UUID gone = newTaskId();
     when(origins.taskExists(gone)).thenReturn(false);
     stopTask(gone);

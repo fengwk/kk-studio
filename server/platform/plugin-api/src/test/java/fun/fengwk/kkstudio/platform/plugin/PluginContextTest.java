@@ -96,11 +96,6 @@ class PluginContextTest {
     }
 
     @Override
-    public void stop(PluginPromptTaskOrigin origin, UUID taskId) {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
     public void stop(PluginPromptTaskOrigin origin) {
       throw new UnsupportedOperationException();
     }

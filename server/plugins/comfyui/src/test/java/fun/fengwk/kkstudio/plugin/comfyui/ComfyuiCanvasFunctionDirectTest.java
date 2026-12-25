@@ -539,8 +539,7 @@ class ComfyuiCanvasFunctionDirectTest {
             protocolHistory(
                 "{\"900\":{\"videos\":[{\"filename\":\"chosen.mp4\",\"subfolder\":\"video\","
                     + "\"type\":\"output\"}]}}"));
-    when(client.download(any()))
-        .thenReturn(new H3ComfyDownload(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+    when(client.download(any())).thenReturn(new ByteArrayInputStream(new byte[] {1}));
     RecordingContext executeContext = new RecordingContext();
     adapter.execute(
         executeContext,
