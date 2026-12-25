@@ -29,7 +29,6 @@ export function buildToolCandidates(tools: ToolCatalogEntryDTO[]): CapabilityOpt
       value: name,
       name,
       description: tool.description?.trim() || null,
-      group: tool.provider.kind,
     })
   }
   return options

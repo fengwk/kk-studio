@@ -36,10 +36,10 @@ const SAMPLE_PROVIDER: ProviderDTO = {
   updatedAt: 0,
 }
 
-/** 离线工具目录：两个 provider kind，验证分组标题与搜索都基于真实候选。 */
+/** 工具目录候选：不带来源分组。 */
 const SAMPLE_TOOLS: ToolCatalogEntryDTO[] = [
-  { name: 'read', description: 'Read workspace files', provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' } },
-  { name: 'web_search', description: 'Search the public web', provider: { kind: 'APP', id: 'search', name: 'Search plugin' } },
+  { name: 'read', description: 'Read workspace files' },
+  { name: 'web_search', description: 'Search the public web' },
 ]
 
 /** 离线子代理目录：来源是全局 Agent 定义。 */

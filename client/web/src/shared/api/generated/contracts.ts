@@ -3079,7 +3079,6 @@ export const THREAD_RUNTIME_STATUS_VALUES: readonly ThreadRuntimeStatus[] = [
 export interface ToolCatalogEntryDTO {
   name: string
   description: string
-  provider: ToolProviderDTO
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO */
@@ -3128,23 +3127,6 @@ export const TOOL_INVOCATION_STATUS_VALUES: readonly ToolInvocationStatus[] = [
   'FAILED',
   'CANCELLED',
   'UNKNOWN',
-]
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO */
-export interface ToolProviderDTO {
-  kind: ToolProviderKind
-  id: string
-  name: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderKind */
-export type ToolProviderKind =
-  | 'BUILTIN'
-  | 'APP'
-
-export const TOOL_PROVIDER_KIND_VALUES: readonly ToolProviderKind[] = [
-  'BUILTIN',
-  'APP',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.history.ToolResultStatus */

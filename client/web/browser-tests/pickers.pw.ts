@@ -8,12 +8,13 @@ test('renders the shared model and grouped capability pickers across their host 
 
   await expect(page.getByRole('region', { name: 'Agent configuration fixture' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Model group edit fixture' })).toBeVisible()
-  // Only builtin tools are selectable; app-provided tools are excluded from the Agent tool directory.
+  // Tool candidates are not grouped or filtered by provider; subagent grouping is unchanged.
   await expect(page.getByRole('button', { name: /^Manage / })).toHaveCount(0)
   await expect(page.getByRole('searchbox')).toHaveCount(2)
-  await expect(page.getByText('BUILTIN', { exact: true })).toBeVisible()
+  await expect(page.getByText('BUILTIN', { exact: true })).toHaveCount(0)
   await expect(page.getByText('APP', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('web_search', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Read workspace files', { exact: true })).toBeVisible()
+  await expect(page.getByText('Search the web', { exact: true })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Skills' })).toHaveValue('')
   await expect(page.getByText('review', { exact: true })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('pickers-desktop.png'), fullPage: true })

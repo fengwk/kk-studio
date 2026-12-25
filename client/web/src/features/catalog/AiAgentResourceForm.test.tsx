@@ -65,7 +65,7 @@ const agent = {
 }
 
 const tool: ToolCatalogEntryDTO = {
-  name: 'read', description: 'Read files', provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' },
+  name: 'read', description: 'Read files',
 }
 
 function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create', skillDirectory, onDraft }: { initial?: AgentDraft; skillDirectory?: CapabilityDirectory; onDraft?: (draft: AgentDraft) => void; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
