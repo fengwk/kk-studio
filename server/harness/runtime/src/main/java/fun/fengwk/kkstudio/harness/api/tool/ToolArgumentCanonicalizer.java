@@ -105,8 +105,8 @@ public final class ToolArgumentCanonicalizer {
                     .filter(line -> !line.isBlank())
                     .findFirst()
                     .orElse("Shell command");
-        if (!args.has("title") && title.length() > 200) {
-          title = title.substring(0, 200);
+        if (!args.has("title")) {
+          title = JobTitles.truncate(title);
         }
         args.put("title", JobTitles.normalize(title));
       } else {

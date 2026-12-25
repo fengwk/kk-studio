@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.text.NullCharacters;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.lang.reflect.ParameterizedType;
@@ -195,8 +196,7 @@ public final class LocalStepProtocol {
           default -> Integer.MAX_VALUE;
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit
-        || (Set.of("title", "activity").contains(key)
-            && text.codePointCount(0, text.length()) > 200)
+        || (Set.of("title", "activity").contains(key) && !JobTitles.withinLimit(text))
         || (Set.of(
                     "callId",
                     "jobId",

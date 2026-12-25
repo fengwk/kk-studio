@@ -209,6 +209,58 @@ class ToolArgumentCanonicalizerTest {
   }
 
   @Test
+  void boundsDerivedAndExplicitTitlesByCodePointsWithoutSplittingSurrogates() {
+    var properties =
+        new LinkedHashMap<>(binding("shell", "builtin").descriptor().inputSchema().properties());
+    properties.put("command", new StringSchema("command"));
+    properties.put("timeout_seconds", new IntegerSchema("timeout"));
+    var base = binding("shell", "builtin");
+    var shell =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "shell",
+                    "shell",
+                    "shell",
+                    new InputSchema("shell", properties, Set.of("command"), false),
+                    ToolSideEffect.READ_ONLY,
+                    Duration.ofSeconds(120)),
+                ToolVisibility.SELECTABLE),
+            base.contributor(),
+            base.environmentSupport(),
+            base.environmentId(),
+            base.environmentName(),
+            base.workdir());
+    var derived =
+        JsonValues.readTree(
+            ToolArgumentCanonicalizer.canonicalize(
+                    new ToolCall(
+                        "call",
+                        "shell",
+                        "{\"command\":\""
+                            + "a".repeat(199)
+                            + "\uD83D\uDE00\uD83D\uDE00\",\"background\":true}"),
+                    shell)
+                .argumentsJson());
+    assertEquals("a".repeat(199) + "\uD83D\uDE00", derived.path("title").asText());
+    var explicit =
+        JsonValues.readTree(
+            ToolArgumentCanonicalizer.canonicalize(
+                    new ToolCall(
+                        "call",
+                        "shell",
+                        HarnessJson.STRICT
+                            .createObjectNode()
+                            .put("command", "true")
+                            .put("background", true)
+                            .put("title", "\uD83D\uDE00".repeat(200))
+                            .toString()),
+                    shell)
+                .argumentsJson());
+    assertEquals("\uD83D\uDE00".repeat(200), explicit.path("title").asText());
+  }
+
+  @Test
   void rejectsNulInShellAndTaskArgumentsAsInvalidToolArguments() {
     var shellSchema =
         new InputSchema(

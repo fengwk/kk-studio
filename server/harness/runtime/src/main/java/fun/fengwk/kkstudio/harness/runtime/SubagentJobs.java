@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -63,6 +64,6 @@ public final class SubagentJobs {
       }
     }
     value = value.replaceAll("(?U)\\s+", " ").strip();
-    return value.substring(0, Math.min(200, value.length()));
+    return JobTitles.truncate(value);
   }
 }
