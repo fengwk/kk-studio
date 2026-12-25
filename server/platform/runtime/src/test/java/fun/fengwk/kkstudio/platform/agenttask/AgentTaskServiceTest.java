@@ -74,7 +74,7 @@ class AgentTaskServiceTest {
     when(runtime.spawn(any(), any())).thenReturn(accepted);
     AgentTaskRequest request = request(null, null, null);
 
-    AgentTaskHandle handle = service.submit(request);
+    AcceptedCommands handle = service.submit(request);
 
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
     ArgumentCaptor<AcceptancePreflight> preflight =
@@ -90,8 +90,7 @@ class AgentTaskServiceTest {
     assertEquals(request.requestHash(), spawned.requestHash());
     // 物化端口不在值对象里：同一个 preflight 以调用参数原样传给运行时。
     assertSame(request.preflight(), preflight.getValue());
-    assertEquals(accepted.thread().id(), handle.threadId());
-    assertSame(accepted, handle.accepted());
+    assertSame(accepted, handle);
   }
 
   @Test
