@@ -319,7 +319,7 @@ describe('Canvas 待确认操作持久化 (operation store)', () => {
     expect(loaded[0]?.sequence).toBe(1)
   })
 
-  it('I10: sessionReloading 期间 operation store 各入口（save/remove/list）全部 fail-closed 拒写，且不污染已持久化的其他 session 记录', async () => {
+  it('sessionReloading 期间 operation store 各入口（save/remove/list）全部 fail-closed 拒写，且不污染已持久化的其他 session 记录', async () => {
     // 测试意图：bfcache 重载时存储入口全部拒绝，并保留原会话已存记录。
     resetEditingSessionForTests()
     const idbFactory = createMockIDBFactory()

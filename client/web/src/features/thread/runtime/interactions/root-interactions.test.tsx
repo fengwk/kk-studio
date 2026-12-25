@@ -123,7 +123,7 @@ describe('执行根 pane 的审批卡审查位', () => {
 
     await waitFor(() => expect(document.querySelector('.thread-tool-state-label')?.textContent)
       .toContain('等待审批'))
-    // 审批区可见：时间线不再重复冻结审查材料（diff 只在审批卡里）。
+    // 审批区可见时，冻结审查材料（diff）只显示在审批卡里。
     await waitFor(() =>
       expect(document.querySelector('.thread-tool-preview-body')).toBeNull(),
     )

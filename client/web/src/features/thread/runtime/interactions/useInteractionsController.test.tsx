@@ -394,7 +394,7 @@ describe('useInteractionsController', () => {
     expect(result.current.items).toHaveLength(1)
   })
 
-  it('same object + 两个延迟 nextPage 乱序真实回归：cursor/flag 严格由新代拥有，旧响应不污染', async () => {
+  it('same object + 两个延迟 nextPage 乱序：cursor/flag 严格由新代拥有，旧响应不污染', async () => {
     // 测试意图：验证结构共享下外部 invalidate 返回 same object（引用相同），触发 generation 递增，
     // 此时两个延迟的 loadMore 请求发生乱序返回（旧代在途迟于新代到达），
     // 旧代响应绝不能覆盖新代的 cursor，旧代的 finally 绝不能干扰新代 flag，cursor/flag 严格由新代拥有。

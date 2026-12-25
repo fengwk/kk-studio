@@ -258,7 +258,7 @@ export interface EntryAuditMessage extends EntryEventBase {
   kind: Exclude<EntryEventKind, 'notification' | 'compaction'>
 }
 
-/** NOTIFICATION Entry：kind 与来源保留原文，原始 payload 不再进入会话时间线。 */
+/** NOTIFICATION Entry：kind 与来源保留原文，原始 payload 不进入会话时间线。 */
 export interface EntryNotificationMessage extends EntryEventBase {
   kind: 'notification'
   notification: EntryNotification

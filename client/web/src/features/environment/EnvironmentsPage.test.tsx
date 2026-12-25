@@ -220,7 +220,7 @@ describe('EnvironmentsPage', () => {
 
   /**
    * 测试意图：卡片呈现当前状态、版本来源与更新状态，各种连接状态下动作顺序一致；
-   * 能力清单、最近活动等诊断事实不再铺在卡片上。
+   * 卡片不展示能力清单、最近活动等诊断事实。
    */
   it('renders status, note, version and ordered actions on every environment card', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([

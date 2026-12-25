@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expect, test, type Locator, type Page } from './fixture'
 
 /**
- * Review 第 2 轮第 2 项回归：390 宽 Composer 控件行的截断优先级。
+ * 390 宽 Composer 控件行的截断优先级。
  *
  * Environment 由会话 placement 固定，不在 Composer 提供选择入口；控件行仍需保证窄屏模型可辨认、宽屏模型完整显示。
  * 断言只依赖可访问名、真实几何与计算样式，不读实现内部类名状态。
@@ -20,7 +20,7 @@ const CONTROL_LABEL: Record<Locale, { environment: string; model: string }> = {
   'en-US': { environment: 'Environment', model: 'Model and Variant' },
 }
 
-/** 回归中使用的模型选择：名称带 Variant 后缀。 */
+/** 测试使用的模型选择：名称带 Variant 后缀。 */
 const MODEL_LABEL = 'gpt-mock-large (default)'
 /** 模型名必须保留的可辨认前缀（英文、中文界面同为模型名的开头 4 个字符）。 */
 const RECOGNIZABLE_PREFIX = 'gpt-'

@@ -123,7 +123,7 @@ describe('PluginConfigModal real ComfyUI workflow', () => {
     const editor = within(workflow).getByRole('textbox', { name: 'workflowJson' })
     expect(editor).toHaveValue(values.workflows[0].workflowJson)
     expect(values.workflows[0].workflowJson.length).toBeGreaterThan(5000)
-    // 展开后就是可直接编辑与粘贴的真实图，不再是转义后的单行字符串。
+    // 展开后是包含换行的多行图 JSON。
     expect((editor as HTMLTextAreaElement).value).toContain('\n')
   })
 

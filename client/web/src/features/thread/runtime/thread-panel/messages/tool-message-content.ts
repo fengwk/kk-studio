@@ -83,7 +83,7 @@ export function withoutExactError(
 
 /**
  * 预览保留尾部；edit 草稿只取替换文本，各条目共享同一个窗口。待审批的 write 已有冻结
- * 审查 diff 时与 edit 一致，只开一个 diff 尾部窗口，正文不再重复占用预览配额。
+ * 审查 diff 时与 edit 一致，只开一个 diff 尾部窗口，正文不重复占用预览配额。
  */
 export function windowMutationPreview(
   preview: ToolCallPreviewData | null,

@@ -1022,7 +1022,7 @@ describe('ThreadComposer interactions', () => {
     await user.type(screen.getByLabelText('给 AI 发送消息'), '/stop')
     const palette = await screen.findByLabelText('命令表')
     expect(palette).toBeInTheDocument()
-    // Slash 查询只存在于 Composer；命令表不再重复渲染搜索标题行。
+    // Slash 查询只存在于 Composer；命令表不渲染搜索标题行。
     expect(document.querySelector('.thread-command-search')).toBeNull()
     await user.keyboard('{Escape}')
     expect(screen.queryByLabelText('命令表')).not.toBeInTheDocument()

@@ -22,7 +22,7 @@ const opencliPluginFixture = JSON.parse(readFileSync(resolve(
   '../../../../../server/web/src/test/resources/fun/fengwk/kkstudio/web/plugin/opencli-http.json',
 ), 'utf8')) as PluginDTO
 
-describe('PluginConfigModal OpenCLI regression coverage', () => {
+describe('PluginConfigModal OpenCLI', () => {
   let queryClient: QueryClient
   const onClose = vi.fn()
   const onSuccess = vi.fn()

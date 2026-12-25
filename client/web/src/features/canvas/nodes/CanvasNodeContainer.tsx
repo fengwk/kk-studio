@@ -19,7 +19,7 @@ interface CanvasNodeContainerProps {
 
 /**
  * Canvas 节点唯一外壳：统一标题与资源承载区。具体媒体、文本、音频和 Function
- * 只作为 Body renderer 挂载，不再各自定义卡片 chrome。
+ * 只作为 Body renderer 挂载，自身不定义卡片外框。
  */
 export function CanvasNodeContainer({
   as: Element = 'article',

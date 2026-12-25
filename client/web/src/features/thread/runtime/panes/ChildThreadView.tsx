@@ -11,7 +11,7 @@ import '@/features/thread/runtime/panes/child-thread-view.css'
 
 interface ThreadViewProps {
   threadId?: string
-  /** 纯展示组件消费必填的投影，自身不再拥有或自建订阅 */
+  /** 纯展示组件，消费必填的投影，自身不持有或自建订阅 */
   projection: ThreadProjection
   environment: ThreadPaneEnvironment
   /** 查看层返回入口（顶部标题区）。 */

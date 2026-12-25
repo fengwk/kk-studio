@@ -2,7 +2,7 @@ import { expect, test } from './fixture'
 import type { Locator, Page } from './fixture'
 
 /**
- * M1 表格复制的真实浏览器回归。
+ * 表格复制的真实浏览器测试。
  *
  * jsdom 里没有布局、滚动与真实剪贴板，因此这里的契约只能在浏览器验证：
  * 预留的复制位是否真的避开表头/单元格、宽表横滚后按钮是否仍在原位可见、

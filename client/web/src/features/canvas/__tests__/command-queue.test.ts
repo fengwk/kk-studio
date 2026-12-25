@@ -1243,7 +1243,7 @@ describe('CanvasCommandQueue', () => {
     expect(storeMap.size).toBe(0)
   })
 
-  it('I02 崩溃时序保证：settle 必须先 await onDraftAcks 物理落盘成功，才允许从底层 store 移除 operation', async () => {
+  it('崩溃时序保证：settle 必须先 await onDraftAcks 物理落盘成功，才允许从底层 store 移除 operation', async () => {
     const { saved, store } = createFakeOperationStore()
     const callOrder: string[] = []
 
@@ -1274,7 +1274,7 @@ describe('CanvasCommandQueue', () => {
     expect(saved.size).toBe(0)
   })
 
-  it('I02 崩溃时序保证：若 onDraftAcks 发生 IDB abort/error，绝不删除 operation，保留供幂等重放', async () => {
+  it('崩溃时序保证：若 onDraftAcks 发生 IDB abort/error，绝不删除 operation，保留供幂等重放', async () => {
     const { saved, store } = createFakeOperationStore()
 
     const onDraftAcks = vi.fn(async () => {
@@ -1300,7 +1300,7 @@ describe('CanvasCommandQueue', () => {
     expect(saved.size).toBe(1)
   })
 
-  it('I02 终端冲突保护：409 发生时 clearAcks 为 false，绝不调用 onDraftAcks 清理本地冲突草稿', async () => {
+  it('终端冲突保护：409 发生时 clearAcks 为 false，绝不调用 onDraftAcks 清理本地冲突草稿', async () => {
     const { store } = createFakeOperationStore()
     const onDraftAcks = vi.fn(async () => undefined)
 
@@ -1322,7 +1322,7 @@ describe('CanvasCommandQueue', () => {
     expect(onDraftAcks).not.toHaveBeenCalled()
   })
 
-  it('I02: 草稿 ACK 成功但 operation delete 失败后，重载 recover 严格以原 key 和原 body 幂等重放', async () => {
+  it('草稿 ACK 成功但 operation delete 失败后，重载 recover 严格以原 key 和原 body 幂等重放', async () => {
     // 测试意图：验证服务端执行成功且草稿 ACK 成功落盘后，若 operation store 删除失败（如持久层故障），残留的操作在重载后由 recover() 按照原 idempotencyKey 与原 commands 再次发起幂等重放，且重放成功后再次触发 store.remove 完成清理
     const { saved, store } = createFakeOperationStore()
     const onDraftAcks = vi.fn(async () => undefined)

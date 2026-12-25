@@ -766,7 +766,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  // 意图：验证空窗格不再渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
+  // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
     const first = id(71), second = id(72)
     localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({

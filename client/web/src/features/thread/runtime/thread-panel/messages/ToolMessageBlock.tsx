@@ -115,7 +115,7 @@ function ToolMessageBlockBody({
   const errorTrimmed = errorText?.trim() ?? ''
   const errorIsOutput = errorTrimmed !== ''
     && joinTextContents(view.contents.filter((content) => content.type === 'text')).trim() === errorTrimmed
-  // 失败原文被错误块完整承载时，不再在正文中重复同一段文本；shell 的失败说明
+  // 失败原文被错误块完整承载时，不在正文中重复同一段文本；shell 的失败说明
   // 通常在输出末尾，由尾部窗口直接显示，因此只在可见输出不含错误时补错误块。
   const contents = (errorTrimmed !== '' && !isShell
     ? view.contents.filter((content) =>

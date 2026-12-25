@@ -338,7 +338,7 @@ describe('Canvas canonical generation codec & policy', () => {
     expect(wire).not.toHaveProperty('references')
   })
 
-  it('four regression contracts: exact keys, enum defaults separation, unsupported schema refs raw retention, and absent prompt preservation', () => {
+  it('four contracts: exact keys, enum defaults separation, unsupported schema refs raw retention, and absent prompt preservation', () => {
     // 1. isCanonicalResourceReference exact keys：引用项含 extra 字段时拒绝，防止 parse 丢弃 extra 字段
     const extraKeyRefArgs = {
       prompt: 'test',

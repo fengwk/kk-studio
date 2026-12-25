@@ -437,7 +437,7 @@ describe('ThreadConversationView', () => {
       renderView(bodyRef)
       await flushLayoutFrame()
 
-      // 内层只读区域上报阅读意图不再暂停跟随：展开详情、选择文本都不翻转跟随。
+      // 内层只读区域上报阅读意图不影响跟随：展开详情、选择文本都不翻转跟随。
       dialogue().dispatchEvent(new CustomEvent(TRANSCRIPT_READING_INTENT_EVENT, {
         bubbles: true,
         detail: { source: 'disclosure-toggle' },

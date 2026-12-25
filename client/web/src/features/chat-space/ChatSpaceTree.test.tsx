@@ -57,7 +57,7 @@ describe('ChatSpaceTree', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  // 意图：目录项重命名统一通过回调触发外层弹窗（菜单 / F2 / r），不再渲染行内输入框；分支行忽略重命名热键。
+  // 意图：目录项重命名统一通过回调触发外层弹窗（菜单 / F2 / r），不渲染行内输入框；分支行忽略重命名热键。
   it('delegates rename to callback via menu, F2, and r without rendering inline inputs', () => {
     const rename = vi.fn()
     const threadRow: TreeRow = { id: 't-1', kind: 'thread', name: 'main', parentId: 's-1', level: 2, children: [] }

@@ -25,7 +25,7 @@ const MODEL_B = '22222222-2222-4222-8222-222222222222'
 
 /**
  * 压缩卡的生命周期：卡片随 TURN_START 出现，状态只由 ASSISTANT_ERROR、COMPACTION 与匹配的
- * TURN_END 决定；失败与停止不再隐藏，而是显示原因并提供重新压缩入口。
+ * TURN_END 决定；失败与停止显示原因并提供重新压缩入口。
  */
 describe('compaction summary projection', () => {
   const buildThreadTimeline = buildCompactionTimeline
@@ -206,7 +206,7 @@ describe('compaction summary projection', () => {
     expect(compactionCards(timeline.messages)).toMatchObject([
       { compaction: { state: 'failed', errorCode: 'COMPACTION_OUTPUT_TRUNCATED' } },
     ])
-    // 回合内的失败审计只进入卡片事实，不再产生独立的 assistant error 块。
+    // 回合内的失败审计只进入卡片事实，不产生独立的 assistant error 块。
     expect(timeline.messages.some((message) => message.role === 'assistant')).toBe(false)
   })
 

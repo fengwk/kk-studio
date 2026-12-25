@@ -63,7 +63,7 @@ export interface UseIdeClaimReconciliationOptions {
  * IDE 视图恢复与绑定状态机。
  *
  * <p>热路径仅需单次阻塞 WS ACK（`ide-use` -> `ide-use-accepted` 写入 `intentRevision`）
- * 与单次 `PUT /views/{viewId}`，不再前置 GET；尚未持久化 `intentRevision` 的 `create` /
+ * 与单次 `PUT /views/{viewId}`（无前置 GET）；尚未持久化 `intentRevision` 的 `create` /
  * `resume` 跨连接保留原操作与 `claimId` 重新登记 ACK，已持久化 `intentRevision` 或已处于
  * `recover` 则在新连接转入只读 `recover`，已知原视图只发 `resume`，绝不自动创建替代窗口。
  */

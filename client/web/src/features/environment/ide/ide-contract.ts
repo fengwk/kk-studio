@@ -19,7 +19,7 @@ export function isIdeProtocolError(error: unknown): error is IdeProtocolError {
   return error instanceof IdeProtocolError
 }
 
-/** 内部规范视图：无目录用缺省表达，不再保留 null。 */
+/** 内部规范视图：无目录时 directory 为 undefined。 */
 export type IdeNormalizedView = Omit<EnvironmentIdeViewDTO, 'directory'> & {
   directory?: string
 }

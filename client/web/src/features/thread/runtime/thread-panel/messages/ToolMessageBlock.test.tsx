@@ -787,7 +787,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(container.querySelector('.thread-tool-preview-body.is-write')).toBeNull()
     expect(screen.getByText('… 上方还有 4 行')).toBeInTheDocument()
 
-    // 完整冻结 diff 由 Header 的 chevron 打开，不再叠一份正文。
+    // 完整冻结 diff 由 Header 的 chevron 展开查看。
     await user.click(expandButton()!)
     expect(container.querySelector('.thread-tool-details .thread-tool-preview-body')?.textContent)
       .toBe(diff)

@@ -214,7 +214,7 @@ describe('useCatalogPageController', () => {
     expect(result.current.agentPanelProps.agents).toHaveLength(1)
   })
 
-  // 删除失败发生在确认弹窗内：错误随弹窗就地呈现，页面横幅不再承担它。
+  // 删除失败发生在确认弹窗内：错误随弹窗就地呈现，不写入页面横幅。
   it('keeps a failed Agent delete inside its confirm modal instead of the page banner', async () => {
     vi.mocked(agentService.deleteAgent).mockRejectedValue(
       new ApiError('Conflict', 409),
