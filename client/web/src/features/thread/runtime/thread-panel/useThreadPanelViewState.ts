@@ -15,6 +15,17 @@ interface MainViewScrollPositions {
  * （都是 ""），只有按目标稳定字段区分身份，才能在换绑目标时整体重置，而不是复用上一份
  * 草稿的 Debug 模式与选中行。身份变化即重置模式、选中行与两套滚动位置。
  */
+/** 事件行选中入口：先关闭历史请求预览，再更新选中行；再次点击当前行也会离开预览。 */
+export function selectEventAndDismissPreview(
+  selectEvent: (eventId: string | null) => void,
+  dismissPreview: () => void,
+): (eventId: string | null) => void {
+  return (eventId) => {
+    dismissPreview()
+    selectEvent(eventId)
+  }
+}
+
 export function useThreadPanelViewState(
   viewKey: string,
   transcriptBodyRef: RefObject<HTMLDivElement | null>,

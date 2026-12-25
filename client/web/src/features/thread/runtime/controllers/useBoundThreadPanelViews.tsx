@@ -5,6 +5,7 @@ import {
   useThreadPanelViewState,
   type ThreadPanelMainView,
 } from '@/features/thread/runtime/thread-panel'
+import { selectEventAndDismissPreview } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
 import { useRequestSummary, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useRequestSummary'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 
@@ -72,7 +73,7 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
         <ThreadEventView
           events={controller.events}
           selectedEventId={selectedEventId}
-          onSelectedEventIdChange={selectEvent}
+          onSelectedEventIdChange={selectEventAndDismissPreview(selectEvent, historicalPreview.dismiss)}
           bodyRef={eventsBodyRef}
           initialScrollTop={initialEventsScrollTop}
           summary={summary}
