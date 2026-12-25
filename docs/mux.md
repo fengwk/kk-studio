@@ -2,7 +2,7 @@
 
 Mux 让多项业务共用一条连接。例如，Daemon 向 Server 发送心跳时，同一连接上可能正在中继大文件。两者各用一条逻辑流，分别控制可发送的数据量，调度器优先发送控制消息。
 
-[`server/mux`](../server/mux/pom.xml) 定义了一套自定义多路复用线协议：在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
+[`server/mux`](../server/mux/pom.xml) 定义了一套自定义多路复用线协议：在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出每侧最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
 
 > **职责边界**：Mux 只负责记录定界、可选加密、开流关流、流控与优先级调度，**不解释业务语义**；某条流关闭不代表业务成功，业务结果始终由上层协议回执判定。
 

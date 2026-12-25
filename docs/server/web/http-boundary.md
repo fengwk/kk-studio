@@ -27,9 +27,9 @@ flowchart TD
 HTTP 请求进入 Server 后，先在最前置过滤器完成 Origin（协议 + 主机 + 端口）隔离，再进入各自专属路径：
 
 1. **独立 IDE 源隔离（安全防串读）**：托管 IDE 运行在独立 Origin 上（公网 HTTPS 用同站不同子域名；局域网 IP 或本机 HTTP 用同主机不同端口），隔离两个页面的脚本访问。Cookie 不按端口隔离，IDE 网关向宿主机代理请求时不能转发主站登录 Cookie。
-   - **独立 IDE 源**：由 IDE 独立源网关独占处理。VS Code 核心静态文件（`/ide-static/**`，打包在 Server 的 `ide-static/` 目录）由 Server 本地直接返回并长期不可变缓存，视图入口页与宿主扩展（`/ide/**`）经 `ide-http` 代理到目标 Environment，其余路径与 WebSocket 升级一律拒绝。
+   - **独立 IDE 源**：由 IDE 独立源网关独占处理。VS Code 核心静态文件（`/ide-static/<ver>/lib/vscode/**`，打包在 Server 的 `ide-static/` 目录）由 Server 本地直接返回并长期不可变缓存，视图入口页与宿主扩展（`/ide/**`）经 `ide-http` 代理到目标 Environment，其余路径与 WebSocket 升级一律拒绝。
    - **主站源**：直接拒绝任何 `/ide/**` 与 `/ide-static/**` 请求（返回 404）。
-2. **主站 Frontend 编译产物托管**：打入 `static/` 的前端构建产物不经过接口认证与 JSON 解析。带内容哈希的 `/assets/**` 资源设置长期不可变缓存，入口页 `index.html` 要求缓存复用前重新验证（`no-cache`）；刷新任意前端子路由（排除接口、长连接与探针）统一回落到 `index.html`，确保版本升级后浏览器不会用旧入口页请求已删除的静态文件。
+2. **主站 Frontend 编译产物托管**：打入 `static/` 的前端构建产物不经过接口认证与 JSON 解析。带内容哈希的 `/assets/**` 资源设置长期不可变缓存，入口页 `index.html` 要求缓存复用前重新验证（`no-cache`）；刷新任意前端子路由（排除接口、长连接、探针、IDE 与内部路径）统一回落到 `index.html`，确保版本升级后浏览器不会用旧入口页请求已删除的静态文件。
 3. **主站业务接口认证与防缓存**：所有 `/api/**` 响应强制标记 `no-store`，防止敏感数据进入浏览器或中间代理缓存。除宿主机无登录安装脚本与一次性绑定码接口外，所有写操作与 `/ws/client` 握手必须先通过精确 `Origin` 校验，登录请求通过同源检查即可进入登录处理，其余请求再校验会话 Cookie 和路径要求的角色。
 
 ## 严格 JSON 校验与乐观锁

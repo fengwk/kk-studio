@@ -8,7 +8,7 @@
 | --- | --- |
 | **插件目录与实例缓存** | 冻结启动期插件与画布函数目录；按 `(ownerUserId, pluginId)` 有界缓存实例，默认 `max-entries = 128`、`idle-timeout = PT5M`，每 **1 分钟**回收空闲实例；监听 `plugin_changed` 仅唤醒凭据刷新 |
 | **执行内核与驱动装配** | 装配 Builtin / Local 双驱动、持久化与锁、内置工具目录、插件资源网关、执行处理器、租约心跳、退出确认日志、本地优先实时总线与 Daemon 会话监听（异实例接管时令旧 IDE 代次返回空正文 HTTP 409） |
-| **产品调度与监听** | 装配 Canvas 函数调度器、ChatSpace 定时排期调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读快照并同步本节点 Daemon 服务端 |
+| **产品调度与监听** | 装配 Canvas 函数调度器、ChatSpace 定时排期调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读并更新共享快照，本节点 Daemon 服务端通过快照提供方按需读取最新设置 |
 
 ## 优雅停机排空契约
 
