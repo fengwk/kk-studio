@@ -694,7 +694,7 @@ export interface ChatSpacePatchDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role */
+/** Java：fun.fengwk.kkstudio.platform.harness.access.ChatSpaceRelations.Role */
 export type ChatSpaceRelationsRole =
   | 'OWNER'
   | 'MEMBER'
