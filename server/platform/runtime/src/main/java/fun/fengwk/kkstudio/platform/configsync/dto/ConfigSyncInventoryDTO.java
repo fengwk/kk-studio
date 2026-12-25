@@ -10,8 +10,6 @@ public class ConfigSyncInventoryDTO {
 
   private List<ConfigSyncItem> items;
 
-  public ConfigSyncInventoryDTO() {}
-
   public ConfigSyncInventoryDTO(List<ConfigSyncItem> items) {
     this.items = items;
   }

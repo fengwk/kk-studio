@@ -80,18 +80,10 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
   private final OpenCliExecutions executions;
 
   public GptImage2CanvasFunctionAdapter(OpenCliSettings settings, OpenCliHubClient client) {
-    this(settings, client, Clock.systemUTC(), Thread::sleep);
-  }
-
-  GptImage2CanvasFunctionAdapter(
-      OpenCliSettings settings,
-      OpenCliHubClient client,
-      Clock clock,
-      OpenCliExecutions.Sleeper sleeper) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.client = Objects.requireNonNull(client, "client");
     uploader = new OpenCliReferenceUploader(client);
-    executions = new OpenCliExecutions(client, PRODUCT, clock, sleeper);
+    executions = new OpenCliExecutions(client, PRODUCT, Clock.systemUTC(), Thread::sleep);
   }
 
   @Override

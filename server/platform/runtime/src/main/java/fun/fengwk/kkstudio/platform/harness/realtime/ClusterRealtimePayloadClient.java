@@ -13,21 +13,12 @@ import java.util.UUID;
 public final class ClusterRealtimePayloadClient implements RealtimePayloadFetcher {
 
   /** Keep the synchronous RPC short enough not to stall the realtime LISTEN delivery path. */
-  public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(2);
+  static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
 
   private final NodeRpc rpc;
-  private final Duration requestTimeout;
 
   public ClusterRealtimePayloadClient(NodeRpc rpc) {
-    this(rpc, DEFAULT_REQUEST_TIMEOUT);
-  }
-
-  ClusterRealtimePayloadClient(NodeRpc rpc, Duration requestTimeout) {
     this.rpc = Objects.requireNonNull(rpc, "rpc");
-    this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
-    if (requestTimeout.isZero() || requestTimeout.isNegative()) {
-      throw new IllegalArgumentException("requestTimeout must be positive");
-    }
   }
 
   /**
@@ -44,7 +35,7 @@ public final class ClusterRealtimePayloadClient implements RealtimePayloadFetche
               originNodeId,
               RealtimePayloadRpc.FETCH,
               new RealtimePayloadRpc.Request(payloadId),
-              requestTimeout);
+              REQUEST_TIMEOUT);
       return response.canonicalJson();
     } catch (NodeRpc.Failure failure) {
       if ("not_found".equals(failure.code())) {

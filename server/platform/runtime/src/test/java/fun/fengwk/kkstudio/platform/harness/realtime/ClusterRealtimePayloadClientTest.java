@@ -31,7 +31,7 @@ class ClusterRealtimePayloadClientTest {
             OWNER,
             RealtimePayloadRpc.FETCH,
             new RealtimePayloadRpc.Request(PAYLOAD),
-            ClusterRealtimePayloadClient.DEFAULT_REQUEST_TIMEOUT))
+            ClusterRealtimePayloadClient.REQUEST_TIMEOUT))
         .thenReturn(new RealtimePayloadRpc.Response(EVENT_JSON));
     ClusterRealtimePayloadClient client = new ClusterRealtimePayloadClient(rpc);
 
@@ -51,7 +51,7 @@ class ClusterRealtimePayloadClientTest {
             OWNER,
             RealtimePayloadRpc.FETCH,
             new RealtimePayloadRpc.Request(PAYLOAD),
-            ClusterRealtimePayloadClient.DEFAULT_REQUEST_TIMEOUT))
+            ClusterRealtimePayloadClient.REQUEST_TIMEOUT))
         .thenThrow(new NodeRpc.Failure("not_found", "missing"));
 
     RealtimePayloadUnavailableException error =
@@ -68,7 +68,7 @@ class ClusterRealtimePayloadClientTest {
             OWNER,
             RealtimePayloadRpc.FETCH,
             new RealtimePayloadRpc.Request(PAYLOAD),
-            ClusterRealtimePayloadClient.DEFAULT_REQUEST_TIMEOUT))
+            ClusterRealtimePayloadClient.REQUEST_TIMEOUT))
         .thenThrow(new IOException("rpc transport failed"));
 
     assertThrows(
@@ -79,7 +79,7 @@ class ClusterRealtimePayloadClientTest {
             OWNER,
             RealtimePayloadRpc.FETCH,
             new RealtimePayloadRpc.Request(PAYLOAD),
-            ClusterRealtimePayloadClient.DEFAULT_REQUEST_TIMEOUT);
+            ClusterRealtimePayloadClient.REQUEST_TIMEOUT);
   }
 
   @Test
@@ -89,7 +89,7 @@ class ClusterRealtimePayloadClientTest {
             OWNER,
             RealtimePayloadRpc.FETCH,
             new RealtimePayloadRpc.Request(PAYLOAD),
-            ClusterRealtimePayloadClient.DEFAULT_REQUEST_TIMEOUT))
+            ClusterRealtimePayloadClient.REQUEST_TIMEOUT))
         .thenThrow(new NodeRpc.Failure("forbidden", "denied"));
 
     assertThrows(

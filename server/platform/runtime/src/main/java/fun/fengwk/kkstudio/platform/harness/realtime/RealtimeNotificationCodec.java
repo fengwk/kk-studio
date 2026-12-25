@@ -28,15 +28,7 @@ public final class RealtimeNotificationCodec {
   private static final Set<String> REFERENCE_FIELDS =
       orderedSet("kind", "originNodeId", "threadId", "payloadId");
 
-  private final RealtimeEventJsonCodec eventCodec;
-
-  public RealtimeNotificationCodec() {
-    this(new RealtimeEventJsonCodec());
-  }
-
-  public RealtimeNotificationCodec(RealtimeEventJsonCodec eventCodec) {
-    this.eventCodec = Objects.requireNonNull(eventCodec, "eventCodec");
-  }
+  private final RealtimeEventJsonCodec eventCodec = new RealtimeEventJsonCodec();
 
   /** 编码 canonical EVENT envelope，并标记产生该事件的节点。 */
   public String encodeEvent(UUID originNodeId, RealtimeEvent event) {

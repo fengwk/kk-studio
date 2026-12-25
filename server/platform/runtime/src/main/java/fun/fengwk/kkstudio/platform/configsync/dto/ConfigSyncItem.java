@@ -16,8 +16,6 @@ public class ConfigSyncItem extends ConfigSyncRef {
 
   private List<ConfigSyncRef> dependencies;
 
-  public ConfigSyncItem() {}
-
   public ConfigSyncItem(ConfigSyncKind kind, String name, List<ConfigSyncRef> dependencies) {
     super(kind, name);
     this.dependencies = dependencies;

@@ -45,15 +45,7 @@ import java.util.Optional;
  */
 public final class ModelRequestMaterializer {
 
-  private final SchemaJsonCodec schemaCodec;
-
-  public ModelRequestMaterializer() {
-    this(new SchemaJsonCodec());
-  }
-
-  ModelRequestMaterializer(SchemaJsonCodec schemaCodec) {
-    this.schemaCodec = Objects.requireNonNull(schemaCodec, "schemaCodec");
-  }
+  private final SchemaJsonCodec schemaCodec = new SchemaJsonCodec();
 
   /**
    * 纯投影一次 Model 请求：压缩执行的创建与结算不在本类发生；分支首条输入由 {@code CompactionChildSpawn} 用共享 {@link

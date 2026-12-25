@@ -35,7 +35,7 @@ public final class OneTimeTicketStore<T> {
     this(new SecureRandom(), Clock.systemUTC(), DEFAULT_TTL);
   }
 
-  public OneTimeTicketStore(SecureRandom random, Clock clock, Duration ttl) {
+  OneTimeTicketStore(SecureRandom random, Clock clock, Duration ttl) {
     this.random = Objects.requireNonNull(random, "random");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.ttl = Objects.requireNonNull(ttl, "ttl");

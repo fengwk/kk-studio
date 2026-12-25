@@ -24,7 +24,7 @@ class RealtimeNotificationCodecTest {
   private static final UUID ORIGIN = id(900L);
 
   private final RealtimeEventJsonCodec eventCodec = new RealtimeEventJsonCodec();
-  private final RealtimeNotificationCodec codec = new RealtimeNotificationCodec(eventCodec);
+  private final RealtimeNotificationCodec codec = new RealtimeNotificationCodec();
 
   /** EVENT 必须嵌入完整 canonical RealtimeEvent 与 origin，重复编码稳定且 decode 不损失事件字段。 */
   @Test

@@ -29,21 +29,12 @@ import java.util.Objects;
 /** Sends IDE metadata commands to the READY owner through one non-retrying node RPC. */
 public class IdeClusterClient {
 
-  public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30);
+  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
   private final NodeRpc rpc;
-  private final Duration requestTimeout;
 
   public IdeClusterClient(NodeRpc rpc) {
-    this(rpc, DEFAULT_REQUEST_TIMEOUT);
-  }
-
-  public IdeClusterClient(NodeRpc rpc, Duration requestTimeout) {
     this.rpc = Objects.requireNonNull(rpc, "rpc");
-    this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
-    if (requestTimeout.isZero() || requestTimeout.isNegative()) {
-      throw new IllegalArgumentException("requestTimeout must be positive");
-    }
   }
 
   public EnvironmentIdeViewDTO openView(
@@ -144,7 +135,7 @@ public class IdeClusterClient {
   private <Q, R> R call(
       ClusterOwnerRoute owner, NodeRpc.Procedure<Q, R> procedure, Q request, boolean mayExecute) {
     try {
-      return rpc.call(owner.nodeInstanceId(), procedure, request, requestTimeout);
+      return rpc.call(owner.nodeInstanceId(), procedure, request, REQUEST_TIMEOUT);
     } catch (NodeRpc.Failure failure) {
       throw mapFailure(failure);
     } catch (NodeRpc.Unavailable failure) {

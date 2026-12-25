@@ -13,8 +13,6 @@ public class ConfigSyncSkipped {
 
   private String reason;
 
-  public ConfigSyncSkipped() {}
-
   public ConfigSyncSkipped(@Nullable ConfigSyncKind kind, String name, String reason) {
     this.kind = kind;
     this.name = name;

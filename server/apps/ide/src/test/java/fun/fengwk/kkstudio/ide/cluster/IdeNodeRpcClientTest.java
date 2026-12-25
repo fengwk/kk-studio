@@ -69,7 +69,7 @@ class IdeNodeRpcClientTest {
             EVENT_NODE,
             IdeBrowserUseRpc.CLAIM_OPEN_INTENT,
             request,
-            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
+            IdeBrowserUseClient.REQUEST_TIMEOUT))
         .thenThrow(transportFailure);
 
     DomainException failure =
@@ -82,7 +82,7 @@ class IdeNodeRpcClientTest {
             EVENT_NODE,
             IdeBrowserUseRpc.CLAIM_OPEN_INTENT,
             request,
-            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT);
+            IdeBrowserUseClient.REQUEST_TIMEOUT);
   }
 
   @Test
@@ -101,7 +101,7 @@ class IdeNodeRpcClientTest {
             EVENT_NODE,
             IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS,
             query,
-            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
+            IdeBrowserUseClient.REQUEST_TIMEOUT))
         .thenReturn(reply);
 
     assertEquals(usage, client.activeBoundProofs(identity, SESSION, USER).orElseThrow());
@@ -113,7 +113,7 @@ class IdeNodeRpcClientTest {
             EVENT_NODE,
             IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS,
             query,
-            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT);
+            IdeBrowserUseClient.REQUEST_TIMEOUT);
 
     DomainException mismatch =
         assertThrows(
@@ -136,7 +136,7 @@ class IdeNodeRpcClientTest {
             EVENT_NODE,
             IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS,
             query,
-            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
+            IdeBrowserUseClient.REQUEST_TIMEOUT))
         .thenReturn(new IdeBrowserUseRpc.ProofReply(true, identity, SESSION, USER, usage));
 
     DomainException failure =

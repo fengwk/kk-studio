@@ -14,36 +14,22 @@ import java.util.UUID;
 /** Routes browser-use admission and proof RPCs directly to their event node without retries. */
 public final class IdeBrowserUseClient {
 
-  public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
+  public static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
   private final NodeRpc rpc;
   private final ClusterNodeRegistry nodeRegistry;
   private final IdeBrowserUseRegistry localRegistry;
   private final UUID localNodeId;
-  private final Duration requestTimeout;
 
   public IdeBrowserUseClient(
       NodeRpc rpc,
       ClusterNodeRegistry nodeRegistry,
       IdeBrowserUseRegistry localRegistry,
       UUID localNodeId) {
-    this(rpc, nodeRegistry, localRegistry, localNodeId, DEFAULT_REQUEST_TIMEOUT);
-  }
-
-  public IdeBrowserUseClient(
-      NodeRpc rpc,
-      ClusterNodeRegistry nodeRegistry,
-      IdeBrowserUseRegistry localRegistry,
-      UUID localNodeId,
-      Duration requestTimeout) {
     this.rpc = Objects.requireNonNull(rpc, "rpc");
     this.nodeRegistry = Objects.requireNonNull(nodeRegistry, "nodeRegistry");
     this.localRegistry = Objects.requireNonNull(localRegistry, "localRegistry");
     this.localNodeId = Objects.requireNonNull(localNodeId, "localNodeId");
-    this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
-    if (requestTimeout.isZero() || requestTimeout.isNegative()) {
-      throw new IllegalArgumentException("requestTimeout must be positive");
-    }
   }
 
   /** Requests a single-use open admission; ambiguous outcomes are never retried. */
@@ -170,7 +156,7 @@ public final class IdeBrowserUseClient {
                 DomainException.unavailable(
                     "IDE_UNAVAILABLE", "browser event node has no live cluster lease"));
     try {
-      return rpc.call(target, procedure, request, requestTimeout);
+      return rpc.call(target, procedure, request, REQUEST_TIMEOUT);
     } catch (NodeRpc.Failure failure) {
       throw mapFailure(failure);
     } catch (NodeRpc.Unavailable failure) {

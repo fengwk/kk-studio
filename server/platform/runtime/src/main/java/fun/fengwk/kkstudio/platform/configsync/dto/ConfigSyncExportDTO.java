@@ -8,8 +8,6 @@ public class ConfigSyncExportDTO {
 
   private String yaml;
 
-  public ConfigSyncExportDTO() {}
-
   public ConfigSyncExportDTO(String yaml) {
     this.yaml = yaml;
   }
