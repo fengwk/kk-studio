@@ -12,8 +12,7 @@ import java.util.List;
  * Resolves prompt-cache behavior from the active wire protocol, endpoint, and model id.
  *
  * <p>{@link PromptCacheState} only states whether Studio can influence the upstream cache; options
- * and default retention keep each protocol's existing encoding contract, and unverified routes are
- * never reported as {@link PromptCacheState#UNSUPPORTED}.
+ * and default retention keep each protocol's existing encoding contract.
  */
 public record PromptCacheCapabilities(
     List<PromptCacheOption> options,

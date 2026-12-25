@@ -2532,13 +2532,11 @@ export type PromptCacheState =
   | 'CONFIGURABLE'
   | 'PROVIDER_MANAGED'
   | 'UNMANAGED'
-  | 'UNSUPPORTED'
 
 export const PROMPT_CACHE_STATE_VALUES: readonly PromptCacheState[] = [
   'CONFIGURABLE',
   'PROVIDER_MANAGED',
   'UNMANAGED',
-  'UNSUPPORTED',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO */

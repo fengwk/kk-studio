@@ -7,9 +7,8 @@ import { newVariantDraft } from '@/features/catalog/ai-resource-draft-primitives
 import type { ModelCapabilitiesDTO, PromptCacheRetention } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 
-// 四种后端缓存状态的说明文案，以及尚未选定 Provider/模型时的提示。
+// 后端缓存状态说明与尚未选定 Provider/模型时的提示。
 const PROVIDER_MANAGED_TEXT = 'Automatic (managed by provider)'
-const UNSUPPORTED_TEXT = 'Prompt caching is not supported'
 const UNKNOWN_TEXT = 'Select a provider and enter a model ID to check prompt caching'
 const API_ERROR = 'Capabilities lookup failed: 502 Bad Gateway'
 
@@ -119,14 +118,6 @@ describe('VariantListEditor model cache state', () => {
     await user.click(old!)
     expect(old).toBeChecked()
     expect(current).toBeChecked()
-  })
-
-  it('explains unsupported caching without offering a select', () => {
-    setLocale('en-US')
-    render(<Editor modelCapabilities={capabilities('UNSUPPORTED')} />)
-
-    expect(screen.getByText(UNSUPPORTED_TEXT)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Prompt Cache Retention 1' })).not.toBeInTheDocument()
   })
 
   it('uses the Chinese provider-managed wording', () => {

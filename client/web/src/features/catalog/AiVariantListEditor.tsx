@@ -11,11 +11,6 @@ import type { ModelCapabilitiesDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import './catalog-form-layout.css'
 
-const cacheStateMessage = {
-  PROVIDER_MANAGED: 'ai.catalog.form.promptCacheProviderManaged',
-  UNSUPPORTED: 'ai.catalog.form.promptCacheUnsupported',
-} as const
-
 export function VariantListEditor({
   label,
   variants,
@@ -47,7 +42,7 @@ export function VariantListEditor({
       ? t('ai.catalog.form.modelCapabilitiesUnavailable')
       : !cacheState
         ? t('ai.catalog.form.promptCachePending')
-        : cacheState === 'CONFIGURABLE' || cacheState === 'UNMANAGED' ? null : t(cacheStateMessage[cacheState])
+        : cacheState === 'PROVIDER_MANAGED' ? t('ai.catalog.form.promptCacheProviderManaged') : null
   const defaultRetention = resolvedCapabilities?.defaultPromptCacheRetention
   const capabilityOptions = resolvedCapabilities?.promptCacheOptions ?? []
   const retentionOptions: SelectOption[] = capabilityOptions.map((option) => ({

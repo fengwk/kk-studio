@@ -803,7 +803,6 @@ export const resourcesCatalog = {
   'ai.catalog.form.promptCacheOptionWriteMultiplier': { 'en-US': 'write ×{{multiplier}}', 'zh-CN': '写入 ×{{multiplier}}' },
   'ai.catalog.form.promptCacheProviderManaged': { 'en-US': 'Automatic (managed by provider)', 'zh-CN': '自动（由提供商管理）' },
   'ai.catalog.form.noCacheOverride': { 'en-US': 'None', 'zh-CN': '无' },
-  'ai.catalog.form.promptCacheUnsupported': { 'en-US': 'Prompt caching is not supported', 'zh-CN': '不支持提示缓存' },
   'ai.catalog.form.promptCachePending': { 'en-US': 'Select a provider and enter a model ID to check prompt caching', 'zh-CN': '选择提供商并填写模型 ID 后查看提示缓存能力' },
   'ai.catalog.form.deleteVariant': {
     'en-US': 'Delete Variant',
