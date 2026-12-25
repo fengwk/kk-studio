@@ -24,7 +24,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesStreamAccumulator;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.time.Duration;
 import java.util.List;
@@ -91,11 +92,15 @@ class OpenAiResponsesReasoningContentReplayTest {
   @ParameterizedTest
   @MethodSource("malformedContentShapes")
   void malformedTerminalReasoningContentRejectedAtCapture(String contentJson) throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
     ProviderException error =
         assertThrows(
             ProviderException.class,
-            () -> accumulator.processEvent(completedWithOutput(secretReasoningItem(contentJson))));
+            () ->
+                ScriptedProvider.respond(
+                    SOURCE,
+                    request(),
+                    new ServerSentEvent(
+                        null, completedWithOutput(secretReasoningItem(contentJson)).toString())));
     assertCaptureRejection(error);
   }
 
@@ -103,16 +108,15 @@ class OpenAiResponsesReasoningContentReplayTest {
   @ParameterizedTest
   @MethodSource("malformedContentShapes")
   void malformedDoneReasoningContentRejectedAtCapture(String contentJson) throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
     ObjectNode done = MAPPER.createObjectNode().put("type", "response.output_item.done");
     done.set("item", secretReasoningItem(contentJson));
     ProviderException error =
-        assertThrows(ProviderException.class, () -> accumulator.processEvent(done));
+        assertThrows(
+            ProviderException.class,
+            () ->
+                ScriptedProvider.respond(
+                    SOURCE, request(), new ServerSentEvent(null, done.toString())));
     assertCaptureRejection(error);
-  }
-
-  private static OpenAiResponsesStreamAccumulator newAccumulator() {
-    return new OpenAiResponsesStreamAccumulator(request(), SOURCE, event -> {});
   }
 
   private static ObjectNode secretReasoningItem(String contentJson) throws Exception {

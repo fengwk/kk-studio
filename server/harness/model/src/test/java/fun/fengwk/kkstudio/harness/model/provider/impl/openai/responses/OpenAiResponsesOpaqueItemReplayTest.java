@@ -31,6 +31,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.time.Duration;
 import java.util.List;
@@ -284,10 +286,11 @@ class OpenAiResponsesOpaqueItemReplayTest {
                 new ProviderMessage(
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("render file")))));
     OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+        new OpenAiResponsesStreamAccumulator(
+            firstRequest, descriptor, new ProviderStreamBridge(new RecordingStreamHandler()));
+    accumulator.handleEvent(
+        null,
+        """
             {"type":"response.completed","response":{"id":"resp_msg_opaque","status":"completed",
              "usage":{"input_tokens":4,"output_tokens":3},"output":[
               {"id":"msg_opaque","type":"message","role":"assistant","status":"completed","content":[
@@ -295,7 +298,7 @@ class OpenAiResponsesOpaqueItemReplayTest {
                 {"type":"image_file","file_id":"file_abc","detail":"high"}
               ]}
             ]}}
-            """));
+            """);
 
     ProviderResponse response = accumulator.finish().response();
     assertEquals("attached ", response.text());

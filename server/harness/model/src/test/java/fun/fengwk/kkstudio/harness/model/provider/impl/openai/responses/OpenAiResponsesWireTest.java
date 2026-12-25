@@ -23,18 +23,18 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -103,36 +103,72 @@ class OpenAiResponsesWireTest {
     // 1. completed -> COMPLETE
     JsonNode compNode = fixture.get("completed");
     OpenAiResponsesStreamAccumulator acc1 =
-        new OpenAiResponsesStreamAccumulator(request(List.of()), createDescriptor(), e -> {});
-    acc1.processEvent(
-        MAPPER.createObjectNode().put("type", "response.created").set("response", compNode));
-    acc1.processEvent(
-        MAPPER.createObjectNode().put("type", "response.completed").set("response", compNode));
+        new OpenAiResponsesStreamAccumulator(
+            request(List.of()),
+            createDescriptor(),
+            new ProviderStreamBridge(new RecordingStreamHandler()));
+    acc1.handleEvent(
+        null,
+        MAPPER
+            .createObjectNode()
+            .put("type", "response.created")
+            .set("response", compNode)
+            .toString());
+    acc1.handleEvent(
+        null,
+        MAPPER
+            .createObjectNode()
+            .put("type", "response.completed")
+            .set("response", compNode)
+            .toString());
     ProviderResponse resp1 = acc1.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp1.stopReason());
 
     // 2. incomplete_max_tokens -> LENGTH
     JsonNode maxTokensNode = fixture.get("incomplete_max_tokens");
     OpenAiResponsesStreamAccumulator acc2 =
-        new OpenAiResponsesStreamAccumulator(request(List.of()), createDescriptor(), e -> {});
-    acc2.processEvent(
-        MAPPER.createObjectNode().put("type", "response.created").set("response", maxTokensNode));
-    acc2.processEvent(
+        new OpenAiResponsesStreamAccumulator(
+            request(List.of()),
+            createDescriptor(),
+            new ProviderStreamBridge(new RecordingStreamHandler()));
+    acc2.handleEvent(
+        null,
+        MAPPER
+            .createObjectNode()
+            .put("type", "response.created")
+            .set("response", maxTokensNode)
+            .toString());
+    acc2.handleEvent(
+        null,
         MAPPER
             .createObjectNode()
             .put("type", "response.incomplete")
-            .set("response", maxTokensNode));
+            .set("response", maxTokensNode)
+            .toString());
     ProviderResponse resp2 = acc2.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp2.stopReason());
 
     // 3. incomplete_content_filter -> FILTERED
     JsonNode filterNode = fixture.get("incomplete_content_filter");
     OpenAiResponsesStreamAccumulator acc3 =
-        new OpenAiResponsesStreamAccumulator(request(List.of()), createDescriptor(), e -> {});
-    acc3.processEvent(
-        MAPPER.createObjectNode().put("type", "response.created").set("response", filterNode));
-    acc3.processEvent(
-        MAPPER.createObjectNode().put("type", "response.incomplete").set("response", filterNode));
+        new OpenAiResponsesStreamAccumulator(
+            request(List.of()),
+            createDescriptor(),
+            new ProviderStreamBridge(new RecordingStreamHandler()));
+    acc3.handleEvent(
+        null,
+        MAPPER
+            .createObjectNode()
+            .put("type", "response.created")
+            .set("response", filterNode)
+            .toString());
+    acc3.handleEvent(
+        null,
+        MAPPER
+            .createObjectNode()
+            .put("type", "response.incomplete")
+            .set("response", filterNode)
+            .toString());
     ProviderResponse resp3 = acc3.finish().response();
     assertEquals(GenerationStopReason.FILTERED, resp3.stopReason());
   }
@@ -144,15 +180,16 @@ class OpenAiResponsesWireTest {
     assertNotNull(in);
     String sseText = new String(in.readAllBytes(), StandardCharsets.UTF_8);
 
-    List<ProviderStreamEvent> events = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator acc =
-        new OpenAiResponsesStreamAccumulator(request(List.of()), createDescriptor(), events::add);
+        new OpenAiResponsesStreamAccumulator(
+            request(List.of()), createDescriptor(), new ProviderStreamBridge(recording));
 
     for (String line : sseText.split("\n")) {
       if (line.startsWith("data: ")) {
         String data = line.substring(6).trim();
         if (!data.isEmpty()) {
-          acc.processEvent(MAPPER.readTree(data));
+          acc.handleEvent(null, data);
         }
       }
     }
@@ -161,7 +198,7 @@ class OpenAiResponsesWireTest {
     assertEquals("The weather is sunny.", resp.text());
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
     assertEquals("resp_stream_test", resp.requestId());
-    assertEquals(7, events.size());
+    assertEquals(7, recording.events().size());
   }
 
   /** 对应 upstream OpenAiResponsesStreamingChatModelPayloadTest：验证输入消息与模型载荷完整构造。 */

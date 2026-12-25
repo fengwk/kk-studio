@@ -20,14 +20,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
@@ -44,10 +42,8 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 /**
@@ -142,37 +138,18 @@ class AnthropicHistoryCacheLiveProbeTest {
   }
 
   private static ProviderCompletion call(
-      AnthropicModelProvider provider, ProviderRequest request, ProbeTransport transport)
-      throws Exception {
-    CountDownLatch done = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> result = new AtomicReference<>();
-    AtomicReference<String> error = new AtomicReference<>();
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            result.set(completion);
-            done.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException failure) {
-            error.set(failure.kind().name());
-            done.countDown();
-          }
-        });
-    if (done.getCount() > 0) {
+      AnthropicModelProvider provider, ProviderRequest request, ProbeTransport transport) {
+    RecordingStreamHandler handler = new RecordingStreamHandler();
+    provider.stream(request, handler);
+    if (handler.completions().isEmpty() && handler.errors().isEmpty()) {
       throw new AssertionError("classification=NO_TERMINAL calls=" + transport.calls);
     }
-    if (error.get() != null) {
-      throw new AssertionError("classification=" + error.get() + " calls=" + transport.calls);
+    if (!handler.errors().isEmpty()) {
+      throw new AssertionError(
+          "classification=" + handler.errors().get(0).kind().name() + " calls=" + transport.calls);
     }
-    assertTrue(result.get() != null, "classification=MISSING_COMPLETION");
-    var usage = result.get().response().usage();
+    ProviderCompletion result = handler.completions().get(0);
+    var usage = result.response().usage();
     System.out.println(
         "group="
             + transport.group
@@ -188,7 +165,7 @@ class AnthropicHistoryCacheLiveProbeTest {
             + usage.cacheWriteTokens()
             + " writeByTtl="
             + usage.cacheWriteByTtl());
-    return result.get();
+    return result;
   }
 
   private static ProviderDescriptor descriptor(String base) {

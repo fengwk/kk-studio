@@ -25,17 +25,15 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -51,14 +49,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 /**
@@ -222,41 +217,15 @@ class AnthropicErrorHandlingTest {
     AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
 
     ProviderRequest request = createTestRequest("anthropic-timeout-test", "claude-3-5-sonnet");
-
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    List<ProviderStreamEvent> events = new CopyOnWriteArrayList<>();
-    CountDownLatch callbackLatch = new CountDownLatch(1);
-
-    modelProvider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            events.add(event);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            callbackLatch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            errorRef.set(error);
-            callbackLatch.countDown();
-          }
-        });
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    modelProvider.stream(request, recordingHandler);
 
     try {
       assertTrue(
-          callbackLatch.await(5, TimeUnit.SECONDS),
-          "stream should trigger timeout callback within 5 seconds");
-      assertNull(completionRef.get(), "onComplete must never be called on timeout");
-      assertTrue(events.isEmpty(), "no events must be delivered on timeout");
+          recordingHandler.completions().isEmpty(), "onComplete must never be called on timeout");
+      assertTrue(recordingHandler.events().isEmpty(), "no events must be delivered on timeout");
 
-      ProviderException error = errorRef.get();
+      ProviderException error = recordingHandler.errors().get(0);
       assertNotNull(error, "onError must be called with ProviderException");
       assertEquals(
           ProviderErrorKind.TRANSIENT, error.kind(), "timeout error kind must be TRANSIENT");
@@ -317,40 +286,17 @@ class AnthropicErrorHandlingTest {
     AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
 
     ProviderRequest request = createTestRequest("anthropic-stream-err", "claude-3-5-sonnet");
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    modelProvider.stream(request, recordingHandler);
 
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    List<ProviderStreamEvent> events = new CopyOnWriteArrayList<>();
-    AtomicInteger errorCount = new AtomicInteger();
-    CountDownLatch errorLatch = new CountDownLatch(1);
+    assertEquals(
+        1, recordingHandler.errors().size(), "onError must be called exactly once (terminal-once)");
+    assertTrue(
+        recordingHandler.completions().isEmpty(), "onComplete must not be called after an error");
+    assertTrue(
+        recordingHandler.events().isEmpty(), "events arriving after error event must be silenced");
 
-    modelProvider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            events.add(event);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            errorCount.incrementAndGet();
-            errorRef.set(error);
-            errorLatch.countDown();
-          }
-        });
-
-    assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "stream should receive error callback");
-    assertEquals(1, errorCount.get(), "onError must be called exactly once (terminal-once)");
-    assertNull(completionRef.get(), "onComplete must not be called after an error");
-    assertTrue(events.isEmpty(), "events arriving after error event must be silenced");
-
-    ProviderException error = errorRef.get();
+    ProviderException error = recordingHandler.errors().get(0);
     assertNotNull(error);
     assertEquals(
         ProviderErrorKind.TRANSIENT, error.kind(), "rate_limit_error in SSE must map to TRANSIENT");
@@ -396,33 +342,12 @@ class AnthropicErrorHandlingTest {
     AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
 
     ProviderRequest request = createTestRequest("anthropic-http-err", "claude-3-5-sonnet");
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    modelProvider.stream(request, recordingHandler);
 
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
-
-    modelProvider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            errorRef.set(error);
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS), "stream should complete with error");
-    assertNull(completionRef.get(), "onComplete must not be called on HTTP 500");
-    ProviderException error = errorRef.get();
+    assertTrue(
+        recordingHandler.completions().isEmpty(), "onComplete must not be called on HTTP 500");
+    ProviderException error = recordingHandler.errors().get(0);
     assertNotNull(error);
     assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
     assertEquals("HTTP 500: " + AnthropicErrorMapper.MSG_TRANSIENT, error.getMessage());

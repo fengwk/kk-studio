@@ -1,8 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -18,16 +17,13 @@ import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -37,16 +33,12 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 测试意图：验证 OpenAI Chat Completions 在复杂网络传输层分片（包括极端 1 字节网络刷新、多字节 UTF-8 跨 chunk、随机 chunk 切分） 以及端到端本地
@@ -157,32 +149,14 @@ class OpenAiChatStreamingDecoderTest {
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
             List.of(),
             ProviderCacheControl.none());
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
 
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
-    assertNotNull(completionRef.get());
-    assertEquals("你好，世界！🌍测试通过。", completionRef.get().response().text());
-    assertEquals(GenerationStopReason.COMPLETE, completionRef.get().response().stopReason());
+    assertFalse(recordingHandler.completions().isEmpty());
+    assertEquals("你好，世界！🌍测试通过。", recordingHandler.completions().get(0).response().text());
+    assertEquals(
+        GenerationStopReason.COMPLETE,
+        recordingHandler.completions().get(0).response().stopReason());
   }
 
   @Test
@@ -232,33 +206,15 @@ class OpenAiChatStreamingDecoderTest {
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
             List.of(),
             ProviderCacheControl.none());
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
 
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
-    assertNotNull(completionRef.get());
-    assertEquals("最终答复。", completionRef.get().response().text());
-    assertEquals("思考中...", completionRef.get().response().thinking());
-    assertEquals(GenerationStopReason.COMPLETE, completionRef.get().response().stopReason());
+    assertFalse(recordingHandler.completions().isEmpty());
+    assertEquals("最终答复。", recordingHandler.completions().get(0).response().text());
+    assertEquals("思考中...", recordingHandler.completions().get(0).response().thinking());
+    assertEquals(
+        GenerationStopReason.COMPLETE,
+        recordingHandler.completions().get(0).response().stopReason());
   }
 
   @Test
@@ -301,35 +257,14 @@ class OpenAiChatStreamingDecoderTest {
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
             List.of(),
             ProviderCacheControl.none());
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
 
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    List<ProviderStreamEvent> events = new ArrayList<>();
-
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            events.add(event);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
-    assertNotNull(completionRef.get());
-    assertEquals("Hello from HTTP!", completionRef.get().response().text());
-    assertEquals(GenerationStopReason.COMPLETE, completionRef.get().response().stopReason());
-    assertEquals(2, events.size());
+    assertFalse(recordingHandler.completions().isEmpty());
+    assertEquals("Hello from HTTP!", recordingHandler.completions().get(0).response().text());
+    assertEquals(
+        GenerationStopReason.COMPLETE,
+        recordingHandler.completions().get(0).response().stopReason());
+    assertEquals(2, recordingHandler.events().size());
   }
 }

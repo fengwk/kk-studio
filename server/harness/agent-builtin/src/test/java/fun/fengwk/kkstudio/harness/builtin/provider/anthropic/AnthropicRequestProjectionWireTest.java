@@ -61,8 +61,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicEncodedRequest;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicRequestEncoder;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -81,7 +80,6 @@ class AnthropicRequestProjectionWireTest {
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
   private static final String SYSTEM_INSTRUCTION = "Test system instruction.";
 
-  private final AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
   private final ProviderDescriptor descriptor =
       new ProviderDescriptor(
           "test-anthropic",
@@ -128,15 +126,15 @@ class AnthropicRequestProjectionWireTest {
             (List.of(userAgentMsg, asstAgentMsg))
                 .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
-    // 4. 构造下一轮的新请求并交由 AnthropicRequestEncoder 编码
+    // 4. 构造下一轮的新请求并编码
     ProviderRequest nextRoundRequest =
         request(defaultVariant(), projectedMessages, List.of(), ProviderCacheControl.none());
 
-    AnthropicEncodedRequest encoded = encoder.encode(nextRoundRequest, descriptor);
+    byte[] encoded = ScriptedProvider.requestBody(descriptor, nextRoundRequest);
     assertNotNull(encoded);
 
     // 5. 断言下一轮不会报 INVALID_REQUEST，且 assistant diagnostic 被安全降级为普通 text block，文本严格等于 codec JSON
-    JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
+    JsonNode root = MAPPER.readTree(encoded);
     JsonNode assistantContent = root.path("messages").get(1).path("content");
     assertEquals(2, assistantContent.size());
 
@@ -159,7 +157,7 @@ class AnthropicRequestProjectionWireTest {
 
   /**
    * 测试意图：Anthropic ProviderOpaqueBlock 携带原生 data 与 signature 时，经 BuiltinHistoryPayloadMapper、
-   * HistoryEntryPayloadJsonCodec、ModelRequestMaterializer 与 AnthropicRequestEncoder 完整往返后无损写回。
+   * HistoryEntryPayloadJsonCodec、ModelRequestMaterializer 与请求编码器完整往返后无损写回。
    */
   @Test
   void opaqueBlockWithDataAndSignatureSurvivesDurableCodecAndNextTurnWire() throws IOException {
@@ -228,7 +226,7 @@ class AnthropicRequestProjectionWireTest {
         new ModelRequestMaterializer()
             .materialize(
                 path, request(new ModelVariant("default", null, PromptCacheRetention.NONE, null)));
-    JsonNode wire = MAPPER.readTree(encoder.encode(materialized, descriptor).bodyUtf8Bytes());
+    JsonNode wire = MAPPER.readTree(ScriptedProvider.requestBody(descriptor, materialized));
     JsonNode assistantContent = wire.path("messages").get(1).path("content");
 
     assertEquals(2, assistantContent.size());
@@ -385,7 +383,7 @@ class AnthropicRequestProjectionWireTest {
     ProviderRequest request =
         new ModelRequestMaterializer()
             .materialize(new EntryPath(entries), request(defaultVariant()));
-    JsonNode wire = MAPPER.readTree(encoder.encode(request, descriptor).bodyUtf8Bytes());
+    JsonNode wire = MAPPER.readTree(ScriptedProvider.requestBody(descriptor, request));
 
     JsonNode messages = wire.path("messages");
     // summary wrapper + retained user + retained assistant(thinking 已移除) + new user + new
@@ -421,7 +419,7 @@ class AnthropicRequestProjectionWireTest {
   private JsonNode cacheWire(EntryPath path) throws IOException {
     ProviderRequest request =
         new ModelRequestMaterializer().materialize(path, request(longCacheVariant()));
-    return MAPPER.readTree(encoder.encode(request, descriptor).bodyUtf8Bytes());
+    return MAPPER.readTree(ScriptedProvider.requestBody(descriptor, request));
   }
 
   private static JsonNode withoutCacheMarkers(JsonNode message) {

@@ -30,6 +30,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.time.Duration;
 import java.util.List;
@@ -112,20 +114,22 @@ class OpenAiResponsesLosslessItemReplayTest {
   private ProviderCompletion accumulateTerminalItems(String... terminalItemJsons) throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            request(List.of(userMessage())), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_lossless\"}}"));
+            request(List.of(userMessage())),
+            createDescriptor(),
+            new ProviderStreamBridge(new RecordingStreamHandler()));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_lossless\"}}");
     StringBuilder output = new StringBuilder("[");
     for (int i = 0; i < terminalItemJsons.length; i++) {
       output.append(i == 0 ? "" : ",").append(terminalItemJsons[i]);
     }
     output.append("]");
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_lossless\","
-                + "\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},\"output\":"
-                + output
-                + "}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_lossless\","
+            + "\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},\"output\":"
+            + output
+            + "}}");
     return accumulator.finish();
   }
 
@@ -353,21 +357,23 @@ class OpenAiResponsesLosslessItemReplayTest {
   void streamedEncryptedReasoningIsStillRetainedInLosslessReplay() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            request(List.of(userMessage())), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_enc\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\","
-                + "\"encrypted_content\":\"enc_stream\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"check the weather\"}]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_enc\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"check the weather\"}]}]}}"));
+            request(List.of(userMessage())),
+            createDescriptor(),
+            new ProviderStreamBridge(new RecordingStreamHandler()));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_enc\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\","
+            + "\"encrypted_content\":\"enc_stream\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"check the weather\"}]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_enc\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"check the weather\"}]}]}}");
 
     ProviderThinkingBlock thinking =
         (ProviderThinkingBlock) accumulator.finish().response().blocks().getFirst();
@@ -384,29 +390,31 @@ class OpenAiResponsesLosslessItemReplayTest {
   void functionCallArgumentsRepairedFromStreamKeepOfficialFields() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            request(List.of(userMessage())), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_repair\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"status\":\"in_progress\","
-                + "\"call_id\":\"call_1\",\"name\":\"query\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_1\","
-                + "\"arguments\":\"{\\\"q\\\":\\\"Paris\\\"}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"status\":\"completed\","
-                + "\"call_id\":\"call_1\",\"name\":\"query\"}}"));
+            request(List.of(userMessage())),
+            createDescriptor(),
+            new ProviderStreamBridge(new RecordingStreamHandler()));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_repair\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"status\":\"in_progress\","
+            + "\"call_id\":\"call_1\",\"name\":\"query\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_1\","
+            + "\"arguments\":\"{\\\"q\\\":\\\"Paris\\\"}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"status\":\"completed\","
+            + "\"call_id\":\"call_1\",\"name\":\"query\"}}");
     // Terminal omission keeps the streamed tool arguments on its owning block.
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_repair\","
-                + "\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_repair\","
+            + "\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}");
 
     JsonNode expectedItem =
         MAPPER.readTree(

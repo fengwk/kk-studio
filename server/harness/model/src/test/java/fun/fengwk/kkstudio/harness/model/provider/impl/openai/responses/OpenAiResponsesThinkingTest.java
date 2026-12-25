@@ -26,9 +26,10 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -75,36 +76,37 @@ class OpenAiResponsesThinkingTest {
   /** 对应 upstream should_return_reasoning_summary：验证模型推理摘要流式输出与累加。 */
   @Test
   void should_return_reasoning_summary() throws Exception {
-    List<ProviderStreamEvent> events = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     ProviderRequest req = request(List.of());
     OpenAiResponsesStreamAccumulator acc =
-        new OpenAiResponsesStreamAccumulator(req, createDescriptor(), events::add);
+        new OpenAiResponsesStreamAccumulator(
+            req, createDescriptor(), new ProviderStreamBridge(recording));
 
-    acc.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_th\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[]}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Step 1: analyze\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_summary_text.done\",\"output_index\":0,\"summary_index\":0,\"text\":\"Step 1: analyze\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Step 1: analyze\"}]}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_th\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
+    acc.handleEvent(null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_th\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[]}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Step 1: analyze\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_summary_text.done\",\"output_index\":0,\"summary_index\":0,\"text\":\"Step 1: analyze\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Step 1: analyze\"}]}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_th\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}");
 
     ProviderResponse resp = acc.finish().response();
     assertEquals("Step 1: analyze", resp.thinking());
-    assertEquals(1, events.size());
-    assertTrue(events.get(0) instanceof ProviderStreamEvent.ThinkingDelta);
-    assertEquals("Step 1: analyze", ((ProviderStreamEvent.ThinkingDelta) events.get(0)).text());
+    assertEquals(1, recording.events().size());
+    assertTrue(recording.events().get(0) instanceof ProviderStreamEvent.ThinkingDelta);
+    assertEquals(
+        "Step 1: analyze", ((ProviderStreamEvent.ThinkingDelta) recording.events().get(0)).text());
   }
 
   /** 对应 upstream should_not_return_reasoning_summary_when_not_requested：未产生推理输出时 thinking 为空。 */
@@ -112,15 +114,14 @@ class OpenAiResponsesThinkingTest {
   void should_not_return_reasoning_summary_when_not_requested() throws Exception {
     ProviderRequest req = request(List.of());
     OpenAiResponsesStreamAccumulator acc =
-        new OpenAiResponsesStreamAccumulator(req, createDescriptor(), e -> {});
+        new OpenAiResponsesStreamAccumulator(
+            req, createDescriptor(), new ProviderStreamBridge(new RecordingStreamHandler()));
 
-    acc.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_no_th\"}}"));
-    acc.processEvent(
-        MAPPER.readTree("{\"type\":\"response.output_text.delta\",\"delta\":\"Just answer\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_th\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
+    acc.handleEvent(null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_no_th\"}}");
+    acc.handleEvent(null, "{\"type\":\"response.output_text.delta\",\"delta\":\"Just answer\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_th\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}");
 
     ProviderResponse resp = acc.finish().response();
     assertEquals("", resp.thinking());
@@ -146,37 +147,37 @@ class OpenAiResponsesThinkingTest {
     OpenAiResponsesEncodedRequest encReq1 = encoder.encode(req1, desc);
 
     OpenAiResponsesStreamAccumulator acc =
-        new OpenAiResponsesStreamAccumulator(req1, desc, e -> {});
+        new OpenAiResponsesStreamAccumulator(
+            req1, desc, new ProviderStreamBridge(new RecordingStreamHandler()));
 
-    acc.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_enc\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_enc\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_123\",\"summary\":[]}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_enc\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_123\",\"summary\":[]}}"));
+    acc.handleEvent(null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_enc\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_enc\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_123\",\"summary\":[]}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_enc\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_123\",\"summary\":[]}}");
 
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"query\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,\"call_id\":\"call_1\",\"delta\":\"{}\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_1\",\"arguments\":\"{}\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"query\",\"arguments\":\"{}\"}}"));
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"query\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,\"call_id\":\"call_1\",\"delta\":\"{}\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_1\",\"arguments\":\"{}\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"query\",\"arguments\":\"{}\"}}");
 
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_enc\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_enc\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}");
 
     ProviderResponse resp = acc.finish().response();
     assertEquals(2, resp.blocks().size());
@@ -236,25 +237,25 @@ class OpenAiResponsesThinkingTest {
     OpenAiResponsesEncodedRequest encReq1 = encoder.encode(req1, desc);
 
     OpenAiResponsesStreamAccumulator acc =
-        new OpenAiResponsesStreamAccumulator(req1, desc, e -> {});
+        new OpenAiResponsesStreamAccumulator(
+            req1, desc, new ProviderStreamBridge(new RecordingStreamHandler()));
 
-    acc.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_2tools\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_2\",\"type\":\"reasoning\",\"encrypted_content\":\"blob_p\",\"summary\":[]}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"fc_p1\",\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"t1\",\"arguments\":\"{}\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":2,"
-                + "\"item\":{\"id\":\"fc_p2\",\"type\":\"function_call\",\"call_id\":\"c2\",\"name\":\"t2\",\"arguments\":\"{}\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2tools\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
+    acc.handleEvent(null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_2tools\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_2\",\"type\":\"reasoning\",\"encrypted_content\":\"blob_p\",\"summary\":[]}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"fc_p1\",\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"t1\",\"arguments\":\"{}\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":2,"
+            + "\"item\":{\"id\":\"fc_p2\",\"type\":\"function_call\",\"call_id\":\"c2\",\"name\":\"t2\",\"arguments\":\"{}\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2tools\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}");
 
     ProviderResponse response = acc.finish().response();
     assertEquals(3, response.blocks().size());
@@ -301,47 +302,47 @@ class OpenAiResponsesThinkingTest {
     OpenAiResponsesEncodedRequest encReq1 = encoder.encode(req1, desc);
 
     OpenAiResponsesStreamAccumulator acc =
-        new OpenAiResponsesStreamAccumulator(req1, desc, e -> {});
+        new OpenAiResponsesStreamAccumulator(
+            req1, desc, new ProviderStreamBridge(new RecordingStreamHandler()));
 
     // 1. 流式阶段：created -> reasoning added -> summary delta -> reasoning output_item.done (带
     // encrypted_content)
-    acc.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_asym\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_asym_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_asym_999\",\"summary\":[]}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Deliberating deeply\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_asym_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_asym_999\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"Deliberating deeply\"}]}}"));
+    acc.handleEvent(null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_asym\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_asym_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_asym_999\",\"summary\":[]}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Deliberating deeply\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_asym_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_blob_asym_999\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"Deliberating deeply\"}]}}");
 
     // 2. 工具调用阶段：added -> arguments.done -> output_item.done
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"fc_asym\",\"type\":\"function_call\",\"call_id\":\"call_asym\",\"name\":\"do_search\"}}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_asym\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}"));
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"fc_asym\",\"type\":\"function_call\",\"call_id\":\"call_asym\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}}"));
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"fc_asym\",\"type\":\"function_call\",\"call_id\":\"call_asym\",\"name\":\"do_search\"}}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_asym\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}");
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"fc_asym\",\"type\":\"function_call\",\"call_id\":\"call_asym\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}}");
 
     // 3. 终态 completed：显式提供 output 数组，包含同 id + summary 的 reasoning，但省略 encrypted_content！
-    acc.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_asym\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":["
-                + "{\"type\":\"reasoning\",\"id\":\"rs_asym_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Deliberating deeply\"}]},"
-                + "{\"type\":\"function_call\",\"id\":\"fc_asym\",\"call_id\":\"call_asym\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}"
-                + "]}}"));
+    acc.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_asym\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":["
+            + "{\"type\":\"reasoning\",\"id\":\"rs_asym_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Deliberating deeply\"}]},"
+            + "{\"type\":\"function_call\",\"id\":\"fc_asym\",\"call_id\":\"call_asym\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}"
+            + "]}}");
 
     ProviderResponse resp = acc.finish().response();
     assertEquals("Deliberating deeply", resp.thinking());

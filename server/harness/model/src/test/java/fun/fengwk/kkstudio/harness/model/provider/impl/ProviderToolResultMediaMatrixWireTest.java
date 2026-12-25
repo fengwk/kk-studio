@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAudioBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDocumentBlock;
@@ -34,8 +33,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
@@ -120,33 +117,6 @@ class ProviderToolResultMediaMatrixWireTest {
       this.basePath = basePath;
       this.modelId = modelId;
       this.providerType = providerType;
-    }
-  }
-
-  private static final class RecordingHandler implements ProviderStreamHandler {
-    private final CountDownLatch terminal = new CountDownLatch(1);
-    private final AtomicReference<ProviderException> error = new AtomicReference<>();
-
-    @Override
-    public void onEvent(ProviderStreamEvent event) {}
-
-    @Override
-    public void onComplete(ProviderCompletion completion) {
-      terminal.countDown();
-    }
-
-    @Override
-    public void onError(ProviderException error) {
-      this.error.compareAndSet(null, error);
-      terminal.countDown();
-    }
-
-    void awaitTerminal() throws InterruptedException {
-      terminal.await(10, TimeUnit.SECONDS);
-    }
-
-    ProviderException error() {
-      return error.get();
     }
   }
 
@@ -237,12 +207,11 @@ class ProviderToolResultMediaMatrixWireTest {
         "declared capability must equal the authoritative tool result matrix");
 
     ModelProvider provider = adapter.create(descriptorFor(protocol));
-    RecordingHandler handler = new RecordingHandler();
+    RecordingStreamHandler handler = new RecordingStreamHandler();
     provider.stream(request(protocol, modality), handler);
 
     if (!declared) {
-      handler.awaitTerminal();
-      ProviderException error = handler.error();
+      ProviderException error = handler.errors().get(0);
       assertNotNull(error, "unsupported tool result modality must fail explicitly");
       assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
       assertNotNull(error.getMessage());

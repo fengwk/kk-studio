@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
@@ -30,7 +29,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Consumer;
 
 /**
  * OpenAI Responses SSE 流式事件状态机与响应累积器。
@@ -41,7 +39,7 @@ import java.util.function.Consumer;
  * <p>每条 transport 帧在进入状态机之前先经 {@link ProviderStreamBridge#emitProtocolEvent} exactly-once
  * 上报原生事实；原生帧不进入 durable checkpoint、realtime 增量或任何内容缓冲。
  */
-public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
+final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
 
   private static final Set<String> KNOWN_SSE_EVENTS =
       Set.of(
@@ -93,32 +91,7 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
     this.blockBuilder = new OpenAiResponsesResponseBlocks(descriptor, request.model().modelId());
   }
 
-  public OpenAiResponsesStreamAccumulator(
-      ProviderRequest request,
-      ProviderDescriptor descriptor,
-      Consumer<ProviderStreamEvent> eventConsumer) {
-    this(request, descriptor, createBridge(eventConsumer));
-  }
-
-  private static ProviderStreamBridge createBridge(Consumer<ProviderStreamEvent> eventConsumer) {
-    return new ProviderStreamBridge(
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            if (eventConsumer != null) {
-              eventConsumer.accept(event);
-            }
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {}
-
-          @Override
-          public void onError(ProviderException error) {}
-        });
-  }
-
-  public void handleEvent(String eventName, String data) {
+  void handleEvent(String eventName, String data) {
     if (bridge.isClosed()) {
       return;
     }
@@ -163,10 +136,7 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
     return new ProviderProtocolEvent(UNKNOWN_PROTOCOL_EVENT_TYPE, payload);
   }
 
-  public void processEvent(JsonNode node) {
-    if (node == null || !node.isObject()) {
-      return;
-    }
+  private void processEvent(JsonNode node) {
     String type = node.path("type").asString("");
 
     if ("response.failed".equals(type) || "response.error".equals(type) || "error".equals(type)) {
@@ -351,7 +321,7 @@ public final class OpenAiResponsesStreamAccumulator extends ProviderStreamState 
     }
   }
 
-  public ProviderCompletion finish() {
+  ProviderCompletion finish() {
     if (finishedCompletion != null) {
       return finishedCompletion;
     }

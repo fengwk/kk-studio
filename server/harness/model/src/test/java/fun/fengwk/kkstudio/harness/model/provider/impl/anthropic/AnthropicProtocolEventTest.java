@@ -46,11 +46,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -251,7 +249,6 @@ class AnthropicProtocolEventTest {
       AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "key");
       adapter.create(localDescriptor).stream(request, handler);
 
-      assertTrue(handler.await(5, TimeUnit.SECONDS), "stream must terminate");
       assertEquals(
           List.of(
               "message_start",
@@ -364,11 +361,6 @@ class AnthropicProtocolEventTest {
     final List<String> ordered = Collections.synchronizedList(new ArrayList<>());
     final AtomicReference<ProviderCompletion> completion = new AtomicReference<>();
     final AtomicReference<ProviderException> error = new AtomicReference<>();
-    private final CountDownLatch terminal = new CountDownLatch(1);
-
-    boolean await(long timeout, TimeUnit unit) throws InterruptedException {
-      return terminal.await(timeout, unit);
-    }
 
     @Override
     public void onProtocolEvent(ProviderProtocolEvent event) {
@@ -386,14 +378,12 @@ class AnthropicProtocolEventTest {
     public void onComplete(ProviderCompletion completion) {
       this.completion.set(completion);
       ordered.add("complete");
-      terminal.countDown();
     }
 
     @Override
     public void onError(ProviderException error) {
       this.error.set(error);
       ordered.add("error");
-      terminal.countDown();
     }
   }
 }

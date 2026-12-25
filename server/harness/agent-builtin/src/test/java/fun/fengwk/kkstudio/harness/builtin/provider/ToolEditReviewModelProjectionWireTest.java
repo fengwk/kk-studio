@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.provider;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -22,16 +21,11 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 
 import java.time.Duration;
 import java.util.List;
@@ -40,7 +34,6 @@ import java.util.Set;
 class ToolEditReviewModelProjectionWireTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
-  private static final String API_KEY = "test-api-key";
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10));
 
@@ -58,29 +51,18 @@ class ToolEditReviewModelProjectionWireTest {
           + "\"}}";
   private static final String EDIT_OUTPUT_TEXT = "File edited successfully. Replacements: 1.";
 
-  private interface AdapterFactory {
-    ProviderAdapter create(HttpSseTransport transport, String apiKey);
-  }
-
   private enum Protocol {
-    OPENAI_CHAT("openai-chat", ProviderType.OPENAI, OpenAiChatProviderAdapter::new),
-    OPENAI_RESPONSES(
-        "openai-responses", ProviderType.OPENAI_RESPONSES, OpenAiResponsesProviderAdapter::new),
-    ANTHROPIC("anthropic", ProviderType.ANTHROPIC, AnthropicProviderAdapter::new),
-    GEMINI("gemini", ProviderType.GOOGLE, GeminiProviderAdapter::new);
+    OPENAI_CHAT("openai-chat", ProviderType.OPENAI),
+    OPENAI_RESPONSES("openai-responses", ProviderType.OPENAI_RESPONSES),
+    ANTHROPIC("anthropic", ProviderType.ANTHROPIC),
+    GEMINI("gemini", ProviderType.GOOGLE);
 
     private final String label;
     private final ProviderType providerType;
-    private final AdapterFactory adapterFactory;
 
-    Protocol(String label, ProviderType providerType, AdapterFactory adapterFactory) {
+    Protocol(String label, ProviderType providerType) {
       this.label = label;
       this.providerType = providerType;
-      this.adapterFactory = adapterFactory;
-    }
-
-    ProviderAdapter createAdapter(HttpSseTransport transport) {
-      return adapterFactory.create(transport, API_KEY);
     }
 
     ModelDescriptor model() {
@@ -174,11 +156,8 @@ class ToolEditReviewModelProjectionWireTest {
 
   private void verifyWireAcrossFourProtocols(List<ProviderMessage> messages) throws Exception {
     for (Protocol protocol : Protocol.values()) {
-      ProviderAdapter adapter = protocol.createAdapter(transport());
       ProviderRequest request = request(protocol.model(), messages);
-      JsonNode wire =
-          MAPPER.readTree(
-              ProviderRequestEncodingSupport.encode(adapter, request, protocol.descriptor()));
+      JsonNode wire = MAPPER.readTree(ScriptedProvider.requestBody(protocol.descriptor(), request));
 
       assertWireRequirements(wire, protocol.name());
       assertNativeSpecificStructure(wire, protocol);
@@ -270,10 +249,6 @@ class ToolEditReviewModelProjectionWireTest {
       index += needle.length();
     }
     return count;
-  }
-
-  private static HttpSseTransport transport() {
-    return mock(HttpSseTransport.class);
   }
 
   private static ProviderRequest request(ModelDescriptor model, List<ProviderMessage> messages) {

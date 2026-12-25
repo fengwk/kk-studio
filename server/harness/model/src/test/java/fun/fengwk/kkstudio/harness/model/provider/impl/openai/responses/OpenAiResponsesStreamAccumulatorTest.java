@@ -26,17 +26,16 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -47,6 +46,13 @@ import java.util.Set;
 class OpenAiResponsesStreamAccumulatorTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
+
+  private OpenAiResponsesStreamAccumulator newAccumulator() {
+    return new OpenAiResponsesStreamAccumulator(
+        createRequest(),
+        createDescriptor(),
+        new ProviderStreamBridge(new RecordingStreamHandler()));
+  }
 
   private ProviderDescriptor createDescriptor() {
     return new ProviderDescriptor(
@@ -80,39 +86,39 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证正常文本流式生成完整生命周期。 */
   @Test
   void test_normalTextStreamAccumulation() throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_123\",\"service_tier\":\"default\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.content_part.added\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hello\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\" World\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.done\",\"output_index\":0,\"content_index\":0,\"text\":\"Hello World\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello World\"}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_123\",\"service_tier\":\"default\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.content_part.added\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hello\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\" World\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.done\",\"output_index\":0,\"content_index\":0,\"text\":\"Hello World\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello World\"}]}}");
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_123\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"total_tokens\":150,"
             + "\"input_tokens_details\":{\"cached_tokens\":30,\"cache_write_tokens\":10},"
             + "\"output_tokens_details\":{\"reasoning_tokens\":20}}}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals("Hello World", resp.text());
@@ -138,57 +144,58 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertTrue(textBlock.providerBlockData().itemStart());
 
     // 验证事件分发
-    assertEquals(2, emittedEvents.size());
-    assertTrue(emittedEvents.get(0) instanceof ProviderStreamEvent.TextDelta);
-    assertEquals("Hello", ((ProviderStreamEvent.TextDelta) emittedEvents.get(0)).text());
-    assertEquals(" World", ((ProviderStreamEvent.TextDelta) emittedEvents.get(1)).text());
+    assertEquals(2, recording.events().size());
+    assertTrue(recording.events().get(0) instanceof ProviderStreamEvent.TextDelta);
+    assertEquals("Hello", ((ProviderStreamEvent.TextDelta) recording.events().get(0)).text());
+    assertEquals(" World", ((ProviderStreamEvent.TextDelta) recording.events().get(1)).text());
   }
 
   /** 意图：refusal 是正常完成的可见助手文本，终态不得与流式 delta 重复，且保留 block 元数据。 */
   @Test
   void test_refusalStreamProducesVisibleCompletedTextWithoutDuplication() throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_refusal\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"msg_refusal\",\"type\":\"message\",\"role\":\"assistant\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.refusal.delta\",\"item_id\":\"msg_refusal\","
-                + "\"output_index\":0,\"content_index\":0,\"delta\":\"I cannot\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.refusal.delta\",\"item_id\":\"msg_refusal\","
-                + "\"output_index\":0,\"content_index\":0,\"delta\":\" help with that.\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.refusal.done\",\"item_id\":\"msg_refusal\","
-                + "\"output_index\":0,\"content_index\":0,\"refusal\":\"I cannot help with that.\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"msg_refusal\",\"type\":\"message\",\"role\":\"assistant\","
-                + "\"content\":[{\"type\":\"refusal\",\"refusal\":\"I cannot help with that.\"}]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_refusal\","
-                + "\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"id\":\"msg_refusal\","
-                + "\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"refusal\","
-                + "\"refusal\":\"I cannot help with that.\"}]}]}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_refusal\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"msg_refusal\",\"type\":\"message\",\"role\":\"assistant\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.refusal.delta\",\"item_id\":\"msg_refusal\","
+            + "\"output_index\":0,\"content_index\":0,\"delta\":\"I cannot\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.refusal.delta\",\"item_id\":\"msg_refusal\","
+            + "\"output_index\":0,\"content_index\":0,\"delta\":\" help with that.\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.refusal.done\",\"item_id\":\"msg_refusal\","
+            + "\"output_index\":0,\"content_index\":0,\"refusal\":\"I cannot help with that.\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"msg_refusal\",\"type\":\"message\",\"role\":\"assistant\","
+            + "\"content\":[{\"type\":\"refusal\",\"refusal\":\"I cannot help with that.\"}]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_refusal\","
+            + "\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"id\":\"msg_refusal\","
+            + "\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"refusal\","
+            + "\"refusal\":\"I cannot help with that.\"}]}]}}");
 
     ProviderResponse response = accumulator.finish().response();
     assertEquals("I cannot help with that.", response.text());
     assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
-    assertEquals(2, emittedEvents.size());
-    assertEquals("I cannot", ((ProviderStreamEvent.TextDelta) emittedEvents.get(0)).text());
-    assertEquals(" help with that.", ((ProviderStreamEvent.TextDelta) emittedEvents.get(1)).text());
+    assertEquals(2, recording.events().size());
+    assertEquals("I cannot", ((ProviderStreamEvent.TextDelta) recording.events().get(0)).text());
+    assertEquals(
+        " help with that.", ((ProviderStreamEvent.TextDelta) recording.events().get(1)).text());
 
     ProviderTextBlock refusalBlock = (ProviderTextBlock) response.blocks().get(0);
     assertEquals("I cannot help with that.", refusalBlock.text());
@@ -199,24 +206,8 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 测试意图：终态后的已知语义事件拒绝，空帧和 [DONE] 仍可忽略，且原生事件已经记录。 */
   @Test
   void rejectsKnownSemanticEventAfterTerminal() throws Exception {
-    List<ProviderProtocolEvent> protocolEvents = new ArrayList<>();
-    ProviderStreamBridge bridge =
-        new ProviderStreamBridge(
-            new ProviderStreamHandler() {
-              @Override
-              public void onEvent(ProviderStreamEvent event) {}
-
-              @Override
-              public void onProtocolEvent(ProviderProtocolEvent event) {
-                protocolEvents.add(event);
-              }
-
-              @Override
-              public void onComplete(ProviderCompletion completion) {}
-
-              @Override
-              public void onError(ProviderException error) {}
-            });
+    RecordingStreamHandler recording = new RecordingStreamHandler();
+    ProviderStreamBridge bridge = new ProviderStreamBridge(recording);
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), bridge);
     accumulator.handleEvent(
@@ -233,50 +224,49 @@ class OpenAiResponsesStreamAccumulatorTest {
                     "{\"type\":\"response.output_text.delta\",\"delta\":\"tail\"}"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
     assertTrue(
-        protocolEvents.stream().anyMatch(event -> "response.completed".equals(event.eventType())));
+        recording.protocolEvents().stream()
+            .anyMatch(event -> "response.completed".equals(event.eventType())));
     assertTrue(
-        protocolEvents.stream()
+        recording.protocolEvents().stream()
             .anyMatch(event -> "response.output_text.delta".equals(event.eventType())));
   }
 
   /** 测试意图：同 identity 的重复 added 保留已累积参数；不同 identity 明确拒绝。 */
   @Test
   void duplicateAddedKeepsArgumentsAndRejectsDifferentIdentity() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}");
+    accumulator.handleEvent(
+        null,
+        """
             {"type":"response.function_call_arguments.delta","item_id":"item_1","delta":"{\\"x\\":"}
-            """));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+            """);
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}");
+    accumulator.handleEvent(
+        null,
+        """
             {"type":"response.function_call_arguments.delta","item_id":"item_1","delta":"1}"}
-            """));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}"));
+            """);
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}");
     assertEquals("{\"x\":1}", accumulator.finish().response().toolCalls().get(0).argumentsJson());
 
-    OpenAiResponsesStreamAccumulator conflicting =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    conflicting.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}"));
+    OpenAiResponsesStreamAccumulator conflicting = newAccumulator();
+    conflicting.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}");
     ProviderException error =
         assertThrows(
             ProviderException.class,
             () ->
-                conflicting.processEvent(
-                    MAPPER.readTree(
-                        "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"lookup\"}}")));
+                conflicting.handleEvent(
+                    null,
+                    "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"lookup\"}}"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
   }
 
@@ -295,35 +285,32 @@ class OpenAiResponsesStreamAccumulatorTest {
 
   private ProviderResponse completeWithUsage(
       long input, long cached, long cacheWrite, long reasoning, long output) throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_usage\",\"status\":\"completed\",\"output\":[],\"usage\":{"
-                + "\"input_tokens\":"
-                + input
-                + ",\"output_tokens\":"
-                + output
-                + ",\"input_tokens_details\":{\"cached_tokens\":"
-                + cached
-                + ",\"cache_write_tokens\":"
-                + cacheWrite
-                + "},\"output_tokens_details\":{\"reasoning_tokens\":"
-                + reasoning
-                + "}}}}"));
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_usage\",\"status\":\"completed\",\"output\":[],\"usage\":{"
+            + "\"input_tokens\":"
+            + input
+            + ",\"output_tokens\":"
+            + output
+            + ",\"input_tokens_details\":{\"cached_tokens\":"
+            + cached
+            + ",\"cache_write_tokens\":"
+            + cacheWrite
+            + "},\"output_tokens_details\":{\"reasoning_tokens\":"
+            + reasoning
+            + "}}}}");
     return accumulator.finish().response();
   }
 
   /** 意图：验证如果未收到终态事件而过早结束流，finish 明确抛出 INVALID_RESPONSE。 */
   @Test
   void test_prematureEofThrowsInvalidResponse() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_123\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_123\"}}");
+    accumulator.handleEvent(null, "{\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}");
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -333,21 +320,20 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 incomplete_details 包含 max_output_tokens 时映射为 LENGTH，未闭合工具生成诊断且不生成工具 block。 */
   @Test
   void test_incompleteLengthWithTruncatedToolCall() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}");
     // 未收到 arguments 结束，直接返回 incomplete (max_output_tokens)
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
-                + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
+            + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}");
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp.stopReason());
@@ -361,16 +347,15 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 incomplete_details 包含 content_filter 时映射为 FILTERED，并清空工具与 response blocks。 */
   @Test
   void test_incompleteContentFilterYieldsFilteredStopReason() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
-                + "\"incomplete_details\":{\"reason\":\"content_filter\"},"
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
+            + "\"incomplete_details\":{\"reason\":\"content_filter\"},"
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}");
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.FILTERED, resp.stopReason());
@@ -387,11 +372,9 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"fake-sse-token\",\"request_id\":\"sse-request-private\",\"cf_ray\":\"sse-ray-private\"}}}",
             "{\"type\":\"response.error\",\"error\":{\"code\":\"server_error\",\"message\":\"fake-sse-token\"}}",
             "{\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"fake-sse-token\",\"param\":null,\"sequence_number\":1}")) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
       ProviderException ex =
-          assertThrows(
-              ProviderException.class, () -> accumulator.processEvent(MAPPER.readTree(payload)));
+          assertThrows(ProviderException.class, () -> accumulator.handleEvent(null, payload));
       assertEquals(ProviderErrorKind.TRANSIENT, ex.kind());
       assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, ex.getMessage());
       assertFalse(ex.getMessage().contains("fake-sse-token"));
@@ -404,8 +387,7 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 SSE ping、[DONE]、空数据以及未知事件被忽略，非 JSON 数据抛出 INVALID_RESPONSE。 */
   @Test
   void test_sseEdgeEventsAndInvalidJson() {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // ping / [DONE] / blank / null
     accumulator.handleEvent("ping", "");
@@ -425,14 +407,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证当 native usage 缺失 total_tokens 时 providerTotalTokens 保持未知，无虚假合成。 */
   @Test
   void test_missingTotalTokensPreservesUnknown() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_no_tot\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done\"}]}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_no_tot\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done\"}]}}");
 
     // usage 块仅有 input_tokens 与 output_tokens，无 total_tokens
     String completedEvent =
@@ -440,7 +421,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"usage\":{\"input_tokens\":40,\"output_tokens\":20,"
             + "\"input_tokens_details\":{\"cached_tokens\":10,\"cache_write_tokens\":5},"
             + "\"output_tokens_details\":{\"reasoning_tokens\":5}}}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals("Done", resp.text());
@@ -461,15 +442,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   void test_rejectsNonObjectUsage() throws Exception {
     List<String> invalidUsages = List.of("[1, 2, 3]", "\"not_an_object\"", "12345");
     for (String invalidUsage : invalidUsages) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
       String event =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":"
               + invalidUsage
               + "}}";
       ProviderException ex =
-          assertThrows(
-              ProviderException.class, () -> accumulator.processEvent(MAPPER.readTree(event)));
+          assertThrows(ProviderException.class, () -> accumulator.handleEvent(null, event));
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     }
   }
@@ -477,22 +456,18 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证非 JSON Object 的 usage details 字段直接抛出 INVALID_RESPONSE。 */
   @Test
   void test_rejectsNonObjectUsageDetails() throws Exception {
-    OpenAiResponsesStreamAccumulator acc1 =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator acc1 = newAccumulator();
     String badInDetails =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":10,\"input_tokens_details\":[1,2]}}}";
     ProviderException ex1 =
-        assertThrows(
-            ProviderException.class, () -> acc1.processEvent(MAPPER.readTree(badInDetails)));
+        assertThrows(ProviderException.class, () -> acc1.handleEvent(null, badInDetails));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex1.kind());
 
-    OpenAiResponsesStreamAccumulator acc2 =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator acc2 = newAccumulator();
     String badOutDetails =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":10,\"output_tokens_details\":\"bad\"}}}";
     ProviderException ex2 =
-        assertThrows(
-            ProviderException.class, () -> acc2.processEvent(MAPPER.readTree(badOutDetails)));
+        assertThrows(ProviderException.class, () -> acc2.handleEvent(null, badOutDetails));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex2.kind());
   }
 
@@ -502,8 +477,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     List<String> badUsages = List.of("{\"output_tokens\": 10}", "{\"input_tokens\": 10}");
 
     for (String badUsage : badUsages) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
       String event =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":"
               + badUsage
@@ -512,7 +486,7 @@ class OpenAiResponsesStreamAccumulatorTest {
           assertThrows(
               ProviderException.class,
               () -> {
-                accumulator.processEvent(MAPPER.readTree(event));
+                accumulator.handleEvent(null, event);
                 accumulator.finish();
               });
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -530,15 +504,13 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"input_tokens\": 10, \"output_tokens\": 10,\"input_tokens_details\": {\"cached_tokens\": -2}}");
 
     for (String badUsage : badUsages) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
       String event =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":"
               + badUsage
               + "}}";
       ProviderException ex =
-          assertThrows(
-              ProviderException.class, () -> accumulator.processEvent(MAPPER.readTree(event)));
+          assertThrows(ProviderException.class, () -> accumulator.handleEvent(null, event));
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     }
   }
@@ -554,15 +526,13 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"input_tokens\": 10, \"output_tokens\": 10,\"input_tokens_details\": {\"cached_tokens\": \"20\"}}");
 
     for (String badUsage : nonIntegralUsages) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
       String event =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":"
               + badUsage
               + "}}";
       ProviderException ex =
-          assertThrows(
-              ProviderException.class, () -> accumulator.processEvent(MAPPER.readTree(event)));
+          assertThrows(ProviderException.class, () -> accumulator.handleEvent(null, event));
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     }
   }
@@ -578,15 +548,13 @@ class OpenAiResponsesStreamAccumulatorTest {
             "{\"input_tokens\": 10, \"output_tokens\": 10, \"input_tokens_details\": {\"cached_tokens\": 999999999999999999999999999999999999999999}}");
 
     for (String badUsage : outOfRangeUsages) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
       String event =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":"
               + badUsage
               + "}}";
       ProviderException ex =
-          assertThrows(
-              ProviderException.class, () -> accumulator.processEvent(MAPPER.readTree(event)));
+          assertThrows(ProviderException.class, () -> accumulator.handleEvent(null, event));
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     }
   }
@@ -594,8 +562,7 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证后续 usage snapshot 完整覆盖前一 snapshot，缺失字段重置为 0 而非继承旧值。 */
   @Test
   void test_usageSnapshotOverwritesPreviousSnapshotCompletely() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // 快照 1：包含所有字段
     String snapshot1 =
@@ -603,13 +570,13 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"total_tokens\":150,"
             + "\"input_tokens_details\":{\"cached_tokens\":30,\"cache_write_tokens\":10},"
             + "\"output_tokens_details\":{\"reasoning_tokens\":20},\"snapshot_version\":1}}}";
-    accumulator.processEvent(MAPPER.readTree(snapshot1));
+    accumulator.handleEvent(null, snapshot1);
 
     // 快照 2：total_tokens、details 全部省略
     String snapshot2 =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_snap\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":80,\"output_tokens\":40,\"snapshot_version\":2}}}";
-    accumulator.processEvent(MAPPER.readTree(snapshot2));
+    accumulator.handleEvent(null, snapshot2);
 
     ProviderResponse resp = accumulator.finish().response();
     ModelUsage usage = resp.usage();
@@ -624,15 +591,14 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 整份用量缺失不能伪装成真实零用量。 */
   @Test
   void missingUsageIsRejectedInsteadOfZeroUsage() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\"}]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_usage\",\"status\":\"completed\"}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\"}]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_usage\",\"status\":\"completed\"}}");
 
     ProviderException error = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
@@ -641,22 +607,21 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 COMPLETE 终态下工具调用如果参数为空或未闭合，严禁合成 {}，严格抛出 INVALID_RESPONSE。 */
   @Test
   void test_completeRejectsIncompleteToolCallMissingArguments() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}");
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -668,22 +633,21 @@ class OpenAiResponsesStreamAccumulatorTest {
     List<String> badArgs =
         List.of("not_json", "[1, 2, 3]", "12345", "\"scalar_str\"", "{\"unclosed\":");
     for (String badArg : badArgs) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-      accumulator.processEvent(
-          MAPPER.readTree(
-              "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                  + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}"));
-      accumulator.processEvent(
-          MAPPER.readTree(
-              "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":"
-                  + MAPPER.writeValueAsString(badArg)
-                  + "}"));
-      accumulator.processEvent(
-          MAPPER.readTree(
-              "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\","
-                  + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
+      accumulator.handleEvent(
+          null,
+          "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+              + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}");
+      accumulator.handleEvent(
+          null,
+          "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":"
+              + MAPPER.writeValueAsString(badArg)
+              + "}");
+      accumulator.handleEvent(
+          null,
+          "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\","
+              + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}");
 
       ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -693,23 +657,22 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 LENGTH 终态下参数畸形的工具调用生成诊断，不进入 toolCalls 或 response blocks。 */
   @Test
   void test_lengthDiagnosesMalformedToolCallArgumentsWithoutToolBlock() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"item_1\",\"delta\":\"{\\\"query\\\": \\\"par\"}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"search\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"item_1\",\"delta\":\"{\\\"query\\\": \\\"par\"}");
 
     // 发生截断
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
-                + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
+            + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}");
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp.stopReason());
@@ -724,24 +687,23 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证当模型显式产出合法的空对象 arguments "{}" 时，正常保留在 toolCalls 与原生工具 block 中。 */
   @Test
   void test_retainsValidExplicitEmptyObjectToolCallArguments() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"get_current_time\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"get_current_time\",\"arguments\":\"{}\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"get_current_time\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"get_current_time\",\"arguments\":\"{}\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30}}}");
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -756,14 +718,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 COMPLETE 终态下仅在 terminal output 出现的合法空对象 "{}" 产出 tool call block。 */
   @Test
   void test_completeTerminalOnlyValidEmptyObjectArguments() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_valid\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_1\",\"name\":\"get_time\",\"arguments\":\"{}\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -780,14 +741,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 COMPLETE 终态下仅在 terminal output 出现的 tool call 若缺失 arguments 则抛出 INVALID_RESPONSE。 */
   @Test
   void test_completeTerminalOnlyRejectsMissingArguments() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_no_arg\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_1\",\"name\":\"get_time\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -799,8 +759,7 @@ class OpenAiResponsesStreamAccumulatorTest {
   void test_completeTerminalOnlyRejectsNonTextArguments() throws Exception {
     List<String> nonTextArgs = List.of("{}", "[1, 2]", "123");
     for (String arg : nonTextArgs) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
       String completedEvent =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_non_text\",\"status\":\"completed\","
@@ -808,7 +767,7 @@ class OpenAiResponsesStreamAccumulatorTest {
               + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_1\",\"name\":\"get_time\",\"arguments\":"
               + arg
               + "}]}}";
-      accumulator.processEvent(MAPPER.readTree(completedEvent));
+      accumulator.handleEvent(null, completedEvent);
 
       ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -825,8 +784,7 @@ class OpenAiResponsesStreamAccumulatorTest {
   void test_completeTerminalOnlyRejectsNonObjectArguments() throws Exception {
     List<String> nonObjectArgs = List.of("[1, 2, 3]", "12345", "\"scalar_string\"");
     for (String arg : nonObjectArgs) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
       String completedEvent =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_non_obj\",\"status\":\"completed\","
@@ -834,7 +792,7 @@ class OpenAiResponsesStreamAccumulatorTest {
               + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_1\",\"name\":\"get_time\",\"arguments\":"
               + MAPPER.writeValueAsString(arg)
               + "}]}}";
-      accumulator.processEvent(MAPPER.readTree(completedEvent));
+      accumulator.handleEvent(null, completedEvent);
 
       ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -845,14 +803,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 COMPLETE 终态下仅在 terminal output 出现的 tool call 若 arguments 格式畸形抛出 INVALID_RESPONSE。 */
   @Test
   void test_completeTerminalOnlyRejectsMalformedArguments() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_bad_json\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_1\",\"name\":\"get_time\",\"arguments\":\"{\\\"unclosed\\\":\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -865,28 +822,27 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 没有 terminal output 时也要严格解析 delta 聚合的参数。 */
   @Test
   void diagnosesMalformedArgumentsAccumulatedFromDeltas() {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null,
+        """
         {"type":"response.output_item.added","output_index":0,
           "item":{"type":"function_call","id":"item_1","call_id":"call_1","name":"edit"}}
-        """));
+        """);
     for (String delta : List.of("{\"a\":\"<svg width=", "\"240\">\"}")) {
-      accumulator.processEvent(
-          MAPPER.readTree(
-              """
+      accumulator.handleEvent(
+          null,
+          """
           {"type":"response.function_call_arguments.delta","item_id":"item_1","delta":%s}
           """
-                  .formatted(MAPPER.writeValueAsString(delta))));
+              .formatted(MAPPER.writeValueAsString(delta)));
     }
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+    accumulator.handleEvent(
+        null,
+        """
         {"type":"response.completed","response":{"id":"resp","status":"completed",
           "usage":{"input_tokens":2,"output_tokens":1}}}
-        """));
+        """);
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -898,14 +854,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 COMPLETE 终态下仅在 terminal output 出现的 tool call 若缺失 id 抛出 INVALID_RESPONSE。 */
   @Test
   void test_completeTerminalOnlyRejectsMissingId() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_no_id\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"name\":\"get_time\",\"arguments\":\"{}\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -915,14 +870,13 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 COMPLETE 终态下仅在 terminal output 出现的 tool call 若缺失 name 抛出 INVALID_RESPONSE。 */
   @Test
   void test_completeTerminalOnlyRejectsMissingName() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_term_no_name\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_1\",\"arguments\":\"{}\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
@@ -933,8 +887,7 @@ class OpenAiResponsesStreamAccumulatorTest {
   @Test
   void test_lengthTerminalOnlyIncompleteToolCallProducesDiagnosticWithoutToolBlock()
       throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // terminal output 中参数截断
     String incompleteEvent =
@@ -942,7 +895,7 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},"
             + "\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_term_trunc\",\"name\":\"search\",\"arguments\":\"{\\\"query\\\": \\\"part\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(incompleteEvent));
+    accumulator.handleEvent(null, incompleteEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.LENGTH, resp.stopReason());
@@ -958,8 +911,7 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证显式 usage: null 作为最新快照清空前一 usage 状态，随后 finish/response 抛出 INVALID_RESPONSE。 */
   @Test
   void test_usageNullSnapshotOverwritesPreviousSnapshotAndClearsUsage() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // 快照 1：包含用量对象
     String snapshot1 =
@@ -967,13 +919,13 @@ class OpenAiResponsesStreamAccumulatorTest {
             + "\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"total_tokens\":150,"
             + "\"input_tokens_details\":{\"cached_tokens\":30,\"cache_write_tokens\":10},"
             + "\"output_tokens_details\":{\"reasoning_tokens\":20}}}}";
-    accumulator.processEvent(MAPPER.readTree(snapshot1));
+    accumulator.handleEvent(null, snapshot1);
 
     // 快照 2：显式 usage: null
     String snapshot2 =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_snap_null\",\"status\":\"completed\","
             + "\"usage\":null}}";
-    accumulator.processEvent(MAPPER.readTree(snapshot2));
+    accumulator.handleEvent(null, snapshot2);
 
     ProviderException ex =
         assertThrows(ProviderException.class, () -> accumulator.finish().response());
@@ -984,31 +936,29 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证当 terminal response 提供 output 且为空/仅消息时，前序流式有效 tool 被完全清空，终态权威。 */
   @Test
   void test_terminalOutputAuthoritativeOverPreviousStreamToolsEmpty() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // 前序流式事件包含有效工具调用
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_auth_empty\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_old\",\"type\":\"function_call\",\"call_id\":\"call_old\",\"name\":\"old_tool\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_old\",\"arguments\":\"{}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_old\",\"type\":\"function_call\",\"call_id\":\"call_old\",\"name\":\"old_tool\",\"arguments\":\"{}\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_auth_empty\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_old\",\"type\":\"function_call\",\"call_id\":\"call_old\",\"name\":\"old_tool\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_old\",\"arguments\":\"{}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_old\",\"type\":\"function_call\",\"call_id\":\"call_old\",\"name\":\"old_tool\",\"arguments\":\"{}\"}}");
 
     // 终态 completed 显式提供 output 数组，但为空（或仅包含 assistant 消息）
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_auth_empty\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Final text without tools\"}]}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -1024,30 +974,29 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证当 terminal response 提供 output 时，前序流式 tool 被 terminal output 中的 tool 权威替换。 */
   @Test
   void test_terminalOutputAuthoritativeOverPreviousStreamToolsReplaced() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // 前序流式事件包含工具 call_1
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_auth_rep\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"old_tool\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"old_tool\",\"arguments\":\"{}\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_auth_rep\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"old_tool\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"old_tool\",\"arguments\":\"{}\"}}");
 
     // 终态 completed 显式提供 output 数组，替换为 call_2
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_auth_rep\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"id\":\"item_2\",\"call_id\":\"call_2\",\"name\":\"new_tool\",\"arguments\":\"{}\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -1070,8 +1019,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     List<String> invalidOutputs =
         List.of("{\"not\":\"an_array\"}", "\"scalar_string\"", "123", "null");
     for (String invalidOutput : invalidOutputs) {
-      OpenAiResponsesStreamAccumulator accumulator =
-          new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+      OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
       String completedEvent =
           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_bad_output\",\"status\":\"completed\",\"output\":"
@@ -1079,8 +1027,7 @@ class OpenAiResponsesStreamAccumulatorTest {
               + "}}";
       ProviderException ex =
           assertThrows(
-              ProviderException.class,
-              () -> accumulator.processEvent(MAPPER.readTree(completedEvent)));
+              ProviderException.class, () -> accumulator.handleEvent(null, completedEvent));
       assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     }
   }
@@ -1089,34 +1036,32 @@ class OpenAiResponsesStreamAccumulatorTest {
   @Test
   void test_completeRejectsTerminalOutputItemMissingArgumentsEvenIfStreamBufferHadValue()
       throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
     // 前序流式事件包含有效参数增量
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_buf_missing_term\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"calc\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"item_1\",\"delta\":\"{\\\"x\\\": 1}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{\\\"x\\\": 1}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"calc\",\"arguments\":\"{\\\"x\\\": 1}\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_buf_missing_term\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"calc\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"item_1\",\"delta\":\"{\\\"x\\\": 1}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{\\\"x\\\": 1}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"calc\",\"arguments\":\"{\\\"x\\\": 1}\"}}");
 
     // 终态 completed 显式提供 output，但其中的 function_call 缺失 arguments 字段
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_buf_missing_term\",\"status\":\"completed\","
             + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
             + "\"output\":[{\"type\":\"function_call\",\"id\":\"item_1\",\"call_id\":\"call_1\",\"name\":\"calc\"}]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     // 根据 terminal output 权威重建原则，该 tool 在 terminal 中缺失 arguments，COMPLETE 必须拒绝
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
@@ -1127,23 +1072,23 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal response 显式提供 output 数组时，权威替换前序流式草稿文本与思考内容，且不触发重复流式事件。 */
   @Test
   void test_terminalOutputReplacesStreamedTextAndThinkingWithoutDuplicateEvents() throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
     // 1. 流式输出草稿文本与思考内容
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_rep_1\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Draft stream text\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"Draft stream thinking\"}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_rep_1\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Draft stream text\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"Draft stream thinking\"}");
 
     assertEquals(
-        2, emittedEvents.size(), "stream must have emitted 2 deltas during streaming phase");
+        2, recording.events().size(), "stream must have emitted 2 deltas during streaming phase");
 
     // 2. 终态 completed 显式提供权威 output，替换文本与思考内容
     String completedEvent =
@@ -1181,12 +1126,12 @@ class OpenAiResponsesStreamAccumulatorTest {
           }
         }
         """;
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     // 验证未发射重复流式事件
     assertEquals(
         2,
-        emittedEvents.size(),
+        recording.events().size(),
         "processing terminal output must not emit duplicate stream events");
 
     ProviderResponse resp = accumulator.finish().response();
@@ -1209,34 +1154,34 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal response 显式提供空的 output 数组时，前序流式草稿文本、思考内容、工具调用与 blocks 被完全清空。 */
   @Test
   void test_terminalEmptyOutputClearsStreamedContentAndBlocks() throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
     // 1. 流式输出草稿文本、思考内容与工具调用
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_clear_1\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Draft text to clear\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"Draft thinking to clear\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\",\"arguments\":\"{}\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_clear_1\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Draft text to clear\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"Draft thinking to clear\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\",\"arguments\":\"{}\"}}");
 
     // 2. 终态 completed 显式提供空 output 数组
     String completedEvent =
         "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_clear_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},\"output\":[]}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -1252,17 +1197,16 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal response 显式提供仅包含 message 的 output 时，前序流式思考内容被完全清除，终态权威。 */
   @Test
   void test_terminalOutputReplacesStreamedContentAndOmitsThinking() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_omit_th\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Old draft text\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"Old draft thinking\"}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_omit_th\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Old draft text\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"Old draft thinking\"}");
 
     String completedEvent =
         """
@@ -1290,7 +1234,7 @@ class OpenAiResponsesStreamAccumulatorTest {
           }
         }
         """;
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -1309,26 +1253,26 @@ class OpenAiResponsesStreamAccumulatorTest {
   @Test
   void test_createdWithEmptyOutputAndStreamedItemDonePreservesBlockWhenTerminalOmitsOutput()
       throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
     // 1. response.created 携带初始空 output 数组
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_stream_raw\",\"output\":[]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_stream_raw\",\"output\":[]}}");
 
     // 2. 流式接收 message item 与 text delta
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hello streamed world\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello streamed world\"}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hello streamed world\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello streamed world\"}]}}");
 
     // 3. terminal completed response 省略 output 字段
     String completedEvent =
@@ -1346,7 +1290,7 @@ class OpenAiResponsesStreamAccumulatorTest {
           }
         }
         """;
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -1367,20 +1311,20 @@ class OpenAiResponsesStreamAccumulatorTest {
   @Test
   void test_createdWithEmptyOutputAndPureTextDeltasPreservesTextWhenTerminalOmitsOutput()
       throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
     // 1. response.created 携带初始空 output 数组
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_pure_delta\",\"output\":[]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_pure_delta\",\"output\":[]}}");
 
     // 2. 仅接收文本 delta
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Pure streamed delta\"}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"Pure streamed delta\"}");
 
     // 3. terminal completed response 省略 output 字段
     String completedEvent =
@@ -1398,7 +1342,7 @@ class OpenAiResponsesStreamAccumulatorTest {
           }
         }
         """;
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
@@ -1414,12 +1358,11 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal output 的兼容文本简写在终态结果与原生 blocks 中均被无损保留。 */
   @Test
   void test_terminalTextualMessageAndReasoningContentPreservedInBlocks() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+    accumulator.handleEvent(
+        null,
+        """
             {
               "type": "response.completed",
               "response": {
@@ -1434,7 +1377,7 @@ class OpenAiResponsesStreamAccumulatorTest {
                 ]
               }
             }
-            """));
+            """);
 
     ProviderResponse response = accumulator.finish().response();
     assertEquals("Final answer", response.text());
@@ -1458,51 +1401,51 @@ class OpenAiResponsesStreamAccumulatorTest {
    */
   @Test
   void test_nonToolOutputPrecedingFunctionCallKeepsContiguousToolOrdinal() throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_ordinal\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_ordinal\"}}");
     // reasoning item 占用 output_index=0，本身不产生任何工具调用
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Need a tool\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"Need a tool\"}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Need a tool\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"Need a tool\"}]}}");
     // function_call 位于 output_index=1，但工具序号必须是 0
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"item_1\",\"delta\":\"{\\\"query\\\": \\\"paris\\\"}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{\\\"query\\\": \\\"paris\\\"}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":1,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\","
-                + "\"arguments\":\"{\\\"query\\\": \\\"paris\\\"}\"}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"item_1\",\"delta\":\"{\\\"query\\\": \\\"paris\\\"}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{\\\"query\\\": \\\"paris\\\"}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":1,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\","
+            + "\"arguments\":\"{\\\"query\\\": \\\"paris\\\"}\"}}");
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_ordinal\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30},"
-                + "\"output\":["
-                + "{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Need a tool\"}]},"
-                + "{\"type\":\"function_call\",\"id\":\"item_1\",\"call_id\":\"call_1\",\"name\":\"search\","
-                + "\"arguments\":\"{\\\"query\\\": \\\"paris\\\"}\"}"
-                + "]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_ordinal\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30},"
+            + "\"output\":["
+            + "{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Need a tool\"}]},"
+            + "{\"type\":\"function_call\",\"id\":\"item_1\",\"call_id\":\"call_1\",\"name\":\"search\","
+            + "\"arguments\":\"{\\\"query\\\": \\\"paris\\\"}\"}"
+            + "]}}");
 
     // 首条 added 增量与后续 arguments 增量必须共用连续序号 0，绝不透出 output_index=1
-    List<ProviderStreamEvent.ToolCallDelta> toolDeltas = toolDeltas(emittedEvents);
+    List<ProviderStreamEvent.ToolCallDelta> toolDeltas = toolDeltas(recording.events());
     assertEquals(
         List.of(0, 0),
         toolDeltas.stream().map(ProviderStreamEvent.ToolCallDelta::index).toList(),
@@ -1525,52 +1468,51 @@ class OpenAiResponsesStreamAccumulatorTest {
    */
   @Test
   void test_multipleFunctionCallsKeepContiguousOrdinalsAfterNonToolOutputs() throws Exception {
-    List<ProviderStreamEvent> emittedEvents = new ArrayList<>();
+    RecordingStreamHandler recording = new RecordingStreamHandler();
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            createRequest(), createDescriptor(), emittedEvents::add);
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_multi_ordinal\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_multi_ordinal\"}}");
     // reasoning 与 message 分别占据 output_index=0 / 1
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Plan\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":1,\"content_index\":0,\"delta\":\"Calling tools\"}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Plan\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":1,\"content_index\":0,\"delta\":\"Calling tools\"}");
     // 两个 function_call 位于 output_index=2 / 3，工具序号必须是 0 / 1
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":2,"
-                + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{\\\"q\\\":\\\"abc\\\"}\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":3,"
-                + "\"item\":{\"id\":\"item_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"calc\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_2\",\"arguments\":\"{\\\"expr\\\":\\\"1+1\\\"}\"}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":2,"
+            + "\"item\":{\"id\":\"item_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"search\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_1\",\"arguments\":\"{\\\"q\\\":\\\"abc\\\"}\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":3,"
+            + "\"item\":{\"id\":\"item_2\",\"type\":\"function_call\",\"call_id\":\"call_2\",\"name\":\"calc\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"item_2\",\"arguments\":\"{\\\"expr\\\":\\\"1+1\\\"}\"}");
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_multi_ordinal\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30},"
-                + "\"output\":["
-                + "{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Plan\"}]},"
-                + "{\"type\":\"message\",\"role\":\"assistant\","
-                + "\"content\":[{\"type\":\"output_text\",\"text\":\"Calling tools\"}]},"
-                + "{\"type\":\"function_call\",\"id\":\"item_1\",\"call_id\":\"call_1\",\"name\":\"search\","
-                + "\"arguments\":\"{\\\"q\\\":\\\"abc\\\"}\"},"
-                + "{\"type\":\"function_call\",\"id\":\"item_2\",\"call_id\":\"call_2\",\"name\":\"calc\","
-                + "\"arguments\":\"{\\\"expr\\\":\\\"1+1\\\"}\"}"
-                + "]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_multi_ordinal\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"total_tokens\":30},"
+            + "\"output\":["
+            + "{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"Plan\"}]},"
+            + "{\"type\":\"message\",\"role\":\"assistant\","
+            + "\"content\":[{\"type\":\"output_text\",\"text\":\"Calling tools\"}]},"
+            + "{\"type\":\"function_call\",\"id\":\"item_1\",\"call_id\":\"call_1\",\"name\":\"search\","
+            + "\"arguments\":\"{\\\"q\\\":\\\"abc\\\"}\"},"
+            + "{\"type\":\"function_call\",\"id\":\"item_2\",\"call_id\":\"call_2\",\"name\":\"calc\","
+            + "\"arguments\":\"{\\\"expr\\\":\\\"1+1\\\"}\"}"
+            + "]}}");
 
-    List<ProviderStreamEvent.ToolCallDelta> toolDeltas = toolDeltas(emittedEvents);
+    List<ProviderStreamEvent.ToolCallDelta> toolDeltas = toolDeltas(recording.events());
     assertEquals(
         List.of(0, 1),
         toolDeltas.stream().map(ProviderStreamEvent.ToolCallDelta::index).toList(),
@@ -1600,24 +1542,23 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证当 terminal output 显式包含 encrypted_content 时，终端值优先级高于流式接收的值（Terminal Precedence）。 */
   @Test
   void test_terminalReasoningEncryptedContentTakesPrecedenceOverStreamed() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_1\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_stream\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"s1\"}]}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_1\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_stream\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"s1\"}]}}");
 
     // terminal 显式提供不同的 encrypted_content
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_1\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"enc_terminal\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"s1\"}]}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_1\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"enc_terminal\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"s1\"}]}]}}");
 
     ProviderThinkingBlock thinkingBlock =
         (ProviderThinkingBlock) accumulator.finish().response().blocks().get(0);
@@ -1629,23 +1570,22 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal output 的 reasoning summary 权威覆盖流式累积的 summary 内容。 */
   @Test
   void test_terminalReasoningSummaryTakesPrecedenceOverStreamed() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_2\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_s\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"stream summary\"}]}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_2\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_s\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"stream summary\"}]}}");
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_2\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"terminal summary\"}]}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_2\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"terminal summary\"}]}]}}");
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals("terminal summary", resp.thinking());
@@ -1659,24 +1599,23 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证当 terminal output 的 reasoning id 与流式不同时判定为冲突，流式项被替换且不继承其 encrypted_content。 */
   @Test
   void test_terminalReasoningIdConflictPurgesStreamedAndDoesNotInherit() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_3\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"rs_stream\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_stream\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"stream summary\"}]}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_3\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"rs_stream\",\"type\":\"reasoning\",\"encrypted_content\":\"enc_stream\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"stream summary\"}]}}");
 
     // terminal 拥有不同的 ID：rs_terminal
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_3\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_terminal\","
-                + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"term summary\"}]}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_3\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_terminal\","
+            + "\"summary\":[{\"type\":\"summary_text\",\"text\":\"term summary\"}]}]}}");
 
     ProviderThinkingBlock thinkingBlock =
         (ProviderThinkingBlock) accumulator.finish().response().blocks().get(0);
@@ -1689,21 +1628,19 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal output 的 message content 权威覆盖流式 text delta。 */
   @Test
   void test_terminalMessageContentTakesPrecedenceOverStreamedTextDelta() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_5\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"delta\":\"draft delta text\"}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_prec_5\"}}");
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.output_text.delta\",\"delta\":\"draft delta text\"}");
 
     // terminal output 给出权威 final content
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_5\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"authoritative final text\"}]}]}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_prec_5\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"authoritative final text\"}]}]}}");
 
     ProviderResponse resp = accumulator.finish().response();
     assertEquals("authoritative final text", resp.text());
@@ -1712,50 +1649,46 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证 terminal output 中的 function_call 缺失 call_id 或 name 时严格拒绝，绝不从流式草稿中继承工具标识字段。 */
   @Test
   void test_terminalToolMissingCallIdOrNameRemainsRejectedEvenIfStreamHadValue() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator1 =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator1 = newAccumulator();
 
     // 流中给出完整的 tool 增量
-    accumulator1.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_fc_missing_1\"}}"));
-    accumulator1.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"fc_item_1\",\"type\":\"function_call\",\"call_id\":\"call_orig\",\"name\":\"do_search\"}}"));
-    accumulator1.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"fc_item_1\",\"type\":\"function_call\",\"call_id\":\"call_orig\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}}"));
+    accumulator1.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_fc_missing_1\"}}");
+    accumulator1.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"fc_item_1\",\"type\":\"function_call\",\"call_id\":\"call_orig\",\"name\":\"do_search\"}}");
+    accumulator1.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"fc_item_1\",\"type\":\"function_call\",\"call_id\":\"call_orig\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}}");
 
     // 终端 output 缺失 call_id
-    accumulator1.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fc_missing_1\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"type\":\"function_call\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}]}}"));
+    accumulator1.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fc_missing_1\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"type\":\"function_call\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}]}}");
 
     ProviderException ex1 = assertThrows(ProviderException.class, accumulator1::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex1.kind());
     assertEquals("tool call missing id", ex1.getMessage());
 
-    OpenAiResponsesStreamAccumulator accumulator2 =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator2 = newAccumulator();
 
-    accumulator2.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_fc_missing_2\"}}"));
-    accumulator2.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"id\":\"fc_item_2\",\"type\":\"function_call\",\"call_id\":\"call_orig_2\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}}"));
+    accumulator2.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_fc_missing_2\"}}");
+    accumulator2.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"id\":\"fc_item_2\",\"type\":\"function_call\",\"call_id\":\"call_orig_2\",\"name\":\"do_search\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}}");
 
     // 终端 output 缺失 name
-    accumulator2.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fc_missing_2\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
-                + "\"output\":[{\"type\":\"function_call\",\"id\":\"fc_item_2\",\"call_id\":\"call_orig_2\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}]}}"));
+    accumulator2.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fc_missing_2\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5},"
+            + "\"output\":[{\"type\":\"function_call\",\"id\":\"fc_item_2\",\"call_id\":\"call_orig_2\",\"arguments\":\"{\\\"q\\\":\\\"test\\\"}\"}]}}");
 
     ProviderException ex2 = assertThrows(ProviderException.class, accumulator2::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex2.kind());
@@ -1768,11 +1701,10 @@ class OpenAiResponsesStreamAccumulatorTest {
    */
   @Test
   void test_unknownTerminalOutputItemsArePreservedInBlocks() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_opaque\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_opaque\"}}");
     String completedEvent =
         """
         {
@@ -1795,7 +1727,7 @@ class OpenAiResponsesStreamAccumulatorTest {
           }
         }
         """;
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
+    accumulator.handleEvent(null, completedEvent);
 
     assertEquals("sunny", accumulator.finish().response().text());
     List<?> blocks = accumulator.finish().response().blocks();
@@ -1848,24 +1780,23 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证仅通过流式 output_item.done 到达的未知 item 同样保留为原生 block；缺少非空白 string type 的碎片 不进入 blocks。 */
   @Test
   void test_streamedUnknownItemsBecomeBlocksButTypeLessFragmentsDoNot() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_stream_opaque\",\"output\":[]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"status\":\"completed\",\"code\":\"1+1\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"id\":\"fragment_1\"}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_stream_opaque\",\"output\":[]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"status\":\"completed\",\"code\":\"1+1\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"id\":\"fragment_1\"}}");
     // terminal 省略 output：流式已冻结的 item 仍然有效
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_stream_opaque\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_stream_opaque\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}");
 
     ProviderResponse response = accumulator.finish().response();
     assertEquals(1, response.blocks().size());
@@ -1893,30 +1824,28 @@ class OpenAiResponsesStreamAccumulatorTest {
    */
   @Test
   void test_unknownItemAddedSlotsAreOverriddenByDoneWithoutDuplication() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_slots\",\"output\":[]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"in_progress\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":1,"
-                + "\"item\":{\"type\":\"image_generation_call\",\"id\":\"img_1\",\"status\":\"in_progress\"}}"));
+    accumulator.handleEvent(
+        null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_slots\",\"output\":[]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"in_progress\"}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":1,"
+            + "\"item\":{\"type\":\"image_generation_call\",\"id\":\"img_1\",\"status\":\"in_progress\"}}");
     // done 提供该 item 的完整事实，必须覆盖 added 占用的槽位而不是追加第二条
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,"
-                + "\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"completed\","
-                + "\"action\":{\"type\":\"search\",\"query\":\"weather\"}}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_slots\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+            + "\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"completed\","
+            + "\"action\":{\"type\":\"search\",\"query\":\"weather\"}}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_slots\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}");
 
     ProviderResponse response = accumulator.finish().response();
     assertEquals(2, response.blocks().size());
@@ -1951,23 +1880,22 @@ class OpenAiResponsesStreamAccumulatorTest {
   /** 意图：验证已知 message 的空 added 事件不覆盖流式 delta，terminal 省略 output 时最终 response 保留文本 block。 */
   @Test
   void test_knownMessageAddedWithoutDoneKeepsStreamedTextBlock() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
 
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_msg_added\",\"output\":[]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.added\",\"output_index\":0,"
-                + "\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[]}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"streamed\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_msg_added\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}"));
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_msg_added\",\"output\":[]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,"
+            + "\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[]}}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"streamed\"}");
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_msg_added\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}");
 
     ProviderResponse response = accumulator.finish().response();
     assertEquals("streamed", response.text());
@@ -1984,11 +1912,10 @@ class OpenAiResponsesStreamAccumulatorTest {
 
   @Test
   void missingCompleteUsageThrowsInvalidResponseOnFinish() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_usage\",\"status\":\"completed\"}}"));
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_usage\",\"status\":\"completed\"}}");
     ProviderException ex = assertThrows(ProviderException.class, accumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
     assertTrue(ex.getMessage().contains("missing complete usage"));
@@ -1996,12 +1923,11 @@ class OpenAiResponsesStreamAccumulatorTest {
 
   @Test
   void realZeroTokensCompletesSuccessfully() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_zero\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0}}}"));
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_zero\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0}}}");
     ProviderCompletion completion = accumulator.finish();
     assertEquals(0L, completion.response().usage().inputTokens());
     assertEquals(0L, completion.response().usage().outputTokens());
@@ -2017,15 +1943,14 @@ class OpenAiResponsesStreamAccumulatorTest {
                 OpenAiResponsesStreamAccumulatorTest.class.getResourceAsStream(
                     "xai-responses-usage-2026-10-24.json"))
             .path("usage");
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), event -> {});
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
     ObjectNode event = MAPPER.createObjectNode();
     event.put("type", "response.completed");
     ObjectNode response = event.putObject("response");
     response.put("id", "synthetic-terminal");
     response.put("status", "completed");
     response.set("usage", usage);
-    accumulator.processEvent(event);
+    accumulator.handleEvent(null, event.toString());
     ModelUsage parsed = accumulator.finish().response().usage();
     assertEquals(111L, parsed.inputTokens());
     assertEquals(1152L, parsed.cacheReadTokens());
@@ -2036,13 +1961,12 @@ class OpenAiResponsesStreamAccumulatorTest {
 
   @Test
   void nullableTotalAndReasoningTokens() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_null_total\",\"status\":\"completed\","
-                + "\"usage\":{\"input_tokens\":40,\"output_tokens\":30,"
-                + "\"output_tokens_details\":{\"reasoning_tokens\":12}}}}"));
+    OpenAiResponsesStreamAccumulator accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null,
+        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_null_total\",\"status\":\"completed\","
+            + "\"usage\":{\"input_tokens\":40,\"output_tokens\":30,"
+            + "\"output_tokens_details\":{\"reasoning_tokens\":12}}}}");
     ProviderCompletion completion = accumulator.finish();
     assertEquals(40L, completion.response().usage().inputTokens());
     assertEquals(30L, completion.response().usage().outputTokens());

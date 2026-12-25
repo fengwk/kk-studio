@@ -24,17 +24,15 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -48,11 +46,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -162,30 +158,10 @@ class OpenAiResponsesStreamingDecoderTest {
     OpenAiResponsesProviderAdapter adapter =
         new OpenAiResponsesProviderAdapter(transport, "sk-test");
     ModelProvider provider = adapter.create(createDescriptor());
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(createRequest(), recordingHandler);
 
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-
-    provider.stream(
-        createRequest(),
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS), "streaming call timed out");
-    ProviderCompletion completion = completionRef.get();
+    ProviderCompletion completion = recordingHandler.completions().get(0);
     assertNotNull(completion);
     ProviderResponse resp = completion.response();
     assertEquals("你好世界！🌍 多字节切片安全验证。🚀", resp.text());
@@ -202,32 +178,12 @@ class OpenAiResponsesStreamingDecoderTest {
 
   private ProviderCompletion streamAndAwait(ModelProvider provider, ProviderRequest request)
       throws Exception {
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            errorRef.set(error);
-            latch.countDown();
-          }
-        });
-    assertTrue(latch.await(5, TimeUnit.SECONDS), "streaming call timed out");
-    if (errorRef.get() != null) {
-      throw errorRef.get();
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
+    if (!recordingHandler.errors().isEmpty()) {
+      throw recordingHandler.errors().get(0);
     }
-    ProviderCompletion comp = completionRef.get();
+    ProviderCompletion comp = recordingHandler.completions().get(0);
     assertNotNull(comp);
     return comp;
   }

@@ -45,9 +45,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicRequestEncoder;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesRequestEncoder;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesStreamAccumulator;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.time.Duration;
 import java.util.List;
@@ -568,21 +567,22 @@ class ModelStreamAccumulatorTest {
         new ProviderRequest(
             sameModel, variant, 1024, "System.", List.of(), List.of(), ProviderCacheControl.none());
 
-    OpenAiResponsesStreamAccumulator providerAccumulator =
-        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
-    providerAccumulator.processEvent(
-        mapper.readTree(
-            """
-            {"type":"response.completed","response":{"id":"resp_enc","status":"completed",
-             "usage":{"input_tokens":5,"output_tokens":4},"output":[
-              {"id":"rs_enc","type":"reasoning","status":"completed","encrypted_content":"enc_blob",
-               "summary":[]},
-              {"id":"msg_enc","type":"message","role":"assistant","status":"completed","content":[
-                {"type":"output_text","text":"Bounded fix.","annotations":[{"type":"url_citation","url":"https://example.com"}]}
-              ]}
-            ]}}
-            """));
-    ProviderResponse terminal = providerAccumulator.finish().response();
+    ProviderResponse terminal =
+        ScriptedProvider.respond(
+            descriptor,
+            firstRequest,
+            new ServerSentEvent(
+                null,
+                """
+                {"type":"response.completed","response":{"id":"resp_enc","status":"completed",
+                 "usage":{"input_tokens":5,"output_tokens":4},"output":[
+                  {"id":"rs_enc","type":"reasoning","status":"completed","encrypted_content":"enc_blob",
+                   "summary":[]},
+                  {"id":"msg_enc","type":"message","role":"assistant","status":"completed","content":[
+                    {"type":"output_text","text":"Bounded fix.","annotations":[{"type":"url_citation","url":"https://example.com"}]}
+                  ]}
+                ]}}
+                """));
     assertEquals("", terminal.thinking());
 
     ModelStreamAccumulator streamAccumulator = new ModelStreamAccumulator();
@@ -606,23 +606,19 @@ class ModelStreamAccumulatorTest {
             .projectSources(
                 (List.of(AgentMessage.user("hi"), durable.message(), AgentMessage.user("go")))
                     .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
-    OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
-
     JsonNode sameAffinityInput =
         mapper
             .readTree(
-                encoder
-                    .encode(
-                        new ProviderRequest(
-                            sameModel,
-                            variant,
-                            1024,
-                            "System.",
-                            projected,
-                            List.of(),
-                            ProviderCacheControl.none()),
-                        descriptor)
-                    .bodyUtf8Bytes())
+                ScriptedProvider.requestBody(
+                    descriptor,
+                    new ProviderRequest(
+                        sameModel,
+                        variant,
+                        1024,
+                        "System.",
+                        projected,
+                        List.of(),
+                        ProviderCacheControl.none())))
             .path("input");
     assertEquals(4, sameAffinityInput.size());
     assertEquals("reasoning", sameAffinityInput.get(1).path("type").asString(""));
@@ -653,18 +649,16 @@ class ModelStreamAccumulatorTest {
     JsonNode fallbackInput =
         mapper
             .readTree(
-                encoder
-                    .encode(
-                        new ProviderRequest(
-                            otherModel,
-                            variant,
-                            1024,
-                            "System.",
-                            projected,
-                            List.of(),
-                            ProviderCacheControl.none()),
-                        descriptor)
-                    .bodyUtf8Bytes())
+                ScriptedProvider.requestBody(
+                    descriptor,
+                    new ProviderRequest(
+                        otherModel,
+                        variant,
+                        1024,
+                        "System.",
+                        projected,
+                        List.of(),
+                        ProviderCacheControl.none())))
             .path("input");
     assertEquals(3, fallbackInput.size());
     assertEquals("message", fallbackInput.get(1).path("type").asString(""));
@@ -756,7 +750,6 @@ class ModelStreamAccumulatorTest {
                 (List.of(AgentMessage.user("hi"), durable.message(), toolResult))
                     .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
-    AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
     ModelVariant variant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
     ProviderToolDefinition tool =
         new ProviderToolDefinition(
@@ -766,18 +759,16 @@ class ModelStreamAccumulatorTest {
     JsonNode sameContent =
         mapper
             .readTree(
-                encoder
-                    .encode(
-                        new ProviderRequest(
-                            sameModel,
-                            variant,
-                            1024,
-                            "System.",
-                            projected,
-                            List.of(tool),
-                            ProviderCacheControl.none()),
-                        descriptor)
-                    .bodyUtf8Bytes())
+                ScriptedProvider.requestBody(
+                    descriptor,
+                    new ProviderRequest(
+                        sameModel,
+                        variant,
+                        1024,
+                        "System.",
+                        projected,
+                        List.of(tool),
+                        ProviderCacheControl.none())))
             .path("messages")
             .get(1)
             .path("content");
@@ -801,18 +792,16 @@ class ModelStreamAccumulatorTest {
     JsonNode fallbackContent =
         mapper
             .readTree(
-                encoder
-                    .encode(
-                        new ProviderRequest(
-                            otherModel,
-                            variant,
-                            1024,
-                            "System.",
-                            projected,
-                            List.of(tool),
-                            ProviderCacheControl.none()),
-                        descriptor)
-                    .bodyUtf8Bytes())
+                ScriptedProvider.requestBody(
+                    descriptor,
+                    new ProviderRequest(
+                        otherModel,
+                        variant,
+                        1024,
+                        "System.",
+                        projected,
+                        List.of(tool),
+                        ProviderCacheControl.none())))
             .path("messages")
             .get(1)
             .path("content");

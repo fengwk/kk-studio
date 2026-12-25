@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -161,49 +162,28 @@ class GeminiModelProviderIntegrationTest {
     GeminiModelProvider provider =
         (GeminiModelProvider)
             new GeminiProviderAdapter(transport, "secret-api-key-999").create(descriptor);
-
-    List<ProviderStreamEvent> receivedEvents = new CopyOnWriteArrayList<>();
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
-
-    provider.stream(
-        createRequest(),
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            receivedEvents.add(event);
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS), "streaming call timed out");
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(createRequest(), recordingHandler);
 
     // 验证发出的请求参数：URL 由 descriptor endpoint 与 model id 唯一解析，未携带凭据
     assertEquals("secret-api-key-999", capturedApiKey.get());
     assertEquals("/models/gemini-2.5-flash:streamGenerateContent?alt=sse", capturedPath.get());
 
     // 验证接收的响应
-    assertNotNull(completionRef.get());
-    assertEquals("Hello world!", completionRef.get().response().text());
-    assertEquals(GenerationStopReason.COMPLETE, completionRef.get().response().stopReason());
-    assertEquals(1, completionRef.get().response().blocks().size());
+    assertFalse(recordingHandler.completions().isEmpty());
+    assertEquals("Hello world!", recordingHandler.completions().get(0).response().text());
+    assertEquals(
+        GenerationStopReason.COMPLETE,
+        recordingHandler.completions().get(0).response().stopReason());
+    assertEquals(1, recordingHandler.completions().get(0).response().blocks().size());
     assertEquals(
         "Hello world!",
-        ((ProviderTextBlock) completionRef.get().response().blocks().get(0)).text());
+        ((ProviderTextBlock) recordingHandler.completions().get(0).response().blocks().get(0))
+            .text());
 
     // 验证事件流分发
     List<ProviderStreamEvent.TextDelta> textEvents =
-        receivedEvents.stream()
+        recordingHandler.events().stream()
             .filter(e -> e instanceof ProviderStreamEvent.TextDelta)
             .map(e -> (ProviderStreamEvent.TextDelta) e)
             .toList();
@@ -230,31 +210,11 @@ class GeminiModelProviderIntegrationTest {
 
     ProviderDescriptor descriptor = createDescriptor();
     GeminiModelProvider provider = new GeminiModelProvider(transport, descriptor, "bad-key");
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(createRequest(), recordingHandler);
 
-    AtomicReference<ProviderException> caught = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
-
-    provider.stream(
-        createRequest(),
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onError(ProviderException error) {
-            caught.set(error);
-            latch.countDown();
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
-    assertNotNull(caught.get());
-    assertEquals(ProviderErrorKind.AUTHENTICATION, caught.get().kind());
+    assertFalse(recordingHandler.errors().isEmpty());
+    assertEquals(ProviderErrorKind.AUTHENTICATION, recordingHandler.errors().get(0).kind());
   }
 
   /**

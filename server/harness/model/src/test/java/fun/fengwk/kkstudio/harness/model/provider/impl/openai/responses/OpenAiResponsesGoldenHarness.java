@@ -38,9 +38,7 @@ public final class OpenAiResponsesGoldenHarness {
                   }
 
                   @Override
-                  public void onProtocolEvent(ProviderProtocolEvent event) {
-                    protocolEvents.add(event);
-                  }
+                  public void onProtocolEvent(ProviderProtocolEvent event) {}
 
                   @Override
                   public void onComplete(ProviderCompletion completion) {}
@@ -60,7 +58,7 @@ public final class OpenAiResponsesGoldenHarness {
   }
 
   public void processEvent(JsonNode node) {
-    accumulator.processEvent(node);
+    accumulator.handleEvent(null, node.toString());
   }
 
   public ProviderCompletion finish() {

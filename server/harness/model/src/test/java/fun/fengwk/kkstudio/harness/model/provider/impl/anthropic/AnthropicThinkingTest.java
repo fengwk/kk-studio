@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
@@ -36,7 +35,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
@@ -44,15 +42,13 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 /**
@@ -182,19 +178,19 @@ class AnthropicThinkingTest {
     bridge.emitComplete(completion);
 
     // 断言流事件顺序与内容
-    assertEquals(3, handler.events.size());
-    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events.get(0));
+    assertEquals(3, handler.events().size());
+    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events().get(0));
     assertEquals(
         "Analyzing geography: ",
-        ((ProviderStreamEvent.ThinkingDelta) handler.events.get(0)).text());
-    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events.get(1));
+        ((ProviderStreamEvent.ThinkingDelta) handler.events().get(0)).text());
+    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events().get(1));
     assertEquals(
         "Berlin is the capital of Germany.",
-        ((ProviderStreamEvent.ThinkingDelta) handler.events.get(1)).text());
-    assertInstanceOf(ProviderStreamEvent.TextDelta.class, handler.events.get(2));
+        ((ProviderStreamEvent.ThinkingDelta) handler.events().get(1)).text());
+    assertInstanceOf(ProviderStreamEvent.TextDelta.class, handler.events().get(2));
     assertEquals(
         "The capital of Germany is Berlin.",
-        ((ProviderStreamEvent.TextDelta) handler.events.get(2)).text());
+        ((ProviderStreamEvent.TextDelta) handler.events().get(2)).text());
 
     // 断言终态 completion
     assertEquals(
@@ -323,23 +319,23 @@ class AnthropicThinkingTest {
     bridge.emitComplete(completion);
 
     // 验证事件
-    assertEquals(4, handler.events.size());
-    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events.get(0));
-    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events.get(1));
+    assertEquals(4, handler.events().size());
+    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events().get(0));
+    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events().get(1));
 
     // tool_use 启动事件：声明 toolOrdinal、id 与 name
-    assertInstanceOf(ProviderStreamEvent.ToolCallDelta.class, handler.events.get(2));
+    assertInstanceOf(ProviderStreamEvent.ToolCallDelta.class, handler.events().get(2));
     ProviderStreamEvent.ToolCallDelta startDelta =
-        (ProviderStreamEvent.ToolCallDelta) handler.events.get(2);
+        (ProviderStreamEvent.ToolCallDelta) handler.events().get(2);
     assertEquals(0, startDelta.index());
     assertEquals("call_munich_101", startDelta.id());
     assertEquals("getWeather", startDelta.name());
     assertNull(startDelta.argumentsJson());
 
     // input_json_delta 增量事件：增量提供参数 JSON 片段
-    assertInstanceOf(ProviderStreamEvent.ToolCallDelta.class, handler.events.get(3));
+    assertInstanceOf(ProviderStreamEvent.ToolCallDelta.class, handler.events().get(3));
     ProviderStreamEvent.ToolCallDelta jsonDelta =
-        (ProviderStreamEvent.ToolCallDelta) handler.events.get(3);
+        (ProviderStreamEvent.ToolCallDelta) handler.events().get(3);
     assertEquals(0, jsonDelta.index());
     assertNull(jsonDelta.id());
     assertNull(jsonDelta.name());
@@ -939,10 +935,10 @@ class AnthropicThinkingTest {
     ProviderCompletion completion = accumulator.finish();
     bridge.emitComplete(completion);
 
-    assertEquals(3, handler.events.size());
-    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events.get(0));
-    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events.get(1));
-    assertInstanceOf(ProviderStreamEvent.TextDelta.class, handler.events.get(2));
+    assertEquals(3, handler.events().size());
+    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events().get(0));
+    assertInstanceOf(ProviderStreamEvent.ThinkingDelta.class, handler.events().get(1));
+    assertInstanceOf(ProviderStreamEvent.TextDelta.class, handler.events().get(2));
 
     assertEquals("Thinking: Quantum states...", completion.response().thinking());
     assertEquals("Superposition means...", completion.response().text());
@@ -986,29 +982,5 @@ class AnthropicThinkingTest {
         true,
         false,
         false); // reasoning enabled
-  }
-
-  private static class RecordingStreamHandler implements ProviderStreamHandler {
-    final List<ProviderStreamEvent> events = new CopyOnWriteArrayList<>();
-    final AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    final AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    final CountDownLatch latch = new CountDownLatch(1);
-
-    @Override
-    public void onEvent(ProviderStreamEvent event) {
-      events.add(event);
-    }
-
-    @Override
-    public void onComplete(ProviderCompletion completion) {
-      completionRef.set(completion);
-      latch.countDown();
-    }
-
-    @Override
-    public void onError(ProviderException error) {
-      errorRef.set(error);
-      latch.countDown();
-    }
   }
 }
