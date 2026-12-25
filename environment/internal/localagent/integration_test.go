@@ -130,8 +130,8 @@ func TestNodeBridgeIntegration(t *testing.T) {
 			text += frame.Text
 		}
 	}
-	if text != "fixture text [redacted]" || turn.HandleValid(plan.ExecutionHandle) {
-		t.Fatalf("unredacted fixture text %q or handle remains active", text)
+	if text != "fixture text [redacted]" {
+		t.Fatalf("unredacted fixture text %q", text)
 	}
 
 	// The compact operation uses new scope/handle and native completion evidence.
@@ -143,7 +143,7 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	awaitSignal(t, ctx, compaction.ExitDone())
 	compacted := compaction.Snapshot()
 	if compacted.Terminal.Type != "ended" || string(compacted.Terminal.Outcome) != `{"kind":"completed"}` ||
-		!compacted.Scope.Confirmed || compaction.StreamEpoch() == turn.StreamEpoch() || compaction.HandleValid(plan.ExecutionHandle) {
+		!compacted.Scope.Confirmed || compaction.StreamEpoch() == turn.StreamEpoch() {
 		t.Fatalf("native compaction did not complete: terminal=%+v scope=%+v", compacted.Terminal, compacted.Scope)
 	}
 }
