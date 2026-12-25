@@ -37,7 +37,7 @@ final class TaskAppends {
       return Optional.empty();
     }
     var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, request.resumeThreadId(), false, null);
-    var child = locked.threads.get(request.resumeThreadId());
+    var child = locked.get(request.resumeThreadId());
     if (child == null || !Objects.equals(child.parentThreadId(), request.parentThreadId())) {
       throw new IllegalArgumentException("subagent thread does not belong to this parent");
     }
@@ -61,7 +61,7 @@ final class TaskAppends {
     if (replayOnly) {
       return Optional.empty();
     }
-    var parent = locked.threads.get(request.parentThreadId());
+    var parent = locked.get(request.parentThreadId());
     if (parent == null || parent.executionControl().isStopped()) {
       throw new IllegalArgumentException(
           "parent execution is stopped; cannot append to its subagent");
