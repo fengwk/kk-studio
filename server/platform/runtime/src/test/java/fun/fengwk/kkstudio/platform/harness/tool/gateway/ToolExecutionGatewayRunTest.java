@@ -119,10 +119,9 @@ class ToolExecutionGatewayRunTest {
             new ToolGatewayTestSupport.FakeTransport(),
             store);
     ToolBindingJsonCodec codec = new ToolBindingJsonCodec();
-    ToolBinding frozen = ToolGatewayTestSupport.hostRequest("call-1", DESCRIPTOR).binding();
-    ToolBinding reloaded = codec.decode(codec.encode(frozen));
-    ToolInvocationRequest request =
-        new ToolInvocationRequest(new ToolCall("call-1", DESCRIPTOR.name(), "{}"), reloaded);
+    ToolInvocationRequest original = ToolGatewayTestSupport.hostRequest("call-1", DESCRIPTOR);
+    ToolBinding reloaded = codec.decode(codec.encode(original.binding()));
+    ToolInvocationRequest request = new ToolInvocationRequest(original.call(), reloaded);
 
     assertInstanceOf(
         ToolGateway.Allow.class, gateway.preflight(request, ToolGatewayTestSupport.scope()));
