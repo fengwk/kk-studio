@@ -107,7 +107,6 @@ class DatabaseAgentTurnContextResolverTest {
     var context =
         resolver.resolve(
             THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(), runtime, preparation);
-    assertEquals(List.of("local-a", "cloud"), context.subagents());
     assertEquals(
         List.of("local-a", "cloud"),
         context.subagentBindings().stream().map(b -> b.name()).toList());
@@ -132,7 +131,6 @@ class DatabaseAgentTurnContextResolverTest {
             unavailableRuntime,
             preparation);
     assertTrue(context.subagentBindings().isEmpty());
-    assertTrue(context.subagents().isEmpty());
     assertTrue(context.toolBindings().isEmpty());
     assertFalse(prompt(context).contains("<available_subagents>"));
   }

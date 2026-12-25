@@ -102,14 +102,7 @@ public final class DatabaseAgentTurnContextResolver {
             hostContext,
             requestPath,
             prepared != null);
-    return new AgentTurnContext(
-        agent,
-        agent.tools(),
-        subagents,
-        environment,
-        subagentBindings,
-        toolBindings,
-        systemSections);
+    return new AgentTurnContext(subagentBindings, toolBindings, systemSections);
   }
 
   private CurrentEnvironmentContext environment(
