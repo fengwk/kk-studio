@@ -6,11 +6,10 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 /** Admission-time probe narrowed by the actual opened session for live controls. */
 public record LocalRuntimeEvidence(String runtime, String version, JsonNode probe) {
-  public static LocalRuntimeEvidence from(LocalTurnStore.Binding binding) {
-    JsonNode preparation = HarnessJson.STRICT_DECIMAL.readTree(binding.preparation());
-    JsonNode local = preparation.path("local");
+  public static LocalRuntimeEvidence fromPreparation(String preparation) {
+    JsonNode local = HarnessJson.STRICT_DECIMAL.readTree(preparation).path("local");
     return new LocalRuntimeEvidence(
-        binding.runtime(),
+        local.path("settings").path("runtime").asString(),
         local.path("runtimeVersion").asString(),
         local.path("runtimeCapabilities"));
   }

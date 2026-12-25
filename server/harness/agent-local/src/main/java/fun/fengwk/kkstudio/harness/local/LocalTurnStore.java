@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -61,6 +62,10 @@ public interface LocalTurnStore {
       UUID lastStepEntryId,
       String terminalStatus) {}
 
+  /**
+   * Persisted admission fingerprint and reusable native session. Runtime and capability evidence
+   * are parsed once from {@code preparation} when the binding is loaded.
+   */
   record Binding(
       UUID threadId,
       UUID sessionId,
@@ -68,11 +73,48 @@ public interface LocalTurnStore {
       UUID agentId,
       UUID environmentId,
       String cwd,
-      String runtime,
       String preparation,
       String configHash,
       UUID head,
-      String nativeSessionId) {
+      String nativeSessionId,
+      LocalRuntimeEvidence evidence) {
+    public Binding(
+        UUID threadId,
+        UUID sessionId,
+        UUID actorId,
+        UUID agentId,
+        UUID environmentId,
+        String cwd,
+        String preparation,
+        String configHash,
+        UUID head,
+        String nativeSessionId) {
+      this(
+          threadId,
+          sessionId,
+          actorId,
+          agentId,
+          environmentId,
+          cwd,
+          preparation,
+          configHash,
+          head,
+          nativeSessionId,
+          LocalRuntimeEvidence.fromPreparation(preparation));
+    }
+
+    public Binding {
+      Objects.requireNonNull(evidence, "evidence");
+    }
+
+    public String runtime() {
+      return evidence.runtime();
+    }
+
+    public LocalRuntimeEvidence evidence() {
+      return evidence;
+    }
+
     public Binding advanceHead(UUID end) {
       return new Binding(
           threadId,
@@ -81,11 +123,11 @@ public interface LocalTurnStore {
           agentId,
           environmentId,
           cwd,
-          runtime,
           preparation,
           configHash,
           end,
-          nativeSessionId);
+          nativeSessionId,
+          evidence);
     }
 
     public Binding establishSession(UUID end, String session) {
@@ -96,11 +138,11 @@ public interface LocalTurnStore {
           agentId,
           environmentId,
           cwd,
-          runtime,
           preparation,
           configHash,
           end,
-          session);
+          session,
+          evidence);
     }
 
     public Binding clearSession() {
@@ -111,15 +153,11 @@ public interface LocalTurnStore {
           agentId,
           environmentId,
           cwd,
-          runtime,
           preparation,
           configHash,
           null,
-          null);
-    }
-
-    public LocalRuntimeEvidence evidence() {
-      return LocalRuntimeEvidence.from(this);
+          null,
+          evidence);
     }
   }
 }

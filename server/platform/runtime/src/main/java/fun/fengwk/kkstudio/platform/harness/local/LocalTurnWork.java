@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryWriter;
-import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;
 import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
 import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
 import fun.fengwk.kkstudio.harness.local.LocalStepProjector;
@@ -166,7 +165,7 @@ final class LocalTurnWork {
     return binding != null
         && snapshot.state() == State.RUNNING
         && route.instance().equals(turn.daemonInstanceId())
-        && LocalRuntimeEvidence.from(binding).steer(data.path("sessionCapabilities"));
+        && binding.evidence().steer(data.path("sessionCapabilities"));
   }
 
   boolean stopped() {

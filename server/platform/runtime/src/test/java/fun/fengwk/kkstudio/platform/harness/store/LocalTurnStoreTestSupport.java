@@ -178,7 +178,6 @@ public final class LocalTurnStoreTestSupport {
                       agent,
                       env.value(),
                       "/fixture",
-                      "claude",
                       preparationJson,
                       configHash,
                       null,

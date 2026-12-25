@@ -154,8 +154,6 @@ class LocalPlatformPlanTest {
     assertEquals(
         prefix ? "" : "platform text\n\nskills text", plan.path("appendSystemPrompt").asString());
     assertEquals("original input", plan.path("inputs").get(0).path("value").asString());
-    LocalTurnPlan frozenPlan =
-        HarnessJson.STRICT_DECIMAL.readValue(frozen.get(), LocalTurnPlan.class);
     String configHash = LocalAgentDriver.configHash(preparationJson, settings.execution());
     var binding =
         new LocalTurnStore.Binding(
@@ -165,7 +163,6 @@ class LocalPlatformPlanTest {
             identity.agent().agentId(),
             environment,
             "/work",
-            frozenPlan.runtime(),
             preparationJson,
             configHash,
             root.id(),

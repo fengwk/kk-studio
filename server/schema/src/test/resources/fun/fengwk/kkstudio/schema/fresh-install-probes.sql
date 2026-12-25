@@ -267,6 +267,10 @@ select pg_temp.rejects('Agent launch arguments cannot contain null elements',
     $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime,launch_args)
       values(pg_temp.uid(33),pg_temp.uid(1),'null-arg','local',pg_temp.uid(43),'claude',array[null])$$,
     '23514','ck_agent_launch_args_no_null');
+select pg_temp.rejects('Agent runtime uses only reviewed runtime IDs',
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime)
+      values(pg_temp.uid(33),pg_temp.uid(1),'bad-runtime','local',pg_temp.uid(43),'unknown')$$,
+    '23514','ck_agent_runtime');
 insert into agent(id, owner_user_id, name, driver, default_model_id, variant, tools, deleted_at) values
     (pg_temp.uid(35), pg_temp.uid(1), 'deleted-builtin', 'builtin', null, 'default', array['read'], current_timestamp);
 insert into agent(id, owner_user_id, name, driver, environment_id, runtime, launch_args, deleted_at) values

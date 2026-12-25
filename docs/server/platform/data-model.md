@@ -680,8 +680,7 @@ block-beta
 | `agent_id` | `uuid` | `NOT NULL` | 复用指纹：Agent ID |
 | `environment_id` | `uuid` | `NOT NULL` | 复用指纹：目标环境 ID |
 | `cwd` | `text` | `NOT NULL` | 复用指纹：绝对工作目录 |
-| `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime 类型，取值受 接入目录 约束 |
-| `preparation` | `jsonb` | `NOT NULL` | 准入准备结果：运行时设置、版本、能力、平台提示词、技能提示词 |
+| `preparation` | `jsonb` | `NOT NULL` | 准入准备结果：运行时设置（含 Runtime 类型）、版本、能力、平台提示词与技能提示词 |
 | `config_hash` | `char(64)` | `NOT NULL` | 复用指纹：准入准备结果与执行选择的规范摘要 |
 | `last_head_entry_id` | `uuid` | 可空 | 上一轮结束时的历史头节点 ID；与 native_session_id 同时为空或同时非空 |
 | `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）；与 last_head_entry_id 同时为空或同时非空 |

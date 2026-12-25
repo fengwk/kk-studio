@@ -271,8 +271,7 @@ public final class LocalAgentDriver implements AgentDriver {
     String reminder = preparedTurn.reminder();
     UUID head = runInputHead(path, anchor.id());
     String configHash = configHash(preparationJson, start.settings().execution());
-    Binding candidate =
-        binding(thread, identity, settings, preparationJson, configHash, head, null);
+    Binding candidate = binding(thread, identity, preparationJson, configHash, head, null);
     boolean reuse = canResume(previous, candidate);
     Binding installed =
         reuse
@@ -372,7 +371,6 @@ public final class LocalAgentDriver implements AgentDriver {
         binding(
             thread,
             identity,
-            settings,
             preparationJson,
             configHash,
             previous.head(),
@@ -496,7 +494,6 @@ public final class LocalAgentDriver implements AgentDriver {
         && previous.agentId().equals(next.agentId())
         && previous.environmentId().equals(next.environmentId())
         && previous.cwd().equals(next.cwd())
-        && previous.runtime().equals(next.runtime())
         && previous.configHash().equals(next.configHash())
         && Objects.equals(previous.head(), next.head());
   }
@@ -513,7 +510,6 @@ public final class LocalAgentDriver implements AgentDriver {
   private static Binding binding(
       ThreadState thread,
       TurnIdentity identity,
-      Settings settings,
       String preparationJson,
       String configHash,
       UUID head,
@@ -527,7 +523,6 @@ public final class LocalAgentDriver implements AgentDriver {
         agent.agentId(),
         placement.environmentId(),
         placement.cwd(),
-        settings.runtime(),
         preparationJson,
         configHash,
         head,

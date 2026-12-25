@@ -775,7 +775,6 @@ class PostgresqlLocalTurnStorageTest {
                       target.identity().agent().agentId(),
                       env.value(),
                       "/fixture",
-                      "claude",
                       localPreparation(env),
                       "0".repeat(64),
                       fixture.start(),

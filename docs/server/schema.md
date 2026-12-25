@@ -119,7 +119,7 @@ block-beta
 
 `harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程与子线程检索的部分索引仅覆盖这些记录。CHECK 约束要求 `final_answer_entry_id` 仅随 `terminal_entry_id` 出现，`delivery_command_sequence` 还要求 `parent_thread_id` 非空。
 
-本地原生会话绑定保存准备结果（含运行时版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希。
+本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希，Runtime 类型只在准备结果中保存一份。
 
 `plugin_auth_attempt` 的覆盖写入视为一次新发起，同时重置 `created_at` 与 `updated_at`，CHECK 约束要求 `updated_at` 不早于 `created_at`。
 
