@@ -13,13 +13,17 @@ class ShellJobTest {
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
   private ShellJob ready() {
+    return ready("Build");
+  }
+
+  private ShellJob ready(String title) {
     return new ShellJob(
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         new EnvironmentId(UUID.randomUUID()),
         "call",
-        "Build",
+        title,
         "{}",
         ShellJobStatus.READY,
         null,
@@ -46,6 +50,13 @@ class ShellJobTest {
     assertThrows(
         IllegalStateException.class, () -> success.finish(ShellJobStatus.FAILED, "{}", NOW));
     assertThrows(IllegalArgumentException.class, () -> running.validateUpdateFrom(success));
+  }
+
+  @Test
+  void limitsTitleByCodePoints() {
+    String boundary = "\uD83D\uDE00".repeat(200);
+    assertEquals(boundary, ready(boundary).title());
+    assertThrows(IllegalArgumentException.class, () -> ready(boundary + "a"));
   }
 
   @Test

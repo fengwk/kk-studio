@@ -46,9 +46,13 @@ class JobReceiptTest {
   @Test
   void requiresBoundedNonblankTitle() {
     receipt("job", JobStatus.COMPLETED, "x".repeat(200), null, null);
+    receipt("job", JobStatus.COMPLETED, "\uD83D\uDE00".repeat(200), null, null);
     assertThrows(
         IllegalArgumentException.class,
         () -> receipt("job", JobStatus.COMPLETED, "x".repeat(201), null, null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> receipt("job", JobStatus.COMPLETED, "\uD83D\uDE00".repeat(201), null, null));
     assertThrows(
         IllegalArgumentException.class, () -> receipt("job", JobStatus.COMPLETED, " ", null, null));
   }

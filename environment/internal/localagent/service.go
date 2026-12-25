@@ -207,46 +207,45 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	}
 }
 
-func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *journalRecord {
+func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) {
 	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetTurnId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
-		return nil
+		return
 	}
 	out.ExecutionId = auth.ExecutionId
 	if r := s.records[out.RunId]; r != nil {
 		if !proto.Equal(auth, r.Authorization) {
 			out.ErrorCode = "IDENTITY_CONFLICT"
-			return nil
+			return
 		}
 		s.snapshot(out, r)
-		return r
+		return
 	}
 	age := s.authorizationAge(auth)
 	if auth.DaemonInstanceId != route.Instance || auth.RouteGeneration != route.Generation || age < -launchClockSkew || age >= journalWindow {
 		if age >= journalWindow && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation {
 			out.History = expired
 		}
-		return nil
+		return
 	}
 	if age >= launchWindow {
 		// No admission record exists, and even an in-flight START must recheck age
 		// at its final admission point under this same lock. No tombstone needed.
 		out.State = notStarted
 		out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_SEALED
-		return nil
+		return
 	}
 	if len(s.records) >= maxRecords {
 		out.ErrorCode = "CAPACITY"
-		return nil
+		return
 	}
 	r := &journalRecord{Authorization: proto.CloneOf(auth), State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED, Requests: make(map[string]requestReceipt), Expires: time.UnixMilli(auth.IssuedAtMillis).Add(journalWindow)}
 	if !s.save(out.RunId, r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
-		return nil
+		return
 	}
 	s.records[out.RunId] = r
 	s.snapshot(out, r)
-	return r
 }
 
 func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *journalRecord {

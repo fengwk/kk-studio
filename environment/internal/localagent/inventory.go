@@ -15,11 +15,8 @@ import (
 )
 
 const (
-	maxInventoryItems            = 256
-	maxInventoryNameRunes        = 256
-	maxInventoryDescriptionRunes = 512
-	maxInventoryResponseBytes    = 2 << 20
-	inventoryQueryTimeout        = 12 * time.Second
+	maxInventoryResponseBytes = 2 << 20
+	inventoryQueryTimeout     = 12 * time.Second
 )
 
 type inventoryResponse struct {
@@ -33,16 +30,8 @@ type inventoryItem struct {
 	Description string `json:"description"`
 }
 
-func inventoryKindAllowed(kind string) bool {
-	switch kind {
-	case "skills", "commands", "tools", "mcpServers", "models":
-		return true
-	}
-	return false
-}
-
 func (h *host) Inventory(ctx context.Context, runtime, cwd, kind string) (*p.LocalInventoryResult, error) {
-	if !runtimeName(runtime) || !filepath.IsAbs(cwd) || !inventoryKindAllowed(kind) {
+	if !runtimeName(runtime) || !filepath.IsAbs(cwd) || !p.InventoryKindAllowed(kind) {
 		return &p.LocalInventoryResult{Kind: p.LocalInventoryResult_UNSUPPORTED}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, inventoryQueryTimeout)
@@ -87,7 +76,7 @@ func (h *host) Inventory(ctx context.Context, runtime, cwd, kind string) (*p.Loc
 	result := &p.LocalInventoryResult{}
 	switch decoded.Status {
 	case "ok":
-		if decoded.Items == nil || len(decoded.Items) > maxInventoryItems {
+		if decoded.Items == nil || len(decoded.Items) > p.MaxInventoryItems {
 			return nil, errors.New("invalid local inventory response")
 		}
 		result.Kind = p.LocalInventoryResult_OK
@@ -115,10 +104,10 @@ func (h *host) Inventory(ctx context.Context, runtime, cwd, kind string) (*p.Loc
 }
 
 func validInventoryItem(item inventoryItem) bool {
-	if item.Name == "" || strings.TrimSpace(item.Name) != item.Name || utf8.RuneCountInString(item.Name) > maxInventoryNameRunes || inventoryControl(item.Name) {
+	if item.Name == "" || strings.TrimSpace(item.Name) != item.Name || utf8.RuneCountInString(item.Name) > p.MaxInventoryNameRunes || inventoryControl(item.Name) {
 		return false
 	}
-	if strings.TrimSpace(item.Description) != item.Description || utf8.RuneCountInString(item.Description) > maxInventoryDescriptionRunes || inventoryControl(item.Description) {
+	if strings.TrimSpace(item.Description) != item.Description || utf8.RuneCountInString(item.Description) > p.MaxInventoryDescriptionRunes || inventoryControl(item.Description) {
 		return false
 	}
 	return true

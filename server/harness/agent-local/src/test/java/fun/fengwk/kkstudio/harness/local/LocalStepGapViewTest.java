@@ -11,6 +11,8 @@ import java.util.*;
 
 class LocalStepGapViewTest {
   static final LocalStepProjector P = new LocalStepProjector(new UUID(0, 1), "pi");
+  static final String QUESTION_JSON =
+      "{\"questions\":[{\"id\":\"q\",\"question\":\"choose\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}";
 
   static LocalStepFrame text(long seq, int step) {
     return new LocalStepFrame.Text("e", seq, step, "x");
@@ -31,12 +33,12 @@ class LocalStepGapViewTest {
         1,
         "c",
         state,
-        "shell",
-        new LocalStepFrame.Action("run_command", null, null, "ls", null),
+        "bash",
+        new LocalStepFrame.Action("run_command", "ls", null, "ls", null),
         "[]",
-        true,
+        null,
         result,
-        new LocalStepFrame.Output("out", 1, 0, true, 100),
+        new LocalStepFrame.Output("out", 0, 0, false, 3),
         0,
         List.of(new LocalStepFrame.FileChange("a", "modified")));
   }
@@ -207,7 +209,7 @@ class LocalStepGapViewTest {
 
   @Test
   void separateGapsAndUnaffectedFacts() {
-    var q = new LocalStepFrame.Question("e", 5, "q", "{\"questions\":[]}");
+    var q = new LocalStepFrame.Question("e", 5, "q", QUESTION_JSON);
     var p =
         run(
             LocalStepProjectorTest.session(),
@@ -225,7 +227,7 @@ class LocalStepGapViewTest {
         run(
             LocalStepProjectorTest.session(),
             job(3),
-            new LocalStepFrame.Question("e", 5, "q", "{\"questions\":[]}"));
+            new LocalStepFrame.Question("e", 5, "q", QUESTION_JSON));
     assertNotNull(LocalStepView.from(aligning.checkpoint()).question());
     assertTrue(aligning.checkpoint().realigning());
     assertThrows(

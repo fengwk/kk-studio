@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Jobs } from './jobs.mjs';
+import { callId } from './frames.mjs';
 test('task facts and pi structured receipts update complete job snapshots without reading text', () => {
   const frames = [], receipts = [];
   const jobs = new Jobs((_, frame) => frames.push(frame.job), { stoppable: true, onReceipt: id => receipts.push(id) });
@@ -106,4 +107,15 @@ test('explicit restart clears previous run facts and uses a fresh start time', (
   assert.notEqual(frames.at(-1).startedAt, startedAt);
   event('task_ended', { status: 'completed', summary: 'new report' });
   assert.deepEqual(receipts, ['a', 'a']);
+});
+
+test('task and native job frames share the bounded tool call identity', () => {
+  const frames = [];
+  const jobs = new Jobs((_, frame) => frames.push(frame.job));
+  const long = 'call_x|fc_' + 'a'.repeat(400);
+  jobs.event({ kind: 'task_started', taskId: 'task', taskType: 'agent', background: true, toolCallId: long, description: 'Task' });
+  assert.equal(frames.at(-1).callId, callId(long));
+  assert(Buffer.byteLength(frames.at(-1).callId) <= 256);
+  jobs.native({ type: 'tool_execution_end', toolCallId: long, result: { details: { job: { id: 'native', kind: 'shell', summary: 'Sleep' } } } });
+  assert.equal(frames.find(frame => frame.jobId === 'native').callId, callId(long));
 });

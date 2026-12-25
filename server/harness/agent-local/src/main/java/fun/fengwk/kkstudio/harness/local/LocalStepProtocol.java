@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.text.NullCharacters;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.lang.reflect.ParameterizedType;
@@ -60,8 +61,7 @@ public final class LocalStepProtocol {
   public static LocalStepFrame decode(String json) {
     JsonNode envelope = parseEnvelope(json);
     rejectIdentifiers(envelope);
-    JsonNode frame = NullCharacters.replace(envelope);
-    String type = frame.path("type").asString();
+    String type = envelope.path("type").asString();
     Class<? extends LocalStepFrame> target =
         switch (type) {
           case "session" -> LocalStepFrame.Session.class;
@@ -78,20 +78,25 @@ public final class LocalStepProtocol {
           case "ended" -> LocalStepFrame.Ended.class;
           default -> throw new ProtocolException("Unknown frame type");
         };
-    ObjectNode payload = ((ObjectNode) frame).deepCopy();
+    ObjectNode payload = ((ObjectNode) envelope).deepCopy();
     payload.remove("type");
+    JsonNode question = null;
     if (target == LocalStepFrame.Question.class) {
       if (payload.has("questionJson")) {
         throw new ProtocolException("Unknown field: questionJson");
       }
-      validateQuestion(payload.get("question"));
-      payload.put("questionJson", payload.remove("question").toString());
+      question = payload.remove("question");
+      validateQuestion(question);
+      payload.put("questionJson", question.toString());
     }
     validateRecord(payload, target);
-    if (target == LocalStepFrame.Session.class && frame.path("seq").asLong() != 1) {
+    if (target == LocalStepFrame.Session.class && envelope.path("seq").asLong() != 1) {
       throw new ProtocolException("session requires seq 1");
     }
-    return HarnessJson.STRICT_DECIMAL.treeToValue(payload, target);
+    if (question != null) {
+      payload.put("questionJson", NullCharacters.replace(question).toString());
+    }
+    return HarnessJson.STRICT_DECIMAL.treeToValue(NullCharacters.replace(payload), target);
   }
 
   private static final Set<String> REQUIRED =
@@ -191,8 +196,7 @@ public final class LocalStepProtocol {
           default -> Integer.MAX_VALUE;
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit
-        || (Set.of("title", "activity").contains(key)
-            && text.codePointCount(0, text.length()) > 200)
+        || (Set.of("title", "activity").contains(key) && !JobTitles.withinLimit(text))
         || (Set.of(
                     "callId",
                     "jobId",

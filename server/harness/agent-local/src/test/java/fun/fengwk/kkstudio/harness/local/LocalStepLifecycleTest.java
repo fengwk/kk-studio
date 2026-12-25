@@ -57,7 +57,7 @@ class LocalStepLifecycleTest {
   private static LocalStepFrame tool() {
     return f(
         "tool",
-        "\"step\":1,\"callId\":\"call\",\"tool\":\"shell\",\"state\":\"started\",\"action\":{\"kind\":\"run_command\"}");
+        "\"step\":1,\"callId\":\"call\",\"tool\":\"bash\",\"state\":\"started\",\"action\":{\"kind\":\"run_command\"}");
   }
 
   /** Resequence handmade facts, comparing every action and checkpoint across a JSON restart. */
@@ -309,7 +309,7 @@ class LocalStepLifecycleTest {
     var compact = run(f("compaction", "\"trigger\":\"manual\""), end("completed"));
     assertTrue(opens(compact).isEmpty());
     assertInstanceOf(LocalStepAction.WriteCompaction.class, compact.actions().getFirst());
-    var question = new LocalStepFrame.Question("e", 1, "q", "{\"questions\":[]}");
+    var question = new LocalStepFrame.Question("e", 1, "q", LocalStepGapViewTest.QUESTION_JSON);
     var c = run(question).checkpoint();
     assertEquals("q", c.question().requestId());
     assertNull(run(question, text(1)).checkpoint().question());

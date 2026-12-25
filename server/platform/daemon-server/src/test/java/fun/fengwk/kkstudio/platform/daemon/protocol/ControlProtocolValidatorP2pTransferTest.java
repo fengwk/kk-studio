@@ -179,7 +179,7 @@ class ControlProtocolValidatorP2pTransferTest {
   }
 
   @Test
-  void acceptsValidSteerNativeCommandAndControlReceiptPayloads() {
+  void acceptsValidSteerAndControlReceiptPayloads() {
     assertDoesNotThrow(
         () ->
             ControlProtocolValidator.validate(
@@ -191,18 +191,6 @@ class ControlProtocolValidatorP2pTransferTest {
                             LocalTurnSteer.newBuilder()
                                 .setExecutionId("exec-a")
                                 .setInput("continue"))
-                        .build())));
-    assertDoesNotThrow(
-        () ->
-            ControlProtocolValidator.validate(
-                localTurnControl(
-                    LocalTurnControl.newBuilder()
-                        .setRunId("turn-a")
-                        .setRequestId("request-a")
-                        .setNativeCommand(
-                            LocalNativeCommand.newBuilder()
-                                .setExecutionId("exec-a")
-                                .setName("probe"))
                         .build())));
     assertDoesNotThrow(
         () ->

@@ -212,6 +212,39 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 }
 
+// Early control validation must still report the execution identity carried
+// by the request so the Server can settle the rejected control instead of retrying it.
+func TestRejectedControlValidationKeepsExecutionIdentity(t *testing.T) {
+	s := startTestService(t, &startTestHost{}, 1)
+	id, execution := uuid.New(), uuid.New()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+	s.mu.Lock()
+	s.records[id] = r
+	s.mu.Unlock()
+	for _, tc := range []struct {
+		name   string
+		action func(string) *p.LocalTurnControl
+		want   string
+	}{
+		{name: "blank steer", action: func(execution string) *p.LocalTurnControl {
+			return &p.LocalTurnControl{RunId: id, RequestId: uuid.New(), Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "\u00a0"}}}
+		}, want: "INVALID_INPUT"},
+		{name: "empty stop job", action: func(execution string) *p.LocalTurnControl {
+			return &p.LocalTurnControl{RunId: id, RequestId: uuid.New(), Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution}}}
+		}, want: "INVALID_INPUT"},
+		{name: "invalid answer", action: func(execution string) *p.LocalTurnControl {
+			return &p.LocalTurnControl{RunId: id, RequestId: uuid.New(), Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: execution, QuestionId: "q", AnswerJson: "{"}}}
+		}, want: "INVALID_ANSWER"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := s.Control(t.Context(), Route{}, tc.action(execution), true)
+			if got.ErrorCode != tc.want || got.ExecutionId != execution {
+				t.Fatalf("validation error lost identity: %v", got)
+			}
+		})
+	}
+}
+
 // A runtime frame waits for the subscriber's committed cursor before trimming;
 // releasing the ACK lets the producer continue without holding the journal lock.
 func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {

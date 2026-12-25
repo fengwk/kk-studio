@@ -181,8 +181,8 @@ func TestTurnLifecycle(t *testing.T) {
 	bridge := newFakeBridge(t)
 	plan := Plan{RunID: "turn-1", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", NativeSessionID: "saved-1", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
 	host, supervisor, turn := startFake(t, plan, bridge)
-	if !turn.HandleValid(plan.ExecutionHandle) || turn.HandleValid("other-handle") {
-		t.Fatal("handle not bound to this turn")
+	if turn.Snapshot().Terminal != nil {
+		t.Fatal("new turn is already terminal")
 	}
 	duplicate, err := host.StartTurn(ctx, plan, nil)
 	if err != nil || duplicate != turn || len(supervisor.specs) != 1 {
@@ -248,13 +248,13 @@ func TestTurnLifecycle(t *testing.T) {
 	if err := awaitFakeHostValue(t, aborted, "abort reply"); err != nil {
 		t.Fatal(err)
 	}
-	if !turn.HandleValid(plan.ExecutionHandle) || turn.Snapshot().Scope != nil {
+	if turn.Snapshot().Terminal != nil || turn.Snapshot().Scope != nil {
 		t.Fatal("abort acknowledgement changed logical or process state")
 	}
 	writeFrame(t, bridge.toHost, Event{Type: "ended", StreamEpoch: start.StreamEpoch, Seq: 2, Outcome: json.RawMessage(`{"kind":"aborted"}`)})
 	awaitSignal(t, ctx, turn.LogicalDone())
-	if turn.HandleValid(plan.ExecutionHandle) || turn.Snapshot().Scope != nil {
-		t.Fatal("logical end must invalidate the handle without settling the scope")
+	if turn.Snapshot().Terminal == nil || turn.Snapshot().Terminal.Type != "ended" || turn.Snapshot().Scope != nil {
+		t.Fatal("logical end must settle the terminal event without settling the scope")
 	}
 	if _, err := host.Abort(ctx, plan.RunID); !errors.Is(err, ErrNotActive) {
 		t.Fatalf("late abort: %v", err)
@@ -284,7 +284,7 @@ func TestUnconfirmedExit(t *testing.T) {
 	writeFrame(t, bridge.toHost, Event{Type: "ended", StreamEpoch: "wrong", Seq: 1})
 	awaitSignal(t, ctx, turn.ExitDone())
 	state := turn.Snapshot()
-	if state.Terminal.Type != "ended" || state.Scope.Confirmed || !errors.Is(state.Scope.Err, native.ErrScopeNotConverged) || turn.HandleValid(plan.ExecutionHandle) {
+	if state.Terminal == nil || state.Terminal.Type != "ended" || state.Scope.Confirmed || !errors.Is(state.Scope.Err, native.ErrScopeNotConverged) {
 		t.Fatalf("invalid stream should be failed with unconfirmed exit: %+v", state)
 	}
 }

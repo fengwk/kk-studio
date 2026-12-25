@@ -113,12 +113,6 @@ func (r *journalRecord) clearHolds() {
 	}
 }
 
-// unconfirmed reports whether the record still owns an active or unconfirmed
-// process scope. No-start evidence and confirmed exits release the turn.
-func (r *journalRecord) unconfirmed() bool {
-	return r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED && (r.Exit == nil || !r.Exit.Confirmed)
-}
-
 func (r *journalRecord) trim(cursor uint64) {
 	for r.Floor < cursor {
 		r.BodyBytes -= len(r.Events[0])

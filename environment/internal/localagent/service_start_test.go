@@ -471,6 +471,38 @@ func TestSealDoesNotInferAbsenceAfterRetentionOrWithFailedJournal(t *testing.T) 
 	}
 }
 
+// A run lost in a Daemon crash remains unknown until abandoned, but it no
+// longer occupies one of the concurrent live-session slots after restart.
+func TestCrashedRunReleasesConcurrencySlot(t *testing.T) {
+	dir := t.TempDir()
+	journalDir := filepath.Join(dir, "journal")
+	s, err := NewService(t.Context(), nil, journalDir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+	s.mu.Lock()
+	s.records[id] = r
+	if !s.save(id, r) {
+		s.mu.Unlock()
+		t.Fatal(s.failed)
+	}
+	s.mu.Unlock()
+	s.StopAdmission()
+	s.Wait()
+	restarted, err := NewService(t.Context(), &startTestHost{}, journalDir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { restarted.StopAdmission(); restarted.Wait() })
+	route := Route{uuid.New(), uuid.New()}
+	got := restarted.Control(t.Context(), route, startRequest(uuid.New(), t.TempDir(), route, time.Now(), false), true)
+	if got.ErrorCode != "" || got.State != accepted {
+		t.Fatalf("a run lost in the crash still blocks new turns: %v", got)
+	}
+}
+
 // Only a matching original route can turn a deterministic rejection/expiry
 // into evidence; a moved route cannot infer absence.
 func TestStartRejectionProofIsRouteScoped(t *testing.T) {

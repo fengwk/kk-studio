@@ -6,7 +6,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -28,7 +27,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
@@ -207,32 +205,11 @@ public class LocalQuestionService {
     if (answer == null || !answer.isObject()) {
       throw DomainException.validation("answer", "answer must be a JSON object");
     }
-    String canonical = write(canonicalize(answer));
+    String canonical = write(HarnessJson.canonicalTree(answer));
     if (canonical.getBytes(StandardCharsets.UTF_8).length > MAX_ANSWER_BYTES) {
       throw DomainException.validation("answer", "answer exceeds 16 KiB");
     }
     return canonical;
-  }
-
-  private static JsonNode canonicalize(JsonNode value) {
-    if (value.isObject()) {
-      ObjectNode canonical = HarnessJson.STRICT_DECIMAL.createObjectNode();
-      ArrayList<String> names = new ArrayList<>();
-      value.propertyNames().forEach(names::add);
-      names.sort(String::compareTo);
-      for (String name : names) {
-        canonical.set(name, canonicalize(value.get(name)));
-      }
-      return canonical;
-    }
-    if (value.isArray()) {
-      ArrayNode canonical = HarnessJson.STRICT_DECIMAL.createArrayNode();
-      for (JsonNode item : value) {
-        canonical.add(canonicalize(item));
-      }
-      return canonical;
-    }
-    return value.deepCopy();
   }
 
   static String answerDigest(String questionId, String canonicalAnswer) {

@@ -6,7 +6,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -178,7 +177,7 @@ func (r *Runtime) execute(ctx context.Context, id string, call CapabilityCall, e
 				_ = r.finish(id, protocol.MessageType_CANCELLED, &protocol.Envelope_Cancelled{Cancelled: &protocol.Cancelled{Reason: stringPtr(reason)}}, InvocationCancelled)
 			}
 		} else {
-			_ = r.finish(id, protocol.MessageType_FAILED, &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr(safeCapabilityError(err))}}, InvocationFailed)
+			_ = r.finish(id, protocol.MessageType_FAILED, &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr(safeErrorMessage(err, "capability execution failed"))}}, InvocationFailed)
 		}
 		return
 	}
@@ -599,13 +598,6 @@ func invokeCapability(ctx context.Context, call CapabilityCall, capabilityContex
 		}
 	}()
 	return executor(ctx, call, capabilityContext)
-}
-
-func safeCapabilityError(err error) string {
-	if err == nil || strings.TrimSpace(err.Error()) == "" {
-		return "capability execution failed"
-	}
-	return err.Error()
 }
 
 func mapImageInputTier(value *protocol.ImageInputTier) (ImageInputTier, error) {

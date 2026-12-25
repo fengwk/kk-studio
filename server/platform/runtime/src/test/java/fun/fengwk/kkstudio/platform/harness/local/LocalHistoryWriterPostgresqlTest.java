@@ -78,7 +78,7 @@ class LocalHistoryWriterPostgresqlTest {
         Path.of("../../harness/agent-local/src/test/resources/bridge-scenarios/scenarios.json");
     var scenarios =
         HarnessJson.STRICT_DECIMAL.readTree(Files.readString(resource)).path("scenarios");
-    assertEquals(16, scenarios.size());
+    assertEquals(17, scenarios.size());
     for (var scenario : scenarios) {
       var store = resetStore();
       UUID runId = UUID.randomUUID();
@@ -333,6 +333,7 @@ class LocalHistoryWriterPostgresqlTest {
                         TurnEndReason.USER_STOP);
             assertEquals(thread.version() + 1, result.thread().version());
             var path = tx.entries().loadPath(result.thread().headEntryId());
+            var endId = path.entries().getLast().id();
             var end = (TurnEndPayload) path.entries().getLast().payload();
             assertEquals(
                 kind.equals("completed")
@@ -346,9 +347,7 @@ class LocalHistoryWriterPostgresqlTest {
                     ? "SUCCEEDED"
                     : kind.equals("aborted") ? "CANCELLED" : "FAILED",
                 result.terminalStatus());
-            assertEquals(
-                result.lastTurnEndId(),
-                privateStore(tx).find(runId).orElseThrow().lastStepEntryId());
+            assertEquals(endId, privateStore(tx).find(runId).orElseThrow().lastStepEntryId());
             return null;
           });
     }

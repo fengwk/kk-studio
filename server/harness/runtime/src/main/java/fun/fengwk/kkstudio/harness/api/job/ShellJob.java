@@ -33,9 +33,7 @@ public record ShellJob(
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(status, "status");
-    if (title == null || title.isBlank() || title.length() > 200) {
-      throw new IllegalArgumentException("title must be nonblank and at most 200 characters");
-    }
+    JobTitles.requireTitle(title);
     if (toolCallId != null && toolCallId.length() > 256) {
       throw new IllegalArgumentException("toolCallId must be at most 256 characters");
     }

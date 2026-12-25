@@ -60,7 +60,7 @@ public interface LocalTurnGateway {
 
   record Start(Authorization authorization, PreparedPlan plan) implements Control {}
 
-  record StopJob(String jobId, boolean receiptOnly) implements Control {}
+  record StopJob(String jobId) implements Control {}
 
   record Abort() implements Control {}
 

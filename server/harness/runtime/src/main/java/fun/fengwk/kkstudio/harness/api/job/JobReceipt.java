@@ -26,9 +26,7 @@ public record JobReceipt(
     if (!status.isTerminal()) {
       throw new IllegalArgumentException("A job receipt requires a terminal status");
     }
-    if (title == null || title.isBlank() || title.length() > 200) {
-      throw new IllegalArgumentException("title must be nonblank and at most 200 characters");
-    }
+    JobTitles.requireTitle(title);
   }
 
   private static int bytes(String text) {
