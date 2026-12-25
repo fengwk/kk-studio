@@ -26,12 +26,6 @@ public record SubagentTaskStart(
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(parentHeadEntryId, "parentHeadEntryId");
     Objects.requireNonNull(agentId, "agentId");
-    if (maxTurns != null && maxTurns <= 0) {
-      throw new IllegalArgumentException("maxTurns must be positive");
-    }
-    if (maxDepth < 1 || maxConcurrentChildren < 1 || maxConcurrentThreads < 1) {
-      throw new IllegalArgumentException("admission limits must be positive");
-    }
     Objects.requireNonNull(input, "input");
   }
 }
