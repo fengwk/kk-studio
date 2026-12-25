@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -8,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -107,12 +105,11 @@ public final class SpawnTestSupport {
             ticket.maxConcurrentChildren(),
             ticket.maxConcurrentThreads(),
             thread -> {
-              Session session = new Session(thread.sessionId(), "session", thread.createdAt());
-              ThreadCommandPayload prepared =
+              UserMessageCommandPayload message =
                   preflight == null
                       ? source.payload()
-                      : preflight.prepare(session, source.payload());
-              UserMessageCommandPayload message = (UserMessageCommandPayload) prepared;
+                      : new UserMessageCommandPayload(
+                          preflight.prepare(thread.sessionId(), source.payload().message()));
               var identity =
                   message.identity() != null
                       ? message.identity()

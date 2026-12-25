@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -194,24 +193,11 @@ public class HarnessCommandAcceptanceOrchestrator {
 
   private AcceptancePreflight preflight(
       UUID actorId, Function<UUID, Binding> bindingBySession, Integer protocolMaxImages) {
-    return (session, input) -> {
-      if (!(input instanceof UserMessageCommandPayload user)) {
-        return input;
-      }
+    return (sessionId, message) -> {
       AgentMessage resolved =
           TempMessageAttachments.consume(
-              tempReceipts,
-              user.message(),
-              session.id(),
-              () -> bindingBySession.apply(session.id()));
-      AgentMessage prepared =
-          contentPreparer.prepare(actorId, session.id(), resolved, protocolMaxImages);
-      return new UserMessageCommandPayload(
-          prepared,
-          user.identity(),
-          user.appendToTurnId(),
-          user.settings(),
-          user.preparationJson());
+              tempReceipts, message, sessionId, () -> bindingBySession.apply(sessionId));
+      return contentPreparer.prepare(actorId, sessionId, resolved, protocolMaxImages);
     };
   }
 

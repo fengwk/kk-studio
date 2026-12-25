@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -137,7 +136,7 @@ class PostgresqlSubagentContinuationTest {
             new Child(UUID.randomUUID(), UUID.randomUUID(), parentThreadId, prompt("first task")),
             branchSettings(parent.identity()),
             joinRequest(invocation, parentThreadId),
-            subagentInputPreflight(parent.identity()));
+            null);
     assertNotEquals(parentSessionId, child.sessionId());
     assertEquals(parentThreadId, child.parentThreadId());
     processNext(child.id());
@@ -416,13 +415,6 @@ class PostgresqlSubagentContinuationTest {
         thread ->
             new UserMessageCommandPayload(
                 AgentMessage.user(request.prompt()), active, active.turnId(), null, null));
-  }
-
-  private static AcceptancePreflight subagentInputPreflight(TurnIdentity identity) {
-    return (session, input) -> {
-      UserMessageCommandPayload message = (UserMessageCommandPayload) input;
-      return new UserMessageCommandPayload(message.message(), identity, null, null, null);
-    };
   }
 
   private Ticket joinRequest(UUID invocation, UUID parentId) {
