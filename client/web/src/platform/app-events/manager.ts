@@ -490,7 +490,7 @@ export class ApplicationEventManager {
   private clearSubscribedCursors(): void {
     for (const entry of this.subscriptions.values()) {
       entry.subscribedCursor = null
-      if (entry.resource.kind === 'thread-tree') entry.recoveringTree = false
+      if (entry.resource.kind === 'thread-tree' || entry.resource.kind === 'chat-space-tree') entry.recoveringTree = false
     }
   }
 
@@ -582,7 +582,7 @@ export class ApplicationEventManager {
       if (entry == null || entry.suspended) {
         return
       }
-      if (message.resource.kind === 'thread-tree') entry.recoveringTree = false
+      if (message.resource.kind === 'thread-tree' || message.resource.kind === 'chat-space-tree') entry.recoveringTree = false
       if (message.code === 'RESOURCE_NOT_SUBSCRIBED' || message.code === 'RESOURCE_NOT_FOUND') {
         entry.subscribedCursor = null
       }

@@ -28,7 +28,7 @@ function setup(onAccessLost = vi.fn()) {
   function ChatSpace({ activeSpaceId }: { activeSpaceId: string }) {
     const realtime = useChatSpaceRealtime(activeSpaceId, onAccessLost)
     const tree = useQuery(chatSpaceTreeQuery(activeSpaceId))
-    return <><div>{tree.data?.groups[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
+    return <><div>{tree.data?.groups[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" aria-busy={realtime.snapshotRecoveryLoading || undefined} onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
   }
   const view = (activeSpaceId: string) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={channels.factory}><ChatSpace activeSpaceId={activeSpaceId} /></ApplicationEventProvider></QueryClientProvider>
   const { rerender } = render(view(spaceId))
@@ -48,6 +48,18 @@ function connect(channels: FakeApplicationEventChannelHarness) {
   })
   return socket
 }
+
+function open(channels: FakeApplicationEventChannelHarness) {
+  const socket = channels.latest!
+  act(() => {
+    socket.open()
+    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
+  })
+  return socket
+}
+
+const fail = { type: 'error', resource: treeResource, code: 'TREE_SNAPSHOT_FAILED', message: 'authoritative tree snapshot failed' } as const
 
 function emitDelta(socket: ReturnType<FakeApplicationEventChannelHarness['openLatest']>, cursor: string, fromCursor: string, name: string) {
   socket.emitRawServer(JSON.stringify({
@@ -129,8 +141,8 @@ it('discards an in-flight snapshot and queued hint when switching spaces', async
   expect(query.getQueryData(chatSpaceKeys.tree(nextSpaceId))).toBeUndefined()
 })
 
-// Queue a hint during the manual retry to verify a WebSocket snapshot cancels both reads.
-it('surfaces snapshot-ref HTTP failures, retries the read, and never replaces a newer snapshot', async () => {
+// A WebSocket snapshot arriving during the retry read cancels it and stays authoritative.
+it('surfaces snapshot-ref HTTP failures, retries by resubscribing, and never replaces a newer snapshot', async () => {
   const { channels, fetchMock, query } = setup()
   const socket = connect(channels)
   fetchMock.mockRejectedValueOnce(new Error('HTTP recovery failed'))
@@ -141,10 +153,16 @@ it('surfaces snapshot-ref HTTP failures, retries the read, and never replaces a 
   let resolveRead: ((response: Response) => void) | undefined
   fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
   fireEvent.click(screen.getByRole('button', { name: 'Retry snapshot' }))
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
+  expect(socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1))
+    .toEqual({ type: 'subscribe', resource: treeResource })
   const newest: ChatSpaceTreeDTO = { ...baseline, treeVersion: '12', groups: [{ ...baseline.groups[0]!, name: 'Newest' }] }
   act(() => {
+    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '12' })
     socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
+  })
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  act(() => {
     socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '12', data: newest })
   })
   await act(async () => { resolveRead?.(response(baseline)) })
@@ -152,6 +170,90 @@ it('surfaces snapshot-ref HTTP failures, retries the read, and never replaces a 
   await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(newest))
   expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull()
   expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('recovers from a failed initial tree subscription by resubscribing without a stale cursor', async () => {
+  const { channels, query } = setup()
+  const socket = open(channels)
+  act(() => socket.emitServer(fail))
+  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
+  fireEvent.click(retry)
+  expect(retry).toHaveAttribute('aria-busy', 'true')
+  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
+  const subscriptions = socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree')
+  expect(subscriptions).toHaveLength(2)
+  expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
+  act(() => {
+    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '10' })
+    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '10', data: baseline })
+  })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
+  expect(screen.getByText('Root')).toBeInTheDocument()
+})
+
+it('recovers from a failed gap restart by resubscribing without a stale cursor', async () => {
+  const { channels, query } = setup()
+  const socket = connect(channels)
+  act(() => emitDelta(socket, '12', '8', 'gap'))
+  const subscriptions = () => socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree')
+  expect(subscriptions()).toHaveLength(2)
+  act(() => socket.emitServer(fail))
+  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
+  fireEvent.click(retry)
+  expect(retry).toHaveAttribute('aria-busy', 'true')
+  expect(subscriptions()).toHaveLength(3)
+  expect(subscriptions().at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
+  const next: ChatSpaceTreeDTO = { ...baseline, treeVersion: '14', groups: [{ ...baseline.groups[0]!, name: 'Recovered' }] }
+  act(() => {
+    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '14' })
+    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '14', data: next })
+  })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(next)
+})
+
+it('retries a failed oversized-snapshot HTTP read by resubscribing', async () => {
+  const { channels, fetchMock, query } = setup()
+  const socket = connect(channels)
+  fetchMock.mockRejectedValueOnce(new Error('HTTP recovery failed'))
+  act(() => socket.emitServer({ type: 'snapshot-ref', resource: treeResource }))
+  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  const updated: ChatSpaceTreeDTO = { ...baseline, treeVersion: '12', groups: [{ ...baseline.groups[0]!, name: 'Refetched' }] }
+  fetchMock.mockResolvedValueOnce(response(updated))
+  fireEvent.click(retry)
+  expect(retry).toHaveAttribute('aria-busy', 'true')
+  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
+  expect(socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1))
+    .toEqual({ type: 'subscribe', resource: treeResource })
+  act(() => {
+    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '12' })
+    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
+  })
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(updated))
+  expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull()
+  expect(screen.getByText('Refetched')).toBeInTheDocument()
+})
+
+it('clears a directory snapshot failure when reconnect subscription is acknowledged', async () => {
+  const { channels, query } = setup()
+  const socket = connect(channels)
+  act(() => socket.emitServer(fail))
+  await screen.findByRole('button', { name: 'Retry snapshot' })
+  act(() => socket.fail())
+  await waitFor(() => expect(channels.channels.length).toBe(2), { timeout: 2000 })
+  const next = channels.latest!
+  act(() => {
+    next.open()
+    next.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    next.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
+  })
+  expect(next.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource, afterTreeVersion: '10' })
+  act(() => next.emitServer({ type: 'subscribed', resource: treeResource, cursor: '10' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
 })
 
 it('reports lost membership on a per-space resource error', () => {
