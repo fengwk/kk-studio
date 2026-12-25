@@ -93,7 +93,7 @@ final class PostgresqlHarnessStoreFixture {
 
   static NotificationBus notificationBus(DataSource dataSource) {
     return new PostgresNotificationBus(
-        dataSource, () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
+        new JdbcTemplate(dataSource), () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
   }
 
   static Supplier<UUID> idGenerator() {

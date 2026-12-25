@@ -58,11 +58,6 @@ public final class PostgresNotificationBus
   private boolean closed;
 
   public PostgresNotificationBus(
-      DataSource dataSource, Supplier<Duration> pollInterval, Supplier<Duration> reconnectBackoff) {
-    this(new JdbcTemplate(dataSource), pollInterval, reconnectBackoff);
-  }
-
-  public PostgresNotificationBus(
       JdbcTemplate jdbc, Supplier<Duration> pollInterval, Supplier<Duration> reconnectBackoff) {
     this(jdbc, pollInterval, reconnectBackoff, null);
   }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -117,7 +118,7 @@ class PostgresqlNotificationLoopPostgresqlIntegrationTest {
 
   private static PostgresNotificationBus newBus(HikariDataSource dataSource) {
     return new PostgresNotificationBus(
-        dataSource, () -> Duration.ofSeconds(5), () -> Duration.ofMillis(10));
+        new JdbcTemplate(dataSource), () -> Duration.ofSeconds(5), () -> Duration.ofMillis(10));
   }
 
   private static HikariDataSource newDataSource() {
