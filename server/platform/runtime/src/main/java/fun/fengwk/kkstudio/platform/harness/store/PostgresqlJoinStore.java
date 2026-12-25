@@ -54,14 +54,13 @@ final class PostgresqlJoinStore implements JoinStore {
     tx.updateJdbc(
         """
         insert into harness_thread_join (
-            invocation_id, request_hash, parent_thread_id, child_thread_id,
+            invocation_id, parent_thread_id, child_thread_id,
             source_command_sequence, max_turns, reminder_turn,
             terminal_entry_id, final_answer_entry_id, delivery_command_sequence,
             created_at, updated_at, delivery, title, tool_call_id
-        ) values (?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
+        ) values (?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
         """,
         join.invocationId(),
-        join.requestHash(),
         join.parentThreadId(),
         join.childThreadId(),
         join.sourceCommandSequence(),

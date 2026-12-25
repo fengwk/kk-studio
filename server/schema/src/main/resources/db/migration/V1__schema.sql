@@ -514,7 +514,7 @@ create table harness_thread (
     session_id               uuid            not null,
     parent_thread_id         uuid,
     head_entry_id            uuid            not null,
-    request_hash             char(64)        not null,
+    request_hash             char(64),
     name                     varchar(256)    not null,
     root_thread_id           uuid            not null,
     yolo_enabled_by_user_id  uuid,
@@ -553,7 +553,8 @@ create table harness_thread (
         and (max_output_tokens is null or max_output_tokens > 0)
     ),
     constraint ck_harness_thread_request_hash check (
-        request_hash ~ '^[0-9a-f]{64}$'
+        (kind = 'USER') = (request_hash is not null)
+        and (request_hash is null or request_hash ~ '^[0-9a-f]{64}$')
     ),
     constraint ck_harness_thread_name check (
         btrim(name) <> ''
@@ -584,7 +585,7 @@ comment on column harness_thread.id is 'Thread 的全局唯一 UUID';
 comment on column harness_thread.session_id is '所属 Session（创建后不可变）';
 comment on column harness_thread.parent_thread_id is '不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身）';
 comment on column harness_thread.head_entry_id is '当前 head Entry（必须存在且属于 thread.session_id 的 Session）';
-comment on column harness_thread.request_hash is 'NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）';
+comment on column harness_thread.request_hash is 'USER Thread 初始创建请求的 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）；非 USER 为 null';
 comment on column harness_thread.name is 'Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串）';
 comment on column harness_thread.root_thread_id is '不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取';
 comment on column harness_thread.yolo_enabled_by_user_id is '启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根';
@@ -828,7 +829,6 @@ comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (
     invocation_id                uuid            primary key,
-    request_hash                 char(64)        not null,
     parent_thread_id             uuid,
     child_thread_id              uuid            not null,
     source_command_sequence      bigint          not null check (source_command_sequence > 0),
@@ -856,9 +856,6 @@ create table harness_thread_join (
         references harness_thread_command (thread_id, sequence) on delete restrict,
     constraint ck_harness_thread_join_delivery_kind check (
         delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN', 'RECEIPT_ONLY')
-    ),
-    constraint ck_harness_thread_join_request_hash check (
-        request_hash ~ '^[0-9a-f]{64}$'
     ),
     constraint ck_harness_thread_join_parent_not_child check (
         parent_thread_id is null or parent_thread_id <> child_thread_id
@@ -895,7 +892,6 @@ create index idx_harness_thread_join_final_answer_entry
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
 comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
-comment on column harness_thread_join.request_hash is '创建请求指纹（64 位小写 SHA-256）';
 comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息）';
 comment on column harness_thread_join.child_thread_id is '目标子 Thread UUID';
 comment on column harness_thread_join.source_command_sequence is '子 Thread 接受源 prompt 的 command sequence';

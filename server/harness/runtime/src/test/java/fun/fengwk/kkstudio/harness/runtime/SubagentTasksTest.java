@@ -316,7 +316,7 @@ class SubagentTasksTest {
                       sessionId,
                       parentId,
                       rootEntryId,
-                      "a".repeat(64),
+                      null,
                       "idle-child",
                       parent.threadId(),
                       null,

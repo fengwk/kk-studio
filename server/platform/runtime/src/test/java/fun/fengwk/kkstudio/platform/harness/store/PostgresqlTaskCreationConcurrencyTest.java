@@ -356,7 +356,7 @@ class PostgresqlTaskCreationConcurrencyTest {
                       sessionId,
                       parent.threadId(),
                       rootEntryId,
-                      "a".repeat(64),
+                      null,
                       "idle-child",
                       parent.threadId(),
                       null,

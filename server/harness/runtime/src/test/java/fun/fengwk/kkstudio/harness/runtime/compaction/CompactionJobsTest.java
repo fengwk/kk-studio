@@ -31,7 +31,6 @@ class CompactionJobsTest {
     var join =
         new ThreadJoin(
             job,
-            "a".repeat(64),
             UUID.randomUUID(),
             child,
             1L,

@@ -221,8 +221,7 @@ final class SubagentTasks {
               sessionId,
               parentId,
               rootEntryId,
-              NewExecutionRoots.hash(
-                  "SUBAGENT", request.childThreadId(), null, sessionId, parentId),
+              null,
               title,
               parent.rootThreadId(),
               null,
@@ -252,7 +251,6 @@ final class SubagentTasks {
     ThreadJoin join =
         new ThreadJoin(
             request.invocationId(),
-            commandHash,
             parentId,
             thread.id(),
             command.sequence(),

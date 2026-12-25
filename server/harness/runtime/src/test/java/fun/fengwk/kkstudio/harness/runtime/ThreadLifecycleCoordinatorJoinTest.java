@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assistantEntry;
@@ -83,7 +82,6 @@ class ThreadLifecycleCoordinatorJoinTest {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       root.threadId(),
                       childId,
                       1L,
@@ -407,7 +405,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                       root.sessionId(),
                       parentThreadId,
                       turnEnd,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "thread-" + threadId,
                       root.threadId(),
                       null,
@@ -453,7 +451,6 @@ class ThreadLifecycleCoordinatorJoinTest {
               .insert(
                   new ThreadJoin(
                       newJoinId,
-                      CREATION_REQUEST_HASH,
                       parentThreadId,
                       childThreadId,
                       1L,
@@ -709,7 +706,6 @@ class ThreadLifecycleCoordinatorJoinTest {
               .insert(
                   new ThreadJoin(
                       compactionJoinId,
-                      CREATION_REQUEST_HASH,
                       root.threadId(),
                       compactionChildId,
                       1L,

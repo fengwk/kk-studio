@@ -126,7 +126,7 @@ class TaskStopRacePostgresIntegrationTest {
                       sessionId,
                       parentThreadId,
                       userMsgId,
-                      REQUEST_HASH,
+                      null,
                       "child-thread",
                       parentThreadId,
                       null,
@@ -184,7 +184,6 @@ class TaskStopRacePostgresIntegrationTest {
               .insert(
                   new ThreadJoin(
                       joinInvocationId,
-                      REQUEST_HASH,
                       parentThreadId,
                       childThreadId,
                       1L,

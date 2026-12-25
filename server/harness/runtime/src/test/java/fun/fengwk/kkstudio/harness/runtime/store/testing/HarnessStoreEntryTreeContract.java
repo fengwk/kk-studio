@@ -113,7 +113,7 @@ public abstract class HarnessStoreEntryTreeContract {
             root.sessionId(),
             first.threadId(),
             root.headEntryId(),
-            root.creationRequestHash(),
+            null,
             root.name(),
             first.threadId(),
             null,

@@ -608,7 +608,7 @@ abstract class ModelProcessorTestSupport {
                           sessionId,
                           parentThreadId,
                           userEntryId,
-                          ThreadProcessorTestSupport.CREATION_REQUEST_HASH,
+                          null,
                           "child-" + threadId,
                           parentThreadId,
                           null,
@@ -703,7 +703,6 @@ abstract class ModelProcessorTestSupport {
               .insert(
                   new ThreadJoin(
                       UUID.randomUUID(),
-                      hash,
                       parentThreadId,
                       threadId,
                       1,

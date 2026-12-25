@@ -271,7 +271,7 @@ class HarnessRuntimeAcceptThreadTest {
                       baseline.sessionId(),
                       baseline.threadId(),
                       baseline.rootEntryId(),
-                      "a".repeat(64),
+                      null,
                       "child",
                       baseline.threadId(),
                       null,

@@ -493,7 +493,7 @@ block-beta
 | `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session（创建后不可变） |
 | `parent_thread_id` | `uuid` | 可空，FK `harness_thread` | 不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身） |
 | `head_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 当前 head Entry（必须存在且属于 thread.session_id 的 Session） |
-| `request_hash` | `char(64)` | `NOT NULL` | NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露） |
+| `request_hash` | `char(64)` | 可空，仅 USER 非空 | USER Thread 初始创建请求的 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）；非 USER 为 null |
 | `name` | `varchar(256)` | `NOT NULL` | Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串） |
 | `root_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取 |
 | `yolo_enabled_by_user_id` | `uuid` | 可空，FK `studio_user` | 启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
@@ -548,7 +548,6 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `invocation_id` | `uuid` | PK | 无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐） |
-| `request_hash` | `char(64)` | `NOT NULL` | 创建请求指纹（64 位小写 SHA-256） |
 | `parent_thread_id` | `uuid` | 可空，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息） |
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
 | `source_command_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command` | 子 Thread 接受源 prompt 的 command sequence |

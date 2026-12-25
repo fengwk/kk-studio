@@ -242,7 +242,6 @@ class PostgresqlExecutionExitStopReceiptTest {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       parentThreadId,
                       targetThreadId,
                       1L,
@@ -284,7 +283,9 @@ class PostgresqlExecutionExitStopReceiptTest {
         sessionId,
         parentThreadId,
         headEntryId,
-        CREATION_REQUEST_HASH,
+        ((parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER
+            ? CREATION_REQUEST_HASH
+            : null),
         name,
         rootThreadId,
         null,

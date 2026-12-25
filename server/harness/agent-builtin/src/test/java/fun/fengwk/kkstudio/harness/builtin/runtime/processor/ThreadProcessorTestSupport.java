@@ -183,7 +183,7 @@ public final class ThreadProcessorTestSupport {
         sessionId,
         null,
         headEntryId,
-        CREATION_REQUEST_HASH,
+        (kind == ThreadKind.USER ? CREATION_REQUEST_HASH : null),
         name,
         threadId,
         null,

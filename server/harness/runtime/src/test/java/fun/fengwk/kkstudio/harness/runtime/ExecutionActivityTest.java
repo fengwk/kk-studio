@@ -382,7 +382,7 @@ class ExecutionActivityTest {
                                 root.sessionId(),
                                 root.threadId(),
                                 root.rootEntryId(),
-                                CREATION_REQUEST_HASH,
+                                (kind == ThreadKind.USER ? CREATION_REQUEST_HASH : null),
                                 "internal",
                                 root.threadId(),
                                 null,
@@ -493,7 +493,7 @@ class ExecutionActivityTest {
                         baseline.sessionId(),
                         baseline.threadId(),
                         baseline.rootEntryId(),
-                        CREATION_REQUEST_HASH,
+                        null,
                         "child",
                         baseline.threadId(),
                         null,
@@ -523,7 +523,6 @@ class ExecutionActivityTest {
                 .insert(
                     new ThreadJoin(
                         tx.nextId(),
-                        CREATION_REQUEST_HASH,
                         baseline.threadId(),
                         id,
                         1,

@@ -127,7 +127,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(10),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -156,7 +155,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(10),
-            VALID_HASH,
             id(11),
             childThreadId,
             99L,
@@ -221,7 +219,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join2 =
         new ThreadJoin(
             id(20),
-            VALID_HASH,
             id(11),
             childThreadId,
             2L,
@@ -264,7 +261,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(30),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -332,7 +328,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(31),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -421,7 +416,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(40),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -502,7 +496,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(42),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -607,7 +600,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(50),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -681,7 +673,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(51),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -755,7 +746,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(52),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -841,7 +831,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(52),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -921,7 +910,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(60),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -1021,7 +1009,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(61),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -1092,7 +1079,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(70),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -1188,7 +1174,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join2 =
         new ThreadJoin(
             id(80),
-            VALID_HASH,
             id(11),
             childThreadId,
             2L,
@@ -1258,7 +1243,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join1 =
         new ThreadJoin(
             id(90),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -1410,7 +1394,6 @@ class ThreadJoinProjectorTest {
           ThreadJoin joinUser =
               new ThreadJoin(
                   id(91),
-                  VALID_HASH,
                   id(11),
                   childThreadId,
                   1L,
@@ -1427,7 +1410,6 @@ class ThreadJoinProjectorTest {
           ThreadJoin joinCustom =
               new ThreadJoin(
                   id(92),
-                  VALID_HASH,
                   id(11),
                   childThreadId,
                   2L,
@@ -1506,7 +1488,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(97),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -1557,7 +1538,6 @@ class ThreadJoinProjectorTest {
     ThreadJoin join =
         new ThreadJoin(
             id(96),
-            VALID_HASH,
             id(11),
             childThreadId,
             1L,
@@ -1692,7 +1672,6 @@ class ThreadJoinProjectorTest {
   private ThreadJoin initialJoin(UUID invocationId, UUID parentThreadId, UUID childThreadId) {
     return new ThreadJoin(
         invocationId,
-        VALID_HASH,
         parentThreadId,
         childThreadId,
         1L,

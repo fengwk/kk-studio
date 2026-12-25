@@ -275,7 +275,7 @@ public abstract class HarnessStoreDeletionContract {
                       sessionId,
                       parentThreadId,
                       headEntryId,
-                      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                      null,
                       "child-branch",
                       parentThreadId,
                       null,
@@ -310,7 +310,6 @@ public abstract class HarnessStoreDeletionContract {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                       parentThreadId,
                       childThreadId,
                       1L,

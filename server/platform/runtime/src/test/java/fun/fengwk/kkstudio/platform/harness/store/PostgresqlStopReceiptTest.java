@@ -126,7 +126,7 @@ class PostgresqlStopReceiptTest {
         sessionId,
         parentThreadId,
         headEntryId,
-        HASH,
+        null,
         name,
         parentThreadId == null ? id : rootThreadId,
         null,

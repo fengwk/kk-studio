@@ -53,7 +53,13 @@ public record ThreadState(
       throw new IllegalArgumentException("parentThreadId must not equal id");
     }
     Objects.requireNonNull(headEntryId, "headEntryId");
-    creationRequestHash = Sha256.requireHex(creationRequestHash, "creationRequestHash");
+    Objects.requireNonNull(kind, "kind");
+    if ((kind == ThreadKind.USER) != (creationRequestHash != null)) {
+      throw new IllegalArgumentException("only USER threads carry creationRequestHash");
+    }
+    if (creationRequestHash != null) {
+      creationRequestHash = Sha256.requireHex(creationRequestHash, "creationRequestHash");
+    }
     name = Names.normalize(name);
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     if ((parentThreadId == null) != rootThreadId.equals(id)) {
@@ -62,7 +68,6 @@ public record ThreadState(
     if (yoloEnabledBy != null && parentThreadId != null) {
       throw new IllegalArgumentException("only an execution root carries the yolo switch");
     }
-    Objects.requireNonNull(kind, "kind");
     if ((kind == ThreadKind.COMPACTION) != (maxOutputTokens != null)) {
       throw new IllegalArgumentException("only COMPACTION threads carry maxOutputTokens");
     }
@@ -121,7 +126,7 @@ public record ThreadState(
     if (!Objects.equals(stored.parentThreadId(), next.parentThreadId())) {
       throw new IllegalArgumentException("thread parentThreadId must not change");
     }
-    if (!stored.creationRequestHash().equals(next.creationRequestHash())) {
+    if (!Objects.equals(stored.creationRequestHash(), next.creationRequestHash())) {
       throw new IllegalArgumentException("thread creationRequestHash must not change");
     }
     if (!stored.name().equals(next.name())) {

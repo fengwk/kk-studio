@@ -169,7 +169,7 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
                       sessionId,
                       parentThreadId,
                       headEntryId,
-                      CREATION_REQUEST_HASH,
+                      (kind == ThreadKind.USER ? CREATION_REQUEST_HASH : null),
                       "thread-" + threadId,
                       rootThreadId,
                       null,
@@ -198,7 +198,6 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       sourceSequence,

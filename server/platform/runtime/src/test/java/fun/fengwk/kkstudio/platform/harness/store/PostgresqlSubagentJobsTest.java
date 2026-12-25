@@ -165,7 +165,7 @@ class PostgresqlSubagentJobsTest {
                       root.sessionId(),
                       parent,
                       end,
-                      "a".repeat(64),
+                      null,
                       "job-" + child,
                       parent == null ? child : root.threadId(),
                       null,
@@ -184,7 +184,6 @@ class PostgresqlSubagentJobsTest {
           var join =
               new ThreadJoin(
                   tx.nextId(),
-                  "a".repeat(64),
                   parent,
                   child,
                   1,

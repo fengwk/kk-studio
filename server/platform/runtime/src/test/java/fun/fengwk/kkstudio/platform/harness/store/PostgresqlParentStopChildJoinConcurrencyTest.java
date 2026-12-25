@@ -161,7 +161,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       sessionId,
                       parentThreadId,
                       userMsgId,
-                      REQUEST_HASH,
+                      null,
                       "child-thread",
                       parentThreadId,
                       null,
@@ -227,7 +227,6 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
               .insert(
                   new ThreadJoin(
                       joinInvocationId,
-                      REQUEST_HASH,
                       parentThreadId,
                       childThreadId,
                       1L,

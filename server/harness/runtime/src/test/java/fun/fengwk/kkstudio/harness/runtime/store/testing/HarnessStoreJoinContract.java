@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
@@ -81,7 +80,7 @@ public abstract class HarnessStoreJoinContract {
                       sessionId,
                       parentThreadId,
                       rootEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "child-thread",
                       rootThreadId,
                       null,
@@ -142,7 +141,6 @@ public abstract class HarnessStoreJoinContract {
       UUID invocationId, UUID parentThreadId, UUID childThreadId, long sourceCommandSequence) {
     return new ThreadJoin(
         invocationId,
-        REQUEST_HASH,
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
@@ -171,7 +169,6 @@ public abstract class HarnessStoreJoinContract {
       Instant updatedAt) {
     return new ThreadJoin(
         invocationId,
-        REQUEST_HASH,
         parentThreadId,
         childThreadId,
         sourceCommandSequence,

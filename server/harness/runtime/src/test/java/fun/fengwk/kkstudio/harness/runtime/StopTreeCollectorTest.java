@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
@@ -131,7 +130,7 @@ class StopTreeCollectorTest {
                       sessionId,
                       parentThreadId,
                       headEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "child-branch",
                       rootThreadId,
                       null,

@@ -63,13 +63,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
     UUID childId = id(11);
     jdbc.update(
         """
-        insert into harness_thread(
-          id, session_id, parent_thread_id, head_entry_id, request_hash, name,
-          root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control,
-          input_through_sequence, next_command_sequence, version, created_at, updated_at
-        ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, null, 'SUBAGENT',
-                  null, 'RUNNABLE', 0, 2, 0, current_timestamp, current_timestamp)
-        """,
+insert into harness_thread(id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 2, 0, current_timestamp, current_timestamp)
+""",
         childId,
         SESSION_ID,
         THREAD_ID,

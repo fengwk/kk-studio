@@ -117,7 +117,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -270,7 +269,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -335,7 +333,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -452,7 +449,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       2L,
@@ -571,7 +567,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -760,7 +755,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     ThreadJoin join =
         new ThreadJoin(
             UUID.randomUUID(),
-            CREATION_REQUEST_HASH,
             null,
             childId,
             1L,
@@ -810,7 +804,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -956,7 +949,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       sessionId,
                       parentId,
                       rootEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "thread-" + threadId,
                       parentId == null ? threadId : parentId,
                       null,
@@ -1053,7 +1046,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       sourceSequence,

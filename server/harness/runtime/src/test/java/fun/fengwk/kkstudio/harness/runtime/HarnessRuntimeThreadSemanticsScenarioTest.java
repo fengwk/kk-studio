@@ -217,7 +217,6 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
           ThreadJoin join =
               new ThreadJoin(
                   joinId,
-                  CREATION_REQUEST_HASH,
                   parentId,
                   childId,
                   1L,
@@ -246,7 +245,6 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       sourceSequence,
@@ -276,7 +274,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
                       sessionId,
                       parentThreadId,
                       headEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "child-branch",
                       rootThreadId,
                       null,

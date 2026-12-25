@@ -103,7 +103,7 @@ class HarnessRuntimeSessionEntriesTest {
                       baseline.sessionId(),
                       baseline.threadId(),
                       baseline.rootEntryId(),
-                      HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
+                      null,
                       "subagent",
                       baseline.threadId(),
                       null,

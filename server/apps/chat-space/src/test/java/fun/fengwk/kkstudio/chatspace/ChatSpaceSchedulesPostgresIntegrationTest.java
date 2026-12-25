@@ -328,7 +328,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       session,
                       thread,
                       head,
-                      "0".repeat(64),
+                      null,
                       "child",
                       thread,
                       null,
@@ -357,7 +357,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               .insert(
                   new ThreadJoin(
                       tx.nextId(),
-                      "0".repeat(64),
                       thread,
                       child,
                       1,

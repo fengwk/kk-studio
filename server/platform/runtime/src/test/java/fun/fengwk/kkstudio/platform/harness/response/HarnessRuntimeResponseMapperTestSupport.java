@@ -325,7 +325,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
             thread.sessionId(),
             thread.parentThreadId(),
             thread.headEntryId(),
-            thread.creationRequestHash(),
+            null,
             thread.name(),
             thread.rootThreadId(),
             thread.yoloEnabledBy(),

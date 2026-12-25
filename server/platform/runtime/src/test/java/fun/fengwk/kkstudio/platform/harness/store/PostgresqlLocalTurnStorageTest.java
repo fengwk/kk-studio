@@ -1352,9 +1352,9 @@ class PostgresqlLocalTurnStorageTest {
         """
         begin;
         set local session_replication_role = replica;
-        insert into harness_thread_join (invocation_id, request_hash, parent_thread_id,
+        insert into harness_thread_join (invocation_id, parent_thread_id,
             child_thread_id, source_command_sequence, title, delivery, terminal_entry_id)
-        select gen_random_uuid(), repeat('a', 64), '%s', gen_random_uuid(), 1, 'finished',
+        select gen_random_uuid(), '%s', gen_random_uuid(), 1, 'finished',
             'NOTIFY_PARENT', gen_random_uuid()
         from generate_series(1, %d);
         commit;

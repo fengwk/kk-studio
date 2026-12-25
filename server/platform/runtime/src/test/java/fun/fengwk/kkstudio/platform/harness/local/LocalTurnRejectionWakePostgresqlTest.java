@@ -115,7 +115,6 @@ class LocalTurnRejectionWakePostgresqlTest {
               .insert(
                   new ThreadJoin(
                       UUID.randomUUID(),
-                      "a".repeat(64),
                       parentThread,
                       child.threadId(),
                       1,

@@ -188,7 +188,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       sessionId,
                       threadA,
                       bTerminalPending ? bUser : bEnd,
-                      REQUEST_HASH,
+                      null,
                       "child-B",
                       threadA,
                       null,
@@ -207,7 +207,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       sessionId,
                       threadB,
                       cUser,
-                      REQUEST_HASH,
+                      null,
                       "child-C",
                       threadA,
                       null,
@@ -240,7 +240,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               .insert(
                   new ThreadJoin(
                       joinAB,
-                      REQUEST_HASH,
                       threadA,
                       threadB,
                       1L,
@@ -259,7 +258,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               .insert(
                   new ThreadJoin(
                       joinBC,
-                      REQUEST_HASH,
                       threadB,
                       threadC,
                       1L,

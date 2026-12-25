@@ -104,7 +104,6 @@ class SubagentJobsTest {
   private static ThreadJoin join(UUID parent, String title) {
     return new ThreadJoin(
         UUID.randomUUID(),
-        "a".repeat(64),
         parent,
         UUID.randomUUID(),
         1,

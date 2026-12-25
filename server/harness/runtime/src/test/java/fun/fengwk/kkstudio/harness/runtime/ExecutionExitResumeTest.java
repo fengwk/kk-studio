@@ -135,7 +135,7 @@ class ExecutionExitResumeTest {
                       sessionId,
                       parent.threadId(),
                       parent.rootEntryId(),
-                      "a".repeat(64),
+                      null,
                       "child",
                       parent.threadId(),
                       null,

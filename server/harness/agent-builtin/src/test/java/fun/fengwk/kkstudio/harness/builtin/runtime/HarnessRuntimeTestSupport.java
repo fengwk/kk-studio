@@ -631,7 +631,7 @@ public final class HarnessRuntimeTestSupport {
                   sessionId,
                   parentThreadId,
                   turnStartEntryId,
-                  CREATION_REQUEST_HASH,
+                  null,
                   "main",
                   parentThreadId == null ? threadId : parentThreadId,
                   null,

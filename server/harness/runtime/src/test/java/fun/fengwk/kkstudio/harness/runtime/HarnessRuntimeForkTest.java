@@ -401,7 +401,7 @@ class HarnessRuntimeForkTest {
     store.transaction(
         tx -> {
           ThreadState source = tx.threads().find(baseline.threadId()).orElseThrow();
-          return ThreadCreations.requireTurnEndCut(tx, source, baseline.turnEndEntryId());
+          return NewExecutionRoots.requireTurnEndCut(tx, source, baseline.turnEndEntryId());
         });
     var error =
         assertThrows(
@@ -410,7 +410,8 @@ class HarnessRuntimeForkTest {
                 store.transaction(
                     tx -> {
                       ThreadState source = tx.threads().find(baseline.threadId()).orElseThrow();
-                      return ThreadCreations.requireTurnEndCut(tx, source, baseline.rootEntryId());
+                      return NewExecutionRoots.requireTurnEndCut(
+                          tx, source, baseline.rootEntryId());
                     }));
     assertEquals(HarnessConflictReason.INVALID_TURN_END.name(), error.reason());
   }

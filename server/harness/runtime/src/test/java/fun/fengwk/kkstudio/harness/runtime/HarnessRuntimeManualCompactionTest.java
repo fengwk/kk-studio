@@ -1482,7 +1482,9 @@ class HarnessRuntimeManualCompactionTest {
                       sessionId,
                       parentThreadId,
                       rootEntryId,
-                      HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
+                      (trigger == ThreadKind.USER
+                          ? HarnessRuntimeTestSupport.CREATION_REQUEST_HASH
+                          : null),
                       "child-" + delivery.name().toLowerCase(),
                       rootThreadId,
                       null,
@@ -1505,7 +1507,6 @@ class HarnessRuntimeManualCompactionTest {
           ThreadJoin join =
               new ThreadJoin(
                   commandId,
-                  requestHash,
                   parentThreadId,
                   threadId,
                   1L,

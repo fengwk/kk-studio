@@ -50,7 +50,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             child.sessionId(),
             id(2),
             child.headEntryId(),
-            child.creationRequestHash(),
+            null,
             "compaction",
             id(2),
             null,

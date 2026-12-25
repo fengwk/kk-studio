@@ -99,7 +99,7 @@
                                         <include>fun.fengwk.kkstudio.harness.api.tool.ToolBinding</include>
                                         <include>fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec</include>
                                         <include>fun.fengwk.kkstudio.harness.runtime.ThreadInputs</include>
-                                        <include>fun.fengwk.kkstudio.harness.runtime.ThreadCreations</include>
+                                        <include>fun.fengwk.kkstudio.harness.runtime.NewExecutionRoots</include>
                                         <include>fun.fengwk.kkstudio.harness.runtime.SubagentTasks</include>
                                         <include>fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart</include>
                                         <include>fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocking</include>

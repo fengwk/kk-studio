@@ -114,7 +114,6 @@ final class PostgresqlHarnessRows {
       (resultSet, rowNumber) ->
           new ThreadJoin(
               uuid(resultSet, "invocation_id"),
-              resultSet.getString("request_hash").trim(),
               nullableUuid(resultSet, "parent_thread_id"),
               uuid(resultSet, "child_thread_id"),
               resultSet.getLong("source_command_sequence"),

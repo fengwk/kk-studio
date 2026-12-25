@@ -441,7 +441,7 @@ class HarnessRuntimeTreeLockTest {
                   sessionId,
                   parentThreadId,
                   headEntryId,
-                  CREATION_REQUEST_HASH,
+                  null,
                   "child-branch",
                   rootThreadId,
                   null,

@@ -1042,7 +1042,7 @@ class PostgresqlHarnessExecutionLookupTest {
                         sessionId,
                         rootThreadId,
                         assistantId,
-                        StoreTestSupport.CREATION_REQUEST_HASH,
+                        null,
                         "child",
                         rootThreadId,
                         null,

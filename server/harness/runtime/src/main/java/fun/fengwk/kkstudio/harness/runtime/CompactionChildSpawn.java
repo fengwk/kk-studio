@@ -79,15 +79,7 @@ public final class CompactionChildSpawn {
             sessionId,
             parentThread.id(),
             settingsEntryId,
-            ThreadCreationRequestHash.forSameSessionBranch(
-                sessionId,
-                preparation.cutEntryId(),
-                threadId,
-                parentThread.id(),
-                childSettings,
-                ThreadKind.COMPACTION,
-                ticketId,
-                requestHash),
+            null,
             "Compaction",
             parentThread.rootThreadId(),
             null,
@@ -105,7 +97,6 @@ public final class CompactionChildSpawn {
         .insert(
             new ThreadJoin(
                 ticketId,
-                requestHash,
                 parentThread.id(),
                 threadId,
                 command.sequence(),

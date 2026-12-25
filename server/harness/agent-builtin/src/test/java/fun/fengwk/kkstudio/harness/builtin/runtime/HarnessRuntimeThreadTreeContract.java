@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime;
 
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T2;
@@ -186,7 +185,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       subagent.sessionId(),
                       subagent.parentThreadId(),
                       subagent.headEntryId(),
-                      subagent.creationRequestHash(),
+                      null,
                       subagent.name(),
                       subagent.rootThreadId(),
                       subagent.yoloEnabledBy(),
@@ -792,7 +791,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
         sessionId,
         parentId,
         headId,
-        CREATION_REQUEST_HASH,
+        null,
         name,
         parentId == null ? id : rootThreadId,
         null,

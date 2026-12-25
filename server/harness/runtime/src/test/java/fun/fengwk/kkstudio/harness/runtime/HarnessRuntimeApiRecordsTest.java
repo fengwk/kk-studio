@@ -230,7 +230,7 @@ class HarnessRuntimeApiRecordsTest {
                 thread.sessionId(),
                 thread.parentThreadId(),
                 thread.headEntryId(),
-                "not-a-hash",
+                null,
                 thread.name(),
                 thread.id(),
                 null,
@@ -294,7 +294,9 @@ class HarnessRuntimeApiRecordsTest {
                     thread.sessionId(),
                     thread.parentThreadId(),
                     thread.headEntryId(),
-                    "9999999999999999999999999999999999999999999999999999999999999999",
+                    (thread.kind() == ThreadKind.USER
+                        ? "9999999999999999999999999999999999999999999999999999999999999999"
+                        : null),
                     thread.name(),
                     thread.rootThreadId(),
                     thread.yoloEnabledBy(),
@@ -321,7 +323,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.sessionId(),
                     thread.parentThreadId(),
                     thread.headEntryId(),
-                    thread.creationRequestHash(),
+                    null,
                     thread.name(),
                     thread.id(),
                     TestIds.id(99),

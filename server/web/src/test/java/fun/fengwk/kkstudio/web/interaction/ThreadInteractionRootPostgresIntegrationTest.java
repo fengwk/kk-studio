@@ -1549,7 +1549,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   sessionId,
                   null,
                   rootEntryId,
-                  HASH,
+                  (kind == ThreadKind.USER ? HASH : null),
                   "standalone",
                   threadId,
                   yoloEnabled ? PRINCIPAL.userId() : null,

@@ -1073,7 +1073,7 @@ public abstract class HarnessStoreCommandContract {
                       baseline.sessionId(),
                       baseline.threadId(),
                       baseline.rootEntryId(),
-                      StoreTestSupport.CREATION_REQUEST_HASH,
+                      null,
                       "subagent",
                       baseline.threadId(),
                       null,

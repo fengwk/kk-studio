@@ -720,7 +720,7 @@ class PluginPromptTaskServiceTest {
         taskId,
         null,
         ROOT_HEAD_ID,
-        "a".repeat(64),
+        null,
         "Run plugin prompt",
         taskId,
         null,

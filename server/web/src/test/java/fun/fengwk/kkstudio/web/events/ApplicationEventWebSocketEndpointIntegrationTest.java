@@ -1072,7 +1072,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           owner.sessionId(),
                           parent,
                           owner.headEntryId(),
-                          "a".repeat(64),
+                          null,
                           "socket-child",
                           owner.rootThreadId(),
                           null,
@@ -1102,7 +1102,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                   .insert(
                       new ThreadJoin(
                           tx.nextId(),
-                          "a".repeat(64),
                           parent,
                           id,
                           1,

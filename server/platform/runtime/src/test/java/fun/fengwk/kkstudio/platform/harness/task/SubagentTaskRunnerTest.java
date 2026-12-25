@@ -411,7 +411,7 @@ class SubagentTaskRunnerTest {
         UUID.randomUUID(),
         parentId,
         headId,
-        "0".repeat(64),
+        null,
         "child",
         parentId,
         null,

@@ -575,7 +575,9 @@ public final class ToolProcessorTestSupport {
                       sessionId,
                       root ? null : parent.threadId(),
                       userEntryId,
-                      ThreadProcessorTestSupport.CREATION_REQUEST_HASH,
+                      ((root ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER
+                          ? ThreadProcessorTestSupport.CREATION_REQUEST_HASH
+                          : null),
                       root ? "main" : "child",
                       rootThreadId,
                       root && yoloEnabled ? threadId : null,

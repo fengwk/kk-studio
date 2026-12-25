@@ -450,7 +450,7 @@ class SessionDeletionTest {
                       sessionId,
                       parentThreadId,
                       rootEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "task-child",
                       parentThreadId,
                       null,
@@ -508,7 +508,6 @@ class SessionDeletionTest {
               .insert(
                   new ThreadJoin(
                       JOIN_ID,
-                      CREATION_REQUEST_HASH,
                       parentThreadId,
                       childThreadId,
                       1L,
@@ -542,7 +541,7 @@ class SessionDeletionTest {
                 sessionId,
                 parentThreadId,
                 rootEntryId,
-                CREATION_REQUEST_HASH,
+                null,
                 "concurrent-child",
                 parentThreadId,
                 null,

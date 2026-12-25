@@ -551,7 +551,6 @@ class ExecutionExitSettlementTest {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       child.parentThreadId(),
                       child.id(),
                       1L,

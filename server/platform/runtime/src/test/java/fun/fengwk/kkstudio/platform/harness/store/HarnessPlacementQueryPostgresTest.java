@@ -213,15 +213,13 @@ class HarnessPlacementQueryPostgresTest {
       UUID id, UUID sessionId, String name, UUID parent, UUID root, ThreadKind kind) {
     jdbc.update(
         """
-        insert into harness_thread (id, session_id, parent_thread_id, head_entry_id,
-            request_hash, name, root_thread_id, kind, max_output_tokens, execution_control,
-            next_command_sequence, version, created_at, updated_at)
-        values (?, ?, ?, ?, repeat('a', 64), ?, ?, ?, null, 'RUNNABLE', 1, 0, now(), now())
-        """,
+insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, case when ? = 'USER' then repeat('a', 64) else null end, ?, ?, ?, null, 'RUNNABLE', 1, 0, now(), now())
+""",
         id,
         sessionId,
         parent,
         sessionId,
+        kind.name(),
         name,
         root == null ? id : root,
         kind.name());

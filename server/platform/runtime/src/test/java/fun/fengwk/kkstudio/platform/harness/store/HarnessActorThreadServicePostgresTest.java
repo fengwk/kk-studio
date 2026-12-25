@@ -536,7 +536,6 @@ class HarnessActorThreadServicePostgresTest {
               .insert(
                   new ThreadJoin(
                       tx.nextId(),
-                      HASH,
                       parent.id(),
                       child,
                       1,
@@ -560,7 +559,7 @@ class HarnessActorThreadServicePostgresTest {
         session,
         parent,
         head,
-        HASH,
+        ((parent == null ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER ? HASH : null),
         "Thread " + id,
         parent == null ? id : parent,
         null,

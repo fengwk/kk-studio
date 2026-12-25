@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.Names;
@@ -103,22 +104,23 @@ final class NewExecutionRoots {
       BiConsumer<UUID, List<Entry>> retainCopied) {
     String name = Names.normalize(sessionName);
     String hash =
-        ThreadCreationRequestHash.forIdleRoot(
+        hash(
+            "IDLE_FORK",
+            threadId,
+            null,
             sourceThreadId,
             turnEndEntryId,
             Objects.requireNonNull(sessionId, "sessionId"),
-            threadId,
             name);
-    var replay =
-        ThreadCreations.lockAndReplayIdleRoot(tx, sourceThreadId, threadId, sessionId, hash);
+    var replay = lockAndReplayIdleRoot(tx, sourceThreadId, threadId, sessionId, hash);
     if (replay != null) {
       return replay;
     }
     if (tx.sessions().find(sessionId).isPresent()) {
-      throw ThreadCreations.idleRootIdReused();
+      throw idleRootIdReused();
     }
-    var source = ThreadCreations.lockIdleSource(tx, sourceThreadId);
-    Entry cut = ThreadCreations.requireTurnEndCut(tx, source, turnEndEntryId);
+    var source = lockIdleSource(tx, sourceThreadId);
+    Entry cut = requireTurnEndCut(tx, source, turnEndEntryId);
     var settings = VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()));
     return createSession(
         tx,
@@ -148,15 +150,14 @@ final class NewExecutionRoots {
       BiFunction<UUID, Instant, UUID> initialHead) {
     var now = tx.now();
     if (!tx.sessions().insertIfAbsent(new Session(sessionId, name, now))) {
-      throw ThreadCreations.idleRootIdReused();
+      throw idleRootIdReused();
     }
     // The placement foreign key is checked immediately. Product locks precede this call.
     insertPlacement.accept(sessionId);
     UUID root = tx.nextId();
     tx.entries().insert(new Entry(root, sessionId, null, new RootPayload(settings), now));
     UUID head = initialHead.apply(root, now);
-    return ThreadCreations.insertIdleRoot(
-        tx, sessionId, threadId, head, Names.rootThreadName(), hash, null, now);
+    return insertIdleRoot(tx, sessionId, threadId, head, Names.rootThreadName(), hash, null, now);
   }
 
   static TurnReceipt createBranch(
@@ -204,7 +205,7 @@ final class NewExecutionRoots {
           HarnessConflictReason.TURN_HEAD_CHANGED, "source Thread head no longer matches");
     }
     Entry cut =
-        ThreadCreations.requireTurnEndCut(
+        requireTurnEndCut(
             tx, source, expectedHeadEntryId == null ? turnEndEntryId : expectedHeadEntryId);
     if (tx.threads().listBySession(source.sessionId()).stream()
         .anyMatch(t -> t.parentThreadId() == null && t.name().equals(name))) {
@@ -212,8 +213,7 @@ final class NewExecutionRoots {
     }
     long authorizationEpoch = tx.freezeAuthorizationEpoch();
     var thread =
-        ThreadCreations.insertIdleRoot(
-            tx, source.sessionId(), threadId, cut.id(), name, hash, null, tx.now());
+        insertIdleRoot(tx, source.sessionId(), threadId, cut.id(), name, hash, null, tx.now());
     return TurnAdmission.submitFirst(
         tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers, authorizationEpoch);
   }
@@ -258,7 +258,7 @@ final class NewExecutionRoots {
             taskId,
             null,
             rootEntryId,
-            hash("PLUGIN_TASK", taskId, null, taskId, agentId, name),
+            null,
             name,
             taskId,
             null,
@@ -279,7 +279,6 @@ final class NewExecutionRoots {
         .insert(
             new ThreadJoin(
                 taskId,
-                commandHash,
                 null,
                 taskId,
                 command.sequence(),
@@ -303,7 +302,7 @@ final class NewExecutionRoots {
         .forEach(tx.threads()::lockTree);
   }
 
-  static String hash(String kind, UUID threadId, OpeningTurn firstTurn, Object... values) {
+  private static String hash(String kind, UUID threadId, OpeningTurn firstTurn, Object... values) {
     var json = HarnessJson.STRICT_DECIMAL.createArrayNode().add(kind).add(threadId.toString());
     for (Object value : values) {
       json.add(HarnessJson.STRICT_DECIMAL.valueToTree(value));
@@ -335,5 +334,84 @@ final class NewExecutionRoots {
 
   private static DomainException conflict(HarnessConflictReason reason, String detail) {
     return DomainException.conflict(reason.name(), detail);
+  }
+
+  private static ThreadState insertIdleRoot(
+      HarnessStore.Transaction tx,
+      UUID sessionId,
+      UUID threadId,
+      UUID headId,
+      String name,
+      String hash,
+      UUID yoloEnabledBy,
+      Instant now) {
+    ThreadState thread =
+        new ThreadState(
+            threadId,
+            sessionId,
+            null,
+            headId,
+            hash,
+            name,
+            threadId,
+            yoloEnabledBy,
+            ThreadKind.USER,
+            null,
+            ThreadExecutionControl.RUNNABLE,
+            0L,
+            1L,
+            0,
+            now,
+            now);
+    tx.threads().insert(thread);
+    return thread;
+  }
+
+  private static ThreadState lockAndReplayIdleRoot(
+      HarnessStore.Transaction tx, UUID sourceId, UUID targetId, UUID sessionId, String hash) {
+    Stream.of(sourceId, targetId, sessionId)
+        .distinct()
+        .sorted(UuidOrder.COMPARATOR)
+        .forEach(tx.threads()::lockTree);
+    ThreadState existing = tx.threads().find(targetId).orElse(null);
+    if (existing == null) {
+      return null;
+    }
+    if (!hash.equals(existing.creationRequestHash()) || !sessionId.equals(existing.sessionId())) {
+      throw idleRootIdReused();
+    }
+    tx.sessions().lockForKeyShare(existing.sessionId()).orElseThrow();
+    return tx.threads().lock(targetId).orElseThrow();
+  }
+
+  private static DomainException idleRootIdReused() {
+    return DomainException.conflict(
+        HarnessConflictReason.THREAD_ID_REUSED.name(), "thread or fork session id already exists");
+  }
+
+  private static ThreadState lockIdleSource(HarnessStore.Transaction tx, UUID sourceId) {
+    ThreadState source =
+        tx.threads()
+            .find(sourceId)
+            .filter(t -> t.parentThreadId() == null && t.kind() == ThreadKind.USER)
+            .orElseThrow(
+                () -> DomainException.notFound("thread", "public source thread does not exist"));
+    tx.sessions().lockForUpdate(source.sessionId()).orElseThrow();
+    return source;
+  }
+
+  static Entry requireTurnEndCut(HarnessStore.Transaction tx, ThreadState source, UUID cutId) {
+    return tx.entries()
+        .find(cutId)
+        .filter(
+            cut ->
+                cut.sessionId().equals(source.sessionId())
+                    && cut.payload() instanceof TurnEndPayload)
+        .filter(cut -> tx.entries().isAncestor(source.headEntryId(), cut.id()))
+        .orElseThrow(
+            () ->
+                DomainException.conflict(
+                    HarnessConflictReason.INVALID_TURN_END.name(),
+                    "entry is not a turn end on the source path"));
   }
 }

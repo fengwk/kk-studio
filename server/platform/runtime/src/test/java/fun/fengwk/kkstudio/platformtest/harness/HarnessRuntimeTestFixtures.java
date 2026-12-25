@@ -161,7 +161,9 @@ public final class HarnessRuntimeTestFixtures {
         id(1),
         parentThreadId,
         headEntryId,
-        CREATION_REQUEST_HASH,
+        ((parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER
+            ? CREATION_REQUEST_HASH
+            : null),
         "thread",
         parentThreadId == null ? id : parentThreadId,
         parentThreadId == null ? id(1) : null,

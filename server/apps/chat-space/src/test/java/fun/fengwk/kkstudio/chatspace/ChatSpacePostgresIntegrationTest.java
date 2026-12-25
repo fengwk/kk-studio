@@ -1831,7 +1831,7 @@ class ChatSpacePostgresIntegrationTest {
                           sessionId,
                           parentThreadId,
                           rootEntryId,
-                          "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                          null,
                           "child",
                           parentThreadId,
                           null,
@@ -1959,11 +1959,8 @@ class ChatSpacePostgresIntegrationTest {
             new ChatSpaceCanvases.CreateRequest(group, "Canvas Note", 0));
     jdbc.sql(
             """
-        insert into harness_thread(id, session_id, head_entry_id, request_hash, name,
-          root_thread_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at)
-        values (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK',
-          null,'RUNNABLE',1,0,current_timestamp,current_timestamp)
-        """)
+insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at) values (:private, :session, :head, null, 'Private', :private, 'PLUGIN_TASK', null, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)
+""")
         .param("private", privateThread)
         .param("session", session)
         .param("head", head)

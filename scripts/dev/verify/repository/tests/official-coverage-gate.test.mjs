@@ -26,7 +26,7 @@ const RUNTIME_CRITICAL_CLASSES = [
   'fun.fengwk.kkstudio.harness.api.tool.ToolBinding',
   'fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec',
   'fun.fengwk.kkstudio.harness.runtime.ThreadInputs',
-  'fun.fengwk.kkstudio.harness.runtime.ThreadCreations',
+  'fun.fengwk.kkstudio.harness.runtime.NewExecutionRoots',
   'fun.fengwk.kkstudio.harness.runtime.SubagentTasks',
   'fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart',
   'fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocking',

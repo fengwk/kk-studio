@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assertStopped;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
@@ -108,7 +107,7 @@ class HarnessRuntimeStopConcurrencyTest {
                           root.sessionId(),
                           root.threadId(),
                           root.rootEntryId(),
-                          CREATION_REQUEST_HASH,
+                          null,
                           "child-branch",
                           root.threadId(),
                           null,

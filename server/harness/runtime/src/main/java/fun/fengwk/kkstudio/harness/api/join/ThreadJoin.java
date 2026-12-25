@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 
 import java.time.Instant;
@@ -17,7 +16,6 @@ import java.util.UUID;
  */
 public record ThreadJoin(
     UUID invocationId,
-    String requestHash,
     UUID parentThreadId,
     UUID childThreadId,
     long sourceCommandSequence,
@@ -45,7 +43,6 @@ public record ThreadJoin(
     if ((delivery == JoinDelivery.RECEIPT_ONLY) != (parentThreadId == null)) {
       throw new IllegalArgumentException("only a parentless join is receipt-only");
     }
-    requestHash = Sha256.requireHex(requestHash, "requestHash");
     if (parentThreadId != null && parentThreadId.equals(childThreadId)) {
       throw new IllegalArgumentException("join parent and child must differ");
     }
@@ -75,7 +72,6 @@ public record ThreadJoin(
     }
     return new ThreadJoin(
         invocationId,
-        requestHash,
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
@@ -97,7 +93,6 @@ public record ThreadJoin(
     }
     return new ThreadJoin(
         invocationId,
-        requestHash,
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
@@ -119,7 +114,6 @@ public record ThreadJoin(
     }
     return new ThreadJoin(
         invocationId,
-        requestHash,
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
@@ -139,7 +133,6 @@ public record ThreadJoin(
     Objects.requireNonNull(old, "old");
     Objects.requireNonNull(next, "next");
     if (!old.invocationId.equals(next.invocationId)
-        || !old.requestHash.equals(next.requestHash)
         || !Objects.equals(old.parentThreadId, next.parentThreadId)
         || !old.childThreadId.equals(next.childThreadId)
         || old.sourceCommandSequence != next.sourceCommandSequence

@@ -427,7 +427,7 @@ class OwnerTurnSettlementTest {
             sessionId,
             ownerThreadId,
             turnEndId,
-            HASH,
+            null,
             "compaction-child",
             ownerThreadId,
             null,
@@ -465,7 +465,7 @@ class OwnerTurnSettlementTest {
             sessionId,
             ownerThreadId,
             rootEntryId,
-            HASH,
+            null,
             "compaction-child",
             ownerThreadId,
             null,
@@ -499,7 +499,6 @@ class OwnerTurnSettlementTest {
       UserMessageCommandPayload payload, UUID joinId, UUID ownerThreadId, UUID childThreadId) {
     return new ThreadJoin(
         joinId,
-        ThreadCommandPayloadJsonCodec.requestHash(payload),
         ownerThreadId,
         childThreadId,
         1L,

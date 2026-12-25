@@ -300,7 +300,6 @@ class HarnessAccountEligibilityPostgresTest {
                   .insert(
                       new ThreadJoin(
                           tx.nextId(),
-                          "0".repeat(64),
                           root,
                           child,
                           sequence,
@@ -422,7 +421,7 @@ class HarnessAccountEligibilityPostgresTest {
                           session,
                           root,
                           head,
-                          base.creationRequestHash(),
+                          null,
                           base.name(),
                           root,
                           null,
@@ -452,7 +451,6 @@ class HarnessAccountEligibilityPostgresTest {
                   .insert(
                       new ThreadJoin(
                           tx.nextId(),
-                          "0".repeat(64),
                           root,
                           childId,
                           1,
