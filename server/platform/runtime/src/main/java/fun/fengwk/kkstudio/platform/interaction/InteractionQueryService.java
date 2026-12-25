@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility.VisibleThread;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 
 import java.time.Instant;
@@ -109,7 +108,6 @@ public class InteractionQueryService {
     private final int limit;
     private final ArrayList<VisibleItem> firstItems = new ArrayList<>();
     private final Map<EnvironmentId, Optional<Instant>> readyLeases = new HashMap<>();
-    private final Map<UUID, InteractionSourceDTO> sources = new HashMap<>();
     private final Map<EnvironmentId, String> environmentNames = new HashMap<>();
     private int total;
 
@@ -200,7 +198,7 @@ public class InteractionQueryService {
                               row.threadId().toString(),
                               row.sessionId().toString(),
                               thread.root().rootId().toString(),
-                              source(thread),
+                              thread.placement().spaceId().toString(),
                               row.turnId().toString(),
                               row.runId().toString(),
                               row.questionId(),
@@ -301,20 +299,6 @@ public class InteractionQueryService {
       return readyLeases.computeIfAbsent(id, environments::findReadyLeaseUntil);
     }
 
-    private InteractionSourceDTO source(VisibleThread thread) {
-      return sources.computeIfAbsent(
-          thread.root().rootId(),
-          rootId -> {
-            var source = new InteractionSourceDTO();
-            var placement = thread.placement();
-            source.setKind("CHAT_SPACE");
-            source.setId(placement.spaceId().toString());
-            source.setTitle("Chat space");
-            source.setLink("/spaces/" + placement.spaceId());
-            return source;
-          });
-    }
-
     private InteractionDTO manualDto(PendingInteraction row, VisibleThread thread) {
       String rootId = thread.root().rootId().toString();
       if (row.status() == ToolInvocationStatus.WAITING_APPROVAL) {
@@ -327,7 +311,7 @@ public class InteractionQueryService {
             row.threadId().toString(),
             row.sessionId().toString(),
             rootId,
-            source(thread),
+            thread.placement().spaceId().toString(),
             row.toolCallId(),
             row.toolName(),
             row.argumentsJson(),
@@ -340,7 +324,7 @@ public class InteractionQueryService {
           row.threadId().toString(),
           row.sessionId().toString(),
           rootId,
-          source(thread),
+          thread.placement().spaceId().toString(),
           row.toolCallId(),
           row.toolName(),
           row.argumentsJson(),
@@ -350,7 +334,7 @@ public class InteractionQueryService {
     private InteractionDTO environmentDto(PendingEnvironmentWait row, VisibleThread thread) {
       return new InteractionDTO.EnvironmentWait(
           thread.root().rootId().toString(),
-          source(thread),
+          thread.placement().spaceId().toString(),
           row.environmentId().value().toString(),
           environmentNames.computeIfAbsent(row.environmentId(), environments::requireName),
           row.waitingCount(),

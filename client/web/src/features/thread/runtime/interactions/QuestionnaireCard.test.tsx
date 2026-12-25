@@ -43,7 +43,7 @@ const fencedInput: InteractionDTO = {
   threadId: 'thread-1',
   sessionId: 'session-1',
   rootThreadId: 'thread-1',
-  source: { kind: 'thread', id: 'thread-1' },
+  spaceId: 'thread-1',
   toolCallId: 'call-1',
   toolName: 'ask',
   argumentsJson: SINGLE_ARGUMENTS,

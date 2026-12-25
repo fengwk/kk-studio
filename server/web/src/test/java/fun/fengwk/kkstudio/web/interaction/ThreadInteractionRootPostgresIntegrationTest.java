@@ -253,8 +253,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(tree.c().toString(), item.threadId(), "source thread stays the grandchild");
     assertEquals(tree.cSessionId().toString(), item.sessionId());
     assertEquals(tree.root().toString(), item.rootThreadId(), "root is the execution root");
-    assertEquals("CHAT_SPACE", item.source().getKind());
-    assertEquals(workspaceId.toString(), item.source().getId());
+    assertEquals(workspaceId.toString(), item.spaceId());
     assertEquals("ask_user", item.toolName());
     assertEquals(QUESTIONNAIRE, item.argumentsJson());
 
@@ -346,17 +345,14 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     try (var client = HttpClient.newHttpClient()) {
       var adminPage = getInteractionPage(client, admin.token(), "", 200);
       assertEquals(1, adminPage.get("total").asInt());
-      var archivedOwner =
+      var archivedItem =
           adminPage
               .get("items")
               .valueStream()
               .filter(item -> own.threadId().toString().equals(item.get("rootThreadId").asText()))
               .findFirst()
-              .orElseThrow()
-              .get("source");
-      assertEquals("CHAT_SPACE", archivedOwner.get("kind").asText());
-      assertEquals(archived.toString(), archivedOwner.get("id").asText());
-      assertEquals("Chat space", archivedOwner.get("title").asText());
+              .orElseThrow();
+      assertEquals(archived.toString(), archivedItem.get("spaceId").asText());
       assertTrue(
           adminPage
               .get("items")
@@ -367,7 +363,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       var viewerPage = getInteractionPage(client, viewer.token(), "", 200);
       assertEquals(1, viewerPage.get("total").asInt());
       assertEquals(1, viewerPage.get("items").size());
-      assertEquals(visible.toString(), viewerPage.at("/items/0/source/id").asText());
+      assertEquals(visible.toString(), viewerPage.at("/items/0/spaceId").asText());
       getInteractionPage(client, viewer.token(), "?rootThreadId=" + own.threadId(), 404);
 
       var adminFrames = new InteractionFrames();
@@ -958,8 +954,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(seed.invocationId().toString(), item.toolInvocationId());
     assertEquals(seed.threadId().toString(), item.rootThreadId());
     assertEquals(seed.threadId().toString(), item.threadId());
-    assertEquals("CHAT_SPACE", item.source().getKind());
-    assertEquals(workspaceId.toString(), item.source().getId());
+    assertEquals(workspaceId.toString(), item.spaceId());
   }
 
   /**
@@ -1035,12 +1030,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         firstEnvironmentId,
         2,
         firstRepresentativeCreatedAt,
-        "CHAT_SPACE",
         workspaceId.toString());
-    assertEnvironmentWait(
-        all.get(1), second.threadId(), firstEnvironmentId, 1, null, "CHAT_SPACE", null);
-    assertEnvironmentWait(
-        all.get(2), third.threadId(), secondEnvironmentId, 1, null, "CHAT_SPACE", null);
+    assertEnvironmentWait(all.get(1), second.threadId(), firstEnvironmentId, 1, null, null);
+    assertEnvironmentWait(all.get(2), third.threadId(), secondEnvironmentId, 1, null, null);
     assertEquals(
         Set.of(tree.root().toString(), second.threadId().toString(), third.threadId().toString()),
         all.stream().map(InteractionDTO::rootThreadId).collect(Collectors.toSet()));
@@ -1052,7 +1044,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         firstEnvironmentId,
         2,
         firstRepresentativeCreatedAt,
-        "CHAT_SPACE",
         workspaceId.toString());
     assertFalse(
         all.stream().anyMatch(item -> ownerless.threadId().toString().equals(item.rootThreadId())));
@@ -1078,8 +1069,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             .isWaitingForEnvironment());
     List<InteractionDTO> afterReady = drain(null, 10);
     assertEquals(1, afterReady.size());
-    assertEnvironmentWait(
-        afterReady.get(0), third.threadId(), secondEnvironmentId, 1, null, "CHAT_SPACE", null);
+    assertEnvironmentWait(afterReady.get(0), third.threadId(), secondEnvironmentId, 1, null, null);
     // limit=1 必须跨过多个在线候选分组，而不是在过滤后丢失后面的离线分组。
     InteractionPageDTO filteredPage = queryService.listInteractions(PRINCIPAL, null, null, 1);
     assertEquals(1, filteredPage.getTotal());
@@ -1155,14 +1145,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         environmentId,
         1,
         toolInvocation(due.invocationId()).createdAt(),
-        "CHAT_SPACE",
         null);
     assertEquals(
         manual.invocationId().toString(),
         input(items.get(1)).toolInvocationId(),
         "the manual input keeps its operable tool invocation id");
-    assertEquals("CHAT_SPACE", items.get(1).source().getKind());
-    assertEquals(manualWorkspaceId.toString(), items.get(1).source().getId());
+    assertEquals(manualWorkspaceId.toString(), items.get(1).spaceId());
 
     // 真实 snapshot HTTP 不把聚合页的全局 freshnessAt 复制给每个调用。
     MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).build();
@@ -1280,15 +1268,14 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       UUID expectedEnvironmentId,
       int expectedWaitingCount,
       Instant expectedCreatedAt,
-      String expectedSourceKind,
       String expectedWorkspaceId) {
     InteractionDTO.EnvironmentWait item = environmentWait(candidate);
     assertEquals(expectedEnvironmentId.toString(), item.environmentId());
     assertEquals(expectedWaitingCount, item.waitingCount());
     assertEquals(expectedRootThreadId.toString(), item.rootThreadId());
-    assertEquals(expectedSourceKind, item.source().getKind());
+    assertNotNull(item.spaceId());
     if (expectedWorkspaceId != null) {
-      assertEquals(expectedWorkspaceId, item.source().getId());
+      assertEquals(expectedWorkspaceId, item.spaceId());
     }
     if (expectedCreatedAt != null) {
       assertEquals(expectedCreatedAt, item.createdAt());

@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility.VisibleThre
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 
 import java.time.Instant;
@@ -195,7 +194,7 @@ class InteractionQueryServiceTest {
     assertEquals(child.toString(), dto.threadId());
     assertEquals(childSession.toString(), dto.sessionId());
     assertEquals(root.toString(), dto.rootThreadId());
-    assertInstanceOf(InteractionSourceDTO.class, dto.source());
+    assertEquals(SPACE.toString(), dto.spaceId());
     assertEquals(1, page.getTotal());
     verify(access).visibleThreads(ACTOR, List.of(child, hidden));
     verify(runtime, never()).getThreadHistory(any(UUID.class));
@@ -342,9 +341,7 @@ class InteractionQueryServiceTest {
     assertEquals(JsonValues.readTree("{\"allowed\":false}"), dto.approval());
     assertEquals("{\"path\":\"/a/b\"}", dto.argumentsJson());
     assertEquals(2, dto.queuedSameFileCount());
-    assertInstanceOf(InteractionSourceDTO.class, dto.source());
-    assertEquals("CHAT_SPACE", dto.source().getKind());
-    assertEquals("/spaces/" + SPACE, dto.source().getLink());
+    assertEquals(SPACE.toString(), dto.spaceId());
   }
 
   /**

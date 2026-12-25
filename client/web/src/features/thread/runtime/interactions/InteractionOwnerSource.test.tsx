@@ -11,7 +11,7 @@ const childInvocation: InteractionApproval = {
   threadId: '0f3c9a2e-1111-4000-8000-000000000001',
   rootThreadId: '9a2e0f3c-2222-4000-8000-000000000002',
   sessionId: 'session-1',
-  source: { kind: 'CHAT_SPACE', id: 'space-1', title: '产品空间', link: '/spaces/space-1' },
+  spaceId: 'space-1',
   toolCallId: 'call-1',
   toolName: 'shell',
   argumentsJson: '{"command":"ls"}',
@@ -72,7 +72,7 @@ describe('interaction owner source', () => {
     renderSource({
       type: 'ENVIRONMENT_WAIT',
       rootThreadId: childInvocation.rootThreadId,
-      source: childInvocation.source,
+      spaceId: childInvocation.spaceId,
       environmentId: 'env-1',
       environmentName: 'archlinux',
       waitingCount: 2,
@@ -81,14 +81,6 @@ describe('interaction owner source', () => {
     expect(screen.queryByRole('button', { name: '打开子 Agent' })).toBeNull()
   })
 
-  it('still offers the subagent entry when source is AGENT_TASK', () => {
-    setLocale('zh-CN')
-    renderSource({
-      ...childInvocation,
-      source: { kind: 'AGENT_TASK', id: 'task-1', title: 'reporter', link: null },
-    })
-    expect(screen.getByRole('button', { name: '打开子 Agent' })).toHaveAttribute('type', 'button')
-  })
 
   it('localizes the subagent entry in English', () => {
     setLocale('en-US')

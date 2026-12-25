@@ -135,7 +135,7 @@ const fencedInput: InteractionDTO = {
   threadId: 'thread-questionnaire-harness',
   sessionId: 'session-questionnaire-harness',
   rootThreadId: 'thread-questionnaire-harness',
-  source: { kind: 'thread', id: 'thread-questionnaire-harness' },
+  spaceId: 'thread-questionnaire-harness',
   toolCallId: 'call-questionnaire-fenced',
   toolName: 'ask',
   argumentsJson: SINGLE_ZH,
