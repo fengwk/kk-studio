@@ -138,10 +138,8 @@ final class LocalAnswerJournal {
   private static @Nullable String result(Snapshot reply, boolean receiptOnly) {
     if (!reply.error().isEmpty()) {
       return switch (reply.error()) {
-        case "UNSUPPORTED_CAPABILITY" -> "UNSUPPORTED_CAPABILITY";
-        case "CAPACITY", "INVALID_ANSWER", "STALE_QUESTION", "NOT_ACTIVE" -> receiptOnly
-            ? null
-            : reply.error();
+        case "UNSUPPORTED_CAPABILITY", "INVALID_ANSWER" -> reply.error();
+        case "CAPACITY", "STALE_QUESTION", "NOT_ACTIVE" -> receiptOnly ? null : reply.error();
         default -> null;
       };
     }

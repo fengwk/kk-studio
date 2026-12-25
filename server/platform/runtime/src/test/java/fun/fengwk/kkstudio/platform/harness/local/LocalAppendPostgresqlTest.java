@@ -1113,6 +1113,37 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
+  void invalidSteerReceiptQueuesTheCommandAndStopsResending() {
+    append(1);
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    var reply =
+        new Snapshot(
+            State.RUNNING,
+            History.COMPLETE,
+            "append",
+            0,
+            sequence,
+            "INVALID_INPUT",
+            "",
+            "",
+            null,
+            false,
+            NoStart.UNSPECIFIED);
+    assertTrue(journal.recordSteer(claim, route, steer, reply));
+    assertEquals(
+        "QUEUED",
+        store.readSnapshot(
+            tx ->
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(run).orElseThrow().journal())
+                    .path("steerReceipts")
+                    .path("steer:1")
+                    .asString()));
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+  }
+
+  @Test
   void historyEncodingFailurePropagatesOutOfProjectionApply() {
     assertThrows(
         ArithmeticException.class,
