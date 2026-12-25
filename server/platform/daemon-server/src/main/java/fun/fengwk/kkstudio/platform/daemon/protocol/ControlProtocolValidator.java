@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.MAX_RESULT_MESSAGE_CHARS;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.SHA256_LOWER_PATTERN;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireBoundedMessage;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireCapabilityId;
@@ -1070,11 +1071,7 @@ public final class ControlProtocolValidator {
     }
     if (result.hasMessage()) {
       requireText(
-          true,
-          result.getMessage(),
-          "updateResult.message",
-          ControlProtocolFields.MAX_UPDATE_MESSAGE_CHARS,
-          true);
+          true, result.getMessage(), "updateResult.message", MAX_RESULT_MESSAGE_CHARS, true);
       if (result.getMessage().codePoints().anyMatch(Character::isISOControl)) {
         throw new ControlProtocolException(
             "updateResult.message must not contain control characters");

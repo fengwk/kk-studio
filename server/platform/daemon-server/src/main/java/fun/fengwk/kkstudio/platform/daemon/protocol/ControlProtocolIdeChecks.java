@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.MAX_RESULT_MESSAGE_CHARS;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireIdePath;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireInt64;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
@@ -260,7 +261,7 @@ final class ControlProtocolIdeChecks {
         result.hasMessage(),
         result.getMessage(),
         "ideResult.message",
-        ControlProtocolFields.MAX_UPDATE_MESSAGE_CHARS,
+        MAX_RESULT_MESSAGE_CHARS,
         true);
   }
 
