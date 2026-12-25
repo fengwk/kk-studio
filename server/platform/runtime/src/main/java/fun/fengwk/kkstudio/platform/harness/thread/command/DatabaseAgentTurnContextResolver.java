@@ -108,7 +108,6 @@ public final class DatabaseAgentTurnContextResolver {
         environment,
         subagentBindings,
         toolBindings,
-        String.join("\n\n", systemSections.values()),
         systemSections);
   }
 

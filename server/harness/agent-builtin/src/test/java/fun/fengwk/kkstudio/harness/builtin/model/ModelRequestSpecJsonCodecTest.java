@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.codec.ModelDescriptorJsonCodec;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,9 +58,7 @@ class ModelRequestSpecJsonCodecTest {
             + modelCodec.encodeVariantNode(requestSpec.variant())
             + ",\"outputTokens\":"
             + requestSpec.outputTokens()
-            + ",\"systemInstruction\":\""
-            + requestSpec.systemInstruction()
-            + "\",\"systemSections\":{\"system\":\""
+            + ",\"systemSections\":{\"system\":\""
             + requestSpec.systemInstruction()
             + "\"},\"toolBindings\":["
             + bindingCodec.encode(requestSpec.toolBindings().getFirst())
@@ -101,7 +101,6 @@ class ModelRequestSpecJsonCodecTest {
             first.model(),
             first.variant(),
             single.outputTokens(),
-            single.systemInstruction(),
             single.toolBindings(),
             single.subagentBindings(),
             group,
@@ -179,7 +178,6 @@ class ModelRequestSpecJsonCodecTest {
             "model",
             "variant",
             "outputTokens",
-            "systemInstruction",
             "systemSections",
             "toolBindings",
             "subagentBindings",
@@ -196,48 +194,62 @@ class ModelRequestSpecJsonCodecTest {
     assertTrue(error.getMessage().contains("imageInputTier"));
   }
 
-  /**
-   * 测试意图：systemInstruction 是唯一的冻结系统指令，必须在 encode/decode 之间逐字保留；解码器若忽略该字段（回退为固定占位文本）， 重放的 invocation
-   * 就会悄悄换成另一条系统指令。这里显式断言往返保真，而不只断言相等性经由同一 spec 构造。
-   */
+  /** 测试意图：system 指令由 systemSections 按自然键顺序计算，解码后与 JSON 对象键的到达顺序无关；jsonb 重排键不能改变模型可见文本。 */
   @Test
-  void roundTripPreservesTheExactSystemInstruction() {
+  void derivesSameSystemInstructionFromOutOfOrderSystemSections() {
     ModelRequestSpec base = hostModelRequest();
-    String instruction = "You are a careful reviewer.\n\n<rules>\n- be terse\n</rules>";
+    Map<String, String> reversed = new LinkedHashMap<>();
+    reversed.put("6-host-rules", "<rules>\n- be terse\n</rules>");
+    reversed.put("1-role", "You are a careful reviewer.");
     ModelRequestSpec requestSpec =
         spec(
             base.providerType(),
             base.model(),
             base.variant(),
             base.outputTokens(),
-            instruction,
             base.toolBindings(),
-            base.subagentBindings());
+            base.subagentBindings(),
+            null,
+            reversed);
+    String expected = "You are a careful reviewer.\n\n<rules>\n- be terse\n</rules>";
 
     String encoded = codec.encode(requestSpec);
-    assertTrue(encoded.contains("\"systemInstruction\":\"You are a careful reviewer."), encoded);
+    assertTrue(
+        encoded.contains("\"systemSections\":{\"1-role\":\"You are a careful reviewer."), encoded);
+    assertFalse(encoded.contains("systemInstruction"), encoded);
+    assertEquals(expected, requestSpec.systemInstruction());
 
-    ModelRequestSpec decoded = codec.decode(encoded);
-    assertEquals(instruction, decoded.systemInstruction());
-    assertEquals(Map.of("system", instruction), decoded.systemSections());
-    assertEquals(instruction, codec.decodeNode(codec.encodeNode(requestSpec)).systemInstruction());
+    ObjectNode reversedJson = codec.encodeNode(requestSpec);
+    ObjectNode sections = (ObjectNode) reversedJson.get("systemSections");
+    ObjectNode unordered = JsonNodeFactory.instance.objectNode();
+    unordered.set("6-host-rules", sections.get("6-host-rules"));
+    unordered.set("1-role", sections.get("1-role"));
+    reversedJson.set("systemSections", unordered);
+    ModelRequestSpec decoded = codec.decodeNode(reversedJson);
+    assertEquals(expected, decoded.systemInstruction());
+    assertEquals(Set.of("1-role", "6-host-rules"), decoded.systemSections().keySet());
     assertEquals(requestSpec, decoded);
+    assertEquals(requestSpec, codec.decode(encoded));
   }
 
-  /** 解码器必须拒绝缺失或非法的 systemInstruction，而不是回退到任何默认文本。 */
+  /** 解码器必须拒绝缺失、为空或含空白值的 systemSections，而不是回退到任何默认文本。 */
   @Test
-  void rejectsMissingOrBlankSystemInstruction() {
+  void rejectsMissingOrBlankSystemSections() {
     ObjectNode missing = encodedNode();
-    missing.remove("systemInstruction");
+    missing.remove("systemSections");
     assertInvalid(missing);
 
+    ObjectNode empty = encodedNode();
+    empty.putObject("systemSections");
+    assertInvalid(empty);
+
     ObjectNode blank = encodedNode();
-    blank.put("systemInstruction", " ");
+    blank.putObject("systemSections").put("system", " ");
     assertInvalid(blank);
 
-    ObjectNode wrongType = encodedNode();
-    wrongType.putObject("systemInstruction");
-    assertInvalid(wrongType);
+    ObjectNode legacyInstruction = encodedNode();
+    legacyInstruction.put("systemInstruction", "legacy");
+    assertInvalid(legacyInstruction);
   }
 
   @Test

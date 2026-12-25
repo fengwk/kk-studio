@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** {@link AgentTurnContext} 只冻结 Builtin 实际消费的目录事实，构造期拒绝残缺快照。 */
 class AgentTurnContextTest {
@@ -22,17 +23,35 @@ class AgentTurnContextTest {
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                null, List.of(), List.of(), environment, List.of(), List.of(), "instruction"));
+                null,
+                List.of(),
+                List.of(),
+                environment,
+                List.of(),
+                List.of(),
+                Map.of("system", "instruction")));
     assertThrows(
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                agent(), null, List.of(), environment, List.of(), List.of(), "instruction"));
+                agent(),
+                null,
+                List.of(),
+                environment,
+                List.of(),
+                List.of(),
+                Map.of("system", "instruction")));
     assertThrows(
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                agent(), List.of(), List.of(), null, List.of(), List.of(), "instruction"));
+                agent(),
+                List.of(),
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                Map.of("system", "instruction")));
 
     SubagentBinding subagent = new SubagentBinding("helper", "Assists with delegated work");
     List<SubagentBinding> subagents = new ArrayList<>(List.of(subagent));
@@ -44,13 +63,13 @@ class AgentTurnContextTest {
             environment,
             subagents,
             new ArrayList<>(),
-            "instruction");
+            Map.of("system", "instruction"));
     subagents.clear();
     assertThrows(UnsupportedOperationException.class, () -> context.subagentBindings().clear());
 
     assertEquals(List.of(subagent), context.subagentBindings());
     assertEquals(List.of(), context.toolBindings());
-    assertEquals("instruction", context.systemInstruction());
+    assertEquals(Map.of("system", "instruction"), context.systemSections());
     assertEquals("assistant", context.agent().name());
   }
 

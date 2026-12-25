@@ -284,7 +284,6 @@ class LocalHistoryWriterPostgresqlTest {
                         false),
                     new ModelVariant("default", null, PromptCacheRetention.NONE, null),
                     1024,
-                    "Continue the conversation.",
                     List.of(),
                     List.of(),
                     null,

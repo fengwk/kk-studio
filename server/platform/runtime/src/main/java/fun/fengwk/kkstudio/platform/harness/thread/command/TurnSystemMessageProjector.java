@@ -48,7 +48,7 @@ final class TurnSystemMessageProjector {
       }
       if (system.baseline()) {
         messages.clear();
-        messages.add(String.join("\n\n", system.sections().values()));
+        messages.add(SystemContext.joinSections(system.sections()));
       } else if (!messages.isEmpty()) {
         String changeText = SystemContext.renderChangeText(system);
         if (!changeText.isEmpty()) {

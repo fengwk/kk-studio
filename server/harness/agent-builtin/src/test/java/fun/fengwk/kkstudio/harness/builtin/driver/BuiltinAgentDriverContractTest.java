@@ -595,7 +595,6 @@ class BuiltinAgentDriverContractTest {
             false),
         variant,
         1024,
-        "[agent] new",
         List.of(tool),
         List.of(),
         null,

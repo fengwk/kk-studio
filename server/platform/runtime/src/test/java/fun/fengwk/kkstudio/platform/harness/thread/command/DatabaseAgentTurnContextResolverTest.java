@@ -77,7 +77,7 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(
         List.of("1-role", "2-collaboration", "4-skills", "6-host-rules"),
         List.copyOf(context.systemSections().keySet()));
-    String prompt = context.systemInstruction();
+    String prompt = prompt(context);
     assertTrue(prompt.contains("<cwd>" + CWD + "</cwd>"), prompt);
     assertTrue(
         prompt.contains(
@@ -111,8 +111,8 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(
         List.of("local-a", "cloud"),
         context.subagentBindings().stream().map(b -> b.name()).toList());
-    assertTrue(context.systemInstruction().contains("<name>local-a</name>"));
-    assertFalse(context.systemInstruction().contains("<name>local-b</name>"));
+    assertTrue(prompt(context).contains("<name>local-a</name>"));
+    assertFalse(prompt(context).contains("<name>local-b</name>"));
     assertEquals(
         List.of("task", "job_list", "job_cancel"),
         context.toolBindings().stream().map(b -> b.descriptor().name()).toList());
@@ -134,7 +134,7 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(context.subagentBindings().isEmpty());
     assertTrue(context.subagents().isEmpty());
     assertTrue(context.toolBindings().isEmpty());
-    assertFalse(context.systemInstruction().contains("<available_subagents>"));
+    assertFalse(prompt(context).contains("<available_subagents>"));
   }
 
   @ParameterizedTest
@@ -232,7 +232,7 @@ class DatabaseAgentTurnContextResolverTest {
 
     assertTrue(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
     assertTrue(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
-    assertTrue(context.systemInstruction().contains("<thread_id>" + THREAD_ID + "</thread_id>"));
+    assertTrue(prompt(context).contains("<thread_id>" + THREAD_ID + "</thread_id>"));
   }
 
   @Test
@@ -252,8 +252,8 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(
         List.of("1-role", "2-collaboration", "6-host-rules"),
         List.copyOf(context.systemSections().keySet()));
-    assertTrue(context.systemInstruction().contains("<cwd>" + CWD + "</cwd>"));
-    assertTrue(context.systemInstruction().contains("Use concise diffs"));
+    assertTrue(prompt(context).contains("<cwd>" + CWD + "</cwd>"));
+    assertTrue(prompt(context).contains("Use concise diffs"));
     verifyNoInteractions(catalog);
   }
 
@@ -401,5 +401,9 @@ class DatabaseAgentTurnContextResolverTest {
                       throw new UnsupportedOperationException(
                           "job execution not used in this fixture");
                     }))));
+  }
+
+  private static String prompt(AgentTurnContext context) {
+    return new SystemContext(context.systemSections(), List.of(), List.of()).systemInstruction();
   }
 }

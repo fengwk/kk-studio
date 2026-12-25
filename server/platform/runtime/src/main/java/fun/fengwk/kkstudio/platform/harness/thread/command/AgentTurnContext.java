@@ -6,16 +6,17 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /**
  * 一次 Turn 规划中与执行模型无关的 Agent 目录快照。
  *
- * <p>Agent definition/config、当前 Environment、Subagent bindings、工具 bindings 与最终 system instruction
- * 都来自同一份已租用 catalog 快照。Builtin 规划只在这份快照上解析模型、缓存与预算；这里不包含任何 Provider 或 ModelRequestSpec 事实。
+ * <p>Agent definition/config、当前 Environment、Subagent bindings、工具 bindings 与最终 system sections
+ * 都来自同一份已租用 catalog 快照；system 指令由命名段落按自然键顺序拼接。Builtin 规划只在这份快照上解析模型、缓存与预算；这里不包含任何 Provider 或
+ * ModelRequestSpec 事实。
  */
 public record AgentTurnContext(
     Agent agent,
@@ -24,27 +25,7 @@ public record AgentTurnContext(
     CurrentEnvironmentContext currentEnvironment,
     List<SubagentBinding> subagentBindings,
     List<ToolBinding> toolBindings,
-    String systemInstruction,
     Map<String, String> systemSections) {
-
-  public AgentTurnContext(
-      Agent agent,
-      List<String> tools,
-      List<String> subagents,
-      CurrentEnvironmentContext currentEnvironment,
-      List<SubagentBinding> subagentBindings,
-      List<ToolBinding> toolBindings,
-      String systemInstruction) {
-    this(
-        agent,
-        tools,
-        subagents,
-        currentEnvironment,
-        subagentBindings,
-        toolBindings,
-        systemInstruction,
-        Map.of("system", systemInstruction));
-  }
 
   public AgentTurnContext {
     agent = Objects.requireNonNull(agent, "agent");
@@ -53,9 +34,8 @@ public record AgentTurnContext(
     currentEnvironment = Objects.requireNonNull(currentEnvironment, "currentEnvironment");
     subagentBindings = List.copyOf(Objects.requireNonNull(subagentBindings, "subagentBindings"));
     toolBindings = List.copyOf(Objects.requireNonNull(toolBindings, "toolBindings"));
-    systemInstruction = Objects.requireNonNull(systemInstruction, "systemInstruction");
     systemSections =
         Collections.unmodifiableMap(
-            new LinkedHashMap<>(Objects.requireNonNull(systemSections, "systemSections")));
+            new TreeMap<>(Objects.requireNonNull(systemSections, "systemSections")));
   }
 }

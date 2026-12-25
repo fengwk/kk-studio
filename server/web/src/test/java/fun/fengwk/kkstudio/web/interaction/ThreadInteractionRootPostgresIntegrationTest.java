@@ -1876,7 +1876,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         modelDescriptor(),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
-        "Test system instruction.",
         List.of(binding),
         List.of(),
         null,

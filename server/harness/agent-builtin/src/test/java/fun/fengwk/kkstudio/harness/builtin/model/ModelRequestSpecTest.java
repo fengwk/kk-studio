@@ -76,8 +76,8 @@ class ModelRequestSpecTest {
   }
 
   @Test
-  void rejectsBlankSystemInstruction() {
-    // systemInstruction 必须非空且非空白字符串。
+  void rejectsBlankSystemSections() {
+    // systemSections 必须包含具名非空白段落，计算出的系统指令才非空。
     assertThrows(
         IllegalArgumentException.class,
         () ->
