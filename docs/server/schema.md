@@ -96,7 +96,7 @@ block-beta
 | 原因码、失败详情、成功结果 | `reason`；`error`；`result` |
 | 乐观并发与变更计数 | `version`、`<范围>_version`；另一行版本的快照 `<实体>_version` |
 | 时刻、窗口结束、租约 | `<事件>_at`；`<用途>_until`；`<用途>_lease_token` 与 `<用途>_lease_until`（行本身是租约时为 `lease_token`、`lease_until`） |
-| 幂等 | `idempotency_key`（客户端去重键）、`request_hash`（规范化请求的 SHA-256，用于校验重放）、`request_id`（同时标识请求实体的客户端 ID） |
+| 幂等 | `idempotency_key`（客户端去重键）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（同时标识请求实体的客户端 ID） |
 | 摘要 | 内容摘要 `sha256`；用途摘要 `<内容>_hash` |
 | JSON 内容 | 实体配置 `config`；类型化内容 `payload` |
 | 名称 | `name`（被引用的标识名）、`title`（不用于引用的标题）、`description`（自由文本） |
@@ -117,7 +117,7 @@ block-beta
 
 `harness_thread_command.payload` 仅在 `applied_entry_id` 为空时保留。已应用的命令指向历史条目，已取消的命令保留正文；`applied_entry_id` 与 `cancelled_at` 由 CHECK 约束互斥。通知正文不含 `message`：`JOB_RESULT` 必须携带 `job` 对象；`TASK_BUDGET` 只携带 `used` 和 `budget` 两个整数，不含 `job`。
 
-`harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程检索未冻结结果使用仅覆盖这些记录的部分索引，按子线程检索使用完整索引。CHECK 约束要求 `final_answer_entry_id` 仅随 `terminal_entry_id` 出现，`delivery_command_sequence` 还要求 `parent_thread_id` 非空。
+`harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程检索未冻结结果使用仅覆盖这些记录的部分索引，按子线程检索使用完整索引。CHECK 约束要求 `final_answer_entry_id` 仅随 `terminal_entry_id` 出现，`delivery_command_sequence` 还要求 `parent_thread_id` 非空。Join 不保存请求指纹；`harness_thread.request_hash` 仅 `USER` Thread 非空。
 
 本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希，Runtime 类型只在准备结果中保存一份。
 

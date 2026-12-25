@@ -52,8 +52,8 @@ final class OwnerTurnSettlement {
   }
 
   /**
-   * 开放 Turn 的结算票据 id：只有 owner 自身持有的 COMPACTION Turn 携带 {@link JoinDelivery#SETTLE_OWNER_TURN} 票据（由
-   * {@link CompactionStart#joinInvocationId()} 冻结）；其它 Turn 返回 null。
+   * 开放 Turn 的结算Join id：只有 owner 自身持有的 COMPACTION Turn 携带 {@link JoinDelivery#SETTLE_OWNER_TURN}
+   * Join（由 {@link CompactionStart#joinInvocationId()} 冻结）；其它 Turn 返回 null。
    */
   static UUID ticketId(ThreadState thread, TurnStartPayload start) {
     if (start.reason() == TurnStartReason.COMPACTION

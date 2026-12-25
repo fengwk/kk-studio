@@ -506,6 +506,8 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Thread 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Thread 最后更新时间（毫秒精度） |
 
+`request_hash` 仅 `USER` Thread 非空且等于 64 位小写十六进制创建指纹；`COMPACTION` Thread 的 `max_output_tokens` 非空且大于 0，其余 kind 为 `NULL`，自动压缩仅对非 `COMPACTION` Thread 允许。
+
 #### `harness_thread_command`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
@@ -561,6 +563,8 @@ block-beta
 | `delivery_command_sequence` | `bigint` | 可空，复合 FK `harness_thread_command` | 向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |
+
+`harness_thread_join` 不保存请求指纹：子代理重放按 `invocation_id` 或子 Thread 命令幂等键判定，插件 Prompt 任务重放按等于 `taskId` 的 `invocation_id` 判定。
 
 #### `harness_thread_stop_receipt`
 
