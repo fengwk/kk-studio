@@ -3,16 +3,16 @@ package fun.fengwk.kkstudio.harness.model.provider.impl;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +26,6 @@ import java.util.function.Consumer;
  * handler 失败封口。它位于 provider 根包而非某个协议子包，因此对子包中的适配器与累积器可见 ——这是仅供模块内部复用的协议适配基础组件，不是对外扩展点，协议差异不得写进本类。
  */
 public final class ProviderStreamBridge {
-
 
   private static ProviderStreamEvent sanitizeEvent(ProviderStreamEvent event) {
     if (event instanceof ProviderStreamEvent.TextDelta delta) {
@@ -42,8 +41,7 @@ public final class ProviderStreamBridge {
       String name = sanitizeNullable(delta.name());
       return Objects.equals(id, delta.id()) && Objects.equals(name, delta.name())
           ? delta
-          : new ProviderStreamEvent.ToolCallDelta(
-              delta.index(), id, name, delta.argumentsJson());
+          : new ProviderStreamEvent.ToolCallDelta(delta.index(), id, name, delta.argumentsJson());
     }
     return event;
   }
@@ -98,7 +96,9 @@ public final class ProviderStreamBridge {
     }
     if (block instanceof ProviderToolCallBlock value) {
       ProviderToolCall call = sanitizeToolCall(value.toolCall());
-      return call == value.toolCall() ? value : new ProviderToolCallBlock(call, value.providerBlockData());
+      return call == value.toolCall()
+          ? value
+          : new ProviderToolCallBlock(call, value.providerBlockData());
     }
     return block;
   }
@@ -112,7 +112,8 @@ public final class ProviderStreamBridge {
     return new ProviderToolCall(id, name, call.argumentsJson(), call.historyAction());
   }
 
-  private static ProviderToolCallDiagnostic sanitizeDiagnostic(ProviderToolCallDiagnostic diagnostic) {
+  private static ProviderToolCallDiagnostic sanitizeDiagnostic(
+      ProviderToolCallDiagnostic diagnostic) {
     String id = sanitizeNullable(diagnostic.id());
     String name = sanitizeNullable(diagnostic.name());
     String message = NullCharacters.replace(diagnostic.message());

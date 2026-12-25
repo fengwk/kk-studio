@@ -59,7 +59,8 @@ class NulRequestBoundaryHttpTest {
                 REQUEST.toString(), "question-1", LocalAnswerReceiptDTO.Status.ACCEPTED, null));
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new HarnessTurnController(turnService), new LocalQuestionController(questionService))
+                new HarnessTurnController(turnService),
+                new LocalQuestionController(questionService))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
@@ -71,11 +72,7 @@ class NulRequestBoundaryHttpTest {
   void threadInputTextWithNulReturns400WithFieldPath() throws Exception {
     ObjectNode request = NODES.objectNode();
     request.put("turnId", TURN.toString());
-    request
-        .putArray("contents")
-        .addObject()
-        .put("type", "TEXT")
-        .put("text", "a\u0000b");
+    request.putArray("contents").addObject().put("type", "TEXT").put("text", "a\u0000b");
     String body = StrictHttpJsonMapperTestSupport.get().writeValueAsString(request);
 
     mockMvc
@@ -112,8 +109,7 @@ class NulRequestBoundaryHttpTest {
 
     mockMvc
         .perform(
-            post(
-                    "/api/harness/threads/{threadId}/local-turns/{runId}/question", THREAD, RUN)
+            post("/api/harness/threads/{threadId}/local-turns/{runId}/question", THREAD, RUN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
         .andExpect(status().isBadRequest())

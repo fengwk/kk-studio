@@ -24,8 +24,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -120,8 +120,7 @@ class PostgresqlModelNulTest {
                       T1,
                       null,
                       null));
-          ModelInvocation model =
-              builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
+          ModelInvocation model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
           builtin(store, tx).updateModelInvocation(model.markRunning(T1));
           model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
           builtin(store, tx).updateModelInvocation(model.checkpoint(checkpoint, T2));
@@ -129,8 +128,7 @@ class PostgresqlModelNulTest {
     inTransaction(
         store,
         tx -> {
-          ModelInvocation model =
-              builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
+          ModelInvocation model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
           assertEquals("a\uFFFDb", model.streamCheckpoint().text());
           assertEquals("t\uFFFDh", model.streamCheckpoint().thinking());
           builtin(store, tx).updateModelInvocation(model.succeed(result, checkpoint, T2));

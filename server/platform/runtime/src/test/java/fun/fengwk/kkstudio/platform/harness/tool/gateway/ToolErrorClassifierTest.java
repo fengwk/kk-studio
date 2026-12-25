@@ -16,7 +16,8 @@ class ToolErrorClassifierTest {
   @Test
   void replacesNulInFailureMessage() {
     ToolGateway.Completion completion =
-        ToolErrorClassifier.classify("shell", new EnvironmentCapabilityFailedException("boom\u0000err"));
+        ToolErrorClassifier.classify(
+            "shell", new EnvironmentCapabilityFailedException("boom\u0000err"));
     ToolGateway.Failed failed = assertInstanceOf(ToolGateway.Failed.class, completion);
     assertEquals(ToolErrorClassifier.EXECUTION_FAILED_KIND, failed.error().kind());
     assertTrue(failed.error().message().contains("boom\uFFFDerr"));

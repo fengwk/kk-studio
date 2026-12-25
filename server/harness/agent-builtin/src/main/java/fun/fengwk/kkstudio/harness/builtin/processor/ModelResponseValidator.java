@@ -14,9 +14,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 
 import java.util.HashSet;
 import java.util.Objects;
@@ -65,7 +65,6 @@ final class ModelResponseValidator {
     requireNoResidualNul(response);
     return response;
   }
-
 
   private static void requireNoResidualNul(ProviderResponse response) {
     requireNoNul(response.requestId(), "requestId");

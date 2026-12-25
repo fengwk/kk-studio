@@ -208,7 +208,6 @@ class ToolArgumentCanonicalizerTest {
     assertEquals(120, foreground.path("timeout_seconds").asInt());
   }
 
-
   @Test
   void rejectsNulInShellAndTaskArgumentsAsInvalidToolArguments() {
     var shellSchema =
@@ -264,12 +263,7 @@ class ToolArgumentCanonicalizerTest {
         new ToolBinding(
             new AgentToolDefinition(
                 new ToolDescriptor(
-                    "task",
-                    "task",
-                    "task",
-                    taskSchema,
-                    ToolSideEffect.READ_ONLY,
-                    Duration.ZERO),
+                    "task", "task", "task", taskSchema, ToolSideEffect.READ_ONLY, Duration.ZERO),
                 ToolVisibility.SELECTABLE),
             new ContributorBinding("builtin", "subagent"),
             EnvironmentSupport.NONE,

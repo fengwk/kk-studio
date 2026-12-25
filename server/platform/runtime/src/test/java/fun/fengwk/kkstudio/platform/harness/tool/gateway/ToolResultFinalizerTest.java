@@ -131,7 +131,6 @@ class ToolResultFinalizerTest {
         "{\"status\":\"ok\"}", ((JsonResultContent) success.result().contents().get(1)).json());
   }
 
-
   @Test
   void keepsFieldsBeforeNulInDetailsJson() {
     RecordingStager store = new RecordingStager();
@@ -178,10 +177,8 @@ class ToolResultFinalizerTest {
     ToolResult sanitized = success.result();
     assertEquals("a\uFFFDb", ((TextResultContent) sanitized.contents().get(0)).text());
     assertEquals(
-        "{\"text\":\"a\uFFFDb\"}",
-        ((JsonResultContent) sanitized.contents().get(1)).json());
-    assertEquals(
-        "p\uFFFDv", ((ResourceResultContent) sanitized.contents().get(2)).preview());
+        "{\"text\":\"a\uFFFDb\"}", ((JsonResultContent) sanitized.contents().get(1)).json());
+    assertEquals("p\uFFFDv", ((ResourceResultContent) sanitized.contents().get(2)).preview());
     assertEquals("{\"detail\":\"d\uFFFDe\"}", sanitized.detailsJson());
   }
 
@@ -192,8 +189,7 @@ class ToolResultFinalizerTest {
     String json = "{ \"amount\": 1e-7, \"ok\": true }";
     String details = "{\"z\":1,\"a\":2}";
     ToolResult result =
-        new ToolResult(
-            "call-1", List.of(new JsonResultContent(json)), false, details);
+        new ToolResult("call-1", List.of(new JsonResultContent(json)), false, details);
 
     ToolResultFinalizer.Outcome.Success success =
         assertInstanceOf(

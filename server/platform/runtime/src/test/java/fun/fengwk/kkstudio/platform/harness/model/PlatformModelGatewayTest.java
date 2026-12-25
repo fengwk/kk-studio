@@ -99,7 +99,6 @@ class PlatformModelGatewayTest {
     assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(EXECUTION)).close();
   }
 
-
   @Test
   void sanitizesProviderFailureMessageBeforeConvertingToInvocationError() {
     PlatformModelGateway gateway =
@@ -108,7 +107,8 @@ class PlatformModelGatewayTest {
                 scripted(
                     (request, handler) ->
                         handler.onError(
-                            new ProviderException(ProviderErrorKind.INVALID_REQUEST, "bad\u0000value")))),
+                            new ProviderException(
+                                ProviderErrorKind.INVALID_REQUEST, "bad\u0000value")))),
             new ConcurrencyAdmission(1));
 
     ModelGateway.Failed failed = assertInstanceOf(ModelGateway.Failed.class, run(gateway));

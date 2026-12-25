@@ -48,11 +48,8 @@ class NullCharactersTest {
     assertTrue(replaced.has("text"));
     assertEquals("a\uFFFDb", replaced.path("text").stringValue());
     assertEquals("v", replaced.path("n\uFFFDk").stringValue());
-    assertEquals(
-        "c\uFFFDd",
-        replaced.path("items").path(1).path("deep").stringValue());
+    assertEquals("c\uFFFDd", replaced.path("items").path(1).path("deep").stringValue());
   }
-
 
   @Test
   void preservesFieldsBeforeAfterAndAroundNulInObjectsAndKeys() {
@@ -84,17 +81,12 @@ class NullCharactersTest {
   void reportsFirstNullPathWithValidationStylePaths() {
     var nodes = JsonNodeFactory.instance;
     assertEquals(Optional.empty(), NullCharacters.firstNullPath(nodes.stringNode("ok")));
-    assertEquals(
-        Optional.of(""), NullCharacters.firstNullPath(nodes.stringNode("a\u0000b")));
+    assertEquals(Optional.of(""), NullCharacters.firstNullPath(nodes.stringNode("a\u0000b")));
     JsonNode nested =
         nodes
             .objectNode()
             .set("ok", nodes.stringNode("clean"))
-            .set(
-                "answers",
-                nodes
-                    .arrayNode()
-                    .add(nodes.arrayNode().add("fine").add("a\u0000b")))
+            .set("answers", nodes.arrayNode().add(nodes.arrayNode().add("fine").add("a\u0000b")))
             .set("later", nodes.stringNode("x\u0000y"));
     assertEquals(Optional.of("answers[0][1]"), NullCharacters.firstNullPath(nested));
     assertEquals(

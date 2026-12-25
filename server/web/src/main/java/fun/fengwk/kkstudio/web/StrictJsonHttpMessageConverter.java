@@ -164,8 +164,7 @@ public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConver
     var path = NullCharacters.firstNullPath(tree);
     if (path.isPresent()) {
       String field = path.get().isEmpty() ? "request body" : path.get();
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST, field + " must not contain NUL");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " must not contain NUL");
     }
   }
 

@@ -229,7 +229,6 @@ public final class ShellJobProcessor implements AutoCloseable {
     return job;
   }
 
-
   private static ToolResult sanitizeResult(ToolResult result) {
     List<ResultContent> contents = new ArrayList<>(result.contents().size());
     for (ResultContent content : result.contents()) {
@@ -239,8 +238,7 @@ public final class ShellJobProcessor implements AutoCloseable {
       } else if (content instanceof JsonResultContent json) {
         JsonNode tree = JsonValues.readTree(json.json());
         JsonNode replaced = NullCharacters.replace(tree);
-        contents.add(
-            replaced == tree ? json : new JsonResultContent(JsonValues.write(replaced)));
+        contents.add(replaced == tree ? json : new JsonResultContent(JsonValues.write(replaced)));
       } else if (content instanceof ResourceResultContent resource) {
         String preview =
             resource.preview() == null ? null : NullCharacters.replace(resource.preview());
@@ -262,9 +260,7 @@ public final class ShellJobProcessor implements AutoCloseable {
     JsonNode detailsTree = JsonValues.readTree(result.detailsJson());
     JsonNode replacedDetails = NullCharacters.replace(detailsTree);
     String details =
-        replacedDetails == detailsTree
-            ? result.detailsJson()
-            : JsonValues.write(replacedDetails);
+        replacedDetails == detailsTree ? result.detailsJson() : JsonValues.write(replacedDetails);
     if (contents.equals(result.contents()) && details.equals(result.detailsJson())) {
       return result;
     }

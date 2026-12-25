@@ -7,29 +7,28 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
-import tools.jackson.databind.node.JsonNodeFactory;
-
-import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -215,7 +214,6 @@ class ProviderStreamBridgeTest {
     assertEquals(0, errorCount.get());
   }
 
-
   @Test
   void sanitizesReadOnlyModelOutputAndPreservesArgumentsAndOpaqueData() {
     List<ProviderStreamEvent> events = new ArrayList<>();
@@ -245,8 +243,7 @@ class ProviderStreamBridgeTest {
     assertEquals(new ProviderStreamEvent.TextDelta("a\uFFFDb"), events.get(0));
     assertEquals(new ProviderStreamEvent.ThinkingDelta("t\uFFFDh"), events.get(1));
     assertEquals(
-        new ProviderStreamEvent.ToolCallDelta(
-            0, "id\uFFFDx", "na\uFFFDme", rawArguments),
+        new ProviderStreamEvent.ToolCallDelta(0, "id\uFFFDx", "na\uFFFDme", rawArguments),
         events.get(2));
 
     JsonNodeFactory nodes = JsonNodeFactory.instance;
@@ -263,8 +260,7 @@ class ProviderStreamBridgeTest {
             null,
             true,
             nodes.objectNode().set("native", nodes.stringNode("n\u0000v")));
-    ProviderToolCall call =
-        new ProviderToolCall("id\u0000x", "na\u0000me", rawArguments);
+    ProviderToolCall call = new ProviderToolCall("id\u0000x", "na\u0000me", rawArguments);
     ProviderToolCallDiagnostic diagnostic =
         new ProviderToolCallDiagnostic(1, "d\u0000id", "d\u0000name", "p\u0000a", "m\u0000sg");
     ProviderResponse response =
@@ -288,8 +284,7 @@ class ProviderStreamBridgeTest {
     assertEquals("a\uFFFDb", ((ProviderTextBlock) sanitized.blocks().get(0)).text());
     assertSame(blockData, ((ProviderTextBlock) sanitized.blocks().get(0)).providerBlockData());
     assertEquals("t\uFFFDh", ((ProviderThinkingBlock) sanitized.blocks().get(1)).thinking());
-    ProviderToolCall sanitizedCall =
-        ((ProviderToolCallBlock) sanitized.blocks().get(2)).toolCall();
+    ProviderToolCall sanitizedCall = ((ProviderToolCallBlock) sanitized.blocks().get(2)).toolCall();
     assertEquals("id\uFFFDx", sanitizedCall.id());
     assertEquals("na\uFFFDme", sanitizedCall.name());
     assertEquals(rawArguments, sanitizedCall.argumentsJson());
