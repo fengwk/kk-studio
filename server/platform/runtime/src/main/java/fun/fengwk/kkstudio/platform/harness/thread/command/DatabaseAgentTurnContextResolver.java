@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
@@ -173,7 +174,7 @@ public final class DatabaseAgentTurnContextResolver {
       putIfPresent(sections, existing, SystemSection.HOST_RULES);
       boolean shell =
           toolBindings.stream()
-              .anyMatch(binding -> AgentTools.SHELL.equals(binding.descriptor().name()));
+              .anyMatch(binding -> BuiltinTools.SHELL.equals(binding.descriptor().name()));
       boolean read =
           toolBindings.stream().anyMatch(binding -> "read".equals(binding.descriptor().name()));
       if (shell && existing.containsKey(SystemSection.CLI.key())) {

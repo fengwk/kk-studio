@@ -6,6 +6,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderer;
@@ -32,8 +33,6 @@ import java.util.function.Consumer;
  */
 public final class TaskTool implements Tool {
 
-  public static final String NAME = "task";
-
   /** 并发额度满：没有创建子执行，模型可在之后的批次重试。 */
   private static final String QUOTA_EXCEEDED =
       "Task not started: the subagent concurrency limit is reached; start it again after another task finishes.";
@@ -45,9 +44,9 @@ public final class TaskTool implements Tool {
 
   private static final ToolDescriptor DESCRIPTOR =
       new ToolDescriptor(
-          NAME,
+          BuiltinTools.TASK,
           SubagentPrompts.taskToolDescription(),
-          "task",
+          BuiltinTools.TASK,
           SubagentPrompts.taskInputSchema(),
           ToolSideEffect.NON_IDEMPOTENT,
           Duration.ZERO);
@@ -130,21 +129,18 @@ public final class TaskTool implements Tool {
               + ". Results will be delivered automatically. Do not poll.";
       return new ToolOutcome(
           new ToolResult(callId, List.of(new TextResultContent(text)), false, details.toString()));
-    } catch (SubagentTaskRejectedException rejected) {
-      return new ToolOutcome(
-          error(
-              callId,
-              ToolErrorGuidance.message(
-                  message(rejected), ExecutionFact.NOT_EXECUTED, TASK_CONTINUATION_NEXT_ACTION)));
     } catch (RuntimeException failure) {
       if (quotaExceeded(failure)) {
         return new ToolOutcome(error(callId, QUOTA_EXCEEDED));
       }
+      ExecutionFact fact =
+          failure instanceof SubagentTaskRejectedException
+              ? ExecutionFact.NOT_EXECUTED
+              : ExecutionFact.UNCERTAIN;
       return new ToolOutcome(
           error(
               callId,
-              ToolErrorGuidance.message(
-                  message(failure), ExecutionFact.UNCERTAIN, TASK_CONTINUATION_NEXT_ACTION)));
+              ToolErrorGuidance.message(message(failure), fact, TASK_CONTINUATION_NEXT_ACTION)));
     }
   }
 

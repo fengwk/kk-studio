@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import lombok.extern.slf4j.Slf4j;
 
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -85,7 +86,7 @@ final class ToolHistoryActions {
       if (rendered == null || rendered.isEmpty() || rendered.get().isBlank()) {
         return null;
       }
-      return rendered.get();
+      return NullCharacters.replace(rendered.get());
     } catch (RuntimeException failure) {
       log.warn(
           "tool history action rendering failed for tool {}: {}",

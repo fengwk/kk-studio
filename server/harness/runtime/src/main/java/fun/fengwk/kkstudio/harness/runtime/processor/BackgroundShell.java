@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -31,7 +32,7 @@ final class BackgroundShell {
   private BackgroundShell() {}
 
   static boolean matches(ToolInvocationRequest request) {
-    return "shell".equals(request.call().toolName())
+    return BuiltinTools.SHELL.equals(request.call().toolName())
         && arguments(request).path("background").asBoolean(false);
   }
 

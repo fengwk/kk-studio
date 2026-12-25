@@ -403,7 +403,6 @@ class ComfyuiPluginPostgresIntegrationTest {
         repository,
         new PluginCredentialRepository(jdbcClient),
         authAttemptRepository,
-        Clock.systemUTC(),
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, repository, mock(AgentRepository.class)),
         new DataSourceTransactionManager(dataSource),

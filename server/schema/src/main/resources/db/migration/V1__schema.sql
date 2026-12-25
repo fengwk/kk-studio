@@ -135,7 +135,7 @@ create table storage_image_model_view (
 
 create index idx_storage_image_model_view_blob on storage_image_model_view (view_blob_id);
 
-comment on table storage_image_model_view is '模型图片档位派生视图';
+comment on table storage_image_model_view is '模型图片档位派生视图；原图零引用回收时删除关系并释放派生图引用';
 comment on column storage_image_model_view.source_blob_id is '原图 Blob ID';
 comment on column storage_image_model_view.image_tier is '派生档位（如 `720P` / `1080P`）';
 comment on column storage_image_model_view.view_blob_id is '派生缩放图 Blob ID';
@@ -144,7 +144,7 @@ comment on column storage_image_model_view.original_height is '原图高';
 comment on column storage_image_model_view.display_width is '派生图展示宽';
 comment on column storage_image_model_view.display_height is '派生图展示高';
 comment on column storage_image_model_view.created_at is '创建时间';
-comment on index idx_storage_image_model_view_blob is '回收 Blob 时检查仍引用它的派生视图';
+comment on index idx_storage_image_model_view_blob is '外键检查派生图 Blob 是否仍被视图关系引用';
 
 create table storage_object_cleanup (
     key              varchar(512)    not null,
@@ -358,9 +358,9 @@ create table cluster_node (
 create index idx_cluster_node_lease_until
     on cluster_node (lease_until, id);
 
-comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTP(S) origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
+comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTPS origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
 comment on column cluster_node.id is '节点实例 UUID（PK），与 environment_connection.cluster_node_id 对应';
-comment on column cluster_node.internal_url is '该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发';
+comment on column cluster_node.internal_url is '该节点对外可达的 HTTPS origin，仅用于内部单跳转发';
 comment on column cluster_node.lease_until is '注册租约到期时间（毫秒精度），过期节点的路由不被选中';
 comment on column cluster_node.created_at is '创建时间（毫秒精度）';
 comment on column cluster_node.updated_at is '最后更新时间（毫秒精度），注册和心跳时维护';

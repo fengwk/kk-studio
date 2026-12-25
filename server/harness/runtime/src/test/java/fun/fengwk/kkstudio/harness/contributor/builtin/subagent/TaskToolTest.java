@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
@@ -45,7 +46,7 @@ class TaskToolTest {
     ToolDescriptor descriptor = tool.descriptor();
     InputSchema schema = descriptor.inputSchema();
 
-    assertEquals(TaskTool.NAME, descriptor.name());
+    assertEquals(BuiltinTools.TASK, descriptor.name());
     assertEquals("task", descriptor.rendererKey());
     assertEquals(ToolSideEffect.NON_IDEMPOTENT, descriptor.sideEffect());
     assertEquals(Duration.ZERO, descriptor.defaultTimeout());
@@ -104,7 +105,7 @@ class TaskToolTest {
             tool.descriptor(),
             new ToolCall(
                 "call-task",
-                TaskTool.NAME,
+                BuiltinTools.TASK,
                 "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\"}"),
             Duration.ZERO);
 
@@ -301,7 +302,7 @@ class TaskToolTest {
             Optional.empty());
     return new ToolExecutionRequest(
         tool.descriptor(),
-        new ToolCall("call-task", TaskTool.NAME, arguments),
+        new ToolCall("call-task", BuiltinTools.TASK, arguments),
         Duration.ZERO,
         context);
   }

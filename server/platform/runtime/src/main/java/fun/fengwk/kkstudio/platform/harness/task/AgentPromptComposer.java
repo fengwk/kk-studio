@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 
 import java.util.Collections;
@@ -33,7 +34,7 @@ public final class AgentPromptComposer {
       sections.put(SystemSection.COLLABORATION.key(), render("2-collaboration.md", collaboration));
     }
 
-    if (tools.contains("shell")) {
+    if (tools.contains(BuiltinTools.SHELL)) {
       sections.put(
           SystemSection.CLI.key(), render("3-kk-cli.md", input.collaboration().cliValues()));
     }
@@ -42,7 +43,7 @@ public final class AgentPromptComposer {
       sections.put(SystemSection.SKILLS.key(), SkillsPrompt.builtin(input.hostContext().skills()));
     }
 
-    if (tools.contains("task") && !input.subagents().isEmpty()) {
+    if (tools.contains(BuiltinTools.TASK) && !input.subagents().isEmpty()) {
       List<Map<String, String>> subagents =
           input.subagents().stream()
               .map(

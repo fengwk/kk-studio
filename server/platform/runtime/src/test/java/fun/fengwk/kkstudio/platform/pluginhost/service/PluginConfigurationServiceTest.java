@@ -56,9 +56,8 @@ import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.net.URI;
-import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -92,7 +91,6 @@ class PluginConfigurationServiceTest {
             configurations,
             credentials,
             authAttempts,
-            Clock.fixed(Instant.parse("2026-10-01T12:00:00Z"), ZoneOffset.UTC),
             new PluginContextFactory(
                 mock(PluginCredentialStore.class), () -> null, () -> null, () -> null),
             agentDependencies,
@@ -361,11 +359,9 @@ class PluginConfigurationServiceTest {
             Instant.parse("2026-10-01T12:00:00Z"),
             "{\"token\":\"t\"}");
 
-    Instant now = Instant.parse("2026-10-01T12:00:00Z");
     PluginAuthAttemptRow claim =
-        new PluginAuthAttemptRow(
-            OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 7L, "CN", now.plusSeconds(60));
-    when(authAttempts.consumeClaim(claim, now)).thenReturn(true);
+        new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 7L, "CN");
+    when(authAttempts.consumeClaim(claim)).thenReturn(true);
 
     service.completeAuth(claim, material);
     when(credentials.find(OWNER_USER_ID, DEEPLINK_ID))
@@ -387,20 +383,17 @@ class PluginConfigurationServiceTest {
     assertThrows(DomainException.class, () -> service.disconnect(OWNER_USER_ID, "ghost"));
   }
 
-  /** Prepare 锁定当前配置修订，并将 attempt 的期限设为固定时钟后的十分钟。 */
+  /** Prepare 锁定当前配置修订，并以固定有效期写入 attempt。 */
   @Test
   void prepareAuthStoresAttemptAgainstLockedRevision() {
-    Instant now = Instant.parse("2026-10-01T12:00:00Z");
-
     service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN");
 
     verify(configurations).insertIfMissing(OWNER_USER_ID, DEEPLINK_ID, "{}");
     verify(configurations).lock(OWNER_USER_ID, DEEPLINK_ID);
     verify(authAttempts)
         .replace(
-            new PluginAuthAttemptRow(
-                OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN", now.plusSeconds(600)),
-            now);
+            new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN"),
+            Duration.ofMinutes(10));
   }
 
   /** 没有可锁定的配置行时拒绝创建 attempt。 */

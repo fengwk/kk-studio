@@ -27,9 +27,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -50,12 +52,18 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
+import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
+import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskRejectedException;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -63,6 +71,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -1136,6 +1145,42 @@ class SubagentTaskRunnerTest {
     // 省略 max_turns 与显式值必须是不同身份；同一请求必须稳定。
     assertEquals(request(null, null).requestHash(), request(null, null).requestHash());
     assertNotEquals(request(null, null).requestHash(), request(10, null).requestHash());
+  }
+
+  @Test
+  void quotaRejectionReachesTaskToolAsNotStartedGuidance() {
+    stubParent(List.of(AGENT));
+    when(runtime.findJoin(invocationId)).thenReturn(Optional.empty());
+    when(runtime.spawn(any(), any()))
+        .thenThrow(new SpawnQuotaExceededException("subagent concurrency quota exceeded"));
+    TaskTool tool = new TaskTool(runner(config()), JsonMapper.builder().build());
+    ToolExecutionContext context =
+        new ToolExecutionContext(
+            invocationId,
+            parentThreadId,
+            rootSessionId,
+            parentThreadId,
+            rootSessionId,
+            UUID.randomUUID(),
+            NOW,
+            TurnMediaCapabilities.NONE,
+            Optional.empty());
+
+    ToolOutcome outcome =
+        tool.execute(
+            new ToolExecutionRequest(
+                tool.descriptor(),
+                new ToolCall(
+                    "call-1",
+                    "task",
+                    "{\"title\":\"Review task\",\"subagent_type\":\"alpha\",\"prompt\":\"do\"}"),
+                Duration.ZERO,
+                context),
+            ignored -> {});
+
+    assertTrue(
+        outcome.result().contents().toString().contains("concurrency limit is reached"),
+        outcome.result().contents().toString());
   }
 
   private static ThreadJoin join(

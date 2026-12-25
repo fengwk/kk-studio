@@ -155,7 +155,6 @@ class MavisCredentialRevocationPostgresIntegrationTest {
         configurationRepository,
         credentialRepository,
         authAttemptRepository,
-        Clock.systemUTC(),
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, configurationRepository, mock(AgentRepository.class)),
         transactionManager,

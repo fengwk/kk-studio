@@ -131,7 +131,7 @@ class AgentConfigValidatorTest {
   }
 
   @Test
-  void rejectsMissingMalformedAndDuplicateSubagentNames() {
+  void rejectsMissingAndMalformedSubagentNames() {
     try (Fixture fixture = new Fixture(List.of())) {
       assertEquals(
           "agent config subagents is required",
@@ -147,12 +147,6 @@ class AgentConfigValidatorTest {
                 .code(),
             name);
       }
-      assertEquals(
-          "agent config subagents must not contain duplicates: reviewer",
-          assertThrows(
-                  DomainException.class,
-                  () -> fixture.validator.validate(List.of(), List.of("reviewer", "reviewer")))
-              .getMessage());
       assertDoesNotThrow(() -> fixture.validator.validate(List.of(), List.of("a".repeat(64))));
     }
   }

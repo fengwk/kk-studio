@@ -74,9 +74,11 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
       }
     }
     ToolDescriptor taskDescriptor = this.taskTool.descriptor();
-    if (taskDescriptor == null || !"task".equals(taskDescriptor.name())) {
+    if (taskDescriptor == null || !BuiltinTools.TASK.equals(taskDescriptor.name())) {
       throw new IllegalArgumentException(
-          "taskTool descriptor name must be \"task\", got "
+          "taskTool descriptor name must be \""
+              + BuiltinTools.TASK
+              + "\", got "
               + (taskDescriptor == null ? "null" : "\"" + taskDescriptor.name() + "\""));
     }
   }
@@ -100,7 +102,7 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
     registerEnvironment(
         registrar,
         "environment.shell",
-        "shell",
+        BuiltinTools.SHELL,
         EnvironmentCapabilityIds.PROCESS_EXEC,
         ToolSideEffect.NON_IDEMPOTENT);
     registerEnvironment(

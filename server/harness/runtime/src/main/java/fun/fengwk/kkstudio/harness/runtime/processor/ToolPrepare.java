@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -245,7 +246,7 @@ final class ToolPrepare {
       ToolInvocation tool,
       Instant now,
       ProcessorLeaseConfig leaseConfig) {
-    if ("task".equals(tool.call().toolName())) {
+    if (BuiltinTools.TASK.equals(tool.call().toolName())) {
       if (tx.work().lockClaimed(claim).isEmpty()) {
         return new Step.Lost();
       }

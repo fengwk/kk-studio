@@ -176,13 +176,31 @@ class CanvasBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
       awaitVoid(deleteFirst);
       awaitVoid(deleteSecond);
       assertEquals(0L, refCount(original));
-      assertEquals(0L, refCount(derived));
+      assertEquals(1L, refCount(derived));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from storage_image_model_view where source_blob_id = ?",
+              Integer.class,
+              original));
+
+      // 回收轮次从原图开始：删除派生关系并释放派生图引用，派生图归零后在下一轮删除行。
+      assertEquals(1, blobManager.sweepDeleting());
       assertEquals(
           0,
           jdbc.queryForObject(
               "select count(*) from storage_image_model_view where source_blob_id = ?",
               Integer.class,
               original));
+      assertEquals(0L, refCount(derived));
+      assertEquals(1, blobManager.sweepDeleting());
+      assertEquals(
+          0,
+          jdbc.queryForObject(
+              "select count(*) from storage_blob where id in (?, ?)",
+              Integer.class,
+              original,
+              derived));
     }
   }
 

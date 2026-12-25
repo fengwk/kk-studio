@@ -31,8 +31,8 @@ import java.util.UUID;
  *
  * <p>{@link #retain} 与 {@link #release} 必须运行在事务中（Spring {@code MANDATORY} 传播）： retain 仅对 ACTIVE 行生效
  * （DELETING 为终态，不可再 retain），release 将引用减一，减到 0 时在同一事务内切换到 DELETING， 并在事务提交后只唤醒本地后台维护线程；后台按
- * 预览→原始→行的顺序回收 S3 对象并条件删除行。计数 FK（{@code storage_upload.blob_id -> storage_blob.id}）为 RESTRICT，
- * 不会围绕本管理器发生级联删除。
+ * 预览→原始→行的顺序回收 S3 对象并条件删除行。原图零引用后的首轮回收在短事务内删除派生视图关系并逐个释放派生图引用，归零的派生图在后续轮次回收。 计数 FK（{@code
+ * storage_upload.blob_id -> storage_blob.id}）为 RESTRICT，不会围绕本管理器发生级联删除。
  *
  * <p>所有状态切换由条件 UPDATE 在数据库行锁上串行化，应用层不持有长事务。DELETING 是终态（retain 只在 ACTIVE 行生效），因此后台清扫先在最短短事务内复核状态/引用
  * 并把待删对象登记为耐久清理记录，提交后才在事务外幂等删除对象；即便对象删除失败或之后又被迟到写入重建，清理记录也会让后台最终收敛，DELETING 永不反转回 ACTIVE。
@@ -86,8 +86,6 @@ public class StorageBlobManager {
   @Transactional(propagation = Propagation.MANDATORY)
   public StorageBlob retain(UUID blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
-    // 同一事务常随后 release 该 Blob：先按统一顺序锁定派生视图，避免持有原始行后再反向等待视图行。
-    lockBlobs(List.of(blobId));
     if (!blobRepository.incrementRefCount(blobId)) {
       throw DomainException.notFound("blob", "unknown blob: " + blobId);
     }
@@ -99,7 +97,7 @@ public class StorageBlobManager {
   }
 
   /**
-   * 事务内按 ID 升序锁定一组 Blob 行及它们的派生视图 Blob 行；空集合直接返回。
+   * 事务内按 ID 升序锁定一组 Blob 行；空集合直接返回。
    *
    * <p>同一事务可能改动多个 Blob 的引用时，在取得业务行锁与上传行锁之后、首次改动引用之前，以全部目标调用一次。
    */
@@ -109,7 +107,7 @@ public class StorageBlobManager {
     if (blobIds.isEmpty()) {
       return;
     }
-    blobRepository.lockByIdsAndImageViews(blobIds);
+    blobRepository.lockByIds(blobIds);
   }
 
   /**
@@ -120,7 +118,6 @@ public class StorageBlobManager {
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean release(UUID blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
-    lockBlobs(List.of(blobId));
     return releaseLocked(blobId);
   }
 
@@ -132,12 +129,6 @@ public class StorageBlobManager {
     // 读回引用计数，决定是否注册提交后清理。
     StorageBlob blob = blobRepository.getById(blobId);
     if (blob != null && blob.getState() == StorageBlobState.DELETING) {
-      for (UUID viewBlobId : blobRepository.deleteImageModelViews(blobId)) {
-        if (!releaseLocked(viewBlobId)) {
-          throw new IllegalStateException(
-              "image model view reference could not be released: " + viewBlobId);
-        }
-      }
       registerMaintenanceWakeup(blobId);
     }
     return true;
@@ -222,7 +213,8 @@ public class StorageBlobManager {
   }
 
   /**
-   * 短事务复核零引用并把该 blob 的两个对象登记为耐久清理记录；只有提交成功才允许事务外删除对象， 因此对象删除不会与将来的迟到写入形成无事实残留，也不需要在 S3 I/O 期间持有事务。
+   * 短事务复核零引用、删除该 blob 的派生关系并逐个释放派生图，同时把该 blob 的两个对象登记为耐久清理记录；只有提交成功才允许事务外删除对象，
+   * 因此对象删除不会与将来的迟到写入形成无事实残留，也不需要在 S3 I/O 期间持有事务。
    */
   private boolean registerDeletingObjects(UUID blobId) {
     Boolean registered =
@@ -231,6 +223,16 @@ public class StorageBlobManager {
               StorageBlob blob = blobRepository.getById(blobId);
               if (blob == null || blob.getRefCount() != 0L) {
                 return false;
+              }
+              List<UUID> viewBlobIds = blobRepository.deleteImageModelViews(blobId);
+              if (!viewBlobIds.isEmpty()) {
+                lockBlobs(viewBlobIds);
+                for (UUID viewBlobId : viewBlobIds) {
+                  if (!releaseLocked(viewBlobId)) {
+                    throw new IllegalStateException(
+                        "image model view reference could not be released: " + viewBlobId);
+                  }
+                }
               }
               objectCleanupService.enqueueAfterDelay(
                   StorageObjectKeys.blobPreview(blobId), blobPreviewRetireDelay);

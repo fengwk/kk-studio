@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
@@ -49,7 +50,7 @@ class BuiltinHarnessContributorWiringTest extends PostgresSpringTestSupport {
     assertSame(context.getBean("runtimeToolCatalogSource"), source);
     try (RuntimeToolCatalogSource.Lease lease = source.acquire()) {
       assertTrue(lease.catalog().findTool(FileTool.READ_NAME).isPresent());
-      assertTrue(lease.harnessCatalog().findTool(TaskTool.NAME).isPresent());
+      assertTrue(lease.harnessCatalog().findTool(BuiltinTools.TASK).isPresent());
     }
   }
 
@@ -61,17 +62,17 @@ class BuiltinHarnessContributorWiringTest extends PostgresSpringTestSupport {
         List.of("read", "write", "edit", "grep", "find"),
         builtinFileTools.stream().map(tool -> tool.descriptor().name()).toList());
     assertTrue(builtinFileTools.stream().allMatch(FileTool.class::isInstance));
-    assertEquals(TaskTool.NAME, taskTool.descriptor().name());
+    assertEquals(BuiltinTools.TASK, taskTool.descriptor().name());
 
     assertTrue(harnessCatalog.findTool(FileTool.READ_NAME).isPresent());
-    assertTrue(harnessCatalog.findTool(TaskTool.NAME).isPresent());
+    assertTrue(harnessCatalog.findTool(BuiltinTools.TASK).isPresent());
 
     assertEquals(
         FileTool.READ_NAME,
         harnessCatalog.findTool(FileTool.READ_NAME).orElseThrow().definition().descriptor().name());
     assertEquals(
-        TaskTool.NAME,
-        harnessCatalog.findTool(TaskTool.NAME).orElseThrow().definition().descriptor().name());
+        BuiltinTools.TASK,
+        harnessCatalog.findTool(BuiltinTools.TASK).orElseThrow().definition().descriptor().name());
     assertTrue(harnessCatalog.findTool("test_missing_tool").isEmpty());
   }
 }
