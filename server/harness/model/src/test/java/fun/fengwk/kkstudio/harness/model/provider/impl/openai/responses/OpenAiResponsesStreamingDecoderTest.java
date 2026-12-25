@@ -232,13 +232,14 @@ class OpenAiResponsesStreamingDecoderTest {
   }
 
   private static void assertToolResultItem(JsonNode item, String callId, String text) {
-    assertEquals("function_call_output", item.path("type").asString(""));
-    assertEquals(callId, item.path("call_id").asString(""));
-    // 单文本工具结果保持简洁的 string 形态，且绝不携带任何 cache 控制字段
-    assertEquals(text, item.path("output").asString(""));
-    assertFalse(item.has("prompt_cache_breakpoint"));
-    assertFalse(item.has("prompt_cache_key"));
-    assertFalse(item.has("prompt_cache_options"));
+    // 单文本工具结果保持简洁的 string 形态，不带其他字段
+    assertEquals(
+        MAPPER
+            .createObjectNode()
+            .put("type", "function_call_output")
+            .put("call_id", callId)
+            .put("output", text),
+        item);
   }
 
   /**
@@ -407,11 +408,14 @@ class OpenAiResponsesStreamingDecoderTest {
       assertFalse(root.has("prompt_cache_options"));
     }
 
-    // 2. Request 1: USER 内容块为 input_text，无任何 cache 断点
+    // 2. Request 1: USER 内容块为 input_text，只带文本
     JsonNode input1 = capturedRequests.get(0).get("input");
     assertEquals(1, input1.size());
-    assertEquals("input_text", input1.get(0).path("content").get(0).path("type").asString(""));
-    assertFalse(input1.get(0).path("content").get(0).has("prompt_cache_breakpoint"));
+    assertEquals(
+        MAPPER
+            .createArrayNode()
+            .add(MAPPER.createObjectNode().put("type", "input_text").put("text", userText)),
+        input1.get(0).get("content"));
 
     // 3. Request 2: native replay 原样全等，工具结果保持 string 形态
     JsonNode input2 = capturedRequests.get(1).get("input");

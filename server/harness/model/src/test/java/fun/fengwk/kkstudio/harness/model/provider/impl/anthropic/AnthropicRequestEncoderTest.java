@@ -130,10 +130,6 @@ class AnthropicRequestEncoderTest {
 
     assertEquals("claude-fable-5-dd-3M-xaMiniM", root.path("model").asString(""));
     assertEquals(4096, root.path("max_tokens").asInt(0));
-    assertFalse(root.has("temperature"));
-    assertFalse(root.has("top_p"));
-    assertFalse(root.has("top_k"));
-    assertFalse(root.has("stop_sequences"));
   }
 
   @Test

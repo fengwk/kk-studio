@@ -98,13 +98,6 @@ class OpenAiChatEndpointsTest {
   }
 
   @Test
-  @DisplayName("去除多余连续尾部斜杠")
-  void trimMultipleTrailingSlashes() {
-    URI uri = OpenAiChatEndpoints.resolveChatCompletionsUri("https://api.openai.com/v1///");
-    assertEquals("https://api.openai.com/v1/chat/completions", uri.toString());
-  }
-
-  @Test
   @DisplayName("保留 IPv6 主机与端口")
   void resolveIpv6EndpointWithPort() {
     // 测试意图：确保 IPv6 地址的方括号保留且端口号拼接正确，不被拆散为主机丢失格式

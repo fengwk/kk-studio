@@ -934,7 +934,9 @@ class ToolDescriptorJsonCodecTest {
             + "\"sideEffect\":\"READ_ONLY\","
             + "\"defaultTimeoutMillis\":0,\"inputSchema\":"
             + "{\"type\":\"object\","
+            + "\"properties\":{\"outer\":{\"type\":\"object\","
             + "\"properties\":{\" \":{\"type\":\"string\"}},"
+            + "\"required\":[],\"additionalProperties\":false}},"
             + "\"required\":[],\"additionalProperties\":false}"
             + "}";
 

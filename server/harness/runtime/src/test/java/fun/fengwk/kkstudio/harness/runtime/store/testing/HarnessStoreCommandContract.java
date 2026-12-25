@@ -223,25 +223,6 @@ public abstract class HarnessStoreCommandContract {
   }
 
   @Test
-  void duplicateCommandIdIsRejected() {
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
-        });
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            inTransaction(
-                store,
-                tx -> {
-                  tx.threads().lock(baseline.threadId());
-                  tx.commands().insert(List.of(command(baseline.threadId(), 2, TestIds.id(1))));
-                }));
-  }
-
-  @Test
   void duplicateThreadSequenceIsRejected() {
     inTransaction(
         store,

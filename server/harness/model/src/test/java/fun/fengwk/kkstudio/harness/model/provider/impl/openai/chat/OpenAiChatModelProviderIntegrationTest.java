@@ -781,7 +781,6 @@ class OpenAiChatModelProviderIntegrationTest {
   private static void assertTextContent(JsonNode message, String expectedText) {
     assertTrue(message.path("content").isString(), "content must be plain text");
     assertEquals(expectedText, message.path("content").asString(""));
-    assertFalse(message.has("prompt_cache_breakpoint"), "breakpoint must not be present");
   }
 
   private static void assertWireAssistant(

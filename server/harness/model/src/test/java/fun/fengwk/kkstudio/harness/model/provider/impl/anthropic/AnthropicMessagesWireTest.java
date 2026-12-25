@@ -241,18 +241,6 @@ class AnthropicMessagesWireTest {
     assertEquals(ProviderErrorKind.AUTHENTICATION, handler.error.get().kind());
   }
 
-  /** 验证在正常原生请求体中不序列化诊断字段 diagnostics。 */
-  @Test
-  void should_omit_diagnostics_from_native_streaming_request() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("test")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertFalse(root.has("diagnostics"), "request body must omit diagnostics field");
-  }
-
   /** 验证在正常原生传输路径上不会附加 anthropic-beta 请求头。 */
   @Test
   void should_not_send_anthropic_beta_header() throws Exception {
@@ -428,32 +416,8 @@ class AnthropicMessagesWireTest {
   }
 
   // ==========================================
-  // Group 2: Model Name Pass-Through (8 upstream model name parameter cases)
+  // Group 2: Model Name Pass-Through
   // ==========================================
-
-  /** 验证上游全部 8 个预定义模型枚举名称（作为字符串）能够准确透传至线缆请求体中的 model 字段。 */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "claude-opus-4-8",
-        "claude-opus-4-7",
-        "claude-opus-4-6",
-        "claude-sonnet-4-6",
-        "claude-opus-4-5-20251101",
-        "claude-sonnet-4-5-20250929",
-        "claude-haiku-4-5-20251001",
-        "claude-opus-4-1-20250805"
-      })
-  void should_support_all_enum_model_names(String modelName) throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest(modelName, null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertEquals(
-        modelName, root.path("model").asString(""), "model field must match upstream enum string");
-  }
 
   /** 验证任意字符串格式的模型名称能够无损透传至线缆请求体中。 */
   @ParameterizedTest
@@ -481,116 +445,30 @@ class AnthropicMessagesWireTest {
         "custom model string must pass through unmodified");
   }
 
-  /** 验证请求中显式指定的模型名称正确写入线缆负载。 */
-  @Test
-  void should_respect_modelName_in_chat_request() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-7-sonnet", null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertEquals("claude-3-7-sonnet", root.path("model").asString(""));
-  }
-
-  /** 验证生效的 ModelDescriptor 模型名称正确序列化至线缆模型字段。 */
-  @Test
-  void should_encode_effective_model_name_from_descriptor() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-haiku-20240307", null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertEquals("claude-3-haiku-20240307", root.path("model").asString(""));
-  }
-
   // ==========================================
   // Group 3: Output Budget & Protocol Defaults
   // ==========================================
 
-  /** 验证请求 outputTokens 正确映射至原生 max_tokens 字段。 */
+  /** 没有可选覆盖项时只发送协议必需的字段，max_tokens 取请求级输出预算。 */
   @Test
-  void encodesRequestOutputBudget() throws Exception {
-    ModelVariant variant = new ModelVariant("output-budget", null, PromptCacheRetention.NONE, null);
-    ProviderDescriptor descriptor = createDescriptor(null);
+  void encodesOnlyRequiredFieldsWithoutOverrides() throws Exception {
     ProviderRequest request =
-        createRequest("claude-3-5-sonnet", variant, 2048, List.of(userTextMsg("hi")), null, null);
+        createRequest("claude-3-5-sonnet", null, 2048, List.of(userTextMsg("hi")), null, null);
 
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
+    AnthropicEncodedRequest encoded = encoder.encode(request, createDescriptor(null));
 
-    assertEquals(2048, root.path("max_tokens").asInt(0));
-  }
-
-  /** 验证原生请求没有 stop-sequence 覆盖时省略 stop_sequences 字段。 */
-  @Test
-  void omitsStopSequencesWithoutNativeOverride() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertFalse(root.has("stop_sequences"), "stop_sequences field must be omitted when empty");
-  }
-
-  /** 验证请求中的 outputTokens 能够写入原生 max_tokens。 */
-  @Test
-  void should_respect_maxOutputTokens_in_chat_request() throws Exception {
-    ModelVariant variant = new ModelVariant("v", null, PromptCacheRetention.NONE, null);
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", variant, 4096, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertEquals(4096, root.path("max_tokens").asInt(0));
-  }
-
-  /** 验证测试构造器提供的默认请求 outputTokens 原样写入原生线缆。 */
-  @Test
-  void should_encode_default_request_output_tokens() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertEquals(1024, root.path("max_tokens").asInt(0), "default max_tokens must be 1024");
-  }
-
-  /** 验证没有可选覆盖项时请求仍可编码，并保持原生协议默认。 */
-  @Test
-  void encodesRequestWithoutOptionalOverrides() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertFalse(root.has("temperature"));
-    assertFalse(root.has("top_p"));
-    assertFalse(root.has("top_k"));
-    assertFalse(root.has("stop_sequences"));
-  }
-
-  /** 验证生效的请求 outputTokens 正确序列化至线缆请求负载中的 max_tokens。 */
-  @Test
-  void should_encode_effective_request_parameters() throws Exception {
-    ModelVariant variant = new ModelVariant("override", null, PromptCacheRetention.NONE, null);
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", variant, 512, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-
-    assertEquals(512, root.path("max_tokens").asInt(0));
-    assertFalse(root.has("temperature"));
-    assertFalse(root.has("top_p"));
-    assertFalse(root.has("top_k"));
-    assertFalse(root.has("stop_sequences"));
+    assertEquals(
+        mapper.readTree(
+            """
+            {
+              "model": "claude-3-5-sonnet",
+              "max_tokens": 2048,
+              "stream": true,
+              "system": [{"type": "text", "text": "Test system instruction."}],
+              "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
+            }
+            """),
+        mapper.readTree(encoded.bodyUtf8Bytes()));
   }
 
   /**
@@ -628,33 +506,6 @@ class AnthropicMessagesWireTest {
     assertEquals("summarized", root.path("thinking").path("display").asString(""));
     assertEquals("low", root.path("output_config").path("effort").asString(""));
     assertEquals(List.of(), encoded.betaFeatures());
-  }
-
-  /** 验证通用请求参数中的 outputTokens 能够正常透传至线缆。 */
-  @Test
-  void should_respect_common_parameters_wrapped_in_integration_specific_class_in_chat_request()
-      throws Exception {
-    ModelVariant variant = new ModelVariant("common", null, PromptCacheRetention.NONE, null);
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", variant, 1500, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-
-    assertEquals(1500, root.path("max_tokens").asInt(0));
-  }
-
-  /** 验证默认变体仍使用请求级输出预算填充原生必需字段。 */
-  @Test
-  void should_use_native_defaults_when_common_variant_fields_absent() throws Exception {
-    ProviderDescriptor descriptor = createDescriptor(null);
-    ProviderRequest request =
-        createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
-
-    AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
-    JsonNode root = mapper.readTree(encoded.bodyUtf8Bytes());
-    assertEquals(1024, root.path("max_tokens").asInt(0));
   }
 
   // ==========================================

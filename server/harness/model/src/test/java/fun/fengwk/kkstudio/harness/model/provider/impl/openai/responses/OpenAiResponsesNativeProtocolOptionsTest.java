@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -120,33 +121,17 @@ class OpenAiResponsesNativeProtocolOptionsTest {
         """;
     ModelVariant withOptions = variant("native", "low", options);
     JsonNode root = encode(request(withOptions, userMessage(), List.of()));
-    JsonNode nativeOptions = MAPPER.readTree(options);
-    nativeOptions
-        .properties()
-        .forEach(entry -> assertEquals(entry.getValue(), root.get(entry.getKey()), entry.getKey()));
-
-    // runtime 事实仍然唯一决定所有权字段
-    assertEquals("gpt-5.4-mini", root.path("model").asString(""));
-    assertTrue(root.path("stream").asBoolean(false));
-    assertFalse(root.path("store").asBoolean(false));
-    assertEquals("Test system instruction.", root.path("instructions").asString(""));
-    assertEquals(1024, root.path("max_output_tokens").asInt(0));
-    assertEquals("low", root.path("reasoning").path("effort").asString(""));
-    // 采样参数仍绝不发送
-    assertFalse(root.has("temperature"));
-    assertFalse(root.has("top_p"));
-
-    // 非所有权字段仅透传，不改变 runtime 所有权决定的接线内容
-    JsonNode withoutOptions =
+    JsonNode plain =
         encode(
             request(
                 new ModelVariant("plain", "low", PromptCacheRetention.NONE, null),
                 userMessage(),
                 List.of()));
-    assertEquals(root.path("model"), withoutOptions.path("model"));
-    assertEquals(root.path("instructions"), withoutOptions.path("instructions"));
-    assertEquals(root.path("input"), withoutOptions.path("input"));
-    assertFalse(withoutOptions.has("metadata"));
+
+    // 原生选项只增加自己的字段，其余请求体与不带选项时完全相同。
+    ObjectNode expected = ((ObjectNode) plain).deepCopy();
+    expected.setAll((ObjectNode) MAPPER.readTree(options));
+    assertEquals(expected, root);
   }
 
   /** 测试意图：runtime 所有权顶层字段被冲突值污染时明确拒绝，异常只暴露字段名、不回显原生值。 */

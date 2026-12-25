@@ -146,9 +146,9 @@ class OpenAiResponsesRequestEncoderTest {
     return request(variant, List.of(), List.of(), null);
   }
 
-  /** 验证基本请求字段：stream=true, store=false, 绝不发送 previous_response_id。 */
+  /** 验证没有工具、缓存与原生选项时的完整请求体：不保存响应，也不引用上一次响应。 */
   @Test
-  void test_basicFieldsAndNoPreviousResponseId() throws Exception {
+  void test_basicFields() throws Exception {
     ProviderRequest request =
         request(
             new ModelVariant("v1", "low", PromptCacheRetention.NONE, null),
@@ -159,20 +159,28 @@ class OpenAiResponsesRequestEncoderTest {
             ProviderCacheControl.none());
 
     OpenAiResponsesEncodedRequest encoded = encoder.encode(request, createDescriptor());
-    JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
 
-    assertEquals("gpt-5.4-mini", root.path("model").asString(""));
-    assertTrue(root.path("stream").asBoolean(false));
-    assertFalse(root.path("store").asBoolean(false));
-    assertFalse(root.has("previous_response_id"));
-    assertEquals(1024, root.path("max_output_tokens").asInt(0));
-    assertFalse(root.has("temperature"));
-    assertFalse(root.has("top_p"));
-    assertFalse(root.has("top_k"));
-    assertFalse(root.has("stop_sequences"));
-    assertEquals("low", root.path("reasoning").path("effort").asString(""));
-    assertEquals("auto", root.path("reasoning").path("summary").asString(""));
-    assertEquals("reasoning.encrypted_content", root.path("include").get(0).asString(""));
+    assertEquals(
+        MAPPER.readTree(
+            """
+            {
+              "model": "gpt-5.4-mini",
+              "stream": true,
+              "store": false,
+              "instructions": "Test system instruction.",
+              "max_output_tokens": 1024,
+              "reasoning": {"effort": "low", "summary": "auto"},
+              "include": ["reasoning.encrypted_content"],
+              "input": [
+                {
+                  "type": "message",
+                  "role": "user",
+                  "content": [{"type": "input_text", "text": "hi"}]
+                }
+              ]
+            }
+            """),
+        MAPPER.readTree(encoded.bodyUtf8Bytes()));
   }
 
   @Test
@@ -718,7 +726,6 @@ class OpenAiResponsesRequestEncoderTest {
     assertEquals("session-uuid", modernLong.path("prompt_cache_key").asString(""));
     assertEquals("12h", modernLong.path("prompt_cache_options").path("ttl").asString(""));
     assertFalse(modernLong.has("prompt_cache_retention"));
-    assertFalse(modernLong.toString().contains("prompt_cache_breakpoint"));
 
     ProviderDescriptor proxy =
         new ProviderDescriptor(
