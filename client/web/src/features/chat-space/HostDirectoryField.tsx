@@ -5,6 +5,7 @@ import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
+import { isNotFoundError } from '@/shared/api/client'
 import { browseHostDirectories } from './chat-space-api'
 import './host-directory.css'
 
@@ -52,7 +53,8 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
     getNextPageParam: page => page.hasMore ? { path: page.path, after: page.directories[page.directories.length - 1]! } : undefined,
     gcTime: 0, retry: false,
   })
-  const page = listing.data?.pages[0]
+  // An unreachable host keeps the last confirmation; a host this space may no longer use confirms nothing.
+  const page = isNotFoundError(listing.error) ? undefined : listing.data?.pages[0]
   const verified = page != null && path && !prefix ? page.path : undefined
   useEffect(() => {
     if (editing && typed !== undefined && (verified ?? '') !== value) onChange(verified ?? '')
