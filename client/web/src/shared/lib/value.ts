@@ -25,6 +25,24 @@ export function getString(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/** JSON 内容的展示文本：字符串原样返回，null/undefined 为空，对象/数组安全序列化。 */
+export function stringifyJson(value: unknown): string {
+  if (typeof value === 'string') {
+    return value
+  }
+  if (value == null) {
+    return ''
+  }
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return ''
+    }
+  }
+  return String(value)
+}
+
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }

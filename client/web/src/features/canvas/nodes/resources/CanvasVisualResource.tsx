@@ -3,7 +3,7 @@ import type { Resource } from '@/features/canvas/domain'
 import { useCanvasResourceUrl } from '@/features/canvas/useCanvasResourceUrl'
 import { usePreviewRecovery } from '@/features/canvas/nodes/resources/usePreviewRecovery'
 import { useI18n } from '@/shared/i18n'
-import { isFiniteNumber } from '@/shared/lib/value'
+import { resourceDimensions } from '@/features/canvas/nodes/resources/resource-dimensions'
 
 export function CanvasVisualResource({ resource }: { resource: Resource }) {
   const { t } = useI18n()
@@ -179,11 +179,4 @@ function MediaPlaceholder({
       </small>
     </div>
   )
-}
-
-function resourceDimensions(resource: Resource): { width: number; height: number } | null {
-  const { width, height } = resource
-  return isFiniteNumber(width) && width > 0 && isFiniteNumber(height) && height > 0
-    ? { width, height }
-    : null
 }
