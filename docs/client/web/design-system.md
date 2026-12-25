@@ -26,7 +26,7 @@
 | 单行或按钮 | 行内用 `LoadingSpinner`，按钮使用自己的 `loading` 状态 |
 | 首次加载卡片或弹窗 | 资源卡片用 `ResourceCardSkeleton`，按需加载的弹窗用 `DialogLoading` |
 
-通过 `data-ui-focus` 控制全局焦点环。弹窗标题用「动作或对象：名称」，并发版本冲突用共享冲突组件展示。时间格式为 `YYYY-MM-DD HH:mm`，诊断时间线精确到秒。中英文（`zh-CN` / `en-US`）词条按业务维护在[翻译目录](../../../client/web/src/shared/i18n/catalogs)。
+通过 `data-ui-focus` 控制全局焦点环。带对象名的弹窗标题用「动作：名称」。设置、环境和对话的版本冲突用共享冲突组件展示，其他页面在原位置提示并重新读取。时间格式为 `YYYY-MM-DD HH:mm`，诊断时间线精确到秒。中英文（`zh-CN` / `en-US`）词条按业务维护在[翻译目录](../../../client/web/src/shared/i18n/catalogs)。
 
 ## 样式检查
 
