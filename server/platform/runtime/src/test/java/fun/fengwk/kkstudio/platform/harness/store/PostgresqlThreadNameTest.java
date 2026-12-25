@@ -13,18 +13,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -38,7 +33,7 @@ class PostgresqlThreadNameTest {
   private static final UUID ACTOR = new UUID(4, 1);
 
   @Test
-  void commandReplayIsIdempotentAndNameConflictHasNoWrites() {
+  void nameConflictHasNoWrites() {
     var store = PostgresqlHarnessStoreFixture.resetAndCreate();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
@@ -62,24 +57,6 @@ class PostgresqlThreadNameTest {
             "branch",
             opening("branch"),
             AcceptancePreflight.IDENTITY);
-    var command =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(createdId),
-            List.of(
-                new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user("hello")),
-                    UUID.randomUUID(),
-                    ThreadCommandPayloadJsonCodec.requestHash(
-                        new UserMessageCommandPayload(AgentMessage.user("hello"))))));
-    var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
-    var commandsAfterAcceptance = store.transaction(tx -> loadCommandsByThread(tx, createdId));
-    var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
-    assertTrue(replay.replayed());
-    assertEquals(accepted.thread(), replay.thread());
-    assertEquals(2, commandsAfterAcceptance.size());
-    assertEquals(
-        commandsAfterAcceptance, store.transaction(tx -> loadCommandsByThread(tx, createdId)));
-    assertEquals(created.threadId(), accepted.thread().id());
     UUID rejectedId = UUID.randomUUID();
     var conflict =
         assertThrows(
@@ -95,8 +72,11 @@ class PostgresqlThreadNameTest {
                     AcceptancePreflight.IDENTITY));
     assertEquals(DomainErrorCode.CONFLICT, conflict.code());
     assertEquals(HarnessConflictReason.THREAD_NAME_CONFLICT.name(), conflict.reason());
-    assertTrue(store.transaction(tx -> tx.threads().find(rejectedId)).isEmpty());
-    assertTrue(store.transaction(tx -> loadCommandsByThread(tx, rejectedId)).isEmpty());
+    assertTrue(
+        Boolean.TRUE.equals(store.transaction(tx -> tx.threads().find(rejectedId)).isEmpty()));
+    assertTrue(
+        Boolean.TRUE.equals(
+            store.transaction(tx -> loadCommandsByThread(tx, rejectedId)).isEmpty()));
     assertTrue(
         store
             .transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, rejectedId)))

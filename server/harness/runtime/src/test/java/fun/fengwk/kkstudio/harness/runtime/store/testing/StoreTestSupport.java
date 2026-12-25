@@ -384,6 +384,28 @@ public final class StoreTestSupport {
   }
 
   /** 允许显式指定 next sequence / version 与时间的 ThreadState 构造（契约测试模拟已推进的 Thread）。 */
+  /** Builds a next sequence and execution control transition with the official constructor. */
+  public static ThreadState withReservedSequences(
+      ThreadState stored, int count, ThreadExecutionControl control, Instant now) {
+    return new ThreadState(
+        stored.id(),
+        stored.sessionId(),
+        stored.parentThreadId(),
+        stored.headEntryId(),
+        stored.creationRequestHash(),
+        stored.name(),
+        stored.rootThreadId(),
+        stored.yoloEnabledBy(),
+        stored.kind(),
+        stored.constraints(),
+        control,
+        stored.inputThroughSequence(),
+        stored.nextCommandSequence() + count,
+        stored.version() + 1,
+        stored.createdAt(),
+        now);
+  }
+
   public static ThreadState threadState(
       UUID id,
       UUID sessionId,

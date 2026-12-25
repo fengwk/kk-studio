@@ -23,8 +23,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -726,7 +724,9 @@ class PostgresqlCompactionChildTest {
                 "invalid compaction fork",
                 openingForInvalidBranch(),
                 AcceptancePreflight.IDENTITY));
-    assertTrue(store.transaction(tx -> tx.threads().find(rejectedBranchId)).isEmpty());
+    assertTrue(
+        Boolean.TRUE.equals(
+            store.transaction(tx -> tx.threads().find(rejectedBranchId)).isEmpty()));
 
     // 父 THREAD Work 被重新请求
     assertTrue(hasWork(WorkTargetType.THREAD, parentId));
@@ -852,9 +852,12 @@ class PostgresqlCompactionChildTest {
 
     runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});
 
-    assertTrue(store.transaction(tx -> tx.threads().find(parentId)).isEmpty());
-    assertTrue(store.transaction(tx -> tx.threads().find(childThreadId)).isEmpty());
-    assertTrue(store.transaction(tx -> tx.sessions().find(baseline.sessionId())).isEmpty());
+    assertTrue(Boolean.TRUE.equals(store.transaction(tx -> tx.threads().find(parentId)).isEmpty()));
+    assertTrue(
+        Boolean.TRUE.equals(store.transaction(tx -> tx.threads().find(childThreadId)).isEmpty()));
+    assertTrue(
+        Boolean.TRUE.equals(
+            store.transaction(tx -> tx.sessions().find(baseline.sessionId())).isEmpty()));
     assertNull(store.transaction(tx -> tx.entries().find(baseline.rootEntryId()).orElse(null)));
     assertNull(store.transaction(tx -> tx.entries().find(parentPath.head().id()).orElse(null)));
   }
@@ -1461,11 +1464,10 @@ class PostgresqlCompactionChildTest {
               ownerThreadId,
               UUID.randomUUID(),
               branchSettings(),
-              List.of(ownerSource),
+              ownerSource,
               outerThreadId,
               store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId()),
               null,
-              false,
               ThreadConstraints.NONE,
               ThreadKind.PLUGIN_TASK,
               JoinDelivery.NOTIFY_PARENT,
@@ -1513,13 +1515,33 @@ class PostgresqlCompactionChildTest {
               UUID.randomUUID(),
               ThreadCommandPayloadJsonCodec.requestHash(
                   new UserMessageCommandPayload(AgentMessage.user("resume"))));
-      AcceptCommandsCommand resumeRequest =
-          new AcceptCommandsCommand(
-              new AcceptCommandsTarget.Thread(ownerThreadId), List.of(resumeCommand));
+      ThreadState ownerAtRequest = snapshot(ownerThreadId).thread();
+      JoinDelivery resumeDelivery =
+          ownerAtRequest.parentThreadId() == null
+              ? JoinDelivery.RECEIPT_ONLY
+              : JoinDelivery.SETTLE_OWNER_TURN;
+      SpawnRequest resumeRequest =
+          new SpawnRequest(
+              ownerThreadId,
+              null,
+              branchSettings(),
+              resumeCommand,
+              ownerAtRequest.parentThreadId(),
+              null,
+              new SpawnRequest.Continuation(
+                  ownerAtRequest.headEntryId(), ownerAtRequest.nextCommandSequence()),
+              ThreadConstraints.NONE,
+              ThreadKind.SUBAGENT,
+              resumeDelivery,
+              SpawnRequest.Budget.unlimited(),
+              UUID.randomUUID(),
+              "c".repeat(64),
+              "Resume owner",
+              null);
       String resumeReason = null;
       boolean resumeAcceptedWhileHeld = false;
       try {
-        stoppingRuntime.acceptCommands(resumeRequest, AcceptancePreflight.IDENTITY);
+        stoppingRuntime.spawn(resumeRequest, AcceptancePreflight.IDENTITY);
         resumeAcceptedWhileHeld = true;
       } catch (DomainException conflict) {
         assertEquals(DomainErrorCode.CONFLICT, conflict.code());
@@ -1547,7 +1569,7 @@ class PostgresqlCompactionChildTest {
       Throwable resumeAfterExitFailure = null;
       ThreadExecutionControl controlAfterResume = ownerAfterExit.thread().executionControl();
       try {
-        stoppingRuntime.acceptCommands(resumeRequest, AcceptancePreflight.IDENTITY);
+        stoppingRuntime.spawn(resumeRequest, AcceptancePreflight.IDENTITY);
         resumeAcceptedAfterExit = true;
         controlAfterResume = snapshot(ownerThreadId).thread().executionControl();
       } catch (Throwable failure) {

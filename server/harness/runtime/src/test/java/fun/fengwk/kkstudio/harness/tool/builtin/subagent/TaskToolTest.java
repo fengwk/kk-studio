@@ -35,7 +35,6 @@ class TaskToolTest {
 
   private static final UUID INVOCATION_ID = id(1);
   private static final UUID PARENT_THREAD_ID = id(2);
-  private static final UUID CHILD_SESSION_ID = id(3);
   private static final UUID CHILD_THREAD_ID = id(4);
   private static final UUID PARENT_SESSION_ID = id(5);
   private static final UUID ROOT_THREAD_ID = id(6);
@@ -167,12 +166,7 @@ class TaskToolTest {
         taskTool(
             request ->
                 new SubagentTaskAcceptance(
-                    accepted.childSessionId(),
-                    accepted.childThreadId(),
-                    false,
-                    accepted.jobId(),
-                    accepted.title(),
-                    true));
+                    accepted.childThreadId(), accepted.jobId(), accepted.title(), true));
     ToolOutcome outcome =
         tool.execute(
             createRequest(
@@ -275,8 +269,7 @@ class TaskToolTest {
   }
 
   private static SubagentTaskAcceptance acceptance() {
-    return new SubagentTaskAcceptance(
-        CHILD_SESSION_ID, CHILD_THREAD_ID, false, INVOCATION_ID, "Review task", false);
+    return new SubagentTaskAcceptance(CHILD_THREAD_ID, INVOCATION_ID, "Review task", false);
   }
 
   private static ToolResult execute(TaskTool tool) {

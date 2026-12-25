@@ -15,9 +15,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -27,9 +26,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -37,7 +34,9 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -56,6 +55,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadInputDemand;
@@ -363,8 +363,8 @@ class ExecutionExitSettlementTest {
   }
 
   @Test
-  void stoppedParentRejectsResumeWhileADirectChildJoinIsOpenButAcceptsSettings() throws Exception {
-    // 测试意图：STOPPED 且直接子 Join 未收敛时拒绝新的恢复输入；SET 维护输入不恢复执行，因此不受此限制。
+  void stoppedParentRejectsResumeWhileADirectChildJoinIsOpen() throws Exception {
+    // 测试意图：STOPPED 且直接子 Join 未收敛时拒绝新的恢复输入。
     Fixture fixture = ToolProcessorTestSupport.childFixture(false, 1);
     try (AutoCloseable scheduler = schedulerCleanup(fixture.scheduler);
         AutoCloseable fixtureProcessor = fixture.processor) {
@@ -396,41 +396,38 @@ class ExecutionExitSettlementTest {
                         NOW));
             return null;
           });
-      AcceptCommandsCommand resume =
-          new AcceptCommandsCommand(
-              new AcceptCommandsTarget.Thread(parentId),
-              List.of(
-                  new NewThreadCommand(
-                      new UserMessageCommandPayload(AgentMessage.user("resume")),
-                      TestIds.id(91),
-                      ThreadCommandPayloadJsonCodec.requestHash(
-                          new UserMessageCommandPayload(AgentMessage.user("resume"))))));
+      ThreadState current = runtime.findThreadState(parentId).orElseThrow();
+      SpawnRequest resume =
+          new SpawnRequest(
+              parentId,
+              null,
+              StoreTestSupport.branchSettings(),
+              new NewThreadCommand(
+                  new UserMessageCommandPayload(AgentMessage.user("resume")),
+                  TestIds.id(91),
+                  ThreadCommandPayloadJsonCodec.requestHash(
+                      new UserMessageCommandPayload(AgentMessage.user("resume")))),
+              current.parentThreadId(),
+              null,
+              new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
+              ThreadConstraints.NONE,
+              ThreadKind.SUBAGENT,
+              current.parentThreadId() == null
+                  ? JoinDelivery.RECEIPT_ONLY
+                  : JoinDelivery.SETTLE_OWNER_TURN,
+              SpawnRequest.Budget.unlimited(),
+              TestIds.id(94),
+              "a".repeat(64),
+              "resume",
+              null);
       DomainException rejected =
           assertThrows(
-              DomainException.class,
-              () -> runtime.acceptCommands(resume, AcceptancePreflight.IDENTITY));
+              DomainException.class, () -> runtime.spawn(resume, AcceptancePreflight.IDENTITY));
       assertEquals(DomainErrorCode.CONFLICT, rejected.code());
       assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
-      ThreadState current = runtime.getThreadSnapshot(parentId).thread();
-      NotificationCommandPayload notice =
-          new NotificationCommandPayload(
-              new NotificationPayload(
-                  TestIds.id(93),
-                  NotificationKind.TASK_BUDGET,
-                  parentId,
-                  null,
-                  new TaskBudget(1, 5)));
-      runtime.acceptCommands(
-          new AcceptCommandsCommand(
-              new AcceptCommandsTarget.Thread(
-                  parentId, current.headEntryId(), current.nextCommandSequence()),
-              List.of(
-                  new NewThreadCommand(
-                      notice, TestIds.id(92), ThreadCommandPayloadJsonCodec.requestHash(notice)))),
-          AcceptancePreflight.IDENTITY);
       assertEquals(
           ThreadExecutionControl.STOPPED,
-          runtime.getThreadSnapshot(parentId).thread().executionControl());
+          runtime.findThreadState(parentId).orElseThrow().executionControl());
     }
   }
 

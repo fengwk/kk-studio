@@ -4,7 +4,6 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.notificationCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.acceptAndJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.child;
@@ -20,21 +19,19 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
@@ -45,6 +42,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -55,7 +53,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -69,7 +66,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
   }
 
-  private static AcceptedCommands root(HarnessRuntime runtime, int session, int thread) {
+  private static ThreadState root(HarnessRuntime runtime, int session, int thread) {
     return acceptAndJoin(
         runtime,
         child(session, thread, null),
@@ -87,60 +84,57 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 测试意图：one-shot 从首条源命令起存在 durable receipt，重放不重复插入。
     Child source = child(10, 11, null);
     Ticket ticket = request(12, null, null);
-    AcceptedCommands first = acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY);
+    ThreadState first = acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY);
     ThreadJoin join = runtime.findJoin(ticket.invocationId()).orElseThrow();
-    assertEquals(first.acceptedCommands().getLast().sequence(), join.sourceCommandSequence());
-    assertEquals(ThreadExecutionControl.RUNNABLE, first.thread().executionControl());
+    assertEquals(1L, join.sourceCommandSequence());
+    assertEquals(ThreadExecutionControl.RUNNABLE, first.executionControl());
     assertFalse(join.matched());
-    assertTrue(acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY).replayed());
+    assertEquals(first, acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY));
     assertEquals(join, runtime.findJoin(ticket.invocationId()).orElseThrow());
   }
 
   @Test
   void parentAndNestedChildArePermanentAndJoinFailureRollsBackEverything() {
     // 测试意图：建立不可变三层执行树，preflight 失败时子 session/command/join 一并回滚。
-    AcceptedCommands root = root(runtime, 20, 21);
-    Ticket firstJoin = request(22, root.thread().id(), root.thread().headEntryId());
-    AcceptedCommands first =
-        acceptAndJoin(
-            runtime, child(23, 24, root.thread().id()), firstJoin, AcceptancePreflight.IDENTITY);
-    Ticket secondJoin = request(25, first.thread().id(), first.thread().headEntryId());
+    ThreadState root = root(runtime, 20, 21);
+    Ticket firstJoin = request(22, root.id(), root.headEntryId());
+    ThreadState first =
+        acceptAndJoin(runtime, child(23, 24, root.id()), firstJoin, AcceptancePreflight.IDENTITY);
+    Ticket secondJoin = request(25, first.id(), first.headEntryId());
     assertThrows(
         IllegalStateException.class,
         () ->
             acceptAndJoin(
                 runtime,
-                child(26, 27, first.thread().id()),
+                child(26, 27, first.id()),
                 secondJoin,
-                (current, commands, copiedEntries) -> {
+                (current, input) -> {
                   throw new IllegalStateException("reject");
                 }));
     assertTrue(runtime.findJoin(secondJoin.invocationId()).isEmpty());
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(27)).isEmpty()));
     assertEquals(
-        List.of(first.thread().id(), root.thread().id()),
-        store.transaction(tx -> tx.threads().findAncestorChain(first.thread().id())));
-    AcceptedCommands second =
-        acceptAndJoin(
-            runtime, child(26, 27, first.thread().id()), secondJoin, AcceptancePreflight.IDENTITY);
+        List.of(first.id(), root.id()),
+        store.transaction(tx -> tx.threads().findAncestorChain(first.id())));
+    ThreadState second =
+        acceptAndJoin(runtime, child(26, 27, first.id()), secondJoin, AcceptancePreflight.IDENTITY);
     assertEquals(
-        List.of(second.thread().id(), first.thread().id(), root.thread().id()),
-        store.transaction(tx -> tx.threads().findAncestorChain(second.thread().id())));
+        List.of(second.id(), first.id(), root.id()),
+        store.transaction(tx -> tx.threads().findAncestorChain(second.id())));
   }
 
   @Test
   void quotaAndInvocationReuseRejectWithoutOrphanSource() {
     // 测试意图：同一父级未匹配额度拒绝第二子；invocation ID 重用不得写入孤儿源 command。
-    AcceptedCommands root = root(runtime, 30, 31);
-    UUID parent = root.thread().id();
+    ThreadState root = root(runtime, 30, 31);
+    UUID parent = root.id();
     acceptAndJoin(
         runtime,
         child(32, 33, parent),
-        request(34, parent, root.thread().headEntryId()),
+        request(34, parent, root.headEntryId()),
         AcceptancePreflight.IDENTITY);
     Ticket limited =
-        Ticket.task(
-            TestIds.id(35), parent, root.thread().headEntryId(), HASH, "assistant", 3, 3, 1, 3);
+        Ticket.task(TestIds.id(35), parent, root.headEntryId(), HASH, "assistant", 3, 3, 1, 3);
     assertThrows(
         IllegalArgumentException.class,
         () -> acceptAndJoin(runtime, child(36, 37, parent), limited, AcceptancePreflight.IDENTITY));
@@ -151,7 +145,7 @@ class HarnessRuntimeJoinAcceptanceTest {
             acceptAndJoin(
                 runtime,
                 child(38, 39, parent),
-                request(34, parent, root.thread().headEntryId()),
+                request(34, parent, root.headEntryId()),
                 AcceptancePreflight.IDENTITY));
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(TestIds.id(39)).isEmpty()));
   }
@@ -160,12 +154,12 @@ class HarnessRuntimeJoinAcceptanceTest {
   void stoppedParentMaterializesChildResultWithoutQueueingDelivery() {
     // 测试意图：真实 Stop 把父线程（连同子树）置为 STOPPED 后，子线程在执行终止边界冻结的 Join 结果不等待父线程的下一次用户输入，
     // 而是把 NOTIFICATION 直接物化进父线程历史：父线程既没有排队交付命令，也不会被请求 THREAD Work。
-    AcceptedCommands root = root(runtime, 40, 41);
-    UUID parentId = root.thread().id();
-    Ticket joinReq = request(42, parentId, root.thread().headEntryId());
-    AcceptedCommands child =
+    ThreadState root = root(runtime, 40, 41);
+    UUID parentId = root.id();
+    Ticket joinReq = request(42, parentId, root.headEntryId());
+    ThreadState child =
         acceptAndJoin(runtime, child(43, 44, parentId), joinReq, AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
+    UUID childId = child.id();
 
     // 真实 Stop 使目标与完整子树处于 STOPPED。
     long parentVersion =
@@ -199,59 +193,6 @@ class HarnessRuntimeJoinAcceptanceTest {
             .isEmpty());
   }
 
-  @Test
-  void replayRequiresExactCursorEvenWhenPrecededByDeliveryCommand() {
-    // NOTIFICATION 占用 seq 2 后，新批次从 seq 3 接纳；重放必须使用接纳时的精确游标。
-    AcceptedCommands root = root(runtime, 46, 47);
-    UUID parentId = root.thread().id();
-    Ticket joinReq = request(48, parentId, root.thread().headEntryId());
-    AcceptedCommands child =
-        acceptAndJoin(runtime, child(49, 50, parentId), joinReq, AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
-
-    // 父线程 RUNNABLE：子线程终止把交付命令排到父线程 seq 2，并请求父 Thread Work。
-    long childVersion = store.transaction(tx -> tx.threads().find(childId).orElseThrow().version());
-    runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(childId, TestIds.id(51), childVersion)));
-
-    ThreadJoin deliveredJoin = runtime.findJoin(joinReq.invocationId()).orElseThrow();
-    assertTrue(deliveredJoin.matched());
-    assertEquals(2L, deliveredJoin.deliveryCommandSequence());
-    ThreadState parent = store.transaction(tx -> tx.threads().find(parentId).orElseThrow());
-    assertEquals(ThreadExecutionControl.RUNNABLE, parent.executionControl());
-    assertEquals(3L, parent.nextCommandSequence());
-
-    // 父线程接纳新的 cursor-bound 批次（通知命令 + 真实用户输入），落在 seq 3/4。
-    NewThreadCommand userCmd = userMessageCommand(TestIds.id(52), "next prompt");
-    List<NewThreadCommand> batch = List.of(notificationCommand(TestIds.id(57)), userCmd);
-    AcceptedCommands accepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(parentId, parent.headEntryId(), 3L), batch),
-            AcceptancePreflight.IDENTITY);
-    assertEquals(2, accepted.acceptedCommands().size());
-    assertEquals(3L, accepted.acceptedCommands().get(0).sequence());
-
-    AcceptedCommands exactReplay =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(parentId, parent.headEntryId(), 3L), batch),
-            AcceptancePreflight.IDENTITY);
-    assertTrue(exactReplay.replayed());
-    assertEquals(accepted.acceptedCommands(), exactReplay.acceptedCommands());
-
-    // 仅将游标改为 seq 2：即使对应命令是系统通知，也不能越过它接受错位重放。
-    AcceptCommandsCommand originalReplay =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(parentId, parent.headEntryId(), 2L), batch);
-    DomainException conflict =
-        assertThrows(
-            DomainException.class,
-            () -> runtime.acceptCommands(originalReplay, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, conflict.code());
-    assertEquals(HarnessConflictReason.COMMAND_REPLAY_ORDER_MISMATCH.name(), conflict.reason());
-  }
-
   /** 该 Thread 当前 head 所在历史路径上是否已物化系统通知（STOPPED 父线程的 Join 交付直接固化到历史）。 */
   private boolean parentHistoryContainsNotification(UUID threadId) {
     return store.transaction(
@@ -268,84 +209,27 @@ class HarnessRuntimeJoinAcceptanceTest {
   }
 
   @Test
-  void replayPrecedingNonDeliveryRejectionAndNonContiguousRejection() {
-    // 测试意图：cursor-bound 批次重放时，若跳过的历史前置序号包含普通用户命令（非 Join 交付）则拒绝重放；
-    // 若请求批次内各命令序号不连续同样拒绝。
-    AcceptedCommands root = root(runtime, 50, 51);
-    UUID threadId = root.thread().id();
-    UUID head = root.thread().headEntryId();
-
-    // 连续写入两批 通知 + 用户命令：seq 2/3 与 seq 4/5。多命令批次保持 cursor-bound。
-    NewThreadCommand cmd2 = userMessageCommand(TestIds.id(52), "cmd 2");
-    List<NewThreadCommand> batch2 = List.of(notificationCommand(TestIds.id(55)), cmd2);
-    AcceptedCommands acc2 =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(threadId, head, 2L), batch2),
-            AcceptancePreflight.IDENTITY);
-    assertEquals(2L, acc2.acceptedCommands().getFirst().sequence());
-
-    NewThreadCommand cmd3 = userMessageCommand(TestIds.id(53), "cmd 3");
-    AcceptedCommands acc3 =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(threadId, head, 4L),
-                List.of(notificationCommand(TestIds.id(56)), cmd3)),
-            AcceptancePreflight.IDENTITY);
-    assertEquals(4L, acc3.acceptedCommands().getFirst().sequence());
-
-    // 尝试重放 batch2，但传入 expected = 1L（前置 seq 1 不是 delivery），触发
-    // allPrecedingWereDeliveries = false -> 拒绝。
-    AcceptCommandsCommand nonDeliveryPreceding =
-        new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(threadId, head, 1L), batch2);
-    DomainException precedingError =
-        assertThrows(
-            DomainException.class,
-            () -> runtime.acceptCommands(nonDeliveryPreceding, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, precedingError.code());
-    assertEquals(
-        HarnessConflictReason.COMMAND_REPLAY_ORDER_MISMATCH.name(), precedingError.reason());
-
-    // 尝试重放不连续的命令批次：[cmd2, cmd3]
-    AcceptCommandsCommand nonContiguousBatch =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(threadId, head, 2L), List.of(cmd2, cmd3));
-    DomainException sequenceError =
-        assertThrows(
-            DomainException.class,
-            () -> runtime.acceptCommands(nonContiguousBatch, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, sequenceError.code());
-    assertEquals(
-        HarnessConflictReason.COMMAND_REPLAY_ORDER_MISMATCH.name(), sequenceError.reason());
-  }
-
-  @Test
   void parentExecutionControlUnchangedByChildSessionAndThreadCommands() {
-    // 测试意图：执行控制为 RUNNABLE / STOPPED 两态；
-    // 接纳新子会话（acceptNewSession）或在既有子线程上接纳新命令（acceptOnThread）都不会改写父/祖先线程的执行控制。
-    AcceptedCommands parent = root(runtime, 60, 61);
-    UUID parentId = parent.thread().id();
+    // 测试意图：创建子会话或在既有子线程上接纳新输入都不会改写父线程的执行控制。
+    ThreadState parent = root(runtime, 60, 61);
+    UUID parentId = parent.id();
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
 
-    // 1. 创建子会话：父线程执行控制保持 RUNNABLE，子线程正确挂在父线程下。
-    Ticket join1 = request(62, parentId, parent.thread().headEntryId());
-    AcceptedCommands child =
+    Ticket join1 = request(62, parentId, parent.headEntryId());
+    ThreadState child =
         acceptAndJoin(runtime, child(63, 64, parentId), join1, AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
+    UUID childId = child.id();
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
-    assertEquals(
-        parentId,
-        store.transaction(tx -> tx.threads().find(childId).orElseThrow().parentThreadId()));
 
-    // 2. 在既有子线程上接纳新命令：父子执行控制均保持 RUNNABLE。
-    ThreadState childCurrent = store.transaction(tx -> tx.threads().find(childId).orElseThrow());
-    NewThreadCommand childCmd = userMessageCommand(TestIds.id(65), "child progress");
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(childId), List.of(childCmd)),
-        AcceptancePreflight.IDENTITY);
+    var appended =
+        runtime.appendSubagentTask(
+            new SubagentTaskRequest(
+                TestIds.id(65), parentId, "child progress", null, null, childId, null, "progress"));
+    assertTrue(appended.isPresent());
 
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
@@ -359,9 +243,9 @@ class HarnessRuntimeJoinAcceptanceTest {
   void quotaCountsIncompleteChildJoinsAndDepthQuota() {
     // 测试意图：子任务额度按“尚未冻结结果的 Join”（terminalEntryId == null）计数：达到 maxConcurrentChildren 时第二个子任务
     // 确定性拒绝且无残留；子线程终止冻结其 Join 后额度立即释放，第二个子任务才被接受；新子线程深度超过 maxDepth 同样拒绝。
-    AcceptedCommands parent = root(runtime, 70, 71);
-    UUID parentId = parent.thread().id();
-    UUID parentHead = parent.thread().headEntryId();
+    ThreadState parent = root(runtime, 70, 71);
+    UUID parentId = parent.id();
+    UUID parentHead = parent.headEntryId();
 
     // NOTIFY_PARENT 子任务占用 parent 的唯一子任务额度（maxConcurrentChildren = 1）。
     Ticket join1 =
@@ -376,9 +260,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             1,
             5,
             JoinDelivery.NOTIFY_PARENT);
-    AcceptedCommands child1 =
+    ThreadState child1 =
         acceptAndJoin(runtime, child(73, 74, parentId), join1, AcceptancePreflight.IDENTITY);
-    UUID child1Id = child1.thread().id();
+    UUID child1Id = child1.id();
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
     // 第二个子任务：未完成 Join 计数已达上限 -> 拒绝，且不留下 Thread / Join 残留。
@@ -399,9 +283,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
     // 额度释放后，第二个子任务被接受。
-    AcceptedCommands child2 =
+    ThreadState child2 =
         acceptAndJoin(runtime, child(76, 77, parentId), join2, AcceptancePreflight.IDENTITY);
-    assertFalse(child2.replayed());
+    assertEquals(2L, child2.nextCommandSequence());
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
     // 深度配额：新子线程深度为 2，超过 maxDepth = 1 -> 拒绝（与子任务额度无关）。
@@ -420,29 +304,29 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 测试意图：task 的 maxConcurrentThreads 是全局上限——统计所有 root 下尚未冻结结果的执行子 Join（不含 root ticket）。
     // 另一个 root 下的子任务同样占用额度；达到上限后新子任务被拒绝且无残留；exact replay 不重复占额度；
     // root ticket（parentThreadId 为空）不计入全局额度；某个子线程终止冻结其 Join 后额度立即释放。
-    AcceptedCommands rootA = root(runtime, 2200, 2201);
-    AcceptedCommands rootB = root(runtime, 2210, 2211);
-    UUID parentA = rootA.thread().id();
-    UUID parentB = rootB.thread().id();
-    UUID headA = rootA.thread().headEntryId();
-    UUID headB = rootB.thread().headEntryId();
+    ThreadState rootA = root(runtime, 2200, 2201);
+    ThreadState rootB = root(runtime, 2210, 2211);
+    UUID parentA = rootA.id();
+    UUID parentB = rootB.id();
+    UUID headA = rootA.headEntryId();
+    UUID headB = rootB.headEntryId();
 
     // cap = 2：A 下的 childA1 与 B 下的 childB1 各占 1 个额度。
     Ticket a1 = Ticket.task(TestIds.id(2202), parentA, headA, HASH, "assistant", 3, 3, 5, 2);
-    AcceptedCommands childA1 =
+    ThreadState childA1 =
         acceptAndJoin(runtime, child(2203, 2204, parentA), a1, AcceptancePreflight.IDENTITY);
     Ticket b1 = Ticket.task(TestIds.id(2212), parentB, headB, HASH, "assistant", 3, 3, 5, 2);
     acceptAndJoin(runtime, child(2213, 2214, parentB), b1, AcceptancePreflight.IDENTITY);
     assertEquals(2, activeSubagentJoinCount());
 
     // root ticket（parentThreadId 为空）不占全局 subagent 额度：额度已满时仍可创建。
-    AcceptedCommands rootTicket =
+    ThreadState rootTicket =
         acceptAndJoin(
             runtime,
             child(2217, 2218, null),
             request(2219, null, null),
             AcceptancePreflight.IDENTITY);
-    assertFalse(rootTicket.replayed());
+    assertEquals(2L, rootTicket.nextCommandSequence());
     assertNull(runtime.findJoin(TestIds.id(2219)).orElseThrow().parentThreadId());
     assertEquals(2, activeSubagentJoinCount());
 
@@ -455,17 +339,17 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertTrue(store.<Boolean>transaction(tx -> tx.joins().find(TestIds.id(2205)).isEmpty()));
 
     // exact replay 命中既有 join，不重复占额度。
-    AcceptedCommands replayed =
+    ThreadState replayed =
         acceptAndJoin(runtime, child(2203, 2204, parentA), a1, AcceptancePreflight.IDENTITY);
-    assertTrue(replayed.replayed());
+    assertEquals(childA1, replayed);
     assertEquals(2, activeSubagentJoinCount());
 
     // 停止 childA1：Join 冻结为已完成 -> 全局额度释放一个。
     long childA1Version =
-        store.transaction(tx -> tx.threads().find(childA1.thread().id()).orElseThrow().version());
+        store.transaction(tx -> tx.threads().find(childA1.id()).orElseThrow().version());
     runtime.stopTurn(
         TurnControlCommands.stop(
-            runtime, new StopCommand(childA1.thread().id(), TestIds.id(2215), childA1Version)));
+            runtime, new StopCommand(childA1.id(), TestIds.id(2215), childA1Version)));
     assertTrue(runtime.findJoin(a1.invocationId()).orElseThrow().matched());
     assertEquals(1, activeSubagentJoinCount());
 
@@ -481,9 +365,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             3,
             5,
             2);
-    AcceptedCommands childA3 =
+    ThreadState childA3 =
         acceptAndJoin(runtime, child(2209, 2220, parentA), a3, AcceptancePreflight.IDENTITY);
-    assertFalse(childA3.replayed());
+    assertEquals(2L, childA3.nextCommandSequence());
     assertEquals(2, activeSubagentJoinCount());
   }
 
@@ -496,9 +380,9 @@ class HarnessRuntimeJoinAcceptanceTest {
   void joinAcceptanceBoundaryRejections() {
     // 测试意图：验证 Join 接纳边界校验：创建子线程必须附带原子 Join、join parent 不匹配、
     // 父线程处于 STOPPED 边界拒绝接纳、父线程 headEntryId 不匹配、重放命令缺失 Join 以及 Join 凭据重用冲突。
-    AcceptedCommands root = root(runtime, 90, 91);
-    UUID parentId = root.thread().id();
-    UUID parentHead = root.thread().headEntryId();
+    ThreadState root = root(runtime, 90, 91);
+    UUID parentId = root.id();
+    UUID parentHead = root.headEntryId();
 
     // 1. 票据 parent 与既有 Thread 的不可变 parent 不一致 -> 拒绝（见下）。
     // 2. join parent 与 target.parentThreadId 不一致 -> 拒绝
@@ -550,30 +434,7 @@ class HarnessRuntimeJoinAcceptanceTest {
                 request(105, TestIds.id(777), stoppedHead),
                 AcceptancePreflight.IDENTITY));
 
-    // 6. 源命令重放时缺失 Join：在普通线程先以无 join 接受命令，随后再尝试带 join 重放相同命令 -> 拒绝
-    AcceptedCommands normal = root(runtime, 106, 107);
-    NewThreadCommand cmdAlone = userMessageCommand(TestIds.id(108), "alone");
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(normal.thread().id()), List.of(cmdAlone)),
-        AcceptancePreflight.IDENTITY);
-
-    Ticket newJoinOnReplayed = request(109, null, null);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            acceptAndJoin(
-                runtime,
-                new AcceptCommandsCommand(
-                    new AcceptCommandsTarget.Thread(
-                        normal.thread().id(),
-                        normal.thread().headEntryId(),
-                        normal.thread().nextCommandSequence()),
-                    List.of(cmdAlone)),
-                newJoinOnReplayed,
-                AcceptancePreflight.IDENTITY));
-
-    // 7. Join invocation identity 被以不同参数（如不同 agent）重用 -> 拒绝
+    // 6. Join invocation identity 被以不同参数（如不同 agent）重用 -> 拒绝
     Ticket initialJoin = request(110, null, null);
     acceptAndJoin(runtime, child(111, 112, null), initialJoin, AcceptancePreflight.IDENTITY);
 
@@ -588,54 +449,51 @@ class HarnessRuntimeJoinAcceptanceTest {
 
   @Test
   void customMessageInputRecognition() {
-    // 测试意图：非 SystemReminder 的 CUSTOM_MESSAGE 被识别为真实验户输入。
+    // 测试意图：CUSTOM_MESSAGE 作为可信输入经 spawn 被接受到目标 Thread 邮箱。
     NewThreadCommand customMsgCmd =
         new NewThreadCommand(
             new CustomMessageCommandPayload(AgentMessage.user("normal custom")),
             TestIds.id(123),
             HASH);
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    AcceptedCommands customAccepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(baseline.threadId(), baseline.rootEntryId(), 1L),
-                List.of(customMsgCmd)),
+    ThreadState thread = runtime.findThreadState(baseline.threadId()).orElseThrow();
+    ThreadState accepted =
+        runtime.spawn(
+            SpawnTestSupport.request(
+                baseline.threadId(),
+                null,
+                settings(),
+                customMsgCmd,
+                new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
+                Ticket.task(TestIds.id(124), null, null, HASH, "assistant", null, 3, 3, 3)),
             AcceptancePreflight.IDENTITY);
-    assertNotNull(customAccepted);
+    List<ThreadCommand> queued =
+        store.transaction(tx -> tx.commands().listQueued(baseline.threadId()));
+    assertEquals(1, queued.size());
+    assertEquals(customMsgCmd.idempotencyKey(), queued.getFirst().idempotencyKey());
+    assertEquals(ThreadCommandType.CUSTOM_MESSAGE, queued.getFirst().type());
   }
 
   @Test
   void stoppedParentResumesOnTrustedTaskInput() {
-    // 测试意图：STOPPED 父线程接纳可信任务输入（USER / CUSTOM_MESSAGE）时在同一事务内恢复 RUNNABLE；恢复只作用于
-    // 目标线程，随 Stop 一起暂停的后代保持 STOPPED。每个子用例使用全新 store/runtime，避免全局 subagent 额度跨用例累积。
-    assertStoppedParentResumeOutcome(3000, List.of(userMessagePayload("resume")), true);
-    assertStoppedParentResumeOutcome(
-        3020, List.of(new CustomMessageCommandPayload(AgentMessage.user("plain custom"))), true);
-    // 所有 CUSTOM 都是可信输入；系统通知只经 NOTIFICATION Command。
-    assertStoppedParentResumeOutcome(
-        3030,
-        List.of(
-            new CustomMessageCommandPayload(
-                AgentMessage.user(SystemReminder.wrap("soft budget nudge")))),
-        true);
+    // 测试意图：STOPPED 目标接纳 USER 或 CUSTOM_MESSAGE 可信输入时在同一事务内恢复 RUNNABLE；恢复只作用于目标线程，随 Stop 一起暂停的后代保持
+    // STOPPED。
+    assertStoppedParentResumeOutcome(3000, "resume", true);
+    assertStoppedParentResumeOutcome(3020, "plain custom", false);
+    assertStoppedParentResumeOutcome(3030, SystemReminder.wrap("soft budget nudge"), false);
   }
 
-  /**
-   * 在独立 store/runtime 上构造“父线程 + 已随父 Stop 一起暂停的子线程”，再向 STOPPED 父线程接纳给定 command batch： 断言父线程是否恢复为
-   * RUNNABLE，以及被一起暂停的后代是否保持 STOPPED。
-   */
-  private void assertStoppedParentResumeOutcome(
-      int base, List<ThreadCommandPayload> payloads, boolean expectResumed) {
+  private void assertStoppedParentResumeOutcome(int base, String text, boolean userTurn) {
     InMemoryHarnessStore caseStore = new InMemoryHarnessStore();
     HarnessRuntime caseRuntime =
         HarnessRuntimeTestSupport.runtime(caseStore, Clock.fixed(T0, ZoneOffset.UTC));
-    AcceptedCommands root = root(caseRuntime, base, base + 1);
-    UUID parentId = root.thread().id();
-    Ticket join = request(base + 2, parentId, root.thread().headEntryId());
-    AcceptedCommands child =
+    ThreadState root = root(caseRuntime, base, base + 1);
+    UUID parentId = root.id();
+    Ticket join = request(base + 2, parentId, root.headEntryId());
+    ThreadState child =
         acceptAndJoin(
             caseRuntime, child(base + 3, base + 4, parentId), join, AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
+    UUID childId = child.id();
 
     long parentVersion =
         caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
@@ -647,29 +505,31 @@ class HarnessRuntimeJoinAcceptanceTest {
         caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
 
     ThreadState stopped = caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow());
-    List<NewThreadCommand> batch = new ArrayList<>();
-    for (int i = 0; i < payloads.size(); i++) {
-      batch.add(
-          new NewThreadCommand(
-              payloads.get(i),
-              TestIds.id(base + 6 + i),
-              ThreadCommandPayloadJsonCodec.requestHash(payloads.get(i))));
+    if (userTurn) {
+      caseRuntime.submitTurn(
+          HarnessRuntimeTestSupport.turnStart(
+              parentId, stopped.headEntryId(), TestIds.id(base + 40), TestIds.id(base + 6), text),
+          AcceptancePreflight.IDENTITY);
+    } else {
+      CustomMessageCommandPayload payload =
+          new CustomMessageCommandPayload(AgentMessage.user(text));
+      caseRuntime.spawn(
+          SpawnTestSupport.request(
+              parentId,
+              null,
+              settings(),
+              new NewThreadCommand(
+                  payload,
+                  TestIds.id(base + 6),
+                  ThreadCommandPayloadJsonCodec.requestHash(payload)),
+              new SpawnRequest.Continuation(stopped.headEntryId(), stopped.nextCommandSequence()),
+              Ticket.task(TestIds.id(base + 50), null, null, HASH, "assistant", null, 10, 10, 10)),
+          AcceptancePreflight.IDENTITY);
     }
-    caseRuntime.acceptCommands(
-        new AcceptCommandsCommand(
-            AcceptCommandsCommand.isPureUserMessageBatch(batch)
-                ? new AcceptCommandsTarget.Thread(parentId)
-                : new AcceptCommandsTarget.Thread(
-                    parentId, stopped.headEntryId(), stopped.nextCommandSequence()),
-            batch),
-        AcceptancePreflight.IDENTITY);
 
-    ThreadExecutionControl expected =
-        expectResumed ? ThreadExecutionControl.RUNNABLE : ThreadExecutionControl.STOPPED;
     assertEquals(
-        expected,
+        ThreadExecutionControl.RUNNABLE,
         caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
-    // 恢复只作用于目标线程：随 Stop 一起暂停的后代保持 STOPPED。
     assertEquals(
         ThreadExecutionControl.STOPPED,
         caseStore.transaction(tx -> tx.threads().find(childId).orElseThrow().executionControl()));
@@ -679,8 +539,8 @@ class HarnessRuntimeJoinAcceptanceTest {
   void stoppedParentRejectsLateTaskJoinUntilResumed() {
     // 测试意图：STOPPED 父线程拒绝迟到的子任务 Join（持久条件，不依赖 head 形态）；先以真实用户输入恢复父线程后，
     // 同一父 head 上的 Join 才被接受。
-    AcceptedCommands root = root(runtime, 3100, 3101);
-    UUID parentId = root.thread().id();
+    ThreadState root = root(runtime, 3100, 3101);
+    UUID parentId = root.id();
 
     long parentVersion =
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
@@ -702,20 +562,17 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     // 接纳真实用户输入后父线程恢复 RUNNABLE（head 不变）。
     ThreadState stopped = store.transaction(tx -> tx.threads().find(parentId).orElseThrow());
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(parentId),
-            List.of(userMessageCommand(TestIds.id(3106), "resume parent"))),
-        AcceptancePreflight.IDENTITY);
+    HarnessRuntimeTestSupport.submitUserTurn(
+        runtime, parentId, stopped.headEntryId(), TestIds.id(3106), "resume parent");
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
 
     // 恢复后，同一父 head 上的子任务 Join 被接受。
     Ticket accepted = request(3107, parentId, stoppedHead);
-    AcceptedCommands acceptedChild =
+    ThreadState acceptedChild =
         acceptAndJoin(runtime, child(3104, 3105, parentId), accepted, AcceptancePreflight.IDENTITY);
-    assertFalse(acceptedChild.replayed());
+    assertEquals(2L, acceptedChild.nextCommandSequence());
     assertEquals(
         parentId, runtime.findJoin(accepted.invocationId()).orElseThrow().parentThreadId());
   }
@@ -724,33 +581,32 @@ class HarnessRuntimeJoinAcceptanceTest {
   void replayOfExistingChildSessionWithLowerUuidsLocksInAscendingOrder() {
     // 测试意图：重放已存在的子 Session（子 Session/Thread 的 UUID 都小于父）时，接受控制面必须在树锁内复读子线程并
     // 按 UUID 升序补锁；InMemory store 的严格升序 Thread 锁序会直接拒绝“先锁父、再回补低 UUID 子”的逆序补锁。
-    AcceptedCommands root = root(runtime, 2100, 2101);
-    UUID parentId = root.thread().id();
-    Ticket join = request(2102, parentId, root.thread().headEntryId());
+    ThreadState root = root(runtime, 2100, 2101);
+    UUID parentId = root.id();
+    Ticket join = request(2102, parentId, root.headEntryId());
     Child child = child(1, 2, parentId);
 
-    AcceptedCommands created = acceptAndJoin(runtime, child, join, AcceptancePreflight.IDENTITY);
-    assertFalse(created.replayed());
-    assertTrue(TestIds.id(1).equals(created.session().id()));
-    assertTrue(TestIds.id(2).equals(created.thread().id()));
+    ThreadState created = acceptAndJoin(runtime, child, join, AcceptancePreflight.IDENTITY);
+    assertEquals(2L, created.nextCommandSequence());
+    assertTrue(TestIds.id(1).equals(created.sessionId()));
+    assertTrue(TestIds.id(2).equals(created.id()));
 
-    AcceptedCommands replayed = acceptAndJoin(runtime, child, join, AcceptancePreflight.IDENTITY);
-    assertTrue(replayed.replayed());
-    assertEquals(created.thread().id(), replayed.thread().id());
+    ThreadState replayed = acceptAndJoin(runtime, child, join, AcceptancePreflight.IDENTITY);
+    assertEquals(created, replayed);
+    assertEquals(created.id(), replayed.id());
     assertEquals(1, store.transaction(tx -> tx.threads().listChildren(parentId)).size());
   }
 
   @Test
   void initialCreationReplayRejectsTamperedRequestHashes() {
     NewThreadCommand initCmd = userMessageCommand(TestIds.id(134), "initial message");
-    Child source = new Child(TestIds.id(135), TestIds.id(136), null, List.of(initCmd));
+    Child source = new Child(TestIds.id(135), TestIds.id(136), null, initCmd);
     Ticket ticket = request(137, null, null);
     acceptAndJoin(runtime, source, ticket, AcceptancePreflight.IDENTITY);
 
     NewThreadCommand tamperedHashCmd =
         new NewThreadCommand(initCmd.payload(), TestIds.id(134), "b".repeat(64));
-    Child tamperedSource =
-        new Child(TestIds.id(135), TestIds.id(136), null, List.of(tamperedHashCmd));
+    Child tamperedSource = new Child(TestIds.id(135), TestIds.id(136), null, tamperedHashCmd);
     DomainException hashError =
         assertThrows(
             DomainException.class,
@@ -759,7 +615,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), hashError.reason());
 
     // Replaying the same thread under a different session ID conflicts with its original creation.
-    Child reusedThread = new Child(TestIds.id(999), TestIds.id(136), null, List.of(initCmd));
+    Child reusedThread = new Child(TestIds.id(999), TestIds.id(136), null, initCmd);
     DomainException reuseError =
         assertThrows(
             DomainException.class,
@@ -771,29 +627,33 @@ class HarnessRuntimeJoinAcceptanceTest {
   /** 原始 spawn 不替换正在运行的任务；task 追加通过独立接受路径处理。 */
   @Test
   void rawSpawnCannotReplaceAnUnfinishedJoin() {
-    AcceptedCommands parent = root(runtime, 900, 901);
-    UUID parentId = parent.thread().id();
-    UUID parentHead = parent.thread().headEntryId();
+    ThreadState parent = root(runtime, 900, 901);
+    UUID parentId = parent.id();
+    UUID parentHead = parent.headEntryId();
 
     Ticket first = request(902, parentId, parentHead);
-    AcceptedCommands child =
+    ThreadState child =
         acceptAndJoin(runtime, child(903, 904, parentId), first, AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
+    UUID childId = child.id();
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
     ThreadState childState = store.transaction(tx -> tx.threads().find(childId).orElseThrow());
     UUID secondInvocation = TestIds.id(905);
     Ticket second =
         Ticket.task(secondInvocation, parentId, parentHead, HASH, "assistant", 3, 3, 2, 3);
-    var continuation =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(
-                childId, childState.headEntryId(), childState.nextCommandSequence()),
-            List.of(userMessageCommand(TestIds.id(906), "more work")));
+    NewThreadCommand continuation = userMessageCommand(TestIds.id(906), "more work");
 
     assertThrows(
         DomainException.class,
-        () -> acceptAndJoin(runtime, continuation, second, AcceptancePreflight.IDENTITY));
+        () ->
+            SpawnTestSupport.acceptAndJoin(
+                runtime,
+                childId,
+                continuation,
+                new SpawnRequest.Continuation(
+                    childState.headEntryId(), childState.nextCommandSequence()),
+                second,
+                AcceptancePreflight.IDENTITY));
     ThreadJoin original = runtime.findJoin(first.invocationId()).orElseThrow();
     assertTrue(runtime.findJoin(secondInvocation).isEmpty());
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
@@ -802,12 +662,12 @@ class HarnessRuntimeJoinAcceptanceTest {
   /** 不计额度的票据（如压缩的 SETTLE_OWNER_TURN）不占父子/全局配额，也不计入未完成执行子 Join 计数。 */
   @Test
   void nonQuotaTicketDoesNotConsumeTaskQuota() {
-    AcceptedCommands parent = root(runtime, 910, 911);
-    UUID parentId = parent.thread().id();
-    UUID parentHead = parent.thread().headEntryId();
+    ThreadState parent = root(runtime, 910, 911);
+    UUID parentId = parent.id();
+    UUID parentHead = parent.headEntryId();
 
     Ticket settle = Ticket.settle(TestIds.id(912), parentId, HASH, "compactor");
-    AcceptedCommands settleChild =
+    ThreadState settleChild =
         acceptAndJoin(runtime, child(913, 914, parentId), settle, AcceptancePreflight.IDENTITY);
 
     ThreadJoin join = runtime.findJoin(settle.invocationId()).orElseThrow();
@@ -819,7 +679,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     Ticket task = Ticket.task(TestIds.id(915), parentId, parentHead, HASH, "assistant", 3, 3, 1, 1);
     acceptAndJoin(runtime, child(916, 917, parentId), task, AcceptancePreflight.IDENTITY);
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-    assertNotNull(settleChild.thread().id());
+    assertNotNull(settleChild.id());
   }
 
   /**
@@ -835,11 +695,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             TestIds.id(4000),
             TestIds.id(4002),
             settings,
-            List.of(rootCommand),
+            rootCommand,
             null,
             null,
             null,
-            false,
             new ThreadConstraints(1_000, false),
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
@@ -848,9 +707,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             rootCommand.requestHash(),
             "Agent execution",
             null);
-    AcceptedCommands root = runtime.spawn(rootRequest, AcceptancePreflight.IDENTITY);
-    assertEquals(new ThreadConstraints(1_000, false), root.thread().constraints());
-    assertEquals(ThreadKind.PLUGIN_TASK, root.thread().kind());
+    ThreadState root = runtime.spawn(rootRequest, AcceptancePreflight.IDENTITY);
+    assertEquals(new ThreadConstraints(1_000, false), root.constraints());
+    assertEquals(ThreadKind.PLUGIN_TASK, root.kind());
 
     NewThreadCommand childCommand = userMessageCommand(TestIds.id(4004), "child");
     SpawnRequest childRequest =
@@ -858,11 +717,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             TestIds.id(4005),
             TestIds.id(4006),
             settings,
-            List.of(childCommand),
-            root.thread().id(),
-            root.thread().headEntryId(),
+            childCommand,
+            root.id(),
+            root.headEntryId(),
             null,
-            false,
             new ThreadConstraints(2_000, true),
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
@@ -871,24 +729,23 @@ class HarnessRuntimeJoinAcceptanceTest {
             childCommand.requestHash(),
             "Agent execution",
             null);
-    AcceptedCommands child = runtime.spawn(childRequest, AcceptancePreflight.IDENTITY);
-    assertEquals(new ThreadConstraints(1_000, false), child.thread().constraints());
-    assertEquals(ThreadKind.SUBAGENT, child.thread().kind());
+    ThreadState child = runtime.spawn(childRequest, AcceptancePreflight.IDENTITY);
+    assertEquals(new ThreadConstraints(1_000, false), child.constraints());
+    assertEquals(ThreadKind.SUBAGENT, child.kind());
     ThreadJoin childJoin = runtime.findJoin(TestIds.id(4007)).orElseThrow();
     assertEquals(JoinDelivery.NOTIFY_PARENT, childJoin.delivery());
 
-    ThreadState current = runtime.getThreadSnapshot(child.thread().id()).thread();
+    ThreadState current = runtime.getThreadSnapshot(child.id()).thread();
     NewThreadCommand resumedCommand = userMessageCommand(TestIds.id(4008), "more");
     SpawnRequest resumedRequest =
         new SpawnRequest(
-            child.thread().id(),
+            child.id(),
             null,
             settings,
-            List.of(resumedCommand),
-            root.thread().id(),
-            root.thread().headEntryId(),
+            resumedCommand,
+            root.id(),
+            root.headEntryId(),
             new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-            false,
             ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.NOTIFY_PARENT,
@@ -899,30 +756,27 @@ class HarnessRuntimeJoinAcceptanceTest {
             null);
     assertThrows(
         DomainException.class, () -> runtime.spawn(resumedRequest, AcceptancePreflight.IDENTITY));
-    assertEquals(
-        ThreadKind.SUBAGENT, runtime.getThreadSnapshot(child.thread().id()).thread().kind());
+    assertEquals(ThreadKind.SUBAGENT, runtime.getThreadSnapshot(child.id()).thread().kind());
     assertEquals(
         new ThreadConstraints(1_000, false),
-        runtime.getThreadSnapshot(child.thread().id()).thread().constraints());
+        runtime.getThreadSnapshot(child.id()).thread().constraints());
     assertTrue(runtime.findJoin(TestIds.id(4009)).isEmpty());
   }
 
   @Test
   void spawnChildThreadIdReusedUnderAnotherParentIsConflict() {
     // 测试意图：child threadId 已属于另一个执行父时，树锁内直接以 THREAD_ID_REUSED 拒绝，绝不复用既有行。
-    AcceptedCommands rootA = root(runtime, 2300, 2301);
-    AcceptedCommands rootB = root(runtime, 2310, 2311);
-    UUID parentA = rootA.thread().id();
-    UUID parentB = rootB.thread().id();
+    ThreadState rootA = root(runtime, 2300, 2301);
+    ThreadState rootB = root(runtime, 2310, 2311);
+    UUID parentA = rootA.id();
+    UUID parentB = rootB.id();
     Ticket a1 =
-        Ticket.task(
-            TestIds.id(2302), parentA, rootA.thread().headEntryId(), HASH, "assistant", 3, 3, 5, 5);
+        Ticket.task(TestIds.id(2302), parentA, rootA.headEntryId(), HASH, "assistant", 3, 3, 5, 5);
     Child childA = child(2303, 2304, parentA);
     acceptAndJoin(runtime, childA, a1, AcceptancePreflight.IDENTITY);
 
     Ticket b1 =
-        Ticket.task(
-            TestIds.id(2312), parentB, rootB.thread().headEntryId(), HASH, "assistant", 3, 3, 5, 5);
+        Ticket.task(TestIds.id(2312), parentB, rootB.headEntryId(), HASH, "assistant", 3, 3, 5, 5);
     DomainException conflict =
         assertThrows(
             DomainException.class,
@@ -938,16 +792,16 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void spawnContinuationRejectsAnInvocationThatAlreadyAppendedAndAForeignParent() {
     // 同一次 task 调用若已向原任务追加过消息，再以续接方式提交必须冲突，否则同一条消息会被执行两次。
-    AcceptedCommands parent = root(runtime, 4950, 4951);
-    AcceptedCommands other = root(runtime, 4960, 4961);
-    UUID parentId = parent.thread().id();
-    AcceptedCommands child =
+    ThreadState parent = root(runtime, 4950, 4951);
+    ThreadState other = root(runtime, 4960, 4961);
+    UUID parentId = parent.id();
+    ThreadState child =
         acceptAndJoin(
             runtime,
             child(4952, 4953, parentId),
-            request(4954, parentId, parent.thread().headEntryId()),
+            request(4954, parentId, parent.headEntryId()),
             AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
+    UUID childId = child.id();
     UUID invocation = TestIds.id(4955);
     store.transaction(
         tx -> {
@@ -975,15 +829,14 @@ class HarnessRuntimeJoinAcceptanceTest {
             DomainException.class,
             () ->
                 runtime.spawn(
-                    continuation(current, parentId, parent.thread().headEntryId(), invocation),
+                    continuation(current, parentId, parent.headEntryId(), invocation),
                     AcceptancePreflight.IDENTITY));
     assertEquals(HarnessConflictReason.STALE_COMMAND_CURSOR.name(), appended.reason());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             runtime.spawn(
-                continuation(
-                    current, other.thread().id(), other.thread().headEntryId(), invocation),
+                continuation(current, other.id(), other.headEntryId(), invocation),
                 AcceptancePreflight.IDENTITY));
     assertTrue(runtime.findJoin(invocation).isEmpty());
   }
@@ -995,11 +848,10 @@ class HarnessRuntimeJoinAcceptanceTest {
         child.id(),
         null,
         settings(),
-        List.of(command),
+        command,
         parent,
         parentHead,
         new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
@@ -1021,11 +873,10 @@ class HarnessRuntimeJoinAcceptanceTest {
             missingThread,
             null,
             settings(),
-            List.of(command),
+            command,
             null,
             null,
             new SpawnRequest.Continuation(TestIds.id(4903), 1),
-            false,
             ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
@@ -1045,36 +896,26 @@ class HarnessRuntimeJoinAcceptanceTest {
 
   /** 统一 spawn 在写任何行前复用 accept 的 batch 形状规则；非法批次必须是参数错误而不是 ClassCast 或部分写入。 */
   @Test
-  void spawnRejectsInvalidBatchShapesBeforeAnyWrite() {
-    NewThreadCommand first = userMessageCommand(TestIds.id(5001), "first");
-    NewThreadCommand second = userMessageCommand(TestIds.id(5002), "second");
+  void spawnRejectsNonUserLikeCommandBeforeAnyWrite() {
     NewThreadCommand notice = notificationCommand(TestIds.id(5003));
-
-    assertSpawnRejected(List.of(first, second));
-    assertSpawnRejected(List.of(notice));
-    assertSpawnRejected(List.of(first, notice));
-  }
-
-  private void assertSpawnRejected(List<NewThreadCommand> commands) {
-    UUID sessionId = TestIds.id(5100 + commands.size());
-    UUID threadId = TestIds.id(5200 + commands.size());
-    UUID ticketId = TestIds.id(5300 + commands.size());
+    UUID sessionId = TestIds.id(5100);
+    UUID threadId = TestIds.id(5200);
+    UUID ticketId = TestIds.id(5300);
     SpawnRequest request =
         new SpawnRequest(
             threadId,
             sessionId,
             settings(),
-            commands,
+            notice,
             null,
             null,
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.PLUGIN_TASK,
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
             ticketId,
-            commands.getFirst().requestHash(),
+            notice.requestHash(),
             "Agent execution",
             null);
 
@@ -1083,8 +924,9 @@ class HarnessRuntimeJoinAcceptanceTest {
         assertThrows(
                 DomainException.class, () -> runtime.spawn(request, AcceptancePreflight.IDENTITY))
             .code());
-    assertTrue(store.transaction(tx -> tx.sessions().find(sessionId)).isEmpty());
-    assertTrue(store.transaction(tx -> tx.threads().find(threadId)).isEmpty());
+    assertTrue(
+        Boolean.TRUE.equals(store.transaction(tx -> tx.sessions().find(sessionId)).isEmpty()));
+    assertTrue(Boolean.TRUE.equals(store.transaction(tx -> tx.threads().find(threadId)).isEmpty()));
     assertTrue(runtime.findJoin(ticketId).isEmpty());
   }
 }

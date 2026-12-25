@@ -31,12 +31,11 @@ import fun.fengwk.kkstudio.common.schema.ArraySchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -285,14 +284,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     runtime.createSession(
         session, root, "status", SETTINGS, null, ignored -> {}, AcceptancePreflight.IDENTITY);
     bindChatSpace(session);
-    var command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                AgentMessage.user("status"), frozenTurnIdentity(root), null, null, null),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    AgentMessage.user("status"), frozenTurnIdentity(root), null, null, null)));
+    TurnIdentity statusTurn = frozenTurnIdentity(root);
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(
@@ -306,8 +298,18 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       var socket = subscribeList(client, login.token(), frames, "actor-threads");
       try {
         assertEquals("0", frames.next("subscribed").path("cursor").asText());
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(root), List.of(command)),
+        runtime.submitTurn(
+            new TurnCommand.Start(
+                root,
+                statusTurn.actorId(),
+                UUID.randomUUID(),
+                threadState(root).headEntryId(),
+                statusTurn.agent().agentId(),
+                null,
+                AgentMessage.user("status"),
+                statusTurn.agent(),
+                statusTurn.placement(),
+                statusTurn.spaceId()),
             AcceptancePreflight.IDENTITY);
         var event = frames.next("event");
         assertEquals("actor-threads", event.at("/resource/kind").asText());
@@ -1399,9 +1401,19 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         null,
         ignored -> {},
         AcceptancePreflight.IDENTITY);
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(threadId), List.of(promptCommand(prompt))),
+    var agent = new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin");
+    runtime.submitTurn(
+        new TurnCommand.Start(
+            threadId,
+            PRINCIPAL.userId(),
+            UUID.randomUUID(),
+            threadState(threadId).headEntryId(),
+            agent.agentId(),
+            null,
+            AgentMessage.user(prompt),
+            agent,
+            null,
+            new UUID(0L, 999L)),
         AcceptancePreflight.IDENTITY);
     return threadId;
   }
@@ -1414,11 +1426,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             threadId,
             UUID.randomUUID(),
             SETTINGS,
-            List.of(command),
+            command,
             parentThreadId,
             headEntryId(parentThreadId),
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,

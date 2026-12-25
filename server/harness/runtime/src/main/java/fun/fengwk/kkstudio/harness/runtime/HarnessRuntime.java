@@ -3,9 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -74,10 +71,10 @@ import java.util.function.Predicate;
  * 与提交。业务拒绝区分可恢复冲突与未找到；被破坏的持久化不变量（所有权错误、sibling 混合挂接、callIndex 不连续）仍为 {@link
  * IllegalStateException}。所有持久化时间取自事务的 {@link HarnessStore.Transaction#now()}。
  *
- * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stopTurn}、{@link
- * #submitTurnToolInput}、{@link #decideTurnToolApproval}、{@link #setThreadYolo}、{@link
- * #renameSession}、{@link #manualCompactionAvailability}、{@link #compactThread}、{@link
- * #getThreadSnapshot} 与 {@link #listThreadsBySession}。
+ * <p>本类实现 {@link #submitTurn}、{@link #stopTurn}、{@link #submitTurnToolInput}、{@link
+ * #decideTurnToolApproval}、{@link #setThreadYolo}、{@link #renameSession}、{@link
+ * #manualCompactionAvailability}、{@link #compactThread}、{@link #getThreadSnapshot} 与 {@link
+ * #listThreadsBySession}。
  *
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
@@ -88,7 +85,6 @@ public final class HarnessRuntime implements JobOperations {
 
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
-  private final AcceptCommandsControl acceptCommandsControl;
   private final StopControl stopControl;
   private final ToolInputControl toolInputControl;
   private final ManualCompactionControl manualCompactionControl;
@@ -125,7 +121,6 @@ public final class HarnessRuntime implements JobOperations {
     Objects.requireNonNull(shellExecutionCanceller, "shellExecutionCanceller");
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
-    this.acceptCommandsControl = new AcceptCommandsControl(store, driverRegistry);
     this.snapshotReader = new ThreadSnapshotReader(driverRegistry);
     this.statusReader = new ThreadStatusReader(driverRegistry);
     this.treeProjector = new ThreadTreeProjector(store, statusReader);
@@ -146,15 +141,6 @@ public final class HarnessRuntime implements JobOperations {
         Objects.requireNonNull(driverExecutionCanceller, "driverExecutionCanceller");
     this.toolExecutionCanceller =
         Objects.requireNonNull(toolExecutionCanceller, "toolExecutionCanceller");
-  }
-
-  /**
-   * 在既有 Thread 上原子接受内部 Commands 并登记 Work。精确有序重放先于 cursor 校验和 preflight；全新请求在同一事务执行 preflight、预留连续
-   * sequence 并请求 THREAD Work。游标要求见 {@link AcceptCommandsTarget.Thread}。
-   */
-  public AcceptedCommands acceptCommands(
-      AcceptCommandsCommand command, AcceptancePreflight preflight) {
-    return acceptCommandsControl.acceptCommands(command, preflight);
   }
 
   /** Accepts explicit authorized input against an execution root. */
@@ -263,10 +249,10 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /**
-   * 在一个事务内创建（或续用）Agent Thread、接受首批输入并登记任务票据：{@link AgentSpawner} 的事务入口，加入调用方已有的外层事务。 锁序与准入由 {@link
-   * AgentSpawner} 与 {@link SpawnTickets} 承担；{@code preflight} 是调用方提供的同事务命令物化端口，只对全新 batch 调用。
+   * 在一个事务内创建（或续用）Agent Thread、写入一条输入并登记任务票据：{@link AgentSpawner} 的事务入口，加入调用方已有的外层事务。锁序与准入由 {@link
+   * AgentSpawner} 与 {@link SpawnTickets} 承担；{@code preflight} 只对全新输入调用。
    */
-  public AcceptedCommands spawn(SpawnRequest request, AcceptancePreflight preflight) {
+  public ThreadState spawn(SpawnRequest request, AcceptancePreflight preflight) {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(preflight, "preflight");
     return store.transaction(

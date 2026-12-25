@@ -230,7 +230,12 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
 
     assertThrows(
         DomainException.class,
-        () -> preparer.prepare(users.secondUser(), users.secondSession(), List.of(command), null));
+        () ->
+            preparer.prepare(
+                users.secondUser(),
+                users.secondSession(),
+                ((UserMessageCommandPayload) command.payload()).message(),
+                null));
     verifyNoInteractions(messageUploads);
 
     assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));

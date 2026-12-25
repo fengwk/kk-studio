@@ -21,10 +21,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * NewThreadCommand 的 requestHash 语义：构造只校验 hash 格式（不重算）；{@code withPayload} 在 payload 被物化后保留原始
- * idempotencyKey / requestHash；canonical request hash 逐字节固定。
- */
+/** NewThreadCommand 的 requestHash 语义：构造只校验 hash 格式（不重算）；canonical request hash 逐字节固定。 */
 class NewThreadCommandTest {
 
   private static final UUID UPLOAD_ID = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
@@ -47,24 +44,6 @@ class NewThreadCommandTest {
   }
 
   /** preflight 把 ATTACHMENT 物化为 RESOURCE：幂等键保留，durable payload 自身 hash 与 raw 不同。 */
-  @Test
-  void withPayloadPreservesRawRequestHashWhilePayloadChanges() {
-    UserMessageCommandPayload rawPayload = userPayloadWithAttachment();
-    String rawHash = ThreadCommandPayloadJsonCodec.requestHash(rawPayload);
-    NewThreadCommand raw = new NewThreadCommand(rawPayload, TestIds.id(1), rawHash);
-    UserMessageCommandPayload durablePayload = userPayloadWithResource();
-    NewThreadCommand durable = raw.withPayload(durablePayload);
-
-    // idempotencyKey 与 requestHash 保持原始 raw 值。
-    assertEquals(raw.idempotencyKey(), durable.idempotencyKey());
-    assertEquals(raw.requestHash(), durable.requestHash());
-    // payload 已替换为 durable 形态。
-    assertEquals(durablePayload, durable.payload());
-    // durable payload 自身的 canonical request hash 与 raw hash 不同（内容变了，幂等键不变）。
-    assertNotEquals(ThreadCommandPayloadJsonCodec.requestHash(durablePayload), raw.requestHash());
-  }
-
-  /** 意图：图片输入档位是请求事实，同一 upload 的不同档位必须产生不同的原始请求 hash（幂等键不得吞掉档位差异）。 */
   @Test
   void rawRequestHashIsSensitiveToImageInputTier() {
     UUID uploadId = TestIds.id(77);

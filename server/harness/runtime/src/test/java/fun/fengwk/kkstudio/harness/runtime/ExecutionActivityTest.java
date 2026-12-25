@@ -53,6 +53,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
@@ -547,7 +548,8 @@ class ExecutionActivityTest {
             var t = tx.threads().lock(baseline.threadId()).orElseThrow();
             tx.threads()
                 .update(
-                    t.reserveCommandSequencesAndSetControl(1, ThreadExecutionControl.STOPPED, T1));
+                    StoreTestSupport.withReservedSequences(
+                        t, 1, ThreadExecutionControl.STOPPED, T1));
             return null;
           });
     }

@@ -15,7 +15,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.BiFunction;
+import java.util.function.BiConsumer;
 
 /** Revalidates delegated authority before the kernel's parent head and Join CAS. */
 @Component
@@ -58,30 +58,25 @@ public class SubagentTurnAdmission {
     return new Prepared(selection, turnPreparation.prepare(selection.candidate()));
   }
 
-  public <T> T commit(
-      UUID root,
-      TurnIdentity parent,
-      Prepared prepared,
-      BiFunction<AgentRuntime, String, T> accept) {
+  public void commit(
+      UUID root, TurnIdentity parent, Prepared prepared, BiConsumer<AgentRuntime, String> accept) {
     var expected = prepared.selection();
-    return Objects.requireNonNull(
-        transactions.execute(
-            status -> {
-              var actual =
-                  select(
-                      root,
-                      parent,
-                      expected.snapshot().agentId(),
-                      expected.snapshot().name(),
-                      expected.target());
-              if (!expected.equals(actual)) {
-                throw new SubagentTaskRejectedException(
-                    "Subagent selection or authorization changed while preparing the task");
-              }
-              String preparation =
-                  turnPreparation.freeze(prepared.preparation(), actual.candidate());
-              return accept.apply(actual.snapshot(), preparation);
-            }));
+    transactions.executeWithoutResult(
+        status -> {
+          var actual =
+              select(
+                  root,
+                  parent,
+                  expected.snapshot().agentId(),
+                  expected.snapshot().name(),
+                  expected.target());
+          if (!expected.equals(actual)) {
+            throw new SubagentTaskRejectedException(
+                "Subagent selection or authorization changed while preparing the task");
+          }
+          String preparation = turnPreparation.freeze(prepared.preparation(), actual.candidate());
+          accept.accept(actual.snapshot(), preparation);
+        });
   }
 
   private Selection select(

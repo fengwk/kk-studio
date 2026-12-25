@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -67,11 +66,10 @@ public final class CompactionChildSpawn {
             threadId,
             sessionId,
             childSettings,
-            List.of(command),
+            command,
             parentThread.id(),
             null,
             null,
-            false,
             new ThreadConstraints(outputCap, false),
             ThreadKind.COMPACTION,
             JoinDelivery.SETTLE_OWNER_TURN,

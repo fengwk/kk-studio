@@ -1,24 +1,22 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.submitUserTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.List;
 
-/** 既有 Thread 接纳入口。 */
+/** 执行根用户回合入口。 */
 class HarnessRuntimeAcceptInitialTest {
 
   private InMemoryHarnessStore store;
@@ -31,7 +29,7 @@ class HarnessRuntimeAcceptInitialTest {
   }
 
   @Test
-  void acceptsCommandsOnAnExistingThread() {
+  void acceptsUserTurnOnAnExistingRoot() {
     var sessionId = TestIds.id(204);
     var threadId = TestIds.id(203);
     runtime.createSession(
@@ -43,16 +41,18 @@ class HarnessRuntimeAcceptInitialTest {
         ignored -> {},
         AcceptancePreflight.IDENTITY);
 
-    AcceptedCommands accepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(threadId),
-                List.of(userMessageCommand(TestIds.id(2), "branch work"))),
-            AcceptancePreflight.IDENTITY);
+    TurnReceipt accepted =
+        submitUserTurn(
+            runtime,
+            threadId,
+            runtime.findThreadState(threadId).orElseThrow().headEntryId(),
+            TestIds.id(2),
+            "branch work");
+    ThreadState thread = runtime.findThreadState(threadId).orElseThrow();
 
-    assertEquals(threadId, accepted.thread().id());
-    assertEquals(sessionId, accepted.session().id());
-    assertEquals(1, accepted.acceptedCommands().size());
-    assertEquals(2L, accepted.thread().nextCommandSequence());
+    assertEquals(threadId, accepted.threadId());
+    assertEquals(sessionId, accepted.sessionId());
+    assertEquals(1L, accepted.commandSequence());
+    assertEquals(2L, thread.nextCommandSequence());
   }
 }

@@ -52,7 +52,7 @@ class HarnessPlacementQueryPostgresTest {
    * Attribution uses the Actor's own activity, not the Thread's head, submitter, or last writer.
    */
   @Test
-  void listsRecentRootsByTurnIdentityAndAcceptedCommands() {
+  void listsRecentRootsByTurnIdentityAndInputs() {
     UUID actor = UUID.randomUUID();
     UUID otherActor = UUID.randomUUID();
     UUID sharedSession = session();

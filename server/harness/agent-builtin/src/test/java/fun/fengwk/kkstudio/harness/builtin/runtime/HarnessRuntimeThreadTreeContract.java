@@ -15,7 +15,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.toolInvocation;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.tooledModelRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnStartEntry;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCallProbe.wrap;
@@ -29,9 +28,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -62,7 +61,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.lang.reflect.Proxy;
@@ -228,11 +226,25 @@ public abstract class HarnessRuntimeThreadTreeContract {
   protected void treeQueryUsesOneConsistentSnapshotWithoutDomainLocks() {
     // 所有节点与排队命令必须来自同一快照，且查询不获取领域锁。
     TreeFixture tree = seedCrossSessionTree(store);
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(tree.earlySiblingId()),
-            List.of(userMessageCommand(TestIds.id(90), "queued"))),
-        AcceptancePreflight.IDENTITY);
+    store.transaction(
+        tx -> {
+          ThreadState early = tx.threads().lock(tree.earlySiblingId()).orElseThrow();
+          tx.commands()
+              .insert(
+                  List.of(
+                      new ThreadCommand(
+                          early.id(),
+                          early.nextCommandSequence(),
+                          new UserMessageCommandPayload(AgentMessage.user("queued")),
+                          TestIds.id(90),
+                          "a".repeat(64),
+                          null,
+                          null,
+                          null,
+                          tx.now())));
+          tx.threads().update(early.reserveCommandSequences(1, tx.now()));
+          return null;
+        });
     List<String> calls = new ArrayList<>();
     HarnessRuntime recording =
         HarnessRuntimeTestSupport.runtime(

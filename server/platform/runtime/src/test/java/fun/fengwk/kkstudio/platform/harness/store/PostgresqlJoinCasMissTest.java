@@ -32,7 +32,6 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -144,12 +143,11 @@ class PostgresqlJoinCasMissTest {
             UUID.randomUUID(),
             childThreadId,
             baseline.threadId(),
-            List.of(
-                new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user("prompt")),
-                    UUID.randomUUID(),
-                    ThreadCommandPayloadJsonCodec.requestHash(
-                        new UserMessageCommandPayload(AgentMessage.user("prompt")))))),
+            new NewThreadCommand(
+                new UserMessageCommandPayload(AgentMessage.user("prompt")),
+                UUID.randomUUID(),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(AgentMessage.user("prompt"))))),
         SpawnTestSupport.Ticket.task(
             invocationId,
             baseline.threadId(),

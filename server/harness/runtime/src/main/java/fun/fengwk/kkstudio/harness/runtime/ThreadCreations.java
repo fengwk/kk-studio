@@ -2,11 +2,10 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -29,8 +28,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -44,8 +41,8 @@ final class ThreadCreations {
 
   private ThreadCreations() {}
 
-  /** Creates a Session, ROOT Entry, Thread, and its initial command batch. */
-  static AcceptedCommands createSessionWithThread(
+  /** Creates a Session, ROOT Entry, Thread, and its initial command. */
+  static ThreadState createSessionWithThread(
       HarnessStore.Transaction tx,
       UUID sessionId,
       UUID threadId,
@@ -53,15 +50,14 @@ final class ThreadCreations {
       UUID rootThreadId,
       String threadName,
       BranchSettings rootSettings,
-      boolean yoloEnabled,
       ThreadKind kind,
       ThreadConstraints constraints,
       String creationRequestHash,
-      List<NewThreadCommand> commands,
+      NewThreadCommand command,
       UUID submittedBy,
       AcceptancePreflight preflight) {
     Instant now = tx.now();
-    Session session = new Session(sessionId, initialSessionName(commands, sessionId), now);
+    Session session = new Session(sessionId, initialSessionName(command, sessionId), now);
     tx.sessions().insert(session);
     UUID rootEntryId = tx.nextId();
     tx.entries()
@@ -75,7 +71,7 @@ final class ThreadCreations {
             creationRequestHash,
             threadName,
             rootThreadId,
-            yoloEnabled ? Objects.requireNonNull(submittedBy, "submittedBy") : null,
+            null,
             kind,
             constraints,
             ThreadExecutionControl.RUNNABLE,
@@ -85,12 +81,21 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    return AcceptCommandsControl.acceptNewCommandsOnThread(
-        tx, thread, commands, preflight, now, rootSettings, submittedBy);
+    ThreadCommandPayload prepared = prepareInput(preflight, session, command);
+    ThreadInputs.accept(
+        tx,
+        thread,
+        prepared,
+        command.idempotencyKey(),
+        command.requestHash(),
+        submittedBy,
+        false,
+        now);
+    return tx.threads().find(threadId).orElseThrow();
   }
 
   /** Creates a ticketed COMPACTION branch sharing its owner's Session and closed-cut prefix. */
-  static AcceptedCommands createSameSessionBranchWithThread(
+  static ThreadState createSameSessionBranchWithThread(
       HarnessStore.Transaction tx,
       SpawnRequest request,
       String creationRequestHash,
@@ -128,7 +133,6 @@ final class ThreadCreations {
     if (!cutEntry.sessionId().equals(request.sessionId())) {
       throw new IllegalArgumentException("compaction cut entry belongs to a different Session");
     }
-    AcceptCommandsValidation.requireLegalForkBoundary(cutEntry);
     boolean cutOnParentPath =
         tx.entries().loadPath(parent.headEntryId()).entries().stream()
             .anyMatch(entry -> entry.id().equals(branch.startEntryId()));
@@ -164,8 +168,17 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    return AcceptCommandsControl.acceptNewCommandsOnThread(
-        tx, thread, request.commands(), preflight, now, request.settings(), null);
+    ThreadCommandPayload prepared = prepareInput(preflight, session(tx, thread), request.command());
+    ThreadInputs.accept(
+        tx,
+        thread,
+        prepared,
+        request.command().idempotencyKey(),
+        request.command().requestHash(),
+        null,
+        false,
+        now);
+    return tx.threads().find(request.threadId()).orElseThrow();
   }
 
   static ThreadState insertIdleRoot(
@@ -247,10 +260,9 @@ final class ThreadCreations {
                     "entry is not a turn end on the source path"));
   }
 
-  /** Derives the initial Session name from the trailing user-like command's first nonblank text. */
-  static String initialSessionName(List<NewThreadCommand> commands, UUID sessionId) {
-    NewThreadCommand trailing = commands.get(commands.size() - 1);
-    AgentMessage message = userMessage(trailing);
+  /** Derives the initial Session name from the user message's first nonblank text. */
+  static String initialSessionName(NewThreadCommand command, UUID sessionId) {
+    AgentMessage message = ((UserMessageCommandPayload) command.payload()).message();
     for (AgentMessageContent content : message.contents()) {
       if (content instanceof TextMessageContent text) {
         String name = Names.sessionNameFromUserText(text.text());
@@ -262,10 +274,16 @@ final class ThreadCreations {
     return Names.defaultSessionName(sessionId);
   }
 
-  private static AgentMessage userMessage(NewThreadCommand command) {
-    if (command.payload() instanceof UserMessageCommandPayload payload) {
-      return payload.message();
+  static ThreadCommandPayload prepareInput(
+      AcceptancePreflight preflight, Session session, NewThreadCommand command) {
+    ThreadCommandPayload prepared = preflight.prepare(session, command.payload());
+    if (prepared == null) {
+      throw new IllegalStateException("command preflight returned null");
     }
-    return ((CustomMessageCommandPayload) command.payload()).message();
+    return prepared;
+  }
+
+  private static Session session(HarnessStore.Transaction tx, ThreadState thread) {
+    return tx.sessions().find(thread.sessionId()).orElseThrow();
   }
 }

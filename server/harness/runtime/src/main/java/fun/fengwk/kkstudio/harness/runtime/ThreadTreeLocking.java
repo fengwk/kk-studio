@@ -21,25 +21,14 @@ import java.util.UUID;
  */
 final class ThreadTreeLocking {
 
-  /** 已锁定的锚点祖先链与其行状态；{@code chain} 保持祖先到锚点的顺序。 */
-  static final class LockedAncestors {
-    final List<UUID> chain;
-    final Map<UUID, ThreadState> threads;
-
-    LockedAncestors(List<UUID> chain, Map<UUID, ThreadState> threads) {
-      this.chain = chain;
-      this.threads = threads;
-    }
-  }
-
   private ThreadTreeLocking() {}
 
   /**
-   * 锁定 {@code anchorThreadId} 所在的整棵树、其祖先链，以及调用方额外声明、必须同属该锚点的 Thread id。
+   * 锁定 {@code anchorThreadId} 所在的整棵树、其祖先链，以及调用方额外声明、必须同属该锚点的 Thread id，返回按 id 索引的已锁定行。
    *
    * @param anchorIsParent 为 true 时锚点必须是仍然存在的父 Thread，缺失按 join parent 语义拒绝
    */
-  static LockedAncestors lockTreeAndAncestors(
+  static Map<UUID, ThreadState> lockTreeAndAncestors(
       HarnessStore.Transaction tx,
       UUID anchorThreadId,
       boolean anchorIsParent,
@@ -52,7 +41,7 @@ final class ThreadTreeLocking {
     Set<UUID> allThreadIds =
         collectLockedThreadIds(tx, anchorThreadId, anchorIsParent, chain, additionalThreadIds);
     lockSessions(tx, allThreadIds, chain, anchorIsParent);
-    return new LockedAncestors(chain, lockThreads(tx, allThreadIds, chain, anchorIsParent));
+    return lockThreads(tx, allThreadIds, chain, anchorIsParent);
   }
 
   private static void lockTree(

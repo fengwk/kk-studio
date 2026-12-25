@@ -229,9 +229,9 @@ class PostgresqlHarnessStoreConcurrencyTest {
   }
 
   /**
-   * 同一 Session 内的两个 sibling Thread：acceptCommands 的锁序是 Session KEY SHARE -&gt; Thread FOR UPDATE。
-   * KEY SHARE 锁彼此兼容，因此两个事务能同时持有同一 Session 的 KEY SHARE 与各自 Thread 的 FOR UPDATE 锁 —— 证明 sibling
-   * acceptance 不会被 Session 级锁串行化（若误用 FOR UPDATE 锁 Session，第二个事务会在此处死等而非双方都到达 barrier）。
+   * 同一 Session 内的两个 sibling Thread：输入接受的锁序是 Session KEY SHARE -&gt; Thread FOR UPDATE。 KEY SHARE
+   * 锁彼此兼容，因此两个事务能同时持有同一 Session 的 KEY SHARE 与各自 Thread 的 FOR UPDATE 锁 —— 证明 sibling acceptance 不会被
+   * Session 级锁串行化（若误用 FOR UPDATE 锁 Session，第二个事务会在此处死等而非双方都到达 barrier）。
    */
   @Test
   void siblingThreadsKeyShareTheSameSessionAndLockTheirOwnThreadsConcurrently() throws Exception {

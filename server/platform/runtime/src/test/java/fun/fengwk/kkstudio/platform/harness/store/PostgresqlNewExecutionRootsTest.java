@@ -120,9 +120,9 @@ class PostgresqlNewExecutionRootsTest {
     var placementCalls = new AtomicInteger();
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
-        (session, commands, entries) -> {
+        (session, input) -> {
           preflightCalls.incrementAndGet();
-          return commands;
+          return input;
         };
     var created =
         runtime.createSession(
@@ -146,7 +146,7 @@ class PostgresqlNewExecutionRootsTest {
             id -> {
               throw new AssertionError("creation replay must not insert placement");
             },
-            (session, commands, entries) -> {
+            (session, input) -> {
               throw new AssertionError("creation replay must not run preflight");
             });
     assertEquals(created, replay);
@@ -188,9 +188,9 @@ class PostgresqlNewExecutionRootsTest {
     var opening = opening(new UUID(3, 4), "opening branch");
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
-        (session, commands, entries) -> {
+        (session, input) -> {
           preflightCalls.incrementAndGet();
-          return commands;
+          return input;
         };
 
     var stale =
@@ -218,7 +218,7 @@ class PostgresqlNewExecutionRootsTest {
             targetThreadId,
             "historical",
             opening,
-            (session, commands, entries) -> {
+            (session, input) -> {
               throw new AssertionError("creation replay must not run preflight");
             });
 

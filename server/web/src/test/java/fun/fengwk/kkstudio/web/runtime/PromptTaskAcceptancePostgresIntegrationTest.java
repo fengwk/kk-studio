@@ -39,9 +39,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -59,6 +57,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -822,9 +821,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 new PluginPromptContent.Text(PROMPT_TEXT), new PluginPromptContent.Media(staged)));
     UUID sessionId = readSessionId(taskId);
 
-    // 持久命令只含 durable-safe 文本与媒体占位，因此可从暂存句柄重建同一条命令并精确比对身份。
+    // 原始输入含 durable-safe 文本与媒体占位，因此可从暂存句柄重建同一原始请求并精确比对指纹。
     NewThreadCommand durable = durablePromptCommand(staged, taskId);
-    AcceptedCommands replayed =
+    ThreadState before = runtime.findThreadState(taskId).orElseThrow();
+    ThreadState replayed =
         runtime.spawn(
             taskSpawnRequest(
                 sessionId,
@@ -833,8 +833,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 durable),
             failIfPromptPreflightRuns());
 
-    assertTrue(
-        replayed.replayed(), "the same prompt command must replay instead of writing new rows");
+    assertEquals(
+        before, replayed, "the same prompt command must replay without touching the Thread row");
     // 回放不重复消费：命令、Session 引用、上传归属都保持接受时的唯一状态。
     assertEquals(1, count("harness_thread", "id", taskId));
     assertEquals(1, count("harness_thread_command", "thread_id", taskId));
@@ -886,9 +886,9 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                         + ">")));
     NewThreadCommand rebuilt =
         new NewThreadCommand(
-            new CustomMessageCommandPayload(message),
+            new UserMessageCommandPayload(message),
             idempotencyKey,
-            ThreadCommandPayloadJsonCodec.requestHash(new CustomMessageCommandPayload(message)));
+            ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)));
     assertEquals(
         durableRequestHash,
         rebuilt.requestHash(),
@@ -897,7 +897,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   private static AcceptancePreflight failIfPromptPreflightRuns() {
-    return (session, commands, copiedEntries) -> {
+    return (session, input) -> {
       throw new IllegalStateException("a replayed prompt must not run its acceptance preflight");
     };
   }
@@ -909,11 +909,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         taskId,
         sessionId,
         settings,
-        List.of(command),
+        command,
         null,
         null,
         null,
-        false,
         ThreadConstraints.NONE,
         ThreadKind.PLUGIN_TASK,
         JoinDelivery.RECEIPT_ONLY,

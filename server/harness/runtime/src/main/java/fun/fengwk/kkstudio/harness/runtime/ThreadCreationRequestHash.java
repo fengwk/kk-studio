@@ -4,7 +4,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -17,17 +16,14 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * 服务端 creation request hash：NEW_SESSION / NEW_THREAD 初始创建请求在持久化 Thread 上的 64 位小写 SHA-256 身份键。
+ * 服务端 creation request hash：新建 Thread 初始创建请求在持久化 Thread 上的 64 位小写 SHA-256 身份键。
  *
- * <p>哈希覆盖 target 语义、预分配 ID（session/thread/start entry）、NEW_SESSION 的 root settings + parent + YOLO
- * policy，以及 ordered {@code (idempotencyKey, requestHash)} 对；同一 raw 请求永远得到同一 hash，不同内容（含 id
- * 或命令顺序变化）得到不同 hash。YOLO 只包含创建请求携带的执行根开关（子代理恒为 false，其执行根由不可变父关系决定）；根后续 toggle 不改变既有创建请求的身份。该 hash
- * 只作持久化身份键，不对产品 DTO 暴露。
+ * <p>哈希覆盖 target 语义、预分配 ID（session/thread/start entry）、root settings、parent、kind、约束，以及首条命令的 {@code
+ * (idempotencyKey, requestHash)}；同一请求永远得到同一 hash，不同内容得到不同 hash。该 hash 只作持久化身份键，不对产品 DTO 暴露。
  */
 public final class ThreadCreationRequestHash {
 
@@ -36,16 +32,15 @@ public final class ThreadCreationRequestHash {
 
   private ThreadCreationRequestHash() {}
 
-  /** 计算 NEW_SESSION target 的 creation request hash。 */
+  /** 计算新建 Thread 创建请求的 creation request hash。 */
   public static String forNewSession(
       UUID sessionId,
       UUID threadId,
       BranchSettings rootSettings,
       UUID parentThreadId,
-      boolean yoloEnabled,
       ThreadKind kind,
       ThreadConstraints constraints,
-      List<NewThreadCommand> commands) {
+      NewThreadCommand command) {
     ObjectNode envelope = envelope("NEW_SESSION");
     envelope.put("sessionId", requireId(sessionId, "sessionId").toString());
     envelope.put("threadId", requireId(threadId, "threadId").toString());
@@ -55,10 +50,9 @@ public final class ThreadCreationRequestHash {
     } else {
       envelope.put("parentThreadId", parentThreadId.toString());
     }
-    envelope.put("yoloEnabled", yoloEnabled);
     envelope.put("kind", requireNonNull(kind, "kind").name());
     envelope.set("constraints", constraintsNode(constraints));
-    envelope.set("commands", commandsNode(commands));
+    envelope.set("command", commandNode(command));
     return digest(envelope);
   }
 
@@ -80,20 +74,18 @@ public final class ThreadCreationRequestHash {
       UUID threadId,
       UUID parentThreadId,
       BranchSettings settings,
-      boolean yoloEnabled,
       ThreadKind kind,
       ThreadConstraints constraints,
-      List<NewThreadCommand> commands) {
+      NewThreadCommand command) {
     ObjectNode envelope = envelope("SAME_SESSION_BRANCH");
     envelope.put("sessionId", requireId(sessionId, "sessionId").toString());
     envelope.put("startEntryId", requireId(startEntryId, "startEntryId").toString());
     envelope.put("threadId", requireId(threadId, "threadId").toString());
     envelope.put("parentThreadId", requireId(parentThreadId, "parentThreadId").toString());
     envelope.set("settings", rootNode(settings));
-    envelope.put("yoloEnabled", yoloEnabled);
     envelope.put("kind", requireNonNull(kind, "kind").name());
     envelope.set("constraints", constraintsNode(constraints));
-    envelope.set("commands", commandsNode(commands));
+    envelope.set("command", commandNode(command));
     return digest(envelope);
   }
 
@@ -127,17 +119,12 @@ public final class ThreadCreationRequestHash {
     return node;
   }
 
-  private static ArrayNode commandsNode(List<NewThreadCommand> commands) {
-    requireNonNull(commands, "commands");
-    ArrayNode node = NODES.arrayNode();
-    for (NewThreadCommand command : commands) {
-      Objects.requireNonNull(command, "commands[]");
-      ObjectNode entry = NODES.objectNode();
-      entry.put("idempotencyKey", command.idempotencyKey().toString());
-      entry.put("requestHash", command.requestHash());
-      node.add(entry);
-    }
-    return node;
+  private static ObjectNode commandNode(NewThreadCommand command) {
+    Objects.requireNonNull(command, "command");
+    ObjectNode entry = NODES.objectNode();
+    entry.put("idempotencyKey", command.idempotencyKey().toString());
+    entry.put("requestHash", command.requestHash());
+    return entry;
   }
 
   private static String digest(ObjectNode envelope) {

@@ -265,8 +265,8 @@ class HarnessAccountEligibilityPostgresTest {
               var current = tx.threads().find(root).orElseThrow();
               tx.threads()
                   .update(
-                      current.reserveCommandSequencesAndSetControl(
-                          1, ThreadExecutionControl.STOPPED, tx.now()));
+                      StoreTestSupport.withReservedSequences(
+                          current, 1, ThreadExecutionControl.STOPPED, tx.now()));
             }
             return null;
           });
@@ -279,8 +279,8 @@ class HarnessAccountEligibilityPostgresTest {
             var sequence = thread.nextCommandSequence();
             tx.threads()
                 .update(
-                    thread.reserveCommandSequencesAndSetControl(
-                        1, thread.executionControl(), tx.now()));
+                    StoreTestSupport.withReservedSequences(
+                        thread, 1, thread.executionControl(), tx.now()));
             tx.commands()
                 .insert(
                     List.of(

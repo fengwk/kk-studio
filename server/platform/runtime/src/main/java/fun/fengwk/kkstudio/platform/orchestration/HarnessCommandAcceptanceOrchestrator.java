@@ -9,8 +9,10 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -26,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Harness 命令接受与用户消息内容物化的事务边界。
@@ -106,6 +109,7 @@ public class HarnessCommandAcceptanceOrchestrator {
               placement.environmentId(),
               placement.cwd());
     }
+    final Binding openingBinding = binding;
     return requireRuntime()
         .createSession(
             sessionId,
@@ -114,7 +118,9 @@ public class HarnessCommandAcceptanceOrchestrator {
             initialSettings,
             firstTurn,
             insertPlacement,
-            openingPreflight(firstTurn, protocolMaxImages, binding));
+            firstTurn == null
+                ? AcceptancePreflight.IDENTITY
+                : preflight(firstTurn.actorId(), ignored -> openingBinding, protocolMaxImages));
   }
 
   /** Joins the product transaction and copies only visible history into the new session. */
@@ -162,34 +168,12 @@ public class HarnessCommandAcceptanceOrchestrator {
             threadId,
             name,
             firstTurn,
-            (session, commands, copiedEntries) ->
-                contentPreparer.prepare(
-                    firstTurn.actorId(),
-                    session.id(),
-                    TempMessageAttachments.consume(
-                        tempReceipts,
-                        commands,
-                        session.id(),
-                        () ->
-                            sessionBinding(
-                                firstTurn.actorId(),
-                                session.id(),
-                                firstTurn.placement(),
-                                firstTurn.spaceId())),
-                    protocolMaxImages));
-  }
-
-  private AcceptancePreflight openingPreflight(
-      OpeningTurn firstTurn, Integer protocolMaxImages, Binding tempBinding) {
-    return firstTurn == null
-        ? AcceptancePreflight.IDENTITY
-        : (session, commands, copiedEntries) ->
-            contentPreparer.prepare(
+            preflight(
                 firstTurn.actorId(),
-                session.id(),
-                TempMessageAttachments.consume(
-                    tempReceipts, commands, session.id(), () -> tempBinding),
-                protocolMaxImages);
+                sid ->
+                    sessionBinding(
+                        firstTurn.actorId(), sid, firstTurn.placement(), firstTurn.spaceId()),
+                protocolMaxImages));
   }
 
   /**
@@ -202,16 +186,33 @@ public class HarnessCommandAcceptanceOrchestrator {
     return requireRuntime()
         .submitTurn(
             command,
-            (session, commands, copiedEntries) ->
-                contentPreparer.prepare(
-                    command.actorId(),
-                    session.id(),
-                    TempMessageAttachments.consume(
-                        tempReceipts,
-                        commands,
-                        session.id(),
-                        () -> turnBinding(command, session.id(), appendTarget)),
-                    protocolMaxImages));
+            preflight(
+                command.actorId(),
+                sid -> turnBinding(command, sid, appendTarget),
+                protocolMaxImages));
+  }
+
+  private AcceptancePreflight preflight(
+      UUID actorId, Function<UUID, Binding> bindingBySession, Integer protocolMaxImages) {
+    return (session, input) -> {
+      if (!(input instanceof UserMessageCommandPayload user)) {
+        return input;
+      }
+      AgentMessage resolved =
+          TempMessageAttachments.consume(
+              tempReceipts,
+              user.message(),
+              session.id(),
+              () -> bindingBySession.apply(session.id()));
+      AgentMessage prepared =
+          contentPreparer.prepare(actorId, session.id(), resolved, protocolMaxImages);
+      return new UserMessageCommandPayload(
+          prepared,
+          user.identity(),
+          user.appendToTurnId(),
+          user.settings(),
+          user.preparationJson());
+    };
   }
 
   private static Binding turnBinding(

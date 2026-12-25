@@ -790,15 +790,10 @@ class ThreadStateTest {
     ThreadState stored =
         state(id(7), null, id(42), false, ThreadExecutionControl.RUNNABLE, 3L, 5L, CREATED);
 
-    ThreadState reserved =
-        stored.reserveCommandSequencesAndSetControl(2, ThreadExecutionControl.RUNNABLE, CREATED);
-    assertEquals(5L, reserved.nextCommandSequence());
+    ThreadState reserved = stored.acceptInput(false, CREATED);
+    assertEquals(4L, reserved.nextCommandSequence());
     assertEquals(6L, reserved.version());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            stored.reserveCommandSequencesAndSetControl(
-                0, ThreadExecutionControl.RUNNABLE, CREATED));
+    assertEquals(ThreadExecutionControl.RUNNABLE, reserved.executionControl());
 
     ThreadState advanced = stored.advanceHeadAndInputThroughSequence(id(43), 1L, CREATED);
     assertEquals(id(43), advanced.headEntryId());
@@ -820,6 +815,25 @@ class ThreadStateTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> stored.reserveCommandSequencesAdvanceHeadAndInput(1, id(43), -1L, CREATED));
+  }
+
+  @Test
+  void acceptInputClearsYoloOnlyOnRootAndResumesStoppedTargets() {
+    ThreadState stoppedRoot =
+        state(id(7), null, id(42), true, ThreadExecutionControl.STOPPED, 2L, 5L, CREATED);
+    ThreadState cleared = stoppedRoot.acceptInput(true, CREATED.plusSeconds(1));
+    assertEquals(ThreadExecutionControl.RUNNABLE, cleared.executionControl());
+    assertFalse(cleared.yoloEnabled());
+    assertEquals(3L, cleared.nextCommandSequence());
+    assertEquals(6L, cleared.version());
+
+    ThreadState stoppedChild =
+        state(id(8), id(7), id(42), false, ThreadExecutionControl.STOPPED, 2L, 5L, CREATED);
+    ThreadState resumedChild = stoppedChild.acceptInput(false, CREATED.plusSeconds(1));
+    assertEquals(ThreadExecutionControl.RUNNABLE, resumedChild.executionControl());
+    assertEquals(3L, resumedChild.nextCommandSequence());
+    assertEquals(6L, resumedChild.version());
+    assertThrows(IllegalArgumentException.class, () -> stoppedChild.acceptInput(true, CREATED));
   }
 
   @Test

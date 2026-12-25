@@ -405,8 +405,8 @@ class PostgresqlHarnessExecutionLookupTest {
           var thread = tx.threads().lock(stopped.threadId()).orElseThrow();
           tx.threads()
               .update(
-                  thread.reserveCommandSequencesAndSetControl(
-                      1, ThreadExecutionControl.STOPPED, tx.now()));
+                  StoreTestSupport.withReservedSequences(
+                      thread, 1, ThreadExecutionControl.STOPPED, tx.now()));
           return null;
         });
     assertTrue(runtime.findActiveExecution(stopped.remoteId()).isEmpty());
@@ -496,8 +496,8 @@ class PostgresqlHarnessExecutionLookupTest {
           var thread = tx.threads().lock(local.threadId()).orElseThrow();
           tx.threads()
               .update(
-                  thread.reserveCommandSequencesAndSetControl(
-                      1, ThreadExecutionControl.STOPPED, tx.now()));
+                  StoreTestSupport.withReservedSequences(
+                      thread, 1, ThreadExecutionControl.STOPPED, tx.now()));
           return null;
         });
     assertTrue(runtime.findActiveExecution(local.id()).isEmpty());

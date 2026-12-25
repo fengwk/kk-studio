@@ -8,20 +8,12 @@ import java.util.UUID;
  *
  * <p>接受即返回，调用方（task Tool）立即回执 {@code thread_id + accepted}，不等待结果。真正的完成结果由运行时在子线程结清后作为父线程的 一条独立消息交付。
  *
- * @param childSessionId 子 Session UUID
  * @param childThreadId 子 Thread UUID（父调用后续用它继续该子执行）
- * @param replayed 该次接受是否命中了同 invocation 的既有持久记录（幂等重试）
  */
 public record SubagentTaskAcceptance(
-    UUID childSessionId,
-    UUID childThreadId,
-    boolean replayed,
-    UUID jobId,
-    String title,
-    boolean appended) {
+    UUID childThreadId, UUID jobId, String title, boolean appended) {
 
   public SubagentTaskAcceptance {
-    Objects.requireNonNull(childSessionId, "childSessionId");
     Objects.requireNonNull(childThreadId, "childThreadId");
   }
 }

@@ -6,12 +6,10 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -24,7 +22,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -49,7 +46,7 @@ class HarnessRuntimeYoloPolicyTest {
   void childSessionCreationInheritsTheExecutionRoot() {
     HarnessRuntimeTestSupport.Baseline root = HarnessRuntimeTestSupport.seedBaseline(store);
 
-    AcceptedCommands child =
+    ThreadState child =
         acceptAndJoin(
             runtime,
             childSession(root.threadId(), TestIds.id(101), TestIds.id(102)),
@@ -61,8 +58,8 @@ class HarnessRuntimeYoloPolicyTest {
 
     acceptAndJoin(
         runtime,
-        childSession(child.thread().id(), TestIds.id(103), TestIds.id(104)),
-        join(TestIds.id(1002), child.thread().id(), child.thread().headEntryId()),
+        childSession(child.id(), TestIds.id(103), TestIds.id(104)),
+        join(TestIds.id(1002), child.id(), child.headEntryId()),
         AcceptancePreflight.IDENTITY);
     ThreadState grandChildThread = thread(TestIds.id(104));
     // 孙代记录执行根，而不是它的直接父（中间节点）。
@@ -112,7 +109,7 @@ class HarnessRuntimeYoloPolicyTest {
     Child command = childSession(root.threadId(), TestIds.id(301), TestIds.id(302));
     Ticket ticket = join(TestIds.id(3001), root.threadId(), root.rootEntryId());
 
-    AcceptedCommands first = acceptAndJoin(runtime, command, ticket, AcceptancePreflight.IDENTITY);
+    ThreadState first = acceptAndJoin(runtime, command, ticket, AcceptancePreflight.IDENTITY);
     ThreadState created = thread(TestIds.id(302));
     String creationHash = created.creationRequestHash();
     long childVersion = created.version();
@@ -121,9 +118,8 @@ class HarnessRuntimeYoloPolicyTest {
     runtime.setTurnYolo(root.threadId(), admitted.turnId(), TestIds.id(700), true);
     assertEquals(rootVersionBefore + 1, thread(root.threadId()).version());
 
-    AcceptedCommands replay = acceptAndJoin(runtime, command, ticket, AcceptancePreflight.IDENTITY);
-    assertTrue(replay.replayed());
-    assertEquals(first.thread().id(), replay.thread().id());
+    ThreadState replay = acceptAndJoin(runtime, command, ticket, AcceptancePreflight.IDENTITY);
+    assertEquals(first, replay);
     ThreadState replayed = thread(TestIds.id(302));
     assertEquals(root.threadId(), replayed.rootThreadId());
     assertEquals(creationHash, replayed.creationRequestHash());
@@ -135,7 +131,7 @@ class HarnessRuntimeYoloPolicyTest {
         sessionId,
         threadId,
         parentThreadId,
-        List.of(userMessageCommand(TestIds.id(parentThreadId.hashCode()), "child work")));
+        userMessageCommand(TestIds.id(parentThreadId.hashCode()), "child work"));
   }
 
   private static Ticket join(UUID invocationId, UUID parentThreadId, UUID parentHead) {

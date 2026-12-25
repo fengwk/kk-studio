@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -163,8 +164,8 @@ class ManualCompactionLifecycleRegressionTest {
           var child = tx.threads().lock(baseline.childThreadId()).orElseThrow();
           tx.threads()
               .update(
-                  child.reserveCommandSequencesAndSetControl(
-                      1, ThreadExecutionControl.STOPPED, NOW));
+                  StoreTestSupport.withReservedSequences(
+                      child, 1, ThreadExecutionControl.STOPPED, NOW));
           return null;
         });
 

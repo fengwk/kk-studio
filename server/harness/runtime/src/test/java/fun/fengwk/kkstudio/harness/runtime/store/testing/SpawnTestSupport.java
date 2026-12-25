@@ -1,20 +1,19 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -87,98 +86,80 @@ public final class SpawnTestSupport {
   }
 
   /** 新建子 Thread 的来源。 */
-  public record Child(UUID session, UUID thread, UUID parent, List<NewThreadCommand> commands) {}
+  public record Child(UUID session, UUID thread, UUID parent, NewThreadCommand command) {}
 
   public static Child child(int session, int thread, UUID parent) {
     return new Child(
         TestIds.id(session),
         TestIds.id(thread),
         parent,
-        List.of(
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user("prompt")),
-                TestIds.id(session + 1000),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new UserMessageCommandPayload(AgentMessage.user("prompt"))))));
+        new NewThreadCommand(
+            new UserMessageCommandPayload(AgentMessage.user("prompt")),
+            TestIds.id(session + 1000),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(AgentMessage.user("prompt")))));
   }
 
   private static BranchSettings defaultSettings() {
     return StoreTestSupport.branchSettings();
   }
 
-  public static AcceptedCommands acceptAndJoin(
+  public static ThreadState acceptAndJoin(
       HarnessRuntime runtime,
       Child source,
       BranchSettings settings,
       Ticket ticket,
       AcceptancePreflight preflight) {
     return runtime.spawn(
-        request(
-            source.thread(), source.session(), settings, source.commands(), null, false, ticket),
-        (session, commands, copied) ->
-            preflight.prepare(session, commands, copied).stream()
-                .map(
-                    command ->
-                        command.payload() instanceof UserMessageCommandPayload message
-                                && message.identity() == null
-                            ? command.withPayload(
-                                new UserMessageCommandPayload(
-                                    message.message(),
-                                    TurnControlCommands.identity(
-                                        command.idempotencyKey(),
-                                        source.thread(),
-                                        source.thread(),
-                                        settings),
-                                    null,
-                                    null,
-                                    null))
-                            : command)
-                .toList());
+        request(source.thread(), source.session(), settings, source.command(), null, ticket),
+        (session, input) -> {
+          ThreadCommandPayload prepared = preflight.prepare(session, input);
+          if (prepared instanceof UserMessageCommandPayload message && message.identity() == null) {
+            return new UserMessageCommandPayload(
+                message.message(),
+                TurnControlCommands.identity(
+                    source.thread(), source.thread(), source.thread(), settings),
+                null,
+                null,
+                null);
+          }
+          return prepared;
+        });
   }
 
-  public static AcceptedCommands acceptAndJoin(
+  public static ThreadState acceptAndJoin(
       HarnessRuntime runtime, Child source, Ticket ticket, AcceptancePreflight preflight) {
     return acceptAndJoin(runtime, source, defaultSettings(), ticket, preflight);
   }
 
-  /** Accepts a ticketed batch on an existing Thread. */
-  public static AcceptedCommands acceptAndJoin(
+  /** Accepts a ticketed input on an existing Thread through spawn continuation. */
+  public static ThreadState acceptAndJoin(
       HarnessRuntime runtime,
-      AcceptCommandsCommand source,
+      UUID threadId,
+      NewThreadCommand command,
+      SpawnRequest.Continuation continuation,
       Ticket ticket,
       AcceptancePreflight preflight) {
-    var target = source.target();
     return runtime.spawn(
-        request(
-            target.threadId(),
-            null,
-            defaultSettings(),
-            source.commands(),
-            new SpawnRequest.Continuation(
-                target.expectedHeadEntryId(), target.expectedNextCommandSequence()),
-            false,
-            ticket),
-        preflight);
+        request(threadId, null, defaultSettings(), command, continuation, ticket), preflight);
   }
 
   public static SpawnRequest request(
       UUID threadId,
       UUID sessionId,
       BranchSettings settings,
-      List<NewThreadCommand> commands,
+      NewThreadCommand command,
       SpawnRequest.Continuation continuation,
-      boolean yoloEnabled,
       Ticket ticket) {
     boolean subagent = ticket.delivery() == JoinDelivery.NOTIFY_PARENT;
     return new SpawnRequest(
         threadId,
         sessionId,
         settings,
-        commands,
+        command,
         ticket.parentThreadId(),
         subagent ? ticket.parentHeadEntryId() : null,
         continuation,
-        yoloEnabled,
         ThreadConstraints.NONE,
         ticket.delivery() == JoinDelivery.SETTLE_OWNER_TURN
             ? ThreadKind.COMPACTION

@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TempFileMessageContent;
@@ -10,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
-import java.util.List;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -19,26 +16,22 @@ import java.util.function.Supplier;
 final class TempMessageAttachments {
   private TempMessageAttachments() {}
 
-  static List<NewThreadCommand> consume(
+  static AgentMessage consume(
       TempUploadReceiptService store,
-      List<NewThreadCommand> commands,
+      AgentMessage message,
       UUID sessionId,
       Supplier<Binding> target) {
     var resolved = new TreeMap<UUID, TempFileMessageContent>();
-    for (var command : commands) {
-      if (command.payload() instanceof UserMessageCommandPayload user) {
-        for (var content : user.message().contents()) {
-          if (content instanceof TempReceiptMessageContent receipt) {
-            if (resolved.containsKey(receipt.receiptId())) {
-              throw DomainException.validation("contents", "Duplicate Temp attachment receipt");
-            }
-            resolved.put(receipt.receiptId(), null);
-          }
+    for (var content : message.contents()) {
+      if (content instanceof TempReceiptMessageContent receipt) {
+        if (resolved.containsKey(receipt.receiptId())) {
+          throw DomainException.validation("contents", "Duplicate Temp attachment receipt");
         }
+        resolved.put(receipt.receiptId(), null);
       }
     }
     if (resolved.isEmpty()) {
-      return commands;
+      return message;
     }
     Binding binding = target.get();
     if (binding == null) {
@@ -50,23 +43,14 @@ final class TempMessageAttachments {
           var ref = store.consume(id, binding, sessionId);
           return new TempFileMessageContent(id, ref.filename(), ref.relativePath());
         });
-    return commands.stream()
-        .map(
-            command -> {
-              if (!(command.payload() instanceof UserMessageCommandPayload user)) {
-                return command;
-              }
-              var contents =
-                  user.message().contents().stream()
-                      .<AgentMessageContent>map(
-                          content ->
-                              content instanceof TempReceiptMessageContent receipt
-                                  ? resolved.get(receipt.receiptId())
-                                  : content)
-                      .toList();
-              return command.withPayload(
-                  new UserMessageCommandPayload(new AgentMessage(user.message().role(), contents)));
-            })
-        .toList();
+    return new AgentMessage(
+        message.role(),
+        message.contents().stream()
+            .<AgentMessageContent>map(
+                content ->
+                    content instanceof TempReceiptMessageContent receipt
+                        ? resolved.get(receipt.receiptId())
+                        : content)
+            .toList());
   }
 }

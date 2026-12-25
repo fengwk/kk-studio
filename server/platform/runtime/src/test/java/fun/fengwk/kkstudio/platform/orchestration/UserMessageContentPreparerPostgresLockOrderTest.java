@@ -13,12 +13,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
@@ -89,33 +86,27 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
       int blockerPid = backendPid(blocker);
       lockRow(blocker, "select id from storage_upload where id = ? for update", a2.uploadId());
 
-      Future<List<NewThreadCommand>> txA =
+      Future<AgentMessage> txA =
           executor.submit(
               () ->
                   transactions.execute(
                       status ->
                           preparer.prepare(
-                              userA,
-                              sessionA,
-                              List.of(message(a1.uploadId(), a2.uploadId())),
-                              null)));
+                              userA, sessionA, message(a1.uploadId(), a2.uploadId()), null)));
       int txAPid = awaitBlockedBy(blockerPid, "from storage_upload");
 
-      Future<List<NewThreadCommand>> txB =
+      Future<AgentMessage> txB =
           executor.submit(
               () ->
                   transactions.execute(
                       status ->
                           preparer.prepare(
-                              userB,
-                              sessionB,
-                              List.of(message(b1.uploadId(), b2.uploadId())),
-                              null)));
+                              userB, sessionB, message(b1.uploadId(), b2.uploadId()), null)));
       awaitDoneOrBlockedBy(txAPid, txB);
 
       blocker.rollback();
-      List<NewThreadCommand> preparedA = await(txA);
-      List<NewThreadCommand> preparedB = await(txB);
+      AgentMessage preparedA = await(txA);
+      AgentMessage preparedB = await(txB);
       assertEquals(2, messageContents(preparedA).size());
       assertEquals(2, messageContents(preparedB).size());
       assertEquals(2L, refCount(a1.blobId()));
@@ -123,7 +114,7 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
     }
   }
 
-  private List<NewThreadCommand> await(Future<List<NewThreadCommand>> future) throws Exception {
+  private AgentMessage await(Future<AgentMessage> future) throws Exception {
     try {
       return future.get(WAIT_SECONDS, TimeUnit.SECONDS);
     } catch (ExecutionException failure) {
@@ -135,20 +126,16 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
     }
   }
 
-  private static List<?> messageContents(List<NewThreadCommand> commands) {
-    return ((UserMessageCommandPayload) commands.getFirst().payload()).message().contents();
+  private static List<?> messageContents(AgentMessage message) {
+    return message.contents();
   }
 
-  private static NewThreadCommand message(UUID firstUpload, UUID secondUpload) {
-    UserMessageCommandPayload payload =
-        new UserMessageCommandPayload(
-            new AgentMessage(
-                AgentMessageRole.USER,
-                List.of(
-                    new AttachmentMessageContent(firstUpload, null),
-                    new AttachmentMessageContent(secondUpload, null))));
-    return new NewThreadCommand(
-        payload, UUID.randomUUID(), ThreadCommandPayloadJsonCodec.requestHash(payload));
+  private static AgentMessage message(UUID firstUpload, UUID secondUpload) {
+    return new AgentMessage(
+        AgentMessageRole.USER,
+        List.of(
+            new AttachmentMessageContent(firstUpload, null),
+            new AttachmentMessageContent(secondUpload, null)));
   }
 
   private UUID seedSession() {

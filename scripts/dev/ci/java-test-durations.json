@@ -664,7 +664,6 @@
   "fun.fengwk.kkstudio.platform.harness.store.HarnessActorThreadServicePostgresTest": 4.966,
   "fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQueryPostgresTest": 2.388,
   "fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQueryPostgresTest": 0.589,
-  "fun.fengwk.kkstudio.platform.harness.store.PostgresqlAcceptCommandsRootQueryTest": 0.17,
   "fun.fengwk.kkstudio.platform.harness.store.PostgresqlAssistantErrorSettlementTest": 1.514,
   "fun.fengwk.kkstudio.platform.harness.store.PostgresqlBranchSettingsQueryTest": 0.206,
   "fun.fengwk.kkstudio.platform.harness.store.PostgresqlCommandSubmitterTest": 1.588,

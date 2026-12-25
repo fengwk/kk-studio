@@ -40,9 +40,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
@@ -357,11 +354,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             childThreadId,
             childSessionId,
             new BranchSettings(childSnapshot.agentId(), childSnapshot.executionOverride()),
-            List.of(identifiedChildPrompt),
+            identifiedChildPrompt,
             parentThreadId,
             headEntryId(parentThreadId),
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
@@ -394,11 +390,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             UUID.randomUUID(),
             new BranchSettings(
                 grandchildSnapshot.agentId(), grandchildSnapshot.executionOverride()),
-            List.of(grandchildPrompt),
+            grandchildPrompt,
             childThreadId,
             headEntryId(childThreadId),
             null,
-            false,
             ThreadConstraints.NONE,
             ThreadKind.SUBAGENT,
             JoinDelivery.NOTIFY_PARENT,
@@ -630,10 +625,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             MAX_DEPTH);
 
     ExecutorService pool = Executors.newFixedThreadPool(2);
-    List<AcceptedCommands> outcomes;
+    List<ThreadState> outcomes;
     try {
       CountDownLatch start = new CountDownLatch(1);
-      Callable<AcceptedCommands> acceptance =
+      Callable<ThreadState> acceptance =
           () -> {
             start.await();
             try {
@@ -643,8 +638,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               return null;
             }
           };
-      Future<AcceptedCommands> first = pool.submit(acceptance);
-      Future<AcceptedCommands> second = pool.submit(acceptance);
+      Future<ThreadState> first = pool.submit(acceptance);
+      Future<ThreadState> second = pool.submit(acceptance);
       start.countDown();
       // 败者可能返回 null（整体回滚），因此这里用允许 null 的集合。
       outcomes = new ArrayList<>(2);
@@ -665,9 +660,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(1, commandsOf(parentThreadId).size());
 
     // 已提交后的顺序重放：同一请求（同一 target/命令/幂等键 + 同一 join 身份）必须精确重放，不再创建任何事实。
-    AcceptedCommands replay = runtime.spawn(request, AcceptancePreflight.IDENTITY);
-    assertTrue(replay.replayed(), "a committed duplicate acceptance must replay");
-    assertEquals(childThreadId, replay.thread().id());
+    ThreadState replay = runtime.spawn(request, AcceptancePreflight.IDENTITY);
+    assertEquals(
+        threadState(childThreadId), replay, "a committed duplicate acceptance must not write");
     assertEquals(1, count("harness_session", "id", childSessionId));
     assertEquals(1, count("harness_thread", "id", childThreadId));
     assertEquals(1, count("harness_thread_command", "thread_id", childThreadId));
@@ -836,7 +831,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID childSessionId = UUID.randomUUID();
     UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    AcceptedCommands accepted =
+    ThreadState accepted =
         acceptChildSession(
             childSessionId,
             childThreadId,
@@ -846,7 +841,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             "child work");
 
     // 没有任何后台推进：子执行仍停在 ROOT，只有 durable 事实（command/join/work）。
-    assertEquals(accepted.thread().headEntryId(), threadState(childThreadId).headEntryId());
+    assertEquals(accepted.headEntryId(), threadState(childThreadId).headEntryId());
     assertEquals(1, commandsOf(childThreadId).size());
     assertTrue(hasWork(WorkTargetType.THREAD, childThreadId));
     assertTrue(runtime.projectJoinReceipt(invocationId).isEmpty());
@@ -911,25 +906,26 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(invocationId, delivered.getFirst().idempotencyKey());
     assertTrue(resultMessageText(delivered.getFirst()).contains("ACK:child work"));
 
-    // 子 Thread 被直接继续使用：Thread/owner API 不因 join 已存在或已交付而被门禁拦住。
+    // 子 Thread 已收敛后经真实续用入口继续：创建新 Job，但旧 Join 与冻结 receipt 不被改写。
     UUID childHead = headEntryId(childThreadId);
-    AcceptedCommands followUp =
-        acceptOnThread(childThreadId, promptCommand(UUID.randomUUID(), "follow-up"));
-    assertFalse(followUp.replayed());
+    UUID followUpJobId = acceptOnThread(childThreadId, "follow-up");
+    assertNotEquals(invocationId, followUpJobId);
 
     awaitTrue(
-        () ->
-            assistantTexts(runtime.getThreadHistory(childThreadId).path().entries())
-                .contains("ACK:follow-up"),
-        "follow-up turn must be executed by the real processor and produce its own report");
+        () -> runtime.projectJoinReceipt(followUpJobId).isPresent(),
+        "follow-up job must settle through the real processor");
+    assertTrue(
+        assistantTexts(runtime.getThreadHistory(childThreadId).path().entries())
+            .contains("ACK:follow-up"),
+        "follow-up turn must produce its own report");
     assertTrue(!headEntryId(childThreadId).equals(childHead), "follow-up must advance the head");
 
-    // 旧 receipt 的冻结不因后续历史而改变。
+    // 旧 receipt 的冻结不因后续历史与新 Job 改变。
     ThreadJoin afterFollowUp = joinOf(invocationId);
     assertEquals(terminalEntryId, afterFollowUp.terminalEntryId());
     assertEquals(finalAnswerEntryId, afterFollowUp.finalAnswerEntryId());
     assertEquals("ACK:child work", receiptOf(invocationId).report());
-    assertEquals(1, resultCommands(parentThreadId).size());
+    assertEquals(2, resultCommands(parentThreadId).size());
   }
 
   /** 正在运行的 Job 不得经原始 spawn 被替换。 */
@@ -1600,7 +1596,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         var replayed =
             productionRunner.accept(
                 SubagentTaskRequest.parseArguments(HarnessJson.STRICT, jobId, parentId, call));
-        assertTrue(replayed.replayed());
+        assertEquals(jobId, replayed.jobId());
         assertEquals(job.childThreadId(), replayed.childThreadId());
       }
       if (mode.equals("RESTART")) {
@@ -1717,8 +1713,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 "async-task-call");
         var replay = productionRunner.accept(appendedRequest);
         assertTrue(replay.appended());
-        assertTrue(replay.replayed());
         assertEquals(jobId, replay.jobId());
+        assertEquals(job.childThreadId(), replay.childThreadId());
         UUID appendInvocationId = appendedRequest.invocationId();
         assertThrows(
             IllegalArgumentException.class,
@@ -2028,7 +2024,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       if (appendedRequest != null) {
         var replayAfterCompletion = productionRunner.accept(appendedRequest);
         assertTrue(replayAfterCompletion.appended());
-        assertTrue(replayAfterCompletion.replayed());
+        assertEquals(job.childThreadId(), replayAfterCompletion.childThreadId());
         assertEquals(jobId, replayAfterCompletion.jobId());
         assertEquals(
             1,
@@ -2306,8 +2302,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   private static NewThreadCommand withIdentity(NewThreadCommand command, TurnIdentity identity) {
     var message = (UserMessageCommandPayload) command.payload();
-    return command.withPayload(
-        new UserMessageCommandPayload(message.message(), identity, null, null, null));
+    return new NewThreadCommand(
+        new UserMessageCommandPayload(message.message(), identity, null, null, null),
+        command.idempotencyKey(),
+        command.requestHash());
   }
 
   private void assertRevokedBoundary(UUID threadId) {
@@ -2346,7 +2344,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   /** 以真实 join 接受一个新子 Session：子命令与 join 必须在同一事务内建立。 */
-  private AcceptedCommands acceptChildSession(
+  private ThreadState acceptChildSession(
       UUID childSessionId,
       UUID childThreadId,
       UUID parentThreadId,
@@ -2364,7 +2362,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   /** 指定深度配额的子执行接受。 */
-  private AcceptedCommands acceptedChildSession(
+  private ThreadState acceptedChildSession(
       UUID childSessionId,
       UUID childThreadId,
       UUID parentThreadId,
@@ -2373,7 +2371,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       String prompt,
       int maxDepth) {
     NewThreadCommand source = promptCommand(UUID.randomUUID(), prompt);
-    AcceptedCommands accepted =
+    ThreadState accepted =
         runtime.spawn(
             childTask(
                 childSessionId,
@@ -2385,18 +2383,36 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 prompt,
                 maxDepth),
             AcceptancePreflight.IDENTITY);
-    assertEquals(childThreadId, accepted.thread().id());
-    assertFalse(accepted.replayed());
+    assertEquals(childThreadId, accepted.id());
+    assertEquals(2L, accepted.nextCommandSequence());
     return accepted;
   }
 
-  /** 单条纯 USER_MESSAGE 续写：不带 cursor。 */
-  private AcceptedCommands acceptOnThread(UUID threadId, NewThreadCommand command) {
-    return runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(threadId),
-            List.of(withFrozenIdentity(command, headEntryId(threadId)))),
-        AcceptancePreflight.IDENTITY);
+  /** 续用已结束的子 Thread：通过 spawn continuation 追加输入并返回新票据 id。 */
+  private UUID acceptOnThread(UUID threadId, String prompt) {
+    UUID parentId = threadState(threadId).parentThreadId();
+    for (int attempt = 0; ; attempt++) {
+      ThreadState child = threadState(threadId);
+      UUID ticketId = UUID.randomUUID();
+      try {
+        runtime.spawn(
+            resumeTask(
+                threadId,
+                parentId,
+                new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
+                promptCommand(UUID.randomUUID(), prompt),
+                ticketId,
+                headEntryId(parentId),
+                prompt),
+            AcceptancePreflight.IDENTITY);
+        return ticketId;
+      } catch (IllegalArgumentException changed) {
+        if (attempt >= 19
+            || !"join parent no longer accepts this invocation".equals(changed.getMessage())) {
+          throw changed;
+        }
+      }
+    }
   }
 
   /** 模型发起的新子代理：通知父 Thread、计入额度，票据哈希取自提示词。 */
@@ -2413,11 +2429,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         threadId,
         sessionId,
         new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
-        List.of(withFrozenIdentity(source, expectedParentHeadEntryId)),
+        withFrozenIdentity(source, expectedParentHeadEntryId),
         parentThreadId,
         expectedParentHeadEntryId,
         null,
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
@@ -2442,11 +2457,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         threadId,
         null,
         new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
-        List.of(withFrozenIdentity(source, expectedParentHeadEntryId)),
+        withFrozenIdentity(source, expectedParentHeadEntryId),
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
-        false,
         ThreadConstraints.NONE,
         ThreadKind.SUBAGENT,
         JoinDelivery.NOTIFY_PARENT,
@@ -2477,8 +2491,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             admittedAtEntryId,
             0);
     ;
-    return command.withPayload(
-        new UserMessageCommandPayload(message.message(), identity, null, null, null));
+    return new NewThreadCommand(
+        new UserMessageCommandPayload(message.message(), identity, null, null, null),
+        command.idempotencyKey(),
+        command.requestHash());
   }
 
   private static NewThreadCommand promptCommand(UUID idempotencyKey, String prompt) {

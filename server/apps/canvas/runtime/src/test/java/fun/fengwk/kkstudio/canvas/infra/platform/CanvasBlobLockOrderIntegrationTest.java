@@ -16,12 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.canvas.CanvasDocument;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocuments;
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.orchestration.UserMessageContentPreparer;
@@ -105,7 +102,7 @@ class CanvasBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
                       status -> documents.delete(canvas.canvasId(), 0)));
       int deletePid = awaitBlockedBy(blockerPid, "from canvas_resource");
 
-      Future<List<NewThreadCommand>> sendMessage =
+      Future<AgentMessage> sendMessage =
           executor.submit(
               () ->
                   transactions.execute(
@@ -113,13 +110,13 @@ class CanvasBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
                           preparer.prepare(
                               owner,
                               session,
-                              List.of(message(uploadY.uploadId(), uploadX.uploadId())),
+                              message(uploadY.uploadId(), uploadX.uploadId()),
                               null)));
       awaitDoneOrBlockedBy(deletePid, sendMessage);
 
       blocker.rollback();
       awaitVoid(deleteCanvas);
-      List<NewThreadCommand> prepared = awaitMessage(sendMessage);
+      AgentMessage prepared = awaitMessage(sendMessage);
       assertEquals(2, messageContents(prepared).size());
       assertEquals(
           0,
@@ -227,8 +224,7 @@ class CanvasBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
     }
   }
 
-  private List<NewThreadCommand> awaitMessage(Future<List<NewThreadCommand>> future)
-      throws Exception {
+  private AgentMessage awaitMessage(Future<AgentMessage> future) throws Exception {
     return awaitWithResult(future, "concurrent message preparation failed");
   }
 
@@ -261,20 +257,16 @@ class CanvasBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
         .isEmpty();
   }
 
-  private static List<?> messageContents(List<NewThreadCommand> commands) {
-    return ((UserMessageCommandPayload) commands.getFirst().payload()).message().contents();
+  private static List<?> messageContents(AgentMessage message) {
+    return message.contents();
   }
 
-  private static NewThreadCommand message(UUID firstUpload, UUID secondUpload) {
-    UserMessageCommandPayload payload =
-        new UserMessageCommandPayload(
-            new AgentMessage(
-                AgentMessageRole.USER,
-                List.of(
-                    new AttachmentMessageContent(firstUpload, null),
-                    new AttachmentMessageContent(secondUpload, null))));
-    return new NewThreadCommand(
-        payload, UUID.randomUUID(), ThreadCommandPayloadJsonCodec.requestHash(payload));
+  private static AgentMessage message(UUID firstUpload, UUID secondUpload) {
+    return new AgentMessage(
+        AgentMessageRole.USER,
+        List.of(
+            new AttachmentMessageContent(firstUpload, null),
+            new AttachmentMessageContent(secondUpload, null)));
   }
 
   private UUID insertUser(String username) {

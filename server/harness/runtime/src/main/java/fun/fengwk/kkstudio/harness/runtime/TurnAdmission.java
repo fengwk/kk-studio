@@ -5,8 +5,8 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -23,8 +23,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -47,7 +45,7 @@ final class TurnAdmission {
       AcceptancePreflight preflight,
       DriverRegistry drivers) {
     var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId(), false, null);
-    ThreadState root = locked.threads.get(command.threadId());
+    ThreadState root = locked.get(command.threadId());
     if (root == null) {
       throw DomainException.notFound("thread", "thread does not exist");
     }
@@ -153,10 +151,10 @@ final class TurnAdmission {
       boolean clearYolo,
       Instant now) {
     var session = tx.sessions().find(root.sessionId()).orElseThrow();
-    var request = List.of(new NewThreadCommand(input, command.idempotencyKey(), digest));
-    var prepared = preflight.prepare(session, request, List.of());
-    AcceptCommandsValidation.requirePreflightShape(request, prepared);
-    var preparedMessage = (UserMessageCommandPayload) prepared.getFirst().payload();
+    ThreadCommandPayload prepared = preflight.prepare(session, input);
+    if (!(prepared instanceof UserMessageCommandPayload preparedMessage)) {
+      throw new IllegalStateException("command preflight must return a user message payload");
+    }
     String preparationJson =
         command instanceof TurnCommand.Start start ? start.preparationJson() : null;
     BranchSettings settings =
@@ -166,21 +164,16 @@ final class TurnAdmission {
     var durable =
         new UserMessageCommandPayload(
             preparedMessage.message(), identity, appendTo, settings, preparationJson);
-    var accepted =
-        new ThreadCommand(
-            root.id(),
-            root.nextCommandSequence(),
+    ThreadCommand accepted =
+        ThreadInputs.accept(
+            tx,
+            root,
             durable,
             command.idempotencyKey(),
             digest,
-            null,
-            null,
-            null,
-            now,
-            identity.actorId());
-    tx.commands().insert(List.of(accepted));
-    tx.threads().update(root.acceptTurnInput(clearYolo, now));
-    tx.work().request(new WorkTarget(WorkTargetType.THREAD, root.id()));
+            identity.actorId(),
+            clearYolo,
+            now);
     return receipt(tx, root, accepted);
   }
 

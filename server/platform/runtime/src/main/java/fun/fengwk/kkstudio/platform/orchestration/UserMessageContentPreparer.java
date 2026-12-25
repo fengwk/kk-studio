@@ -3,11 +3,8 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.resource.ResourceUri;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -28,7 +25,7 @@ import java.util.UUID;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
-/** 在命令接受事务内按消息顺序校验资源并消费上传，仅为实际保留的附件建立 Session 持有。 */
+/** 在命令接受事务内校验单条用户消息的资源并消费上传，仅为实际保留的附件建立 Session 持有。 */
 public final class UserMessageContentPreparer {
 
   private final SessionBlobRefManager refManager;
@@ -53,79 +50,59 @@ public final class UserMessageContentPreparer {
     this.maxImagesPerRequest = Objects.requireNonNull(maxImagesPerRequest, "maxImagesPerRequest");
   }
 
-  /** 每条用户消息独立应用系统和协议中更严格的图片上限。 */
-  public List<NewThreadCommand> prepare(
-      UUID userId, UUID sessionId, List<NewThreadCommand> commands, Integer protocolMaxImages) {
+  /** 用户消息应用系统和协议中更严格的图片上限。 */
+  public AgentMessage prepare(
+      UUID userId, UUID sessionId, AgentMessage message, Integer protocolMaxImages) {
     Objects.requireNonNull(userId, "userId");
     Objects.requireNonNull(sessionId, "sessionId");
-    Objects.requireNonNull(commands, "commands");
-    List<UUID> uploadIds = attachmentUploadIds(commands);
+    Objects.requireNonNull(message, "message");
+    List<UUID> uploadIds = attachmentUploadIds(message);
     if (!uploadIds.isEmpty()) {
       uploadService.lockUploadsAndBlobs(uploadIds);
     }
-    List<NewThreadCommand> prepared = new ArrayList<>(commands.size());
-    for (NewThreadCommand command : commands) {
-      if (!(command.payload() instanceof UserMessageCommandPayload user)) {
-        prepared.add(command);
-        continue;
-      }
-      AgentMessage message = user.message();
-      int imageLimit =
-          ImageCountLimit.effectiveLimit(maxImagesPerRequest.getAsInt(), protocolMaxImages);
-      ImageLimitBudget imageBudget = new ImageLimitBudget(imageLimit);
-      List<AgentMessageContent> contents = new ArrayList<>(message.contents().size());
-      for (AgentMessageContent content : message.contents()) {
-        if (content instanceof AttachmentMessageContent attachment) {
-          ReadyUpload ready = lockReady(userId, attachment.uploadId());
-          ResourceMessageContent resource = attachmentToResource(ready, attachment);
-          if (imageBudget.keep(resource)) {
-            refManager.retainRef(sessionId, ready.blobId());
-            contents.add(resource);
-          }
-          // 超限上传也只可消费一次；保留项必须先取得 Session 引用再释放上传引用。
-          uploadService.delete(attachment.uploadId());
-        } else if (content instanceof ResourceMessageContent resource) {
-          ResourceMessageContent owned = requireOwnedResource(sessionId, resource);
-          if (imageBudget.keep(owned)) {
-            contents.add(owned);
-          }
-        } else {
-          if (content instanceof TextMessageContent text) {
-            requireExistingReferencedResources(sessionId, text.text());
-          }
-          contents.add(content);
+    int imageLimit =
+        ImageCountLimit.effectiveLimit(maxImagesPerRequest.getAsInt(), protocolMaxImages);
+    ImageLimitBudget imageBudget = new ImageLimitBudget(imageLimit);
+    List<AgentMessageContent> contents = new ArrayList<>(message.contents().size());
+    for (AgentMessageContent content : message.contents()) {
+      if (content instanceof AttachmentMessageContent attachment) {
+        ReadyUpload ready = lockReady(userId, attachment.uploadId());
+        ResourceMessageContent resource = attachmentToResource(ready, attachment);
+        if (imageBudget.keep(resource)) {
+          refManager.retainRef(sessionId, ready.blobId());
+          contents.add(resource);
         }
+        // 超限上传也只可消费一次；保留项必须先取得 Session 引用再释放上传引用。
+        uploadService.delete(attachment.uploadId());
+      } else if (content instanceof ResourceMessageContent resource) {
+        ResourceMessageContent owned = requireOwnedResource(sessionId, resource);
+        if (imageBudget.keep(owned)) {
+          contents.add(owned);
+        }
+      } else {
+        if (content instanceof TextMessageContent text) {
+          requireExistingReferencedResources(sessionId, text.text());
+        }
+        contents.add(content);
       }
-      if (imageBudget.dropped > 0) {
-        contents.add(
-            new TextMessageContent(
-                "Image limit: kept the first "
-                    + imageBudget.limit
-                    + " images and omitted "
-                    + imageBudget.dropped
-                    + " additional image(s) from this message before saving it to history."));
-      }
-      prepared.add(
-          command.withPayload(
-              new UserMessageCommandPayload(
-                  new AgentMessage(AgentMessageRole.USER, contents),
-                  user.identity(),
-                  user.appendToTurnId(),
-                  user.settings(),
-                  user.preparationJson())));
     }
-    return List.copyOf(prepared);
+    if (imageBudget.dropped > 0) {
+      contents.add(
+          new TextMessageContent(
+              "Image limit: kept the first "
+                  + imageBudget.limit
+                  + " images and omitted "
+                  + imageBudget.dropped
+                  + " additional image(s) from this message before saving it to history."));
+    }
+    return new AgentMessage(message.role(), contents);
   }
 
-  private static List<UUID> attachmentUploadIds(List<NewThreadCommand> commands) {
+  private static List<UUID> attachmentUploadIds(AgentMessage message) {
     List<UUID> uploadIds = new ArrayList<>();
-    for (NewThreadCommand command : commands) {
-      if (command.payload() instanceof UserMessageCommandPayload user) {
-        for (AgentMessageContent content : user.message().contents()) {
-          if (content instanceof AttachmentMessageContent attachment) {
-            uploadIds.add(attachment.uploadId());
-          }
-        }
+    for (AgentMessageContent content : message.contents()) {
+      if (content instanceof AttachmentMessageContent attachment) {
+        uploadIds.add(attachment.uploadId());
       }
     }
     return uploadIds;
