@@ -132,6 +132,77 @@ class ToolResultFinalizerTest {
   }
 
   @Test
+  void replacesNulInResultTextsJsonResourcesAndDetails() {
+    RecordingStager store = new RecordingStager();
+    ToolResultFinalizer finalizer = finalizer(store);
+    ResourceRef resource =
+        new ResourceRef(
+            ResourceRef.sessionResourceUri(UUID.randomUUID()),
+            "text/plain",
+            "a.txt",
+            3L,
+            "a".repeat(64));
+    ToolResult result =
+        new ToolResult(
+            "call-1",
+            List.of(
+                new TextResultContent("a\u0000b"),
+                new JsonResultContent("{\"text\":\"a\\u0000b\"}"),
+                new ResourceResultContent(resource, "p\u0000v")),
+            false,
+            "{\"detail\":\"d\\u0000e\"}");
+
+    ToolResultFinalizer.Outcome.Success success =
+        assertInstanceOf(
+            ToolResultFinalizer.Outcome.Success.class, finalizer.finalizeResult(TOOL_NAME, result));
+    ToolResult sanitized = success.result();
+    assertEquals("a\uFFFDb", ((TextResultContent) sanitized.contents().get(0)).text());
+    assertEquals(
+        "{\"text\":\"a\uFFFDb\"}",
+        ((JsonResultContent) sanitized.contents().get(1)).json());
+    assertEquals(
+        "p\uFFFDv", ((ResourceResultContent) sanitized.contents().get(2)).preview());
+    assertEquals("{\"detail\":\"d\uFFFDe\"}", sanitized.detailsJson());
+  }
+
+  @Test
+  void cleanJsonAndDetailsKeepOriginalTextExactly() {
+    RecordingStager store = new RecordingStager();
+    ToolResultFinalizer finalizer = finalizer(store);
+    String json = "{ \"amount\": 1e-7, \"ok\": true }";
+    String details = "{\"z\":1,\"a\":2}";
+    ToolResult result =
+        new ToolResult(
+            "call-1", List.of(new JsonResultContent(json)), false, details);
+
+    ToolResultFinalizer.Outcome.Success success =
+        assertInstanceOf(
+            ToolResultFinalizer.Outcome.Success.class, finalizer.finalizeResult(TOOL_NAME, result));
+    assertEquals(json, ((JsonResultContent) success.result().contents().getFirst()).json());
+    assertEquals(details, success.result().detailsJson());
+  }
+
+  @Test
+  void externalizesSanitizedTextBytesAndPreview() {
+    RecordingStager store = new RecordingStager();
+    ToolResultFinalizer finalizer = finalizer(store);
+    String large = "a".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES) + "\u0000tail";
+    ToolResult result =
+        new ToolResult("call-1", List.of(new TextResultContent(large)), false, "{}");
+
+    ToolResultFinalizer.Outcome.Success success =
+        assertInstanceOf(
+            ToolResultFinalizer.Outcome.Success.class, finalizer.finalizeResult(TOOL_NAME, result));
+    assertEquals(1, store.puts.size());
+    String stored = new String(store.puts.getFirst().content(), StandardCharsets.UTF_8);
+    assertEquals("a".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES) + "\uFFFDtail", stored);
+    ResourceResultContent content =
+        assertInstanceOf(ResourceResultContent.class, success.result().contents().getFirst());
+    assertFalse(content.preview().contains("\u0000"));
+    assertEquals(ToolResultFinalizer.TRUNCATED_PREVIEW_MAX_UTF8_BYTES, content.preview().length());
+  }
+
+  @Test
   void externalizesWhenUtf8BytesExceedThreshold() {
     RecordingStager store = new RecordingStager();
     ToolResultFinalizer finalizer = finalizer(store);

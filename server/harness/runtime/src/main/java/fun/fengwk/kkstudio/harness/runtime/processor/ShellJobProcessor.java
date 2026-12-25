@@ -1,6 +1,14 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import tools.jackson.databind.JsonNode;
+
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.common.result.JsonResultContent;
+import fun.fengwk.kkstudio.common.result.ResourceResultContent;
+import fun.fengwk.kkstudio.common.result.ResultContent;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -41,6 +49,8 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -217,6 +227,48 @@ public final class ShellJobProcessor implements AutoCloseable {
       tx.shellJobs().update(job);
     }
     return job;
+  }
+
+
+  private static ToolResult sanitizeResult(ToolResult result) {
+    List<ResultContent> contents = new ArrayList<>(result.contents().size());
+    for (ResultContent content : result.contents()) {
+      if (content instanceof TextResultContent text) {
+        String replaced = NullCharacters.replace(text.text());
+        contents.add(replaced.equals(text.text()) ? text : new TextResultContent(replaced));
+      } else if (content instanceof JsonResultContent json) {
+        JsonNode tree = JsonValues.readTree(json.json());
+        JsonNode replaced = NullCharacters.replace(tree);
+        contents.add(
+            replaced == tree ? json : new JsonResultContent(JsonValues.write(replaced)));
+      } else if (content instanceof ResourceResultContent resource) {
+        String preview =
+            resource.preview() == null ? null : NullCharacters.replace(resource.preview());
+        ResourceRef ref = resource.resource();
+        if (ref.name() != null) {
+          String name = NullCharacters.replace(ref.name());
+          if (!name.equals(ref.name())) {
+            ref = new ResourceRef(ref.uri(), ref.mediaType(), name, ref.size(), ref.sha256());
+          }
+        }
+        contents.add(
+            Objects.equals(preview, resource.preview()) && ref == resource.resource()
+                ? resource
+                : new ResourceResultContent(ref, preview, resource.textMetadata()));
+      } else {
+        contents.add(content);
+      }
+    }
+    JsonNode detailsTree = JsonValues.readTree(result.detailsJson());
+    JsonNode replacedDetails = NullCharacters.replace(detailsTree);
+    String details =
+        replacedDetails == detailsTree
+            ? result.detailsJson()
+            : JsonValues.write(replacedDetails);
+    if (contents.equals(result.contents()) && details.equals(result.detailsJson())) {
+      return result;
+    }
+    return new ToolResult(result.toolCallId(), contents, result.error(), details);
   }
 
   private Prepared prepare(
@@ -450,11 +502,12 @@ public final class ShellJobProcessor implements AutoCloseable {
                 : ShellJobStatus.SUCCEEDED;
           };
       ToolResult value =
-          new ToolResult(
-              prepared.job().id().toString(),
-              result.contents(),
-              result.error(),
-              result.detailsJson());
+          sanitizeResult(
+              new ToolResult(
+                  prepared.job().id().toString(),
+                  result.contents(),
+                  result.error(),
+                  result.detailsJson()));
       if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(value, MAX_RESULT_BYTES)) {
         fail(
             ShellJobStatus.FAILED,
@@ -481,7 +534,10 @@ public final class ShellJobProcessor implements AutoCloseable {
 
     void fail(ShellJobStatus status, Throwable failure) {
       String text =
-          failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+          NullCharacters.replace(
+              failure.getMessage() == null
+                  ? failure.getClass().getSimpleName()
+                  : failure.getMessage());
       if (text.length() > 16384) {
         text = text.substring(0, 16384);
       }
