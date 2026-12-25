@@ -483,6 +483,8 @@ block-beta
 | `sequence` | `bigint` | `NOT NULL`，自增标识（identity） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Entry 创建时间（毫秒精度，不承担排序） |
 
+`CUSTOM_MESSAGE` Entry 的 `payload` JSON 只包含 `message` 字段（值为 USER 角色的 `AgentMessage`）。
+
 #### `harness_thread`
 
 | 字段 | 类型 | 约束与默认 | 说明 |

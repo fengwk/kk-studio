@@ -156,68 +156,13 @@ class HistoryEntryPayloadTest {
   }
 
   @Test
-  void customMessagePayloadRestrictsRolesAndRequiresCoreMetadataShape() {
+  void customMessagePayloadRequiresUserRoleMessage() {
     AgentMessage user = user("u");
-    assertEquals(
-        user,
-        new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                user,
-                CustomMessagePayload.CORE_DETAILS_JSON)
-            .message());
-    assertEquals(
-        AgentMessageRole.USER,
-        new CustomMessagePayload("com.example", "acme", "acme-renderer", user, "{\"priority\":1}")
-            .message()
-            .role());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                assistant("a"),
-                CustomMessagePayload.CORE_DETAILS_JSON));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                toolMessage("c"),
-                CustomMessagePayload.CORE_DETAILS_JSON));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new CustomMessagePayload(
-                CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                CustomMessagePayload.CORE_CUSTOM_TYPE,
-                CustomMessagePayload.CORE_RENDERER_KEY,
-                null,
-                CustomMessagePayload.CORE_DETAILS_JSON));
-  }
-
-  @Test
-  void customMessagePayloadRejectsNonCanonicalDetailsJson() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "message", user("s"), "{\"a\": 1}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "message", user("s"), "[]"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "message", user("s"), ""));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("Core", "message", "message", user("s"), "{}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CustomMessagePayload("core", "message", "Message", user("s"), "{}"));
+    assertEquals(user, new CustomMessagePayload(user).message());
+    assertEquals(AgentMessageRole.USER, new CustomMessagePayload(user).message().role());
+    assertThrows(IllegalArgumentException.class, () -> new CustomMessagePayload(assistant("a")));
+    assertThrows(IllegalArgumentException.class, () -> new CustomMessagePayload(toolMessage("c")));
+    assertThrows(NullPointerException.class, () -> new CustomMessagePayload(null));
   }
 
   @Test

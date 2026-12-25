@@ -1739,13 +1739,9 @@ class PostgresqlCompactionChildTest {
           UUID endId = tx.nextId();
           CustomMessagePayload instruction =
               new CustomMessagePayload(
-                  CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                  CustomMessagePayload.CORE_CUSTOM_TYPE,
-                  CustomMessagePayload.CORE_RENDERER_KEY,
                   AgentMessage.user(
                       CompactionBranchPrompts.instruction(
-                          child.constraints().maxOutputTokens().longValue())),
-                  CustomMessagePayload.CORE_DETAILS_JSON);
+                          child.constraints().maxOutputTokens().longValue())));
           tx.entries()
               .insert(
                   new Entry(

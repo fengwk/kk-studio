@@ -376,19 +376,7 @@ class HarnessRuntimeManualCompactionTest {
                   new TurnStartPayload(
                       TurnStartReason.COMPACTION_BRANCH_INPUT, settings, thread.id(), null, null),
                   NOW));
-      tx.entries()
-          .insert(
-              new Entry(
-                  user,
-                  sid,
-                  start,
-                  new CustomMessagePayload(
-                      CustomMessagePayload.CORE_CONTRIBUTOR_ID,
-                      CustomMessagePayload.CORE_CUSTOM_TYPE,
-                      CustomMessagePayload.CORE_RENDERER_KEY,
-                      input,
-                      CustomMessagePayload.CORE_DETAILS_JSON),
-                  NOW));
+      tx.entries().insert(new Entry(user, sid, start, new CustomMessagePayload(input), NOW));
     }
     tx.entries().insert(message(answer, sid, user, assistantMessage("summary"), metadata()));
     tx.entries().insert(turnEnd(end, sid, answer, start));
