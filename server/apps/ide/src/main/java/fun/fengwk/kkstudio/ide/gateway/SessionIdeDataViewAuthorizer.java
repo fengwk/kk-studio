@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeGenerationState;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
@@ -52,12 +53,12 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
         token = part.substring(equals + 1).trim();
       }
     }
-    Optional<IdeBrowserSessionRegistry.Session> session =
+    Optional<IdeBrowserSessionBinding> session =
         sessions.lookup(token, environmentId, viewId.toString());
     if (session.isEmpty()) {
       return Optional.empty();
     }
-    IdeBrowserSessionRegistry.Session value = session.get();
+    IdeBrowserSessionBinding value = session.get();
     if (!canUseEnvironment(value.userId(), environmentId, value.chatSpaceId())) {
       return Optional.empty();
     }

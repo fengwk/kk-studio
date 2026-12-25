@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeMuxHttpProtocol.Request;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -246,15 +247,16 @@ class IdeGatewayJettyIntegrationTest {
     assertEquals(ingressPort, ingressConnector.getLocalPort());
     ideCookie =
         sessions.open(
-            IDENTITY,
-            VIEW.toString(),
-            1L,
-            "/managed/workspace",
-            USER,
-            null,
-            SESSION_DIGEST,
-            "http://127.0.0.1:" + ownerPort,
-            ingressOrigin);
+            new IdeBrowserSessionBinding(
+                IDENTITY,
+                VIEW.toString(),
+                1L,
+                "/managed/workspace",
+                USER,
+                null,
+                SESSION_DIGEST,
+                "http://127.0.0.1:" + ownerPort,
+                ingressOrigin));
     http = HttpClient.newHttpClient();
   }
 

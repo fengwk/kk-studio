@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -109,7 +110,7 @@ class IdeGatewayDataPlaneTest {
     when(handler.provenSession(any(), any(), any()))
         .thenReturn(
             Optional.of(
-                new IdeBrowserSessionRegistry.Session(
+                new IdeBrowserSessionBinding(
                     IDENTITY,
                     VIEW.toString(),
                     1L,
@@ -381,15 +382,16 @@ class IdeGatewayDataPlaneTest {
     Supplier<String> login =
         () ->
             sessions.open(
-                IDENTITY,
-                VIEW.toString(),
-                1L,
-                "/workspace",
-                USER_ID,
-                null,
-                digest,
-                "http://localhost:8080",
-                "http://localhost");
+                new IdeBrowserSessionBinding(
+                    IDENTITY,
+                    VIEW.toString(),
+                    1L,
+                    "/workspace",
+                    USER_ID,
+                    null,
+                    digest,
+                    "http://localhost:8080",
+                    "http://localhost"));
     String token = login.get();
     var recycled = new AtomicBoolean();
     var readsAfterRecycle = new AtomicInteger();
@@ -1476,7 +1478,7 @@ class IdeGatewayDataPlaneTest {
     when(handler.provenSession(any(), any(), any()))
         .thenReturn(
             Optional.of(
-                new IdeBrowserSessionRegistry.Session(
+                new IdeBrowserSessionBinding(
                     IDENTITY,
                     VIEW.toString(),
                     1L,

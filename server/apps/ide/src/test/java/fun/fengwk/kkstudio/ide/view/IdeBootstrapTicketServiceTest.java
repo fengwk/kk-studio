@@ -69,7 +69,7 @@ class IdeBootstrapTicketServiceTest {
 
     assertTrue(service.consume(first).isEmpty());
     assertTrue(service.consume(nextEpoch).isPresent());
-    IdeBootstrapTicketService.Ticket surviving = service.consume(second).orElseThrow();
+    IdeBrowserSessionBinding surviving = service.consume(second).orElseThrow();
     assertEquals(CURRENT, surviving.identity());
     assertEquals(VIEW_2, surviving.viewId());
     assertEquals(2L, surviving.bindingEpoch());
