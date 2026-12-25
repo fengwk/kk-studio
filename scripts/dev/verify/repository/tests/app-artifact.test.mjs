@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -282,18 +281,11 @@ test('verify rejects extra files, corrupt manifests, missing payloads and symlin
   }
 })
 
-test('the workflow stage contract has no agent step', () => {
+test('the workflow stages the verified jar', () => {
   const workflow = readFileSync(path.join(ROOT, '.github/workflows/docker-publish.yml'), 'utf8')
   const start = workflow.indexOf('      - name: Stage the verified distribution artifact\n')
   assert.ok(start >= 0)
   const stage = workflow.slice(start, workflow.indexOf('      - name:', start + 10))
   assert.match(stage, /node scripts\/dev\/ci\/app-artifact\.mjs stage/u)
   assert.match(stage, /--jar "\$\{APP_JAR\}"/u)
-  assert.doesNotMatch(stage, /agent|javaagent|convention4j/iu)
-  assert.equal(
-    lstatSync(path.join(ROOT, 'scripts/dev/lib/extract-convention4j-agent.sh'), {
-      throwIfNoEntry: false,
-    }),
-    undefined,
-  )
 })

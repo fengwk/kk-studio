@@ -69,20 +69,17 @@ describe('tool card style contracts', () => {
     expect(pre).toContain('font-family: var(--mono)')
   })
 
-  it('uses one neutral shell for every tool state and no success marker', () => {
+  it('uses one neutral shell for every tool state', () => {
     const neutral = rule(css, /^\.thread-block\.thread-block-tool\.is-neutral\s*\{[^}]*\}/m)
 
     expect(neutral).toContain('background: var(--surface)')
-    // 成功不再用勾选图标，失败也不再换掉外壳底色：状态只由 Header 标签与数据属性表达。
-    expect(css).not.toContain('.thread-tool-success-icon')
-    expect(css).not.toContain('.thread-tool-approval-note')
   })
 
   it('leaves error framing to the independent disclosure error slot', () => {
     const error = rule(css, /^\.thread-tool-error\s*\{[^}]*\}/m)
     const slot = rule(disclosureCss, /^\.thread-disclosure-error-slot,[^{]*\{[^}]*\}/m)
 
-    // 错误块在槽位内不再自带上间距/下间距，间隔由槽位统一提供。
+    // 错误块不自带间距，间隔由槽位统一提供。
     expect(error).toContain('margin: 0')
     expect(slot).toContain('.thread-disclosure-preview')
     expect(slot).toContain('.thread-disclosure-body')

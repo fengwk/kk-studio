@@ -75,15 +75,15 @@ func TestAgentContextBuiltinRulePathValidation(t *testing.T) {
 			}
 		})
 	}
-	aliasArgs := map[string]any{
-		"cwd": cwd, "skillIds": []string{}, "useProjectSkills": false, "builtinAgentsMdPath": filepath.Join(cwd, "rule.md"),
+	unknownField := map[string]any{
+		"cwd": cwd, "skillIds": []string{}, "useProjectSkills": false, "builtinAgentsMdPaths": []string{}, "unknown": true,
 	}
-	wire, err := json.Marshal(aliasArgs)
+	wire, err := json.Marshal(unknownField)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := decodeAgentContextArguments(wire); err == nil {
-		t.Fatal("legacy singular alias was accepted")
+		t.Fatal("unknown argument was accepted")
 	}
 }
 

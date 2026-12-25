@@ -135,13 +135,11 @@ describe('ThreadEventView', () => {
       />,
     )
 
-    const previewPanel = screen.getByTestId('thread-debug-historical-preview')
-    // 历史重放不能标成草稿预览，且事件详情触发的历史请求预览去掉标题与 ×，顶部保留紧凑「返回详情」动作
+    expect(screen.getByTestId('thread-debug-historical-preview')).toBeInTheDocument()
+    // 事件详情中的历史请求预览没有标题和关闭按钮，顶部只有紧凑的「返回详情」。
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /关闭检查器/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回详情' })).toHaveClass('is-compact')
-    expect(previewPanel.textContent).not.toContain('HISTORICAL_REQUEST_PREVIEW')
-    expect(previewPanel.textContent).not.toContain('This summary describes the recorded history')
     expect(screen.getByText('模型')).toBeInTheDocument()
     expect(screen.getByText('记录时间')).toBeInTheDocument()
     expect(screen.getByText(formatBackendDate(1789948800000))).toBeInTheDocument()

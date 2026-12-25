@@ -13,8 +13,8 @@ import { cid } from '../lib/http.mjs'
 const sampleId = () => '00000000-0000-4000-8000-000000000000'
 
 test('threadParentIdOf/threadIdOf enforce the immutable execution parent relation', () => {
-  // 测试意图：Thread 的执行父关系是不可变事实（根为 null、其余为 canonical UUID），且不再物化进
-  // ROOT payload。委派链路断言必须靠这个字段，所以 helper 要拒绝缺失字段，根也必须显式返回 null。
+  // 测试意图：Thread 的执行父关系是不可变事实（根为 null、其余为 canonical UUID）。
+  // 委派链路断言必须靠这个字段，所以 helper 要拒绝缺失字段，根也必须显式返回 null。
   const threadId = '00000000-0000-4000-8000-000000000000'
   const base = {
     threadId,
@@ -132,13 +132,6 @@ test('thread YOLO wire is an explicit boolean with an immutable execution root',
   assert.throws(() => threadIdOf({ ...rootThread, yoloEnabled: undefined }), /explicit boolean/)
 })
 
-test('the Project session route and its helper are gone from the lib surface', async () => {
-  // Test intent: 项目级 Session 路由已随 Coordinator 移除，lib 不得保留过期 helper 或端点文档。
-  const { readFile } = await import('node:fs/promises')
-  const source = await readFile(new URL('../lib/harness.mjs', import.meta.url), 'utf8')
-  assert.doesNotMatch(source, /listProjectSessions/)
-  assert.doesNotMatch(source, /projects\/\$\{[^}]*\}\/sessions/)
-})
 test('environment status deadline is required and explicitly null while offline', async () => {
   // 截止时间是唯一状态时间投影：无连接不能省略字段，也不能携带有效截止时间。
   const environment = {

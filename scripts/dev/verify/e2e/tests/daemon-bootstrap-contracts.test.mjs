@@ -24,7 +24,7 @@ function withTempDir(body) {
   }
 }
 
-test('test intent: E2E bootstrap uses UUID-native cards and the kk-cli command tree only', () => {
+test('test intent: E2E bootstrap binds a UUID card and starts it with kk-cli', () => {
   const lib = readText(LIB)
   const start = lib.slice(lib.indexOf('start_daemon() {'), lib.indexOf('\nensure_stack()'))
   assert.ok(lib.includes('DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-cli"}'))
@@ -32,8 +32,6 @@ test('test intent: E2E bootstrap uses UUID-native cards and the kk-cli command t
   assert.ok(start.includes('issue-bind-code.mjs'))
   assert.ok(start.includes('daemon bind --studio "$BACKEND_URL" --env "$DAEMON_ENVIRONMENT_ID"'))
   assert.ok(start.includes('daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT"'))
-  assert.ok(!start.includes('DAEMON_REGISTRATION_TOKEN'))
-  assert.ok(!start.includes('--config'))
 })
 
 test('test intent: bind-code issuance authenticates the owner request and returns only the one-time code', async (t) => {

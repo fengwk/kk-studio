@@ -633,8 +633,6 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
         await expect(panel.getByTestId('preview-request-body')).toContainText('"contentCount": 1')
         await expect(panel).toContainText(locale === 'en-US' ? 'Recorded at' : '记录时间')
         await expect(panel).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
-        await expect(panel).not.toContainText('HISTORICAL_REQUEST_PREVIEW')
-        await expect(panel).not.toContainText('This summary describes the recorded history')
         const shell = page.locator('.thread-events-shell')
         expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
       })

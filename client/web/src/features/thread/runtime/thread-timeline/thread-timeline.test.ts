@@ -70,7 +70,7 @@ describe('compaction summary projection', () => {
     ])
   })
 
-  it('projects a completed compaction without legacy phase metadata', () => {
+  it('projects a completed compaction', () => {
     const timeline = buildThreadTimeline(
       [...compactionTurn('cs1', [compactionEntry('comp1', 'summary')])],
       [],

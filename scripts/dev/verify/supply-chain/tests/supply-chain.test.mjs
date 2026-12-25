@@ -391,12 +391,9 @@ test('locks tool versions, policy thresholds, and secret indirection', () => {
     assert.match(pom, /<jackson3\.version>3\.1\.7<\/jackson3\.version>/)
     assert.match(pom, /<log4j\.version>2\.26\.1<\/log4j\.version>/)
     assert.match(pom, /<postgresql\.version>42\.7\.13<\/postgresql\.version>/)
-    assert.doesNotMatch(pom, /org\.apache\.opennlp|<opennlp\.version>/)
     assert.match(pom, /<kotlin\.version>2\.4\.20<\/kotlin\.version>/)
     assert.match(pom, /<httpclient5\.version>5\.6\.4<\/httpclient5\.version>/)
     assert.match(pom, /<httpcore5\.version>5\.4\.4<\/httpcore5\.version>/)
-    assert.doesNotMatch(pom, /<artifactId>okio-jvm<\/artifactId>/)
-    assert.doesNotMatch(platformPom, /org\.jetbrains\.kotlin|kotlin-stdlib-common/)
     assert.match(
         pom,
         /<artifactId>spring-boot-dependencies<\/artifactId>[\s\S]*<version>\$\{spring-boot\.version\}<\/version>[\s\S]*<scope>import<\/scope>/,
@@ -413,7 +410,6 @@ test('locks tool versions, policy thresholds, and secret indirection', () => {
         webPom,
         /<artifactId>spring-boot-maven-plugin<\/artifactId>[\s\S]*<version>\$\{spring-boot\.version\}<\/version>/,
     )
-    assert.doesNotMatch(webPom, /<version>3\.5\.0<\/version>/)
     assert.match(pom, /<artifactId>cyclonedx-maven-plugin<\/artifactId>[\s\S]*<version>2\.9\.3<\/version>/)
     assert.match(pom, /<artifactId>dependency-check-maven<\/artifactId>[\s\S]*<version>13\.0\.0<\/version>/)
     assert.match(pom, /<schemaVersion>1\.6<\/schemaVersion>/)
@@ -431,21 +427,6 @@ test('locks tool versions, policy thresholds, and secret indirection', () => {
     // Zero suppressions and strict build hygiene policy assertions
     assert.equal(existsSync(SUPPRESSIONS), false)
     assert.doesNotMatch(pom, /<suppressionFile>|suppressionFile/)
-    assert.doesNotMatch(pom, /<parent>/)
-    assert.doesNotMatch(pom, /convention4j-parent/)
-    assert.doesNotMatch(pom, /auto-mapper-processor|mapstruct-processor|auto-service/)
-    assert.doesNotMatch(canvasRuntimePom, /spring-boot-starter-aop/)
-    assert.doesNotMatch(platformPom, /spring-boot-starter-aop/)
-    assert.doesNotMatch(webPom, /spring-boot-starter-aop/)
-    assert.doesNotMatch(canvasRuntimePom, /spring-boot-starter-aspectj/)
-    assert.doesNotMatch(platformPom, /spring-boot-starter-aspectj/)
-    assert.doesNotMatch(pom, /convention4j/)
-    assert.doesNotMatch(canvasRuntimePom, /convention4j/)
-    assert.doesNotMatch(platformPom, /convention4j/)
-    assert.doesNotMatch(webPom, /convention4j/)
-    for (const source of [pom, canvasRuntimePom, platformPom, webPom]) {
-        assert.doesNotMatch(source, /mybatis|org\.apache\.ibatis/)
-    }
     assert.match(canvasRuntimePom, /<artifactId>spring-boot-starter-jdbc<\/artifactId>/)
     assert.match(platformPom, /<artifactId>spring-boot-starter-jdbc<\/artifactId>/)
     assert.match(

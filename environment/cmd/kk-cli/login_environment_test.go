@@ -67,8 +67,7 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	if !facade.Support("example.fixture").Available {
 		t.Fatal("Bash found the login-only tool but LSP did not")
 	}
-	// A tool exposed by the real login profile also reaches LocalAgent, which
-	// previously did not consume the sampled PATH at all.
+	// A tool exposed by the real login profile also reaches LocalAgent.
 	appliedPath := loginPath.load()
 	if !strings.HasPrefix(appliedPath, bin+string(os.PathListSeparator)) {
 		t.Fatal("published LocalAgent PATH omits the login-only directory")

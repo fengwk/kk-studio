@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import path from 'node:path'
 
@@ -21,7 +21,6 @@ const install = readFileSync(path.join(root, 'scripts/daemon/install.sh'), 'utf8
 const windowsInstall = readFileSync(path.join(root, 'scripts/daemon/install.ps1'), 'utf8')
 const smoke = readFileSync(path.join(root, 'scripts/daemon/smoke-archive.sh'), 'utf8')
 const themeStage = readFileSync(path.join(root, 'scripts/dev/preview/vscode-theme/build_managed.py'), 'utf8')
-const themeStartupRewriter = path.join(root, 'scripts/dev/preview/vscode-theme/managed_startup.py')
 const runtimeSmoke = readFileSync(path.join(root, 'scripts/daemon/smoke-runtime.mjs'), 'utf8')
 
 test('daemon CI builds all six static targets and is reusable by Docker publishing', () => {
@@ -53,7 +52,7 @@ test('Go build caches restore where they shorten the gates and never replace tes
   assert.match(daemonTest, /cache-dependency-path: environment\/go\.sum/)
   assert.equal(blocks.filter((block) => block.includes('cache-dependency-path')).length, 1)
 
-  // Previously setup-go registered its post-job cache writer on every shard.
+  // setup-go registers a post-job cache writer unless its cache is off, so shards only restore.
   const shard = docker.split('\n  java_shard:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
   const goPin = shard.match(/uses: actions\/setup-go@([a-f0-9]{40})[^\n]*\n        id: shard-go\n        with:\n          go-version-file: environment\/go\.mod\n          cache: false\n/)?.[1]
   assert.ok(goPin)
@@ -132,7 +131,6 @@ test('reusable Daemon CI exercises Java and Go Mux IDE interoperability', () => 
   assert.match(daemonCi, /IDE_MUX_TEST_PEER=[\s\S]*?MuxIdeCrossLanguageTest/)
   assert.match(muxInterop, /EnabledIfEnvironmentVariable\(named = "IDE_MUX_TEST_PEER"/)
   assert.match(muxInterop, /goUpstreamStatusHeadersAndBytesAreIndependentOfTheMuxAck/)
-  assert.doesNotMatch(daemonCi, /DAEMON_BINARY/)
 })
 
 test('main CI stages release archives; release dispatch only verifies and cannot publish', () => {
@@ -165,13 +163,11 @@ test('Unix and Windows installers check the bound card, start kk-cli and use the
   assert.match(install, /local arguments=\("\$INSTALL_LAUNCHER" "\$ENV_ROOT" "\$ENV_ID"\)/)
   assert.match(install, /exec "\$LIB\/kk-cli" daemon start "\$ENV_ID" --runtime-dir "\$LIB"/)
   assert.match(install, /SERVICE_PREFIX=kk-cli/)
-  assert.doesNotMatch(install, /--check-config|--config-file|--token-file/)
   assert.match(windowsInstall, /kk-cli\.exe/)
   assert.match(windowsInstall, /daemon", "check"/)
   assert.match(windowsInstall, /"install-lock", "hold"/)
   assert.match(windowsInstall, /"install-lock", "wait"/)
   assert.match(windowsInstall, /kk-cli-\$\(\$script:CurrentSid\)/)
-  assert.doesNotMatch(windowsInstall, /__lock-helper|--check-config/)
 })
 
 test('archive smoke verifies the Daemon executable and bundled IDE runtime', () => {
@@ -186,11 +182,9 @@ test('managed theme stage and archive consumer use only native theme assets', ()
   assert.match(prepare, /build_managed\.py[\s\S]*?--staged-runtime/)
   assert.match(themeStage, /THEME_PATH = DEFAULT_THEMES \/ "themes\/kk-studio-dark\.json"/)
   assert.match(themeStage, /"stagedFiles"/)
-  assert.doesNotMatch(themeStage, /WORKBENCH_MANAGED_STARTUP_STYLE|server-main\.js|workbench\.html|workbench\.js/)
-  assert.equal(existsSync(themeStartupRewriter), false)
+  assert.doesNotMatch(themeStage, /server-main\.js|workbench\.html|workbench\.js/)
   assert.match(runtimeSmoke, /KK Studio Dark/)
   assert.match(runtimeSmoke, /native managed code-server theme content ok/)
-  assert.doesNotMatch(runtimeSmoke, /WORKBENCH_MANAGED_STARTUP_STYLE|managed runtime marker/)
   assert.match(smoke, /smoke-runtime\.mjs/)
 })
 

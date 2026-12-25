@@ -98,8 +98,8 @@ func startTerminatedWindowsFixture(t *testing.T) windows.Handle {
 	return handle
 }
 
-// Valid cleanup and exit evidence settles resources. Previously Wait removed
-// the process from supervision without closing its last Job handle.
+// Valid cleanup and exit evidence settles resources: Wait removes the process from
+// supervision and closes its last Job handle.
 func TestWindowsSupervisor_WaitSettlesAndClosesManagedResources(t *testing.T) {
 	dir := stateTestDir(t)
 	jobName := jobNameFor(dir)

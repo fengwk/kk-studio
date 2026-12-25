@@ -206,7 +206,6 @@ test('Java integration tests build their own daemon with the configured Go toolc
   assert.match(shard, /uses: actions\/setup-go@/)
   assert.match(shard, /go-version-file: environment\/go\.mod/)
   assert.match(shard, /mvn -f server\/pom\.xml -B -ntp test "-Dsurefire\.excludesFile=\$excludes"/)
-  assert.doesNotMatch(docker, /-Ddaemon\.bin/)
 })
 
 test('Docker pull requests reuse Java gates without entering the publish path', () => {

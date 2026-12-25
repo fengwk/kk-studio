@@ -109,21 +109,21 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 	}
 }
 
-// An obsolete capability or a missing glob must not become an unfiltered search.
+// An unknown capability or a missing glob must not become an unfiltered search.
 func TestProductionFindRequiresPattern(t *testing.T) {
 	underTest := newProductionRuntimeUnderTest(t)
 	fixture := prepareProductionCapabilityFixture(t)
-	legacy := invokeProductionCapability(t, underTest, "old-find", "fs.find", productionArguments(t, map[string]any{
+	unknown := invokeProductionCapability(t, underTest, "unknown-find", "fs.find", productionArguments(t, map[string]any{
 		"path": fixture.root, "pattern": "read.txt",
 	}))
 	var rejection string
-	for _, frame := range legacy {
+	for _, frame := range unknown {
 		if failed := frame.GetFailed(); failed != nil {
 			rejection = failed.GetMessage()
 		}
 	}
-	if rejection != "unknown Environment capability: fs.find" || countInvocationFrames(legacy, "old-find", protocol.MessageType_STARTED, protocol.MessageType_COMPLETED) != 0 {
-		t.Fatalf("legacy capability was not rejected before execution: %v", legacy)
+	if rejection != "unknown Environment capability: fs.find" || countInvocationFrames(unknown, "unknown-find", protocol.MessageType_STARTED, protocol.MessageType_COMPLETED) != 0 {
+		t.Fatalf("unknown capability was not rejected before execution: %v", unknown)
 	}
 
 	for _, tc := range []struct {

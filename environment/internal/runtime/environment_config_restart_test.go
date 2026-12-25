@@ -15,7 +15,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 )
 
-func TestStartupIgnoresOldMixedCacheAndFreshConfigReplacesIt(t *testing.T) {
+func TestStartupIgnoresUnrecognizedCacheAndFreshConfigReplacesIt(t *testing.T) {
 	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
 	const origin, key = "https://studio.example", "key"
 	dataDir, distribution := t.TempDir(), t.TempDir()
@@ -26,14 +26,14 @@ func TestStartupIgnoresOldMixedCacheAndFreshConfigReplacesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := `{"environmentId":"` + environmentID + `","version":"7","configuration":{"proxyUrl":"http://old-proxy.example:8080"},"daemonConfig":{"lsp":{}},"mcpServers":[{"command":"must-not-be-loaded"}]}`
-	if err := native.WritePrivateFile(initial.ConfigPath, []byte(legacy)); err != nil {
+	unrecognized := `{"environmentId":"` + environmentID + `","version":"7","configuration":{"proxyUrl":"http://cached-proxy.example:8080"},"daemonConfig":{"lsp":{}},"mcpServers":[{"command":"must-not-be-loaded"}]}`
+	if err := native.WritePrivateFile(initial.ConfigPath, []byte(unrecognized)); err != nil {
 		t.Fatal(err)
 	}
 
 	startup, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
 	if err != nil || startup.ConfigVersion != -1 || startup.ProxyURL != nil {
-		t.Fatalf("old mixed cache was not ignored at startup: %+v, %v", startup, err)
+		t.Fatalf("unrecognized cache was not ignored at startup: %+v, %v", startup, err)
 	}
 	bash, err := os.Executable()
 	if err != nil {
@@ -50,7 +50,7 @@ func TestStartupIgnoresOldMixedCacheAndFreshConfigReplacesIt(t *testing.T) {
 	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{BashExecutable: &bash, ProxyUrl: &proxy})
 	if err != nil || result.Kind != ConfigApplied {
 		manager.Close()
-		t.Fatalf("fresh Studio configuration did not replace old cache: %+v, %v", result, err)
+		t.Fatalf("fresh Studio configuration did not replace the cache: %+v, %v", result, err)
 	}
 	manager.Close()
 
@@ -59,7 +59,7 @@ func TestStartupIgnoresOldMixedCacheAndFreshConfigReplacesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(cached), "daemonConfig") || strings.Contains(string(cached), "mcpServers") || strings.Contains(string(cached), "must-not-be-loaded") {
-		t.Fatalf("old mixed cache was not replaced: %s", cached)
+		t.Fatalf("unrecognized cache was not replaced: %s", cached)
 	}
 	if err := native.VerifyPrivateFile(startup.ConfigPath); err != nil {
 		t.Fatalf("replacement cache lost private-file protections: %v", err)

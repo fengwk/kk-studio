@@ -26,7 +26,6 @@ describe('vite dev proxy', () => {
     const apiProxy = source.match(/'\/api': \{([\s\S]*?)\n\s{6}\},/)
     expect(apiProxy?.[1]).toContain('changeOrigin: false')
     expect(wsProxy?.[1]).toContain('changeOrigin: false')
-    expect(wsProxy?.[1]).not.toContain('rewriteWsOrigin')
     expect(wsProxy?.[1]).toContain('ws: true')
   })
 

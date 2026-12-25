@@ -77,8 +77,8 @@ func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 	}
 }
 
-// Previously the raw chunks went straight to progress and capture, exposing the
-// issued handle there and in both inline and spilled previews.
+// The issued handle must not reach progress or the captured output, whether the
+// preview is inline or spilled and wherever a read splits the handle.
 func TestProcessExecutionRedactsHandleAcrossReadChunks(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

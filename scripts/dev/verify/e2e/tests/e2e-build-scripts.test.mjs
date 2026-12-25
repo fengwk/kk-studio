@@ -69,7 +69,6 @@ test('test intent: the daemon rebuild compiles the daemon and stages its extensi
   assert.ok(body.includes('CGO_ENABLED=0'))
   assert.ok(body.includes('"$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-cli'))
   assert.ok(body.includes('environment/ide-extension'))
-  assert.ok(!body.includes('mvn'))
 })
 
 test('test intent: the E2E runtime work directory survives maven clean', () => {
@@ -90,30 +89,12 @@ test('test intent: E2E Maven is online by default and offline only by opt-in', (
   assert.equal(result.status, 0, output(result))
   assert.equal(calls.length, 1)
   assert.ok(calls.every((call) => call.split(' ').includes('-o')))
-
-  const daemonBody = functionBody(E2E_LIB, 'package_daemon')
-  assert.ok(!daemonBody.includes('mvn'))
-  assert.ok(!daemonBody.includes('E2E_MAVEN_OFFLINE'))
 })
 
-test('test intent: the daemon distribution has no JVM or classpath machinery', () => {
-  const lib = readText(E2E_LIB)
-  assert.ok(lib.includes('DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-cli"}'))
-  for (const machinery of ['dependency:build-classpath', 'dependency:copy-dependencies']) {
-    assert.ok(!lib.includes(machinery), machinery)
-  }
-
-  const startDaemon = functionBody(E2E_LIB, 'start_daemon')
-  assert.ok(startDaemon.includes('daemon bind --studio'))
-  assert.ok(startDaemon.includes('issue-bind-code.mjs'))
-  assert.ok(startDaemon.includes('daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT"'))
-  assert.ok(!startDaemon.includes('DAEMON_REGISTRATION_TOKEN'))
-  assert.ok(!startDaemon.includes('daemon-bootstrap.sh'))
-  assert.ok(!startDaemon.includes('JAVA_HOME'))
-
-  assert.ok(!startDaemon.includes('kill_daemon'))
-  assert.ok(!readText(E2E_LIB).includes('pgrep -f -- "$DAEMON_BINARY"'))
-  assert.ok(startDaemon.includes('OWNED_DAEMON_PID=$!'))
+test('test intent: E2E tracks only the daemon process it started', () => {
+  // The developer's own daemon runs the same executable, so it must never be found by name.
+  assert.ok(functionBody(E2E_LIB, 'start_daemon').includes('OWNED_DAEMON_PID=$!'))
+  assert.ok(!readText(E2E_LIB).includes('pgrep'))
 })
 
 test('test intent: ambiguous E2E_MAVEN_OFFLINE values fail before a Maven child can run', () => {

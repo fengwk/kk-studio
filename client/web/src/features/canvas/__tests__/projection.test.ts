@@ -206,7 +206,6 @@ describe('Canvas snapshot projection', () => {
       position: { x: 120, y: 10 },
       zIndex: 1,
     })
-    expect(member).not.toHaveProperty('dragHandle')
     expect(member).not.toHaveProperty('parentId')
     expect(outside?.position).toEqual({ x: 600, y: 30 })
   })

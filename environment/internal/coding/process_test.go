@@ -810,8 +810,8 @@ func (r synchronousPipeReader) Close() error {
 	return r.PipeReader.Close()
 }
 
-// Previously collect waited for EOF even after a scope failure, so a surviving
-// writer could keep the shell call from reporting non-convergence indefinitely.
+// A writer that survives a scope failure must not delay reporting non-convergence
+// until pipe EOF.
 func TestProcessConvergenceFailureDoesNotWaitForPipeEOF(t *testing.T) {
 	reader, writer := io.Pipe()
 	writerExited := make(chan struct{})

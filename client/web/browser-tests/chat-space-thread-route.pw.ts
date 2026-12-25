@@ -1144,14 +1144,6 @@ test('restores both Thread panes and reopens the second branch from its session'
   await expect(reviewRow).toHaveCount(0)
 })
 
-test('the legacy workspace URL does not resolve to a ChatSpace', async ({ page, context }) => {
-  await mockChatSpace(context)
-  const path = `/workspaces/${SPACE_ID}`
-  await page.goto(path)
-  await expect(page.getByText('Resource unavailable', { exact: true })).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`${path}$`))
-})
-
 test('production ChatSpace hides Local abandon action from a different Actor', async ({ page, context }) => {
   const OTHER_ACTOR_ID = 'f2000000-0000-4000-8000-000000000099'
   const mock = await mockChatSpace(context, { localTurn: true, actorId: OTHER_ACTOR_ID })

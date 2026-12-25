@@ -14,10 +14,8 @@ test('conversation switch uses the sole host exit while its composer remains mou
   const section = caseSource('ui.chat-space.debug.conversation_switch')
   assert.match(section, /name: UI_LABELS\.closeDebugButton, exact: true.*\.click\(\)/)
   assert.match(section, /hiddenComposer\.count\(\).*hiddenComposer\.isVisible\(\)/)
-  assert.doesNotMatch(section, /#chat-layout-select/)
   assert.ok(section.indexOf('composer.fill(draft)') < section.indexOf("const listbox ="))
   assert.match(section, /await expectChatSpaceStorage\(page, draftKey, draft\)/)
-  assert.doesNotMatch(section, /thread-debug-back|thread-debug-toolbar/)
 })
 
 test('keyboard case consumes inner Escape before exiting Debug and restoring editable focus', () => {

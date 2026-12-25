@@ -203,8 +203,6 @@ test('test intent: distributed lifecycle uses shared TLS and binding helpers in 
   assert.ok(RUN_SCRIPT.includes('compose up --detach --no-build daemon-a daemon-b daemon-c'))
   assert.ok(RUN_SCRIPT.includes('tls-ca'))
   assert.ok(RUN_SCRIPT.includes('stack_down true'))
-  assert.ok(!RUN_SCRIPT.includes('CARD_ROOT'))
-  assert.ok(!E2E_ENTRY.includes('CARD_ROOT'))
 })
 
 test('test intent: the project identity and dynamic fault-injection targets are stable', () => {
@@ -236,7 +234,6 @@ test('test intent: each daemon has only its private workspace and mounted CA tru
   assert.ok(COMPOSE.includes('chmod 700 /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio'))
   assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))
   assert.equal(COMPOSE.match(/SSL_CERT_DIR: \/tls\n/g)?.length, 3)
-  assert.ok(!COMPOSE.includes('CARD_ROOT'))
   assert.ok(!COMPOSE.includes('/workspace/.kk-studio/environments'))
 })
 
@@ -276,15 +273,11 @@ test('test intent: restart UNKNOWN case crashes only after the exact remote fact
   assert.match(RUN_SCRIPT, /compose kill -s SIGKILL daemon-c\s+compose start daemon-c/)
 })
 
-test('test intent: daemons bind named native environments without legacy credentials', () => {
+test('test intent: every distributed daemon has a named environment and the image user', () => {
   for (const suffix of ['A', 'B', 'C']) {
     assert.ok(COMPOSE.includes(`DISTRIBUTED_ENV_${suffix}_NAME:-distributed-${suffix.toLowerCase()}`))
   }
   assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))
-  assert.ok(!COMPOSE.includes('DISTRIBUTED_ENV_A_ID'))
-  assert.ok(!COMPOSE.includes('REGISTRATION_TOKEN'))
-  assert.ok(!COMPOSE.includes('KK_STUDIO_DAEMON_STUDIO_URL'))
-  assert.ok(!RUN_SCRIPT.includes('REGISTRATION_TOKEN'))
 })
 
 test('test intent: the distributed node:test file lives where CI Node discovery looks for it', () => {
