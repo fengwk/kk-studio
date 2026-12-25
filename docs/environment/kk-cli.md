@@ -1,8 +1,8 @@
 # kk-cli 命令参考
 
-`kk-cli` 是 Environment Daemon 的唯一 Go 可执行文件（源码入口 [`environment/cmd/kk-cli/main.go`](../../environment/cmd/kk-cli/main.go)），随每张 Environment 卡片安装于 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。
+`kk-cli` 是 Environment Daemon 的 Go 可执行文件（源码入口 [`environment/cmd/kk-cli/main.go`](../../environment/cmd/kk-cli/main.go)），随每张 Environment 卡片安装于 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。
 
-在主机终端绑定或离线检查卡片，直接查第二节「宿主机守护与运维命令簇」。第一节的 `space`、`session`、`env`、`mcp` 和 `plugin` 需要 Daemon 给子进程注入的短期 IPC 句柄，普通终端没有这个句柄。第三节仅供官方安装器或 Daemon 自身调用。
+在主机终端绑定或离线检查卡片，直接查第二节「宿主机守护与运维命令簇」。第一节的 `space`、`session`、`env`、`mcp` 和 `plugin` 需要 Daemon 给子进程注入的短期 IPC 句柄，普通终端没有这个句柄。第三节仅供官方安装脚本、Daemon 或 LSP 管理命令内部调用。
 
 ## 命令树总览
 
@@ -41,11 +41,12 @@ kk-cli
 │   ├── --lsp-profiles                                   # 列出内置支持的语言服务器 Profile（当前为 typescript-language-server-4.3.4_typescript-5.8.3）
 │   ├── --install-lsp <profile> <dir>                    # 在指定绝对目录安装语言服务器运行库
 │   ├── --lsp-config <profile> <dir>                     # 输出可直接粘贴到环境卡片的 LSP JSON 配置片段
+│   ├── --help, -h                                       # 打印顶层、命令组或子命令的用法
 │   └── --version                                        # 打印当前 kk-cli 发行版本号
 │
 └── 3. 内部辅助命令簇（供安装脚本、Daemon 或 LSP 管理命令内部调用，非交互接口）
     ├── install-lock hold <dir> | wait <dir> <sec>       # 官方安装脚本使用的跨平台目录锁与运行锁等待辅助
-    ├── __native-helper ...                              # 原生进程监管器拉起的 POSIX / Windows 进程树隔离与回收器
+    ├── __native-helper <abs-state-dir>                  # 原生进程监管器拉起的 POSIX / Windows 进程树隔离与回收器
     └── __login-environment <nonce>                      # 在非交互登录 Bash 中采样宿主环境变量并按 nonce 定界输出
 ```
 
@@ -100,7 +101,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
   - 目录视图按 `GROUP → SESSION → CANVAS` 顺序返回（各 `Entry` 含 `kind`、`id`、`title`、`position` 与可选 `childrenCursor`）。
   - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "BRANCH"`）。
   - `CANVAS` 为叶子项（`childrenCursor = null`），且拒绝将 `CANVAS` 作为游标 `scope` 传入。
-- **游标与防越权**：游标格式为 `<spaceId>:<scope>:<parentId>:<afterKind>:<afterId>`（空位用 `-`）。游标只是分页偏移，不能访问当前空间之外的资源。
+- **游标与防越权**：游标格式为 `<spaceId>:<scope>:<parentId>:<afterKind>:<afterId>`（空位用 `-`），长度不超过 128 字符。游标只是分页偏移，不能访问当前空间之外的资源。
 
 ### 1.2 `session` — 读取与导出会话历史
 
@@ -122,13 +123,13 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | --- | --- |
 | `kk-cli env list` | 列出当前空间内该执行 Actor 可用（自有 + 共享）且未删除的 Environment 清单，输出 `{"environments":[{"id","name","ownerId","online"}]}`，不暴露任何配置或凭据。 |
 | `kk-cli env cp --from <env> --to <env> <src> <dst>` | 在两个不同 Environment UUID 之间复制单个文件（`--from` 与 `--to` 须为不同规范 UUID）。实现见 [`env_copy.go`](../../environment/cmd/kk-cli/env_copy.go)。 |
-| `kk-cli env exec --env <env> --workdir <dir> -- <cmd...>` | 在目标 Environment 指定的绝对 `workdir` 下执行外部命令，实时转发 `stdout` / `stderr` 并按远端退出码退出。实现见 [`env_exec_cli.go`](../../environment/cmd/kk-cli/env_exec_cli.go)。 |
+| `kk-cli env exec --env <env> --workdir <dir> -- <cmd...>` | 在目标 Environment 指定的绝对 `workdir` 下执行外部命令，实时转发 `stdout` / `stderr`，并按下方退出语义退出。实现见 [`env_exec_cli.go`](../../environment/cmd/kk-cli/env_exec_cli.go)。 |
 
 - **`env cp` 传输与原子性**：
   - Studio 校验源和目标的权限并签发端到端授权。Daemon 可复用已有对等连接；新建连接时先走中继，条件允许时再尝试 P2P。源与目标之一为本机时走本地读取或本地原子发布（`publish-local`）。
-  - 成功时输出 `{"operationId":"<uuid>","status":"COMPLETE"}` 并返回退出码 `0`；非 `COMPLETE`（如 `FAILED`、`UNKNOWN`）以非零码退出并输出 `operationId`。
+  - 成功时向 stdout 输出 `{"operationId":"<uuid>","status":"COMPLETE"}` 并返回退出码 `0`；非 `COMPLETE`（如 `FAILED`、`UNKNOWN`）时向 stderr 输出含 `operationId` 与状态的错误文本并以 `1` 退出。
 - **`env exec` 退出语义**：
-  - `--` 之后为完整 `argv`（不允许空命令）。目标端返回真实退出码时，CLI 直接以该数值退出；若远端因 `TARGET_CHANGED` 未启动、被终止无退出码或状态未知（`ExecNotStarted` / `ExecUnknown`），CLI 输出带 `operationId` 的诊断并以 `1` 退出，绝不隐式重试。
+  - `--` 之后为完整 `argv`（不允许空命令），远端子进程从空 stdin 读取，CLI 不转发自己的 stdin。目标端返回 0–255 的退出码时 CLI 以该数值退出；非 Windows 上大于 255 的退出码输出 `remote command exited with status <code>` 并以 `1` 退出（Windows 原样传出）。远端未启动（`ExecNotStarted`，如 `TARGET_CHANGED` 拒绝或未发出 OPEN 的连接失败）、被终止无退出码或结果未知（`ExecUnknown`）时，CLI 输出带 `operationId` 的诊断并以 `1` 退出。执行请求发出后连接异常时，Daemon 不重发命令，只在最多 20 秒内查询操作状态，仍无法确认时按状态未知处理。
 
 ### 1.4 `mcp` 与 `plugin` — 工具发现与调用
 
@@ -144,7 +145,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 - **列表展示**：按服务/插件名与工具名排序，以 TypeScript 风格输出签名与说明；可选参数超过 2 个时默认折叠，传 `--all-parameters` 展开全部参数。
 - **调用标识符**：`<target>.<tool>` 按最长匹配前缀识别包含点号的服务/插件 ID。
 - **参数形式（二选一）**：
-  - 键值形式：`key=value`、`--key value`、`--key=value`。传 `--key @path` 读取本地路径：`mcp` 按有界 ≤ 1 MiB UTF-8 文本读入，`plugin` 按目标参数 Schema 自动区分文本读取或对文件参数经 Studio 签名 PUT 流式直传，并改写为操作级 `resource://files/<id>` 引用。
+  - 键值形式：`key=value`、`--key value`、`--key=value`。传 `--key @path` 读取本地路径：`mcp` 按有界 ≤ 1 MiB UTF-8 文本读入，`plugin` 按目标参数 Schema 自动区分文本读取或对文件参数经 Studio 签名 PUT 流式直传，并改写为操作级 `resource://files/<id>` 引用。插件文件参数最多 32 个，总量不超过受管 Temp 的 2 GiB 配额。
   - 整体 JSON 形式：`--args '<json-object>'` 或 `--args -`（从 stdin 读入 ≤ 1 MiB UTF-8 JSON 对象）；使用 `--args` 时不得混用其他键值参数。
 - **输出与错误格式**：
   - 短文本直接打印至 stdout；内联图片/音频/二进制、超过 64 KiB 的文本及插件下载物原子落盘到 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` 并输出绝对路径。
@@ -162,7 +163,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | --- | --- |
 | `kk-cli daemon bind --studio <origin> --env <uuid> [--card-root <dir>]` | 从 stdin 读取一行一次性绑定码（交互终端自动关闭回显），向 `<origin>/api/daemon/bind` 兑换凭据；仅接受受信 HTTPS 或回环 HTTP 且不跟随重定向。成功原子写入 `daemon.json` 与 `daemon.token`（POSIX 目录 `0700`，两个文件均为 `0600`），并输出 `Environment card bound.`。拒绝覆盖正在运行的卡片（检查 `daemon.lock`）。 |
 | `kk-cli daemon start <name\|uuid> [--card-root <dir>] [--runtime-dir <dir>]` | 按规范 UUID 或精确名称选择卡片（重名须用 UUID；可选参数跟在 selector 后）。独占取得 `daemon.lock`、启动本机 Execution IPC 并注册到 Studio。若 Studio 明确拒绝注册（如卡片失效或协议版本不兼容），向 stderr 输出停止说明并以 **`0`** 正常退出，阻止 systemd / launchd 无限重启。 |
-| `kk-cli daemon check <name\|uuid> [--card-root <dir>]` | 离线检查卡片元数据、凭据与基础配置是否完整可读，不发起网络连接。 |
+| `kk-cli daemon check <name\|uuid> [--card-root <dir>]` | 离线检查卡片元数据与凭据，并读取本地基础配置缓存，不修改卡片文件、不发起网络连接。 |
 
 - **默认卡片根与锁策略**：默认位于 `~/.kk-studio/environments/<uuid>/`；可用 `--card-root <绝对路径>` 覆盖（目录及父链须对当前用户私有）。同一账号下各卡片的安装、更新、绑定与卸载由单一外层锁 `~/.kk-studio/environments/install.lock` 串行保护（官方安装器已持锁时，调用 `daemon bind` 传入内部标志 `--install-lock-held` 以复用外层锁，运行锁 `daemon.lock` 仍独立检查）。
 
@@ -173,8 +174,8 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | 命令 | 平台支持与行为 |
 | --- | --- |
 | `kk-cli ide-recovery list --data-dir <dir>` | 输出 JSON `{"backups":[...]}`，每项都有 `viewId`。仅上一版本 `.prior` 输出 `prior: true`；目录项为普通文件且能读取其元数据时才输出 `bytes`。成功读取记录且时间戳有效时输出 `createdAt` 和 `complete`；读取出错或时间戳无效时输出 `problem`。永不输出草稿正文或文档路径。 |
-| `kk-cli ide-recovery export <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。独占（`O_EXCL`）以 `0600` 权限将校验通过的恢复 JSON 写出到恢复目录之外的新绝对路径，保留源记录。 |
-| `kk-cli ide-recovery archive <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。先获取 `daemon.lock`（Daemon 运行中返回忙错误），落盘 `fsync` 输出文件与目标目录后，再删除源记录并同步恢复目录。 |
+| `kk-cli ide-recovery export <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。独占（`O_EXCL`）以 `0600` 权限将校验通过的恢复 JSON 写出到恢复目录之外的新绝对路径，保留源记录；成功后 stdout 输出 `Exported IDE recovery` 摘要。 |
+| `kk-cli ide-recovery archive <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。先获取 `daemon.lock`（Daemon 运行中返回忙错误），落盘 `fsync` 输出文件与目标目录后，再删除源记录并同步恢复目录；成功后 stdout 输出 `Archived IDE recovery` 摘要。 |
 
 ### 2.3 LSP 管理与版本查询
 
@@ -183,7 +184,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | 命令 | 说明 |
 | --- | --- |
 | `kk-cli --lsp-profiles` | 打印内置支持的语言服务器 Profile 列表（当前提供 `typescript-language-server-4.3.4_typescript-5.8.3`，仅 Linux/amd64；安装需要 `npm`，运行需要 Node.js 18 或更高版本）。 |
-| `kk-cli --install-lsp <profile> <absolute-dir>` | 采样宿主登录 Bash 环境，将指定 Profile 的语言服务器安装到给定绝对目录。 |
+| `kk-cli --install-lsp <profile> <absolute-dir>` | 采样宿主登录 Bash 环境，将指定 Profile 的语言服务器安装到给定绝对目录，成功后 stdout 输出 `Installed <profile> at <installed-path>`。 |
 | `kk-cli --lsp-config <profile> <absolute-dir>` | 校验已安装目录并打印标准 JSON `{"servers":{...}}`（含 `command`、`extensions`、`rootMarkers`、`firstMatchMarkers`），可直接填入 Studio 环境卡片的 LSP 配置。 |
 | `kk-cli --version` | 输出 `kk-cli <version>`（对应当前发行版本）。 |
 
@@ -193,10 +194,10 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 | 内部命令 | 调用方 | 职责与退出码约定 |
 | --- | --- | --- |
-| `kk-cli install-lock hold <abs-dir>` | `install.sh` / `install.ps1` | 独占获取 `<abs-dir>/install.lock`，向 stdout 打印 `locked` 后阻塞等待 stdin EOF 再释放退出；锁忙退出 **`75`**，I/O 失败退出 **`77`**，参数错误退出 **`2`**。 |
-| `kk-cli install-lock wait <abs-dir> <sec>` | `install.sh` / `install.ps1` | 等待 `<abs-dir>/daemon.lock` 释放（超时 `0–3600` 秒），用于重装或卸载前确认 Daemon 已完全退出；超时退出 **`76`**，I/O 失败退出 **`77`**。 |
-| `kk-cli __native-helper ...` | [`environment/internal/native`](../../environment/internal/native) | 受管子进程（Shell / LocalAgent / 探针）的隔离启动器与进程树回收器：Linux 使用 subreaper，macOS 采样 session 与后代进程，Windows 使用 Job Object，向父 Daemon 报告权威进程退出证据。 |
-| `kk-cli __login-environment <nonce>` | Daemon、`--install-lsp`、`--lsp-config`（[`login_environment.go`](../../environment/cmd/kk-cli/login_environment.go)） | 在 `bash -lc` 登录 Shell 中通过 `exec` 启动，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 定界写入 stdout。采样逻辑过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`），调用方将结果用于宿主命令执行、LSP 安装或生成 LSP 配置。 |
+| `kk-cli install-lock hold <abs-dir>` | `install.sh` / `install.ps1` | 独占获取 `<abs-dir>/install.lock`，向 stdout 打印 `locked` 后阻塞等待 stdin EOF 再释放退出；读取 stdin 出错时先释放锁并向 stderr 报告，与取得、写出或释放锁失败一样退出 **`77`**；锁忙退出 **`75`**，参数错误退出 **`2`**。 |
+| `kk-cli install-lock wait <abs-dir> <sec>` | `install.sh` / `install.ps1` | 等待 `<abs-dir>/daemon.lock` 释放（超时 `0–3600` 秒），用于重装或卸载前确认 Daemon 已完全退出；超时退出 **`76`**，I/O 失败退出 **`77`**，参数错误退出 **`2`**。 |
+| `kk-cli __native-helper <abs-state-dir>` | [`environment/internal/native`](../../environment/internal/native) | 接收父进程创建的绝对私有状态目录，作为受管子进程（Shell / LocalAgent / 探针）的隔离启动器与进程树回收器：Linux 使用 subreaper，macOS 采样 session 与后代进程，Windows 使用 Job Object，向父 Daemon 报告权威进程退出证据。 |
+| `kk-cli __login-environment <nonce>` | Daemon、`--install-lsp`、`--lsp-config`（[`login_environment.go`](../../environment/cmd/kk-cli/login_environment.go)） | 在 `bash -lc` 登录 Shell 中通过 `exec` 启动，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 定界写入 stdout。采样逻辑过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`）；Daemon 用其解析 LSP、宿主 MCP 与本地 Agent 进程的环境，LSP 管理命令据此安装或生成配置。 |
 
 ## 参考文档
 
