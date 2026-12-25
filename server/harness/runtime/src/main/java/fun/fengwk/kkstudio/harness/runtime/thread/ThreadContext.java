@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -28,17 +27,7 @@ public sealed interface ThreadContext
   record IdleOrHistorical() implements ThreadContext {}
 
   /** 无 open Turn 且当前 head 为 {@code continueModel=true} 的 TURN_END：应立即启动 continuation。 */
-  record ContinuationDue(Entry turnEnd) implements ThreadContext {
-
-    public ContinuationDue {
-      if (turnEnd == null
-          || !(turnEnd.payload() instanceof TurnEndPayload end)
-          || !end.continueModel()) {
-        throw new IllegalArgumentException(
-            "continuation due requires a continueModel=true TURN_END head entry");
-      }
-    }
-  }
+  record ContinuationDue() implements ThreadContext {}
 
   /** 本 Thread 当前 open Turn 的 Driver generation 非 terminal 且 head == basis：等待执行完成。 */
   record GenerationActive(LockedDriverState driverState) implements ThreadContext {
@@ -69,13 +58,10 @@ public sealed interface ThreadContext
   }
 
   /** Tool siblings 存在即 outcome 尚未物化，且至少一个非 terminal：等待全部 Tool 完成；不要求 Driver 状态。 */
-  record ToolActive(
-      Entry assistant, List<ToolCallMessageContent> calls, List<ToolInvocation> siblings)
-      implements ThreadContext {
+  record ToolActive(Entry assistant, List<ToolInvocation> siblings) implements ThreadContext {
 
     public ToolActive {
       assistant = Objects.requireNonNull(assistant, "assistant");
-      calls = List.copyOf(calls);
       siblings = List.copyOf(siblings);
     }
   }
