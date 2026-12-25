@@ -31,7 +31,7 @@ flowchart TD
 
 正文链接只能向下，不能形成环（DAG）。归属树决定从哪一页进入，引用关系决定还能查到哪些下层规格。
 
-1. **唯一上级**。除独立索引外，每篇在[仓库检查脚本](../../scripts/dev/verify/repository/check.mjs)的 `documentNodes` 中声明 `role`（`arch`、`design` 或 `spec`）和 `parent`。唯一根是 `docs/system-design.md`，其 `parent` 为 `null`；其余上级均为架构页。
+1. **唯一上级**。除独立索引外，每篇在[文档检查规则](../../scripts/dev/verify/repository/rules/docs.mjs)的 `documentNodes` 中声明 `role`（`arch`、`design` 或 `spec`）和 `parent`。唯一根是 `docs/system-design.md`，其 `parent` 为 `null`；其余上级均为架构页。
 2. **架构页只链接直接子页**，可以指向架构、设计或规格。不要跳到兄弟架构或绕过子架构直达更深的页面。架构不必凑齐三层；无需细分的模块可直接链接设计与规格。
 3. **设计页只能向下链接规格**。两篇设计共用一套规则时，将共用规则提取到规格页，各自引用。
 4. **规格页只能链接更底层的规格**。例如，业务数据模型可以引用全库 Schema，Schema 不反向引用业务数据模型。
