@@ -50,8 +50,8 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
   assert.match(missingSkill, /allowPartial=true/)
 
   const environment = getCase('config_sync.environment_identity_and_token').docs
+  assert.match(environment, /只携带 name、note 和 daemonConfig/)
   assert.match(environment, /不含 UUID/)
-  assert.match(environment, /MCP env\/headers/)
 
   const system = getCase('config_sync.system_settings_separate_admin_contract').docs
   assert.match(system, /kk-studio-system-settings-v1/)

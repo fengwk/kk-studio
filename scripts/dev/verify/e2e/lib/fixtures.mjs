@@ -35,6 +35,12 @@ export function environmentCreateBody(name, overrides = {}) {
   }
 }
 
+/** 带备注且从未连接的卡片响应的全部字段；没有值的可选字段不会出现。 */
+export const OFFLINE_ENVIRONMENT_FIELDS = [
+  'id', 'name', 'note', 'relayOnly', 'daemonConfig', 'status', 'ready', 'statusExpiresAt',
+  'configurationProblems', 'capabilities', 'version', 'createdAt', 'updatedAt',
+]
+
 /** 校验卡片配置的已知字段形状。 */
 export function assertDaemonConfig(config, { exact = true } = {}) {
   assert(config && typeof config === 'object' && !Array.isArray(config), `daemonConfig must be an object: ${JSON.stringify(config)}`)
@@ -645,8 +651,7 @@ export function providerUpdateBody(overrides = {}) {
 /**
  * Environment fixture：创建一次性卡片并返回权威资源。
  *
- * <p>创建请求必须携带完整 daemonConfig；用例只依赖卡片的 id 与 CAS version，一次性 registrationToken
- * 不进入断言，也不写入 artifact。
+ * <p>创建请求必须携带完整 daemonConfig；用例只依赖卡片的 id 与 CAS version。
  */
 export async function createEnvironmentFixture(ctx, name, overrides = {}) {
   const { json } = await ctx.call(

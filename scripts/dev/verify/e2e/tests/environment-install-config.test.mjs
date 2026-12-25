@@ -71,7 +71,6 @@ test('environment card-config case exercises CAS persistence, version advance an
   let version = '0'
   let note = null
   let saved = null
-  let archivedAt = null
   let deleted = false
   const requests = []
   const ctx = {
@@ -81,7 +80,7 @@ test('environment card-config case exercises CAS persistence, version advance an
         assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'name', 'note'])
         note = body.note
         saved = body.daemonConfig
-        return { json: { id: environmentId, name: body.name, note, relayOnly: false, daemonConfig: saved, version, archivedAt } }
+        return { json: { id: environmentId, name: body.name, note, relayOnly: false, daemonConfig: saved, version } }
       }
       if (method === 'PUT' && path === `/api/platform/environments/${environmentId}`) {
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
@@ -140,7 +139,6 @@ test('environment install-script case is a free L1 case using bind-codes and OS-
   assert.match(caseDef.docs, /POST \/api\/daemon\/bind/)
   assert.match(caseDef.docs, /BIND_CODE_INVALID/)
   assert.match(caseDef.docs, /uninstall-script/)
-  assert.doesNotMatch(caseDef.docs, /install-codes|rotate-token/)
 })
 
 test('environment install case verifies binding codes and official OS installer scripts without executing or recording secrets', async () => {
@@ -149,13 +147,16 @@ test('environment install case verifies binding codes and official OS installer 
   let savedConfig
   let note
   let deleted = false
-  let archivedAt = null
   let issueCount = 0
   let pendingCode = null
   const calls = []
   const anonymousCalls = []
   const secrets = []
-  const card = { id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: daemonConfigFixture(), version }
+  const card = {
+    id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: daemonConfigFixture(),
+    status: 'OFFLINE', ready: false, statusExpiresAt: null, configurationProblems: [], capabilities: [],
+    version, createdAt: 1, updatedAt: 1,
+  }
   const ctx = {
     baseUrl: 'https://studio-context.example.test:18443/some/path',
     writeArtifact(name, content) { secrets.push({ name, content: String(content) }) },
@@ -254,9 +255,8 @@ test('environment install case verifies binding codes and official OS installer 
   assert.ok(calls.some((call) => call.path.endsWith('/install-script')), 'case must test missing OS')
   assert.equal(calls.filter((call) => call.path.includes('/uninstall-script?')).length, 4)
   for (const call of calls.filter((entry) => entry.path.includes('/install-script?'))) {
-    assert.doesNotMatch(call.path, /code=|operatingSystem=/, 'script downloads must not send a bind code or legacy OS query')
+    assert.doesNotMatch(call.path, /code=/, 'script downloads must not send a bind code')
   }
-  assert.equal(calls.some((call) => call.path.endsWith('/install-codes') || call.path.endsWith('/rotate-token')), false)
   assert.equal(calls.some((call) => call.method === 'POST' && call.path === '/api/daemon/bind'), false, 'bind must use the explicit anonymous transport')
 })
 

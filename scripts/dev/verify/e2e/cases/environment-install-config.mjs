@@ -1,5 +1,11 @@
 import { assert, assertExactFields, expectHttpError, HttpError, cid } from '../lib/http.mjs'
-import { assertDaemonConfig, daemonConfigFixture, environmentCreateBody, deleteEnvironmentFixture } from '../lib/fixtures.mjs'
+import {
+  assertDaemonConfig,
+  daemonConfigFixture,
+  deleteEnvironmentFixture,
+  environmentCreateBody,
+  OFFLINE_ENVIRONMENT_FIELDS,
+} from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -185,7 +191,7 @@ registerCase({
   id: 'environment.bind_code_install_scripts',
   level: 'L1',
   title: 'Environment 绑定码签发与按 OS 安装指引',
-  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，包含环境 UUID、版本及 Studio origin，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
+  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，包含环境 UUID、版本及 Studio origin，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
   async run(ctx) {
     const name = `e2e-bind-code-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -193,7 +199,7 @@ registerCase({
     const environmentId = created.id
     assert(environmentId, 'created environment must have id')
     assertDaemonConfig(created.daemonConfig)
-    assert(!Object.hasOwn(created, 'registrationToken'), 'environment create must not return a registration token')
+    assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'created environment')
     const version = String(created.version)
     const environmentPath = `/api/platform/environments/${encodeURIComponent(environmentId)}`
     const { origin, protocol, hostname } = new URL(ctx.baseUrl)
@@ -208,13 +214,13 @@ registerCase({
         { expectedVersion: version },
       )
       assertNoStore(bindHeaders, 'bind code')
-      assert(issued && typeof issued.code === 'string' && issued.code.length > 0, 'bind code must be non-empty text')
+      assertExactFields(issued, ['code', 'expiresAt'], 'bind code response')
+      assert(typeof issued.code === 'string' && issued.code.length > 0, 'bind code must be non-empty text')
       assertExpiresNearThirtyMinutes(issued.expiresAt, issuedAt)
-      assert(!Object.hasOwn(issued, 'registrationToken'), 'bind code response must not include a registration token')
 
       const { json: staleDetail } = await ctx.call('GET', environmentPath)
       assert(String(staleDetail.version) === version, 'issuing a bind code must not advance environment version')
-      assert(!Object.hasOwn(staleDetail, 'registrationToken'), 'environment detail must not include a registration token')
+      assertExactFields(staleDetail, OFFLINE_ENVIRONMENT_FIELDS, 'environment detail')
 
       await expectProblem(() => ctx.call('GET', `${environmentPath}/install-script`), { status: 400, code: 'validation' })
       await expectProblem(() => ctx.call('GET', `${environmentPath}/install-script?os=solaris`), { status: 400, code: 'validation' })
@@ -243,8 +249,8 @@ registerCase({
         } else {
           assert(script.includes(`install --env '${environmentId}' --version '${versionMatch[1]}' --studio '${origin}'`), 'Unix script must invoke install with the Environment UUID, version and Studio origin')
         }
-        assert(!/daemonToken|registrationToken|KK_STUDIO_BIND_CODE/.test(script), 'install script must not contain credentials or read the bind code')
-        assert(!script.includes('kk-cli daemon bind'), 'install script must not print the legacy bind command')
+        assert(!/daemonToken|KK_STUDIO_BIND_CODE/.test(script), 'install script must not contain credentials or read the bind code')
+        assert(!script.includes('kk-cli daemon bind'), 'install script must leave binding to the official installer')
         assert(!script.includes('daemonConfig'), 'install script must not contain saved configuration')
       }
 

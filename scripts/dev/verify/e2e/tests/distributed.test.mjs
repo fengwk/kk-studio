@@ -303,13 +303,16 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   let daemonConfig = null
   let relayOnly = false
   let version = '0'
-  let archivedAt = null
   let bindCodeSequence = 0
   let deleted = false
   const calls = []
   const artifacts = []
 
-  const snapshot = () => ({ id: environmentId, name: environmentName, note, relayOnly, daemonConfig, version, archivedAt })
+  const snapshot = () => ({
+    id: environmentId, name: environmentName, note, relayOnly, daemonConfig,
+    status: 'OFFLINE', ready: false, statusExpiresAt: null, configurationProblems: [], capabilities: [],
+    version, createdAt: 1, updatedAt: 1,
+  })
 
   function requireExpectedVersion(body, requestPath) {
     if (!body || !Object.hasOwn(body, 'expectedVersion')) {
@@ -347,7 +350,6 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
         note = body.note
         daemonConfig = body.daemonConfig
         version = '0'
-        archivedAt = null
         return { json: snapshot() }
       }
       if (method === 'GET' && pathname === environmentPath) {
@@ -455,7 +457,6 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   const bindCodeCalls = calls.filter((call) => call.path === `${environmentPath}/bind-codes`)
   assert.equal(bindCodeCalls.length, 3, 'case must issue replacement codes on both nodes and reject stale CAS')
   assert.ok(bindCodeCalls.every((call) => call.method === 'POST'))
-  assert.equal(calls.some((call) => call.path.endsWith('/rotate-token')), false, 'retired token rotation route must not be used')
 })
 
 test('runDistributedCommand forwards whitelisted commands with exact arguments and repoRoot', () => {

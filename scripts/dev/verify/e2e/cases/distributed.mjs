@@ -11,7 +11,12 @@ import {
 } from '../lib/distributed.mjs'
 import { distributedRtcBrowserBaseUrl, runDistributedRtcBrowserProbe } from '../lib/distributed-rtc-browser.mjs'
 import { createDurationTimer } from '../lib/time.mjs'
-import { baseModelConfig, daemonConfigFixture, environmentCreateBody } from '../lib/fixtures.mjs'
+import {
+  baseModelConfig,
+  daemonConfigFixture,
+  environmentCreateBody,
+  OFFLINE_ENVIRONMENT_FIELDS,
+} from '../lib/fixtures.mjs'
 import {
   archiveChatSpace,
   createChatSpaceSession,
@@ -336,18 +341,18 @@ registerCase({
       const created = createRes.json
       assert(created?.id, 'expected created environment id')
       assert(created.name === envName, `expected name ${envName}, got ${created.name}`)
-      assert(!Object.hasOwn(created, 'registrationToken'), 'create response must not expose a registration token')
+      assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'node A created environment')
       assertDecimalVersion(created.version, 'created.version')
       createdId = created.id
       latestVersion = created.version
 
-      // 2. 在 node B 读取并验证一致性（注意 registrationToken 不暴露）
+      // 2. 在 node B 读取并验证一致性
       const getBRes = await ctx.callNode('b', 'GET', `/api/platform/environments/${encodeURIComponent(createdId)}`)
       const fromB = getBRes.json
       assert(fromB.id === createdId, 'node B get: id mismatch')
       assert(fromB.name === envName, 'node B get: name mismatch')
       assert(fromB.version === latestVersion, 'node B get: version mismatch')
-      assert(!fromB.registrationToken, 'GET must never expose registrationToken')
+      assertExactFields(fromB, OFFLINE_ENVIRONMENT_FIELDS, 'node B environment')
 
       // 3. Bind-code issuance is owner-scoped and deliberately does not advance the config CAS version.
       const bindCodeOnB = await ctx.callNode(
@@ -356,10 +361,9 @@ registerCase({
         `/api/platform/environments/${encodeURIComponent(createdId)}/bind-codes`,
         { expectedVersion: latestVersion },
       )
-      assert(typeof bindCodeOnB.json?.code === 'string' && bindCodeOnB.json.code.length > 0, 'node B bind-code response must include code')
+      assertExactFields(bindCodeOnB.json, ['code', 'expiresAt'], 'node B bind-code response')
+      assert(typeof bindCodeOnB.json.code === 'string' && bindCodeOnB.json.code.length > 0, 'node B bind-code response must include code')
       assert(bindCodeOnB.json.expiresAt != null, 'node B bind-code response must include expiresAt')
-      assert(!Object.hasOwn(bindCodeOnB.json, 'registrationToken'), 'bind-code response must not expose a registration token')
-      assert(bindCodeOnB.json.version === undefined, 'bind-code issuance must not return a changed card version')
 
       const replacementCodeOnA = await ctx.callNode(
         'a',
@@ -466,7 +470,7 @@ registerCase({
         { status: 404, code: 'not_found' },
       )
 
-      // 6. 记录安全 artifact（禁止写入一次性 registrationToken）
+      // 6. 记录 artifact，不写入绑定码
       ctx.writeArtifact(
         'shared-state-crud.json',
         JSON.stringify(
