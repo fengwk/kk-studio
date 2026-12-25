@@ -53,7 +53,7 @@ flowchart TD
 
 - **12 个标准错误码**：`0 NO_ERROR`、`1 PROTOCOL_ERROR`、`2 INTERNAL_ERROR`、`3 FLOW_CONTROL_ERROR`、`4 STREAM_CLOSED`、`5 REFUSED_STREAM`、`6 CANCEL`、`7 UNAUTHORIZED`、`8 UNSUPPORTED_STREAM_TYPE`、`9 TOO_MANY_STREAMS`、`10 TIMEOUT`、`11 UNAVAILABLE`。
 - **排空时限**：关闭连接时，在途流最多再运行 **30 秒**。端到端会话因路线被替换而退役时不限时，在途流运行到各自结束。
-- **排空后释放底层通道**：端到端会话的流全部结束后，先结束底层通道的发送方向，保证对端读完最后的回执记录：`relay` 流发 `FIN`，不得用 `RST` 代替；WebRTC 关闭 DataChannel，不得直接关闭 `PeerConnection`。对端也结束后释放底层通道，最多等待 **30 秒**。
+- **排空后释放底层通道**：端到端会话的流全部结束后，先结束底层通道的发送方向，保证对端读完最后的回执记录：`relay` 流发 `FIN`，不得用 `RST` 代替；WebRTC 关闭 DataChannel，不得直接关闭 `PeerConnection`。对端也结束后释放底层通道，最多等待 **30 秒**。Server 发起的会话只有一条流，收到对端的最终回执后直接关闭底层通道。
 - **只有 `FIN` 表示数据完整**：连接中断时，未收到对端 `FIN` 的流以错误结束，不得当作已读完。
 - **可安全重开的精确边界**：只有收到 `REFUSED_STREAM`、`TOO_MANY_STREAMS`，或者流编号大于 `GOAWAY.lastPeerStreamId` 时，才能确定对端从未处理、允许重新开流；其他任何中断必须按业务回执对账，绝不由 Mux 自动重放。
 - **并发与格式守卫**：对端未关闭并发流上限 **128**（超限仅回 `RST(TOO_MANY_STREAMS)`，不关连接），待发控制帧队列上限 **1024**。已关闭流上迟到的 `DATA` 仍计入并归还连接窗口。违反帧格式、标志位或编号规则一律触发连接级 `PROTOCOL_ERROR`。
