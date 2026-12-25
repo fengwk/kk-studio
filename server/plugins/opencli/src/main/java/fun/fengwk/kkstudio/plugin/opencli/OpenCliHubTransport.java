@@ -160,15 +160,7 @@ final class OpenCliHubTransport {
       if (root == null || !root.isObject()) {
         throw OpenCliHubProtocol.malformed("Result envelope must be an object");
       }
-      JsonNode status = OpenCliHubProtocol.required(root, "status");
-      if (!status.isIntegralNumber()
-          || !status.canConvertToInt()
-          || status.intValue() != response.statusCode()) {
-        throw OpenCliHubProtocol.malformed("Result envelope status must match HTTP status");
-      }
-      OpenCliHubProtocol.requiredText(root, "code");
-      JsonNode success = root.get("success");
-      if (success != null && (!success.isBoolean() || !success.booleanValue())) {
+      if (!OpenCliHubProtocol.requiredBoolean(root, "success")) {
         throw OpenCliHubProtocol.malformed("Result envelope success must be true");
       }
       return OpenCliHubProtocol.required(root, "data");

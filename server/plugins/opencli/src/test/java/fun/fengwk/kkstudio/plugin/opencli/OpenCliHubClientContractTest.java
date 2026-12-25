@@ -102,12 +102,58 @@ class OpenCliHubClientContractTest {
     assertFalse(ExecutionStatus.RUNNING.terminal());
   }
 
+  /** 真实 Hub 对 execute 返回异步 202，但响应信封自身仍是 status=200/code=OK；客户端只按 HTTP 2xx 与 success/data 判定成功。 */
+  @Test
+  void acceptsRealAsyncExecuteResponseAndIgnoresEnvelopeStatusAndCode() throws IOException {
+    String fixture;
+    try (InputStream input = getClass().getResourceAsStream("hub-execute-202.json")) {
+      assertNotNull(input);
+      fixture = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+    }
+    List<HttpRequest> requests = new ArrayList<>();
+    StubHttpClient stubHttp =
+        new StubHttpClient(
+            request -> {
+              requests.add(request);
+              return jsonResponse(202, fixture);
+            });
+    OpenCliHubClient client =
+        OpenCliHubClientTestFixture.client(
+            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubHttp);
+
+    Execution execution = client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
+
+    assertEquals(1, requests.size());
+    assertEquals("POST", requests.get(0).method());
+    assertEquals("/api/opencli/execute", requests.get(0).uri().getPath());
+    assertEquals("e1", execution.id());
+    assertEquals(ExecutionStatus.PENDING, execution.status());
+    assertEquals("", execution.stdout());
+    assertEquals("", execution.stderr());
+    assertEquals(List.of(), execution.resources());
+
+    String legacy =
+        "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":"
+            + executionData("\"resources\":[]")
+            + "}";
+    OpenCliHubClient legacyClient =
+        OpenCliHubClientTestFixture.client(
+            hub(),
+            MAPPER,
+            validCredentialAccess(DEFAULT_KEY),
+            new StubHttpClient(request -> jsonResponse(200, legacy)));
+    assertEquals("exec-1", legacyClient.getExecution("exec-1", 0).id());
+  }
+
   @Test
   void rejectsMalformedEnvelopeAndExecutionResourceShapes() {
     assertHubFailure(response(200, "text/plain", "{}"));
-    assertHubFailure(jsonResponse(200, "{\"status\":201,\"code\":\"OK\",\"data\":{}}"));
+    assertHubFailure(jsonResponse(200, "{\"status\":200,\"code\":\"OK\",\"data\":{}}"));
+    assertHubFailure(
+        jsonResponse(200, "{\"status\":200,\"code\":\"OK\",\"success\":\"true\",\"data\":{}}"));
     assertHubFailure(
         jsonResponse(200, "{\"status\":200,\"code\":\"OK\",\"success\":false,\"data\":{}}"));
+    assertHubFailure(jsonResponse(200, "{\"status\":200,\"code\":\"OK\",\"success\":true}"));
     assertHubFailure(jsonResponse(200, "not-json"));
     assertExecutionFailure("\"resources\":{}");
     assertExecutionFailure(
@@ -134,25 +180,6 @@ class OpenCliHubClientContractTest {
                     validCredentialAccess(DEFAULT_KEY),
                     new StubHttpClient(request -> jsonResponse(200, envelope(data))))
                 .getExecution("exec-1", 0));
-  }
-
-  /** 合法执行结果不能让溢出的状态整数截断成 HTTP 200 后通过信封校验。 */
-  @Test
-  void rejectsEnvelopeStatusThatOnlyMatchesAfterIntegerTruncation() {
-    for (String status : List.of("4294967496", "18446744073709551816")) {
-      String response =
-          "{\"status\":"
-              + status
-              + ",\"code\":\"OK\",\"data\":"
-              + executionData("\"resources\":[]")
-              + "}";
-      OpenCliHubClient client = clientReturning(jsonResponse(200, response));
-      OpenCliHubException error =
-          assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
-      assertEquals(
-          "Malformed OpenCLI Hub response: Result envelope status must match HTTP status",
-          error.getMessage());
-    }
   }
 
   @Test
@@ -398,7 +425,7 @@ class OpenCliHubClientContractTest {
                   replayError[0] = second.error;
                   return jsonResponse(
                       201,
-                      "{\"status\":201,\"code\":\"CREATED\",\"data\":{\"items\":[{"
+                      "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[{"
                           + "\"resourcePath\":\"/resources/a.png\"}]}}");
                 }));
 
@@ -618,7 +645,7 @@ class OpenCliHubClientContractTest {
               if (path.endsWith("/resources/uploads")) {
                 return jsonResponse(
                     201,
-                    "{\"status\":201,\"code\":\"CREATED\",\"data\":{\"items\":[{"
+                    "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[{"
                         + "\"resourcePath\":\"/resources/test/out.bin\"}]}}");
               }
               if (path.startsWith("/api/resources/")) {
@@ -1478,7 +1505,7 @@ class OpenCliHubClientContractTest {
               captured.add(request);
               return jsonResponse(
                   201,
-                  "{\"status\":201,\"code\":\"CREATED\",\"data\":{\"items\":[{"
+                  "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[{"
                       + "\"resourcePath\":\"/resources/out.bin\"}]}}");
             });
 
@@ -1495,7 +1522,9 @@ class OpenCliHubClientContractTest {
     StubHttpClient emptyItemsClient =
         new StubHttpClient(
             request ->
-                jsonResponse(201, "{\"status\":201,\"code\":\"CREATED\",\"data\":{\"items\":[]}}"));
+                jsonResponse(
+                    201,
+                    "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[]}}"));
     OpenCliHubClient failClient =
         OpenCliHubClientTestFixture.client(
             hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), emptyItemsClient);
@@ -1512,7 +1541,7 @@ class OpenCliHubClientContractTest {
             request ->
                 jsonResponse(
                     201,
-                    "{\"status\":201,\"code\":\"CREATED\",\"data\":{\"items\":[{\"resourcePath\":\"/not-resources/a.png\"}]}}"));
+                    "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[{\"resourcePath\":\"/not-resources/a.png\"}]}}"));
     OpenCliHubClient badPathHubClient =
         OpenCliHubClientTestFixture.client(
             hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), badPathClient);
