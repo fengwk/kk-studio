@@ -17,7 +17,7 @@ public final class ChangeGate {
   private final Condition changed = lock.newCondition();
   private long version;
 
-  /** durable version / resync 唤醒。 */
+  /** 失效 / resync 唤醒。 */
   public void version() {
     lock.lock();
     try {

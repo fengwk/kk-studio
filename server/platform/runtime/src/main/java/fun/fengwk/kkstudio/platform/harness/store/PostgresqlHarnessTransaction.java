@@ -255,11 +255,6 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     notifyChannel(HarnessNotificationChannel.THREAD_SNAPSHOT, threadId.toString());
   }
 
-  /** Thread version 失效：payload 为 {@code {threadId}:{version}}，与既有协议一致。 */
-  void notifyThreadVersion(UUID threadId, long version) {
-    notifyChannel(HarnessNotificationChannel.THREAD_VERSION, threadId + ":" + version);
-  }
-
   /** 执行树失效：payload 为真实执行根 id；绝不伪造根 Thread 的 version。 */
   void notifyExecutionTree(UUID rootThreadId) {
     notifyChannel(HarnessNotificationChannel.THREAD_TREE, rootThreadId.toString());

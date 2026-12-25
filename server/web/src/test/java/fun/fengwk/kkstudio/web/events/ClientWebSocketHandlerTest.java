@@ -35,9 +35,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
-import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -62,6 +59,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
+import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
@@ -132,8 +130,8 @@ class ClientWebSocketHandlerTest {
   private static final long TEST_SEND_TIMEOUT_MILLIS = 10_000L;
   private static final long TEST_HEARTBEAT_INTERVAL_MILLIS = 20_000L;
 
-  private HarnessInvalidationChanges threadSnapshotSource;
-  private HarnessChangeSubscriptions harnessChanges;
+  private NotificationInvalidationSource threadSnapshotSource;
+  private HarnessChangeNotifications harnessChanges;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
   private CanvasVersionEventSource canvasVersionSource;
@@ -158,14 +156,14 @@ class ClientWebSocketHandlerTest {
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() throws Exception {
-    harnessChanges = mock(HarnessChangeSubscriptions.class);
-    threadSnapshotSource = mock(HarnessInvalidationChanges.class);
+    harnessChanges = mock(HarnessChangeNotifications.class);
+    threadSnapshotSource = mock(NotificationInvalidationSource.class);
     when(harnessChanges.threadSnapshots()).thenReturn(threadSnapshotSource);
     realtimeSource = mock(RealtimeEventSource.class);
     realtimeSubscriptions = mock(RealtimeSubscriptionService.class);
     canvasVersionSource = mock(CanvasVersionEventSource.class);
     environmentChangeSource = mock(NotificationInvalidationSource.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn((AutoCloseable) () -> {});
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, () -> {}));
@@ -189,17 +187,14 @@ class ClientWebSocketHandlerTest {
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
   }
 
-  /** 公开订阅句柄：release 收敛 handle 的 checked exception，便于断言上游真实关闭。 */
-  private static HarnessChangeSubscription subscribed(long cursor, AutoCloseable handle) {
-    return new HarnessChangeSubscription(
-        cursor,
-        () -> {
-          try {
-            handle.close();
-          } catch (Exception error) {
-            throw new IllegalStateException("cannot close subscription", error);
-          }
-        });
+  private static Runnable subscribed(AutoCloseable handle) {
+    return () -> {
+      try {
+        handle.close();
+      } catch (Exception error) {
+        throw new IllegalStateException("cannot close subscription", error);
+      }
+    };
   }
 
   @AfterEach
@@ -350,7 +345,7 @@ class ClientWebSocketHandlerTest {
       throws Exception {
     var released = new AtomicBoolean();
     when(threadSnapshotSource.subscribe(any(), any()))
-        .thenReturn(subscribed(0L, () -> released.set(true)));
+        .thenReturn(subscribed(() -> released.set(true)));
     var identities = new ArrayList<ConnectionIdentity>();
     var stateAtClose = new CompletableFuture<Boolean>();
     var relayAuth = new CompletableFuture<BooleanSupplier>();
@@ -550,8 +545,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void heartbeatTickIsolatesAuthenticationFailureBetweenConnections() throws Exception {
     AutoCloseable brokenSubscription = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any()))
-        .thenReturn(subscribed(0L, brokenSubscription));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(brokenSubscription));
     UUID healthyUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     StudioPrincipal brokenPrincipal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
     StudioPrincipal healthyPrincipal = new StudioPrincipal(healthyUserId, StudioRole.USER);
@@ -586,7 +580,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void periodicAuthorizationRecheckExceptionFailsClosedAndReleasesSubscriptions() throws Exception {
     AutoCloseable release = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(release));
     connection = openEvents();
     ConnectionIdentity identity = connectedIdentity();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
@@ -613,9 +607,9 @@ class ClientWebSocketHandlerTest {
   void demotedAccountKeepsInteractionsSubscription() throws Exception {
     AutoCloseable releaseInteractions = mock(AutoCloseable.class);
     Runnable releaseEnvironments = mock(Runnable.class);
-    HarnessInvalidationChanges interactionSource = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource interactionSource = mock(NotificationInvalidationSource.class);
     when(harnessChanges.interactions()).thenReturn(interactionSource);
-    when(interactionSource.subscribe(any(), any())).thenReturn(subscribed(0L, releaseInteractions));
+    when(interactionSource.subscribe(any(), any())).thenReturn(subscribed(releaseInteractions));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(releaseEnvironments);
     connection = openEvents();
     var interactions =
@@ -643,7 +637,7 @@ class ClientWebSocketHandlerTest {
   @ParameterizedTest
   @ValueSource(strings = {"interactions", "actor-threads"})
   void queuedRootHintsAreRecheckedBeforeWriting(String resource) throws Exception {
-    HarnessInvalidationChanges source = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource source = mock(NotificationInvalidationSource.class);
     boolean interactions = resource.equals("interactions");
     if (interactions) {
       when(harnessChanges.interactions()).thenReturn(source);
@@ -651,12 +645,13 @@ class ClientWebSocketHandlerTest {
       when(harnessChanges.executionTree()).thenReturn(source);
     }
     Runnable release = mock(Runnable.class);
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> events = new AtomicReference<>();
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> events =
+        new AtomicReference<>();
     when(source.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
               events.set(invocation.getArgument(1));
-              return new HarnessChangeSubscription(0L, release);
+              return release;
             });
     recorder.deferAdmissions = true;
     connection = openEvents();
@@ -667,8 +662,8 @@ class ClientWebSocketHandlerTest {
     UUID newRoot = UUID.randomUUID();
     when(harnessVisibility.canReadExecutionRoot(any(), eq(oldRoot))).thenReturn(false);
     when(harnessVisibility.canReadExecutionRoot(any(), eq(newRoot))).thenReturn(true);
-    events.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
-    events.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
+    events.get().accept(new NotificationInvalidationSource.Event.Changed(oldRoot));
+    events.get().accept(new NotificationInvalidationSource.Event.Changed(newRoot));
 
     recorder.drain();
     assertTrue(
@@ -805,7 +800,7 @@ class ClientWebSocketHandlerTest {
   void unsubscribeReleasesTheSubscription() throws Exception {
     AutoCloseable versionHandle = mock(AutoCloseable.class);
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
     connection = openEvents();
 
@@ -824,12 +819,10 @@ class ClientWebSocketHandlerTest {
     AssertionError releaseFailure = new AssertionError("release failed");
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenReturn(
-            new HarnessChangeSubscription(
-                0L,
-                () -> {
-                  threadCloses.incrementAndGet();
-                  throw releaseFailure;
-                }));
+            () -> {
+              threadCloses.incrementAndGet();
+              throw releaseFailure;
+            });
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, () -> canvasCloses.incrementAndGet()));
     rebuildHandler(2);
@@ -861,7 +854,7 @@ class ClientWebSocketHandlerTest {
     AtomicInteger threadCloses = new AtomicInteger();
     AtomicInteger canvasCloses = new AtomicInteger();
     when(threadSnapshotSource.subscribe(any(), any()))
-        .thenReturn(subscribed(0L, threadCloses::incrementAndGet));
+        .thenReturn(subscribed(threadCloses::incrementAndGet));
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, canvasCloses::incrementAndGet));
     RuntimeException publishFailure = new RuntimeException("publish failed");
@@ -903,7 +896,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void periodicHarnessVisibilityRevocationReleasesThreadSubscription() throws Exception {
     AutoCloseable release = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(release));
     connection = openEvents();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
     recorder.completeFirst();
@@ -946,7 +939,7 @@ class ClientWebSocketHandlerTest {
     recorder.complete(0);
 
     // 连接保持：后续合法帧仍被处理。
-    doReturn(subscribed(0L, () -> {})).when(threadSnapshotSource).subscribe(any(), any());
+    doReturn(subscribed(() -> {})).when(threadSnapshotSource).subscribe(any(), any());
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
     assertEquals(2, recorder.sent.size());
     assertEquals(
@@ -958,9 +951,9 @@ class ClientWebSocketHandlerTest {
 
   @Test
   void visibleChildThreadUsesRootHintsAndProjectionButKeepsRequestedResourceId() throws Exception {
-    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
-    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     doReturn(
             Collections.singletonMap(
                 THREAD,
@@ -995,9 +988,9 @@ class ClientWebSocketHandlerTest {
 
   @Test
   void threadTreeBaselineFailureIsReportedWithoutResync() throws Exception {
-    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
-    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(treeThreadService.getTree(any(StudioPrincipal.class), any(UUID.class)))
         .thenThrow(new IllegalStateException("projection failed"));
     connection = openEvents();
@@ -1017,7 +1010,7 @@ class ClientWebSocketHandlerTest {
 
   @Test
   void threadTreeAdmissionRejectsBeforeSubscription() throws Exception {
-    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     hub.close();
     hub =
@@ -1122,7 +1115,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void refreshWithRevokedSessionClosesCarrierWithoutRequestingSnapshot() throws Exception {
     AutoCloseable release = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(release));
     hub = spy(hub);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
@@ -1142,11 +1135,11 @@ class ClientWebSocketHandlerTest {
 
   @Test
   void refreshChecksOnlyItsTargetWithoutPostponingPeriodicRevalidation() throws Exception {
-    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     AutoCloseable releaseTree = mock(AutoCloseable.class);
     AutoCloseable releaseCanvas = mock(AutoCloseable.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
-    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, releaseTree));
+    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(releaseTree));
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, releaseCanvas));
     hub = spy(hub);
@@ -1190,9 +1183,9 @@ class ClientWebSocketHandlerTest {
 
   @Test
   void refreshRequiresExistingSubscriptionAndRequestsTheSharedPublisher() throws Exception {
-    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
+    NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
-    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     hub = spy(hub);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
@@ -1341,7 +1334,7 @@ class ClientWebSocketHandlerTest {
   void oversizedThreadSnapshotSendsSnapshotRefThenHealthySnapshotOnSameConnection()
       throws Exception {
     hub.close();
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> invalidation =
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> invalidation =
         captureThreadInvalidation();
     HarnessThreadSnapshotDTO oversizedSnapshot = versionedSnapshot(7L, "large-".repeat(300));
     HarnessThreadSnapshotDTO healthySnapshot = versionedSnapshot(8L, "small");
@@ -1377,7 +1370,7 @@ class ClientWebSocketHandlerTest {
     // 快照变小后同一 socket 继续收到普通快照，不需要 refresh 或重连。
     recorder.complete(1);
     current.set(healthySnapshot);
-    invalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     assertEquals(3, recorder.sent.size());
     JsonNode healthy = JsonMapper.builder().build().readTree(recorder.sent.get(2));
     assertEquals("event", healthy.path("type").asText());
@@ -1387,7 +1380,7 @@ class ClientWebSocketHandlerTest {
 
     // 正常快照交付后溢出簿记已清除：即使同一 version 再溢出也必须重新提示。
     current.set(oversizedSnapshot);
-    invalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     assertEquals(4, recorder.sent.size(), "a normal snapshot must clear the overflow dedup state");
     JsonNode repeatedRef = JsonMapper.builder().build().readTree(recorder.sent.get(3));
     assertEquals("snapshot-ref", repeatedRef.path("type").asText());
@@ -1401,7 +1394,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void oversizedThreadSnapshotRefDeduplicatesPerVersionAndClearsOnUnsubscribe() throws Exception {
     hub.close();
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> invalidation =
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> invalidation =
         captureThreadInvalidation();
     AtomicLong version = new AtomicLong(7L);
     ThreadSnapshotPublisher publisher =
@@ -1420,12 +1413,12 @@ class ClientWebSocketHandlerTest {
     assertEquals(2, recorder.sent.size());
 
     // 相同 version 的再次溢出：不再重复提示。
-    invalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     assertEquals(2, recorder.sent.size(), "the same overflowed version must not repeat a ref");
 
     // 更大 version 可以再次提示。
     version.set(9L);
-    invalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     recorder.complete(1);
     assertEquals(3, recorder.sent.size());
     assertEquals(
@@ -1456,15 +1449,15 @@ class ClientWebSocketHandlerTest {
    */
   @Test
   void oversizedThreadTreeSnapshotSendsRefWithoutVersionAndKeepsConnection() throws Exception {
-    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> treeChange =
+    NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> treeChange =
         new AtomicReference<>();
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     when(executionTree.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
               treeChange.set(invocation.getArgument(1));
-              return subscribed(0L, () -> {});
+              return subscribed(() -> {});
             });
     AtomicBoolean oversized = new AtomicBoolean(true);
     rebuildHandler(DEFAULT_SENDER_CAPACITY, treeSnapshotRefBudget());
@@ -1490,7 +1483,7 @@ class ClientWebSocketHandlerTest {
 
     oversized.set(false);
     recorder.complete(1);
-    treeChange.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    treeChange.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     assertEquals(3, recorder.sent.size());
     JsonNode delta = JsonMapper.builder().build().readTree(recorder.sent.get(2));
     assertEquals("event", delta.path("type").asText());
@@ -1504,7 +1497,7 @@ class ClientWebSocketHandlerTest {
   void disconnectReleasesAllSubscriptions() throws Exception {
     AutoCloseable versionHandle = mock(AutoCloseable.class);
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
     connection = openEvents();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
@@ -1519,7 +1512,7 @@ class ClientWebSocketHandlerTest {
   void shutdownFailsLiveStreamsAndReleasesSubscriptions() throws Exception {
     AutoCloseable versionHandle = mock(AutoCloseable.class);
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
     connection = openEvents();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
@@ -1561,7 +1554,7 @@ class ClientWebSocketHandlerTest {
             inv -> {
               establishing.countDown();
               establishDone.await();
-              return subscribed(0L, versionHandle);
+              return subscribed(versionHandle);
             })
         .when(threadSnapshotSource)
         .subscribe(any(), any());
@@ -1586,7 +1579,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void concurrentDuplicateSubscribeRegistersOnlyOneSubscription() throws Exception {
     AutoCloseable versionHandle = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(versionHandle));
     CountDownLatch ackEnqueued = new CountDownLatch(1);
     CountDownLatch ackRelease = new CountDownLatch(1);
     CountDownLatch secondTaskStarted = new CountDownLatch(1);
@@ -1834,15 +1827,16 @@ class ClientWebSocketHandlerTest {
   }
 
   /** 捕获 Thread 快照失效订阅的本地回调，供用例主动驱动重新投影。 */
-  private AtomicReference<Consumer<HarnessInvalidationChanges.Event>> captureThreadInvalidation() {
+  private AtomicReference<Consumer<NotificationInvalidationSource.Event>>
+      captureThreadInvalidation() {
     snapshotScheduler = Executors.newSingleThreadScheduledExecutor();
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> invalidation =
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> invalidation =
         new AtomicReference<>();
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
               invalidation.set(invocation.getArgument(1));
-              return subscribed(0L, () -> {});
+              return subscribed(() -> {});
             });
     return invalidation;
   }

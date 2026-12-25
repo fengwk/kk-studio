@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.prompt;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -21,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
@@ -64,7 +65,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   private final AgentRuntimeReader agentRuntimes;
   private final PluginPromptTaskOriginResolver origins;
   private final PluginAgentDependencies pluginAgentDependencies;
-  private final HarnessThreadChangeSource changeSource;
+  private final NotificationInvalidationSource threadSnapshots;
   private final PluginPromptResourceBridge resources;
   private final TransactionTemplate transactions;
 
@@ -76,7 +77,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       AgentRuntimeReader agentRuntimes,
       PluginPromptTaskOriginResolver origins,
       PluginAgentDependencies pluginAgentDependencies,
-      HarnessThreadChangeSource changeSource,
+      @Qualifier("threadSnapshotInvalidationSource") NotificationInvalidationSource threadSnapshots,
       PluginPromptResourceBridge resources,
       PlatformTransactionManager transactionManager) {
     this.agentTasks = Objects.requireNonNull(agentTasks, "agentTasks");
@@ -87,7 +88,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     this.origins = Objects.requireNonNull(origins, "origins");
     this.pluginAgentDependencies =
         Objects.requireNonNull(pluginAgentDependencies, "pluginAgentDependencies");
-    this.changeSource = Objects.requireNonNull(changeSource, "changeSource");
+    this.threadSnapshots = Objects.requireNonNull(threadSnapshots, "threadSnapshots");
     this.resources = Objects.requireNonNull(resources, "resources");
     this.transactions = new TransactionTemplate(transactionManager);
   }
@@ -197,9 +198,9 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     UUID invocationId = invocationId(taskId);
     long startedAt = System.nanoTime();
     ChangeGate gate = new ChangeGate();
-    // 订阅必须在 success/error/timeout/cancel/interruption 全路径释放。
-    try (HarnessThreadChangeSource.Subscription subscription =
-        changeSource.subscribe(taskId, gate::version)) {
+    // 先注册再读权威结果；变化与全量回读信号都只唤醒回读，不携带结果。
+    Runnable release = threadSnapshots.subscribe(taskId, ignored -> gate.version());
+    try {
       ChangeGate.State since = gate.snapshot();
       boolean first = true;
       while (true) {
@@ -207,11 +208,11 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           throw new IllegalStateException("prompt task caller is no longer active");
         }
         ChangeGate.State current = gate.snapshot();
-        boolean versionWake = first || current.version() != since.version();
+        boolean wake = first || current.version() != since.version();
         since = current;
         first = false;
-        if (versionWake) {
-          // 终态优先：订阅后的首次权威读取与 version/resync 唤醒后都先检查 terminal，再判 timeout。
+        if (wake) {
+          // 终态优先：订阅后的首次权威读取与变化/resync 唤醒后都先检查 terminal，再判 timeout。
           String result = resultIfFinished(invocationId);
           if (result != null) {
             return result;
@@ -237,6 +238,9 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
               "prompt task observation thread was interrupted", interrupted);
         }
       }
+    } finally {
+      // 订阅必须在 success/error/timeout/cancel/interruption 全路径释放。
+      release.run();
     }
   }
 

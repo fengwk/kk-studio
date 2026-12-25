@@ -53,6 +53,7 @@ import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificati
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -198,15 +199,17 @@ public class HarnessRuntimeConfiguration {
         shellJobProcessor::cancel);
   }
 
-  /**
-   * Harness 变更订阅的公开入口，同时充当内部观察者（TaskTool / PluginPromptTaskService）的纯 wake 源：Thread version、执行树与待处理
-   * 交互共用同一份注册与 resync 语义。
-   */
+  /** Harness 提示型失效的公开订阅入口：Thread 快照、执行树与待处理交互。 */
   @Bean
-  public HarnessChangeNotifications harnessChangeNotifications(
-      ObjectProvider<HarnessRuntime> runtime) {
-    // Runtime 依赖 ToolProcessor，而工具目录初始化期间会取得这个 wake 源；只在订阅时解析 Runtime。
-    return new HarnessChangeNotifications(runtime::getObject);
+  public HarnessChangeNotifications harnessChangeNotifications() {
+    return new HarnessChangeNotifications();
+  }
+
+  /** Prompt 任务等待只订阅 Thread 快照失效；不依赖整个变更入口或其他通道。 */
+  @Bean
+  public NotificationInvalidationSource threadSnapshotInvalidationSource(
+      HarnessChangeNotifications harnessNotifications) {
+    return harnessNotifications.threadSnapshots();
   }
 
   @Bean

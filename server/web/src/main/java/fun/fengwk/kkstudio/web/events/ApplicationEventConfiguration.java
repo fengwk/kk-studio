@@ -10,7 +10,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
@@ -101,13 +100,10 @@ public class ApplicationEventConfiguration {
       RealtimeBus realtimeBus,
       HarnessStreamCatchupService streamCatchupService) {
     return () -> {
-      HarnessNotificationBinding threadVersions = harnessNotifications.threadVersionsNotification();
       HarnessNotificationBinding threadSnapshots =
           harnessNotifications.threadSnapshotsNotification();
       HarnessNotificationBinding executionTree = harnessNotifications.executionTreeNotification();
       HarnessNotificationBinding interactions = harnessNotifications.interactionsNotification();
-      bus.subscribe(
-          threadVersions.channel(), threadVersions.onNotification(), threadVersions.onResync());
       bus.subscribe(
           threadSnapshots.channel(), threadSnapshots.onNotification(), threadSnapshots.onResync());
       bus.subscribe(
@@ -146,7 +142,7 @@ public class ApplicationEventConfiguration {
 
   @Bean(destroyMethod = "close")
   public ApplicationEventHub applicationEventHub(
-      HarnessChangeSubscriptions harnessChanges,
+      HarnessChangeNotifications harnessChanges,
       RealtimeEventSource realtimeSource,
       RealtimeSubscriptionService realtimeSubscriptions,
       CanvasVersionEventSource canvasVersionSource,

@@ -21,12 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
-import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
+import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
@@ -64,35 +62,35 @@ class ApplicationEventHubTest {
   /** Hub 构造注入的缓冲上限：足够小以便测试溢出折叠路径，同时 > 1 覆盖多信号缓冲。 */
   private static final int BUFFER_CAPACITY = 8;
 
-  private HarnessInvalidationChanges threadSnapshotSource;
+  private NotificationInvalidationSource threadSnapshotSource;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
   private CanvasVersionEventSource canvasVersionSource;
-  private HarnessInvalidationChanges executionTreeChangeSource;
-  private HarnessInvalidationChanges interactionChangeSource;
+  private NotificationInvalidationSource executionTreeChangeSource;
+  private NotificationInvalidationSource interactionChangeSource;
   private NotificationInvalidationSource environmentChangeSource;
-  private HarnessChangeSubscriptions harnessChanges;
+  private HarnessChangeNotifications harnessChanges;
   private ApplicationEventHub hub;
 
   @BeforeEach
   void setUp() {
-    threadSnapshotSource = mock(HarnessInvalidationChanges.class);
+    threadSnapshotSource = mock(NotificationInvalidationSource.class);
     realtimeSource = mock(RealtimeEventSource.class);
     realtimeSubscriptions = mock(RealtimeSubscriptionService.class);
     canvasVersionSource = mock(CanvasVersionEventSource.class);
-    executionTreeChangeSource = mock(HarnessInvalidationChanges.class);
-    interactionChangeSource = mock(HarnessInvalidationChanges.class);
+    executionTreeChangeSource = mock(NotificationInvalidationSource.class);
+    interactionChangeSource = mock(NotificationInvalidationSource.class);
     environmentChangeSource = mock(NotificationInvalidationSource.class);
-    harnessChanges = mock(HarnessChangeSubscriptions.class);
+    harnessChanges = mock(HarnessChangeNotifications.class);
     when(harnessChanges.threadSnapshots()).thenReturn(threadSnapshotSource);
     when(harnessChanges.executionTree()).thenReturn(executionTreeChangeSource);
     when(harnessChanges.interactions()).thenReturn(interactionChangeSource);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, () -> {}));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(() -> {});
-    when(executionTreeChangeSource.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
-    when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    when(executionTreeChangeSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
+    when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(() -> {});
     hub =
         new ApplicationEventHub(
@@ -109,34 +107,32 @@ class ApplicationEventHubTest {
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 
-  /** 公开订阅句柄：release 收敛 handle 的 checked exception，便于断言上游真实关闭。 */
-  private static HarnessChangeSubscription subscribed(long cursor, AutoCloseable handle) {
-    return new HarnessChangeSubscription(
-        cursor,
-        () -> {
-          try {
-            handle.close();
-          } catch (Exception error) {
-            throw new IllegalStateException("cannot close subscription", error);
-          }
-        });
+  private static Runnable subscribed(AutoCloseable handle) {
+    return () -> {
+      try {
+        handle.close();
+      } catch (Exception error) {
+        throw new IllegalStateException("cannot close subscription", error);
+      }
+    };
   }
 
   @Test
   void threadTreeHubRelaysChangedAndResyncHintsWithoutProjectingSnapshots() {
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> consumer = new AtomicReference<>();
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> consumer =
+        new AtomicReference<>();
     when(executionTreeChangeSource.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
               consumer.set(invocation.getArgument(1));
-              return subscribed(0L, () -> {});
+              return subscribed(() -> {});
             });
     List<Signal> received = new ArrayList<>();
     Subscription subscription = hub.subscribe(THREAD_TREE_KEY, received::add);
     subscription.activate();
 
-    consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
-    consumer.get().accept(new HarnessInvalidationChanges.Event.Resync());
+    consumer.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    consumer.get().accept(new NotificationInvalidationSource.Event.Resync());
     List<Signal> otherPane = new ArrayList<>();
     Subscription other = hub.subscribe(THREAD_TREE_KEY, otherPane::add);
     other.activate();
@@ -166,7 +162,7 @@ class ApplicationEventHubTest {
   void threadSnapshotAndRealtimeUpstreamsAreReleasedWhenLastSubscriberCloses() throws Exception {
     AutoCloseable snapshotHandle = mock(AutoCloseable.class);
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, snapshotHandle));
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(snapshotHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
 
     Subscription first = hub.subscribe(THREAD_KEY, sink());
@@ -435,14 +431,15 @@ class ApplicationEventHubTest {
   @Test
   void threadTreeChangesAreRootScopedAndSynchronousHintsWaitForActivation() {
     AtomicReference<UUID> subscribedKey = new AtomicReference<>();
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> consumer = new AtomicReference<>();
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> consumer =
+        new AtomicReference<>();
     when(executionTreeChangeSource.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
               subscribedKey.set(invocation.getArgument(0));
               consumer.set(invocation.getArgument(1));
-              consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
-              return subscribed(0L, () -> {});
+              consumer.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+              return subscribed(() -> {});
             });
     ApplicationEventHub treeHub =
         new ApplicationEventHub(
@@ -465,8 +462,8 @@ class ApplicationEventHubTest {
     subscription.activate();
     assertEquals(List.of(new Signal.ThreadTreeChanged()), signals);
 
-    consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
-    consumer.get().accept(new HarnessInvalidationChanges.Event.Resync());
+    consumer.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    consumer.get().accept(new NotificationInvalidationSource.Event.Resync());
     assertEquals(
         List.of(
             new Signal.ThreadTreeChanged(), new Signal.ThreadTreeChanged(), new Signal.Resync()),
@@ -478,7 +475,7 @@ class ApplicationEventHubTest {
   @Test
   void interactionsAndEnvironmentsFanOutAsGlobalHintResources() {
     // 测试意图：交互与 Environment 是全局资源，单个上游事件向全部本地订阅者投递一次最小失效信号。
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> interactionsConsumer =
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> interactionsConsumer =
         new AtomicReference<>();
     AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentsConsumer =
         new AtomicReference<>();
@@ -486,7 +483,7 @@ class ApplicationEventHubTest {
         .thenAnswer(
             inv -> {
               interactionsConsumer.set(inv.getArgument(1));
-              return subscribed(0L, () -> {});
+              return subscribed(() -> {});
             });
     when(environmentChangeSource.subscribe(any(), any()))
         .thenAnswer(
@@ -505,7 +502,9 @@ class ApplicationEventHubTest {
     environmentsSub.activate();
 
     UUID rootThreadId = UUID.randomUUID();
-    interactionsConsumer.get().accept(new HarnessInvalidationChanges.Event.Changed(rootThreadId));
+    interactionsConsumer
+        .get()
+        .accept(new NotificationInvalidationSource.Event.Changed(rootThreadId));
     environmentsConsumer
         .get()
         .accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
@@ -566,7 +565,7 @@ class ApplicationEventHubTest {
   @Test
   void hintResourcesReleaseUpstreamsWhenLastSubscriberCloses() throws Exception {
     AutoCloseable handle = mock(AutoCloseable.class);
-    when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(0L, handle));
+    when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(handle));
 
     ResourceKey key = new ResourceKey(ResourceKind.INTERACTIONS, null);
     Subscription first = hub.subscribe(key, sink());
@@ -586,7 +585,7 @@ class ApplicationEventHubTest {
     assertThrows(IllegalArgumentException.class, () -> hub.subscribe(THREAD_KEY, sink()));
 
     // 失败后状态干净：修复 source 后同资源可正常订阅。
-    doReturn(subscribed(0L, () -> {})).when(threadSnapshotSource).subscribe(any(), any());
+    doReturn(subscribed(() -> {})).when(threadSnapshotSource).subscribe(any(), any());
     Subscription subscription = hub.subscribe(THREAD_KEY, sink());
     assertEquals(0L, subscription.cursor());
     subscription.close();
@@ -699,10 +698,10 @@ class ApplicationEventHubTest {
                         })
                     .when(handle)
                     .close();
-                return subscribed(0L, handle);
+                return subscribed(handle);
               }
               secondVersionHandle.set(handle);
-              return subscribed(0L, handle);
+              return subscribed(handle);
             })
         .when(threadSnapshotSource)
         .subscribe(any(), any());
@@ -805,7 +804,7 @@ class ApplicationEventHubTest {
         .thenAnswer(
             inv -> {
               established.incrementAndGet();
-              return subscribed(0L, closedUpstreams::incrementAndGet);
+              return subscribed(closedUpstreams::incrementAndGet);
             });
     when(realtimeSource.subscribe(any(), any(), any()))
         .thenAnswer(
@@ -877,7 +876,6 @@ class ApplicationEventHubTest {
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenReturn(
             subscribed(
-                0L,
                 () -> {
                   handleCloseStarted.countDown();
                   try {

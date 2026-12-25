@@ -94,7 +94,6 @@ import java.util.function.UnaryOperator;
  */
 class PostgresqlHarnessTransactionNotificationTest {
 
-  private static final String VERSION_CHANNEL = HarnessNotificationChannel.THREAD_VERSION;
   private static final String SNAPSHOT_CHANNEL = HarnessNotificationChannel.THREAD_SNAPSHOT;
   private static final String TREE_CHANNEL = HarnessNotificationChannel.THREAD_TREE;
   private static final String INTERACTION_CHANNEL = HarnessNotificationChannel.TOOL_INTERACTION;
@@ -117,11 +116,11 @@ class PostgresqlHarnessTransactionNotificationTest {
   }
 
   /**
-   * 测试意图：Thread 插入与真实 version 变化在同一位置发布 version + tree 两条失效信号，且 tree payload 是沿不可变祖先链解析的 真实执行根；同
-   * version 的 exact replay 静默。
+   * 测试意图：Thread 插入与真实 version 变化在同一位置发布快照 + tree 失效信号，且 tree payload 是沿不可变祖先链解析的真实执行根；同 version 的
+   * exact replay 静默，回滚不发任何通知。
    */
   @Test
-  void threadInsertAndRealVersionChangePublishVersionAndTreeAtTrueRoot() throws SQLException {
+  void threadInsertAndVersionChangePublishSnapshotAndTreeAtTrueRoot() throws SQLException {
     SessionRoot root = seedSessionRoot(store);
     ToolChain rootChain = seedToolChain(store, root, null, null, ToolKind.BASH);
     ToolChain childChain =
@@ -129,7 +128,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ToolChain grandChildChain =
         seedToolChain(store, root, childChain.threadId(), rootChain.threadId(), ToolKind.BASH);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openSnapshotsAndTree(dataSource)) {
       // 回滚不投递：同一写入口插入新 Thread 后回滚，任何 channel 都不得收到通知。
       assertThrows(
           IllegalStateException.class,
@@ -159,7 +158,9 @@ class PostgresqlHarnessTransactionNotificationTest {
                 return id;
               });
       listener.expectExactly(
-          versionNotification(insertedChild, 1L), treeNotification(rootChain.threadId()));
+          snapshotNotification(insertedChild),
+          snapshotNotification(rootChain.threadId()),
+          treeNotification(rootChain.threadId()));
 
       // 同 version exact replay 不视为变化，保持静默。
       inTransaction(
@@ -180,7 +181,8 @@ class PostgresqlHarnessTransactionNotificationTest {
             tx.threads().update(stored.reserveCommandSequences(1, T4));
           });
       listener.expectExactly(
-          versionNotification(grandChildChain.threadId(), 2L),
+          snapshotNotification(grandChildChain.threadId()),
+          snapshotNotification(childChain.threadId()),
           treeNotification(rootChain.threadId()));
     }
   }
@@ -341,7 +343,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         seedToolChain(store, root, rootChain.threadId(), rootChain.threadId(), ToolKind.BASH);
     UUID interactionRoot = rootChain.threadId();
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       // READY -> WAITING_APPROVAL
       updateTool(
           store,
@@ -385,7 +387,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     SessionRoot root = seedSessionRoot(store);
     ToolChain askChain = seedToolChain(store, root, null, null, ToolKind.ASK_USER);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       updateTool(store, askChain.toolId(), tool -> tool.requestInput(T2));
       listener.expectExactly(
           interactionNotification(askChain.threadId()), treeNotification(askChain.threadId()));
@@ -408,7 +410,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     SessionRoot root = seedSessionRoot(store);
     ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH, true);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       inTransaction(
           store,
           tx -> {
@@ -463,7 +465,7 @@ class PostgresqlHarnessTransactionNotificationTest {
             "Agent task",
             null);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       inTransaction(
           store,
           tx -> {
@@ -522,8 +524,7 @@ class PostgresqlHarnessTransactionNotificationTest {
             null);
 
     try (InvalidationListener listener =
-        InvalidationListener.open(
-            dataSource, List.of(SNAPSHOT_CHANNEL, TREE_CHANNEL, VERSION_CHANNEL))) {
+        InvalidationListener.open(dataSource, List.of(SNAPSHOT_CHANNEL, TREE_CHANNEL))) {
       inTransaction(
           store,
           tx -> {
@@ -567,9 +568,9 @@ class PostgresqlHarnessTransactionNotificationTest {
     }
   }
 
-  /** 测试意图：删除 Thread 时按删除前解析的真实执行根在原 tree channel 定点失效（子/孙变化归到真根），且绝不合成已不存在 Thread 的 version。 */
+  /** 测试意图：删除 Thread 时按删除前解析的真实执行根在原 tree channel 定点失效（子/孙变化归到真根）。 */
   @Test
-  void threadDeletionPublishesTargetedTreeRootWithoutVersionNotification() throws SQLException {
+  void threadDeletionPublishesTargetedTreeRoot() throws SQLException {
     SessionRoot root = seedSessionRoot(store);
     ToolChain rootChain = seedToolChain(store, root, null, null, ToolKind.BASH);
     ToolChain childChain =
@@ -577,7 +578,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ToolChain grandChildChain =
         seedToolChain(store, root, childChain.threadId(), rootChain.threadId(), ToolKind.BASH);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       // 删除 child + grandchild，存活 root 是受影响真根；删除的 READY 调用不产生交互失效。
       int deletedChildren =
           store.transaction(
@@ -595,7 +596,7 @@ class PostgresqlHarnessTransactionNotificationTest {
       assertEquals(2, deletedChildren);
       listener.expectExactly(treeNotification(rootChain.threadId()));
 
-      // 整棵树（含根）删除：删除前取得根身份，删除后仍定点失效该根，但不发 version。
+      // 整棵树（含根）删除：删除前取得根身份，删除后仍定点失效该根。
       int deletedRoot =
           store.transaction(
               tx -> {
@@ -622,7 +623,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     CountDownLatch written = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openSnapshotsAndTree(dataSource)) {
       Future<UUID> future =
           executor.submit(
               () ->
@@ -646,7 +647,9 @@ class PostgresqlHarnessTransactionNotificationTest {
       release.countDown();
       UUID childId = future.get(10, TimeUnit.SECONDS);
       listener.expectExactly(
-          versionNotification(childId, 1L), treeNotification(rootChain.threadId()));
+          snapshotNotification(childId),
+          snapshotNotification(rootChain.threadId()),
+          treeNotification(rootChain.threadId()));
     } finally {
       executor.shutdownNow();
     }
@@ -667,7 +670,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         seedToolChain(store, root, rootChain.threadId(), rootChain.threadId(), ToolKind.BASH);
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, chain.toolId());
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
       listener.expectExactly(interactionNotification(rootChain.threadId()));
 
@@ -746,7 +749,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         ENVIRONMENT.value());
     WorkTarget target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       inTransaction(
           localStore,
           tx -> {
@@ -796,7 +799,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH);
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, chain.toolId());
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       inTransaction(
           store,
           tx -> {
@@ -831,7 +834,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH);
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, chain.toolId());
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
       listener.expectExactly(interactionNotification(chain.threadId()));
 
@@ -1061,10 +1064,6 @@ class PostgresqlHarnessTransactionNotificationTest {
         });
   }
 
-  private static String versionNotification(UUID threadId, long version) {
-    return VERSION_CHANNEL + "|" + threadId + ":" + version;
-  }
-
   private static String snapshotNotification(UUID threadId) {
     return SNAPSHOT_CHANNEL + "|" + threadId;
   }
@@ -1124,7 +1123,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     }
   }
 
-  /** LISTEN 三个 Harness 失效 channel 的独立连接，按 {@code channel|payload} 收集提交后投递的通知。 */
+  /** LISTEN 指定 Harness 失效 channel 的独立连接，按 {@code channel|payload} 收集提交后投递的通知。 */
   private static final class InvalidationListener implements AutoCloseable {
 
     private final Connection connection;
@@ -1135,8 +1134,12 @@ class PostgresqlHarnessTransactionNotificationTest {
       this.notifications = notifications;
     }
 
-    static InvalidationListener open(DataSource dataSource) throws SQLException {
-      return open(dataSource, List.of(VERSION_CHANNEL, TREE_CHANNEL, INTERACTION_CHANNEL));
+    static InvalidationListener openTreeAndInteractions(DataSource dataSource) throws SQLException {
+      return open(dataSource, List.of(TREE_CHANNEL, INTERACTION_CHANNEL));
+    }
+
+    static InvalidationListener openSnapshotsAndTree(DataSource dataSource) throws SQLException {
+      return open(dataSource, List.of(SNAPSHOT_CHANNEL, TREE_CHANNEL));
     }
 
     static InvalidationListener openThreadSnapshots(DataSource dataSource) throws SQLException {

@@ -72,7 +72,7 @@ class HarnessRuntimeStopConcurrencyTest {
               observedByCanceller.add(
                   store.transaction(tx -> tx.threads().find(threadId).orElseThrow()));
             });
-    long earlierVersion = runtime.findThreadVersion(threadId).orElseThrow();
+    long earlierVersion = runtime.findThreadState(threadId).orElseThrow().version();
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
@@ -98,7 +98,7 @@ class HarnessRuntimeStopConcurrencyTest {
 
     runtime.stopRoot(missing);
 
-    assertTrue(runtime.findThreadVersion(missing).isEmpty());
+    assertTrue(runtime.findThreadState(missing).isEmpty());
   }
 
   @Test

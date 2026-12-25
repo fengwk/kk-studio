@@ -13,14 +13,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
-import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
+import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
@@ -50,21 +48,21 @@ class ThreadSnapshotHubIntegrationTest {
   private static final UUID HEAD = UUID.fromString("00000000-0000-0000-0000-000000000003");
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
 
-  private HarnessChangeSubscriptions changes;
-  private HarnessInvalidationChanges threadSnapshots;
+  private HarnessChangeNotifications changes;
+  private NotificationInvalidationSource threadSnapshots;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
   private CanvasVersionEventSource canvasVersions;
   private NotificationInvalidationSource environments;
   private ScheduledExecutorService scheduler;
-  private AtomicReference<Consumer<HarnessInvalidationChanges.Event>> threadInvalidation;
+  private AtomicReference<Consumer<NotificationInvalidationSource.Event>> threadInvalidation;
   private AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentInvalidation;
   private ApplicationEventHub hub;
 
   @BeforeEach
   void setUp() {
-    changes = mock(HarnessChangeSubscriptions.class);
-    threadSnapshots = mock(HarnessInvalidationChanges.class);
+    changes = mock(HarnessChangeNotifications.class);
+    threadSnapshots = mock(NotificationInvalidationSource.class);
     realtimeSource = mock(RealtimeEventSource.class);
     realtimeSubscriptions = mock(RealtimeSubscriptionService.class);
     canvasVersions = mock(CanvasVersionEventSource.class);
@@ -112,7 +110,7 @@ class ThreadSnapshotHubIntegrationTest {
               if (notifyDuringRead.getAndSet(false)) {
                 threadInvalidation
                     .get()
-                    .accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+                    .accept(new NotificationInvalidationSource.Event.Changed(THREAD));
               }
               return cursors.stream().map(ignored -> snapshot(HEAD)).toList();
             },
@@ -220,7 +218,7 @@ class ThreadSnapshotHubIntegrationTest {
     subscription.activate();
     subscription.requestInitialSnapshot();
     tasks.remove().run();
-    threadInvalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    threadInvalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     tasks.remove().run();
     assertEquals(2, received.size());
     assertEquals(2, projection.get());
@@ -275,7 +273,7 @@ class ThreadSnapshotHubIntegrationTest {
     hub = createHub(publisher, () -> 8);
     Subscription subscription = hub.subscribe(THREAD_KEY, ignored -> {}, BASE);
 
-    threadInvalidation.get().accept(new HarnessInvalidationChanges.Event.Resync());
+    threadInvalidation.get().accept(new NotificationInvalidationSource.Event.Resync());
     assertTrue(tasks.isEmpty(), "unactivated subscribers are attached only after ACK");
     subscription.activate();
     subscription.requestInitialSnapshot();
@@ -300,16 +298,14 @@ class ThreadSnapshotHubIntegrationTest {
         threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 
-  private static HarnessChangeSubscription subscribed(AutoCloseable closeable) {
-    return new HarnessChangeSubscription(
-        0,
-        () -> {
-          try {
-            closeable.close();
-          } catch (Exception error) {
-            throw new IllegalStateException(error);
-          }
-        });
+  private static Runnable subscribed(AutoCloseable closeable) {
+    return () -> {
+      try {
+        closeable.close();
+      } catch (Exception error) {
+        throw new IllegalStateException(error);
+      }
+    };
   }
 
   private static HarnessThreadSnapshotDTO snapshot(UUID headEntryId) {

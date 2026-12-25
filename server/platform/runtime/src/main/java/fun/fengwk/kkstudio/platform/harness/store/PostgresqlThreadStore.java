@@ -74,8 +74,7 @@ final class PostgresqlThreadStore implements ThreadStore {
     } catch (IllegalArgumentException error) {
       throw tx.translateThreadNameConflict(thread, error);
     }
-    // 插入即持久化了新的权威快照；version 与快照各自使用独立信号。
-    tx.notifyThreadVersion(thread.id(), thread.version());
+    // 插入即持久化了新的权威快照。
     tx.notifyThreadSnapshotChanged(thread.id());
     if (thread.parentThreadId() != null) {
       tx.notifyThreadSnapshotChanged(thread.parentThreadId());
@@ -229,7 +228,6 @@ final class PostgresqlThreadStore implements ThreadStore {
     tx.requireSingleUpdate(updated, "thread", thread.id());
     if (stored.version() != thread.version()) {
       // 仅以写前事实（stored）与成功写后事实（thread）比较：同 version 写入（exact replay）保持静默。
-      tx.notifyThreadVersion(thread.id(), thread.version());
       tx.notifyThreadSnapshotChanged(thread.id());
       if (thread.parentThreadId() != null) {
         tx.notifyThreadSnapshotChanged(thread.parentThreadId());

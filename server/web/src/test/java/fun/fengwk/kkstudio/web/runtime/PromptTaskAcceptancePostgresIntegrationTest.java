@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,8 +16,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -44,6 +49,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -53,25 +59,39 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
+import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
+import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -93,13 +113,19 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Prompt 窄端口在 web 组合根的真实 PostgreSQL 接受事务回归。
@@ -154,6 +180,9 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private ModelProcessor modelProcessor;
+  @Autowired private ToolProcessor toolProcessor;
+  @MockitoSpyBean private AgentTaskService agentTaskService;
 
   private UUID actorUserId;
   private UUID spaceOwnerId;
@@ -633,6 +662,77 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             configuredAgentId));
   }
 
+  /** 任务终态在首次权威读取之后才写入：await 必须由真实 PostgreSQL 快照失效通知唤醒，在通知轮询间隔（默认 5s）与自身 deadline 之前返回结果。 */
+  @Test
+  void awaitReturnsResultWokenByRealPostgresSnapshotNotification() throws Exception {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+    UUID invocationId = PluginPromptTaskService.invocationId(taskId);
+    CountDownLatch firstEmptyRead = new CountDownLatch(1);
+    AtomicBoolean counted = new AtomicBoolean();
+    doAnswer(
+            invocation -> {
+              Optional<ThreadJoinReceipt> receipt =
+                  (Optional<ThreadJoinReceipt>) invocation.callRealMethod();
+              if (invocationId.equals(invocation.getArgument(0))
+                  && receipt.isEmpty()
+                  && counted.compareAndSet(false, true)) {
+                firstEmptyRead.countDown();
+              }
+              return receipt;
+            })
+        .when(agentTaskService)
+        .result(any(UUID.class));
+
+    ExecutorService awaitExecutor = Executors.newSingleThreadExecutor();
+    ExecutorService drain = Executors.newSingleThreadExecutor();
+    ExecutorService workers =
+        new ThreadPoolExecutor(
+            2,
+            2,
+            60,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(32),
+            runnable ->
+                Thread.ofPlatform()
+                    .name("prompt-await-test-worker")
+                    .daemon(true)
+                    .unstarted(runnable));
+    ScheduledExecutorService poll = Executors.newSingleThreadScheduledExecutor();
+    HarnessWorkDispatcher dispatcher =
+        new HarnessWorkDispatcher(
+            UUID.randomUUID(),
+            harnessStore,
+            new HarnessWorkDispatcherConfig(
+                Duration.ofSeconds(30), Duration.ofMillis(20), Duration.ofMillis(20), 16),
+            drain,
+            workers,
+            poll,
+            Map.of(
+                WorkTargetType.THREAD, threadProcessor::process,
+                WorkTargetType.TOOL, toolProcessor::process,
+                BuiltinWorkType.MODEL, modelProcessor::process));
+    try {
+      Future<String> awaited =
+          awaitExecutor.submit(
+              () -> promptTasks.await(origin, taskId, Duration.ofSeconds(30), () -> true));
+      assertTrue(firstEmptyRead.await(5, TimeUnit.SECONDS), "await must read empty result first");
+      dispatcher.start();
+
+      assertEquals("prompt snapshot answer", awaited.get(3, TimeUnit.SECONDS));
+    } finally {
+      dispatcher.stop();
+      awaitExecutor.shutdownNow();
+      drain.shutdownNow();
+      workers.shutdownNow();
+      poll.shutdownNow();
+    }
+  }
+
   // Keep the model worker disabled while the production Thread processor opens the queued prompt.
   @Test
   void archivingConfiguredPromptAgentStopsAnAlreadyOpenPrompt() throws InterruptedException {
@@ -958,6 +1058,46 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     @Bean
     Plugin promptTaskTestPlugin() {
       return new PromptTaskTestPlugin();
+    }
+
+    @Bean
+    @Primary
+    SkillRelay promptTaskTestSkillRelay() {
+      return mock(SkillRelay.class);
+    }
+
+    @Bean
+    @Primary
+    EnvironmentHostQueries promptTaskTestEnvironmentHostQueries() {
+      return mock(EnvironmentHostQueries.class);
+    }
+
+    @Bean
+    @Primary
+    SingleModelGateway promptTaskModelGateway() {
+      return new SingleModelGateway() {
+        @Override
+        public ModelGateway.Admission admit(Execution execution) {
+          return new ModelGateway.Admitted() {
+            @Override
+            public ModelGateway.Outcome run(Sink sink) {
+              return new ModelGateway.Succeeded(
+                  new ProviderCompletion(
+                      new ProviderResponse(
+                          "prompt snapshot answer",
+                          null,
+                          List.of(),
+                          GenerationStopReason.COMPLETE,
+                          new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+                          null,
+                          null)));
+            }
+
+            @Override
+            public void close() {}
+          };
+        }
+      };
     }
   }
 
