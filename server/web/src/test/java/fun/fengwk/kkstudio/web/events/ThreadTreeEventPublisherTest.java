@@ -91,10 +91,7 @@ class ThreadTreeEventPublisherTest {
     ThreadTreeEventPublisher.State state =
         publisher.state(ACTOR, ROOT, initial.cursor(), initial.current());
 
-    ThreadTreeEventPublisher.Advance advance = publisher.advance(state);
-
-    assertFalse(advance.resync());
-    assertNull(advance.delta());
+    assertNull(publisher.advance(state));
   }
 
   private static ThreadTreeEventPublisher newPublisher(HarnessThreadService threads) {

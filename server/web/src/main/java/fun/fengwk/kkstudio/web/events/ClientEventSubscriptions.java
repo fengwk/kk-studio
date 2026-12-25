@@ -353,11 +353,8 @@ final class ClientEventSubscriptions {
           ThreadTreeEventPublisher.Snapshot snapshot = threadTreePublisher.refresh(treeState);
           signal = new Signal.ThreadTreeSnapshot(snapshot.cursor(), snapshot.nodes());
         } else {
-          ThreadTreeEventPublisher.Advance advance = threadTreePublisher.advance(treeState);
-          signal =
-              advance.resync()
-                  ? new Signal.Resync()
-                  : advance.delta() == null ? null : new Signal.ThreadTreeDelta(advance.delta());
+          ThreadTreeEventPublisher.Delta delta = threadTreePublisher.advance(treeState);
+          signal = delta == null ? null : new Signal.ThreadTreeDelta(delta);
         }
       } catch (RuntimeException error) {
         log.warn("Thread tree projection failed for {}", resource, error);

@@ -43,8 +43,6 @@ final class ThreadTreeEventPublisher {
       List<HarnessThreadTreeNodeDTO> current,
       boolean resync) {}
 
-  record Advance(Delta delta, boolean resync) {}
-
   record Snapshot(String cursor, List<HarnessThreadTreeNodeDTO> nodes) {}
 
   static final class State {
@@ -120,15 +118,15 @@ final class ThreadTreeEventPublisher {
   }
 
   /** The supplied actor and root are validated again by HarnessThreadService for every read. */
-  Advance advance(State state) {
+  Delta advance(State state) {
     Projection current = project(state.actor, state.rootThreadId);
     if (current.cursor().equals(state.cursor)) {
-      return new Advance(null, false);
+      return null;
     }
     Delta delta = diff(state.cursor, state.nodes, current.cursor(), current.nodes());
     state.cursor = current.cursor();
     state.nodes = current.nodes();
-    return new Advance(delta, false);
+    return delta;
   }
 
   private Projection project(StudioPrincipal actor, UUID rootThreadId) {
