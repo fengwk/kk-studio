@@ -165,7 +165,8 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 	if op == executionipc.EnvExec {
 		return runEnvExec(ctx, operands, out, os.Stderr)
 	}
-	if !validOperands(op, operands) {
+	operands, valid := canonicalOperands(op, operands)
+	if !valid {
 		return invalid
 	}
 	result, err := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
@@ -202,35 +203,35 @@ func userStore(root string) (card.Store, error) {
 	return card.NewStore(home)
 }
 
-// Validate the command envelope. Arguments keep their original form for the operation handler.
-func validOperands(op executionipc.Operation, args []string) bool {
-	flags := quietFlags()
+// canonicalOperands validates the arguments of a forwarded command. Flags become separate
+// name and value operands, the only form the operation handlers read.
+func canonicalOperands(op executionipc.Operation, args []string) ([]string, bool) {
 	switch op {
-	case executionipc.SpaceInspect, executionipc.SessionHistory:
-		flags.String("cursor", "", "")
-		if op == executionipc.SessionHistory {
-			flags.String("thread", "", "")
-		}
-		return flags.Parse(args) == nil && flags.NArg() == 0
+	case executionipc.SpaceInspect:
+		return canonicalFlags(args, "cursor")
+	case executionipc.SessionHistory:
+		return canonicalFlags(args, "cursor", "thread")
 	case executionipc.SessionExport:
-		return len(args) == 0 || (len(args) == 1 && positional(args[0]))
+		return args, len(args) == 0 || (len(args) == 1 && positional(args[0]))
 	case executionipc.EnvList:
-		return len(args) == 0
+		return args, len(args) == 0
 	case executionipc.EnvCopy:
 		_, valid := parseCopy(args)
-		return valid
-	case executionipc.MCPList, executionipc.PluginList:
-		if len(args) > 0 && args[len(args)-1] == "--all-parameters" {
-			args = args[:len(args)-1]
-		}
-		return len(args) == 0 || (len(args) == 1 && positional(args[0]))
-	case executionipc.MCPCall, executionipc.PluginCall:
-		if len(args) == 0 || !positional(args[0]) {
-			return false
-		}
-		provider, tool, _ := strings.Cut(args[0], ".")
-		return provider != "" && tool != ""
+		return args, valid
 	default:
-		return false
+		return nil, false
 	}
+}
+
+func canonicalFlags(args []string, names ...string) ([]string, bool) {
+	flags := quietFlags()
+	for _, name := range names {
+		flags.String(name, "", "")
+	}
+	if flags.Parse(args) != nil || flags.NArg() != 0 {
+		return nil, false
+	}
+	operands := []string{}
+	flags.Visit(func(f *flag.Flag) { operands = append(operands, "--"+f.Name, f.Value.String()) })
+	return operands, true
 }
