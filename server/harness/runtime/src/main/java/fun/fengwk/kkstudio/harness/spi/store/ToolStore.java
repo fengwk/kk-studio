@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
+import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
@@ -33,11 +35,11 @@ public interface ToolStore {
   List<PendingToolInvocationRow> listPending(Instant afterCreatedAt, UUID afterId, int limit);
 
   /** 先分组再分页读取冻结环境的待领取调用，不判断环境连接。 */
-  List<PendingEnvironmentWaitRow> listEnvironmentWaitCandidates(
+  List<PendingEnvironmentWait> listEnvironmentWaitCandidates(
       Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit);
 
   /** 按调用读取环境等待只读快照。 */
-  List<EnvironmentToolWaitRow> listEnvironmentWaits(Collection<UUID> invocationIds);
+  List<EnvironmentToolWait> listEnvironmentWaits(Collection<UUID> invocationIds);
 
   /** 所有 READY 调用关联的冻结环境，包括 Work 尚未到期或仍有执行租约的调用。 */
   List<EnvironmentId> listReadyToolEnvironments();

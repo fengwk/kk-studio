@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
+import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -35,9 +37,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -983,7 +983,7 @@ public abstract class HarnessStoreWorkContract {
 
   protected record SeededTools(UUID threadId, UUID modelId, List<UUID> toolIds) {}
 
-  private List<PendingEnvironmentWaitRow> environmentWaits(Instant afterCreatedAt, UUID afterId) {
+  private List<PendingEnvironmentWait> environmentWaits(Instant afterCreatedAt, UUID afterId) {
     return store.transaction(
         tx -> tx.tools().listEnvironmentWaitCandidates(afterCreatedAt, afterId, 10));
   }
@@ -1074,8 +1074,8 @@ public abstract class HarnessStoreWorkContract {
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, toolId);
     requestWork(target, WAITING_ENVIRONMENT);
 
-    PendingEnvironmentWaitRow expected =
-        new PendingEnvironmentWaitRow(seeded.threadId(), WAITING_ENVIRONMENT, T1, toolId, 1);
+    PendingEnvironmentWait expected =
+        new PendingEnvironmentWait(seeded.threadId(), WAITING_ENVIRONMENT, T1, toolId, 1);
     assertEquals(List.of(expected), environmentWaits(Instant.EPOCH, CURSOR_ZERO));
 
     // 环境连接状态不属于引擎查询。
@@ -1102,7 +1102,7 @@ public abstract class HarnessStoreWorkContract {
     // server-side TOOL：没有冻结 required_environment_id，不进入环境等待。
     SeededTools serverSide = seedTools(store, 1);
     requestWork(new WorkTarget(WorkTargetType.TOOL, serverSide.toolIds().get(0)));
-    List<PendingEnvironmentWaitRow> waits = environmentWaits(Instant.EPOCH, CURSOR_ZERO);
+    List<PendingEnvironmentWait> waits = environmentWaits(Instant.EPOCH, CURSOR_ZERO);
     assertEquals(1, waits.size());
     assertEquals(dueSeeded.threadId(), waits.get(0).rootThreadId());
   }
@@ -1117,28 +1117,28 @@ public abstract class HarnessStoreWorkContract {
     requestWork(new WorkTarget(WorkTargetType.TOOL, second.toolIds().get(0)), WAITING_ENVIRONMENT);
     requestWork(new WorkTarget(WorkTargetType.TOOL, second.toolIds().get(1)), SECOND_ENVIRONMENT);
 
-    List<PendingEnvironmentWaitRow> all = environmentWaits(Instant.EPOCH, CURSOR_ZERO);
+    List<PendingEnvironmentWait> all = environmentWaits(Instant.EPOCH, CURSOR_ZERO);
     assertEquals(3, all.size());
     assertEquals(
-        new PendingEnvironmentWaitRow(
+        new PendingEnvironmentWait(
             first.threadId(), WAITING_ENVIRONMENT, T1, first.toolIds().get(0), 2),
         all.get(0));
     assertEquals(
-        new PendingEnvironmentWaitRow(
+        new PendingEnvironmentWait(
             second.threadId(), WAITING_ENVIRONMENT, T1, second.toolIds().get(0), 1),
         all.get(1));
     assertEquals(
-        new PendingEnvironmentWaitRow(
+        new PendingEnvironmentWait(
             second.threadId(), SECOND_ENVIRONMENT, T1, second.toolIds().get(1), 1),
         all.get(2));
 
     // 同一根不同环境是两个独立分组，不会合并；按代表游标翻页不重不漏。
-    List<PendingEnvironmentWaitRow> firstPage =
+    List<PendingEnvironmentWait> firstPage =
         store.transaction(
             tx -> tx.tools().listEnvironmentWaitCandidates(Instant.EPOCH, CURSOR_ZERO, 2));
     assertEquals(all.subList(0, 2), firstPage);
-    PendingEnvironmentWaitRow cursor = firstPage.get(firstPage.size() - 1);
-    List<PendingEnvironmentWaitRow> secondPage =
+    PendingEnvironmentWait cursor = firstPage.get(firstPage.size() - 1);
+    List<PendingEnvironmentWait> secondPage =
         store.transaction(
             tx ->
                 tx.tools()
@@ -1159,21 +1159,21 @@ public abstract class HarnessStoreWorkContract {
     requestWork(futureTarget, WAITING_ENVIRONMENT);
     requestWork(new WorkTarget(WorkTargetType.TOOL, server));
     forceWorkAvailableAfter(futureTarget, Duration.ofMinutes(5));
-    List<EnvironmentToolWaitRow> rows =
+    List<EnvironmentToolWait> rows =
         store.transaction(tx -> tx.tools().listEnvironmentWaits(seeded.toolIds()));
-    EnvironmentToolWaitRow waitingRow =
+    EnvironmentToolWait waitingRow =
         rows.stream().filter(row -> row.invocationId().equals(waiting)).findFirst().orElseThrow();
     assertEquals(WAITING_ENVIRONMENT, waitingRow.environmentId());
     assertTrue(waitingRow.workAvailable());
     assertNull(waitingRow.workFreshnessAt());
-    EnvironmentToolWaitRow futureRow =
+    EnvironmentToolWait futureRow =
         rows.stream().filter(row -> row.invocationId().equals(future)).findFirst().orElseThrow();
     assertEquals(WAITING_ENVIRONMENT, futureRow.environmentId());
     assertFalse(futureRow.workAvailable());
     assertEquals(
         store.transaction(tx -> tx.work().find(futureTarget)).orElseThrow().availableAt(),
         futureRow.workFreshnessAt());
-    assertTrue(rows.contains(new EnvironmentToolWaitRow(server, null, true, false, null)));
+    assertTrue(rows.contains(new EnvironmentToolWait(server, null, true, false, null)));
     assertEquals(
         List.of(WAITING_ENVIRONMENT),
         store.transaction(tx -> tx.tools().listReadyToolEnvironments()));
@@ -1207,7 +1207,7 @@ public abstract class HarnessStoreWorkContract {
           tx.tools().update(List.of(approved));
           tx.tools().update(List.of(approved.markRunning(T1)));
         });
-    EnvironmentToolWaitRow running =
+    EnvironmentToolWait running =
         store
             .transaction(tx -> tx.tools().listEnvironmentWaits(List.of(seeded.toolId())))
             .getFirst();
@@ -1224,7 +1224,7 @@ public abstract class HarnessStoreWorkContract {
               .update(
                   List.of(runningTool.fail(new ToolInvocationError("FAILED", "test failure"), T1)));
         });
-    EnvironmentToolWaitRow terminal =
+    EnvironmentToolWait terminal =
         store
             .transaction(tx -> tx.tools().listEnvironmentWaits(List.of(seeded.toolId())))
             .getFirst();

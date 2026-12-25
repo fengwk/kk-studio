@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
+import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
-import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -80,7 +80,7 @@ final class PostgresqlEnvironmentToolWaits {
     this.tx = tx;
   }
 
-  List<PendingEnvironmentWaitRow> listCandidates(
+  List<PendingEnvironmentWait> listCandidates(
       Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
     tx.checkOpen();
     Objects.requireNonNull(afterRepresentativeCreatedAt, "afterRepresentativeCreatedAt");
@@ -97,7 +97,7 @@ final class PostgresqlEnvironmentToolWaits {
   }
 
   /** 指定调用的等待事实；空集合直接返回空结果，不构造空 IN 子句。 */
-  List<EnvironmentToolWaitRow> listWaits(Collection<UUID> invocationIds) {
+  List<EnvironmentToolWait> listWaits(Collection<UUID> invocationIds) {
     tx.checkOpen();
     Objects.requireNonNull(invocationIds, "invocationIds");
     List<UUID> ids = List.copyOf(invocationIds);

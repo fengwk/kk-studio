@@ -12,6 +12,8 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
+import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -28,8 +30,6 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
-import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
@@ -162,9 +162,9 @@ final class PostgresqlHarnessRows {
               uuid(resultSet, "pending_thread_id"),
               uuid(resultSet, "pending_session_id"));
 
-  static final RowMapper<PendingEnvironmentWaitRow> PENDING_ENVIRONMENT_WAIT =
+  static final RowMapper<PendingEnvironmentWait> PENDING_ENVIRONMENT_WAIT =
       (resultSet, rowNumber) ->
-          new PendingEnvironmentWaitRow(
+          new PendingEnvironmentWait(
               uuid(resultSet, "root_thread_id"),
               EnvironmentId.of(uuid(resultSet, "environment_id")),
               instant(resultSet, "representative_created_at"),
@@ -191,9 +191,9 @@ final class PostgresqlHarnessRows {
               nullableInstant(resultSet, "abandoned_at"),
               nullableInstant(resultSet, "access_revoked_at"));
 
-  static final RowMapper<EnvironmentToolWaitRow> ENVIRONMENT_TOOL_WAIT =
+  static final RowMapper<EnvironmentToolWait> ENVIRONMENT_TOOL_WAIT =
       (resultSet, rowNumber) ->
-          new EnvironmentToolWaitRow(
+          new EnvironmentToolWait(
               uuid(resultSet, "invocation_id"),
               nullableEnvironmentId(resultSet.getObject("required_environment_id")),
               resultSet.getBoolean("invocation_ready"),

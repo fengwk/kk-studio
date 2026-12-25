@@ -12,6 +12,8 @@ import java.util.UUID;
  * <p>它是与 {@link PendingInteraction} 并列的只读事实，不复制待办台账、不落地持久等待状态。条目身份是 {@code rootThreadId +
  * environmentId}；{@code representativeCreatedAt}/{@code representativeInvocationId}
  * 只是组内最早的排序/游标代表，调用方不得把它当作可操作的 interaction 主键或审批目标。
+ *
+ * <p>候选只描述调用已 READY、TOOL Work 已到期且无有效执行 lease，不判断环境是否在线。
  */
 public record PendingEnvironmentWait(
     UUID rootThreadId,

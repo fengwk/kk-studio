@@ -218,21 +218,12 @@ public final class BuiltinAgentDriver implements AgentDriver {
       throw new IllegalStateException(
           "terminal builtin generation preconditions changed under the same transaction");
     }
-    ModelOutcomeAppender.Applied applied =
-        appender.appendModel(
-            commit.privateStorage(BuiltinStore.class),
-            commit,
-            path,
-            model,
-            thread.kind() == ThreadKind.COMPACTION);
-    return new DriverApplied(
-        applied.headEntryId(),
-        applied.finalAnswerEntryId(),
-        applied.terminal(),
-        applied.continueModel(),
-        applied.toolPhase(),
-        applied.outcome(),
-        applied.toolInvocations());
+    return appender.appendModel(
+        commit.privateStorage(BuiltinStore.class),
+        commit,
+        path,
+        model,
+        thread.kind() == ThreadKind.COMPACTION);
   }
 
   @Override

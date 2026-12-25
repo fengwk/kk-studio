@@ -1,11 +1,11 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
+import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
-import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
 import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -131,14 +131,14 @@ final class PostgresqlToolStore implements ToolStore {
   }
 
   @Override
-  public List<PendingEnvironmentWaitRow> listEnvironmentWaitCandidates(
+  public List<PendingEnvironmentWait> listEnvironmentWaitCandidates(
       Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
     return environmentWaits.listCandidates(
         afterRepresentativeCreatedAt, afterRepresentativeInvocationId, limit);
   }
 
   @Override
-  public List<EnvironmentToolWaitRow> listEnvironmentWaits(Collection<UUID> invocationIds) {
+  public List<EnvironmentToolWait> listEnvironmentWaits(Collection<UUID> invocationIds) {
     return environmentWaits.listWaits(invocationIds);
   }
 
