@@ -124,7 +124,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
           new ResponseBodyStream(response, content));
     } catch (IOException | RuntimeException error) {
       // response 已经建立，任何后续失败都必须先把它释放掉，不能把连接留在未关闭状态。
-      closeResponse(response, error);
+      response.close(CloseMode.IMMEDIATE);
       throw new PluginResourceUnavailableException("remote media response is not readable", error);
     }
   }
@@ -135,10 +135,6 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
       OutboundDestinationPolicy.validateUri(uri);
     } catch (IllegalArgumentException error) {
       throw new PluginResourceUnavailableException("presigned media upload destination is invalid");
-    }
-    if (Thread.currentThread().isInterrupted()) {
-      throw new PluginResourceUnavailableException(
-          "presigned media upload was interrupted", new InterruptedException());
     }
     HttpPut request = new HttpPut(uri);
     request.setConfig(
@@ -204,20 +200,9 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     transferClient.close();
   }
 
-  private static void closeResponse(CloseableHttpResponse response, Throwable failure) {
-    try {
-      response.close(CloseMode.IMMEDIATE);
-    } catch (RuntimeException closeFailure) {
-      failure.addSuppressed(closeFailure);
-    }
-  }
-
   private static Map<String, List<String>> flatten(Header[] headers) {
     Map<String, List<String>> flattened = new LinkedHashMap<>();
     for (Header header : headers) {
-      if (header.getName() == null || header.getValue() == null) {
-        continue;
-      }
       flattened.computeIfAbsent(header.getName(), name -> new ArrayList<>()).add(header.getValue());
     }
     flattened.replaceAll((name, values) -> List.copyOf(values));

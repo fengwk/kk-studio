@@ -780,19 +780,33 @@ class HttpRemoteMediaTransportTest {
     }
   }
 
-  /** 关闭传输后下载客户端不可再用，资源不会被重复占用。 */
+  /** 关闭之后下载与上传都不可再用，也不会联系目标。 */
   @Test
-  void closeReleasesTheDownloadClient() throws IOException {
+  void downloadsAndUploadsFailAfterClose() throws Exception {
+    Endpoint endpoint = new Endpoint();
+    HttpServer server = startPlainServer(mediaHandler(endpoint));
+    Path file = Files.write(tempDir.resolve("payload.bin"), PNG);
+    URI uri = URI.create("http://" + LOOPBACK + ":" + server.getAddress().getPort() + "/media");
     HttpRemoteMediaTransport transport =
         new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     transport.close();
+    try {
+      PluginResourceUnavailableException download =
+          assertThrows(PluginResourceUnavailableException.class, () -> transport.get(uri, TIMEOUT));
+      PluginResourceUnavailableException upload =
+          assertThrows(
+              PluginResourceUnavailableException.class,
+              () -> transport.put(uri, Map.of(), file, TIMEOUT));
 
-    assertThrows(
-        PluginResourceUnavailableException.class,
-        () -> transport.get(URI.create("http://" + MEDIA_HOST + "/media"), TIMEOUT));
+      assertEquals("remote media request failed", download.getMessage());
+      assertEquals("presigned media upload failed", upload.getMessage());
+      assertEquals(0, endpoint.requests.get());
+    } finally {
+      server.stop(0);
+    }
   }
 
-  /** 关闭必须幂等（下载与上传两个客户端都不得因重复关闭而失败）：组合根销毁 bean 时可能重复关闭。 */
+  /** 关闭必须幂等：组合根销毁 bean 时可能重复关闭。 */
   @Test
   void closeIsIdempotent() throws IOException {
     HttpRemoteMediaTransport transport =
