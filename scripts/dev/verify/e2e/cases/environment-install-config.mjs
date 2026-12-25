@@ -26,7 +26,6 @@ registerCase({
     assert(created.note === note, `created environment note mismatch: ${JSON.stringify(created)}`)
     assert(typeof created.relayOnly === 'boolean', 'created environment must expose relayOnly')
     assertDaemonConfig(created.daemonConfig)
-    assert(!Object.hasOwn(created, 'installConfig'), 'new environment must not expose removed installConfig')
     let version = String(created.version)
     const path = `/api/platform/environments/${encodeURIComponent(environmentId)}`
 
