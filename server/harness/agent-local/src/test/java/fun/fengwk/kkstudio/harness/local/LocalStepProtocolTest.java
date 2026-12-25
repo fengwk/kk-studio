@@ -32,6 +32,24 @@ class LocalStepProtocolTest {
   }
 
   @Test
+  void rejectsOutOfRangeNumbersLikeMalformedFrameJson() {
+    LocalStepProtocol.ProtocolException malformed =
+        assertThrows(
+            LocalStepProtocol.ProtocolException.class, () -> LocalStepProtocol.decode("{"));
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      LocalStepProtocol.ProtocolException error =
+          assertThrows(
+              LocalStepProtocol.ProtocolException.class,
+              () ->
+                  LocalStepProtocol.decode(
+                      "{\"streamEpoch\":\"e\",\"seq\":" + literal + ",\"type\":\"resumed\"}"));
+      assertEquals(malformed.getClass(), error.getClass());
+      assertEquals("Invalid frame JSON", error.getMessage());
+      assertEquals(malformed.getMessage(), error.getMessage());
+    }
+  }
+
+  @Test
   void replacesNulInTextAndFreePayloadStringsAndKeys() {
     var text =
         LocalStepProtocol.decode(

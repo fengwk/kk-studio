@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelCatalogFixt
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,21 @@ import java.util.Map;
 class ModelsDevCatalogParserTest {
 
   private final ModelsDevCatalogParser parser = new ModelsDevCatalogParser();
+
+  /** 目录响应中的超范围数字与畸形 JSON 一样按无效目录拒绝。 */
+  @Test
+  void rejectsOutOfRangeNumbersAsMalformedCatalogJson() {
+    CatalogPriceException malformed =
+        assertThrows(CatalogPriceException.class, () -> parser.parse("{"));
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      CatalogPriceException error =
+          assertThrows(
+              CatalogPriceException.class, () -> parser.parse("{\"value\":" + literal + "}"));
+      assertEquals(malformed.getClass(), error.getClass());
+      assertEquals(malformed.getMessage(), error.getMessage());
+      assertEquals("catalog response is not valid JSON", error.getMessage());
+    }
+  }
 
   @Test
   void mapsContextRangesTierTimeAndPerItemDecimalFactorsExactly() {

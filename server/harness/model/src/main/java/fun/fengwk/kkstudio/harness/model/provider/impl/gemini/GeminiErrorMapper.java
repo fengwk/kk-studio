@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -110,7 +111,7 @@ final class GeminiErrorMapper {
       return null;
     }
     try {
-      JsonNode node = HarnessJson.LENIENT_DECIMAL.readTree(bodyBytes);
+      JsonNode node = JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, bodyBytes);
       return extractErrorStatus(node);
     } catch (Exception ignored) {
       // 忽略解析失败，进入 fallback 状态码分类

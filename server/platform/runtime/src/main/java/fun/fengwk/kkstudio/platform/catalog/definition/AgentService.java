@@ -9,6 +9,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -326,7 +327,7 @@ public class AgentService {
   private void validateLocalOverride(ExecutionSelection selection) {
     JsonNode settings;
     try {
-      settings = HarnessJson.STRICT_DECIMAL.readTree(selection.settingsJson());
+      settings = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, selection.settingsJson());
     } catch (JacksonException error) {
       throw DomainException.validation(RESOURCE, "local model override is invalid", error);
     }

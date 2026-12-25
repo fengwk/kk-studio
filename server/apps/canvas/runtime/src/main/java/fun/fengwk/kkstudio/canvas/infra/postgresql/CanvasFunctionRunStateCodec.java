@@ -94,7 +94,7 @@ public final class CanvasFunctionRunStateCodec {
 
   /** 持久化只保存计划快照与检查点，行身份由关系列恢复。 */
   public static String storedState(String json) {
-    ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+    ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
     ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
     for (String field : List.of("canvasId", "spaceId", "nodeId", "requestId")) {
       plan.remove(field);
@@ -105,14 +105,15 @@ public final class CanvasFunctionRunStateCodec {
   public static UUID spaceId(String json) {
     return uuid(
         JsonCodecSupport.object(
-            required(JsonCodecSupport.object(MAPPER.readTree(json), "state"), "plan"),
+            required(
+                JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state"), "plan"),
             "state.plan"),
         "spaceId");
   }
 
   public static String restoredState(
       String json, UUID canvasId, UUID spaceId, UUID nodeId, UUID requestId) {
-    ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+    ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
     ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
     plan.put("canvasId", canvasId.toString());
     plan.put("spaceId", spaceId.toString());
@@ -183,7 +184,7 @@ public final class CanvasFunctionRunStateCodec {
 
   public CanvasFunctionFrozenRun decode(String json) {
     try {
-      ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+      ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
       JsonCodecSupport.requireFields(root, ROOT_FIELDS, "state");
       ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
       JsonCodecSupport.requireFields(plan, PLAN_FIELDS, "state.plan");
@@ -232,7 +233,7 @@ public final class CanvasFunctionRunStateCodec {
 
   public String stage(String json) {
     try {
-      ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+      ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
       String stage = JsonCodecSupport.requiredNonBlankText(root, "stage", "state");
       validateStage(stage);
       return stage;
@@ -370,7 +371,7 @@ public final class CanvasFunctionRunStateCodec {
 
   private JsonNode argsNode(JsonObject args) {
     try {
-      return MAPPER.readTree(args.write());
+      return JsonCodecSupport.readTree(MAPPER, args.write());
     } catch (JacksonException exception) {
       throw new IllegalArgumentException("args must be JSON serializable", exception);
     }

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -108,7 +109,7 @@ final class OpenAiChatErrorMapper {
       return new String[] {null, null};
     }
     try {
-      return extractTypeAndCode(HarnessJson.LENIENT_DECIMAL.readTree(bodyBytes));
+      return extractTypeAndCode(JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, bodyBytes));
     } catch (Exception ignored) {
       return new String[] {null, null};
     }

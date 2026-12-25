@@ -186,6 +186,30 @@ class LocalStepProjectorTest {
     }
   }
 
+  /** 超范围数字与普通文本原生输入一样回退为 input 包装。 */
+  @Test
+  void outOfRangeNumericInputFallsBackLikePlainText() {
+    for (String input : new String[] {"raw", "1e99999999999", "-1e-99999999999"}) {
+      var c = start();
+      var t =
+          frame(
+              "tool",
+              2,
+              "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"t\",\"input\":\""
+                  + input
+                  + "\",\"action\":{\"kind\":\"other\"}");
+      c = new LocalStepProjector(EXECUTION, "pi").apply(c, t).checkpoint();
+      var close =
+          (LocalStepAction.CloseStep)
+              new LocalStepProjector(EXECUTION, "pi")
+                  .apply(c, frame("step", 3, "\"step\":1,\"continues\":true"))
+                  .actions()
+                  .getFirst();
+      var call = (ToolCallMessageContent) close.contents().getFirst();
+      assertEquals("{\"input\":\"" + input + "\"}", call.argumentsJson());
+    }
+  }
+
   @Test
   void emptyDuplicateAndErrors() {
     var c = start();

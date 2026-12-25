@@ -34,7 +34,7 @@ public final class InvocationJsonSupport {
   public static JsonNode parse(String json, String context) {
     Objects.requireNonNull(json, "json");
     try {
-      JsonNode value = MAPPER.readTree(json);
+      JsonNode value = JsonCodecSupport.readTree(MAPPER, json);
       // Jackson 3 对空白输入返回 MissingNode（Jackson 2 返回 null），两者都必须判为 empty document。
       if (value == null || value.isMissingNode()) {
         throw new IllegalArgumentException("malformed " + context + " JSON: empty document");

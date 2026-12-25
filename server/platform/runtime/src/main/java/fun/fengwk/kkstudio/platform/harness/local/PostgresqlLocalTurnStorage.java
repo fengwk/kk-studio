@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
@@ -252,7 +253,7 @@ public final class PostgresqlLocalTurnStorage
   public void journal(UUID id, String json) {
     Turn turn = requireLockedTurn(id);
     var before = journalOf(turn);
-    var after = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(json);
+    var after = (ObjectNode) JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, json);
     if (!after.has("question") && after.has("answerRequestId")) {
       new LocalAnswerJournal(after).closeQuestion();
     }
@@ -281,7 +282,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   private static JsonNode journalOf(Turn turn) {
-    return HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
+    return JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, turn.journal());
   }
 
   private record QuestionProjection(String id, String attemptId, @Nullable String status) {}

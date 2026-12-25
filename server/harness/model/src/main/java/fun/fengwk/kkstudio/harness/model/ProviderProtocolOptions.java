@@ -6,6 +6,8 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +80,7 @@ public record ProviderProtocolOptions(String canonicalJson) {
   /** 返回 canonical JSON 的独立可变副本；每次调用互不影响。 */
   public ObjectNode copyOptions() {
     try {
-      return (ObjectNode) STRICT_MAPPER.readTree(canonicalJson);
+      return (ObjectNode) JsonCodecSupport.readTree(STRICT_MAPPER, canonicalJson);
     } catch (JacksonException error) {
       throw new IllegalStateException("variant protocol options are not valid JSON", error);
     }
@@ -115,7 +117,7 @@ public record ProviderProtocolOptions(String canonicalJson) {
     ArrayNode tools = options.putArray("tools");
     for (ToolDefinition definition : toolDefinitions) {
       try {
-        JsonNode node = STRICT_MAPPER.readTree(definition.definitionJson());
+        JsonNode node = JsonCodecSupport.readTree(STRICT_MAPPER, definition.definitionJson());
         if (!node.isObject() || !definition.name().equals(node.path("name").stringValue())) {
           throw new IllegalArgumentException("protocol tool definition name does not match");
         }
@@ -143,7 +145,7 @@ public record ProviderProtocolOptions(String canonicalJson) {
     requireWithinByteLimit(json);
     JsonNode node;
     try {
-      node = STRICT_MAPPER.readTree(json);
+      node = JsonCodecSupport.readTree(STRICT_MAPPER, json);
     } catch (JacksonException error) {
       throw malformed();
     }

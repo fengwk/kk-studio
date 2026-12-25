@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 /** {@link JsonCodecSupport} 的字段集合与 object 校验契约：合并后各 codec 共享的唯一实现。 */
@@ -37,6 +39,29 @@ class JsonCodecSupportTest {
         assertThrows(
             IllegalArgumentException.class, () -> JsonCodecSupport.object(array, "payload"));
     assertEquals("payload must be a JSON object", arrayError.getMessage());
+  }
+
+  /** 十进制读树入口对字符串与字节都把超范围数字转为 JacksonException 并保留 NumberFormatException 作为 cause。 */
+  @Test
+  void readTreeWrapsOutOfRangeDecimalForTextAndBytes() {
+    JsonMapper decimal = JsonValues.strictDecimalBuilder(JsonMapper.builder()).build();
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      String json = "{\"value\":" + literal + "}";
+      StreamReadException fromText =
+          assertThrows(StreamReadException.class, () -> JsonCodecSupport.readTree(decimal, json));
+      assertTrue(fromText.getCause() instanceof NumberFormatException, fromText.toString());
+      StreamReadException fromBytes =
+          assertThrows(
+              StreamReadException.class,
+              () -> JsonCodecSupport.readTree(decimal, json.getBytes(StandardCharsets.UTF_8)));
+      assertTrue(fromBytes.getCause() instanceof NumberFormatException, fromBytes.toString());
+    }
+    assertEquals(
+        decimal.readTree("{\"value\":1.25}"),
+        JsonCodecSupport.readTree(decimal, "{\"value\":1.25}"));
+    assertEquals(
+        decimal.readTree("{\"value\":1.25}"),
+        JsonCodecSupport.readTree(decimal, "{\"value\":1.25}".getBytes(StandardCharsets.UTF_8)));
   }
 
   /** 精确集合：缺失、未知与两者混合都拒绝；仅字段完全一致时通过。 */

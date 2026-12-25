@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -44,8 +45,8 @@ public final class LocalStepProtocol {
   private static JsonNode parseEnvelope(String json) {
     final JsonNode frame;
     try {
-      frame = HarnessJson.STRICT_DECIMAL.readTree(json);
-    } catch (JacksonException | NumberFormatException e) {
+      frame = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, json);
+    } catch (JacksonException e) {
       throw new ProtocolException("Invalid frame JSON");
     }
     if (frame == null || !frame.isObject()) {

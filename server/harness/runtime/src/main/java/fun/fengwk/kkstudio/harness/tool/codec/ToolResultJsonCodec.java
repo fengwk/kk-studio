@@ -196,7 +196,7 @@ public final class ToolResultJsonCodec {
 
   public static ToolResult decode(String resultJson) {
     try {
-      JsonNode parsed = OBJECT_MAPPER.readTree(resultJson);
+      JsonNode parsed = JsonCodecSupport.readTree(OBJECT_MAPPER, resultJson);
       // Jackson 3 对空/纯空白输入返回 MissingNode；两种形态都在解码入口统一拒绝。
       if (parsed == null || parsed.isMissingNode() || !(parsed instanceof ObjectNode node)) {
         throw new IllegalArgumentException("tool result must be an object");
@@ -298,7 +298,7 @@ public final class ToolResultJsonCodec {
 
   private static JsonNode readObjectOrValue(String json, String name) {
     try {
-      return OBJECT_MAPPER.readTree(json);
+      return JsonCodecSupport.readTree(OBJECT_MAPPER, json);
     } catch (JacksonException exception) {
       throw new IllegalArgumentException(name + " is invalid JSON", exception);
     }

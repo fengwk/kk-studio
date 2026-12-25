@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -84,7 +85,7 @@ final class AnthropicErrorMapper {
       return null;
     }
     try {
-      JsonNode node = HarnessJson.LENIENT_DECIMAL.readTree(bodyBytes);
+      JsonNode node = JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, bodyBytes);
       return extractErrorType(node);
     } catch (Exception ignored) {
       return null;

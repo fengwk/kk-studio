@@ -109,6 +109,32 @@ class StrictJsonTest {
             .decimalValue());
   }
 
+  /** JSON 树中的超范围数字与普通畸形 JSON 一样报统一 IllegalArgumentException。 */
+  @Test
+  void reportsOutOfRangeNumbersAsMalformedJson() {
+    StrictJson json = StrictJson.standard();
+    IllegalArgumentException readMalformed =
+        assertThrows(
+            IllegalArgumentException.class, () -> json.read("{", JsonNode.class, "decimal"));
+    IllegalArgumentException listMalformed =
+        assertThrows(
+            IllegalArgumentException.class, () -> json.readList("[", JsonNode.class, "decimals"));
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      IllegalArgumentException readError =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> json.read("{\"value\":" + literal + "}", JsonNode.class, "decimal"));
+      assertEquals(readMalformed.getClass(), readError.getClass());
+      assertEquals("malformed decimal JSON", readError.getMessage());
+      IllegalArgumentException listError =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> json.readList("[" + literal + "]", JsonNode.class, "decimals"));
+      assertEquals(listMalformed.getClass(), listError.getClass());
+      assertEquals("malformed decimals JSON", listError.getMessage());
+    }
+  }
+
   @Test
   void serializesOnlyRecordComponents() {
     // 意图：record 上的派生方法（含 is/get 前缀）不会变成 wire 字段。

@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
@@ -369,8 +370,8 @@ final class GeminiAssistantReplay {
     JsonNode payloadArguments;
     JsonNode durableArguments;
     try {
-      payloadArguments = COMPARISON_READER.readTree(payloadArgs);
-      durableArguments = COMPARISON_READER.readTree(durableArgs);
+      payloadArguments = JsonCodecSupport.readTree(COMPARISON_READER, payloadArgs);
+      durableArguments = JsonCodecSupport.readTree(COMPARISON_READER, durableArgs);
     } catch (Exception e) {
       // durable 参数本身无法解析属于请求事实损坏，必须明确拒绝而非静默 fallback。
       throw invalidReplayPayload();

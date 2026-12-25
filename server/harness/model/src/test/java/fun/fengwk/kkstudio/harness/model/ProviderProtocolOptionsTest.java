@@ -78,6 +78,24 @@ class ProviderProtocolOptionsTest {
         () -> new ProviderProtocolOptions("{\"a\":}"));
   }
 
+  /** 选项中的超范围数字与非严格 JSON 一样按 MALFORMED 拒绝且不回显 payload。 */
+  @Test
+  void rejectsOutOfRangeNumbersAsMalformed() {
+    ProviderProtocolOptions.InvalidOptionsException malformed =
+        assertThrows(
+            ProviderProtocolOptions.InvalidOptionsException.class,
+            () -> new ProviderProtocolOptions("{\"value\":"));
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      ProviderProtocolOptions.InvalidOptionsException error =
+          assertThrows(
+              ProviderProtocolOptions.InvalidOptionsException.class,
+              () -> new ProviderProtocolOptions("{\"value\":" + literal + "}"));
+      assertEquals(malformed.getClass(), error.getClass());
+      assertEquals(MALFORMED, error.reason());
+      assertEquals(malformed.getMessage(), error.getMessage());
+    }
+  }
+
   @Test
   void extractsAndReplacesNamedToolDefinitionsWithoutChangingOtherOptions() {
     ProviderProtocolOptions source =

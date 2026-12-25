@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -246,7 +247,7 @@ public final class VisibleHistory {
   }
 
   public static ExecutionSelection publicSelection(ExecutionSelection selection) {
-    var source = HarnessJson.STRICT_DECIMAL.readTree(selection.settingsJson());
+    var source = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, selection.settingsJson());
     var result = JsonNodeFactory.instance.objectNode();
     List<String> fields =
         switch (selection.driver()) {

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.local;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -636,9 +637,9 @@ public final class LocalStepProjector {
     JsonNode arguments = null;
     if (input != null) {
       try {
-        arguments = HarnessJson.STRICT_DECIMAL.readTree(input);
-      } catch (JacksonException | NumberFormatException e) {
-        /* Native input may be plain text; Jackson reports numbers beyond BigDecimal separately. */
+        arguments = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, input);
+      } catch (JacksonException e) {
+        /* Native input may be plain text and falls back to the wrapped input value. */
       }
     }
     if (arguments == null || !arguments.isObject()) {

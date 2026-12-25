@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
@@ -338,9 +339,8 @@ final class AnthropicAssistantReplay {
         dCall.argumentsJson(), "durable tool call arguments must be a JSON object");
     // 语义一致性按数值 scale 无关比对（1.0 与 1.00 同值）；比较专用 reader 只读取比较树，
     // wire 仍使用 replay 原生 input，输出形态不被改写。
-    if (!COMPARISON_READER
-        .readTree(pCall.argumentsJson())
-        .equals(COMPARISON_READER.readTree(dCall.argumentsJson()))) {
+    if (!JsonCodecSupport.readTree(COMPARISON_READER, pCall.argumentsJson())
+        .equals(JsonCodecSupport.readTree(COMPARISON_READER, dCall.argumentsJson()))) {
       throw new ProviderException(
           ProviderErrorKind.INVALID_REQUEST,
           "replay payload tool call arguments do not match durable content");

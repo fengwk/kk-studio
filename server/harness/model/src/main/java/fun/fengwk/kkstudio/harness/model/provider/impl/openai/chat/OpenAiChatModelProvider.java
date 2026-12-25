@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest;
@@ -149,7 +150,7 @@ final class OpenAiChatModelProvider implements ModelProvider {
       return null;
     }
     try {
-      JsonNode node = PROTOCOL_EVENT_MAPPER.readTree(data);
+      JsonNode node = JsonCodecSupport.readTree(PROTOCOL_EVENT_MAPPER, data);
       return node != null && node.isObject() ? node : null;
     } catch (JacksonException exception) {
       // 非法 payload 由规范化累积器以 INVALID_RESPONSE 拒绝，事件名回落到 chunk

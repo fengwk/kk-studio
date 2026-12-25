@@ -90,7 +90,7 @@ public final class RealtimeNotificationCodec {
     Objects.requireNonNull(payload, "payload");
     JsonNode root;
     try {
-      root = MAPPER.readTree(payload);
+      root = JsonCodecSupport.readTree(MAPPER, payload);
     } catch (JacksonException error) {
       throw new IllegalArgumentException("malformed realtime notification JSON", error);
     }

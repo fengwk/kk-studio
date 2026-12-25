@@ -168,7 +168,7 @@ public final class HistoryEntryPayloadJsonCodec {
     Objects.requireNonNull(json, "json");
     JsonNode root;
     try {
-      root = MAPPER.readTree(json);
+      root = JsonCodecSupport.readTree(MAPPER, json);
     } catch (JacksonException error) {
       throw new IllegalArgumentException("malformed " + type.name() + " entry payload JSON", error);
     }

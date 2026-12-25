@@ -76,7 +76,7 @@ public final class JsonValues {
       throw new IllegalArgumentException("json must not be null");
     }
     try {
-      JsonNode node = OBJECT_MAPPER.readTree(json);
+      JsonNode node = JsonCodecSupport.readTree(OBJECT_MAPPER, json);
       if (node == null || node.isMissingNode()) {
         throw new IllegalArgumentException("json must not be blank");
       }

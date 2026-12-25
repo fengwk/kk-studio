@@ -1,8 +1,10 @@
 package fun.fengwk.kkstudio.common.json;
 
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -10,6 +12,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 严格 JSON codec 共用的节点读取、字段集合校验与写出原语。
@@ -254,6 +257,32 @@ public final class JsonCodecSupport {
   /** 按给定比较器排序的不可变列表，用于 enum Set 的 deterministic 输出。 */
   public static <T> List<T> sorted(Set<T> values, Comparator<? super T> comparator) {
     return values.stream().sorted(comparator).toList();
+  }
+
+  /**
+   * 用给定 mapper 读取 JSON 文本树；数字超出 {@link BigDecimal} 范围时转为 {@link StreamReadException}（保留原始 {@link
+   * NumberFormatException} 作为 cause），其余行为与 {@link ObjectMapper#readTree(String)} 一致。
+   */
+  public static JsonNode readTree(ObjectMapper mapper, String json) {
+    return readTree(() -> mapper.readTree(json));
+  }
+
+  /** 用给定 mapper 读取 JSON 字节树；数字超出范围时的处理与字符串入口相同。 */
+  public static JsonNode readTree(ObjectMapper mapper, byte[] json) {
+    return readTree(() -> mapper.readTree(json));
+  }
+
+  /** 用给定 reader 读取 JSON 文本树；用于启用树归一 feature 的十进制 reader，数字超出范围时的处理相同。 */
+  public static JsonNode readTree(ObjectReader reader, String json) {
+    return readTree(() -> reader.readTree(json));
+  }
+
+  private static JsonNode readTree(Supplier<JsonNode> reader) {
+    try {
+      return reader.get();
+    } catch (NumberFormatException error) {
+      throw new StreamReadException(null, "JSON number is out of range", error);
+    }
   }
 
   /**

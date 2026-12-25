@@ -291,6 +291,36 @@ class ProviderErrorHelperTest {
     assertEquals(256, metadata.model().length());
   }
 
+  /** 错误正文中的超范围数字与普通畸形 JSON 一样按无 JSON 事实分类。 */
+  @Test
+  void outOfRangeErrorBodyClassifiesLikeMalformedJson() {
+    ProviderException malformed =
+        mapTransport(
+            new TransportException(
+                TransportErrorKind.HTTP_STATUS,
+                "safe",
+                503,
+                "{\"retryable\":".getBytes(StandardCharsets.UTF_8),
+                null,
+                null));
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      String body = "{\"retryable\":" + literal + "}";
+      ProviderException error =
+          mapTransport(
+              new TransportException(
+                  TransportErrorKind.HTTP_STATUS,
+                  "safe",
+                  503,
+                  body.getBytes(StandardCharsets.UTF_8),
+                  null,
+                  null));
+      assertEquals(malformed.getClass(), error.getClass());
+      assertEquals(malformed.kind(), error.kind());
+      assertEquals(malformed.getMessage(), error.getMessage());
+      assertEquals(malformed.metadata(), error.metadata());
+    }
+  }
+
   private static String httpDate(ZonedDateTime date) {
     return DateTimeFormatter.RFC_1123_DATE_TIME.format(date);
   }

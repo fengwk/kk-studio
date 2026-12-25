@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest;
@@ -83,7 +84,7 @@ final class AnthropicModelProvider implements ModelProvider {
     }
     JsonNode payload;
     try {
-      payload = HarnessJson.LENIENT_DECIMAL.readTree(data);
+      payload = JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, data);
     } catch (JacksonException exception) {
       return null;
     }

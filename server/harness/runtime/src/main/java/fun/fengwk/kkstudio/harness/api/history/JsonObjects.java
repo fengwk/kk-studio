@@ -35,7 +35,7 @@ public final class JsonObjects {
   public static JsonNode parseObject(String raw, String name) {
     JsonNode node;
     try {
-      node = MAPPER.readTree(raw);
+      node = JsonCodecSupport.readTree(MAPPER, raw);
     } catch (JacksonException error) {
       throw new IllegalArgumentException(name + " must contain JSON", error);
     }

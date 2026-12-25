@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.local.LocalStepAction;
@@ -138,7 +139,7 @@ final class LocalTurnEventWriter {
 
   private static String frameType(String json) {
     try {
-      var type = HarnessJson.STRICT_DECIMAL.readTree(json).path("type");
+      var type = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, json).path("type");
       return type.isString() ? type.asString() : "unknown";
     } catch (RuntimeException invalid) {
       return "unknown";
@@ -151,7 +152,8 @@ final class LocalTurnEventWriter {
     frame.put("streamEpoch", question.streamEpoch());
     frame.put("seq", question.seq());
     frame.put("requestId", question.requestId());
-    frame.set("question", HarnessJson.STRICT_DECIMAL.readTree(question.questionJson()));
+    frame.set(
+        "question", JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, question.questionJson()));
     return frame;
   }
 

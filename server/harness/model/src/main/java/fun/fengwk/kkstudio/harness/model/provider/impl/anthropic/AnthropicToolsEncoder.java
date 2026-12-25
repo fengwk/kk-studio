@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -130,7 +131,7 @@ final class AnthropicToolsEncoder {
     }
     JsonNode schemaNode;
     try {
-      schemaNode = OBJECT_MAPPER.readTree(tool.inputSchemaJson());
+      schemaNode = JsonCodecSupport.readTree(OBJECT_MAPPER, tool.inputSchemaJson());
     } catch (JacksonException exception) {
       throw new ProviderException(
           ProviderErrorKind.INVALID_REQUEST, "tool inputSchemaJson is not valid JSON");
@@ -186,7 +187,7 @@ final class AnthropicToolsEncoder {
 
   private static ObjectNode parseHostedToolDefinition(String definitionJson) {
     try {
-      JsonNode definition = OBJECT_MAPPER.readTree(definitionJson);
+      JsonNode definition = JsonCodecSupport.readTree(OBJECT_MAPPER, definitionJson);
       if (definition.isObject() && definition.path("name").isString()) {
         return (ObjectNode) definition;
       }

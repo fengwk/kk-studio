@@ -7,6 +7,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
@@ -131,7 +132,7 @@ final class ComfyuiHttpTransport {
             "ComfyUI request failed with HTTP " + response.statusCode());
       }
       byte[] bytes = readBounded(content, MAX_JSON_BYTES);
-      return mapper.readTree(bytes);
+      return JsonCodecSupport.readTree(mapper, bytes);
     } catch (JacksonException error) {
       // 解析错误可能带 body 字段名/片段，公开错误只给固定事实，不串原始 cause。
       throw new IllegalArgumentException("cannot parse ComfyUI JSON response");
