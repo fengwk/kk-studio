@@ -3,11 +3,11 @@ package fun.fengwk.kkstudio.platform.harness.prompt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -26,33 +26,24 @@ import org.springframework.transaction.TransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginBinding;
-import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
@@ -62,7 +53,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -82,6 +72,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Prompt 任务窄端口的宿主实现回归：root join 接受、媒体接收、固定回执观察、取消/超时/中断与 stop 冲突边界。
@@ -92,12 +83,6 @@ import java.util.function.Consumer;
 class PluginPromptTaskServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
-  private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("worker".getBytes(StandardCharsets.UTF_8)),
-          BuiltinExecution.of(
-              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "default"));
-  private static final UUID SESSION_ID = UUID.randomUUID();
   private static final UUID UPLOAD_ID = UUID.randomUUID();
   private static final UUID BLOB_ID = UUID.randomUUID();
   private static final UUID ROOT_HEAD_ID = UUID.randomUUID();
@@ -112,7 +97,7 @@ class PluginPromptTaskServiceTest {
       new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
 
   private HarnessRuntime runtime;
-  private AgentBranchSettingsMaterializer materializer;
+  private StudioUserLock users;
   private AgentRepository agents;
   private AgentRuntimeReader agentSnapshots;
   private PluginPromptTaskOriginResolver origins;
@@ -128,7 +113,8 @@ class PluginPromptTaskServiceTest {
   @SuppressWarnings("unchecked")
   void setUp() {
     runtime = mock(HarnessRuntime.class);
-    materializer = mock(AgentBranchSettingsMaterializer.class);
+    users = mock(StudioUserLock.class);
+    when(users.currentAuthorizationEpoch()).thenReturn(7L);
     agents = mock(AgentRepository.class);
     agentSnapshots = mock(AgentRuntimeReader.class);
     origins = mock(PluginPromptTaskOriginResolver.class);
@@ -137,8 +123,6 @@ class PluginPromptTaskServiceTest {
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
     when(runtimes.getIfAvailable()).thenReturn(runtime);
-    // AgentTaskService 只把统一 spawn 的接受结果包装为句柄：测试用窄 mock 表达接受事实。
-    when(runtime.spawn(any(SpawnRequest.class), any())).thenReturn(mock(ThreadState.class));
     Agent agent =
         Agent.builder()
             .id(AGENT_ID)
@@ -155,11 +139,7 @@ class PluginPromptTaskServiceTest {
             ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, AGENT_ID))
         .thenReturn(true);
     when(origins.lockAcceptedActor(ORIGIN)).thenReturn(ACTOR_ID);
-    when(origins.taskExists(any(UUID.class))).thenReturn(false);
-    when(origins.admissionAnchor(any(UUID.class), any(UUID.class)))
-        .thenReturn(new PluginPromptTaskOriginResolver.AdmissionAnchor(ROOT_HEAD_ID, 0));
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(agent);
-    when(materializer.materialize(ACTOR_ID, AGENT_ID, "worker")).thenReturn(SETTINGS);
     when(agentSnapshots.resolve(AGENT_ID, ACTOR_ID, 1L, null))
         .thenReturn(new AgentRuntime(agent, ACTOR_ID, null, null, List.of(), null));
     changeSource = new TestInvalidationSource();
@@ -168,12 +148,12 @@ class PluginPromptTaskServiceTest {
     resources = new PluginPromptResourceBridge(uploadService, refManager);
     service =
         new PluginPromptTaskService(
-            new AgentTaskService(runtimes),
-            materializer,
+            runtimes,
             agents,
             agentSnapshots,
             origins,
             pluginAgentDependencies,
+            users,
             changeSource,
             resources,
             transactionManager);
@@ -186,7 +166,6 @@ class PluginPromptTaskServiceTest {
     when(origins.activeBinding(origin)).thenReturn(ORIGIN_BINDING);
     when(origins.lockActiveBinding(origin)).thenReturn(ORIGIN_BINDING);
     when(origins.lockAcceptedActor(origin)).thenReturn(ACTOR_ID);
-    when(origins.taskExists(PluginPromptTaskService.taskId(origin))).thenReturn(true);
     UUID taskId = PluginPromptTaskService.taskId(origin);
     taskOrigins.put(taskId, origin);
     return taskId;
@@ -217,45 +196,42 @@ class PluginPromptTaskServiceTest {
     assertThrows(
         IllegalStateException.class,
         () -> service.submit(unknown, AGENT_ID, "system", textContents()));
-    verify(materializer, never()).materialize(any(), any(), any());
-    verify(runtime, never()).spawn(any(), any());
+    verify(runtime, never()).startPluginTask(any(), any(), any(), any());
   }
 
   @Test
+  @SuppressWarnings("unchecked")
   void submitAcceptsSourcePromptAndRootTicketInOneTransaction() {
-    // root completion ticket：parent 为空（不投递父消息），但源 prompt 仍必须与 join 原子接受。
     UUID taskId = service.submit(ORIGIN, AGENT_ID, "system", textContents());
 
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime).spawn(command.capture(), any());
+    ArgumentCaptor<UUID> taskIds = ArgumentCaptor.forClass(UUID.class);
+    ArgumentCaptor<UUID> agentIds = ArgumentCaptor.forClass(UUID.class);
+    ArgumentCaptor<String> titles = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<Function<ThreadState, UserMessageCommandPayload>> inputs =
+        ArgumentCaptor.forClass(Function.class);
+    verify(runtime)
+        .startPluginTask(taskIds.capture(), agentIds.capture(), titles.capture(), inputs.capture());
 
-    SpawnRequest target = command.getValue();
     assertEquals(PluginPromptTaskService.taskId(ORIGIN), taskId);
-    assertEquals(taskId, target.threadId());
-    assertEquals(null, target.parentThreadId());
-    assertEquals(null, target.expectedParentHeadEntryId());
-    assertEquals(ThreadKind.PLUGIN_TASK, target.kind());
-    assertEquals(JoinDelivery.RECEIPT_ONLY, target.delivery());
-    assertEquals(PluginPromptTaskService.invocationId(taskId), target.ticketId());
-    assertEquals(SETTINGS, target.settings());
-    // 唯一命令是携带可信 system reminder 前缀的 USER 消息。
-    AgentMessage submitted =
-        assertInstanceOf(UserMessageCommandPayload.class, command.getValue().command().payload())
-            .message();
+    assertEquals(taskId, taskIds.getValue());
+    assertEquals(AGENT_ID, agentIds.getValue());
+    assertEquals("Run plugin prompt", titles.getValue());
+
+    UserMessageCommandPayload payload = inputs.getValue().apply(lockedThread(taskId));
+    AgentMessage submitted = payload.message();
     assertEquals(AgentMessageRole.USER, submitted.role());
+    assertEquals(2, submitted.contents().size());
     assertEquals(
         "<system-reminder>\nsystem\n</system-reminder>\n\n",
         ((TextMessageContent) submitted.contents().getFirst()).text());
     assertEquals("prompt", ((TextMessageContent) submitted.contents().get(1)).text());
-    // 任务句柄与固定 invocation 的已定义派生关系不能随实现重构而改变。
-    assertEquals(
-        UUID.nameUUIDFromBytes(
-            ("kk-studio/harness/oneshot/" + taskId).getBytes(StandardCharsets.UTF_8)),
-        PluginPromptTaskService.invocationId(taskId),
-        "the durable task handle must preserve its join identity");
-    assertEquals(target.requestHash(), command.getValue().command().requestHash());
-    // Authority and configuration are exact UUIDs from the accepted Canvas operation and plugin
-    // config.
+    assertEquals(ACTOR_ID, payload.identity().actorId());
+    assertEquals(AGENT_ID, payload.identity().agent().agentId());
+    assertEquals(ROOT_HEAD_ID, payload.identity().acceptedHeadEntryId());
+    assertEquals(7L, payload.identity().authorizationEpoch());
+    assertEquals(SPACE_ID, payload.identity().spaceId());
+    assertTrue(payload.identity().delegationPath().isEmpty());
+
     InOrder authorization = inOrder(origins, agents, pluginAgentDependencies, runtime);
     authorization.verify(origins).activeBinding(ORIGIN);
     authorization.verify(origins).lockMembership(ORIGIN_BINDING);
@@ -264,14 +240,12 @@ class PluginPromptTaskServiceTest {
         .verify(pluginAgentDependencies)
         .matchesPromptAgent(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, AGENT_ID);
     authorization.verify(origins).lockActiveBinding(ORIGIN);
-    authorization.verify(runtime).spawn(any(SpawnRequest.class), any());
-    verify(materializer).materialize(ACTOR_ID, AGENT_ID, "worker");
+    authorization.verify(runtime).startPluginTask(eq(taskId), eq(AGENT_ID), any(), any());
   }
 
   @Test
-  void submitReturnsExistingTaskHandleWithoutAcceptingAnotherTaskOrConsumingMedia() {
+  void submitDelegatesReplayToRuntimeWithoutConsumingMedia() {
     UUID taskId = PluginPromptTaskService.taskId(ORIGIN);
-    when(origins.taskExists(taskId)).thenReturn(true);
 
     UUID returned =
         service.submit(
@@ -283,18 +257,12 @@ class PluginPromptTaskServiceTest {
                     new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID))));
 
     assertEquals(taskId, returned);
-    InOrder locks = inOrder(origins);
-    locks.verify(origins).activeBinding(ORIGIN);
-    locks.verify(origins).lockMembership(ORIGIN_BINDING);
-    locks.verify(origins).lockActiveBinding(ORIGIN);
-    locks.verify(origins).taskExists(taskId);
-    verify(materializer, never()).materialize(any(), any(), any());
-    verify(runtime, never()).spawn(any(), any());
+    verify(runtime).startPluginTask(eq(taskId), eq(AGENT_ID), eq("Run plugin prompt"), any());
     verify(uploadService, never()).lockReady(any());
     verify(uploadService, never()).delete(any());
+    verify(refManager, never()).retainRef(any(), any());
   }
 
-  /** A valid private Agent is still rejected unless the bound plugin config declares its UUID. */
   @Test
   void submitRejectsAgentNotDeclaredByBoundPluginConfiguration() {
     UUID wrongAgentId = UUID.randomUUID();
@@ -316,73 +284,51 @@ class PluginPromptTaskServiceTest {
     verify(pluginAgentDependencies)
         .matchesPromptAgent(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, wrongAgentId);
     verify(origins, never()).lockActiveBinding(ORIGIN);
-    verify(runtime, never()).spawn(any(), any());
+    verify(runtime, never()).startPluginTask(any(), any(), any(), any());
   }
 
-  /** 空白 system 文本不得伪造提醒段：提交形态与接受事务内的 durable 形态都不注入。 */
+  /** 空白 system 文本不注入 reminder 段。 */
   @Test
+  @SuppressWarnings("unchecked")
   void omitsReminderWhenTrustedSystemTextIsBlank() {
-    service.submit(ORIGIN, AGENT_ID, "  ", List.of(new PluginPromptContent.Text("only")));
+    UUID taskId =
+        service.submit(ORIGIN, AGENT_ID, "  ", List.of(new PluginPromptContent.Text("only")));
 
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    ArgumentCaptor<AcceptancePreflight> preflight =
-        ArgumentCaptor.forClass(AcceptancePreflight.class);
-    verify(runtime).spawn(command.capture(), preflight.capture());
-    AgentMessage submitted =
-        assertInstanceOf(UserMessageCommandPayload.class, command.getValue().command().payload())
-            .message();
-    assertEquals(1, submitted.contents().size());
-    assertEquals("only", ((TextMessageContent) submitted.contents().getFirst()).text());
-
-    NewThreadCommand raw = command.getValue().command();
-    ThreadCommandPayload prepared =
-        preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), raw.payload());
-    UserMessageCommandPayload preparedPayload =
-        assertInstanceOf(UserMessageCommandPayload.class, prepared);
-    AgentMessage durable = preparedPayload.message();
-    assertEquals(ACTOR_ID, preparedPayload.identity().actorId());
-    assertEquals(AGENT_ID, preparedPayload.identity().agent().agentId());
-    assertEquals(null, preparedPayload.identity().placement());
-    assertEquals(ROOT_HEAD_ID, preparedPayload.identity().acceptedHeadEntryId());
-    assertEquals(SPACE_ID, preparedPayload.identity().spaceId());
-    assertTrue(preparedPayload.identity().delegationPath().isEmpty());
-    assertEquals(1, durable.contents().size());
-    assertEquals("only", ((TextMessageContent) durable.contents().getFirst()).text());
+    ArgumentCaptor<Function<ThreadState, UserMessageCommandPayload>> inputs =
+        ArgumentCaptor.forClass(Function.class);
+    verify(runtime).startPluginTask(any(), any(), any(), inputs.capture());
+    UserMessageCommandPayload payload = inputs.getValue().apply(lockedThread(taskId));
+    assertEquals(1, payload.message().contents().size());
+    assertEquals("only", ((TextMessageContent) payload.message().contents().getFirst()).text());
+    assertEquals(ROOT_HEAD_ID, payload.identity().acceptedHeadEntryId());
   }
 
-  /**
-   * 媒体片段在接受事务内物化为 durable RESOURCE：锁定暂存、以权威文件名建内容、Session 先 retain 再 release upload owner，幂等键与请求
-   * hash 由调用方保留。
-   */
+  /** 媒体片段在 Thread 写入后按捕获位置物化为 RESOURCE：先 retain 再 release upload owner。 */
   @Test
+  @SuppressWarnings("unchecked")
   void mediaContentIsMaterializedAsDurableResourceAtAcceptTime() {
     PluginPromptResources.StagedResource staged =
         new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID);
     when(uploadService.lockReady(UPLOAD_ID))
         .thenReturn(new StorageUploadService.ReadyUpload(BLOB_ID, "authoritative.png"));
 
-    service.submit(
-        ORIGIN,
-        AGENT_ID,
-        "system",
-        List.of(
-            new PluginPromptContent.Text("table"),
-            new PluginPromptContent.Media(staged),
-            new PluginPromptContent.Text("tail")));
+    UUID taskId =
+        service.submit(
+            ORIGIN,
+            AGENT_ID,
+            "system",
+            List.of(
+                new PluginPromptContent.Text("table"),
+                new PluginPromptContent.Media(staged),
+                new PluginPromptContent.Text("tail")));
 
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    ArgumentCaptor<AcceptancePreflight> preflight =
-        ArgumentCaptor.forClass(AcceptancePreflight.class);
-    verify(runtime).spawn(command.capture(), preflight.capture());
+    ArgumentCaptor<Function<ThreadState, UserMessageCommandPayload>> inputs =
+        ArgumentCaptor.forClass(Function.class);
+    verify(runtime).startPluginTask(any(), any(), any(), inputs.capture());
+    UserMessageCommandPayload payload = inputs.getValue().apply(lockedThread(taskId));
 
-    NewThreadCommand raw = command.getValue().command();
-    ThreadCommandPayload prepared =
-        preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), raw.payload());
-
-    UserMessageCommandPayload preparedPayload =
-        assertInstanceOf(UserMessageCommandPayload.class, prepared);
-    AgentMessage durable = preparedPayload.message();
-    assertEquals(AGENT_ID, preparedPayload.identity().agent().agentId());
+    AgentMessage durable = payload.message();
+    assertEquals(AGENT_ID, payload.identity().agent().agentId());
     assertEquals(4, durable.contents().size());
     assertEquals("table", ((TextMessageContent) durable.contents().get(1)).text());
     ResourceMessageContent resource =
@@ -392,15 +338,13 @@ class PluginPromptTaskServiceTest {
     assertEquals("tail", ((TextMessageContent) durable.contents().get(3)).text());
 
     InOrder retainThenRelease = inOrder(refManager, uploadService);
-    retainThenRelease.verify(refManager).retainRef(SESSION_ID, BLOB_ID);
+    retainThenRelease.verify(refManager).retainRef(taskId, BLOB_ID);
     retainThenRelease.verify(uploadService).delete(UPLOAD_ID);
   }
 
-  /**
-   * Agent version drift fails preflight before staged uploads are consumed or a root identity is
-   * frozen.
-   */
+  /** Agent version 变化在 input 内拒绝，且不消费任何暂存上传。 */
   @Test
+  @SuppressWarnings("unchecked")
   void changedAgentVersionRejectsAcceptanceBeforeConsumingMedia() {
     Agent changedAgent =
         Agent.builder()
@@ -415,19 +359,14 @@ class PluginPromptTaskServiceTest {
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(initiallySelected, changedAgent);
     PluginPromptResources.StagedResource staged =
         new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID);
-    service.submit(ORIGIN, AGENT_ID, "system", List.of(new PluginPromptContent.Media(staged)));
+    UUID taskId =
+        service.submit(ORIGIN, AGENT_ID, "system", List.of(new PluginPromptContent.Media(staged)));
 
-    ArgumentCaptor<SpawnRequest> request = ArgumentCaptor.forClass(SpawnRequest.class);
-    ArgumentCaptor<AcceptancePreflight> preflight =
-        ArgumentCaptor.forClass(AcceptancePreflight.class);
-    verify(runtime).spawn(request.capture(), preflight.capture());
-    NewThreadCommand command = request.getValue().command();
-
-    assertThrows(
-        IllegalStateException.class,
-        () -> preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), command.payload()));
+    ArgumentCaptor<Function<ThreadState, UserMessageCommandPayload>> inputs =
+        ArgumentCaptor.forClass(Function.class);
+    verify(runtime).startPluginTask(any(), any(), any(), inputs.capture());
+    assertThrows(IllegalStateException.class, () -> inputs.getValue().apply(lockedThread(taskId)));
     verify(uploadService, never()).lockReady(UPLOAD_ID);
-    verify(origins, never()).admissionAnchor(any(UUID.class), any(UUID.class));
   }
 
   /** A task handle cannot be observed under a different accepted Canvas operation. */
@@ -454,12 +393,12 @@ class PluginPromptTaskServiceTest {
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     PluginPromptTaskService unbound =
         new PluginPromptTaskService(
-            new AgentTaskService(missing),
-            materializer,
+            missing,
             agents,
             agentSnapshots,
             origins,
             pluginAgentDependencies,
+            users,
             changeSource,
             resources,
             transactionManager);
@@ -470,64 +409,10 @@ class PluginPromptTaskServiceTest {
             () -> unbound.submit(ORIGIN, AGENT_ID, "system", textContents()));
     assertEquals("harness runtime is not available in this deployment", failure.getMessage());
     UUID taskId = PluginPromptTaskService.taskId(ORIGIN);
-    when(origins.taskExists(taskId)).thenReturn(true);
     assertThrows(
         IllegalStateException.class,
         () -> unbound.await(ORIGIN, taskId, Duration.ofSeconds(1), () -> true));
     assertThrows(IllegalStateException.class, () -> unbound.stop(ORIGIN));
-  }
-
-  /** 接受事务只接受本服务产生的用户消息输入：其它 payload 形态必须受控失败，绝不静默改写。 */
-  @Test
-  void preflightRejectsUnexpectedCommandPayload() {
-    service.submit(ORIGIN, AGENT_ID, "system", List.of(new PluginPromptContent.Text("only")));
-
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    ArgumentCaptor<AcceptancePreflight> preflight =
-        ArgumentCaptor.forClass(AcceptancePreflight.class);
-    verify(runtime).spawn(command.capture(), preflight.capture());
-
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            preflight
-                .getValue()
-                .prepare(
-                    new Session(SESSION_ID, "h3", NOW),
-                    new CustomMessageCommandPayload(AgentMessage.user("other"))));
-  }
-
-  /** 同一内容与同一暂存句柄永远得到同一 request hash；durable 形态不参与 hash。 */
-  @Test
-  void requestHashIsStableForTheSameContentsAndDiffersFromDurableForm() {
-    PluginPromptResources.StagedResource staged =
-        new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID);
-    List<PluginPromptContent> contents =
-        List.of(new PluginPromptContent.Text("table"), new PluginPromptContent.Media(staged));
-
-    when(origins.taskExists(PluginPromptTaskService.taskId(ORIGIN))).thenReturn(false);
-    UUID firstTaskId = service.submit(ORIGIN, AGENT_ID, "system", contents);
-    UUID replayedTaskId = service.submit(ORIGIN, AGENT_ID, "system", contents);
-    assertEquals(firstTaskId, replayedTaskId);
-
-    ArgumentCaptor<SpawnRequest> commands = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime, times(2)).spawn(commands.capture(), any());
-    SpawnRequest first = commands.getAllValues().get(0);
-    SpawnRequest replay = commands.getAllValues().get(1);
-    assertEquals(firstTaskId, first.threadId());
-    assertEquals(firstTaskId, replay.threadId());
-    assertEquals(first.sessionId(), replay.sessionId());
-    assertEquals(first.ticketId(), replay.ticketId());
-    assertEquals(first.command().idempotencyKey(), replay.command().idempotencyKey());
-    String firstHash = first.command().requestHash();
-    String replayHash = replay.command().requestHash();
-    assertEquals(firstHash, replayHash);
-    assertNotEquals(
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new CustomMessageCommandPayload(
-                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("table"))))),
-        firstHash,
-        "media placeholder must participate in the request hash");
   }
 
   @Test
@@ -549,19 +434,19 @@ class PluginPromptTaskServiceTest {
         NullPointerException.class,
         () ->
             service.submit(ORIGIN, AGENT_ID, "system", Arrays.asList((PluginPromptContent) null)));
-    verify(runtime, never()).spawn(any(), any());
+    verify(runtime, never()).startPluginTask(any(), any(), any(), any());
   }
 
   @Test
   void awaitReturnsReceiptReportWithoutReadingAnyThreadHead() {
     // 终态优先：订阅后的首次权威读取已匹配时立即返回，不等待任何信号。
     UUID taskId = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+    when(runtime.projectJoinReceipt(taskId))
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "final answer", null, null)));
 
     assertEquals("final answer", awaitTask(taskId, Duration.ofSeconds(1), () -> true));
 
-    verify(runtime).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+    verify(runtime).projectJoinReceipt(taskId);
     // 固定回执即权威事实：绝不读子线程最新 head 去推测结果。
     verify(runtime, never()).getThreadSnapshot(any());
     assertEquals(0, changeSource.activeSubscriptions(taskId), "success must release");
@@ -572,7 +457,7 @@ class PluginPromptTaskServiceTest {
     UUID taskId = newTaskId();
     CountDownLatch firstRead = new CountDownLatch(1);
     AtomicInteger reads = new AtomicInteger();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+    when(runtime.projectJoinReceipt(taskId))
         .thenAnswer(
             ignored -> {
               if (reads.incrementAndGet() == 1) {
@@ -590,7 +475,7 @@ class PluginPromptTaskServiceTest {
       changeSource.notifyChanged(taskId);
 
       assertEquals("later answer", awaited.get(2, TimeUnit.SECONDS));
-      verify(runtime, times(2)).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+      verify(runtime, times(2)).projectJoinReceipt(taskId);
       verify(runtime, never()).getThreadSnapshot(any());
       assertEquals(0, changeSource.activeSubscriptions(taskId));
     } finally {
@@ -603,7 +488,7 @@ class PluginPromptTaskServiceTest {
     UUID taskId = newTaskId();
     CountDownLatch firstRead = new CountDownLatch(1);
     AtomicInteger reads = new AtomicInteger();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+    when(runtime.projectJoinReceipt(taskId))
         .thenAnswer(
             ignored -> {
               if (reads.incrementAndGet() == 1) {
@@ -621,7 +506,7 @@ class PluginPromptTaskServiceTest {
       changeSource.hub.broadcastResync();
 
       assertEquals("resync answer", awaited.get(2, TimeUnit.SECONDS));
-      verify(runtime, times(2)).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+      verify(runtime, times(2)).projectJoinReceipt(taskId);
       assertEquals(0, changeSource.activeSubscriptions(taskId));
     } finally {
       awaited.cancel(true);
@@ -632,7 +517,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void awaitFindsResultAtDeadlineWhenWakeSignalWasLost() {
     UUID taskId = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+    when(runtime.projectJoinReceipt(taskId))
         .thenReturn(Optional.empty())
         .thenReturn(
             Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "recovered answer", null, null)));
@@ -647,7 +532,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void awaitReportsOnlyControlledOutcomeForNonCompletedTerminals() {
     UUID failed = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(failed)))
+    when(runtime.projectJoinReceipt(failed))
         .thenReturn(
             Optional.of(
                 receipt(
@@ -666,7 +551,7 @@ class PluginPromptTaskServiceTest {
     assertEquals(0, changeSource.activeSubscriptions(failed), "failure must release");
 
     UUID cancelled = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(cancelled)))
+    when(runtime.projectJoinReceipt(cancelled))
         .thenReturn(
             Optional.of(receipt(ThreadJoinOutcome.CANCELLED, null, null, "Cancelled by user.")));
     assertThrows(
@@ -675,7 +560,7 @@ class PluginPromptTaskServiceTest {
 
     // 完成但报告为空白：明确失败而不是返回空串。
     UUID blank = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(blank)))
+    when(runtime.projectJoinReceipt(blank))
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "  ", null, null)));
     assertThrows(
         IllegalStateException.class, () -> awaitTask(blank, Duration.ofSeconds(1), () -> true));
@@ -685,8 +570,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void timeoutStopsOnlyItsOwnThreadAndReleasesSubscription() {
     UUID taskId = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
-        .thenReturn(Optional.empty());
+    when(runtime.projectJoinReceipt(taskId)).thenReturn(Optional.empty());
 
     assertThrows(
         IllegalStateException.class, () -> awaitTask(taskId, Duration.ofNanos(1), () -> true));
@@ -704,7 +588,7 @@ class PluginPromptTaskServiceTest {
     UUID taskId = newTaskId();
     AtomicInteger reads = new AtomicInteger();
     CountDownLatch firstRead = new CountDownLatch(1);
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+    when(runtime.projectJoinReceipt(taskId))
         .thenAnswer(
             invocation -> {
               reads.incrementAndGet();
@@ -732,7 +616,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void revokedCallerStopsObservingBeforeReadingCompletedReceiptWithoutStoppingTask() {
     UUID taskId = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+    when(runtime.projectJoinReceipt(taskId))
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "must not leak", null, null)));
 
     IllegalStateException failure =
@@ -741,7 +625,7 @@ class PluginPromptTaskServiceTest {
             () -> awaitTask(taskId, Duration.ofSeconds(1), () -> false));
 
     assertEquals("prompt task caller is no longer active", failure.getMessage());
-    verify(runtime, never()).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+    verify(runtime, never()).projectJoinReceipt(taskId);
     verify(runtime, never()).stopRoot(any());
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
@@ -749,8 +633,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void interruptionReleasesSubscription() throws Exception {
     UUID taskId = newTaskId();
-    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
-        .thenReturn(Optional.empty());
+    when(runtime.projectJoinReceipt(taskId)).thenReturn(Optional.empty());
     AtomicReference<Throwable> failure = new AtomicReference<>();
     CountDownLatch done = new CountDownLatch(1);
     Thread awaiter =
@@ -800,20 +683,19 @@ class PluginPromptTaskServiceTest {
     assertTrue(overflow.getMessage().contains("nanoseconds"), overflow.getMessage());
   }
 
-  /** 缺失任务不调用运行时；存在时先锁定来源，再按根 ID 委托一次。 */
+  /** stop 先锁定来源再直接调用 Runtime.stopRoot；缺失根由 Runtime 视为无操作。 */
   @Test
-  void stopDelegatesOnceForAnExistingTaskAfterLockingItsOrigin() {
-    UUID gone = newTaskId();
-    when(origins.taskExists(gone)).thenReturn(false);
-    stopTask(gone);
-    verify(runtime, never()).stopRoot(any());
+  void stopLocksOriginThenStopsTaskRoot() {
+    UUID first = newTaskId();
+    UUID second = newTaskId();
+    stopTask(first);
+    stopTask(second);
 
-    UUID live = newTaskId();
-    stopTask(live);
     InOrder lockBeforeHarness = inOrder(origins, runtime);
-    lockBeforeHarness.verify(origins).lockAcceptedActor(taskOrigins.get(live));
-    lockBeforeHarness.verify(origins).taskExists(live);
-    lockBeforeHarness.verify(runtime).stopRoot(live);
+    lockBeforeHarness.verify(origins).lockAcceptedActor(taskOrigins.get(first));
+    lockBeforeHarness.verify(runtime).stopRoot(first);
+    lockBeforeHarness.verify(origins).lockAcceptedActor(taskOrigins.get(second));
+    lockBeforeHarness.verify(runtime).stopRoot(second);
     verifyNoMoreInteractions(runtime);
   }
 
@@ -830,6 +712,26 @@ class PluginPromptTaskServiceTest {
     assertEquals("STOP_REQUEST_ID_REUSED", thrown.reason());
     verify(runtime).stopRoot(taskId);
     verifyNoMoreInteractions(runtime);
+  }
+
+  private static ThreadState lockedThread(UUID taskId) {
+    return new ThreadState(
+        taskId,
+        taskId,
+        null,
+        ROOT_HEAD_ID,
+        "a".repeat(64),
+        "Run plugin prompt",
+        taskId,
+        null,
+        ThreadKind.PLUGIN_TASK,
+        null,
+        ThreadExecutionControl.RUNNABLE,
+        0L,
+        2L,
+        0L,
+        NOW,
+        NOW);
   }
 
   /** 真实 NotificationInvalidationHub 投递通知，并记录存活订阅以断言释放。 */

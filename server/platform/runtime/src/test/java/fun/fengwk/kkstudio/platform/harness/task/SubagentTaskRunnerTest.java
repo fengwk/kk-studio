@@ -61,7 +61,6 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskAcceptance;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
@@ -135,8 +134,7 @@ class SubagentTaskRunnerTest {
             })
         .when(admission)
         .commit(any(), any(), any(), any());
-    return new SubagentTaskRunner(
-        () -> runtime, new AgentTaskService(provider(runtime)), admission, () -> config);
+    return new SubagentTaskRunner(() -> runtime, admission, () -> config);
   }
 
   private static SubagentTaskAcceptance acceptAsync(
@@ -1084,11 +1082,7 @@ class SubagentTaskRunnerTest {
   void runtimeUnavailabilityAndRuntimeRejectionBecomeTypedTaskFailures() {
     // 未装配 Runtime 时给出明确错误而不是 NullPointerException。
     SubagentTaskRunner offline =
-        new SubagentTaskRunner(
-            () -> null,
-            new AgentTaskService(provider(null)),
-            admission,
-            SubagentTaskRunnerTest::config);
+        new SubagentTaskRunner(() -> null, admission, SubagentTaskRunnerTest::config);
     SubagentTaskRejectedException unavailable =
         assertThrows(
             SubagentTaskRejectedException.class, () -> acceptAsync(offline, request(null, null)));

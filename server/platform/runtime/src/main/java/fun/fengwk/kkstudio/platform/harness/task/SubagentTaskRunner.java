@@ -26,8 +26,6 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskAcceptance;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskRejectedException;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 
 import java.nio.charset.StandardCharsets;
@@ -59,17 +57,14 @@ public class SubagentTaskRunner implements SubagentRunner {
       "This subagent thread is no longer valid. Dispatch a new task without thread_id.";
 
   private final Supplier<HarnessRuntime> runtimeProvider;
-  private final AgentTaskService agentTasks;
   private final SubagentTurnAdmission admission;
   private final SubagentConfigProvider configProvider;
 
   public SubagentTaskRunner(
       Supplier<HarnessRuntime> runtimeProvider,
-      AgentTaskService agentTasks,
       SubagentTurnAdmission admission,
       SubagentConfigProvider configProvider) {
     this.runtimeProvider = Objects.requireNonNull(runtimeProvider, "runtimeProvider");
-    this.agentTasks = Objects.requireNonNull(agentTasks, "agentTasks");
     this.admission = Objects.requireNonNull(admission, "admission");
     this.configProvider = Objects.requireNonNull(configProvider, "configProvider");
   }
@@ -177,18 +172,20 @@ public class SubagentTaskRunner implements SubagentRunner {
             parent.rootThreadId(),
             parent.identity(),
             prepared,
-            (snapshot, preparation) ->
-                agentTasks.submit(
-                    task(
-                        child,
-                        request,
-                        parent,
-                        prepared,
-                        snapshot,
-                        preparation,
-                        childThreadId,
-                        requestHash,
-                        maxTurns)));
+            (snapshot, preparation) -> {
+              SubagentSpawn sp =
+                  task(
+                      child,
+                      request,
+                      parent,
+                      prepared,
+                      snapshot,
+                      preparation,
+                      childThreadId,
+                      requestHash,
+                      maxTurns);
+              runtime.spawn(sp.request(), sp.preflight());
+            });
         return new SubagentTaskAcceptance(
             childThreadId,
             request.invocationId(),
@@ -263,7 +260,7 @@ public class SubagentTaskRunner implements SubagentRunner {
    * <p>续接只追加一条 CUSTOM_MESSAGE；环境由执行根持有，新建与续接均不向子 Thread 写入环境。 batch 形状固定，同一次调用在任何重试 /
    * 并发顺序下都产生同一份命令指纹，Runtime 能精确识别为重放而不是「另一份委派」。
    */
-  private AgentTaskRequest task(
+  private SubagentSpawn task(
       ThreadSnapshot child,
       SubagentTaskRequest request,
       ParentInvocation parent,
@@ -287,46 +284,52 @@ public class SubagentTaskRunner implements SubagentRunner {
             0,
             new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
     if (request.resumeThreadId() == null) {
-      return new AgentTaskRequest(
-          request.invocationId(),
-          childThreadId,
-          derive(request.invocationId(), CHILD_SESSION_NAMESPACE),
-          settings,
-          command,
+      return new SubagentSpawn(
+          new SpawnRequest(
+              childThreadId,
+              derive(request.invocationId(), CHILD_SESSION_NAMESPACE),
+              settings,
+              command,
+              parent.threadId(),
+              parent.headEntryId(),
+              null,
+              ThreadKind.SUBAGENT,
+              JoinDelivery.NOTIFY_PARENT,
+              budget,
+              request.invocationId(),
+              requestHash,
+              request.title(),
+              request.toolCallId()),
           freeze(
               request,
               parent,
               prepared,
               snapshot,
               preparationJson,
-              () -> admission.newThreadHead(childThreadId)),
-          ThreadKind.SUBAGENT,
-          parent.threadId(),
-          parent.headEntryId(),
-          null,
-          budget,
-          requestHash,
-          request.title(),
-          request.toolCallId());
+              () -> admission.newThreadHead(childThreadId)));
     }
     Objects.requireNonNull(child, "continuation snapshot");
-    return new AgentTaskRequest(
-        request.invocationId(),
-        childThreadId,
-        null,
-        settings,
-        command,
-        freeze(request, parent, prepared, snapshot, preparationJson, child.thread()::headEntryId),
-        ThreadKind.SUBAGENT,
-        parent.threadId(),
-        parent.headEntryId(),
-        new SpawnRequest.Continuation(
-            child.thread().headEntryId(), child.thread().nextCommandSequence()),
-        budget,
-        requestHash,
-        request.title(),
-        request.toolCallId());
+    return new SubagentSpawn(
+        new SpawnRequest(
+            childThreadId,
+            null,
+            settings,
+            command,
+            parent.threadId(),
+            parent.headEntryId(),
+            new SpawnRequest.Continuation(
+                child.thread().headEntryId(), child.thread().nextCommandSequence()),
+            ThreadKind.SUBAGENT,
+            JoinDelivery.NOTIFY_PARENT,
+            budget,
+            request.invocationId(),
+            requestHash,
+            request.title(),
+            request.toolCallId()),
+        freeze(request, parent, prepared, snapshot, preparationJson, child.thread()::headEntryId));
   }
+
+  private record SubagentSpawn(SpawnRequest request, AcceptancePreflight preflight) {}
 
   private static AcceptancePreflight freeze(
       SubagentTaskRequest request,

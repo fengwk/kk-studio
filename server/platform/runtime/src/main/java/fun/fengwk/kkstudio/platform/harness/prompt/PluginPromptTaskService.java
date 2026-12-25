@@ -1,13 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.prompt;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
@@ -17,21 +16,16 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginBinding;
-import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
@@ -45,62 +39,51 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /**
- * Prompt 任务窄端口的宿主实现：经 Agent 任务服务为一次调用创建 root Session/Thread、与无父回执票据原子接受源 Prompt，并观察固定 join 的终态报告。
+ * Prompt 任务窄端口的宿主实现：直接调用 {@link HarnessRuntime#startPluginTask} 创建或重放 root Session/Thread、源 Prompt
+ * 与无父回执 Join，并观察固定 Join 的终态报告。
  *
  * <p>插件只提交受信 system 文本与有序内容片段。宿主把受信文本包裹成前导 {@code <system-reminder>} 段，与内容片段合成唯一一条 USER 命令；媒体片段在
- * 接受事务内按捕获位置物化为 durable RESOURCE，因此提交前的命令形态只含 durable-safe 文本与媒体占位。
+ * Thread 写入后按捕获位置物化为 durable RESOURCE。
  *
- * <p>任务句柄就是可持久化的 root Thread id：插件持久化它即可在重启后恢复同一 join 与同一固定回执。
+ * <p>任务句柄就是可持久化的 root Thread id：插件持久化它即可在重启后恢复同一 Join 与同一固定回执。
  */
 @Component
 public final class PluginPromptTaskService implements PluginPromptTasks {
 
-  /** timed signal wait 同时兼做 caller-active/deadline 检查的切片：无事件时不读 snapshot，但取消/超时最迟在该切片内被察觉。 */
+  /** timed signal wait 同时兼做 caller-active/deadline 检查的切片：无事件时不读 receipt，但取消/超时最迟在该切片内被察觉。 */
   private static final long CALLER_CHECK_NANOS = Duration.ofMillis(100).toNanos();
 
-  private final AgentTaskService agentTasks;
-  private final AgentBranchSettingsMaterializer settingsMaterializer;
+  private final ObjectProvider<HarnessRuntime> runtimes;
   private final AgentRepository agents;
   private final AgentRuntimeReader agentRuntimes;
   private final PluginPromptTaskOriginResolver origins;
   private final PluginAgentDependencies pluginAgentDependencies;
+  private final StudioUserLock users;
   private final NotificationInvalidationSource threadSnapshots;
   private final PluginPromptResourceBridge resources;
   private final TransactionTemplate transactions;
 
   @Autowired
   public PluginPromptTaskService(
-      AgentTaskService agentTasks,
-      AgentBranchSettingsMaterializer settingsMaterializer,
+      ObjectProvider<HarnessRuntime> runtimes,
       AgentRepository agents,
       AgentRuntimeReader agentRuntimes,
       PluginPromptTaskOriginResolver origins,
       PluginAgentDependencies pluginAgentDependencies,
+      StudioUserLock users,
       @Qualifier("threadSnapshotInvalidationSource") NotificationInvalidationSource threadSnapshots,
       PluginPromptResourceBridge resources,
       PlatformTransactionManager transactionManager) {
-    this.agentTasks = Objects.requireNonNull(agentTasks, "agentTasks");
-    this.settingsMaterializer =
-        Objects.requireNonNull(settingsMaterializer, "settingsMaterializer");
+    this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
     this.agents = Objects.requireNonNull(agents, "agents");
     this.agentRuntimes = Objects.requireNonNull(agentRuntimes, "agentRuntimes");
     this.origins = Objects.requireNonNull(origins, "origins");
     this.pluginAgentDependencies =
         Objects.requireNonNull(pluginAgentDependencies, "pluginAgentDependencies");
+    this.users = Objects.requireNonNull(users, "users");
     this.threadSnapshots = Objects.requireNonNull(threadSnapshots, "threadSnapshots");
     this.resources = Objects.requireNonNull(resources, "resources");
     this.transactions = new TransactionTemplate(transactionManager);
-  }
-
-  /**
-   * 任务句柄的 join invocation 确定性派生。
-   *
-   * <p>派生命名空间在可持久化句柄上保持稳定：已经持久化了句柄的调用方在升级或重启后仍能恢复同一 join 与固定回执。
-   */
-  public static UUID invocationId(UUID taskId) {
-    Objects.requireNonNull(taskId, "taskId");
-    return UUID.nameUUIDFromBytes(
-        ("kk-studio/harness/oneshot/" + taskId).getBytes(StandardCharsets.UTF_8));
   }
 
   /**
@@ -143,41 +126,36 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       throw new IllegalStateException("plugin prompt task origin changed");
     }
     UUID taskId = taskId(origin);
-    if (origins.taskExists(taskId)) {
-      return taskId;
-    }
-    var settings = settingsMaterializer.materialize(actorUserId, agentId, selectedAgent.name());
-    // request hash 只基于 durable-safe 的文本/媒体占位形态计算：瞬时流与宿主消息结构不进入 command codec。
-    UserMessageCommandPayload payload =
-        new UserMessageCommandPayload(placeholderMessage(systemText, contents));
-    NewThreadCommand command =
-        new NewThreadCommand(
-            payload,
-            derivedId(taskId, "command"),
-            ThreadCommandPayloadJsonCodec.requestHash(payload));
-    agentTasks.submit(
-        new AgentTaskRequest(
-            invocationId(taskId),
+    requireRuntime()
+        .startPluginTask(
             taskId,
-            derivedId(taskId, "session"),
-            settings,
-            command,
-            preflight(
-                taskId,
-                actorUserId,
-                agentId,
-                selectedAgent.version(),
-                candidateBinding.spaceId(),
-                systemText,
-                contents),
-            ThreadKind.PLUGIN_TASK,
-            null,
-            null,
-            null,
-            new SpawnRequest.Budget(null, 1, 1, Integer.MAX_VALUE),
-            command.requestHash(),
+            agentId,
             "Run plugin prompt",
-            null));
+            thread -> {
+              Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
+              if (lockedAgent == null
+                  || lockedAgent.deleted()
+                  || lockedAgent.version() != selectedAgent.version()
+                  || !BuiltinExecution.DRIVER.equals(lockedAgent.driver())
+                  || !lockedAgent.tools().isEmpty()) {
+                throw new IllegalStateException(
+                    "configured plugin prompt Agent changed or is unavailable");
+              }
+              AgentRuntime runtime =
+                  agentRuntimes.resolve(agentId, actorUserId, lockedAgent.version(), null);
+              TurnIdentity identity =
+                  new TurnIdentity(
+                      derivedId(taskId, "turn"),
+                      actorUserId,
+                      candidateBinding.spaceId(),
+                      runtime.ref(),
+                      null,
+                      List.of(),
+                      thread.headEntryId(),
+                      users.currentAuthorizationEpoch());
+              AgentMessage message = durableMessage(thread.sessionId(), systemText, contents);
+              return new UserMessageCommandPayload(message, identity, null, null, null);
+            });
     return taskId;
   }
 
@@ -193,7 +171,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     Duration boundedTimeout = requirePositive(timeout, "timeout");
     Objects.requireNonNull(continueWaiting, "continueWaiting");
     long timeoutNanos = boundedTimeout.toNanos();
-    UUID invocationId = invocationId(taskId);
     long startedAt = System.nanoTime();
     ChangeGate gate = new ChangeGate();
     // 先注册再读权威结果；变化与全量回读信号都只唤醒回读，不携带结果。
@@ -211,7 +188,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
         first = false;
         if (wake) {
           // 终态优先：订阅后的首次权威读取与变化/resync 唤醒后都先检查 terminal，再判 timeout。
-          String result = resultIfFinished(invocationId);
+          String result = resultIfFinished(taskId);
           if (result != null) {
             return result;
           }
@@ -220,7 +197,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
         long remaining = timeoutNanos - (System.nanoTime() - startedAt);
         if (remaining <= 0L) {
           // deadline 前的最终权威读：唤醒信号只是提示，漏通知/竞态不能把已匹配的结果误报为 timeout。
-          String result = resultIfFinished(invocationId);
+          String result = resultIfFinished(taskId);
           if (result != null) {
             return result;
           }
@@ -248,74 +225,12 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     transactions.execute(
         status -> {
           origins.lockAcceptedActor(origin);
-          if (origins.taskExists(taskId)) {
-            agentTasks.stopRoot(taskId);
-          }
+          requireRuntime().stopRoot(taskId);
           return null;
         });
   }
 
-  /**
-   * 唯一的 USER 命令：可信 system 文本是前导 reminder 内容，其余内容按插件给定顺序展开。
-   *
-   * <p>媒体只以暂存句柄的 durable 身份占位，绝不把瞬时流或宿主 RESOURCE 结构交给 command codec。
-   */
-  private static AgentMessage placeholderMessage(
-      String systemText, List<PluginPromptContent> contents) {
-    List<AgentMessageContent> shaped = new ArrayList<>(contents.size() + 1);
-    String reminder = reminderText(systemText);
-    if (reminder != null) {
-      shaped.add(new TextMessageContent(reminder));
-    }
-    for (PluginPromptContent content : contents) {
-      switch (content) {
-        case PluginPromptContent.Text text -> shaped.add(new TextMessageContent(text.text()));
-        case PluginPromptContent.Media media -> shaped.add(
-            new TextMessageContent(mediaPlaceholder(media.resource())));
-      }
-    }
-    return new AgentMessage(AgentMessageRole.USER, shaped);
-  }
-
   /** 接受事务内的 durable 形态：按捕获的内容位置把媒体物化为 RESOURCE，不解析任何插件文本。 */
-  private AcceptancePreflight preflight(
-      UUID taskId,
-      UUID actorUserId,
-      UUID agentId,
-      long expectedAgentVersion,
-      UUID spaceId,
-      String systemText,
-      List<PluginPromptContent> contents) {
-    return (session, input) -> {
-      if (!(input instanceof UserMessageCommandPayload)) {
-        throw new IllegalStateException("prompt task acceptance received an unexpected command");
-      }
-      Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
-      if (lockedAgent == null
-          || lockedAgent.deleted()
-          || lockedAgent.version() != expectedAgentVersion
-          || !BuiltinExecution.DRIVER.equals(lockedAgent.driver())
-          || !lockedAgent.tools().isEmpty()) {
-        throw new IllegalStateException("configured plugin prompt Agent changed or is unavailable");
-      }
-      AgentRuntime runtime =
-          agentRuntimes.resolve(agentId, actorUserId, lockedAgent.version(), null);
-      var anchor = origins.admissionAnchor(taskId, session.id());
-      TurnIdentity identity =
-          new TurnIdentity(
-              derivedId(taskId, "turn"),
-              actorUserId,
-              spaceId,
-              runtime.ref(),
-              null,
-              List.of(),
-              anchor.headEntryId(),
-              anchor.authorizationEpoch());
-      AgentMessage message = durableMessage(session.id(), systemText, contents);
-      return new UserMessageCommandPayload(message, identity, null, null, null);
-    };
-  }
-
   private AgentMessage durableMessage(
       UUID sessionId, String systemText, List<PluginPromptContent> contents) {
     List<AgentMessageContent> durable = new ArrayList<>(contents.size() + 1);
@@ -384,14 +299,20 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     }
   }
 
-  /** 媒体占位：只由暂存句柄的 durable 身份构成，同一内容永远得到同一 request hash。 */
-  private static String mediaPlaceholder(PluginPromptResources.StagedResource resource) {
-    return "<staged-media uploadId=" + resource.uploadId() + " blobId=" + resource.blobId() + ">";
+  private HarnessRuntime requireRuntime() {
+    HarnessRuntime runtime = runtimes.getIfAvailable();
+    if (runtime == null) {
+      throw new IllegalStateException("harness runtime is not available in this deployment");
+    }
+    return runtime;
   }
 
-  /** 读取固定 join 的终态；未匹配返回 null，已匹配则返回报告或抛出具名受控失败。 */
-  private String resultIfFinished(UUID invocationId) {
-    return agentTasks.result(invocationId).map(PluginPromptTaskService::terminalText).orElse(null);
+  /** 读取固定 Join 的终态；未匹配返回 null，已匹配则返回报告或抛出具名受控失败。 */
+  private String resultIfFinished(UUID taskId) {
+    return requireRuntime()
+        .projectJoinReceipt(taskId)
+        .map(PluginPromptTaskService::terminalText)
+        .orElse(null);
   }
 
   /** 非 COMPLETED 只声明受控 outcome，绝不拼 receipt.error、远端 URI 或凭据；空白报告明确失败，成功仍 trim。 */

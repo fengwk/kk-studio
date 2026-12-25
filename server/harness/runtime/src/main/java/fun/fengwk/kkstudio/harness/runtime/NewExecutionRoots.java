@@ -10,10 +10,14 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
@@ -29,6 +33,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /** Creates independently runnable execution roots before the first turn is visible to workers. */
@@ -211,6 +216,84 @@ final class NewExecutionRoots {
             tx, source.sessionId(), threadId, cut.id(), name, hash, null, tx.now());
     return TurnAdmission.submitFirst(
         tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers, authorizationEpoch);
+  }
+
+  /**
+   * Creates or replays a plugin prompt task. Session, root Thread, initial command, and
+   * receipt-only Join all use {@code taskId} as their identity; the tree lock is acquired before
+   * checking for an existing Join.
+   */
+  static ThreadState startPluginTask(
+      HarnessStore.Transaction tx,
+      UUID taskId,
+      UUID agentId,
+      String title,
+      Function<ThreadState, UserMessageCommandPayload> input) {
+    Objects.requireNonNull(taskId, "taskId");
+    Objects.requireNonNull(agentId, "agentId");
+    Objects.requireNonNull(input, "input");
+    String name = Names.normalize(title);
+    ThreadTreeLocking.lockTreeAndAncestors(tx, taskId, false, null);
+    if (tx.joins().find(taskId).isPresent()) {
+      return tx.threads().find(taskId).orElseThrow();
+    }
+    if (tx.threads().find(taskId).isPresent() || tx.sessions().find(taskId).isPresent()) {
+      throw conflict(
+          HarnessConflictReason.THREAD_ID_REUSED, "plugin task identity is already in use");
+    }
+    Instant now = tx.now();
+    tx.sessions().insert(new Session(taskId, name, now));
+    UUID rootEntryId = tx.nextId();
+    tx.entries()
+        .insert(
+            new Entry(
+                rootEntryId,
+                taskId,
+                null,
+                new RootPayload(new BranchSettings(agentId, null)),
+                now));
+    ThreadState thread =
+        new ThreadState(
+            taskId,
+            taskId,
+            null,
+            rootEntryId,
+            hash("PLUGIN_TASK", taskId, null, taskId, agentId, name),
+            name,
+            taskId,
+            null,
+            ThreadKind.PLUGIN_TASK,
+            null,
+            ThreadExecutionControl.RUNNABLE,
+            0L,
+            1L,
+            0,
+            now,
+            now);
+    tx.threads().insert(thread);
+    UserMessageCommandPayload payload =
+        Objects.requireNonNull(input.apply(thread), "input payload");
+    String commandHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
+    var command = ThreadInputs.accept(tx, thread, payload, taskId, commandHash, null, false, now);
+    tx.joins()
+        .insert(
+            new ThreadJoin(
+                taskId,
+                commandHash,
+                null,
+                taskId,
+                command.sequence(),
+                null,
+                0,
+                null,
+                null,
+                null,
+                now,
+                now,
+                JoinDelivery.RECEIPT_ONLY,
+                name,
+                null));
+    return tx.threads().find(taskId).orElseThrow();
   }
 
   private static void lockTrees(HarnessStore.Transaction tx, UUID first, UUID second) {

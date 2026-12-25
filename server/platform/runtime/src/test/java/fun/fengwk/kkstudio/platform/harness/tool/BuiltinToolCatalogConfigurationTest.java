@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
@@ -108,13 +107,12 @@ class BuiltinToolCatalogConfigurationTest {
   @Test
   void subagentRunnerBeanWiresTurnAdmission() {
     ObjectProvider<HarnessRuntime> runtimeProvider = mock(ObjectProvider.class);
-    AgentTaskService agentTasks = mock(AgentTaskService.class);
     SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
     SubagentConfigProvider configProvider = () -> new SubagentConfig(3, 4, 0, 10);
 
     SubagentRunner runner =
         new BuiltinToolCatalogConfiguration()
-            .subagentRunner(runtimeProvider, agentTasks, admission, configProvider);
+            .subagentRunner(runtimeProvider, admission, configProvider);
 
     assertInstanceOf(SubagentTaskRunner.class, runner);
   }

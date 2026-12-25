@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -61,6 +62,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -260,6 +262,16 @@ public final class HarnessRuntime implements JobOperations {
           AgentSpawner.lockForSpawn(tx, request);
           return AgentSpawner.spawn(tx, request, preflight, driverRegistry);
         });
+  }
+
+  /** 创建或重放插件 Prompt 任务：以 {@code taskId} 标识 Session、执行根、命令和回执 Join；重放不调用 {@code input}。 */
+  public ThreadState startPluginTask(
+      UUID taskId,
+      UUID agentId,
+      String title,
+      Function<ThreadState, UserMessageCommandPayload> input) {
+    return store.transaction(
+        tx -> NewExecutionRoots.startPluginTask(tx, taskId, agentId, title, input));
   }
 
   /**
