@@ -63,7 +63,7 @@ final class GeminiAssistantReplay {
           && thinkingBlock.providerBlockData() == null) {
         continue;
       }
-      ProviderBlockData data = providerBlockData(block);
+      ProviderBlockData data = block.providerBlockData();
       if (data == null
           || data.protocol() != ProviderReplayFormat.GEMINI_CONTENT
           || !data.affinity().equals(requestedAffinity)) {
@@ -125,25 +125,6 @@ final class GeminiAssistantReplay {
       return null;
     }
     return parts;
-  }
-
-  private static ProviderBlockData providerBlockData(ProviderContentBlock block) {
-    if (block instanceof ProviderTextBlock textBlock) {
-      return textBlock.providerBlockData();
-    }
-    if (block instanceof ProviderThinkingBlock thinkingBlock) {
-      return thinkingBlock.providerBlockData();
-    }
-    if (block instanceof ProviderToolCallBlock toolCallBlock) {
-      return toolCallBlock.providerBlockData();
-    }
-    if (block instanceof ProviderOpaqueBlock opaqueBlock) {
-      return opaqueBlock.providerBlockData();
-    }
-    if (block instanceof ProviderRedactedThinkingBlock redactedBlock) {
-      return redactedBlock.providerBlockData();
-    }
-    return null;
   }
 
   private static void mergeNativeFields(ObjectNode target, JsonNode fields) {

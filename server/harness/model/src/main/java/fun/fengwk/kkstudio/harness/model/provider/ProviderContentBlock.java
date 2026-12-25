@@ -16,4 +16,10 @@ public sealed interface ProviderContentBlock
         ProviderResourceBlock,
         ProviderSystemToolAdditionBlock,
         ProviderSystemHostedToolAdditionBlock,
-        ProviderSystemToolRemovalBlock {}
+        ProviderSystemToolRemovalBlock {
+
+  /** 原生回放数据；没有原生数据的块返回 null，携带 {@code providerBlockData} 组件的记录自动覆盖。 */
+  default ProviderBlockData providerBlockData() {
+    return null;
+  }
+}
