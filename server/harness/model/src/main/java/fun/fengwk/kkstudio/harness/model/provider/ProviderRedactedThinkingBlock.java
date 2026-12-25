@@ -9,8 +9,4 @@ public record ProviderRedactedThinkingBlock(String data, ProviderBlockData provi
   public ProviderRedactedThinkingBlock {
     data = Objects.requireNonNull(data, "data");
   }
-
-  public ProviderRedactedThinkingBlock(String data) {
-    this(data, null);
-  }
 }

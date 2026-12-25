@@ -371,7 +371,8 @@ class AnthropicOpaqueReplayTest {
     JsonNode redactedFallback =
         fallbackContent(
             nativeBlockFixture(mismatchedAffinity, redactedPayload),
-            List.of(new ProviderRedactedThinkingBlock("abc=="), new ProviderTextBlock("answer")));
+            List.of(
+                new ProviderRedactedThinkingBlock("abc==", null), new ProviderTextBlock("answer")));
     assertEquals(1, redactedFallback.size());
     assertEquals("text", redactedFallback.get(0).path("type").asString(""));
     assertEquals("answer", redactedFallback.get(0).path("text").asString(""));

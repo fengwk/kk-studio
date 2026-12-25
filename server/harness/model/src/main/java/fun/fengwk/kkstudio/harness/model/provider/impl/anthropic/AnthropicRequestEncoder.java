@@ -61,11 +61,7 @@ public final class AnthropicRequestEncoder {
     this(RequestBodySizeGuard.DEFAULT, clock);
   }
 
-  AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard) {
-    this(bodySizeGuard, Clock.systemUTC());
-  }
-
-  private AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard, Clock clock) {
+  AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard, Clock clock) {
     this.bodySizeGuard = Objects.requireNonNull(bodySizeGuard, "bodySizeGuard");
     this.clock = Objects.requireNonNull(clock, "clock");
   }

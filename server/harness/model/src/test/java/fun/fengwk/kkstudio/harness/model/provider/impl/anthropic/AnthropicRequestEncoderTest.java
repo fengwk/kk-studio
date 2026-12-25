@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RequestBodySizeGuard;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1213,7 +1214,8 @@ class AnthropicRequestEncoderTest {
             List.of(userMsg(new ProviderTextBlock("A".repeat(2048)))),
             List.of(),
             ProviderCacheControl.none());
-    AnthropicRequestEncoder guarded = new AnthropicRequestEncoder(new RequestBodySizeGuard(1024));
+    AnthropicRequestEncoder guarded =
+        new AnthropicRequestEncoder(new RequestBodySizeGuard(1024), Clock.systemUTC());
     ProviderException ex =
         assertThrows(ProviderException.class, () -> guarded.encode(req, descriptor));
     assertEquals(ProviderErrorKind.INVALID_REQUEST, ex.kind());
