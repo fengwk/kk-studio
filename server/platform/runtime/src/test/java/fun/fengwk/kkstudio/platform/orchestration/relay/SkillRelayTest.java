@@ -71,7 +71,6 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URI;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -528,8 +527,7 @@ class SkillRelayTest {
     verify(rpc, atLeastOnce()).register(eq(SkillRelay.SYNC), handler.capture());
     UUID ownerNode = UUID.randomUUID();
     var remoteRoutes = mock(EnvironmentHostRoutes.class);
-    when(remoteRoutes.route(stamp))
-        .thenReturn(ClusterOwnerRoute.remote(ownerNode, URI.create("https://owner")));
+    when(remoteRoutes.route(stamp)).thenReturn(ClusterOwnerRoute.remote(ownerNode));
     var remoteRpc = mock(NodeRpc.class);
     var json = JsonMapper.builder().build();
     var lastRequest = new CompletableFuture<SkillRelay.Request>();

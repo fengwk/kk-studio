@@ -197,11 +197,7 @@ class IdeGatewayJettyIntegrationTest {
 
     ingressRoutes = mock(EnvironmentOwnerRoutes.class);
     when(ingressRoutes.route(ENV))
-        .thenAnswer(
-            ignored ->
-                Optional.of(
-                    ClusterOwnerRoute.remote(
-                        OWNER_NODE, URI.create("http://127.0.0.1:" + ownerPort))));
+        .thenAnswer(ignored -> Optional.of(ClusterOwnerRoute.remote(OWNER_NODE)));
     IdeRemoteDataPlaneForwarder ingressForwarder =
         new IdeRemoteDataPlaneForwarder(muxBridge.ingressConnections());
     IdeGatewayDataPlane ingressPlane =

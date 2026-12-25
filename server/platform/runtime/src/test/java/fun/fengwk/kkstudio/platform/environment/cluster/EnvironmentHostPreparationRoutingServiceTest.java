@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 
 import java.io.IOException;
-import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -60,7 +59,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
 
   @Test
   void sendsBoundedReadOnlyQueryToStampedOwnerAndRechecksTheFence() throws IOException {
-    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var remote = ClusterOwnerRoute.remote(OWNER);
     var input = new HostDirectoryQuery("/work", null);
     var page = new HostDirectoryPage("/work", "/", List.of("/"), List.of("child"), false);
     when(routes.route(STAMP)).thenReturn(remote);
@@ -86,7 +85,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
 
   @Test
   void routesAgentContextArgumentsToTheRemoteOwnerRpc() throws IOException {
-    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var remote = ClusterOwnerRoute.remote(OWNER);
     UUID skill = UUID.randomUUID();
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     when(routes.route(STAMP)).thenReturn(remote);
@@ -132,7 +131,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
 
   @Test
   void routesLocalModelListingThroughTheRemoteOwnerRpc() throws IOException {
-    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var remote = ClusterOwnerRoute.remote(OWNER);
     var result =
         LocalModelList.newBuilder()
             .setKind(LocalModelList.Kind.OK)
@@ -167,7 +166,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
 
   @Test
   void routesLocalRuntimeProbingThroughTheRemoteOwnerRpc() throws IOException {
-    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var remote = ClusterOwnerRoute.remote(OWNER);
     List<EnvironmentLocalRuntimeDTO> runtimes =
         List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null));
     when(routes.route(STAMP)).thenReturn(remote);
@@ -194,8 +193,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
   @Test
   void rejectsQueriesInsideTransactionBeforeNetworkOrOwnerIo() throws IOException {
     TransactionSynchronizationManager.initSynchronization();
-    when(routes.route(STAMP))
-        .thenReturn(ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid")));
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
 
     assertThrows(
         IllegalStateException.class,
@@ -207,8 +205,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
 
   @Test
   void refusesSuccessfulEvidenceIfTheCallerSideFenceChangesBeforeConsumption() throws IOException {
-    when(routes.route(STAMP))
-        .thenReturn(ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid")));
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
     when(rpc.call(eq(OWNER), eq(EnvironmentNodeRpc.DIRECTORY), any(), any())).thenReturn(true);
     doThrow(EnvironmentHostQueries.stale("replacement daemon")).when(routes).requireCurrent(STAMP);
 
@@ -223,8 +220,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
 
   @Test
   void staleOwnerFailureRemainsAStaleEvidenceConflict() throws IOException {
-    when(routes.route(STAMP))
-        .thenReturn(ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid")));
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
     when(rpc.call(eq(OWNER), eq(EnvironmentNodeRpc.DIRECTORY), any(), any()))
         .thenThrow(new NodeRpc.Failure(EnvironmentHostQueries.HOST_PREPARATION_STALE, "stale"));
 

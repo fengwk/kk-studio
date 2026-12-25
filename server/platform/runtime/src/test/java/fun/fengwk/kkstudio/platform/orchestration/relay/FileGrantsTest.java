@@ -46,7 +46,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 
-import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -97,7 +96,7 @@ class FileGrantsTest {
                 "00".repeat(32),
                 Instant.now()));
     when(clusterNodes.route(new EnvironmentId(environment)))
-        .thenReturn(Optional.of(ClusterOwnerRoute.remote(remoteNode, URI.create("https://node"))));
+        .thenReturn(Optional.of(ClusterOwnerRoute.remote(remoteNode)));
     when(rpc.call(eq(remoteNode), any(), any(), eq(Duration.ofSeconds(15)))).thenReturn(expected);
     var provider = mock(ObjectProvider.class);
     var grants =

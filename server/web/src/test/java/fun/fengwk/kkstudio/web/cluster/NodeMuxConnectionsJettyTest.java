@@ -227,7 +227,7 @@ class NodeMuxConnectionsJettyTest {
     String ideOrigin = "https://ide.example.com";
     StudioPrincipal principal = new StudioPrincipal(userId, "alice", StudioRole.USER);
     b.ownerRoutes.setRoute(environment, ClusterOwnerRoute.local(NODE_B));
-    a.ownerRoutes.setRoute(environment, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+    a.ownerRoutes.setRoute(environment, ClusterOwnerRoute.remote(NODE_B));
 
     try (NodeRpc clientRpc = new NodeRpc(a.connections, JsonMapper.builder().build());
         NodeRpc ownerRpc = new NodeRpc(b.connections, JsonMapper.builder().build())) {
@@ -342,8 +342,7 @@ class NodeMuxConnectionsJettyTest {
   @Test
   @Timeout(35)
   void relayUsesAuthenticatedWssAndOpensOnlyTheLocalCurrentTarget() throws Exception {
-    NodeRelayWssAssertions.exchange(
-        a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+    NodeRelayWssAssertions.exchange(a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B));
     assertTrue(b.servlet.upgrades.get() > 0);
     assertEquals(b.servlet.requests.get(), b.servlet.secureRequests.get());
   }
@@ -352,7 +351,7 @@ class NodeMuxConnectionsJettyTest {
   @Timeout(35)
   void execRelayGrantIsIssuedRemotelyBeforeRelayAdmission() throws Exception {
     NodeRelayWssAssertions.issueExecGrantBeforeRelay(
-        a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+        a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B));
     assertTrue(b.servlet.upgrades.get() > 0);
     assertEquals(b.servlet.requests.get(), b.servlet.secureRequests.get());
   }

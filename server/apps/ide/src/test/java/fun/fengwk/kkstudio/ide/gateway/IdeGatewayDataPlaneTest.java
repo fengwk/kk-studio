@@ -52,7 +52,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.lang.reflect.Proxy;
-import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -218,8 +217,7 @@ class IdeGatewayDataPlaneTest {
   @Test
   void routesToRemoteWhenNotLocal() throws IOException {
     EnvironmentOwnerRoutes registry = localRegistry();
-    ClusterOwnerRoute remoteRoute =
-        ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://192.168.1.10:8080"));
+    ClusterOwnerRoute remoteRoute = ClusterOwnerRoute.remote(UUID.randomUUID());
     when(registry.route(ENV)).thenReturn(Optional.of(remoteRoute));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -741,8 +739,7 @@ class IdeGatewayDataPlaneTest {
     verify(res).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
 
     // 2. Bootstrap: Remote route -> forwardManagementHttp
-    ClusterOwnerRoute remote =
-        ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://127.0.0.1:8080"));
+    ClusterOwnerRoute remote = ClusterOwnerRoute.remote(UUID.randomUUID());
     when(registry.route(ENV)).thenReturn(Optional.of(remote));
     HttpServletResponse resRemote = mock(HttpServletResponse.class);
     dataPlane.handleBrowserTraffic(

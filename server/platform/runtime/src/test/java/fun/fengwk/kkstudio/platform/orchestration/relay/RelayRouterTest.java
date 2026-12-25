@@ -39,7 +39,6 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
@@ -218,7 +217,7 @@ class RelayRouterTest {
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
             Optional.of(ClusterOwnerRoute.local(localNode)),
-            Optional.of(ClusterOwnerRoute.remote(remoteNode, URI.create("https://owner.example"))));
+            Optional.of(ClusterOwnerRoute.remote(remoteNode)));
     var remote = mock(RelayNodeClient.class);
     var destination = mock(RelayTarget.class);
     RelayRouter router = router(grants, nodes, remote, destination);
@@ -236,7 +235,7 @@ class RelayRouterTest {
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
             Optional.of(ClusterOwnerRoute.local(localNode)),
-            Optional.of(ClusterOwnerRoute.remote(remoteNode, URI.create("https://owner.example"))));
+            Optional.of(ClusterOwnerRoute.remote(remoteNode)));
     when(destination.openAcknowledged(any()))
         .thenReturn(
             new RelayTarget.AdmissionResult(null, RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE));
@@ -369,9 +368,8 @@ class RelayRouterTest {
     var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
-            Optional.of(ClusterOwnerRoute.remote(firstOwner, URI.create("https://first.example"))),
-            Optional.of(
-                ClusterOwnerRoute.remote(secondOwner, URI.create("https://second.example"))));
+            Optional.of(ClusterOwnerRoute.remote(firstOwner)),
+            Optional.of(ClusterOwnerRoute.remote(secondOwner)));
     RelayNodeClient remote = mock(RelayNodeClient.class);
     RelayRouter router = router(grants, nodes, remote, mock(RelayTarget.class));
     MuxStream source = mock(MuxStream.class);
@@ -382,7 +380,7 @@ class RelayRouterTest {
 
     verify(remote)
         .openAdmission(
-            ClusterOwnerRoute.remote(firstOwner, URI.create("https://first.example")),
+            ClusterOwnerRoute.remote(firstOwner),
             new RelayTarget.RelayAdmission(
                 environmentId, instanceId, browser.userId(), null, null));
     verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
@@ -485,8 +483,7 @@ class RelayRouterTest {
                 RelayTypes.encodePublicKey(new byte[32])));
     var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
-        .thenReturn(
-            Optional.of(ClusterOwnerRoute.remote(remoteNode, URI.create("https://owner.example"))));
+        .thenReturn(Optional.of(ClusterOwnerRoute.remote(remoteNode)));
     var remote = mock(RelayNodeClient.class);
     RelayNodeClient.Hop hop = mock(RelayNodeClient.Hop.class);
     when(remote.openAdmission(any(), any())).thenReturn(hop);

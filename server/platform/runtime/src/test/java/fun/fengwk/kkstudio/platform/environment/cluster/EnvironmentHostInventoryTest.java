@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.io.IOException;
-import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -112,7 +111,7 @@ class EnvironmentHostInventoryTest {
 
   @Test
   void routesLocalInventoryThroughRemoteOwnerRpc() throws IOException {
-    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var remote = ClusterOwnerRoute.remote(OWNER);
     var result =
         LocalInventoryResult.newBuilder()
             .setKind(LocalInventoryResult.Kind.OK)

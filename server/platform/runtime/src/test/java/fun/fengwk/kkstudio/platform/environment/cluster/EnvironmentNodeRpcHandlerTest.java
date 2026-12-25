@@ -38,7 +38,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -337,9 +336,7 @@ class EnvironmentNodeRpcHandlerTest {
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
     var owner =
         new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-    when(nodes.route(environment))
-        .thenReturn(
-            Optional.of(ClusterOwnerRoute.remote(PEER, URI.create("https://owner.invalid"))));
+    when(nodes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(PEER)));
 
     NodeRpc.Failure upsertFailure =
         assertThrows(
@@ -408,8 +405,7 @@ class EnvironmentNodeRpcHandlerTest {
             mock(EnvironmentHostRoutes.class),
             mock(EnvironmentHostPreparationAdapter.class));
     when(nodes.runtimeRoute(EnvironmentId.of(ENVIRONMENT)))
-        .thenReturn(
-            Optional.of(ClusterOwnerRoute.remote(PEER, URI.create("https://other.invalid"))));
+        .thenReturn(Optional.of(ClusterOwnerRoute.remote(PEER)));
 
     NodeRpc.Failure failure =
         assertThrows(

@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
-import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -168,8 +167,7 @@ class IdeOwnerRouterTest {
 
   @Test
   void remoteOwnerUsesTheInternalClientExactlyOnce() {
-    registry.current =
-        Optional.of(ClusterOwnerRoute.remote(NODE_B, URI.create("http://b.internal")));
+    registry.current = Optional.of(ClusterOwnerRoute.remote(NODE_B));
 
     EnvironmentIdeViewDTO dto =
         service.openView(
@@ -193,8 +191,7 @@ class IdeOwnerRouterTest {
 
   @Test
   void attachmentRoutingValidatesCanonicalIdsBeforeRemoteForwarding() {
-    registry.current =
-        Optional.of(ClusterOwnerRoute.remote(NODE_B, URI.create("http://b.internal")));
+    registry.current = Optional.of(ClusterOwnerRoute.remote(NODE_B));
     EnvironmentIdeViewBindingDTO binding = new EnvironmentIdeViewBindingDTO();
 
     service.openAttachment(
@@ -255,8 +252,7 @@ class IdeOwnerRouterTest {
 
   @Test
   void boundCommandsAndListRouteToClientWhenRemote() {
-    registry.current =
-        Optional.of(ClusterOwnerRoute.remote(NODE_B, URI.create("http://b.internal")));
+    registry.current = Optional.of(ClusterOwnerRoute.remote(NODE_B));
     EnvironmentIdeViewBindingDTO binding = new EnvironmentIdeViewBindingDTO();
     binding.setBrowserSessionId(BROWSER_SESSION);
     binding.setBindingEpoch(3L);

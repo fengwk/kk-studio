@@ -40,7 +40,6 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
-import java.net.URI;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -115,8 +114,7 @@ class EnvironmentRuntimeControllerTest {
   /** 意图：非 owner 的 runtime 读取只向当前 owner 发出一次 NodeRpc，不回退本地服务。 */
   @Test
   void runtimeEndpointUsesOwnerSingleHop() throws Exception {
-    ClusterOwnerRoute remote =
-        ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("https://owner.internal"));
+    ClusterOwnerRoute remote = ClusterOwnerRoute.remote(UUID.randomUUID());
     when(clusterNodeRegistry.runtimeRoute(any())).thenReturn(Optional.of(remote));
     when(rpc.call(eq(remote.nodeInstanceId()), eq(EnvironmentNodeRpc.RUNTIME_STATUS), any(), any()))
         .thenReturn(runtimeStatus(9L, "1.0.9", null));
@@ -146,8 +144,7 @@ class EnvironmentRuntimeControllerTest {
   /** 意图：非 owner 节点只向当前 owner 发出一次 NodeRpc，不在本地执行更新。 */
   @Test
   void updateUsesOwnerSingleHop() throws Exception {
-    ClusterOwnerRoute remote =
-        ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("https://owner.internal"));
+    ClusterOwnerRoute remote = ClusterOwnerRoute.remote(UUID.randomUUID());
     when(clusterNodeRegistry.route(any())).thenReturn(Optional.of(remote));
     EnvironmentUpdateStartDTO started = new EnvironmentUpdateStartDTO();
     started.setCommandStatus(EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED);
