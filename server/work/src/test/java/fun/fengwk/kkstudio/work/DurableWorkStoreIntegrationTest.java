@@ -131,7 +131,7 @@ class DurableWorkStoreIntegrationTest {
 
     issues.request(first);
     assertTrue(issues.renew(claim, Duration.ofMinutes(5)));
-    assertTrue(issues.find(first).orElseThrow().leaseUntil().isAfter(claim.leaseUntil()));
+    assertTrue(issues.find(first).orElseThrow().state().leaseUntil().isAfter(claim.leaseUntil()));
     assertThrows(
         IllegalArgumentException.class,
         () -> issues.renew(new WorkClaim(first, 1, UUID.randomUUID(), claim.leaseUntil()), LEASE));
@@ -295,7 +295,7 @@ class DurableWorkStoreIntegrationTest {
     var renewal = runWithLockedClaim(claim, () -> issues.renew(claim, renewalLease), false);
 
     assertTrue(renewal.value());
-    Instant renewedDeadline = issues.find(id).orElseThrow().leaseUntil();
+    Instant renewedDeadline = issues.find(id).orElseThrow().state().leaseUntil();
     assertFalse(
         renewedDeadline
             .minus(renewalLease)
