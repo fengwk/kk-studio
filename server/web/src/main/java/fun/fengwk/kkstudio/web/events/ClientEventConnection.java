@@ -287,7 +287,7 @@ final class ClientEventConnection {
   StudioPrincipal recheckAuthentication() {
     final StudioPrincipal current;
     try {
-      current = authenticate(accounts, token, userId);
+      current = ClientWebSocketHandler.authenticate(accounts, token, userId);
     } catch (RuntimeException error) {
       log.warn(
           "closing event channel connection {} after authentication recheck failure",
@@ -300,11 +300,6 @@ final class ClientEventConnection {
       loginRequired.accept(this);
     }
     return current;
-  }
-
-  private static StudioPrincipal authenticate(
-      StudioAccountService accounts, String token, UUID userId) {
-    return accounts.authenticate(token).filter(actor -> actor.userId().equals(userId)).orElse(null);
   }
 
   void failBackpressure() {
