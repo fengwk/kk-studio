@@ -78,7 +78,7 @@ class LocalHistoryWriterPostgresqlTest {
         Path.of("../../harness/agent-local/src/test/resources/bridge-scenarios/scenarios.json");
     var scenarios =
         HarnessJson.STRICT_DECIMAL.readTree(Files.readString(resource)).path("scenarios");
-    assertEquals(16, scenarios.size());
+    assertEquals(17, scenarios.size());
     for (var scenario : scenarios) {
       var store = resetStore();
       UUID runId = UUID.randomUUID();
