@@ -43,7 +43,6 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -327,7 +326,12 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     accounts.update(owner, null, null, null, false);
 
     assertRevocationStoppedTurn(before, awaitRevocationStoppedTurn(scenario.threadId(), before, 1));
-    assertTrue(accounts.summaries(List.of(scenario.memberId())).getFirst().enabled());
+    assertTrue(
+        accounts.list().stream()
+            .filter(user -> user.id().equals(scenario.memberId()))
+            .findFirst()
+            .orElseThrow()
+            .enabled());
   }
 
   private Scenario createScenario() throws Exception {

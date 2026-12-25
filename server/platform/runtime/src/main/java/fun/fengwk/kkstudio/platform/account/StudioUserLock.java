@@ -7,8 +7,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -20,7 +18,7 @@ import java.util.UUID;
 /** Serializes a product's user-wide invariants before any space row is locked. */
 @Component
 public class StudioUserLock {
-  public record Access(StudioRole role, boolean enabled, long authorizationEpoch) {}
+  public record Access(boolean enabled, long authorizationEpoch) {}
 
   public record Availability(
       boolean disabled, @Nullable Instant reenabledAt, long authorizationEpoch) {
@@ -103,14 +101,9 @@ public class StudioUserLock {
   @Transactional(propagation = Propagation.MANDATORY)
   public @Nullable Access shareAccess(UUID userId) {
     return jdbc.sql(
-            "select role, disabled_at is null as enabled, authorization_epoch from studio_user where id = :id for share")
+            "select disabled_at is null as enabled, authorization_epoch from studio_user where id = :id for share")
         .param("id", userId)
-        .query(
-            (rs, row) ->
-                new Access(
-                    StudioRole.valueOf(rs.getString("role")),
-                    rs.getBoolean("enabled"),
-                    rs.getLong("authorization_epoch")))
+        .query((rs, row) -> new Access(rs.getBoolean("enabled"), rs.getLong("authorization_epoch")))
         .optional()
         .orElse(null);
   }

@@ -171,23 +171,7 @@ class StudioAccountRepositoryIntegrationTest {
   }
 
   @Test
-  void summariesBatchReturnsOnlyPublicFieldsAndIgnoresUnknownIds() {
-    UUID firstId = UUID.randomUUID();
-    UUID secondId = UUID.randomUUID();
-    repository.create(firstId, "alice", "secret-hash", StudioRole.USER);
-    repository.create(secondId, "bob", "another-secret-hash", StudioRole.ADMIN);
-    repository.save(secondId, "bob", null, StudioRole.ADMIN, false);
-
-    assertEquals(
-        Set.of(
-            new StudioAccountRepository.Summary(firstId, "alice", true),
-            new StudioAccountRepository.Summary(secondId, "bob", false)),
-        Set.copyOf(repository.summaries(List.of(firstId, secondId, UUID.randomUUID()))));
-    assertTrue(repository.summaries(List.of()).isEmpty());
-  }
-
-  @Test
-  void sharedUserAccessReadsRoleAndEnabledAndTreatsMissingAsAbsent() {
+  void sharedUserAccessReadsEnabledAndEpochAndTreatsMissingAsAbsent() {
     UUID enabledId = UUID.randomUUID();
     UUID disabledId = UUID.randomUUID();
     repository.create(enabledId, "enabled", "hash", StudioRole.ADMIN);
@@ -200,13 +184,10 @@ class StudioAccountRepositoryIntegrationTest {
     assertTrue(userLock.shareEnabled(enabledId));
     assertFalse(userLock.shareEnabled(disabledId));
     assertFalse(userLock.shareEnabled(UUID.randomUUID()));
-    assertEquals(
-        new StudioUserLock.Access(StudioRole.ADMIN, true, 0), userLock.shareAccess(enabledId));
+    assertEquals(new StudioUserLock.Access(true, 0), userLock.shareAccess(enabledId));
     assertEquals(
         new StudioUserLock.Access(
-            StudioRole.USER,
-            false,
-            userLock.availability(Set.of(disabledId), false).authorizationEpoch()),
+            false, userLock.availability(Set.of(disabledId), false).authorizationEpoch()),
         userLock.shareAccess(disabledId));
     assertNull(userLock.shareAccess(UUID.randomUUID()));
   }
