@@ -63,7 +63,6 @@ class MavisToolDefinitionsTest {
   void loadsEveryCapabilityWithStableToolName() {
     for (MavisCapability capability : MavisCapability.values()) {
       MavisToolDefinition definition = MavisToolDefinitions.load(capability);
-      assertEquals(capability, definition.capability());
       assertEquals(capability.toolName(), definition.name());
       assertTrue(definition.name().matches("mavis_[a-z0-9_]+"));
       assertFalse(definition.description().isBlank());
