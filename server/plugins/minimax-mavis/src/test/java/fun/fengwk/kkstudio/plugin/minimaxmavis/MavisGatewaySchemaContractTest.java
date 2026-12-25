@@ -60,6 +60,34 @@ class MavisGatewaySchemaContractTest {
     }
   }
 
+  /** 本地文件、内联数据与网关 provider 选择都不进入模型可见 schema。 */
+  @Test
+  void schemasDoNotExposeLocalFileOrProviderFields() {
+    Set<String> forbidden = Set.of("file", "data", "input_files", "providers");
+    for (MavisCapability capability : MavisCapability.values()) {
+      ObjectNode schema = CODEC.encodeNode(MavisToolDefinitions.load(capability).inputSchema());
+      assertNoForbiddenProperties("$", schema, forbidden);
+    }
+  }
+
+  private static void assertNoForbiddenProperties(
+      String path, JsonNode node, Set<String> forbidden) {
+    if (!node.isObject()) {
+      return;
+    }
+    JsonNode properties = node.get("properties");
+    if (properties != null && properties.isObject()) {
+      for (String property : properties.propertyNames()) {
+        assertFalse(forbidden.contains(property), path + "." + property + " must not be exposed");
+        assertNoForbiddenProperties(path + "." + property, properties.get(property), forbidden);
+      }
+    }
+    JsonNode items = node.get("items");
+    if (items != null) {
+      assertNoForbiddenProperties(path + "[]", items, forbidden);
+    }
+  }
+
   private static void compareObject(String path, JsonNode ours, JsonNode gateway) {
     assertEquals(
         "object", requiredText(gateway, "type", path + " gateway"), path + " gateway type");
