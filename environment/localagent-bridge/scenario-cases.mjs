@@ -84,6 +84,7 @@ test('contract: bridge frames cover OAR optional fields and boundaries', { timeo
   assert.equal(ended.output.images, 1);
   assert.equal(ended.output.other, 1);
   assert.equal(ended.exitCode, -1073741819);
+  assert.equal(ended.action.kind, 'edit_file');
   assert.equal(ended.fileChanges.length, 32);
   assert.deepEqual(ended.fileChanges.slice(0, 4), [
     { path: 'added.txt', status: 'added' },
@@ -94,6 +95,14 @@ test('contract: bridge frames cover OAR optional fields and boundaries', { timeo
   const failed = tools.find(f => f.callId === 'call-fail' && f.state === 'ended');
   assert.equal(failed.result, 'failed');
   assert.equal(failed.exitCode, 1);
+  assert.equal(failed.action.kind, 'run_command');
+  assert.equal(failed.action.command, 'false');
+  const deltaTools = tools.filter(f => f.callId === 'call-delta');
+  assert.equal(deltaTools.length, 4);
+  assert.deepEqual(deltaTools.map(f => f.state), ['started', 'started', 'started', 'ended']);
+  assert.equal(deltaTools.at(-1).input, 'ls');
+  assert.equal(deltaTools.at(-1).action.kind, 'run_command');
+  assert.equal(deltaTools.at(-1).action.command, 'ls');
   const steps = stream.filter(f => f.type === 'step');
   assert.equal(steps.length, 2);
   assert.equal(steps[0].model, 'contract-model');

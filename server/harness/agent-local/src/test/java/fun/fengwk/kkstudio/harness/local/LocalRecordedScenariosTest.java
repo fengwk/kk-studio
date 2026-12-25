@@ -223,6 +223,7 @@ class LocalRecordedScenariosTest {
     assertEquals(1, longTool.output().other());
     assertFalse(longTool.output().truncated());
     assertEquals(-1073741819, longTool.exitCode());
+    assertEquals("edit_file", longTool.action().kind());
     assertEquals(32, longTool.fileChanges().size());
     assertEquals(
         List.of(
@@ -238,6 +239,17 @@ class LocalRecordedScenariosTest {
             .orElseThrow();
     assertEquals("failed", failedTool.result());
     assertEquals(1, failedTool.exitCode());
+    assertEquals("run_command", failedTool.action().kind());
+    assertEquals("false", failedTool.action().command());
+    var deltaTool =
+        tools.stream()
+            .filter(t -> t.callId().equals("call-delta") && t.state().equals("ended"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("ls", deltaTool.input());
+    assertEquals("run_command", deltaTool.action().kind());
+    assertEquals("ls", deltaTool.action().command());
+    assertEquals(4, tools.stream().filter(t -> t.callId().equals("call-delta")).count());
 
     var steps =
         frames.stream()
@@ -304,7 +316,7 @@ class LocalRecordedScenariosTest {
     assertEquals(5L, closes.get(0).usage().cacheWriteTokens());
     assertEquals(7L, closes.get(0).usage().reasoningTokens());
     assertEquals(
-        List.of(ToolResultStatus.SUCCEEDED, ToolResultStatus.FAILED),
+        List.of(ToolResultStatus.SUCCEEDED, ToolResultStatus.FAILED, ToolResultStatus.SUCCEEDED),
         closes.get(0).results().stream().map(LocalStepAction.ToolOutcome::status).toList());
     var firstToolDetails =
         HarnessJson.STRICT_DECIMAL.readTree(closes.get(0).results().get(0).content().detailsJson());

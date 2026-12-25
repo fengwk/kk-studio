@@ -63,10 +63,16 @@ function contractSession() {
       { kind: 'reasoning', content: { kind: 'text', text: 'think' }, messageId: 'm1' },
     ]),
     frame({ type: 'contract/tool-start' }, [
-      { kind: 'tool_call_started', callId: LONG_CALL, tool: 'Edit', input: TOOL_INPUT },
+      { kind: 'tool_call_started', callId: LONG_CALL, tool: 'fileChange', input: TOOL_INPUT },
+      { kind: 'tool_call_started', callId: 'call-fail', tool: 'commandExecution', input: 'false' },
+      { kind: 'tool_call_started', callId: 'call-delta', tool: 'commandExecution' },
+    ]),
+    frame({ type: 'contract/tool-delta' }, [
+      { kind: 'tool_call_input_delta', callId: 'call-delta', delta: 'l' },
+      { kind: 'tool_call_progress', callId: 'call-delta', output: 'partial' },
+      { kind: 'tool_call_input_delta', callId: 'call-delta', delta: 's' },
     ]),
     frame({ type: 'contract/tool-ended' }, [
-      { kind: 'tool_call_started', callId: 'call-fail', tool: 'Bash', input: '{"command":"false"}' },
       { kind: 'tool_call_ended', callId: LONG_CALL, result: 'ok', exitCode: 0xC0000005, content: [
         { type: 'text', text: TOOL_OUTPUT },
         { type: 'image', mediaType: 'image/png', data: 'SECRET_BASE64' },
@@ -75,6 +81,7 @@ function contractSession() {
       { kind: 'tool_call_ended', callId: 'call-fail', result: 'failed', exitCode: 1, content: [
         { type: 'text', text: 'failed output' },
       ] },
+      { kind: 'tool_call_ended', callId: 'call-delta', result: 'ok', content: [] },
     ]),
     frame({ type: 'contract/task' }, [
       { kind: 'task_started', taskId: 'agent-task', taskType: 'agent', background: true, toolCallId: LONG_CALL, description: `${TITLE}${'🙂'.repeat(5)}`, model: 'task-model' },
