@@ -22,58 +22,26 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /**
- * OpenAI 协议全量 wire/终态快照的守护工具。
+ * OpenAI 协议请求体与流式终态文本快照的比对工具。
  *
- * <p>快照以完整文本比对：请求体保留字段顺序与紧凑序列化，流结果保留增量顺序、block 顺序、replay metadata 与用量。重组编码器或累积器时，
- * 任何字段顺序、判断顺序、错误文案或状态赋值时机的变化都会让快照失配。
- *
- * <p>设置系统属性 {@code jmo.golden.dumpDir} 时把实际文本写入该目录，用于在基准提交上重新生成期望值。
+ * <p>请求体保留字段顺序与紧凑序列化，流结果保留增量顺序、block 顺序、replay metadata 与用量。
  */
 public final class OpenAiGoldenSupport {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
-  private static final String DUMP_DIR_PROPERTY = "jmo.golden.dumpDir";
-
   private OpenAiGoldenSupport() {}
 
-  /**
-   * 断言实际输出与基准期望文本逐字符一致。
-   *
-   * <p>设置 {@code jmo.golden.dumpDir} 时进入生成模式：只写出实际文本而不比对，供在基准提交上一次性重新生成全部期望值。
-   */
+  /** 断言实际输出与期望文本逐字符一致。 */
   public static void assertGolden(String name, String actual) {
-    if (dump(name, actual)) {
-      return;
-    }
     String expected = OpenAiGoldenValues.all().get(name);
     assertNotNull(expected, "missing golden entry: " + name);
     assertEquals(expected, actual, "golden mismatch: " + name);
-  }
-
-  private static boolean dump(String name, String actual) {
-    String dumpDir = System.getProperty(DUMP_DIR_PROPERTY);
-    if (dumpDir == null || dumpDir.isBlank()) {
-      return false;
-    }
-    try {
-      Path target = Path.of(dumpDir).resolve(name + ".txt");
-      Files.createDirectories(target.getParent());
-      Files.writeString(target, actual, StandardCharsets.UTF_8);
-    } catch (IOException error) {
-      throw new UncheckedIOException(error);
-    }
-    return true;
   }
 
   /** 渲染一次流的全部可观察事实：原生协议帧、规范化增量序列与完整响应。 */

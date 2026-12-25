@@ -10,10 +10,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
@@ -31,6 +35,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -49,6 +55,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** 测试意图：验证 OpenAI Chat Provider Adapter 的能力、工厂方法、类型匹配及匿名与认证模式。 */
 class OpenAiChatModelProviderUnitTest {
+
+  private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
   private HttpClient httpClient;
   private ExecutorService workerExecutor;
@@ -119,6 +127,34 @@ class OpenAiChatModelProviderUnitTest {
             "https://api.anthropic.com",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     assertThrows(IllegalArgumentException.class, () -> adapter.create(anthropicDesc));
+  }
+
+  /** variant 原生 temperature 选项进入实际发往传输的请求体。 */
+  @Test
+  void nativeOptionsReachSentRequestBody() throws Exception {
+    ScriptedSseTransport scripted = ScriptedSseTransport.events();
+    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(scripted, "sk-test");
+    ProviderRequest request =
+        new ProviderRequest(
+            modelDesc,
+            new ModelVariant(
+                "default",
+                null,
+                PromptCacheRetention.NONE,
+                new ProviderProtocolOptions("{\"temperature\":0.2}")),
+            1024,
+            "Test system instruction.",
+            List.of(
+                new ProviderMessage(
+                    ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
+            List.of(),
+            ProviderCacheControl.none());
+
+    adapter.create(descriptor).stream(request, new RecordingStreamHandler());
+
+    assertEquals(1, scripted.requests().size());
+    JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
+    assertEquals(0.2, body.path("temperature").asDouble(), 0.0001);
   }
 
   @Test

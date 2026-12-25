@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -20,7 +18,6 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAudioBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -37,22 +34,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Stream;
 
 /**
@@ -81,32 +68,6 @@ class ProviderUserProjectedMediaWireTest {
           ModelInputModality.AUDIO,
           ModelInputModality.VIDEO,
           ModelInputModality.DOCUMENT);
-
-  private ExecutorService worker;
-  private ScheduledExecutorService scheduler;
-  private HttpSseTransport transport;
-
-  @BeforeEach
-  void setUp() {
-    worker = Executors.newCachedThreadPool();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-    HttpClient client =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
-    transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
-  }
-
-  @AfterEach
-  void tearDown() {
-    if (worker != null) {
-      worker.shutdownNow();
-    }
-    if (scheduler != null) {
-      scheduler.shutdownNow();
-    }
-  }
 
   /**
    * 可被平台投影为追加 USER 消息的 (协议, 模态) 组合：TOOL 位置不支持、USER 位置支持，且模型声明该模态。
@@ -137,10 +98,8 @@ class ProviderUserProjectedMediaWireTest {
   @MethodSource("projectedCases")
   void projectedMediaCarriesRealBytesAfterToolResult(
       Protocol protocol, ModelInputModality modality, String mediaType) throws Exception {
-    ProviderAdapter adapter = adapterFor(protocol);
     byte[] body =
-        ProviderRequestEncodingSupport.encode(
-            adapter, request(modality, mediaType), descriptorFor(protocol));
+        ScriptedProvider.requestBody(descriptorFor(protocol), request(modality, mediaType));
     JsonNode json = MAPPER.readTree(body);
     String dataUri = dataUri(mediaType);
 
@@ -157,13 +116,12 @@ class ProviderUserProjectedMediaWireTest {
   @MethodSource("failClosedCases")
   void unsupportedUserMediaFailsClosedWithoutLeakingPayload(
       Protocol protocol, ModelInputModality modality, String mediaType) {
-    ProviderAdapter adapter = adapterFor(protocol);
     ProviderException error =
         assertThrows(
             ProviderException.class,
             () ->
-                ProviderRequestEncodingSupport.encode(
-                    adapter, request(modality, mediaType), descriptorFor(protocol)));
+                ScriptedProvider.requestBody(
+                    descriptorFor(protocol), request(modality, mediaType)));
 
     assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
     assertFalse(
@@ -271,15 +229,6 @@ class ProviderUserProjectedMediaWireTest {
 
   private static String dataUri(String mediaType) {
     return "data:" + mediaType + ";base64," + MEDIA_BASE64;
-  }
-
-  private ProviderAdapter adapterFor(Protocol protocol) {
-    return switch (protocol) {
-      case OPENAI_CHAT -> new OpenAiChatProviderAdapter(transport, "key");
-      case OPENAI_RESPONSES -> new OpenAiResponsesProviderAdapter(transport, "key");
-      case ANTHROPIC -> new AnthropicProviderAdapter(transport, "key");
-      case GEMINI -> new GeminiProviderAdapter(transport, "key");
-    };
   }
 
   private ProviderDescriptor descriptorFor(Protocol protocol) {

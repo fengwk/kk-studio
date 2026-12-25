@@ -4,11 +4,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * OpenAI 协议全量 wire/终态文本的基准期望值。
+ * OpenAI 协议请求体与流式终态文本的期望值表。
  *
- * <p>全部条目由基准提交 {@code b79652fa4} 的原实现生成：请求体是完整紧凑 JSON（保留字段顺序），流结果包含 增量序列、block 顺序、replay
- * metadata、用量与错误文案。重组编码器或累积器时，任何字段写入顺序、判断顺序、 默认值或错误信息的漂移都会让对应条目失配。新增场景时先在该基准上以 {@code
- * -Djmo.golden.dumpDir=<dir>} 生成取值，再把实际文本贴入本表。
+ * <p>每条值是完整期望文本：请求体保留字段顺序，流结果包含增量序列、block 顺序、replay metadata、用量与错误文案。
  */
 final class OpenAiGoldenValues {
 

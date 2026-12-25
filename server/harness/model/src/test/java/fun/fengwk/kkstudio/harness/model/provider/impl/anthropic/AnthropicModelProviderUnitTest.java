@@ -10,6 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -30,6 +33,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
@@ -53,6 +58,8 @@ import java.util.function.Predicate;
 
 /** 专门针对 AnthropicModelProvider 及其内部回调各分支状态流转的轻量单元测试。 */
 class AnthropicModelProviderUnitTest {
+
+  private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
   private ProviderDescriptor descriptor;
   private ProviderRequest request;
@@ -108,6 +115,33 @@ class AnthropicModelProviderUnitTest {
     if (sched != null) {
       sched.shutdownNow();
     }
+  }
+
+  /** 原生选项与 cache_control 缓存标记进入实际发出的请求体。 */
+  @Test
+  void nativeOptionsAndCacheMarkerReachSentRequestBody() throws Exception {
+    ScriptedSseTransport scripted = ScriptedSseTransport.events();
+    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(scripted, "sk-ant-test");
+    ProviderRequest custom =
+        new ProviderRequest(
+            request.model(),
+            new ModelVariant(
+                "default",
+                null,
+                PromptCacheRetention.SHORT,
+                new ProviderProtocolOptions("{\"temperature\":0.2}")),
+            request.outputTokens(),
+            request.systemInstruction(),
+            request.messages(),
+            request.tools(),
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, "session-limit-test"));
+
+    adapter.create(descriptor).stream(custom, new RecordingStreamHandler());
+
+    assertEquals(1, scripted.requests().size());
+    JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
+    assertEquals(0.2, body.path("temperature").asDouble(), 0.0001);
+    assertTrue(body.findValues("cache_control").size() > 0);
   }
 
   @Test

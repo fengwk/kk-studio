@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAudioBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDocumentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -42,22 +41,21 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatGoldenHarness;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesGoldenHarness;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * 守护 OpenAI 两套协议编码器与流式累积器的完整 wire/终态文本。
+ * 守护 OpenAI Chat 与 Responses 协议实际请求体和流式终态的完整文本。
  *
- * <p>期望值由基准提交 {@code b79652fa4} 的原实现生成并固化在 {@code golden/} 资源中，因此任何字段写入顺序、判断顺序、错误文案或状态赋值
- * 时机的改变都会立即失配。覆盖面归并整理必须保持不变的对外行为：工具、缓存档位、reasoning 参数、native protocolOptions 合并与 assistant
- * 回放、以及流式增量与 replay 终态。
+ * <p>锁定请求字段顺序、增量序列、block 顺序、replay metadata、用量与错误文案。
  */
 class OpenAiProviderGoldenTest {
 
@@ -146,19 +144,18 @@ class OpenAiProviderGoldenTest {
 
   private static String chatEncoding(ProviderRequest request) {
     return new String(
-        OpenAiChatGoldenHarness.encode(request, CHAT_DESCRIPTOR), StandardCharsets.UTF_8);
+        ScriptedProvider.requestBody(CHAT_DESCRIPTOR, request), StandardCharsets.UTF_8);
   }
 
   private static String responsesEncoding(ProviderRequest request) {
     return new String(
-        OpenAiResponsesGoldenHarness.encode(request, RESPONSES_DESCRIPTOR), StandardCharsets.UTF_8);
+        ScriptedProvider.requestBody(RESPONSES_DESCRIPTOR, request), StandardCharsets.UTF_8);
   }
 
   private static String chatFailure(ProviderRequest request) {
     ProviderException error =
         assertThrows(
-            ProviderException.class,
-            () -> OpenAiChatGoldenHarness.encode(request, CHAT_DESCRIPTOR));
+            ProviderException.class, () -> ScriptedProvider.requestBody(CHAT_DESCRIPTOR, request));
     return error.kind().name() + "|" + error.getMessage();
   }
 
@@ -166,40 +163,46 @@ class OpenAiProviderGoldenTest {
     ProviderException error =
         assertThrows(
             ProviderException.class,
-            () -> OpenAiResponsesGoldenHarness.encode(request, RESPONSES_DESCRIPTOR));
+            () -> ScriptedProvider.requestBody(RESPONSES_DESCRIPTOR, request));
     return error.kind().name() + "|" + error.getMessage();
   }
 
   private static String chatStream(List<String> frames) {
-    OpenAiChatGoldenHarness harness =
-        new OpenAiChatGoldenHarness(
-            chatRequest(
-                plainVariant(),
-                List.of(user("Hello")),
-                List.of(tool("lookup")),
-                ProviderCacheControl.none()),
-            CHAT_DESCRIPTOR);
+    ProviderRequest request =
+        chatRequest(
+            plainVariant(),
+            List.of(user("Hello")),
+            List.of(tool("lookup")),
+            ProviderCacheControl.none());
+    List<ServerSentEvent> sse = new ArrayList<>();
     for (String frame : frames) {
-      harness.handleData(frame);
+      sse.add(new ServerSentEvent(null, frame));
     }
-    ProviderCompletion completion = harness.finish();
-    return renderStream(List.of(), harness.events(), completion.response());
+    var handler =
+        ScriptedProvider.call(CHAT_DESCRIPTOR, request, sse.toArray(new ServerSentEvent[0]));
+    if (!handler.errors().isEmpty()) {
+      throw handler.errors().get(0);
+    }
+    return renderStream(List.of(), handler.events(), handler.completions().get(0).response());
   }
 
   private static String responsesStream(List<ObjectNode> frames) {
-    OpenAiResponsesGoldenHarness harness =
-        new OpenAiResponsesGoldenHarness(
-            responsesRequest(
-                plainVariant(),
-                List.of(user("Hello")),
-                List.of(tool("lookup")),
-                ProviderCacheControl.none()),
-            RESPONSES_DESCRIPTOR);
+    ProviderRequest request =
+        responsesRequest(
+            plainVariant(),
+            List.of(user("Hello")),
+            List.of(tool("lookup")),
+            ProviderCacheControl.none());
+    List<ServerSentEvent> sse = new ArrayList<>();
     for (ObjectNode frame : frames) {
-      harness.processEvent(frame);
+      sse.add(new ServerSentEvent(null, frame.toString()));
     }
-    ProviderCompletion completion = harness.finish();
-    return renderStream(harness.protocolEvents(), harness.events(), completion.response());
+    var handler =
+        ScriptedProvider.call(RESPONSES_DESCRIPTOR, request, sse.toArray(new ServerSentEvent[0]));
+    if (!handler.errors().isEmpty()) {
+      throw handler.errors().get(0);
+    }
+    return renderStream(List.of(), handler.events(), handler.completions().get(0).response());
   }
 
   private static ObjectNode frame(String json) {
@@ -1247,42 +1250,26 @@ class OpenAiProviderGoldenTest {
   }
 
   private static String chatStreamFailure(List<String> frames) {
-    OpenAiChatGoldenHarness harness =
-        new OpenAiChatGoldenHarness(
-            chatRequest(
-                plainVariant(),
-                List.of(user("Hello")),
-                List.of(tool("lookup")),
-                ProviderCacheControl.none()),
-            CHAT_DESCRIPTOR);
-    for (String frame : frames) {
-      harness.handleData(frame);
-    }
-    ProviderException error = assertThrows(ProviderException.class, harness::finish);
-    return error.kind().name() + "|" + error.getMessage();
+    return chatFrameFailure(frames);
   }
 
   private static String chatFrameFailure(List<String> frames) {
-    OpenAiChatGoldenHarness harness =
-        new OpenAiChatGoldenHarness(
-            chatRequest(
-                plainVariant(),
-                List.of(user("Hello")),
-                List.of(tool("lookup")),
-                ProviderCacheControl.none()),
-            CHAT_DESCRIPTOR);
-    ProviderException error = null;
+    ProviderRequest request =
+        chatRequest(
+            plainVariant(),
+            List.of(user("Hello")),
+            List.of(tool("lookup")),
+            ProviderCacheControl.none());
+    List<ServerSentEvent> sse = new ArrayList<>();
     for (String frame : frames) {
-      try {
-        harness.handleData(frame);
-      } catch (ProviderException thrown) {
-        error = thrown;
-        break;
-      }
+      sse.add(new ServerSentEvent(null, frame));
     }
-    if (error == null) {
-      error = assertThrows(ProviderException.class, harness::finish);
-    }
+    ProviderException error =
+        assertThrows(
+            ProviderException.class,
+            () ->
+                ScriptedProvider.respond(
+                    CHAT_DESCRIPTOR, request, sse.toArray(new ServerSentEvent[0])));
     return error.kind().name() + "|" + error.getMessage();
   }
 
@@ -1612,26 +1599,22 @@ class OpenAiProviderGoldenTest {
   }
 
   private static String responsesFailureOf(List<ObjectNode> frames) {
-    OpenAiResponsesGoldenHarness harness =
-        new OpenAiResponsesGoldenHarness(
-            responsesRequest(
-                plainVariant(),
-                List.of(user("Hello")),
-                List.of(tool("lookup")),
-                ProviderCacheControl.none()),
-            RESPONSES_DESCRIPTOR);
-    ProviderException error = null;
+    ProviderRequest request =
+        responsesRequest(
+            plainVariant(),
+            List.of(user("Hello")),
+            List.of(tool("lookup")),
+            ProviderCacheControl.none());
+    List<ServerSentEvent> sse = new ArrayList<>();
     for (ObjectNode frame : frames) {
-      try {
-        harness.processEvent(frame);
-      } catch (ProviderException thrown) {
-        error = thrown;
-        break;
-      }
+      sse.add(new ServerSentEvent(null, frame.toString()));
     }
-    if (error == null) {
-      error = assertThrows(ProviderException.class, harness::finish);
-    }
+    ProviderException error =
+        assertThrows(
+            ProviderException.class,
+            () ->
+                ScriptedProvider.respond(
+                    RESPONSES_DESCRIPTOR, request, sse.toArray(new ServerSentEvent[0])));
     return error.kind().name() + "|" + error.getMessage();
   }
 
@@ -1705,22 +1688,23 @@ class OpenAiProviderGoldenTest {
   /** 终止后语义事件必须拒绝：错误文案被守护。 */
   @Test
   void responsesStreamRejectsSemanticEventAfterTerminal() {
-    OpenAiResponsesGoldenHarness harness =
-        new OpenAiResponsesGoldenHarness(
-            responsesRequest(
-                plainVariant(), List.of(user("Hello")), List.of(), ProviderCacheControl.none()),
-            RESPONSES_DESCRIPTOR);
-    harness.processEvent(
-        frame(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_3\","
-                + "\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1},"
-                + "\"output\":[]}}"));
+    ProviderRequest request =
+        responsesRequest(
+            plainVariant(), List.of(user("Hello")), List.of(), ProviderCacheControl.none());
     ProviderException error =
         assertThrows(
             ProviderException.class,
             () ->
-                harness.processEvent(
-                    frame("{\"type\":\"response.output_text.delta\",\"delta\":\"x\"}")));
+                ScriptedProvider.respond(
+                    RESPONSES_DESCRIPTOR,
+                    request,
+                    new ServerSentEvent(
+                        null,
+                        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_3\","
+                            + "\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1},"
+                            + "\"output\":[]}}"),
+                    new ServerSentEvent(
+                        null, "{\"type\":\"response.output_text.delta\",\"delta\":\"x\"}")));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
     assertGolden("responses-stream-after-terminal", error.getMessage());
   }

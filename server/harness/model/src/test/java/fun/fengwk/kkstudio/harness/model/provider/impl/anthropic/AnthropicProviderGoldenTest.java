@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDocumentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -26,7 +25,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
@@ -35,7 +33,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderResponseJsonCodec;
-import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,21 +45,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 基准核对：把 Anthropic 编码器与流式累积器在代表性输入上的输出与基准提交的产物逐字节比对。
- *
- * <p>期望文件 {@code slice-baseline-anthropic.txt} 由同一份探针代码在基准提交 {@code b79652fa4} 的独立 worktree 中生成，
- * 覆盖工具、缓存控制各档位、thinking/effort、变体原生选项、图片/文档块、assistant 原生回放与工具结果，以及三组流式事件序列的终态响应、 错误顺序与增量事件序列。
- */
-class SliceBaselineProbeTest {
+/** 锁定 Anthropic 请求体与流式响应、错误和增量事件的完整 wire 文本。 */
+class AnthropicProviderGoldenTest {
 
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
   private static final String SYSTEM = "Test system instruction.";
 
   @Test
-  void matchesTheBaselineCommitOutputByteForByte() throws IOException {
+  void matchesGoldenWireOutputByteForByte() throws IOException {
     String golden;
-    try (InputStream in = getClass().getResourceAsStream("slice-baseline-anthropic.txt")) {
+    try (InputStream in = getClass().getResourceAsStream("anthropic-provider.golden.txt")) {
       golden = new String(in.readAllBytes(), StandardCharsets.UTF_8);
     }
     assertEquals(golden, dump(), "probe output");
@@ -81,9 +76,7 @@ class SliceBaselineProbeTest {
     out.append("== encoder ").append(name).append('\n');
     try {
       out.append(
-          new String(
-              new AnthropicRequestEncoder().encode(request, descriptor()).bodyUtf8Bytes(),
-              StandardCharsets.UTF_8));
+          new String(ScriptedProvider.requestBody(descriptor(), request), StandardCharsets.UTF_8));
     } catch (ProviderException error) {
       out.append("error ").append(error.kind()).append(' ').append(error.getMessage());
     }
@@ -92,45 +85,21 @@ class SliceBaselineProbeTest {
 
   private void streamCase(StringBuilder out, String name, List<String[]> events) {
     out.append("== stream ").append(name).append('\n');
-    List<String> handled = new ArrayList<>();
-    ProviderStreamBridge bridge =
-        new ProviderStreamBridge(
-            new ProviderStreamHandler() {
-              @Override
-              public void onEvent(ProviderStreamEvent event) {
-                handled.add("event " + event.getClass().getSimpleName());
-              }
-
-              @Override
-              public void onComplete(ProviderCompletion completion) {}
-
-              @Override
-              public void onError(ProviderException error) {
-                handled.add("error " + error.kind() + " " + error.getMessage());
-              }
-            });
-    AnthropicStreamAccumulator accumulator =
-        new AnthropicStreamAccumulator(plainRequest(), descriptor(), bridge);
+    List<ServerSentEvent> sse = new ArrayList<>();
     for (String[] event : events) {
-      try {
-        accumulator.handleEvent(event[0], event[1]);
-      } catch (ProviderException error) {
-        out.append("handleError ")
-            .append(error.kind())
-            .append(' ')
-            .append(error.getMessage())
-            .append('\n');
-      }
+      sse.add(new ServerSentEvent(event[0], event[1]));
     }
-    try {
-      ProviderCompletion completion = accumulator.finish();
-      out.append(new ProviderResponseJsonCodec().encode(completion.response()));
-    } catch (ProviderException error) {
-      out.append("finishError ").append(error.kind()).append(' ').append(error.getMessage());
+    RecordingStreamHandler handler =
+        ScriptedProvider.call(descriptor(), plainRequest(), sse.toArray(new ServerSentEvent[0]));
+    if (!handler.errors().isEmpty()) {
+      ProviderException error = handler.errors().get(0);
+      out.append("error ").append(error.kind()).append(' ').append(error.getMessage()).append('\n');
+    } else {
+      out.append(new ProviderResponseJsonCodec().encode(handler.completions().get(0).response()))
+          .append('\n');
     }
-    out.append('\n');
-    for (String event : handled) {
-      out.append(event).append('\n');
+    for (ProviderStreamEvent event : handler.events()) {
+      out.append("event ").append(event.getClass().getSimpleName()).append('\n');
     }
   }
 
