@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,9 +17,8 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantStdin := []byte{0, 1, 255}
 	server, err := Listen(registry, nil, func(_ context.Context, got Identity, request ExecRequest, stdout, stderr io.Writer) (ExecResult, error) {
-		if got != identity || request.Target != "target" || request.Workdir != "/work" || !bytes.Equal(request.Stdin, wantStdin) {
+		if got != identity || request.Target != "target" || request.Workdir != "/work" || !slices.Equal(request.Argv, []string{"command", "arg"}) {
 			t.Errorf("exec handler received identity=%+v request=%+v", got, request)
 		}
 		_, _ = stdout.Write([]byte("out\x00"))
@@ -33,7 +33,7 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	result, err := CallExec(context.Background(), server.Addr(), handle, ExecRequest{
-		Target: "target", Workdir: "/work", Argv: []string{"command", "arg"}, Stdin: wantStdin,
+		Target: "target", Workdir: "/work", Argv: []string{"command", "arg"},
 	}, &stdout, &stderr)
 	if err != nil {
 		t.Fatal(err)

@@ -43,7 +43,7 @@ func daemonExec(core *daemonruntime.Runtime) executionipc.ExecHandler {
 
 func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity, request executionipc.ExecRequest, stdout, stderr io.Writer) (executionipc.ExecResult, error) {
 	id := uuid.New()
-	start := &protocol.ExecStart{Workdir: request.Workdir, Argv: request.Argv, Stdin: request.Stdin}
+	start := &protocol.ExecStart{Workdir: request.Workdir, Argv: request.Argv}
 	args := []string{"start", id, request.Target, request.Workdir}
 	if !uuid.Canonical(request.Target) || transport.ValidateExecStart(id, start) != nil || protocol.ValidateExecutionArguments(string(executionipc.EnvExec), args) != nil {
 		return executionipc.ExecResult{}, executionipc.ErrInvalidArguments

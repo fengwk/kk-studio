@@ -20,7 +20,7 @@ func TestExecWireGolden(t *testing.T) {
 	lines := strings.Fields(string(data))
 	vectors := []proto.Message{
 		&protocol.ExecOpen{Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{
-			Workdir: "/x", Argv: []string{"echo", "x y"}, Stdin: []byte{0, 255},
+			Workdir: "/x", Argv: []string{"echo", "x y"},
 		}}},
 		&protocol.ExecPacket{Body: &protocol.ExecPacket_Renew{Renew: &protocol.ExecRenew{}}},
 		&protocol.ExecPacket{Body: &protocol.ExecPacket_Stdout{Stdout: []byte{0, 255}}},

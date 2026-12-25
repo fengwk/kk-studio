@@ -40,7 +40,7 @@ func TestExecForegroundMaximum(t *testing.T) {
 }
 
 // pi-base docs/tools/shell.zh-CN.md: exit code and stdout/stderr contract.
-// Output is streamed separately, with raw argv and bounded stdin, under the
+// Output is streamed separately, with raw argv and an empty stdin, under the
 // operating system supervisor. Neither inherited IPC credential is delegated.
 func TestExecManagedOutput(t *testing.T) {
 	t.Setenv(executionipc.HandleEnv, "parent-handle")
@@ -56,7 +56,7 @@ func TestExecManagedOutput(t *testing.T) {
 			grant.operationID = uuid.New()
 			var stdout, stderr bytes.Buffer
 			argument := "a b; exit 90"
-			start := &protocol.ExecStart{Workdir: grant.workdir, Stdin: []byte("data\n"), Argv: []string{
+			start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{
 				"sh", "-c", `test -z "$KK_EXECUTION_HANDLE$KK_IPC_ADDR" || exit 99; printf '%s\n' "$1"; cat; printf err >&2; exit "$2"`,
 				"fixture", argument, tc.code,
 			}}
@@ -64,7 +64,7 @@ func TestExecManagedOutput(t *testing.T) {
 			if err != nil || result.GetState() != protocol.ExecOutcome_EXITED || result.GetExitCode() != tc.want {
 				t.Fatalf("exec result = %v, %v; want exit %d", result, err, tc.want)
 			}
-			if stdout.String() != argument+"\ndata\n" || stderr.String() != "err" {
+			if stdout.String() != argument+"\n" || stderr.String() != "err" {
 				t.Fatalf("stdout %q, stderr %q", stdout.String(), stderr.String())
 			}
 		})

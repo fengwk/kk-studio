@@ -378,6 +378,7 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 		}
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_TERMINATED}
 	}
+	_ = process.Stdin().Close() // The command reads an empty stdin.
 
 	var readers sync.WaitGroup
 	var writes sync.Mutex
@@ -413,13 +414,6 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 			}
 		})
 	}
-	readers.Go(func() {
-		defer process.Stdin().Close()
-		if len(start.Stdin) != 0 {
-			// A command is allowed to exit without consuming all of stdin.
-			_, _ = process.Stdin().Write(start.Stdin)
-		}
-	})
 	pipesDone := make(chan struct{})
 	go func() { readers.Wait(); close(pipesDone) }()
 	select {
@@ -440,7 +434,6 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 	}
 	// Even if convergence failed, do not leave pipe consumers behind.
 	cancel()
-	_ = process.Stdin().Close()
 	_ = process.Stdout().Close()
 	_ = process.Stderr().Close()
 	<-pipesDone
