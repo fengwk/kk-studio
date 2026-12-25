@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.UUID;
 
 class LocalStepProtocolTest {
@@ -28,6 +29,51 @@ class LocalStepProtocolTest {
     }
     assertThrows(
         LocalStepProtocol.ProtocolException.class, () -> LocalStepProtocol.invocationId(null, "a"));
+  }
+
+  @Test
+  void replacesNulInTextAndFreePayloadStringsAndKeys() {
+    var text =
+        LocalStepProtocol.decode(
+            "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"text\",\"step\":1,\"text\":\"a\\u0000b\"}");
+    assertEquals("a\uFFFDb", ((LocalStepFrame.Text) text).text());
+    var tool =
+        LocalStepProtocol.decode(
+            "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"tool\",\"step\":1,\"callId\":\"c\",\"tool\":\"t\\u0000x\",\"state\":\"started\",\"action\":{\"kind\":\"other\",\"command\":\"cmd\\u0000\",\"paths\":[\"p\\u0000q\"]},\"input\":\"{\\\"id\\u0000key\\\":\\\"a\\u0000b\\\"}\",\"output\":{\"text\":\"o\\u0000\",\"images\":0,\"other\":0,\"truncated\":false,\"bytes\":1}}");
+    assertEquals("t\uFFFDx", ((LocalStepFrame.Tool) tool).tool());
+    assertEquals("cmd\uFFFD", ((LocalStepFrame.Tool) tool).action().command());
+    assertEquals(List.of("p\uFFFDq"), ((LocalStepFrame.Tool) tool).action().paths());
+    assertEquals("{\"id\uFFFDkey\":\"a\uFFFDb\"}", ((LocalStepFrame.Tool) tool).input());
+    assertEquals("o\uFFFD", ((LocalStepFrame.Tool) tool).output().text());
+    var question =
+        LocalStepProtocol.decode(
+            "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"question\",\"requestId\":\"q\",\"question\":{\"questions\":[{\"id\":\"i\\u0000\",\"question\":\"Q\\u0000?\",\"header\":\"H\\u0000\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false,\"options\":[{\"label\":\"L\\u0000\",\"description\":\"D\\u0000\"}]}]}}");
+    assertEquals(
+        "{\"questions\":[{\"id\":\"i\uFFFD\",\"question\":\"Q\uFFFD?\",\"header\":\"H\uFFFD\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false,\"options\":[{\"label\":\"L\uFFFD\",\"description\":\"D\uFFFD\"}]}]}",
+        ((LocalStepFrame.Question) question).questionJson());
+  }
+
+  @Test
+  void rejectsNulOnlyInProtocolIdentifierFields() {
+    for (String invalid :
+        new String[] {
+          "{\"streamEpoch\":\"e\\u0000\",\"seq\":1,\"type\":\"resumed\"}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"input\",\"requestId\":\"r\\u0000\"}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"tool\",\"step\":1,\"callId\":\"c\\u0000\",\"state\":\"started\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"}}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"job\",\"job\":{\"jobId\":\"j\\u0000\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"job\",\"job\":{\"jobId\":\"j\",\"callId\":\"c\\u0000\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"session\",\"nativeSessionId\":\"n\\u0000\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":true,\"stopJob\":true}}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"question\",\"requestId\":\"q\\u0000\",\"question\":{\"questions\":[{\"id\":\"i\",\"question\":\"Q\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}}"
+        }) {
+      assertThrows(
+          LocalStepProtocol.ProtocolException.class,
+          () -> LocalStepProtocol.decode(invalid),
+          invalid);
+    }
+    var freeData =
+        LocalStepProtocol.decode(
+            "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"question\",\"requestId\":\"q\",\"question\":{\"questions\":[{\"id\":\"i\\u0000\",\"question\":\"Q\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}}");
+    assertTrue(((LocalStepFrame.Question) freeData).questionJson().contains("i\uFFFD"));
   }
 
   @Test

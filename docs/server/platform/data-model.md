@@ -436,7 +436,7 @@ block-beta
 | `nonce_hash` | `char(64)` | `NOT NULL` | 回调防重放 nonce 的 SHA-256 摘要 |
 | `config_version` | `bigint` | `NOT NULL` | 发起授权时的配置版本号 |
 | `region` | `varchar(64)` | `NOT NULL` | 授权目标区域 |
-| `expires_at` | `timestamptz(3)` | `NOT NULL` | 授权尝试过期时刻 |
+| `expires_at` | `timestamptz(3)` | `NOT NULL`，CHECK 晚于 created_at | 授权尝试过期时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 发起时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
@@ -680,8 +680,7 @@ block-beta
 | `agent_id` | `uuid` | `NOT NULL` | 复用指纹：Agent ID |
 | `environment_id` | `uuid` | `NOT NULL` | 复用指纹：目标环境 ID |
 | `cwd` | `text` | `NOT NULL` | 复用指纹：绝对工作目录 |
-| `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime 类型，取值受 接入目录 约束 |
-| `preparation` | `jsonb` | `NOT NULL` | 准入准备结果：运行时设置、版本、能力、平台提示词、技能提示词 |
+| `preparation` | `jsonb` | `NOT NULL` | 准入准备结果：运行时设置（含 Runtime 类型）、版本、能力、平台提示词与技能提示词 |
 | `config_hash` | `char(64)` | `NOT NULL` | 复用指纹：准入准备结果与执行选择的规范摘要 |
 | `last_head_entry_id` | `uuid` | 可空 | 上一轮结束时的历史头节点 ID；与 native_session_id 同时为空或同时非空 |
 | `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）；与 last_head_entry_id 同时为空或同时非空 |
@@ -702,11 +701,11 @@ block-beta
 | `last_step_entry_id` | `uuid` | 可空 | 最近一个已关闭步骤的 TURN_END 条目 ID |
 | `environment_id` | `uuid` | `NOT NULL` | 目标环境 ID |
 | `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验 |
-| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志，包含字符串化的步骤检查点 checkpoint、同事务维护的 waiting 布尔值与交互回执 |
+| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执 |
 | `daemon_instance_id` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID |
 | `route_generation` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID |
-| `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID |
-| `stream_epoch` | `text` | 可空 | 当前事件流代次 |
+| `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID，检查点不重复保存 |
+| `stream_epoch` | `text` | 可空 | 已提交事件流代次 |
 | `event_cursor` | `bigint` | 可空 | 已持久化并 ACK 的最新事件游标 |
 | `start_status` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录） |
 | `terminal_status` | `varchar(16)` | 可空 | 回合终态结论 |

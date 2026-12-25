@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryWriter;
-import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;
 import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
 import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
 import fun.fengwk.kkstudio.harness.local.LocalStepProjector;
@@ -166,7 +165,7 @@ final class LocalTurnWork {
     return binding != null
         && snapshot.state() == State.RUNNING
         && route.instance().equals(turn.daemonInstanceId())
-        && LocalRuntimeEvidence.from(binding).steer(data.path("sessionCapabilities"));
+        && binding.evidence().steer(data.path("sessionCapabilities"));
   }
 
   boolean stopped() {
@@ -207,9 +206,8 @@ final class LocalTurnWork {
   }
 
   LocalStepCheckpoint checkpoint() {
-    return data.has("checkpoint")
-        ? LocalStepCheckpoint.fromJson(data.path("checkpoint").asString())
-        : LocalStepCheckpoint.initial();
+    return LocalStepCheckpoint.fromJournal(
+        data, turn.terminalStatus() != null, turn.nativeSessionId());
   }
 
   LocalStepProjector projector() {
@@ -252,8 +250,7 @@ final class LocalTurnWork {
         }
       }
     }
-    data.put("checkpoint", projection.checkpoint().toJson());
-    data.put("waiting", projection.checkpoint().waiting());
+    projection.checkpoint().writeTo(data);
     if (projection.checkpoint().ended()) {
       data.remove("jobStops");
       data.remove("jobStopAttempts");

@@ -46,7 +46,12 @@ class LocalRecordedScenariosTest {
       var y = projector.apply(b, frame);
       assertEquals(x, y);
       a = x.checkpoint();
-      b = LocalStepCheckpoint.fromJson(y.checkpoint().toJson());
+      var reloaded = y.checkpoint();
+      b =
+          LocalStepCheckpoint.fromJson(
+              reloaded.toJson(),
+              reloaded.ended(),
+              reloaded.nativeSession() == null ? null : reloaded.nativeSession().nativeSessionId());
       assertEquals(a, b);
       assertEquals(LocalStepView.from(a), LocalStepView.from(b));
       actions.addAll(x.actions());

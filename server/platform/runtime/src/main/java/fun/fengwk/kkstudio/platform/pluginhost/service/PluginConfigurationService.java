@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -172,14 +173,11 @@ public final class PluginConfigurationService {
           configurations.insertIfMissing(
               ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
           long version = lockConfiguration(ownerUserId, pluginId).version();
+          Instant now = clock.instant();
           authAttempts.replace(
               new PluginAuthAttemptRow(
-                  ownerUserId,
-                  pluginId,
-                  nonceHash,
-                  version,
-                  region,
-                  clock.instant().plus(AUTH_ATTEMPT_TTL)));
+                  ownerUserId, pluginId, nonceHash, version, region, now.plus(AUTH_ATTEMPT_TTL)),
+              now);
         });
   }
 

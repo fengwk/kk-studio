@@ -43,7 +43,7 @@ public class LocalRuntimeCapabilityProjection {
           if (binding == null) {
             return null;
           }
-          LocalRuntimeEvidence evidence = LocalRuntimeEvidence.from(binding);
+          LocalRuntimeEvidence evidence = binding.evidence();
           JsonNode session =
               local.openTurns(thread.id()).stream()
                   .filter(turn -> turn.endEntryId() == null)

@@ -292,6 +292,26 @@ class TurnPreparationTest {
     assertEquals(appendPrompt, compactionPrepared.localSkillsPrompt());
     verify(hostQueries, times(2))
         .agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true);
+
+    var nulSkill =
+        new HostAgentContext.Skill("review", "Review\u0000changes", "/skills/review/SKILL.md");
+    when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
+        .thenReturn(new HostAgentContext(List.of(nulSkill), List.of()));
+    TurnPreparation.Prepared replaced = preparation.prepare(selection);
+    String replacedFrozen;
+    TransactionSynchronizationManager.setActualTransactionActive(true);
+    try {
+      replacedFrozen = preparation.freeze(replaced, selection);
+    } finally {
+      TransactionSynchronizationManager.setActualTransactionActive(false);
+    }
+    var replacedLocal = HarnessJson.STRICT_DECIMAL.readTree(replacedFrozen).required("local");
+    assertEquals(
+        SkillsPrompt.local(
+            List.of(
+                new HostAgentContext.Skill(
+                    "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),
+        replacedLocal.required("skillsPrompt").asString());
     plugins.close();
   }
 

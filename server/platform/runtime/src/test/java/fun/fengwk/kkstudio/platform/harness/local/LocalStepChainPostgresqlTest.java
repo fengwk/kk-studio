@@ -553,8 +553,11 @@ class LocalStepChainPostgresqlTest {
                         TurnEndReason.USER_STOP);
             thread = written.thread();
             var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
-            data.put("checkpoint", frozen.toJson());
+            frozen.writeTo(data);
             privateStore(tx).journal(runId, data.toString());
+            if (frozen.nativeSession() != null) {
+              setNativeSessionId(tx, runId, frozen.nativeSession().nativeSessionId());
+            }
             var path = tx.entries().loadPath(thread.headEntryId());
             var reason = waiting ? TurnEndReason.ACCESS_REVOKED : TurnEndReason.USER_STOP;
             driver.stop(thread, path, null, DriverCommits.of(tx, "local"), request, reason);
@@ -562,12 +565,12 @@ class LocalStepChainPostgresqlTest {
             assertEquals("CANCELLED", ended.terminalStatus());
             assertTrue(
                 HarnessJson.STRICT_DECIMAL.readTree(ended.journal()).path("stop").asBoolean());
+            var endedJournal = HarnessJson.STRICT_DECIMAL.readTree(ended.journal());
+            assertTrue(endedJournal.path("checkpoint").isObject());
+            assertFalse(endedJournal.has("waiting"));
             assertTrue(
-                LocalStepCheckpoint.fromJson(
-                        HarnessJson.STRICT_DECIMAL
-                            .readTree(ended.journal())
-                            .path("checkpoint")
-                            .asString())
+                LocalStepCheckpoint.fromJournal(
+                        endedJournal, ended.terminalStatus() != null, ended.nativeSessionId())
                     .ended());
             var current =
                 tx.entries().loadPath(tx.threads().find(thread.id()).orElseThrow().headEntryId());
@@ -622,14 +625,34 @@ class LocalStepChainPostgresqlTest {
           tx.threads().update(thread.advanceHead(end, tx.now()));
           privateStore(tx).lock(runId).orElseThrow();
           privateStore(tx).closeStep(runId, end);
-          privateStore(tx).journal(runId, "{\"waiting\":true}");
+          privateStore(tx)
+              .journal(
+                  runId, "{\"waiting\":true,\"checkpoint\":{\"waiting\":false},\"stop\":false}");
           return null;
         });
     var jdbc = jdbc();
     var client = JdbcClient.create(jdbc);
+    var activeRoots = new LocalActiveRoots(client);
+    assertTrue(
+        notWaiting(client, activeRoots, seed.threadId()),
+        "top-level waiting must not drive live waiting detection");
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          privateStore(tx).lock(runId).orElseThrow();
+          var data =
+              (ObjectNode)
+                  HarnessJson.STRICT_DECIMAL.readTree(
+                      privateStore(tx).find(runId).orElseThrow().journal());
+          data.put("waiting", false);
+          data.withObjectProperty("checkpoint").put("waiting", true);
+          privateStore(tx).journal(runId, data.toString());
+          return null;
+        });
+    assertFalse(notWaiting(client, activeRoots, seed.threadId()));
     jdbc.update(
         "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
-    var drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
+    var drivers = List.of(new BuiltinActiveRoots(client), activeRoots);
     var liveJobs = new LiveJobThreads(drivers);
     var accounts =
         new HarnessAccountEligibility(client, new StudioUserLock(client), drivers, liveJobs);
@@ -638,6 +661,11 @@ class LocalStepChainPostgresqlTest {
         new HarnessRevocationQuery(client, liveJobs)
             .select(RevokedDependencies.account(seed.actor(), List.of()));
     assertTrue(selected.roots().contains(seed.threadId()));
+  }
+
+  private static boolean notWaiting(JdbcClient client, LocalActiveRoots roots, UUID threadId) {
+    return client.sql(roots.waitingThreadsSql()).query(UUID.class).list().stream()
+        .noneMatch(threadId::equals);
   }
 
   private static final class RecordingConnection implements Connection {

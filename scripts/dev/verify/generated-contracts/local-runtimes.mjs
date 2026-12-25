@@ -65,9 +65,9 @@ ${ids.map(id => `          "${id}"`).join(',\n')});
 
 if (check) {
   const sql = readFileSync(resolve(root, 'server/schema/src/main/resources/db/migration/V1__schema.sql'), 'utf8')
-  const checkList = sql.match(/create table local_thread_binding\s*\([^;]*?check\s*\(runtime in\s*\(([^)]+)\)/i)?.[1]
+  const checkList = sql.match(/create table agent\s*\([^;]*?check\s*\(runtime in\s*\(([^)]+)\)/i)?.[1]
   const allowed = checkList?.split(',').map(token => token.trim()).sort()
   if (!allowed || allowed.join(',') !== ids.map(id => `'${id}'`).sort().join(',')) {
-    throw new Error('local_thread_binding.runtime must accept exactly the reviewed local runtime IDs')
+    throw new Error('agent.runtime must accept exactly the reviewed local runtime IDs')
   }
 }

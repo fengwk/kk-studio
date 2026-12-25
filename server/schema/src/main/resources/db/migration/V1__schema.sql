@@ -1446,7 +1446,7 @@ create table agent (
     variant           text,
     tools             text[]          not null default '{}',
     use_project_skills boolean        not null default false,
-    runtime           text,
+    runtime           text            constraint ck_agent_runtime check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
     runtime_model     text,
     effort            text,
     native_agent      text,
@@ -1768,6 +1768,7 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64),
+    constraint ck_plugin_auth_attempt_expiry_order check (expires_at > created_at),
     constraint ck_plugin_auth_attempt_time_order check (updated_at >= created_at)
 );
 
@@ -1867,7 +1868,6 @@ create table local_thread_binding (
     agent_id            uuid            not null,
     environment_id      uuid            not null,
     cwd                 text            not null check (btrim(cwd) <> ''),
-    runtime             varchar(16)     not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
     preparation         jsonb           not null check (jsonb_typeof(preparation) = 'object'),
     config_hash         char(64)        not null check (config_hash ~ '^[0-9a-f]{64}$'),
     last_head_entry_id  uuid,
@@ -1896,8 +1896,7 @@ comment on column local_thread_binding.actor_user_id is '复用指纹：执行�
 comment on column local_thread_binding.agent_id is '复用指纹：Agent ID';
 comment on column local_thread_binding.environment_id is '复用指纹：目标环境 ID';
 comment on column local_thread_binding.cwd is '复用指纹：绝对工作目录';
-comment on column local_thread_binding.runtime is '原生 Runtime 类型，取值受 接入目录 约束';
-comment on column local_thread_binding.preparation is '准入准备结果：运行时设置、版本、能力、平台提示词、技能提示词';
+comment on column local_thread_binding.preparation is '准入准备结果：运行时设置（含 Runtime 类型）、版本、能力、平台提示词与技能提示词';
 comment on column local_thread_binding.config_hash is '复用指纹：准入准备结果与执行选择的规范摘要';
 comment on column local_thread_binding.last_head_entry_id is '上一轮结束时的历史头节点 ID；与 native_session_id 同时为空或同时非空';
 comment on column local_thread_binding.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）；与 last_head_entry_id 同时为空或同时非空';
@@ -1976,11 +1975,11 @@ comment on column local_turn_execution.turn_end_entry_id is '结算落盘的 TUR
 comment on column local_turn_execution.last_step_entry_id is '最近一个已关闭步骤的 TURN_END 条目 ID';
 comment on column local_turn_execution.environment_id is '目标环境 ID';
 comment on column local_turn_execution.plan is '不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验';
-comment on column local_turn_execution.journal is '可变执行日志，包含字符串化的步骤检查点 checkpoint、同事务维护的 waiting 布尔值与交互回执';
+comment on column local_turn_execution.journal is '可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执';
 comment on column local_turn_execution.daemon_instance_id is '无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID';
 comment on column local_turn_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
-comment on column local_turn_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID';
-comment on column local_turn_execution.stream_epoch is '当前事件流代次';
+comment on column local_turn_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID，检查点不重复保存';
+comment on column local_turn_execution.stream_epoch is '已提交事件流代次';
 comment on column local_turn_execution.event_cursor is '已持久化并 ACK 的最新事件游标';
 comment on column local_turn_execution.start_status is '启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录）';
 comment on column local_turn_execution.terminal_status is '回合终态结论';

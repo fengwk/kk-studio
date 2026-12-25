@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -336,7 +337,6 @@ class LocalNativeBindingTest {
             id(5),
             id(8),
             "/work",
-            "claude",
             preparation,
             configHash,
             rootId,
@@ -403,7 +403,6 @@ class LocalNativeBindingTest {
             id(5),
             id(8),
             "/work",
-            "claude",
             preparation,
             configHash,
             id(99),
@@ -473,7 +472,14 @@ class LocalNativeBindingTest {
             List.of(),
             head,
             0);
-    String preparation = "{\"append\":\"" + appendPrompt + "\",\"reminder\":\"" + reminder + "\"}";
+    String preparation =
+        "{\"local\":{\"runtimeVersion\":\"1\",\"runtimeCapabilities\":{},"
+            + "\"platformPrompt\":\""
+            + reminder
+            + "\",\"skillsPrompt\":\""
+            + appendPrompt
+            + "\",\"settings\":{\"runtime\":\"claude\",\"model\":null,"
+            + "\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
     return new Binding(
         threadId,
         id(2),
@@ -481,7 +487,6 @@ class LocalNativeBindingTest {
         agent.agentId(),
         identity.placement().environmentId(),
         identity.placement().cwd(),
-        "claude",
         preparation,
         appendPrompt + ":" + reminder,
         head,
@@ -519,7 +524,7 @@ class LocalNativeBindingTest {
   void sessionReuseRequiresEveryBindingDimension() {
     Binding previous = binding(-1);
     assertTrue(LocalAgentDriver.matches(previous, binding(-1)));
-    for (int dimension = 0; dimension < 9; dimension++) {
+    for (int dimension = 0; dimension < 8; dimension++) {
       assertFalse(LocalAgentDriver.matches(previous, binding(dimension)), "dimension " + dimension);
     }
   }
@@ -532,11 +537,50 @@ class LocalNativeBindingTest {
         id(changedDimension == 3 ? 2 : 1),
         id(changedDimension == 4 ? 2 : 1),
         changedDimension == 5 ? "/other" : "/work",
-        changedDimension == 6 ? "other-runtime" : "runtime",
-        "preparation",
-        changedDimension == 7 ? "other-config-hash" : "config-hash",
-        id(changedDimension == 8 ? 2 : 1),
+        localPreparation("claude"),
+        changedDimension == 6 ? "other-config-hash" : "config-hash",
+        id(changedDimension == 7 ? 2 : 1),
         "native-session");
+  }
+
+  @Test
+  void bindingRuntimeDerivesFromPreparationAndDifferentRuntimeCannotResume() {
+    String claude = localPreparation("claude");
+    String pi = localPreparation("pi");
+    String claudeHash = LocalAgentDriver.configHash(claude, null);
+    String piHash = LocalAgentDriver.configHash(pi, null);
+    assertNotEquals(claudeHash, piHash);
+    Binding previous = bindingWith(claude, claudeHash);
+    Binding next = bindingWith(pi, piHash);
+
+    assertEquals("claude", previous.runtime());
+    assertEquals("pi", next.runtime());
+    assertEquals(next.runtime(), next.evidence().runtime());
+    assertFalse(LocalAgentDriver.matches(previous, next));
+  }
+
+  private static Binding bindingWith(String preparation, String configHash) {
+    return new Binding(
+        id(1),
+        id(2),
+        id(4),
+        id(5),
+        id(8),
+        "/work",
+        preparation,
+        configHash,
+        id(3),
+        "native-session");
+  }
+
+  private static String localPreparation(String runtime) {
+    return "{\"local\":{\"environmentId\":\""
+        + id(8)
+        + "\",\"runtimeVersion\":\"1\",\"runtimeCapabilities\":{},"
+        + "\"platformPrompt\":\"platform\",\"skillsPrompt\":\"\","
+        + "\"settings\":{\"runtime\":\""
+        + runtime
+        + "\",\"model\":null,\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
   }
 
   private static UUID id(long value) {

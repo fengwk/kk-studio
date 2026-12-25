@@ -181,6 +181,14 @@ class SystemSettingsCodecTest {
     assertEquals(
         "backendNetwork.noProxyHosts is required",
         assertThrows(IllegalArgumentException.class, () -> codec.fromDto(dto)).getMessage());
+    dto.getBackendNetwork().setNoProxyHosts("");
+    dto.getBackendNetwork().setAllowedPrivateDestinations(null);
+    assertEquals(
+        "backendNetwork.allowedPrivateDestinations is required",
+        assertThrows(IllegalArgumentException.class, () -> codec.fromDto(dto)).getMessage());
+    dto.getBackendNetwork().setAllowedPrivateDestinations("");
+    assertEquals(
+        new SystemSettings.BackendNetwork(null, "", ""), codec.fromDto(dto).backendNetwork());
     dto.setBackendNetwork(null);
     assertEquals(
         "backendNetwork is required",
@@ -395,7 +403,7 @@ class SystemSettingsCodecTest {
             SystemSettingsTestFixture.DEFAULT.tool(),
             SystemSettingsTestFixture.DEFAULT.aiRuntime(),
             SystemSettingsTestFixture.DEFAULT.environment(),
-            new SystemSettings.BackendNetwork(null, "localhost,127.*,::1"),
+            new SystemSettings.BackendNetwork(null, "localhost,127.*,::1", ""),
             SystemSettingsTestFixture.DEFAULT.storageMedia(),
             SystemSettingsTestFixture.DEFAULT.mux(),
             SystemSettingsTestFixture.DEFAULT.advanced());

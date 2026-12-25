@@ -29,7 +29,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 | `aiRuntime` | 模型 HTTP 重试状态码（默认 `[408,429,500,502,503,504]`）、重试退避、压缩保留 token 与子代理并发限额 |
 | `tool` | `maxOutputMib`（默认 **16**，范围 `1–100`）、模型网关忙载重试间隔与部署级默认工具权限规则 |
 | `environment` | Daemon 心跳超时（默认 **60000 ms**）等运行时阈值 |
-| `backendNetwork` | 私网白名单 `allowedPrivateDestinations`（精确主机名或 CIDR）、无认证代理 `proxyUrl` 与 `noProxyHosts`（默认 `localhost,127.*,::1`） |
+| `backendNetwork` | 私网白名单 `allowedPrivateDestinations`（必填，空串表示无白名单；精确主机名或 CIDR）、无认证代理 `proxyUrl` 与 `noProxyHosts`（默认 `localhost,127.*,::1`） |
 | `storageMedia` | 上传过期秒数、S3 预签名有效期、图片输入档位（默认 `1080P`）、单请求最多图片数（默认 **20**）与画布媒体预算 |
 | `mux` | `stunUrls`（最多 16 个，默认 `stun:stun.cloudflare.com:3478`，空数组禁用公网 STUN）；服务端 X25519 私钥仅内部持有 |
 | `advanced` | 浏览器事件队列容量（默认 **512**）等高级运行参数 |

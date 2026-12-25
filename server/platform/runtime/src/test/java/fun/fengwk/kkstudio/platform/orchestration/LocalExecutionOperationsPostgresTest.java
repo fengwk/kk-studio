@@ -90,9 +90,9 @@ class LocalExecutionOperationsPostgresTest {
                     null,
                     null);
             var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
-            data.put("checkpoint", checkpoint.toJson());
-            data.put("waiting", waiting);
+            checkpoint.writeTo(data);
             privateStore(tx).journal(run, data.toString());
+            setNativeSessionId(tx, run, "native");
             return null;
           });
       var operations =

@@ -164,10 +164,6 @@ public record SystemSettings(
   public record BackendNetwork(
       String proxyUrl, String noProxyHosts, String allowedPrivateDestinations) {
 
-    public BackendNetwork(String proxyUrl, String noProxyHosts) {
-      this(proxyUrl, noProxyHosts, "");
-    }
-
     public BackendNetwork {
       if (proxyUrl != null && proxyUrl.length() > 2048) {
         throw new IllegalArgumentException(
@@ -180,8 +176,9 @@ public record SystemSettings(
         throw new IllegalArgumentException(
             "backendNetwork.noProxyHosts must not exceed 4096 characters");
       }
-      allowedPrivateDestinations =
-          allowedPrivateDestinations == null ? "" : allowedPrivateDestinations;
+      if (allowedPrivateDestinations == null) {
+        throw new IllegalArgumentException("backendNetwork.allowedPrivateDestinations is required");
+      }
       if (allowedPrivateDestinations.length() > 4096) {
         throw new IllegalArgumentException(
             "backendNetwork.allowedPrivateDestinations must not exceed 4096 characters");

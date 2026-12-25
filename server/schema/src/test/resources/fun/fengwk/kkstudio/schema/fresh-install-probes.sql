@@ -267,6 +267,10 @@ select pg_temp.rejects('Agent launch arguments cannot contain null elements',
     $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime,launch_args)
       values(pg_temp.uid(33),pg_temp.uid(1),'null-arg','local',pg_temp.uid(43),'claude',array[null])$$,
     '23514','ck_agent_launch_args_no_null');
+select pg_temp.rejects('Agent runtime uses only reviewed runtime IDs',
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime)
+      values(pg_temp.uid(33),pg_temp.uid(1),'bad-runtime','local',pg_temp.uid(43),'unknown')$$,
+    '23514','ck_agent_runtime');
 insert into agent(id, owner_user_id, name, driver, default_model_id, variant, tools, deleted_at) values
     (pg_temp.uid(35), pg_temp.uid(1), 'deleted-builtin', 'builtin', null, 'default', array['read'], current_timestamp);
 insert into agent(id, owner_user_id, name, driver, environment_id, runtime, launch_args, deleted_at) values
@@ -347,6 +351,10 @@ select pg_temp.rejects('plugin auth attempt plugin id uses plugin format',
     $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
       values(pg_temp.uid(2),'Bad_Plugin',repeat('b',64),1,'CN',now()+interval '10 minutes')$$,
     '23514','ck_plugin_auth_attempt_plugin_id');
+select pg_temp.rejects('plugin auth attempt expires after creation',
+    $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,created_at,expires_at)
+      values(pg_temp.uid(2),'probe.plugin.two',repeat('c',64),1,'CN',now(),now())$$,
+    '23514','ck_plugin_auth_attempt_expiry_order');
 
 -- A shared asset is valid only when its owner is the member recorded as sharer.
 insert into chat_space(id,title,default_for_user_id) values(pg_temp.uid(50),'Probe space',pg_temp.uid(1));

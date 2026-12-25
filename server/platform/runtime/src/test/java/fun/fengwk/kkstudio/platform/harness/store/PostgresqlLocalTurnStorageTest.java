@@ -775,7 +775,6 @@ class PostgresqlLocalTurnStorageTest {
                       target.identity().agent().agentId(),
                       env.value(),
                       "/fixture",
-                      "claude",
                       localPreparation(env),
                       "0".repeat(64),
                       fixture.start(),
@@ -1190,6 +1189,25 @@ class PostgresqlLocalTurnStorageTest {
         answerService
             .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
             .status());
+    var reordered =
+        HarnessJson.STRICT_DECIMAL.readTree(
+            "{\"answers\":{\"name\":{\"text\":\"fixture\"}},\"kind\":\"answered\"}");
+    assertEquals(
+        Status.PENDING,
+        answerService
+            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), reordered)
+            .status());
+    var storedAttempt =
+        HarnessJson.STRICT_DECIMAL
+            .readTree(
+                jdbc.queryForObject(
+                    "select journal::text from local_turn_execution where id = ?",
+                    String.class,
+                    turnId))
+            .path("answerAttempts")
+            .path(requestId.toString());
+    assertTrue(storedAttempt.path("answerJson").isObject());
+    assertEquals(response, storedAttempt.path("answerJson"));
     var requestConflict =
         assertThrows(
             DomainException.class,
@@ -1220,7 +1238,9 @@ class PostgresqlLocalTurnStorageTest {
     Answer firstAnswer = journal.prepare(claim, route).answer();
     assertEquals(requestId, firstAnswer.requestId());
     assertEquals(question.questionId(), firstAnswer.questionId());
-    assertEquals(response, HarnessJson.STRICT_DECIMAL.readTree(firstAnswer.answerJson()));
+    assertEquals(
+        "{\"answers\":{\"name\":{\"text\":\"fixture\"}},\"kind\":\"answered\"}",
+        firstAnswer.answerJson());
     journal.beforeControl(claim, route, firstAnswer);
     var unknownQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), unknownQuestion.interactionId());

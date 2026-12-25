@@ -178,7 +178,6 @@ public final class LocalTurnStoreTestSupport {
                       agent,
                       env.value(),
                       "/fixture",
-                      "claude",
                       preparationJson,
                       configHash,
                       null,
@@ -209,6 +208,15 @@ public final class LocalTurnStoreTestSupport {
 
   public static LocalTurnStore privateStore(HarnessStore.Transaction tx) {
     return tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
+  }
+
+  public static void setNativeSessionId(
+      HarnessStore.Transaction tx, UUID runId, String nativeSessionId) {
+    ((PostgresqlHarnessTransaction) tx)
+        .updateJdbc(
+            "update local_turn_execution set native_session_id = ? where id = ?",
+            nativeSessionId,
+            runId);
   }
 
   public record Seed(UUID threadId, UUID start, UUID input, UUID actor) {}

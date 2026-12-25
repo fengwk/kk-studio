@@ -49,13 +49,11 @@ final class LocalAnswerJournal {
   }
 
   LocalAnswerReceiptDTO admit(UUID id, String question, String digest, String body) {
-    journal
-        .withObjectProperty(ATTEMPTS)
-        .putObject(id.toString())
-        .put("questionId", question)
-        .put("digest", digest)
-        .put("answerJson", body)
-        .put("status", Status.PENDING.name());
+    var attempt = journal.withObjectProperty(ATTEMPTS).putObject(id.toString());
+    attempt.put("questionId", question);
+    attempt.put("digest", digest);
+    attempt.set("answerJson", HarnessJson.STRICT_DECIMAL.readTree(body));
+    attempt.put("status", Status.PENDING.name());
     journal.put(CURRENT, id.toString());
     return receipt(id);
   }
@@ -80,8 +78,16 @@ final class LocalAnswerJournal {
     return new Answer(
         UUID.fromString(id),
         attempt.required("questionId").asString(),
-        attempt.required("answerJson").asString(),
+        serializeAnswer(attempt.required("answerJson")),
         offered);
+  }
+
+  private static String serializeAnswer(JsonNode answer) {
+    try {
+      return HarnessJson.STRICT_DECIMAL.writeValueAsString(HarnessJson.canonicalTree(answer));
+    } catch (JacksonException error) {
+      throw new IllegalStateException("Invalid stored Local answer JSON", error);
+    }
   }
 
   boolean offer(Answer answer) {

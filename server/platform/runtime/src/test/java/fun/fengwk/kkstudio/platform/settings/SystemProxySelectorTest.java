@@ -157,6 +157,6 @@ class SystemProxySelectorTest {
   }
 
   private static SystemSettings.BackendNetwork network(String proxyUrl, String noProxyHosts) {
-    return new SystemSettings.BackendNetwork(proxyUrl, noProxyHosts);
+    return new SystemSettings.BackendNetwork(proxyUrl, noProxyHosts, "");
   }
 }

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
@@ -14,7 +15,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Immutable bounded projection state. Closed steps are never retained. */
+/**
+ * Immutable bounded projection state. Closed steps are never retained.
+ *
+ * <p>{@code streamEpoch} and {@code lastSeq} are the last projected frame coordinates used for
+ * duplicate and gap detection; the row's {@code stream_epoch} and {@code event_cursor} columns
+ * track the acknowledged event stream and also advance for non-frame events such as EXIT, so the
+ * two lifecycles are deliberately distinct. {@code nativeSession} stores the handshake frame's
+ * model, effort and capabilities but not its session ID; the ID is stored once in {@code
+ * local_turn_execution.native_session_id} and assembled on load. The journal's {@code
+ * sessionCapabilities} is the effective capability record that may later be downgraded by a
+ * rejected steer. {@code ended} is derived from {@code local_turn_execution.terminal_status} when
+ * loading and is not stored in the journal; {@code waiting} lives only in the checkpoint and drives
+ * waiting-thread detection. {@code question} is the projection-active question, cleared by the next
+ * step content or finish; the journal's top-level {@code question} is the interaction record
+ * cleared by the answer, observation, or stop lifecycle. {@code pendingInputs} tracks native input
+ * acknowledgements until the next step opens, while {@code steerInput}/{@code pendingSteer}/{@code
+ * steerReceipts} track control delivery; {@code liveJobs} is the live job snapshot, while {@code
+ * jobStops} records their requested stop control states.
+ */
 public record LocalStepCheckpoint(
     String streamEpoch,
     long lastSeq,
@@ -109,13 +128,12 @@ public record LocalStepCheckpoint(
   }
 
   /** Flat wire representation avoids recursive JSON depth proportional to fragment count. */
-  public String toJson() {
+  public ObjectNode toJson() {
     var root = HarnessJson.STRICT_DECIMAL.createObjectNode();
     root.put("streamEpoch", streamEpoch);
     root.put("lastSeq", lastSeq);
     root.put("gapSeen", gapSeen);
     root.put("lastClosedStep", lastClosedStep);
-    root.put("ended", ended);
     root.put("lastContinues", lastContinues);
     root.put("realigning", realigning);
     root.put("allowStepJump", allowStepJump);
@@ -127,7 +145,11 @@ public record LocalStepCheckpoint(
     root.set("question", HarnessJson.STRICT_DECIMAL.valueToTree(question));
     root.set("liveJobs", HarnessJson.STRICT_DECIMAL.valueToTree(liveJobs));
     root.set("pendingReceipts", HarnessJson.STRICT_DECIMAL.valueToTree(pendingReceipts));
-    root.set("nativeSession", HarnessJson.STRICT_DECIMAL.valueToTree(nativeSession));
+    JsonNode session = HarnessJson.STRICT_DECIMAL.valueToTree(nativeSession);
+    if (session.isObject()) {
+      ((ObjectNode) session).remove("nativeSessionId");
+    }
+    root.set("nativeSession", session);
     if (openStep != null) {
       var step = root.putObject("openStep");
       step.put("number", openStep.number);
@@ -138,51 +160,135 @@ public record LocalStepCheckpoint(
               openStep.contents == null ? List.of() : openStep.contents.ordered()));
       step.set("tools", HarnessJson.STRICT_DECIMAL.valueToTree(openStep.tools));
     }
-    return root.toString();
+    return root;
   }
 
-  public static LocalStepCheckpoint fromJson(String json) {
+  public static LocalStepCheckpoint fromJournal(
+      JsonNode journal, boolean ended, String nativeSessionId) {
+    if (!journal.has("checkpoint")) {
+      return initial();
+    }
+    JsonNode checkpoint = journal.get("checkpoint");
+    if (!checkpoint.isObject()) {
+      throw new IllegalArgumentException("Local turn checkpoint must be an object");
+    }
+    return fromJson(checkpoint, ended, nativeSessionId);
+  }
+
+  public void writeTo(ObjectNode journal) {
+    journal.set("checkpoint", toJson());
+  }
+
+  public static LocalStepCheckpoint fromJson(JsonNode root, boolean ended, String nativeSessionId) {
+    if (root == null || !root.isObject()) {
+      throw new IllegalArgumentException("Local turn checkpoint must be an object");
+    }
     var mapper = HarnessJson.STRICT_DECIMAL;
-    JsonNode root = mapper.readTree(json);
     OpenStep open = null;
     if (root.has("openStep")) {
-      var value = root.get("openStep");
+      JsonNode value = root.get("openStep");
+      if (!value.isObject()) {
+        throw new IllegalArgumentException("Local checkpoint openStep must be an object");
+      }
       var tools = new LinkedHashMap<String, LocalStepFrame.Tool>();
       for (String key : value.path("tools").propertyNames()) {
         tools.put(key, mapper.treeToValue(value.path("tools").get(key), LocalStepFrame.Tool.class));
       }
       open =
           new OpenStep(
-              value.path("number").asInt(),
-              Parts.of(readList(value.path("contents"), Part.class)),
+              requiredInt(value, "number"),
+              Parts.of(readList(requiredArray(value, "contents"), Part.class)),
               tools,
-              value.path("gapBefore").asBoolean());
+              requiredBoolean(value, "gapBefore"));
+    }
+    JsonNode streamEpochNode = required(root, "streamEpoch");
+    String streamEpoch;
+    if (streamEpochNode.isNull()) {
+      streamEpoch = null;
+    } else if (streamEpochNode.isString()) {
+      streamEpoch = streamEpochNode.asString();
+    } else {
+      throw new IllegalArgumentException("Local checkpoint streamEpoch must be a string or null");
     }
     return new LocalStepCheckpoint(
-        root.path("streamEpoch").isNull() ? null : root.path("streamEpoch").asString(),
-        root.path("lastSeq").asLong(),
-        root.path("gapSeen").asBoolean(),
-        root.path("lastClosedStep").asInt(),
-        readList(root.path("pendingInputs"), String.class),
-        root.path("receiptSinceClose").asBoolean(),
-        root.path("waiting").asBoolean(),
-        root.path("pendingClose").isNull()
-            ? null
-            : mapper.treeToValue(root.get("pendingClose"), LocalStepFrame.Step.class),
-        root.path("question").isNull()
-            ? null
-            : mapper.treeToValue(root.get("question"), LocalStepFrame.Question.class),
+        streamEpoch,
+        requiredLong(root, "lastSeq"),
+        requiredBoolean(root, "gapSeen"),
+        requiredInt(root, "lastClosedStep"),
+        readList(requiredArray(root, "pendingInputs"), String.class),
+        requiredBoolean(root, "receiptSinceClose"),
+        requiredBoolean(root, "waiting"),
+        nullableValue(required(root, "pendingClose"), LocalStepFrame.Step.class),
+        nullableValue(required(root, "question"), LocalStepFrame.Question.class),
         open,
-        readList(root.path("liveJobs"), JobView.class),
-        readList(root.path("pendingReceipts"), JobReceipt.class),
-        root.path("nativeSession").isNull()
-            ? null
-            : mapper.treeToValue(root.path("nativeSession"), LocalStepFrame.Session.class),
-        root.path("ended").asBoolean(),
-        root.path("lastContinues").asBoolean(),
-        root.path("realigning").asBoolean(),
-        root.path("allowStepJump").asBoolean(),
-        root.path("uncertainInputs").asBoolean());
+        readList(requiredArray(root, "liveJobs"), JobView.class),
+        readList(requiredArray(root, "pendingReceipts"), JobReceipt.class),
+        session(required(root, "nativeSession"), nativeSessionId),
+        ended,
+        requiredBoolean(root, "lastContinues"),
+        requiredBoolean(root, "realigning"),
+        requiredBoolean(root, "allowStepJump"),
+        requiredBoolean(root, "uncertainInputs"));
+  }
+
+  private static JsonNode required(JsonNode root, String field) {
+    if (!root.has(field)) {
+      throw new IllegalArgumentException("Missing Local checkpoint field: " + field);
+    }
+    return root.get(field);
+  }
+
+  private static JsonNode requiredArray(JsonNode root, String field) {
+    JsonNode value = required(root, field);
+    if (!value.isArray()) {
+      throw new IllegalArgumentException("Local checkpoint field must be an array: " + field);
+    }
+    return value;
+  }
+
+  private static boolean requiredBoolean(JsonNode root, String field) {
+    JsonNode value = required(root, field);
+    if (!value.isBoolean()) {
+      throw new IllegalArgumentException("Local checkpoint field must be a boolean: " + field);
+    }
+    return value.asBoolean();
+  }
+
+  private static long requiredLong(JsonNode root, String field) {
+    JsonNode value = required(root, field);
+    if (!value.isIntegralNumber() || !value.canConvertToLong()) {
+      throw new IllegalArgumentException("Local checkpoint field must be an integer: " + field);
+    }
+    return value.asLong();
+  }
+
+  private static int requiredInt(JsonNode root, String field) {
+    JsonNode value = required(root, field);
+    if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+      throw new IllegalArgumentException("Local checkpoint field must be an integer: " + field);
+    }
+    return value.asInt();
+  }
+
+  private static LocalStepFrame.Session session(JsonNode node, String nativeSessionId) {
+    if (node.isNull()) {
+      return null;
+    }
+    if (!node.isObject()) {
+      throw new IllegalArgumentException(
+          "Local checkpoint nativeSession must be an object or null");
+    }
+    if (nativeSessionId == null || nativeSessionId.isBlank()) {
+      throw new IllegalArgumentException("Local checkpoint session requires native_session_id");
+    }
+    ObjectNode copy = ((ObjectNode) node).deepCopy();
+    copy.remove("nativeSessionId");
+    copy.put("nativeSessionId", nativeSessionId);
+    return HarnessJson.STRICT_DECIMAL.treeToValue(copy, LocalStepFrame.Session.class);
+  }
+
+  private static <T> T nullableValue(JsonNode node, Class<T> type) {
+    return node.isNull() ? null : HarnessJson.STRICT_DECIMAL.treeToValue(node, type);
   }
 
   private static <T> List<T> readList(JsonNode node, Class<T> type) {
