@@ -11,7 +11,6 @@ export function environmentResourceErrorText(
   fallbackKey: TranslationKey = 'shared.requestFailed',
 ): string {
   if (error instanceof ApiError) {
-    if (error.code === 'unexpected_response') return t(fallbackKey)
     if (error.detail?.trim()) return error.detail.trim()
     const categoryKey = apiErrorCategoryKey(error)
     if (categoryKey) return t(categoryKey)
