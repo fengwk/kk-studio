@@ -108,10 +108,11 @@ class SessionTest {
       received.output().close();
       assertEquals(-1, finished.input().read());
       unfinished.output().write(bytes("partial"));
+      // The FIN of the first stream is sent before this data, so both have arrived.
+      assertEquals('p', truncated.input().read());
 
       pipe[0].endOutput();
 
-      // The accept loop ends once every record sent before the end has been processed.
       assertThrows(IOException.class, server::accept);
       assertArrayEquals(bytes("whole"), received.input().readAllBytes());
       assertThrows(IOException.class, () -> truncated.input().readAllBytes());
