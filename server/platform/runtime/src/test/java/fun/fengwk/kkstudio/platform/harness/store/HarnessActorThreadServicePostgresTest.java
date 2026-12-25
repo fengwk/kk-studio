@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -51,6 +50,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -129,7 +129,7 @@ class HarnessActorThreadServicePostgresTest {
           tx.threads().lock(exitPending.id()).orElseThrow();
           tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       UUID.randomUUID(),
                       exitPending.id(),
                       UUID.randomUUID(),

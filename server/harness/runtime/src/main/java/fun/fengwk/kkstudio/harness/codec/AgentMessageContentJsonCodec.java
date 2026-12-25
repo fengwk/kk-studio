@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.harness.codec;
 
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.array;
-import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.bool;
-import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.decodeNullableText;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.object;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.orderedSet;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.requireFields;
@@ -32,9 +30,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderBlockDataJsonCodec;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -95,85 +91,13 @@ final class AgentMessageContentJsonCodec {
 
   private AgentMessageContentJsonCodec() {}
 
-  static void putProviderBlockData(ObjectNode node, ProviderBlockData data) {
-    if (data == null) {
-      return;
-    }
-    ObjectNode providerData = node.putObject("providerBlockData");
-    providerData.put("protocol", data.protocol().wireValue());
-    ObjectNode affinity = providerData.putObject("affinity");
-    affinity.put("providerType", data.affinity().providerType().wireValue());
-    affinity.put("providerName", data.affinity().providerName());
-    affinity.put("modelId", data.affinity().modelId());
-    putNullableText(providerData, "signature", data.signature());
-    putNullableText(providerData, "encryptedContent", data.encryptedContent());
-    putNullableText(providerData, "itemId", data.itemId());
-    putNullableText(providerData, "itemType", data.itemType());
-    putNullableText(providerData, "contentType", data.contentType());
-    providerData.put("refusal", data.refusal());
-    putNullableBoolean(providerData, "thought", data.thought());
-    providerData.put("itemStart", data.itemStart());
-    providerData.set("nativeFields", data.nativeFields());
-  }
-
-  static ProviderBlockData decodeProviderBlockData(ObjectNode node) {
-    if (!node.has("providerBlockData")) {
-      return null;
-    }
-    ObjectNode data = object(node.get("providerBlockData"), "content.providerBlockData");
-    requireFields(
-        data,
-        orderedSet(
-            "protocol",
-            "affinity",
-            "signature",
-            "encryptedContent",
-            "itemId",
-            "itemType",
-            "contentType",
-            "refusal",
-            "thought",
-            "itemStart",
-            "nativeFields"),
-        "content.providerBlockData");
-    ProviderReplayFormat protocol = ProviderReplayFormat.fromWireValue(text(data, "protocol"));
-    ObjectNode affinity = object(data.get("affinity"), "content.providerBlockData.affinity");
-    requireFields(
-        affinity,
-        orderedSet("providerType", "providerName", "modelId"),
-        "content.providerBlockData.affinity");
-    ProviderType providerType;
-    try {
-      providerType = ProviderType.fromWireValue(text(affinity, "providerType"));
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException("unsupported provider type", error);
-    }
-    ProviderReplayAffinity providerAffinity =
-        new ProviderReplayAffinity(
-            providerType,
-            requiredText(affinity, "providerName", "content.providerBlockData.affinity"),
-            requiredText(affinity, "modelId", "content.providerBlockData.affinity"));
-    return new ProviderBlockData(
-        protocol,
-        providerAffinity,
-        decodeNullableText(data, "signature"),
-        decodeNullableText(data, "encryptedContent"),
-        decodeNullableText(data, "itemId"),
-        decodeNullableText(data, "itemType"),
-        decodeNullableText(data, "contentType"),
-        bool(data, "refusal"),
-        decodeNullableBoolean(data, "thought"),
-        bool(data, "itemStart"),
-        data.get("nativeFields"));
-  }
-
   static ObjectNode encodeContent(AgentMessageContent content) {
     ObjectNode node = NODES.objectNode();
     switch (content) {
       case TextMessageContent value -> {
         node.put("type", "text");
         node.put("text", value.text());
-        putProviderBlockData(node, value.providerBlockData());
+        ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
       case ImageMessageContent value -> throw new IllegalArgumentException(
           "image content is transient (provider projection only) and must never be persisted");
@@ -184,17 +108,17 @@ final class AgentMessageContentJsonCodec {
       case NativeAssistantBlockContent value -> {
         node.put("type", "provider_native");
         node.put("blockType", value.blockType());
-        putProviderBlockData(node, value.providerBlockData());
+        ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
       case ThinkingMessageContent value -> {
         node.put("type", "thinking");
         node.put("text", value.text());
-        putProviderBlockData(node, value.providerBlockData());
+        ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
       case RedactedThinkingMessageContent value -> {
         node.put("type", "redacted_thinking");
         node.put("data", value.data());
-        putProviderBlockData(node, value.providerBlockData());
+        ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
       case JsonMessageContent value -> {
         // Encode 端也必须严格校验 raw JSON value。
@@ -210,7 +134,7 @@ final class AgentMessageContentJsonCodec {
         node.put("rendererKey", value.rendererKey());
         node.put("argumentsJson", value.argumentsJson());
         putNullableText(node, "historyAction", value.historyAction());
-        putProviderBlockData(node, value.providerBlockData());
+        ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
       case ToolResultMessageContent value -> {
         validateStrictJsonObject(value.detailsJson(), "content.detailsJson");
@@ -230,8 +154,8 @@ final class AgentMessageContentJsonCodec {
         node.put("type", "resource");
         node.put("blobId", value.blobId().toString());
         putNullableText(node, "name", value.name());
-        putNullableLong(node, "totalBytes", value.totalBytes());
-        putNullableLong(node, "totalLines", value.totalLines());
+        CodecFieldSupport.putNullableLong(node, "totalBytes", value.totalBytes());
+        CodecFieldSupport.putNullableLong(node, "totalLines", value.totalLines());
         putNullableText(node, "preview", value.preview());
         putNullableText(node, "imageTier", wireName(value.imageTier()));
         putNullableInt(node, "originalWidth", value.originalWidth());
@@ -264,30 +188,35 @@ final class AgentMessageContentJsonCodec {
       case "temp_file" -> {
         requireFields(node, orderedSet("type", "receiptId", "name", "relativePath"), "content");
         yield new TempFileMessageContent(
-            Uuids.parseCanonical(requiredText(node, "receiptId", "content"), "content.receiptId"),
-            requiredText(node, "name", "content"),
-            requiredText(node, "relativePath", "content"));
+            Uuids.parseCanonical(
+                CodecFieldSupport.requiredText(node, "receiptId", "content"), "content.receiptId"),
+            CodecFieldSupport.requiredText(node, "name", "content"),
+            CodecFieldSupport.requiredText(node, "relativePath", "content"));
       }
       case "text" -> {
         requireContentFields(node, TEXT_FIELDS, TEXT_NATIVE_FIELDS);
         // TextMessageContent.text 域约束仅 non-null，decode 必须允许空字符串。
         yield new TextMessageContent(
-            requiredTextAllowEmpty(node, "text", "content"), decodeProviderBlockData(node));
+            requiredTextAllowEmpty(node, "text", "content"),
+            ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "thinking" -> {
         requireContentFields(node, THINKING_FIELDS, THINKING_NATIVE_FIELDS);
         yield new ThinkingMessageContent(
-            requiredTextAllowEmpty(node, "text", "content"), decodeProviderBlockData(node));
+            requiredTextAllowEmpty(node, "text", "content"),
+            ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "redacted_thinking" -> {
         requireContentFields(node, REDACTED_THINKING_FIELDS, REDACTED_THINKING_NATIVE_FIELDS);
         yield new RedactedThinkingMessageContent(
-            requiredTextAllowEmpty(node, "data", "content"), decodeProviderBlockData(node));
+            requiredTextAllowEmpty(node, "data", "content"),
+            ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "provider_native" -> {
         requireFields(node, NATIVE_BLOCK_FIELDS, "content");
         yield new NativeAssistantBlockContent(
-            requiredText(node, "blockType", "content"), decodeProviderBlockData(node));
+            CodecFieldSupport.requiredText(node, "blockType", "content"),
+            ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "json" -> {
         requireFields(node, JSON_FIELDS, "content");
@@ -297,12 +226,12 @@ final class AgentMessageContentJsonCodec {
       case "tool_call" -> {
         requireContentFields(node, TOOL_CALL_FIELDS, TOOL_CALL_NATIVE_FIELDS);
         yield new ToolCallMessageContent(
-            requiredText(node, "toolCallId", "content"),
-            requiredText(node, "toolName", "content"),
-            requiredText(node, "rendererKey", "content"),
+            CodecFieldSupport.requiredText(node, "toolCallId", "content"),
+            CodecFieldSupport.requiredText(node, "toolName", "content"),
+            CodecFieldSupport.requiredText(node, "rendererKey", "content"),
             requiredStrictJsonObjectString(node, "argumentsJson", "content"),
             nullableText(node, "historyAction", "content"),
-            decodeProviderBlockData(node));
+            ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "tool_result" -> {
         requireFields(node, TOOL_RESULT_FIELDS, "content");
@@ -313,11 +242,11 @@ final class AgentMessageContentJsonCodec {
           nestedContents.add(decodeContent(element));
         }
         yield new ToolResultMessageContent(
-            requiredText(node, "toolCallId", "content"),
-            requiredText(node, "toolName", "content"),
-            requiredText(node, "rendererKey", "content"),
+            CodecFieldSupport.requiredText(node, "toolCallId", "content"),
+            CodecFieldSupport.requiredText(node, "toolName", "content"),
+            CodecFieldSupport.requiredText(node, "rendererKey", "content"),
             nestedContents,
-            requiredBoolean(node, "error", "content"),
+            CodecFieldSupport.requiredBoolean(node, "error", "content"),
             requiredStrictJsonObjectString(node, "detailsJson", "content"));
       }
       case "resource" -> {
@@ -358,13 +287,13 @@ final class AgentMessageContentJsonCodec {
   }
 
   static String requiredStrictJsonObjectString(ObjectNode node, String field, String context) {
-    String raw = requiredText(node, field, context);
+    String raw = CodecFieldSupport.requiredText(node, field, context);
     validateStrictJsonObject(raw, context + "." + field);
     return raw;
   }
 
   static String requiredStrictJsonValueString(ObjectNode node, String field, String context) {
-    String raw = requiredText(node, field, context);
+    String raw = CodecFieldSupport.requiredText(node, field, context);
     validateStrictJsonValue(raw, context + "." + field);
     return raw;
   }
@@ -383,39 +312,10 @@ final class AgentMessageContentJsonCodec {
     return parsed;
   }
 
-  static String text(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(field + " must be text");
-    }
-    return value.stringValue();
-  }
-
-  static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    return requiredText(value, field, context);
-  }
-
-  static String requiredText(JsonNode value, String field, String context) {
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    String text = value.stringValue();
-    if (text.isBlank()) {
-      throw new IllegalArgumentException(context + "." + field + " must not be blank");
-    }
-    return text;
-  }
-
-  static boolean requiredBoolean(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException(context + "." + field + " must be boolean");
-    }
-    return value.booleanValue();
-  }
-
-  /** 与 {@link #requiredText} 类似，但允许空字符串（仅 non-null 约束，如 {@link TextMessageContent#text}）。 */
+  /**
+   * 与 {@link CodecFieldSupport#requiredText} 类似，但允许空字符串（仅 non-null 约束，如 {@link
+   * TextMessageContent#text}）。
+   */
   static String requiredTextAllowEmpty(ObjectNode node, String field, String context) {
     JsonNode value = node.get(field);
     if (!value.isString()) {
@@ -452,33 +352,6 @@ final class AgentMessageContentJsonCodec {
   }
 
   static void putNullableText(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  static void putNullableBoolean(ObjectNode node, String field, Boolean value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value.booleanValue());
-    }
-  }
-
-  static Boolean decodeNullableBoolean(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException(field + " must be boolean or null");
-    }
-    return value.booleanValue();
-  }
-
-  static void putNullableLong(ObjectNode node, String field, Long value) {
     if (value == null) {
       node.putNull(field);
     } else {

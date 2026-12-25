@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.history.FinalAnswerEntry;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 
 import java.time.Instant;
@@ -31,32 +32,6 @@ import java.util.UUID;
  * ToolBatch / 非成功）。
  */
 public final class ModelOutcomeAppender {
-
-  /**
-   * 一次 terminal 结果物化后的事实。
-   *
-   * @param headEntryId 物化后本 Thread 应推进到的 head
-   * @param finalAnswerEntryId 冻结的最终回答入口（仅 Complete），否则 null
-   * @param terminal 本次执行是否已达不可继续的终止边界（可结算 Join）
-   * @param continueModel 关闭的 turn 是否携带 continueModel 义务
-   * @param toolPhase 是否进入 active Tool phase（保留 Model 行与 READY siblings）
-   * @param outcome 实际写入的 TURN_END outcome（toolPhase 时为 null）
-   * @param toolInvocations active Tool phase 新物化的 siblings（供调用方按 READY 槽位请求 Work）
-   */
-  public record Applied(
-      UUID headEntryId,
-      UUID finalAnswerEntryId,
-      boolean terminal,
-      boolean continueModel,
-      boolean toolPhase,
-      TurnEndOutcome outcome,
-      List<ToolInvocation> toolInvocations) {
-
-    public Applied {
-      Objects.requireNonNull(headEntryId, "headEntryId");
-      toolInvocations = List.copyOf(Objects.requireNonNull(toolInvocations, "toolInvocations"));
-    }
-  }
 
   /** 如何关闭本次 turn：写入的 TURN_END 事实、是否已到不可继续的终止边界、是否携带 continueModel 义务，以及结果是否为最终回答。 */
   private record Closing(
@@ -85,7 +60,7 @@ public final class ModelOutcomeAppender {
   /**
    * 非 compaction turn 的 terminal Model：追加 ASSISTANT 结果（+TURN_END 或 Tool siblings）并维护 Invocation 行。
    */
-  public Applied appendModel(
+  public DriverApplied appendModel(
       BuiltinStore tx,
       DriverCommit commit,
       EntryPath path,
@@ -138,7 +113,7 @@ public final class ModelOutcomeAppender {
   }
 
   /** 关闭 turn：追加 TURN_END，链接结果 Entry 后删除临时 invocation 行。 */
-  private Applied closeTurn(
+  private DriverApplied closeTurn(
       BuiltinStore tx,
       DriverCommit commit,
       ModelInvocation model,
@@ -158,7 +133,7 @@ public final class ModelOutcomeAppender {
             mutationNow);
     tx.updateModelInvocation(model.attachResultEntry(resultEntryId, mutationNow));
     tx.deleteModelInvocation(model.id());
-    return new Applied(
+    return new DriverApplied(
         turnEndId,
         closing.finalAnswer()
             ? FinalAnswerEntry.resolve(closing.outcome(), closing.continueModel(), resultEntry)
@@ -171,7 +146,7 @@ public final class ModelOutcomeAppender {
   }
 
   /** active Tool phase：attach resultEntryId 并保留 parent，插入全部 sibling。 */
-  private Applied enterToolPhase(
+  private DriverApplied enterToolPhase(
       BuiltinStore tx,
       DriverCommit commit,
       ModelInvocation model,
@@ -181,7 +156,7 @@ public final class ModelOutcomeAppender {
     tx.updateModelInvocation(model.attachResultEntry(resultEntry.id(), mutationNow));
     List<ToolInvocation> invocations =
         materializeSiblings(commit, model, resultEntry.id(), batch, mutationNow);
-    return new Applied(resultEntry.id(), null, false, false, true, null, invocations);
+    return new DriverApplied(resultEntry.id(), null, false, false, true, null, invocations);
   }
 
   private List<ToolInvocation> materializeSiblings(

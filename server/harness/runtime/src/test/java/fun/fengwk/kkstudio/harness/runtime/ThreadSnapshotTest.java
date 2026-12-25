@@ -46,6 +46,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
@@ -696,7 +697,7 @@ class ThreadSnapshotTest {
   /** 为 Thread 登记一个尚未确认退出的具体执行代次（真实退出证据尚未到达）。 */
   private void registerUnconfirmedExecution(UUID threadId, UUID invocationId) {
     ExecutionExitFact fact =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             UUID.randomUUID(),
             threadId,
             invocationId,

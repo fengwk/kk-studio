@@ -74,6 +74,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -1290,7 +1291,7 @@ class HarnessRuntimeManualCompactionTest {
   private static ExecutionExitFact seedUnconfirmedDriverExit(
       InMemoryHarnessStore store, UUID threadId) {
     ExecutionExitFact fact =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             UUID.randomUUID(),
             threadId,
             UUID.randomUUID(),

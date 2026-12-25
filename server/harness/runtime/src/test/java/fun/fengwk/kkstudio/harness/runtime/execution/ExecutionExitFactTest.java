@@ -50,15 +50,15 @@ class ExecutionExitFactTest {
     ExecutionExitFact abandoned = revoked.abandon(CONFIRMED_AT);
     ExecutionExitFact confirmed =
         abandoned.confirm(ExecutionExitState.REMOTE_ACKNOWLEDGED, CONFIRMED_AT);
-    assertTrue(job.sameIdentity(confirmed));
+    assertTrue(job.identity().equals(confirmed.identity()));
     assertEquals(CONFIRMED_AT, confirmed.accessRevokedAt());
     assertEquals(CONFIRMED_AT, confirmed.abandonedAt());
     assertEquals("process.exec", confirmed.capability());
     ExecutionExitJournalRecord proof =
         ExecutionExitJournalRecord.exitProof(
             abandoned, ExecutionExitState.REMOTE_ACKNOWLEDGED, CONFIRMED_AT);
-    assertTrue(proof.matchesFactIdentity(job));
-    assertTrue(proof.expected(REGISTERED_AT).sameIdentity(job));
+    assertTrue(proof.identity().equals(job.identity()));
+    assertTrue(proof.expected(REGISTERED_AT).identity().equals(job.identity()));
     assertThrows(NullPointerException.class, () -> job(null, null));
     assertThrows(IllegalArgumentException.class, () -> job(ENV, OTHER_PARENT_ID));
     assertThrows(
@@ -75,7 +75,7 @@ class ExecutionExitFactTest {
   }
 
   private static ExecutionExitFact job(EnvironmentId environmentId, UUID parentId) {
-    return new ExecutionExitFact(
+    return ExecutionExitFixtures.fact(
         REMOTE_EXECUTION_ID,
         THREAD_ID,
         TURN_START_ID,
@@ -85,12 +85,12 @@ class ExecutionExitFactTest {
         ExecutionExitKind.JOB,
         parentId,
         environmentId,
+        "process.exec",
         ExecutionExitState.UNCONFIRMED,
         REGISTERED_AT,
         null,
         null,
-        null,
-        "process.exec");
+        null);
   }
 
   @Test
@@ -107,7 +107,7 @@ class ExecutionExitFactTest {
   @Test
   void turnStartAssociationIsIdentityAndSurvivesStateTransitions() {
     ExecutionExitFact associated =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             TOOL_EXECUTION_ID,
             THREAD_ID,
             TURN_START_ID,
@@ -122,7 +122,7 @@ class ExecutionExitFactTest {
             null,
             null);
     ExecutionExitFact reassociated =
-        new ExecutionExitFact(
+        ExecutionExitFixtures.fact(
             TOOL_EXECUTION_ID,
             THREAD_ID,
             OTHER_TURN_START_ID,
@@ -137,7 +137,7 @@ class ExecutionExitFactTest {
             null,
             null);
 
-    assertFalse(associated.sameIdentity(reassociated));
+    assertFalse(associated.identity().equals(reassociated.identity()));
     assertEquals(
         TURN_START_ID,
         associated.confirm(ExecutionExitState.STUDIO_EXITED, CONFIRMED_AT).turnStartEntryId());
@@ -145,16 +145,16 @@ class ExecutionExitFactTest {
   }
 
   @Test
-  void sameIdentityIgnoresRegistrationAndConfirmationEvidence() {
+  void identityEqualityIgnoresRegistrationAndConfirmationEvidence() {
     ExecutionExitFact tool = tool();
     ExecutionExitFact laterRegistration =
         toolAt(ExecutionExitState.UNCONFIRMED, REGISTERED_AT.plusMillis(1), null);
     ExecutionExitFact confirmed = tool.confirm(ExecutionExitState.STUDIO_EXITED, CONFIRMED_AT);
 
-    assertTrue(tool.sameIdentity(laterRegistration));
-    assertTrue(laterRegistration.sameIdentity(tool));
-    assertTrue(tool.sameIdentity(confirmed));
-    assertTrue(confirmed.sameIdentity(tool));
+    assertTrue(tool.identity().equals(laterRegistration.identity()));
+    assertTrue(laterRegistration.identity().equals(tool.identity()));
+    assertTrue(tool.identity().equals(confirmed.identity()));
+    assertTrue(confirmed.identity().equals(tool.identity()));
   }
 
   @Test
@@ -167,7 +167,7 @@ class ExecutionExitFactTest {
     assertNull(marked.confirmedAt());
     assertNull(marked.abandonedAt());
     assertEquals(revokedAt, marked.accessRevokedAt());
-    assertTrue(marked.sameIdentity(fact));
+    assertTrue(marked.identity().equals(fact.identity()));
     assertSame(marked, marked.markAccessRevoked(revokedAt.plusMillis(1)));
     Instant later = revokedAt.plusSeconds(1);
     assertEquals(revokedAt, marked.abandon(later).accessRevokedAt());
@@ -183,10 +183,10 @@ class ExecutionExitFactTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("identityMismatches")
-  void sameIdentityRejectsEveryIdentityMismatch(
+  void identityEqualityRejectsEveryIdentityMismatch(
       String field, ExecutionExitFact fact, ExecutionExitFact mismatched) {
-    assertFalse(fact.sameIdentity(mismatched), field);
-    assertFalse(mismatched.sameIdentity(fact), field);
+    assertFalse(fact.identity().equals(mismatched.identity()), field);
+    assertFalse(mismatched.identity().equals(fact.identity()), field);
   }
 
   static Stream<Arguments> identityMismatches() {
@@ -689,7 +689,7 @@ class ExecutionExitFactTest {
       ExecutionExitState state,
       Instant registeredAt,
       Instant confirmedAt) {
-    return new ExecutionExitFact(
+    return ExecutionExitFixtures.fact(
         executionId,
         threadId,
         invocationId,

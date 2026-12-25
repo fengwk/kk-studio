@@ -99,7 +99,8 @@ final class HistoryValueCodecs {
       throw new IllegalArgumentException(context + ".variant must be text or null");
     }
     return new ModelSelection(
-        requiredText(node, "modelName", context), variant.isNull() ? null : variant.stringValue());
+        CodecFieldSupport.requiredText(node, "modelName", context),
+        variant.isNull() ? null : variant.stringValue());
   }
 
   // ---------- AssistantMessageMetadata ----------
@@ -120,8 +121,9 @@ final class HistoryValueCodecs {
       for (var entry : usage.cacheWriteByTtl().entrySet()) {
         ttlNode.put(entry.getKey().toString(), entry.getValue());
       }
-      putNullableLong(usageNode, "reasoningTokens", usage.reasoningTokens());
-      putNullableLong(usageNode, "providerTotalTokens", usage.providerTotalTokens());
+      CodecFieldSupport.putNullableLong(usageNode, "reasoningTokens", usage.reasoningTokens());
+      CodecFieldSupport.putNullableLong(
+          usageNode, "providerTotalTokens", usage.providerTotalTokens());
     }
     if (metadata.nativeStep() != null) {
       node.set("nativeStep", encodeNativeStep(metadata.nativeStep()));
@@ -150,7 +152,9 @@ final class HistoryValueCodecs {
         node, METADATA_FIELDS, METADATA_OPTIONAL_FIELDS, "assistantMetadata");
     GenerationStopReason stopReason =
         JsonCodecSupport.readEnum(
-            GenerationStopReason.class, text(node, "stopReason"), "assistantMetadata.stopReason");
+            GenerationStopReason.class,
+            CodecFieldSupport.text(node, "stopReason"),
+            "assistantMetadata.stopReason");
     ModelUsage usage = null;
     if (node.hasNonNull("usage")) {
       ObjectNode usageNode = object(node.get("usage"), "assistantMetadata.usage");
@@ -223,7 +227,7 @@ final class HistoryValueCodecs {
         "nativeStep");
     String amount = nullableText(n, "costAmount");
     return new NativeStepMetadata(
-        text(n, "runtime"),
+        CodecFieldSupport.text(n, "runtime"),
         nullableText(n, "model"),
         nullableText(n, "effort"),
         nullableNonNegativeLong(n, "contextTokens", "nativeStep"),
@@ -242,14 +246,6 @@ final class HistoryValueCodecs {
   }
 
   // ---------- 通用 JSON 工具方法 ----------
-
-  private static void putNullableLong(ObjectNode node, String field, Long value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
 
   private static Map<Long, Long> decodeTtlTokens(ObjectNode node, String context) {
     Map<Long, Long> tokens = new LinkedHashMap<>();
@@ -270,38 +266,6 @@ final class HistoryValueCodecs {
       tokens.put(ttl, value.longValue());
     }
     return Map.copyOf(tokens);
-  }
-
-  static String text(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(field + " must be text");
-    }
-    return value.stringValue();
-  }
-
-  static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    return requiredText(value, field, context);
-  }
-
-  static String requiredText(JsonNode value, String field, String context) {
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    String text = value.stringValue();
-    if (text.isBlank()) {
-      throw new IllegalArgumentException(context + "." + field + " must not be blank");
-    }
-    return text;
-  }
-
-  static boolean requiredBoolean(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException(context + "." + field + " must be boolean");
-    }
-    return value.booleanValue();
   }
 
   static long requiredNonNegativeLong(ObjectNode node, String field, String context) {
@@ -325,16 +289,8 @@ final class HistoryValueCodecs {
     return value.longValue();
   }
 
-  static int requiredNonNegativeInt(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a non-negative integer");
-    }
-    return value.intValue();
-  }
-
   static int requiredPositiveInt(ObjectNode node, String field, String context) {
-    int value = requiredNonNegativeInt(node, field, context);
+    int value = CodecFieldSupport.requiredNonNegativeInt(node, field, context);
     if (value <= 0) {
       throw new IllegalArgumentException(context + "." + field + " must be positive");
     }
@@ -359,17 +315,18 @@ final class HistoryValueCodecs {
     if (value.isNull()) {
       return null;
     }
-    return JsonCodecSupport.readEnum(kind, text(node, field), context);
+    return JsonCodecSupport.readEnum(kind, CodecFieldSupport.text(node, field), context);
   }
 
   static String nullableText(ObjectNode node, String field) {
     JsonNode value = node.get(field);
-    return value == null || value.isNull() ? null : text(node, field);
+    return value == null || value.isNull() ? null : CodecFieldSupport.text(node, field);
   }
 
   /** 仅接受 canonical（小写、{@code UUID.toString()} 往返一致）UUID；非规范写法一律拒绝。 */
   static UUID requiredPositiveId(ObjectNode node, String field, String context) {
-    return Uuids.parseCanonical(requiredText(node, field, context), context + "." + field);
+    return Uuids.parseCanonical(
+        CodecFieldSupport.requiredText(node, field, context), context + "." + field);
   }
 
   static UUID nullablePositiveId(ObjectNode node, String field, String context) {

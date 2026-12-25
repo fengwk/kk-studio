@@ -267,14 +267,14 @@ public final class ExecutionExitConfirmer {
 
   private PreparedFactLookup lookupPreparedFact(
       HarnessStore.Transaction tx, ExecutionExitJournalRecord record) {
-    if (tx.threads().lock(record.threadId()).isEmpty()) {
+    if (tx.threads().lock(record.identity().threadId()).isEmpty()) {
       return PreparedFactLookup.threadMissing();
     }
     ExecutionExitFact fact = tx.exits().find(record.executionId()).orElse(null);
     if (fact == null) {
       return PreparedFactLookup.factMissing();
     }
-    if (!record.matchesFactIdentity(fact)) {
+    if (!record.identity().equals(fact.identity())) {
       return PreparedFactLookup.conflict();
     }
     if (fact.state().confirmed()) {
@@ -309,7 +309,7 @@ public final class ExecutionExitConfirmer {
   private Result confirmInLock(ExecutionExitJournalRecord candidate, String phase, Instant now) {
     UUID executionId = candidate.executionId();
     PendingProof pending = proofs.get(executionId);
-    if (pending != null && !pending.record().sameIdentity(candidate)) {
+    if (pending != null && !pending.record().identity().equals(candidate.identity())) {
       throw new ExecutionExitJournalConflictException(
           ExecutionExitJournalConflictException.Conflict.IDENTITY,
           "execution " + executionId + " identity cannot be replaced");
@@ -433,7 +433,7 @@ public final class ExecutionExitConfirmer {
     if (current == null) {
       return Attempt.FACT_MISSING;
     }
-    if (!current.sameIdentity(expected)) {
+    if (!current.identity().equals(expected.identity())) {
       return Attempt.CONFLICT;
     }
     if (current.state().confirmed() && current.state() != state) {

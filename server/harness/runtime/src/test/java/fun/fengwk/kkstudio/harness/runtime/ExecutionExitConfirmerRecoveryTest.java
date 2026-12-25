@@ -12,8 +12,10 @@ import org.junit.jupiter.api.io.TempDir;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalRecord;
@@ -24,7 +26,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.ExecutionExitStore;
@@ -101,8 +102,8 @@ class ExecutionExitConfirmerRecoveryTest {
     AtomicBoolean factReadBeforeThreadLock = new AtomicBoolean();
     HarnessStore store = recordingStore(memory, factReadBeforeThreadLock);
     MemoryExecutionExitJournal journal = new MemoryExecutionExitJournal();
-    LocalExecutionIdentity identity =
-        new LocalExecutionIdentity(
+    ExecutionIdentity identity =
+        ExecutionExitFixtures.localIdentity(
             TestIds.id(13),
             baseline.threadId(),
             TestIds.id(14),
@@ -127,8 +128,8 @@ class ExecutionExitConfirmerRecoveryTest {
     InMemoryHarnessStore store = fixedStore();
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     MemoryExecutionExitJournal journal = new MemoryExecutionExitJournal();
-    LocalExecutionIdentity identity =
-        new LocalExecutionIdentity(
+    ExecutionIdentity identity =
+        ExecutionExitFixtures.localIdentity(
             TestIds.id(16),
             baseline.threadId(),
             TestIds.id(17),
@@ -157,8 +158,8 @@ class ExecutionExitConfirmerRecoveryTest {
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     MemoryExecutionExitJournal journal = new MemoryExecutionExitJournal();
     ExecutionExitFact conflicting = register(store, baseline.threadId(), TestIds.id(20));
-    LocalExecutionIdentity recorded =
-        new LocalExecutionIdentity(
+    ExecutionIdentity recorded =
+        ExecutionExitFixtures.localIdentity(
             conflicting.executionId(),
             conflicting.threadId(),
             TestIds.id(21),
@@ -388,7 +389,7 @@ class ExecutionExitConfirmerRecoveryTest {
 
   private static ExecutionExitJournalRecord prepared(ExecutionExitFact fact) {
     return ExecutionExitJournalRecord.prepared(
-        new LocalExecutionIdentity(
+        ExecutionExitFixtures.localIdentity(
             fact.executionId(),
             fact.threadId(),
             fact.invocationId(),
@@ -404,7 +405,7 @@ class ExecutionExitConfirmerRecoveryTest {
           tx.threads().lock(threadId);
           return tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       tx.nextId(),
                       threadId,
                       invocationId,

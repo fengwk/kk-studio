@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -20,7 +21,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -255,14 +255,17 @@ public final class ModelExecution
     try {
       handle =
           lifecycle.begin(
-              new LocalExecutionIdentity(
+              new ExecutionIdentity(
                   executionId,
                   threadId,
                   turnStartEntryId,
                   invocationId,
                   attempt,
                   claim.leaseToken(),
-                  ExecutionExitKind.DRIVER),
+                  ExecutionExitKind.DRIVER,
+                  null,
+                  null,
+                  null),
               this::registerRunning);
     } catch (RuntimeException failure) {
       log.warn("cannot prepare model execution state for {}", invocationId, failure);

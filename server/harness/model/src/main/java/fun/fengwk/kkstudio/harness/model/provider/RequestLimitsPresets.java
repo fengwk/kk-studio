@@ -53,6 +53,9 @@ public final class RequestLimitsPresets {
   /** Gemini inline：20,000,000-byte body，官方为保守值。 */
   private static final long GEMINI_BODY_MAX_BYTES = 20_000_000L;
 
+  // 依据：https://platform.claude.com/docs/en/api/overview#request-size-limits,
+  // https://platform.claude.com/docs/en/build-with-claude/vision
+  // 核对时间：2026-11-10
   private static final RequestLimits CLAUDE_DIRECT =
       new RequestLimits(
           CLAUDE_BODY_MAX_BYTES,
@@ -67,11 +70,11 @@ public final class RequestLimitsPresets {
           DocumentRequestLimits.UNKNOWN,
           AudioRequestLimits.UNKNOWN,
           VideoRequestLimits.UNKNOWN,
-          null,
-          "https://platform.claude.com/docs/en/api/overview#request-size-limits,"
-              + " https://platform.claude.com/docs/en/build-with-claude/vision",
-          "2026-11-10");
+          null);
 
+  // 依据：https://developers.openai.com/api/docs/guides/images-vision,
+  // https://developers.openai.com/api/docs/guides/file-inputs
+  // 核对时间：2026-11-10
   private static final RequestLimits OPENAI_OFFICIAL =
       new RequestLimits(
           // Images and vision 的 512 MB 只约束图片载荷，不推广为通用 body 限制
@@ -82,11 +85,11 @@ public final class RequestLimitsPresets {
               OPENAI_FILE_SINGLE_RAW_BYTES, OPENAI_FILE_TOTAL_RAW_BYTES, null),
           AudioRequestLimits.UNKNOWN,
           VideoRequestLimits.UNKNOWN,
-          null,
-          "https://developers.openai.com/api/docs/guides/images-vision,"
-              + " https://developers.openai.com/api/docs/guides/file-inputs",
-          "2026-11-10");
+          null);
 
+  // 依据：https://ai.google.dev/gemini-api/docs/image-understanding,
+  // https://ai.google.dev/gemini-api/docs/file-input-methods
+  // 核对时间：2026-11-10
   private static final RequestLimits GEMINI_INLINE =
       new RequestLimits(
           GEMINI_BODY_MAX_BYTES,
@@ -94,10 +97,7 @@ public final class RequestLimitsPresets {
           DocumentRequestLimits.UNKNOWN,
           AudioRequestLimits.UNKNOWN,
           VideoRequestLimits.UNKNOWN,
-          null,
-          "https://ai.google.dev/gemini-api/docs/image-understanding,"
-              + " https://ai.google.dev/gemini-api/docs/file-input-methods",
-          "2026-11-10");
+          null);
 
   private RequestLimitsPresets() {}
 
@@ -129,8 +129,6 @@ public final class RequestLimitsPresets {
         DocumentRequestLimits.UNKNOWN,
         AudioRequestLimits.UNKNOWN,
         VideoRequestLimits.UNKNOWN,
-        null,
-        null,
         null);
   }
 

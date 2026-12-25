@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -1564,7 +1565,7 @@ public abstract class HarnessStoreJoinContract {
       UUID parentExecutionId,
       EnvironmentId environmentId,
       Instant registeredAt) {
-    return new ExecutionExitFact(
+    return ExecutionExitFixtures.fact(
         executionId,
         threadId,
         invocationId,

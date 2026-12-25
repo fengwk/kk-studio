@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
 
 import java.time.Instant;
@@ -89,28 +88,12 @@ final class InteractionPages {
     int probeSize = limit == Integer.MAX_VALUE ? limit : limit + 1;
     return store.transaction(
         tx -> {
-          List<PendingEnvironmentWaitRow> rows =
+          List<PendingEnvironmentWait> rows =
               tx.tools()
                   .listEnvironmentWaitCandidates(
                       afterRepresentativeCreatedAt, afterRepresentativeInvocationId, probeSize);
           boolean hasMore = rows.size() > limit;
-          List<PendingEnvironmentWait> waits = new ArrayList<>(Math.min(rows.size(), limit));
-          for (PendingEnvironmentWaitRow row : rows) {
-            if (waits.size() == limit) {
-              break;
-            }
-            waits.add(toPendingEnvironmentWait(row));
-          }
-          return new PendingEnvironmentWaitPage(waits, hasMore);
+          return new PendingEnvironmentWaitPage(hasMore ? rows.subList(0, limit) : rows, hasMore);
         });
-  }
-
-  private static PendingEnvironmentWait toPendingEnvironmentWait(PendingEnvironmentWaitRow row) {
-    return new PendingEnvironmentWait(
-        row.rootThreadId(),
-        row.environmentId(),
-        row.representativeCreatedAt(),
-        row.representativeInvocationId(),
-        row.waitingCount());
   }
 }

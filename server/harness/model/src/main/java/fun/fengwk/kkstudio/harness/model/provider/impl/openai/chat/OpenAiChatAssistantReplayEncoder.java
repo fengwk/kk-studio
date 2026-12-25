@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
@@ -64,7 +63,7 @@ final class OpenAiChatAssistantReplayEncoder {
         reasoning.append(thinkingBlock.thinking());
         return true;
       }
-      ProviderBlockData data = providerBlockData(block);
+      ProviderBlockData data = block.providerBlockData();
       if (data == null
           || data.protocol() != ProviderReplayFormat.OPENAI_CHAT
           || !data.affinity().equals(descriptor.affinity(requestedModel))) {
@@ -140,25 +139,6 @@ final class OpenAiChatAssistantReplayEncoder {
     function.put("name", call.name());
     function.put("arguments", call.argumentsJson());
     return callNode;
-  }
-
-  private static ProviderBlockData providerBlockData(ProviderContentBlock block) {
-    if (block instanceof ProviderTextBlock textBlock) {
-      return textBlock.providerBlockData();
-    }
-    if (block instanceof ProviderThinkingBlock thinkingBlock) {
-      return thinkingBlock.providerBlockData();
-    }
-    if (block instanceof ProviderToolCallBlock toolCallBlock) {
-      return toolCallBlock.providerBlockData();
-    }
-    if (block instanceof ProviderOpaqueBlock opaqueBlock) {
-      return opaqueBlock.providerBlockData();
-    }
-    if (block instanceof ProviderRedactedThinkingBlock redactedBlock) {
-      return redactedBlock.providerBlockData();
-    }
-    return null;
   }
 
   private static boolean mergeFields(ObjectNode target, ObjectNode fields) {

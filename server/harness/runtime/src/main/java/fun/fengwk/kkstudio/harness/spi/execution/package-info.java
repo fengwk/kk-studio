@@ -6,6 +6,6 @@
  * fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard} 负责：取消、失权与从准入表移除都不等于物理退出，也不释放物理句柄。
  *
  * <p>REMOTE 执行不占用本地物理生命周期，只有本地 DRIVER/TOOL 通过 {@link
- * fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity} 登记。
+ * fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity} 登记。
  */
 package fun.fengwk.kkstudio.harness.spi.execution;

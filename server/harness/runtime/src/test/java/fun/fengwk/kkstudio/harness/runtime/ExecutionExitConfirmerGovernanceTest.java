@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalConflictException;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
@@ -606,7 +607,7 @@ class ExecutionExitConfirmerGovernanceTest {
 
   private static ExecutionExitFact expected(
       UUID threadId, UUID invocationId, Instant registeredAt) {
-    return new ExecutionExitFact(
+    return ExecutionExitFixtures.fact(
         UUID.randomUUID(),
         threadId,
         invocationId,

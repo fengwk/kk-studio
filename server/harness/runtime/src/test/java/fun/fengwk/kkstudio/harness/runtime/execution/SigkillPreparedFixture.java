@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 
 import java.nio.file.Path;
 import java.util.UUID;
@@ -17,8 +17,8 @@ public final class SigkillPreparedFixture {
 
   public static void main(String[] args) throws Exception {
     Path directory = Path.of(args[0]);
-    LocalExecutionIdentity identity =
-        new LocalExecutionIdentity(
+    ExecutionIdentity identity =
+        ExecutionExitFixtures.localIdentity(
             UUID.fromString(args[1]),
             UUID.fromString(args[2]),
             UUID.fromString(args[3]),

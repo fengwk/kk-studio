@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
@@ -72,7 +73,7 @@ class SessionDeletionTest {
               tx.threads().lock(baseline.threadId()).orElseThrow();
               return tx.exits()
                   .register(
-                      new ExecutionExitFact(
+                      ExecutionExitFixtures.fact(
                           id(901L),
                           baseline.threadId(),
                           id(902L),

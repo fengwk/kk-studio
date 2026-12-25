@@ -143,8 +143,6 @@ class PreparedProviderRequestTest {
         document,
         AudioRequestLimits.UNKNOWN,
         VideoRequestLimits.UNKNOWN,
-        null,
-        null,
         null);
   }
 

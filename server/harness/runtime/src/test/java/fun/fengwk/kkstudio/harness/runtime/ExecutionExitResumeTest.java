@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -49,7 +50,7 @@ class ExecutionExitResumeTest {
           tx.threads().lock(baseline.threadId());
           tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       TestIds.id(2),
                       baseline.threadId(),
                       TestIds.id(3),
@@ -164,7 +165,7 @@ class ExecutionExitResumeTest {
           tx.threads().lock(threadId);
           tx.exits()
               .register(
-                  new ExecutionExitFact(
+                  ExecutionExitFixtures.fact(
                       executionId,
                       threadId,
                       TestIds.id(3),

@@ -1,15 +1,20 @@
 package fun.fengwk.kkstudio.harness.api.execution;
 
-/** 一次具体执行代次的种类。远端调用不是额外调度 activity，只是挂在本地 TOOL/DRIVER 代次上的独立事实。 */
+/** 一次具体执行代次的种类。远端调用不是额外调度 activity，只是挂在本地 TOOL/DRIVER/LOCAL_TURN 代次上的独立事实。 */
 public enum ExecutionExitKind {
   /** Studio 发起的一次 Driver body。 */
   DRIVER,
   /** Studio 发起的一次 Tool body。 */
   TOOL,
-  /** 一次实际 transport invocation；必须关联本地 TOOL 或 DRIVER 代次。 */
+  /** 一次实际 transport invocation；父执行可以是本地 TOOL、DRIVER 或 LOCAL_TURN 代次。 */
   REMOTE,
   /** The Daemon-supervised process scope of a Local turn, independent of its Worker. */
   LOCAL_TURN,
   /** Daemon-supervised background shell invocation, independent of its Worker. */
-  JOB
+  JOB;
+
+  /** 是否由 Studio 之外的一方执行：REMOTE、LOCAL_TURN 与 JOB 的退出由远端确认，没有本地物理生命周期。 */
+  public boolean external() {
+    return this == REMOTE || this == LOCAL_TURN || this == JOB;
+  }
 }

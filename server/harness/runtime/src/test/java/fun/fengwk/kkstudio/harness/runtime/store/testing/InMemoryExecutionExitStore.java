@@ -178,7 +178,7 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
   }
 
   private static void requireSameIdentity(ExecutionExitFact stored, ExecutionExitFact requested) {
-    if (!stored.sameIdentity(requested)) {
+    if (!stored.identity().equals(requested.identity())) {
       throw new IllegalArgumentException(
           "execution " + stored.executionId() + " identity cannot be replaced");
     }

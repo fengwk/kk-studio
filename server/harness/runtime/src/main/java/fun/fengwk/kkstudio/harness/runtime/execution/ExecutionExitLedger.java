@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -174,21 +175,22 @@ public final class ExecutionExitLedger {
     return tx.exits()
         .register(
             new ExecutionExitFact(
-                executionId,
-                threadId,
-                association,
-                invocationId,
-                attempt,
-                ownerLeaseToken,
-                kind,
-                parentExecutionId,
-                environmentId,
+                new ExecutionIdentity(
+                    executionId,
+                    threadId,
+                    association,
+                    invocationId,
+                    attempt,
+                    ownerLeaseToken,
+                    kind,
+                    parentExecutionId,
+                    environmentId,
+                    capability),
                 ExecutionExitState.UNCONFIRMED,
                 now,
                 null,
                 null,
-                null,
-                capability));
+                null));
   }
 
   /**

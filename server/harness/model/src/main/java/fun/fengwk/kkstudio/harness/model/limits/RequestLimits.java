@@ -5,7 +5,7 @@ package fun.fengwk.kkstudio.harness.model.limits;
  *
  * <p>全部字段可空：null 表示该端点的该项限制未知，未知即缺省，不补默认值；发送方只对已知项执行发送前检查， 未知项依赖上游拒绝后的分类。{@code bodyMaxBytes} 是
  * BODY 口径（最终 UTF-8 请求体）；{@code visualUnitsMax} 是协议自定义的视觉计量单位上限（如 Gemini 的 {@code mediaResolution}
- * 总量）；{@code sources} 与 {@code verifiedAt} 记录预设依据与核对时间，只作诊断展示，不参与发送检查。
+ * 总量）。预设依据与核对时间记录在预设定义处。
  */
 public record RequestLimits(
     Long bodyMaxBytes,
@@ -13,9 +13,7 @@ public record RequestLimits(
     DocumentRequestLimits document,
     AudioRequestLimits audio,
     VideoRequestLimits video,
-    Long visualUnitsMax,
-    String sources,
-    String verifiedAt) {
+    Long visualUnitsMax) {
 
   public RequestLimits {
     requirePositive(bodyMaxBytes, "bodyMaxBytes");

@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.nio.charset.StandardCharsets;
@@ -704,21 +703,7 @@ public final class HarnessRuntime implements JobOperations {
       return List.of();
     }
     List<UUID> ids = List.copyOf(invocationIds);
-    return store.transaction(
-        tx -> {
-          List<EnvironmentToolWaitRow> rows = tx.tools().listEnvironmentWaits(ids);
-          List<EnvironmentToolWait> waits = new ArrayList<>(rows.size());
-          for (EnvironmentToolWaitRow row : rows) {
-            waits.add(
-                new EnvironmentToolWait(
-                    row.invocationId(),
-                    row.environmentId(),
-                    row.invocationReady(),
-                    row.workAvailable(),
-                    row.workFreshnessAt()));
-          }
-          return List.copyOf(waits);
-        });
+    return store.transaction(tx -> List.copyOf(tx.tools().listEnvironmentWaits(ids)));
   }
 
   /** 所有 READY 调用关联的冻结环境，包括尚未到期或仍有执行租约的 Work，供平台计算环境租约截止点。 */

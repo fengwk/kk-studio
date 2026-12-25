@@ -243,7 +243,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
 
   private static void requireSameExecutionIdentity(
       ExecutionExitFact stored, ExecutionExitFact requested) {
-    if (!stored.sameIdentity(requested)) {
+    if (!stored.identity().equals(requested.identity())) {
       throw new IllegalArgumentException(
           "execution " + stored.executionId() + " identity cannot be replaced");
     }

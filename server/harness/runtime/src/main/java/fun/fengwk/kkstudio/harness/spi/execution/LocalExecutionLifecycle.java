@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.spi.execution;
 
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
+
 import java.time.Duration;
 
 /**
@@ -24,8 +26,7 @@ public interface LocalExecutionLifecycle extends AutoCloseable {
    * LocalExecutionHandle#registered()} 为 {@code false}，调用方必须先释放已取得资源，再以 {@link
    * LocalExecutionHandle#provenExit} {@code NOT_STARTED} 结束句柄。PREPARED 写入失败时不登记、不执行并抛出。
    */
-  LocalExecutionHandle begin(
-      LocalExecutionIdentity identity, LocalExecutionRegistration registration);
+  LocalExecutionHandle begin(ExecutionIdentity identity, LocalExecutionRegistration registration);
 
   /**
    * 停止新登记并有界等待全部物理句柄结束，返回仍未结束的执行。

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -20,13 +21,10 @@ import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -41,18 +39,14 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * 单机文件实现：每个执行身份一个 {@code <executionId>.json}，目录与文件分别限定为 0700/0600。
  *
- * <p>进程启动时以独占文件锁占用目录，防止两个 Studio 进程共用同一目录。写入先在同目录创建临时文件、设置权限并 force，再原子 rename； PREPARED 到
- * EXIT_PROOF 的推进使用原子替换。读取遇到无法解码、身份不符或类型异常的文件时只记录该文件失败，不删除或覆盖原文件，健康记录仍返回。
+ * <p>进程启动时以独占文件锁占用目录，防止两个 Studio 进程共用同一目录。写入在写锁内先读取并判断目标状态，再由同目录临时文件设置权限、force 后原子替换 canonical
+ * 路径。读取遇到无法解码、身份不符或类型异常的文件时只记录该文件失败，不删除或覆盖原文件，健康记录仍返回。
  */
 @Slf4j
 public final class FileExecutionExitJournal implements ExecutionExitJournal {
 
   private static final String LOCK_FILE = ".lock";
   private static final String SUFFIX = ".json";
-  private static final Set<PosixFilePermission> FILE_PERMISSIONS =
-      PosixFilePermissions.fromString("rw-------");
-  private static final Set<PosixFilePermission> DIRECTORY_PERMISSIONS =
-      PosixFilePermissions.fromString("rwx------");
   private static final ObjectMapper MAPPER = HarnessJson.STRICT;
 
   /**
@@ -101,7 +95,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
             "execution exit journal lock is not a regular file: " + lockPath);
       }
       channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-      setFilePermissions(lockPath);
+      AtomicJournalFile.tightenFilePermissions(lockPath);
       try {
         acquired = channel.tryLock();
       } catch (OverlappingFileLockException error) {
@@ -133,7 +127,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       Path target = fileFor(record.executionId());
       ExecutionExitJournalRecord existing = readIfPresent(target);
       if (existing != null) {
-        if (!existing.sameIdentity(record)) {
+        if (!existing.identity().equals(record.identity())) {
           throw new ExecutionExitJournalConflictException(
               ExecutionExitJournalConflictException.Conflict.IDENTITY,
               "execution exit journal identity conflict for " + record.executionId());
@@ -149,23 +143,16 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
                 ExecutionExitJournalConflictException.Conflict.TARGET,
                 "execution exit journal target conflict for " + record.executionId());
           }
-          forceDirectoryForWrite();
+          files.forceDirectoryForWrite();
           return existing;
         }
         if (record.stage() == ExecutionExitJournalStage.PREPARED) {
-          forceDirectoryForWrite();
+          files.forceDirectoryForWrite();
           return existing;
         }
-        replaceDurably(target, record);
-        return record;
       }
       try {
-        files.publishNew(target, encode(record));
-      } catch (FileAlreadyExistsException error) {
-        throw new ExecutionExitJournalConflictException(
-            ExecutionExitJournalConflictException.Conflict.IDENTITY,
-            "execution exit journal identity conflict for " + record.executionId(),
-            error);
+        files.write(target, encode(record));
       } catch (IOException error) {
         throw new ExecutionExitJournalException(
             "cannot persist execution exit journal entry for " + record.executionId(), error);
@@ -173,16 +160,6 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       return record;
     } finally {
       writeLock.unlock();
-    }
-  }
-
-  /** 把同一身份的 PREPARED 原子推进到 EXIT_PROOF：写临时文件后原子替换，保留单一 canonical 文件。 */
-  private void replaceDurably(Path target, ExecutionExitJournalRecord record) {
-    try {
-      files.replace(target, encode(record));
-    } catch (IOException error) {
-      throw new ExecutionExitJournalException(
-          "cannot persist execution exit journal entry for " + record.executionId(), error);
     }
   }
 
@@ -194,7 +171,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       ensureOpen();
       try {
         Files.deleteIfExists(fileFor(executionId));
-        forceDirectory();
+        files.forceDirectory();
       } catch (IOException error) {
         throw new ExecutionExitJournalException(
             "cannot delete execution exit journal entry for " + executionId, error);
@@ -320,7 +297,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       } else {
         Files.createDirectories(directory);
       }
-      setDirectoryPermissions(directory);
+      files.tightenDirectoryPermissions();
     } catch (IOException error) {
       throw new ExecutionExitJournalException(
           "cannot create execution exit journal directory: " + directory, error);
@@ -374,28 +351,29 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
 
   private static String encode(ExecutionExitJournalRecord record) {
     ObjectNode node = MAPPER.createObjectNode();
-    node.put("executionId", record.executionId().toString());
-    node.put("threadId", record.threadId().toString());
-    if (record.turnStartEntryId() == null) {
+    ExecutionIdentity identity = record.identity();
+    node.put("executionId", identity.executionId().toString());
+    node.put("threadId", identity.threadId().toString());
+    if (identity.turnStartEntryId() == null) {
       node.putNull("turnStartEntryId");
     } else {
-      node.put("turnStartEntryId", record.turnStartEntryId().toString());
+      node.put("turnStartEntryId", identity.turnStartEntryId().toString());
     }
-    node.put("invocationId", record.invocationId().toString());
-    node.put("attempt", record.attempt());
-    node.put("ownerLeaseToken", record.ownerLeaseToken().toString());
-    node.put("kind", record.kind().name());
-    if (record.parentExecutionId() == null) {
+    node.put("invocationId", identity.invocationId().toString());
+    node.put("attempt", identity.attempt());
+    node.put("ownerLeaseToken", identity.ownerLeaseToken().toString());
+    node.put("kind", identity.kind().name());
+    if (identity.parentExecutionId() == null) {
       node.putNull("parentExecutionId");
     } else {
-      node.put("parentExecutionId", record.parentExecutionId().toString());
+      node.put("parentExecutionId", identity.parentExecutionId().toString());
     }
-    if (record.environmentId() == null) {
+    if (identity.environmentId() == null) {
       node.putNull("environmentId");
     } else {
-      node.put("environmentId", record.environmentId().toString());
+      node.put("environmentId", identity.environmentId().toString());
     }
-    node.put("capability", record.capability());
+    node.put("capability", identity.capability());
     node.put("stage", record.stage().name());
     if (record.targetState() == null) {
       node.putNull("targetState");
@@ -449,19 +427,20 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
             ? null
             : Instant.parse(text(confirmedNode, "confirmedAt"));
     return new ExecutionExitJournalRecord(
-        uuid(node.get("executionId"), "executionId"),
-        uuid(node.get("threadId"), "threadId"),
-        turnStartEntryId,
-        uuid(node.get("invocationId"), "invocationId"),
-        attemptNode.intValue(),
-        uuid(node.get("ownerLeaseToken"), "ownerLeaseToken"),
-        ExecutionExitKind.valueOf(text(node.get("kind"), "kind")),
-        parent,
-        environmentId,
+        new ExecutionIdentity(
+            uuid(node.get("executionId"), "executionId"),
+            uuid(node.get("threadId"), "threadId"),
+            turnStartEntryId,
+            uuid(node.get("invocationId"), "invocationId"),
+            attemptNode.intValue(),
+            uuid(node.get("ownerLeaseToken"), "ownerLeaseToken"),
+            ExecutionExitKind.valueOf(text(node.get("kind"), "kind")),
+            parent,
+            environmentId,
+            capability),
         ExecutionExitJournalStage.valueOf(text(node.get("stage"), "stage")),
         targetState,
-        confirmedAt,
-        capability);
+        confirmedAt);
   }
 
   private static UUID uuid(JsonNode node, String name) {
@@ -478,33 +457,6 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       throw new IllegalArgumentException(name + " must be non-empty text");
     }
     return node.stringValue();
-  }
-
-  private static void setDirectoryPermissions(Path path) throws IOException {
-    if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
-      Files.setPosixFilePermissions(path, DIRECTORY_PERMISSIONS);
-    }
-  }
-
-  private void forceDirectoryForWrite() {
-    try {
-      forceDirectory();
-    } catch (IOException error) {
-      throw new ExecutionExitJournalException(
-          "cannot force execution exit journal directory", error);
-    }
-  }
-
-  private void forceDirectory() throws IOException {
-    try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
-      channel.force(true);
-    }
-  }
-
-  private static void setFilePermissions(Path path) throws IOException {
-    if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
-      Files.setPosixFilePermissions(path, FILE_PERMISSIONS);
-    }
   }
 
   private void ensureOpen() {

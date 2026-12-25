@@ -19,9 +19,4 @@ public record ModelSelection(String modelName, String variant) {
   public static ModelSelection model(String modelName, String variant) {
     return new ModelSelection(modelName, variant);
   }
-
-  /** 模型组没有组级 Variant。 */
-  public static ModelSelection group(String modelName) {
-    return new ModelSelection(modelName, null);
-  }
 }

@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -21,7 +22,6 @@ import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.spi.ToolSuccess;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard;
@@ -288,15 +288,18 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     return handle;
   }
 
-  private LocalExecutionIdentity localIdentity() {
-    return new LocalExecutionIdentity(
+  private ExecutionIdentity localIdentity() {
+    return new ExecutionIdentity(
         executionId,
         threadId,
         turnStartEntryId,
         invocationId,
         attempt,
         claim.leaseToken(),
-        ExecutionExitKind.TOOL);
+        ExecutionExitKind.TOOL,
+        null,
+        null,
+        null);
   }
 
   private ProcessResult launch(ToolGateway.Run run, LocalExecutionHandle handle) {

@@ -12,11 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -128,7 +128,7 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
     assertNull(leaseExpired.workFreshnessAt());
   }
 
-  private EnvironmentToolWaitRow toolWait(SeededTool seeded) {
+  private EnvironmentToolWait toolWait(SeededTool seeded) {
     return store
         .transaction(tx -> tx.tools().listEnvironmentWaits(List.of(seeded.toolId())))
         .getFirst();

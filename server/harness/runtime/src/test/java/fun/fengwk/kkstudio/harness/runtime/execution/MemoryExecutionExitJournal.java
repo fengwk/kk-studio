@@ -21,7 +21,7 @@ public final class MemoryExecutionExitJournal implements ExecutionExitJournal {
       records.put(record.executionId(), record);
       return record;
     }
-    if (!existing.sameIdentity(record)) {
+    if (!existing.identity().equals(record.identity())) {
       throw new ExecutionExitJournalConflictException(
           ExecutionExitJournalConflictException.Conflict.IDENTITY,
           "execution exit journal identity conflict for " + record.executionId());

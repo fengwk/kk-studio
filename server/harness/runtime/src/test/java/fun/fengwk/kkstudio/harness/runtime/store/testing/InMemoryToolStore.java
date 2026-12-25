@@ -6,6 +6,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
+import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -14,8 +16,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.driver.HistoryPayloadMapper;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
-import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
 import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -133,7 +133,7 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   @Override
-  public List<PendingEnvironmentWaitRow> listEnvironmentWaitCandidates(
+  public List<PendingEnvironmentWait> listEnvironmentWaitCandidates(
       Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
     tx.checkOpen();
     Instant now = tx.now();
@@ -170,30 +170,30 @@ final class InMemoryToolStore implements ToolStore {
               key -> new EnvironmentWaitAccumulator())
           .add(invocation.createdAt(), invocation.id());
     }
-    List<PendingEnvironmentWaitRow> rows = new ArrayList<>(groups.size());
+    List<PendingEnvironmentWait> rows = new ArrayList<>(groups.size());
     for (Map.Entry<EnvironmentWaitGroupKey, EnvironmentWaitAccumulator> group : groups.entrySet()) {
-      PendingEnvironmentWaitRow row = group.getValue().toRow(group.getKey());
+      PendingEnvironmentWait row = group.getValue().toWait(group.getKey());
       if (isAfterRepresentativeCursor(
           row, afterRepresentativeCreatedAt, afterRepresentativeInvocationId)) {
         rows.add(row);
       }
     }
     rows.sort(
-        Comparator.comparing(PendingEnvironmentWaitRow::representativeCreatedAt)
+        Comparator.comparing(PendingEnvironmentWait::representativeCreatedAt)
             .thenComparing(
-                PendingEnvironmentWaitRow::representativeInvocationId, UuidOrder.COMPARATOR));
+                PendingEnvironmentWait::representativeInvocationId, UuidOrder.COMPARATOR));
     return List.copyOf(rows.size() > limit ? rows.subList(0, limit) : rows);
   }
 
   @Override
-  public List<EnvironmentToolWaitRow> listEnvironmentWaits(Collection<UUID> invocationIds) {
+  public List<EnvironmentToolWait> listEnvironmentWaits(Collection<UUID> invocationIds) {
     tx.checkOpen();
     Instant now = tx.now();
     Objects.requireNonNull(invocationIds, "invocationIds");
     if (invocationIds.isEmpty()) {
       return List.of();
     }
-    List<EnvironmentToolWaitRow> rows = new ArrayList<>(invocationIds.size());
+    List<EnvironmentToolWait> rows = new ArrayList<>(invocationIds.size());
     for (UUID invocationId : invocationIds) {
       Objects.requireNonNull(invocationId, "invocationId");
       ToolInvocation invocation = state.toolInvocations.get(invocationId);
@@ -208,7 +208,7 @@ final class InMemoryToolStore implements ToolStore {
             earliestOf(laterThan(work.availableAt(), now), laterThan(work.leaseUntil(), now));
       }
       rows.add(
-          new EnvironmentToolWaitRow(
+          new EnvironmentToolWait(
               invocationId,
               environmentId,
               invocation.status() == ToolInvocationStatus.READY,
@@ -481,8 +481,8 @@ final class InMemoryToolStore implements ToolStore {
       }
     }
 
-    PendingEnvironmentWaitRow toRow(EnvironmentWaitGroupKey key) {
-      return new PendingEnvironmentWaitRow(
+    PendingEnvironmentWait toWait(EnvironmentWaitGroupKey key) {
+      return new PendingEnvironmentWait(
           key.rootThreadId(),
           key.environmentId(),
           representativeCreatedAt,
@@ -492,7 +492,7 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   private static boolean isAfterRepresentativeCursor(
-      PendingEnvironmentWaitRow row, Instant afterCreatedAt, UUID afterId) {
+      PendingEnvironmentWait row, Instant afterCreatedAt, UUID afterId) {
     int timeComparison = row.representativeCreatedAt().compareTo(afterCreatedAt);
     if (timeComparison != 0) {
       return timeComparison > 0;

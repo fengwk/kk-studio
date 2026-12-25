@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.model.provider.codec;
 
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.array;
-import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.bool;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.decodeNullableText;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.nonNegativeLong;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.object;
@@ -23,15 +22,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -192,23 +188,23 @@ public final class ProviderResponseJsonCodec {
     if (block instanceof ProviderTextBlock value) {
       node.put("type", "text");
       node.put("text", value.text());
-      encodeBlockData(node, value.providerBlockData());
+      ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
     } else if (block instanceof ProviderThinkingBlock value) {
       node.put("type", "thinking");
       node.put("thinking", value.thinking());
-      encodeBlockData(node, value.providerBlockData());
+      ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
     } else if (block instanceof ProviderRedactedThinkingBlock value) {
       node.put("type", "redacted_thinking");
       node.put("data", value.data());
-      encodeBlockData(node, value.providerBlockData());
+      ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
     } else if (block instanceof ProviderToolCallBlock value) {
       node.put("type", "tool_call");
       node.set("toolCall", encodeToolCall(value.toolCall()));
-      encodeBlockData(node, value.providerBlockData());
+      ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
     } else if (block instanceof ProviderOpaqueBlock value) {
       node.put("type", "provider_native");
       node.put("blockType", value.blockType());
-      encodeBlockData(node, value.providerBlockData());
+      ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
     } else {
       throw new IllegalArgumentException(
           "unsupported provider response block: " + block.getClass());
@@ -219,7 +215,7 @@ public final class ProviderResponseJsonCodec {
   private ProviderContentBlock decodeBlock(JsonNode value) {
     ObjectNode node = object(value, "block");
     String type = text(node, "type");
-    ProviderBlockData blockData = decodeBlockData(node);
+    ProviderBlockData blockData = ProviderBlockDataJsonCodec.decode(node, "providerBlockData");
     switch (type) {
       case "text" -> {
         requireBlockFields(node, orderedSet("type", "text"), "text block");
@@ -247,96 +243,6 @@ public final class ProviderResponseJsonCodec {
       default -> throw new IllegalArgumentException(
           "unknown provider response block type: " + type);
     }
-  }
-
-  private void encodeBlockData(ObjectNode node, ProviderBlockData data) {
-    if (data == null) {
-      return;
-    }
-    ObjectNode encoded = node.putObject("providerBlockData");
-    encoded.put("protocol", data.protocol().wireValue());
-    ObjectNode affinity = encoded.putObject("affinity");
-    affinity.put("providerType", data.affinity().providerType().wireValue());
-    affinity.put("providerName", data.affinity().providerName());
-    affinity.put("modelId", data.affinity().modelId());
-    putNullableText(encoded, "signature", data.signature());
-    putNullableText(encoded, "encryptedContent", data.encryptedContent());
-    putNullableText(encoded, "itemId", data.itemId());
-    putNullableText(encoded, "itemType", data.itemType());
-    putNullableText(encoded, "contentType", data.contentType());
-    encoded.put("refusal", data.refusal());
-    putNullableBoolean(encoded, "thought", data.thought());
-    encoded.put("itemStart", data.itemStart());
-    encoded.set("nativeFields", data.nativeFields());
-  }
-
-  private ProviderBlockData decodeBlockData(ObjectNode node) {
-    JsonNode value = node.get("providerBlockData");
-    if (value == null) {
-      return null;
-    }
-    ObjectNode encoded = object(value, "providerBlockData");
-    requireFields(
-        encoded,
-        orderedSet(
-            "protocol",
-            "affinity",
-            "signature",
-            "encryptedContent",
-            "itemId",
-            "itemType",
-            "contentType",
-            "refusal",
-            "thought",
-            "itemStart",
-            "nativeFields"),
-        Set.of(),
-        "providerBlockData");
-    ObjectNode affinityNode = object(encoded.get("affinity"), "providerBlockData.affinity");
-    requireFields(
-        affinityNode, orderedSet("providerType", "providerName", "modelId"), Set.of(), "affinity");
-    return new ProviderBlockData(
-        ProviderReplayFormat.fromWireValue(text(encoded, "protocol")),
-        new ProviderReplayAffinity(
-            ProviderType.fromWireValue(text(affinityNode, "providerType")),
-            text(affinityNode, "providerName"),
-            text(affinityNode, "modelId")),
-        decodeNullableText(encoded, "signature"),
-        decodeNullableText(encoded, "encryptedContent"),
-        decodeNullableText(encoded, "itemId"),
-        decodeNullableText(encoded, "itemType"),
-        decodeNullableText(encoded, "contentType"),
-        bool(encoded, "refusal"),
-        decodeNullableBoolean(encoded, "thought"),
-        bool(encoded, "itemStart"),
-        encoded.get("nativeFields"));
-  }
-
-  private void putNullableText(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  private void putNullableBoolean(ObjectNode node, String field, Boolean value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value.booleanValue());
-    }
-  }
-
-  private Boolean decodeNullableBoolean(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException("expected boolean at " + field);
-    }
-    return value.booleanValue();
   }
 
   private void requireBlockFields(ObjectNode node, Set<String> fields, String label) {

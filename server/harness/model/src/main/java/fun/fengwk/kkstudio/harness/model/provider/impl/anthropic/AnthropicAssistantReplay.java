@@ -86,7 +86,7 @@ final class AnthropicAssistantReplay {
           && thinkingBlock.providerBlockData() == null) {
         continue;
       }
-      ProviderBlockData data = blockData(block);
+      ProviderBlockData data = block.providerBlockData();
       if (data == null
           || data.protocol() != ProviderReplayFormat.ANTHROPIC_MESSAGES
           || !data.affinity().equals(descriptor.affinity(requestedModel))) {
@@ -134,25 +134,6 @@ final class AnthropicAssistantReplay {
     }
     boolean startsHistory = validatePayloadAgainstDurable(content, replayableBlocks);
     return new ReplayDecision(true, content, startsHistory);
-  }
-
-  private static ProviderBlockData blockData(ProviderContentBlock block) {
-    if (block instanceof ProviderTextBlock textBlock) {
-      return textBlock.providerBlockData();
-    }
-    if (block instanceof ProviderThinkingBlock thinkingBlock) {
-      return thinkingBlock.providerBlockData();
-    }
-    if (block instanceof ProviderRedactedThinkingBlock redactedBlock) {
-      return redactedBlock.providerBlockData();
-    }
-    if (block instanceof ProviderToolCallBlock toolCallBlock) {
-      return toolCallBlock.providerBlockData();
-    }
-    if (block instanceof ProviderOpaqueBlock opaqueBlock) {
-      return opaqueBlock.providerBlockData();
-    }
-    return null;
   }
 
   private static boolean mergeNativeFields(ObjectNode target, ProviderBlockData data) {

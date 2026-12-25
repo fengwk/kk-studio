@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessS
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -112,13 +111,11 @@ class HarnessRuntimePendingInteractionTest {
     assertThrows(
         IllegalArgumentException.class, () -> new EnvironmentToolWait(id, null, true, true, null));
     assertThrows(
-        NullPointerException.class,
-        () -> new EnvironmentToolWaitRow(null, null, false, false, null));
+        NullPointerException.class, () -> new EnvironmentToolWait(null, null, false, false, null));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> new EnvironmentToolWaitRow(id, null, true, true, null));
+        IllegalArgumentException.class, () -> new EnvironmentToolWait(id, null, true, true, null));
     assertNull(new EnvironmentToolWait(id, null, false, false, null).workFreshnessAt());
-    assertNull(new EnvironmentToolWaitRow(id, null, false, false, null).environmentId());
+    assertNull(new EnvironmentToolWait(id, null, false, false, null).environmentId());
   }
 
   /** 在指定时间戳创建带有 READY ToolInvocation 的 TOOL baseline。 */
