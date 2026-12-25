@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
@@ -37,7 +39,8 @@ import java.util.concurrent.Semaphore;
  *   <li>传输或业务失败 → 去敏后的有界错误文本，断连与超时一律报告为 uncertain failure，绝不重放。
  * </ul>
  *
- * <p>成功结果只保存稳定内容：纯文本能力返回有界 JSON，媒体能力把第三方临时地址暂存为 Blob 上传引用后再返回。
+ * <p>成功结果只保存稳定内容：不承载媒体输出的能力返回有界网关 JSON，包括图片搜索与以图搜图；带媒体输出的能力把响应约定字段中的第三方临时地址暂存为 Blob
+ * 上传引用后再返回，批量工具将失败项追加在资源之后。
  */
 @Slf4j
 public final class MiniMaxMavisTool implements PluginTool {
@@ -99,28 +102,6 @@ public final class MiniMaxMavisTool implements PluginTool {
     this.callPermits = Objects.requireNonNull(callPermits, "callPermits");
   }
 
-  /** 该能力的响应是否承载媒体：生成类与下载/查询类都会把第三方临时地址暂存为 Blob 引用，纯文本能力直接返回有界 JSON。 */
-  private static boolean stagesMedia(MavisCapability capability) {
-    return switch (capability) {
-      case TTS,
-          TTS_BATCH,
-          GENERATE_IMAGE,
-          GENERATE_MUSIC,
-          IMAGE_SEARCH,
-          REVERSE_IMAGE,
-          QUERY_VIDEO -> true;
-      default -> false;
-    };
-  }
-
-  /** 该能力是否必须在发送前就要求资源网关存在：非幂等生成调用一旦发出就可能消费额度，因此宁可确定性失败也不在拿到结果后才失败。 */
-  private static boolean requiresGatewayBeforeSend(MavisCapability capability) {
-    return switch (capability) {
-      case TTS, TTS_BATCH, GENERATE_IMAGE, GENERATE_MUSIC -> true;
-      default -> false;
-    };
-  }
-
   @Override
   public Definition definition() {
     return definition;
@@ -141,7 +122,10 @@ public final class MiniMaxMavisTool implements PluginTool {
           InputNormalizer.normalize(request.argumentsJson(), definition.inputSchema());
       InputValidator.validate(normalized, definition.inputSchema());
       arguments = JsonValues.readTree(normalized);
-      if (requiresGatewayBeforeSend(capability) && !resourceAccess.gatewayBound()) {
+      // 带媒体输出的生成能力在发送前就要求资源网关存在：发出后可能消费额度，因此宁可确定性失败也不在拿到结果后才失败。
+      if (capability.outputMediaFamily() != null
+          && capability != MavisCapability.QUERY_VIDEO
+          && !resourceAccess.gatewayBound()) {
         return errorResult(
             CODE_RESOURCE_UNAVAILABLE, "this deployment cannot stage MiniMax Mavis media output");
       }
@@ -214,12 +198,12 @@ public final class MiniMaxMavisTool implements PluginTool {
       rejectUsed(postSnapshot);
       throw rejected;
     }
-    if (stagesMedia(capability)) {
+    if (capability.outputMediaFamily() != null) {
       // 媒体暂存的每次 GET/PUT 都重新检查同一认证作用域。
-      List<ResourceRef> staged =
+      MiniMaxMavisResourceAccess.StagedOutputs stagedOutputs =
           resourceAccess.stageOutputs(payload, capability, operationId, credentialAccess::resolve);
-      if (!staged.isEmpty()) {
-        return stagedResult(staged);
+      if (!stagedOutputs.resources().isEmpty()) {
+        return stagedResult(stagedOutputs);
       }
     }
     return jsonResult(payload);
@@ -244,12 +228,19 @@ public final class MiniMaxMavisTool implements PluginTool {
         payload.clientUuid());
   }
 
-  private static Result stagedResult(List<ResourceRef> staged) {
-    List<ResultContent> contents = new ArrayList<>(staged.size());
-    for (ResourceRef ref : staged) {
+  private static Result stagedResult(MiniMaxMavisResourceAccess.StagedOutputs staged) {
+    List<ResourceRef> resources = staged.resources();
+    List<ResultContent> contents =
+        new ArrayList<>(resources.size() + (staged.failedItems() == null ? 0 : 1));
+    for (ResourceRef ref : resources) {
       contents.add(new ResourceResultContent(ref));
     }
-    return new Result(contents, false, "{\"mediaCount\":" + staged.size() + "}");
+    if (staged.failedItems() != null) {
+      ObjectNode failure = JsonNodeFactory.instance.objectNode();
+      failure.set("failed_items", staged.failedItems());
+      contents.add(new JsonResultContent(failure.toString()));
+    }
+    return new Result(contents, false, "{\"mediaCount\":" + resources.size() + "}");
   }
 
   private static Result jsonResult(JsonNode payload) {

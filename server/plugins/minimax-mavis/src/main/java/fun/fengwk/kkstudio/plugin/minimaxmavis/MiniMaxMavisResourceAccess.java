@@ -14,10 +14,8 @@ import fun.fengwk.kkstudio.platform.plugin.resource.SessionResourceUri;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -27,17 +25,23 @@ import java.util.UUID;
  * Provider；资源 URI 必须经 {@link PluginResourceGateway} 解析成受控短期 HTTPS 地址，因此 Plugin 自己从不读取 Resource
  * 字节，也不会把 Session 凭据或本地路径交给第三方。
  *
- * <p>生成类与下载类能力的响应里只有第三方临时地址：这些地址会被 {@link #stageOutputs} 逐个流式暂存为全局 Blob 上传引用 （{@code
- * blob-upload:<uploadId>}），历史里只留下稳定 Resource，绝不保留临时 CDN URL。
+ * <p>带媒体输出的能力只从响应约定字段读取第三方临时地址：{@code synthesize_speech} 取顶层 {@code output_url}； {@code
+ * batch_text_to_audio}、{@code image_synthesize}、{@code batch_text_to_music} 取 {@code
+ * success_items[].output_url}； {@code query_video_generation} 仅在 {@code status} 为 {@code succeeded}
+ * 时取 {@code video_url}。这些地址逐个流式暂存为全局 Blob 上传引用（{@code blob-upload:<uploadId>}），历史里只留下稳定
+ * Resource，绝不保留临时 CDN URL。
  *
- * <p>没有任何网关绑定时，需要资源或需要暂存媒体的调用在发送请求之前就确定性失败，绝不消费额度后再伪装成功。
+ * <p>批量能力成功转存且 {@code failed_items} 非空时，失败项原样随结果返回；成功项超过 10 个、媒体字段缺失或不是可用的绝对 HTTPS
+ * 地址都是协议错误，绝不静默忽略。没有成功项时返回网关原始 JSON。
+ *
+ * <p>没有任何网关绑定时，带媒体输出的生成调用在发送请求之前就确定性失败，绝不消费额度后再伪装成功；查询视频只在成功产出视频时需要网关。
  */
 public final class MiniMaxMavisResourceAccess {
 
   private static final String SESSION_RESOURCE_SCHEME = "resource:";
 
-  /** 单次调用最多暂存的媒体数量；超出的响应视为对静态 Tool 契约的违背。 */
-  private static final int MAX_STAGED_MEDIA = 8;
+  /** 单次调用最多暂存的媒体数量；超出的响应视为对协议契约的违背。 */
+  private static final int MAX_STAGED_MEDIA = 10;
 
   private static final String HTTPS_SCHEME = "https";
 
@@ -50,6 +54,18 @@ public final class MiniMaxMavisResourceAccess {
   /** 本部署是否绑定了资源网关。 */
   public boolean gatewayBound() {
     return gateway != null;
+  }
+
+  /** 一次响应暂存后的媒体资源引用与批量失败项。 */
+  public record StagedOutputs(List<ResourceRef> resources, JsonNode failedItems) {
+
+    public StagedOutputs {
+      resources = List.copyOf(resources);
+    }
+
+    static StagedOutputs none() {
+      return new StagedOutputs(List.of(), null);
+    }
   }
 
   /**
@@ -72,21 +88,26 @@ public final class MiniMaxMavisResourceAccess {
   }
 
   /**
-   * 把响应里的第三方媒体逐个暂存为 Blob 上传引用。
+   * 把响应约定媒体字段中的第三方媒体逐个暂存为 Blob 上传引用。
    *
    * <p>{@code beforeRequest} 是宿主为本次调用给出的权威授权检查，必须原样交给每一项暂存；暂存实现会在每次真正出网（下载 GET 与预签名上传 PUT）
    * 之前紧前执行它，因此冻结的调用 scope 不会丢失。
    *
-   * @return 稳定 Resource 引用列表；响应中没有可用的绝对 URL 时返回空列表
+   * @return 稳定 Resource 引用列表与批量失败项；响应没有成功媒体项时返回空资源列表
+   * @throws MavisProtocolException 成功项超过上限、媒体字段缺失或不是可用的绝对 HTTPS 地址
    */
-  public List<ResourceRef> stageOutputs(
+  public StagedOutputs stageOutputs(
       JsonNode payload, MavisCapability capability, String toolCallId, Runnable beforeRequest) {
-    List<URI> mediaUris = mediaUris(payload);
-    if (mediaUris.isEmpty()) {
-      return List.of();
+    PluginMediaFamily family = capability.outputMediaFamily();
+    if (family == null) {
+      return StagedOutputs.none();
     }
+    List<URI> mediaUris = mediaUris(payload, capability);
+    if (mediaUris.isEmpty()) {
+      return StagedOutputs.none();
+    }
+    JsonNode failedItems = failedItems(payload, capability);
     requireGateway("the response carries media");
-    PluginMediaFamily family = mediaFamily(capability);
     List<ResourceRef> staged = new ArrayList<>(mediaUris.size());
     for (int index = 0; index < mediaUris.size(); index++) {
       staged.add(
@@ -96,36 +117,77 @@ public final class MiniMaxMavisResourceAccess {
               toolCallId + "-" + capability.id() + "-" + (index + 1),
               beforeRequest));
     }
-    return staged;
+    return new StagedOutputs(staged, failedItems);
   }
 
-  /**
-   * 深度优先收集响应中的绝对 HTTPS URL，按文档顺序去重并截断。
-   *
-   * <p>Provider 的响应形状不在本 Plugin 的契约控制内，因此这里只做保守的形状无关提取：任何 HTTPS 取值的字符串都可能是本次调用产出的媒体地址。
-   * 只有媒体类能力会调用本方法，纯文本能力继续返回有界 JSON。
-   */
-  private static List<URI> mediaUris(JsonNode payload) {
-    Set<String> collected = new LinkedHashSet<>();
-    collectUrls(payload, collected);
-    return collected.stream().map(URI::create).toList();
+  private static List<URI> mediaUris(JsonNode payload, MavisCapability capability) {
+    return switch (capability) {
+      case TTS -> List.of(requireHttpsUri(payload.get("output_url"), "output_url"));
+      case TTS_BATCH, GENERATE_IMAGE, GENERATE_MUSIC -> successItemUris(payload);
+      case QUERY_VIDEO -> queryVideoUris(payload);
+      default -> List.of();
+    };
   }
 
-  private static void collectUrls(JsonNode node, Set<String> collected) {
-    if (node == null || collected.size() >= MAX_STAGED_MEDIA) {
-      return;
+  private static List<URI> successItemUris(JsonNode payload) {
+    JsonNode items = payload.get("success_items");
+    if (items == null) {
+      return List.of();
     }
-    if (node.isTextual()) {
-      if (isAbsoluteHttpsUrl(node.textValue())) {
-        collected.add(node.textValue());
+    if (!items.isArray()) {
+      throw new MavisProtocolException(
+          "MiniMax Mavis response field success_items must be an array");
+    }
+    if (items.size() > MAX_STAGED_MEDIA) {
+      throw new MavisProtocolException(
+          "MiniMax Mavis response field success_items must not exceed "
+              + MAX_STAGED_MEDIA
+              + " items");
+    }
+    List<URI> uris = new ArrayList<>(items.size());
+    for (JsonNode item : items) {
+      if (!item.isObject()) {
+        throw new MavisProtocolException(
+            "MiniMax Mavis response success_items entries must be objects");
       }
-      return;
+      uris.add(requireHttpsUri(item.get("output_url"), "success_items.output_url"));
     }
-    if (node.isContainer()) {
-      for (JsonNode child : node) {
-        collectUrls(child, collected);
-      }
+    return uris;
+  }
+
+  private static List<URI> queryVideoUris(JsonNode payload) {
+    JsonNode status = payload.get("status");
+    if (status == null || !status.isTextual() || !"succeeded".equals(status.textValue())) {
+      return List.of();
     }
+    return List.of(requireHttpsUri(payload.get("video_url"), "video_url"));
+  }
+
+  private static JsonNode failedItems(JsonNode payload, MavisCapability capability) {
+    return switch (capability) {
+      case TTS_BATCH, GENERATE_IMAGE, GENERATE_MUSIC -> requireFailedItems(payload);
+      default -> null;
+    };
+  }
+
+  private static JsonNode requireFailedItems(JsonNode payload) {
+    JsonNode failed = payload.get("failed_items");
+    if (failed == null) {
+      return null;
+    }
+    if (!failed.isArray()) {
+      throw new MavisProtocolException(
+          "MiniMax Mavis response field failed_items must be an array");
+    }
+    return failed.size() == 0 ? null : failed;
+  }
+
+  private static URI requireHttpsUri(JsonNode node, String field) {
+    if (node == null || !node.isTextual() || !isAbsoluteHttpsUrl(node.textValue())) {
+      throw new MavisProtocolException(
+          "MiniMax Mavis response field " + field + " is not an absolute https url");
+    }
+    return URI.create(node.textValue());
   }
 
   private static boolean isAbsoluteHttpsUrl(String value) {
@@ -140,15 +202,6 @@ public final class MiniMaxMavisResourceAccess {
     } catch (URISyntaxException error) {
       return false;
     }
-  }
-
-  private static PluginMediaFamily mediaFamily(MavisCapability capability) {
-    return switch (capability) {
-      case TTS, TTS_BATCH, GENERATE_MUSIC -> PluginMediaFamily.AUDIO;
-      case GENERATE_IMAGE, IMAGE_SEARCH, REVERSE_IMAGE -> PluginMediaFamily.IMAGE;
-      case QUERY_VIDEO -> PluginMediaFamily.VIDEO;
-      default -> PluginMediaFamily.DOCUMENT;
-    };
   }
 
   private static boolean containsSessionResource(JsonNode node) {

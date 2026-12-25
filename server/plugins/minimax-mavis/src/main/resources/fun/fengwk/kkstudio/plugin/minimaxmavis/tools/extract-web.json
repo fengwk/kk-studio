@@ -1,23 +1,36 @@
 {
-  "description": "Extract focused page content from up to 10 public web pages through the MiniMax Mavis gateway. Each page reports success independently, so a page blocked by the target site does not fail the others.",
+  "description": "Extract focused page content from up to 10 public web pages through the MiniMax Mavis gateway. Each task reports success independently, so a page blocked by the target site does not fail the others.",
   "inputSchema": {
     "type": "object",
     "description": "Batch page extraction parameters.",
     "properties": {
-      "urls": {
+      "tasks": {
         "type": "array",
-        "description": "Page URLs to extract, 1-10 entries; each entry must be an HTTP(S) URL.",
+        "description": "Pages to extract, 1-10 entries.",
+        "maxItems": 10,
         "items": {
-          "type": "string",
-          "description": "HTTP(S) page URL."
+          "type": "object",
+          "description": "One page extraction task.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "Page to extract: a public HTTP(S) page URL or a resource://files/<uuid> page resource of the current session."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Extraction instruction for this page, for example which conclusions or fields to keep."
+            },
+            "task_name": {
+              "type": "string",
+              "description": "Optional task label echoed in the result."
+            }
+          },
+          "required": ["url", "prompt"],
+          "additionalProperties": false
         }
-      },
-      "prompt": {
-        "type": "string",
-        "description": "Extraction instruction applied to every URL, for example which conclusions or fields to keep."
       }
     },
-    "required": ["prompt", "urls"],
+    "required": ["tasks"],
     "additionalProperties": false
   }
 }

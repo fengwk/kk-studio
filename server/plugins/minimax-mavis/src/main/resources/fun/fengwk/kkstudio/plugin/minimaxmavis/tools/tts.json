@@ -1,5 +1,5 @@
 {
-  "description": "Synthesize one speech audio file from text through the MiniMax Mavis gateway. Generation is non-idempotent and consumes quota, so a disconnected call is an uncertain failure that must not be resent blindly.",
+  "description": "Synthesize one speech audio file from text through the MiniMax Mavis gateway and return it as a session audio resource. Generation is non-idempotent and consumes quota, so a disconnected call is an uncertain failure that must not be resent blindly.",
   "inputSchema": {
     "type": "object",
     "description": "Single speech synthesis parameters.",
@@ -27,7 +27,7 @@
       "emotion": {
         "type": "string",
         "description": "Emotion of the synthesized speech.",
-        "enum": ["angry", "disgusted", "fearful", "happy", "neutral", "sad", "surprised"]
+        "enum": ["happy", "sad", "angry", "fearful", "disgusted", "surprised", "neutral"]
       }
     },
     "required": ["text"],

@@ -1,33 +1,47 @@
 {
-  "description": "Generate one image through the MiniMax Mavis gateway, either from text only or from text plus reference images. Generation is non-idempotent and consumes quota, so a disconnected call is an uncertain failure that must not be resent blindly.",
+  "description": "Generate up to 10 images through the MiniMax Mavis gateway, either from text only or from text plus reference images. Successful items are returned as image resources in request order, and any failed items are listed in a JSON content after them. Generation is non-idempotent and consumes quota, so a disconnected call is an uncertain failure that must not be resent blindly.",
   "inputSchema": {
     "type": "object",
-    "description": "Single image generation parameters.",
+    "description": "Image generation parameters.",
     "properties": {
-      "prompt": {
-        "type": "string",
-        "description": "Image description. When references are given, state which parts of them to keep and which to change."
-      },
-      "references": {
+      "requests": {
         "type": "array",
-        "description": "Reference images, up to 4 entries.",
+        "description": "Image generation requests, 1-10 entries.",
+        "maxItems": 10,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+          "type": "object",
+          "description": "One image generation request.",
+          "properties": {
+            "prompt": {
+              "type": "string",
+              "description": "Image description. When reference images are given, state which parts of them to keep and which to change."
+            },
+            "input_urls": {
+              "type": "array",
+              "description": "Reference images, up to 4 entries.",
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+              }
+            },
+            "aspect_ratio": {
+              "type": "string",
+              "description": "Output aspect ratio.",
+              "enum": ["1:1", "16:9", "9:16", "4:3", "3:4", "21:9"]
+            },
+            "resolution": {
+              "type": "string",
+              "description": "Output resolution.",
+              "enum": ["1K", "2K", "4K"]
+            }
+          },
+          "required": ["prompt"],
+          "additionalProperties": false
         }
-      },
-      "aspect_ratio": {
-        "type": "string",
-        "description": "Output aspect ratio.",
-        "enum": ["1:1", "16:9", "21:9", "3:4", "4:3", "9:16"]
-      },
-      "resolution": {
-        "type": "string",
-        "description": "Output resolution.",
-        "enum": ["1K", "2K", "4K"]
       }
     },
-    "required": ["prompt"],
+    "required": ["requests"],
     "additionalProperties": false
   }
 }

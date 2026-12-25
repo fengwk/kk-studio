@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
@@ -17,6 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.common.result.JsonResultContent;
+import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
@@ -49,8 +52,10 @@ class MiniMaxMavisToolFailureTest {
   private static final String CATALOG =
       "{\"tools\":["
           + "{\"endpoint\":\"web_search\"},{\"endpoint\":\"image_reverse_search\"},"
+          + "{\"endpoint\":\"images_search_and_download\"},{\"endpoint\":\"images_understand\"},"
           + "{\"endpoint\":\"synthesize_speech\"},{\"endpoint\":\"batch_text_to_audio\"},"
-          + "{\"endpoint\":\"image_synthesize\"},{\"endpoint\":\"batch_text_to_music\"}]}";
+          + "{\"endpoint\":\"image_synthesize\"},{\"endpoint\":\"batch_text_to_music\"},"
+          + "{\"endpoint\":\"query_video_generation\"}]}";
 
   private final Semaphore permits = new Semaphore(8);
   private FakeTransport transport;
@@ -161,7 +166,7 @@ class MiniMaxMavisToolFailureTest {
         tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "malformed-resource", "{\"image\":\"" + uri + "\"}", SESSION_ID);
+        execute(tool, "malformed-resource", "{\"image_url\":\"" + uri + "\"}", SESSION_ID);
 
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
@@ -358,7 +363,8 @@ class MiniMaxMavisToolFailureTest {
     PluginTool tool =
         tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, new Semaphore(0));
 
-    PluginTool.Result result = execute(tool, "no-permit", "{\"prompt\":\"cat\"}", null);
+    PluginTool.Result result =
+        execute(tool, "no-permit", "{\"requests\":[{\"prompt\":\"cat\"}]}", null);
 
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
@@ -396,7 +402,9 @@ class MiniMaxMavisToolFailureTest {
   void stagingFailuresUseStableResourceAndCallErrorCodes() throws InterruptedException {
     transport.setInvokeResponse(
         new MavisHttpResponse(
-            200, "{\"base_resp\":{\"status_code\":0},\"url\":\"https://cdn.example.com/a.png\"}"));
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":[{\"output_url\":"
+                + "\"https://cdn.example.com/a.png\"}]}"));
     PluginTool resourceFailure =
         tool(
             MavisCapability.GENERATE_IMAGE,
@@ -404,7 +412,7 @@ class MiniMaxMavisToolFailureTest {
             new FailingStageGateway(new PluginResourceUnavailableException("staging rejected")),
             permits);
     PluginTool.Result result =
-        execute(resourceFailure, "stage-resource", "{\"prompt\":\"x\"}", null);
+        execute(resourceFailure, "stage-resource", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
 
@@ -414,7 +422,7 @@ class MiniMaxMavisToolFailureTest {
             validCredentialAccess(),
             new FailingStageGateway(new IllegalStateException("boom")),
             permits);
-    result = execute(runtimeFailure, "stage-runtime", "{\"prompt\":\"x\"}", null);
+    result = execute(runtimeFailure, "stage-runtime", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
   }
@@ -427,11 +435,13 @@ class MiniMaxMavisToolFailureTest {
     transport.setInvokeResponse(
         new MavisHttpResponse(
             200,
-            "{\"base_resp\":{\"status_code\":0},\"urls\":["
-                + "\"https://cdn.example.com/a.png\",\"https://cdn.example.com/b.png\"]}"));
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":["
+                + "{\"output_url\":\"https://cdn.example.com/a.png\"},"
+                + "{\"output_url\":\"https://cdn.example.com/b.png\"}]}"));
     PluginTool tool = tool(MavisCapability.GENERATE_IMAGE, credentials, gateway, permits);
 
-    PluginTool.Result result = execute(tool, "media", "{\"prompt\":\"cat\"}", null);
+    PluginTool.Result result =
+        execute(tool, "media", "{\"requests\":[{\"prompt\":\"cat\"}]}", null);
 
     assertFalse(result.error());
     assertEquals(2, result.contents().size());
@@ -454,12 +464,14 @@ class MiniMaxMavisToolFailureTest {
     transport.setInvokeResponse(
         new MavisHttpResponse(
             200,
-            "{\"base_resp\":{\"status_code\":0},\"urls\":["
-                + "\"https://cdn.example.com/1.png\",\"https://cdn.example.com/2.png\","
-                + "\"https://cdn.example.com/3.png\"]}"));
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":["
+                + "{\"output_url\":\"https://cdn.example.com/1.png\"},"
+                + "{\"output_url\":\"https://cdn.example.com/2.png\"},"
+                + "{\"output_url\":\"https://cdn.example.com/3.png\"}]}"));
     PluginTool tool = tool(MavisCapability.GENERATE_IMAGE, credentials, gateway, permits);
 
-    PluginTool.Result result = execute(tool, "media-revoke", "{\"prompt\":\"x\"}", null);
+    PluginTool.Result result =
+        execute(tool, "media-revoke", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
 
     assertTrue(result.error());
     assertTrue(resultText(result).startsWith("MAVIS_CREDENTIAL_REAUTH_REQUIRED"));
@@ -470,55 +482,439 @@ class MiniMaxMavisToolFailureTest {
   @Test
   void mediaOutputWithoutMediaFallsBackToJsonWithoutStaging() throws InterruptedException {
     transport.setInvokeResponse(
-        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"note\":\"no media\"}"));
+        new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":[],"
+                + "\"failed_items\":[{\"index\":0,\"error\":\"blocked\"}]}"));
     PluginTool tool =
-        tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "no-media", "{\"image\":\"https://example.com/cat.jpg\"}", null);
+        execute(tool, "no-media", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
 
     assertFalse(result.error());
+    assertInstanceOf(JsonResultContent.class, result.contents().get(0));
     assertTrue(gateway.stagedBeforeRequests().isEmpty());
   }
 
   @Test
-  void malformedHttpsMediaCandidateIsIgnored() throws InterruptedException {
+  void malformedHttpsMediaCandidateFailsWithProtocolError() throws InterruptedException {
     transport.setInvokeResponse(
         new MavisHttpResponse(
             200,
-            "{\"base_resp\":{\"status_code\":0},\"urls\":["
-                + "\"https://cdn.example.com/ok.png\",\"https://exa mple.com/bad.png\"]}"));
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":["
+                + "{\"output_url\":\"https://cdn.example.com/ok.png\"},"
+                + "{\"output_url\":\"https://exa mple.com/bad.png\"}]}"));
     PluginTool tool =
-        tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
 
     PluginTool.Result result =
-        execute(tool, "bad-media-url", "{\"image\":\"https://example.com/cat.jpg\"}", null);
+        execute(tool, "bad-media-url", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
 
-    assertFalse(result.error());
-    assertEquals(1, gateway.stagedBeforeRequests().size());
+    assertTrue(result.error());
+    assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(result).contains("output_url"));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
   }
 
   @Test
-  void mediaCollectionCapsStagingAndIgnoresMalformedUrls() throws InterruptedException {
-    StringBuilder urls = new StringBuilder("[");
-    for (int i = 0; i < 9; i++) {
-      urls.append(i == 0 ? "" : ",")
-          .append("\"https://cdn.example.com/")
-          .append(i)
-          .append(".png\"");
-    }
-    urls.append(",\"https://exa mple.com/bad.png\"]");
-    transport.setInvokeResponse(
-        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"urls\":" + urls + "}"));
-    PluginTool tool =
+  void imageSearchAndReverseImageReturnGatewayJsonWithoutStaging() throws Exception {
+    String searchPayload =
+        "{\"base_resp\":{\"status_code\":0},\"results\":[{\"query\":\"cat\","
+            + "\"images\":[{\"image_url\":\"https://img.example.com/cat.png\","
+            + "\"page_url\":\"https://site.example.com/cat\",\"title\":\"Cat\","
+            + "\"source\":\"example\"}]}]}";
+    transport.setInvokeResponse(new MavisHttpResponse(200, searchPayload));
+    PluginTool searchTool =
+        tool(MavisCapability.IMAGE_SEARCH, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result searchResult =
+        execute(
+            searchTool,
+            "image-search",
+            "{\"queries\":[{\"query\":\"cat\",\"prompt\":\"cute\",\"task_name\":\"cats\"}]}",
+            null);
+
+    assertFalse(searchResult.error());
+    assertEquals(1, searchResult.contents().size());
+    JsonResultContent searchContent =
+        assertInstanceOf(JsonResultContent.class, searchResult.contents().get(0));
+    assertEquals(JSON.readTree(searchPayload), JSON.readTree(searchContent.json()));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+
+    String reversePayload =
+        "{\"base_resp\":{\"status_code\":0},\"results\":[{\"image_url\":"
+            + "\"https://img.example.com/cat.png\",\"page_url\":\"https://site.example.com/cat\","
+            + "\"title\":\"Cat\",\"source\":\"example\"}]}";
+    transport.setInvokeResponse(new MavisHttpResponse(200, reversePayload));
+    PluginTool reverseTool =
         tool(MavisCapability.REVERSE_IMAGE, validCredentialAccess(), gateway, permits);
 
-    PluginTool.Result result =
-        execute(tool, "capped-media", "{\"image\":\"https://example.com/cat.jpg\"}", null);
+    PluginTool.Result reverseResult =
+        execute(
+            reverseTool,
+            "reverse-image",
+            "{\"image_url\":\"https://img.example.com/cat.png\"}",
+            null);
+
+    assertFalse(reverseResult.error());
+    assertEquals(1, reverseResult.contents().size());
+    JsonResultContent reverseContent =
+        assertInstanceOf(JsonResultContent.class, reverseResult.contents().get(0));
+    assertEquals(JSON.readTree(reversePayload), JSON.readTree(reverseContent.json()));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+    assertTrue(gateway.stagedRemoteUris().isEmpty());
+  }
+
+  @Test
+  void ttsBatchStagesTenSuccessItemsInOrder() throws Exception {
+    StringBuilder arguments = new StringBuilder("{\"requests\":[");
+    StringBuilder successItems = new StringBuilder("[");
+    List<String> expectedUris = new ArrayList<>();
+    for (int i = 0; i < 10; i++) {
+      arguments.append(i == 0 ? "" : ",").append("{\"text\":\"line ").append(i).append("\"}");
+      String uri = "https://cdn.example.com/" + i + ".mp3";
+      expectedUris.add(uri);
+      successItems.append(i == 0 ? "" : ",").append("{\"output_url\":\"").append(uri).append("\"}");
+    }
+    arguments.append("]}");
+    successItems.append("]");
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200, "{\"base_resp\":{\"status_code\":0},\"success_items\":" + successItems + "}"));
+    PluginTool tool = tool(MavisCapability.TTS_BATCH, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result = execute(tool, "tts-batch-ten", arguments.toString(), null);
 
     assertFalse(result.error());
-    assertEquals(8, gateway.stagedBeforeRequests().size());
-    assertEquals(8, result.contents().size());
+    assertEquals(10, result.contents().size());
+    for (int i = 0; i < result.contents().size(); i++) {
+      assertInstanceOf(ResourceResultContent.class, result.contents().get(i));
+    }
+    assertEquals(expectedUris, gateway.stagedRemoteUris());
+    assertEquals(
+        List.of(PluginMediaFamily.AUDIO), gateway.stagedFamilies().stream().distinct().toList());
+  }
+
+  @Test
+  void batchPartialFailureReturnsResourcesAndFailedItems() throws Exception {
+    String failedJson = "{\"failed_items\":[{\"index\":2,\"error\":\"content blocked\"}]}";
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":["
+                + "{\"output_url\":\"https://cdn.example.com/ok-1.png\"},"
+                + "{\"output_url\":\"https://cdn.example.com/ok-2.png\"}],"
+                + "\"failed_items\":[{\"index\":2,\"error\":\"content blocked\"}]}"));
+    PluginTool tool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result =
+        execute(
+            tool,
+            "partial-failure",
+            "{\"requests\":[{\"prompt\":\"a\"},{\"prompt\":\"b\"},{\"prompt\":\"c\"}]}",
+            null);
+
+    assertFalse(result.error());
+    assertEquals(3, result.contents().size());
+    assertInstanceOf(ResourceResultContent.class, result.contents().get(0));
+    assertInstanceOf(ResourceResultContent.class, result.contents().get(1));
+    JsonResultContent failedContent =
+        assertInstanceOf(JsonResultContent.class, result.contents().get(2));
+    assertEquals(JSON.readTree(failedJson), JSON.readTree(failedContent.json()));
+    assertEquals(
+        List.of("https://cdn.example.com/ok-1.png", "https://cdn.example.com/ok-2.png"),
+        gateway.stagedRemoteUris());
+  }
+
+  @Test
+  void batchWithOnlyFailedItemsReturnsGatewayJson() throws Exception {
+    String payload =
+        "{\"base_resp\":{\"status_code\":0},\"success_items\":[],"
+            + "\"failed_items\":[{\"index\":0,\"error\":\"blocked\","
+            + "\"output_url\":\"https://cdn.example.com/failed.png\"}]}";
+    transport.setInvokeResponse(new MavisHttpResponse(200, payload));
+    PluginTool tool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result =
+        execute(tool, "only-failed", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
+
+    assertFalse(result.error());
+    assertEquals(1, result.contents().size());
+    JsonResultContent content = assertInstanceOf(JsonResultContent.class, result.contents().get(0));
+    assertEquals(JSON.readTree(payload), JSON.readTree(content.json()));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+  }
+
+  @Test
+  void nonHttpsMediaUrlFailsWithProtocolError() throws InterruptedException {
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":["
+                + "{\"output_url\":\"http://cdn.example.com/a.png\"}]}"));
+    PluginTool tool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result =
+        execute(tool, "insecure-media", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
+
+    assertTrue(result.error());
+    assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(result).contains("output_url"));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+  }
+
+  @Test
+  void missingMediaFieldFailsWithProtocolError() throws InterruptedException {
+    transport.setInvokeResponse(new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0}}"));
+    PluginTool ttsTool = tool(MavisCapability.TTS, validCredentialAccess(), gateway, permits);
+    PluginTool.Result ttsResult = execute(ttsTool, "missing-tts-url", "{\"text\":\"hello\"}", null);
+    assertTrue(ttsResult.error());
+    assertTrue(resultText(ttsResult).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(ttsResult).contains("output_url"));
+
+    transport.setInvokeResponse(
+        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"success_items\":[{}]}"));
+    PluginTool imageTool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+    PluginTool.Result imageResult =
+        execute(imageTool, "missing-item-url", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
+    assertTrue(imageResult.error());
+    assertTrue(resultText(imageResult).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(imageResult).contains("output_url"));
+
+    transport.setInvokeResponse(
+        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"status\":\"succeeded\"}"));
+    PluginTool videoTool =
+        tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), gateway, permits);
+    PluginTool.Result videoResult =
+        execute(
+            videoTool,
+            "missing-video-url",
+            "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}",
+            null);
+    assertTrue(videoResult.error());
+    assertTrue(resultText(videoResult).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(videoResult).contains("video_url"));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+  }
+
+  @Test
+  void mediaProtocolViolationsThrowMavisProtocolException() throws Exception {
+    MiniMaxMavisResourceAccess access = new MiniMaxMavisResourceAccess(gateway);
+    StringBuilder eleven = new StringBuilder("[");
+    for (int i = 0; i < 11; i++) {
+      eleven
+          .append(i == 0 ? "" : ",")
+          .append("{\"output_url\":\"https://cdn.example.com/")
+          .append(i)
+          .append(".png\"}");
+    }
+    eleven.append("]");
+    List<String> payloads =
+        List.of(
+            "{\"success_items\":[{\"output_url\":\"http://cdn.example.com/a.png\"}]}",
+            "{\"success_items\":[{}]}",
+            "{\"success_items\":" + eleven + "}");
+    for (String payload : payloads) {
+      JsonNode response = JSON.readTree(payload);
+      assertThrows(
+          MavisProtocolException.class,
+          () ->
+              access.stageOutputs(
+                  response, MavisCapability.GENERATE_IMAGE, "protocol-error", () -> {}));
+    }
+    JsonNode succeededWithoutUrl = JSON.readTree("{\"status\":\"succeeded\"}");
+    assertThrows(
+        MavisProtocolException.class,
+        () ->
+            access.stageOutputs(
+                succeededWithoutUrl, MavisCapability.QUERY_VIDEO, "protocol-error", () -> {}));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+  }
+
+  @Test
+  void batchWithMoreThanTenSuccessItemsFailsWithProtocolError() throws InterruptedException {
+    StringBuilder items = new StringBuilder("[");
+    for (int i = 0; i < 11; i++) {
+      items
+          .append(i == 0 ? "" : ",")
+          .append("{\"output_url\":\"https://cdn.example.com/")
+          .append(i)
+          .append(".png\"}");
+    }
+    items.append("]");
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200, "{\"base_resp\":{\"status_code\":0},\"success_items\":" + items + "}"));
+    PluginTool tool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result =
+        execute(tool, "too-many-results", "{\"requests\":[{\"prompt\":\"x\"}]}", null);
+
+    assertTrue(result.error());
+    assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(result).contains("success_items"));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+  }
+
+  @Test
+  void queryVideoRunningReturnsGatewayJsonWithoutStaging() throws Exception {
+    String payload =
+        "{\"base_resp\":{\"status_code\":0},\"status\":\"running\","
+            + "\"cover_url\":\"https://cdn.example.com/cover.png\"}";
+    transport.setInvokeResponse(new MavisHttpResponse(200, payload));
+    PluginTool tool = tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result =
+        execute(tool, "video-running", "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}", null);
+
+    assertFalse(result.error());
+    assertEquals(1, result.contents().size());
+    JsonResultContent content = assertInstanceOf(JsonResultContent.class, result.contents().get(0));
+    assertEquals(JSON.readTree(payload), JSON.readTree(content.json()));
+    assertTrue(gateway.stagedBeforeRequests().isEmpty());
+  }
+
+  @Test
+  void queryVideoRunningNeedsNoGateway() throws InterruptedException {
+    transport.setInvokeResponse(
+        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"status\":\"running\"}"));
+    PluginTool tool = tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), null, permits);
+
+    PluginTool.Result result =
+        execute(
+            tool,
+            "video-running-no-gateway",
+            "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}",
+            null);
+
+    assertFalse(result.error());
+    assertInstanceOf(JsonResultContent.class, result.contents().get(0));
+  }
+
+  @Test
+  void queryVideoSucceededWithoutGatewayFailsWithResourceUnavailable() throws InterruptedException {
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"status\":\"succeeded\","
+                + "\"video_url\":\"https://cdn.example.com/video.mp4\"}"));
+    PluginTool tool = tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), null, permits);
+
+    PluginTool.Result result =
+        execute(
+            tool,
+            "video-succeeded-no-gateway",
+            "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}",
+            null);
+
+    assertTrue(result.error());
+    assertTrue(resultText(result).startsWith("MAVIS_RESOURCE_UNAVAILABLE"));
+    assertEquals(2, transport.requests().size());
+  }
+
+  @Test
+  void queryVideoSucceededReturnsStagedVideoResource() throws InterruptedException {
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"status\":\"succeeded\","
+                + "\"video_url\":\"https://cdn.example.com/video.mp4\"}"));
+    PluginTool tool = tool(MavisCapability.QUERY_VIDEO, validCredentialAccess(), gateway, permits);
+
+    PluginTool.Result result =
+        execute(tool, "video-succeeded", "{\"model\":\"MiniMax-H3\",\"task_id\":\"task-1\"}", null);
+
+    assertFalse(result.error());
+    assertEquals(1, result.contents().size());
+    assertInstanceOf(ResourceResultContent.class, result.contents().get(0));
+    assertEquals(List.of("https://cdn.example.com/video.mp4"), gateway.stagedRemoteUris());
+    assertEquals(List.of(PluginMediaFamily.VIDEO), gateway.stagedFamilies());
+  }
+
+  @Test
+  void argumentsBeyondSchemaMaxItemsAreRejectedBeforeTransport() throws InterruptedException {
+    StringBuilder requests = new StringBuilder("{\"requests\":[");
+    for (int i = 0; i < 11; i++) {
+      requests.append(i == 0 ? "" : ",").append("{\"text\":\"line ").append(i).append("\"}");
+    }
+    requests.append("]}");
+    PluginTool ttsBatchTool =
+        tool(MavisCapability.TTS_BATCH, validCredentialAccess(), gateway, permits);
+    PluginTool.Result ttsBatchResult =
+        execute(ttsBatchTool, "too-many-tts", requests.toString(), null);
+    assertTrue(ttsBatchResult.error());
+    assertTrue(resultText(ttsBatchResult).startsWith("MAVIS_CALL_FAILED"));
+
+    PluginTool imageTool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+    PluginTool.Result imageResult =
+        execute(
+            imageTool,
+            "too-many-input-urls",
+            "{\"requests\":[{\"prompt\":\"x\",\"input_urls\":["
+                + "\"https://example.com/1.png\",\"https://example.com/2.png\","
+                + "\"https://example.com/3.png\",\"https://example.com/4.png\","
+                + "\"https://example.com/5.png\"]}]}",
+            null);
+    assertTrue(imageResult.error());
+    assertTrue(resultText(imageResult).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(transport.requests().isEmpty());
+  }
+
+  @Test
+  void nestedResourceUrisResolveInsideSchemaArraysAndObjects() throws Exception {
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200,
+            "{\"base_resp\":{\"status_code\":0},\"success_items\":["
+                + "{\"output_url\":\"https://cdn.example.com/out.png\"}]}"));
+    PluginTool imageTool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+    PluginTool.Result imageResult =
+        execute(
+            imageTool,
+            "nested-array",
+            "{\"requests\":[{\"prompt\":\"x\",\"input_urls\":["
+                + "\"resource://files/"
+                + BLOB_UUID
+                + "\"]}]}",
+            SESSION_ID);
+    assertFalse(imageResult.error());
+
+    transport.setInvokeResponse(
+        new MavisHttpResponse(200, "{\"base_resp\":{\"status_code\":0},\"results\":[]}"));
+    PluginTool understandTool =
+        tool(MavisCapability.UNDERSTAND_IMAGE, validCredentialAccess(), gateway, permits);
+    PluginTool.Result understandResult =
+        execute(
+            understandTool,
+            "nested-object",
+            "{\"image_info\":[{\"url\":\"resource://files/"
+                + BLOB_UUID
+                + "\",\"prompt\":\"describe\"}]}",
+            SESSION_ID);
+    assertFalse(understandResult.error());
+
+    String signed = "https://resolved.files.local/" + BLOB_UUID;
+    assertEquals(2, gateway.resolveCallCount());
+    List<MavisHttpRequest> invocations =
+        transport.requests().stream()
+            .filter(
+                request ->
+                    request.url().contains("/mavis/api/v1/mcp/")
+                        && !request.url().endsWith("/mavis/api/v1/mcp/tools"))
+            .toList();
+    assertEquals(2, invocations.size());
+    for (MavisHttpRequest invocation : invocations) {
+      assertTrue(invocation.body().contains(signed));
+      assertFalse(invocation.body().contains("resource://"));
+    }
   }
 
   @Test
@@ -600,15 +996,15 @@ class MiniMaxMavisToolFailureTest {
   }
 
   private static String resourceArguments() {
-    return "{\"image\":\"resource://files/" + BLOB_UUID + "\"}";
+    return "{\"image_url\":\"resource://files/" + BLOB_UUID + "\"}";
   }
 
   private static String arguments(MavisCapability capability) {
     return switch (capability) {
       case TTS -> "{\"text\":\"Hello\"}";
       case TTS_BATCH -> "{\"requests\":[{\"text\":\"Hello\"}]}";
-      case GENERATE_IMAGE -> "{\"prompt\":\"cat\"}";
-      case GENERATE_MUSIC -> "{\"prompt\":\"music\"}";
+      case GENERATE_IMAGE -> "{\"requests\":[{\"prompt\":\"cat\"}]}";
+      case GENERATE_MUSIC -> "{\"requests\":[{\"prompt\":\"music\"}]}";
       default -> throw new IllegalArgumentException("Unexpected capability " + capability);
     };
   }
@@ -859,6 +1255,8 @@ class MiniMaxMavisToolFailureTest {
     private final List<String> uris = Collections.synchronizedList(new ArrayList<>());
     private final List<Runnable> beforeRequests = Collections.synchronizedList(new ArrayList<>());
     private final List<String> stagedUris = Collections.synchronizedList(new ArrayList<>());
+    private final List<PluginMediaFamily> stagedFamilies =
+        Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public URI resolveSessionResource(UUID sessionId, String resourceUri) {
@@ -872,6 +1270,7 @@ class MiniMaxMavisToolFailureTest {
     public ResourceRef stageRemoteMedia(
         URI uri, PluginMediaFamily family, String name, Runnable beforeRequest) {
       stagedUris.add(uri.toASCIIString());
+      stagedFamilies.add(family);
       beforeRequests.add(beforeRequest);
       beforeRequest.run();
       beforeRequest.run();
@@ -901,6 +1300,10 @@ class MiniMaxMavisToolFailureTest {
 
     List<String> stagedRemoteUris() {
       return List.copyOf(stagedUris);
+    }
+
+    List<PluginMediaFamily> stagedFamilies() {
+      return List.copyOf(stagedFamilies);
     }
   }
 }

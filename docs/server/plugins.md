@@ -25,11 +25,12 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 
 - **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可通过 `promptAgentId` / `promptMaxWaitMillis` 委托个人 Builtin Agent 处理提示词。该任务不使用工具，不绑定 Environment；成员失权或账号停用时按画布撤权规则停止。访问回环或私网地址须符合部署的出站白名单，直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。
 - **Media（`media`）**：仅配置 `enabled`（默认 `true`），无需凭据或外部图像服务；仅处理已获准读取的存储资源，先读图像头核对单边与总像素上限再解码裁剪输出 PNG。
-- **MiniMax Mavis（`minimax-mavis`）**：采用固定 `CN` / `EN` 区域的 `DeepLink` 两阶段授权与后台租约自动续期。普通配置仅含 `enabled`（默认 `true`），HTTPS 直连固定 IP、不跟随重定向且不确定结果不重放。提供 15 项 `PluginTool`：
+- **MiniMax Mavis（`minimax-mavis`）**：采用固定 `CN` / `EN` 区域的 `DeepLink` 两阶段授权与后台租约自动续期。普通配置仅含 `enabled`（默认 `true`），HTTPS 直连固定 IP、不跟随重定向且不确定结果不重放。工具输入 schema 与网关工具目录的请求结构一致，参数原样作为请求体发送；URL 字段接受公开 HTTP(S) 地址或当前会话的 `resource://files/<uuid>`，后者在发送前解析为短期 HTTPS 地址。提供 15 项 `PluginTool`：
   - 搜索与提取：`mavis_web_search`、`mavis_extract_web`、`mavis_image_search`、`mavis_reverse_image`；
   - 多模态理解：`mavis_understand_image`、`mavis_understand_audio`、`mavis_understand_video`；
   - 语音与音色：`mavis_asr`、`mavis_tts`、`mavis_tts_batch`、`mavis_list_voices`；
-  - 内容生成：`mavis_generate_image`、`mavis_generate_music`、`mavis_submit_video`、`mavis_query_video`。
+  - 内容生成：`mavis_generate_image`、`mavis_generate_music`、`mavis_submit_video`、`mavis_query_video`；
+  - 结果约定：图片搜索与以图搜图返回网关 JSON，不暂存媒体；`mavis_tts`、`mavis_tts_batch`、`mavis_generate_image`、`mavis_generate_music` 与成功产出的 `mavis_query_video` 把媒体暂存为会话资源，`mavis_query_video` 未成功时返回网关 JSON；批量响应成功项全部按顺序暂存，`failed_items` 非空时在资源之后追加 `{"failed_items":[...]}` JSON；成功项超过 10 个、媒体字段缺失或不是绝对 HTTPS 时返回确定性错误；`mavis_tts`、`mavis_tts_batch`、`mavis_generate_image`、`mavis_generate_music` 在未绑定资源网关时不发送请求。
 - **OpenCLI（`opencli`）**：`apiKey`（修改 `baseUrl` 须清除旧凭据）与可选受保护 `instanceId` 仅经 Secret API 管理。支持只读连接检查、固定 IP 直连、单调总截止时间与看门狗关流，以及响应与 Header 全程脱敏。检查点绑定规范化 Hub 源与外部任务 ID，仅在同 Hub 下恢复或取消。Seedance 仅在 Hub 终态明确证明 `submitted: false` 且提交计数为 0 时判定未创建，其余不确定状态一律进入 `UNKNOWN` 等待人工核查。
 
 ## 验证入口

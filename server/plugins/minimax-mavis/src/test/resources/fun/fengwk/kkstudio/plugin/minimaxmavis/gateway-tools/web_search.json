@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "freshness": {
+      "type": "string",
+      "enum": [
+        "day",
+        "week",
+        "month",
+        "semiyear",
+        "year"
+      ]
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "tencent",
+          "tencent-yuanbao",
+          "brave",
+          "perplexity"
+        ]
+      }
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "additionalProperties": false
+}

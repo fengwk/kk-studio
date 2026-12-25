@@ -1,9 +1,12 @@
 package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 
 import java.time.Duration;
 import java.util.Arrays;
@@ -93,5 +96,25 @@ class MavisCapabilityTest {
     assertEquals(Duration.ofSeconds(300), MavisCapability.UNDERSTAND_VIDEO.requestTimeout());
     assertEquals(Duration.ofSeconds(120), MavisCapability.WEB_SEARCH.requestTimeout());
     assertEquals(Duration.ofSeconds(120), MavisCapability.QUERY_VIDEO.requestTimeout());
+  }
+
+  /** 输出媒体类型只声明在响应承载媒体的能力上，图片搜索与以图搜图直接返回网关 JSON。 */
+  @Test
+  void outputMediaFamiliesDescribeMediaResponses() {
+    assertEquals(PluginMediaFamily.AUDIO, MavisCapability.TTS.outputMediaFamily());
+    assertEquals(PluginMediaFamily.AUDIO, MavisCapability.TTS_BATCH.outputMediaFamily());
+    assertEquals(PluginMediaFamily.IMAGE, MavisCapability.GENERATE_IMAGE.outputMediaFamily());
+    assertEquals(PluginMediaFamily.AUDIO, MavisCapability.GENERATE_MUSIC.outputMediaFamily());
+    assertEquals(PluginMediaFamily.VIDEO, MavisCapability.QUERY_VIDEO.outputMediaFamily());
+    assertNull(MavisCapability.WEB_SEARCH.outputMediaFamily());
+    assertNull(MavisCapability.EXTRACT_WEB.outputMediaFamily());
+    assertNull(MavisCapability.IMAGE_SEARCH.outputMediaFamily());
+    assertNull(MavisCapability.REVERSE_IMAGE.outputMediaFamily());
+    assertNull(MavisCapability.UNDERSTAND_IMAGE.outputMediaFamily());
+    assertNull(MavisCapability.UNDERSTAND_AUDIO.outputMediaFamily());
+    assertNull(MavisCapability.UNDERSTAND_VIDEO.outputMediaFamily());
+    assertNull(MavisCapability.ASR.outputMediaFamily());
+    assertNull(MavisCapability.LIST_VOICES.outputMediaFamily());
+    assertNull(MavisCapability.SUBMIT_VIDEO.outputMediaFamily());
   }
 }

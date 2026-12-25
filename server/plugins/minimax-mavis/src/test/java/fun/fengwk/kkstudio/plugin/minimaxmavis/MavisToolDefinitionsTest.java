@@ -41,18 +41,18 @@ class MavisToolDefinitionsTest {
   private static Map<MavisCapability, Set<String>> expectedRequired() {
     Map<MavisCapability, Set<String>> required = new EnumMap<>(MavisCapability.class);
     required.put(MavisCapability.WEB_SEARCH, Set.of("query"));
-    required.put(MavisCapability.EXTRACT_WEB, Set.of("prompt", "urls"));
+    required.put(MavisCapability.EXTRACT_WEB, Set.of("tasks"));
     required.put(MavisCapability.IMAGE_SEARCH, Set.of("queries"));
-    required.put(MavisCapability.REVERSE_IMAGE, Set.of("image"));
-    required.put(MavisCapability.UNDERSTAND_IMAGE, Set.of("inputs"));
-    required.put(MavisCapability.UNDERSTAND_AUDIO, Set.of("inputs"));
-    required.put(MavisCapability.UNDERSTAND_VIDEO, Set.of("inputs"));
-    required.put(MavisCapability.ASR, Set.of("input"));
+    required.put(MavisCapability.REVERSE_IMAGE, Set.of("image_url"));
+    required.put(MavisCapability.UNDERSTAND_IMAGE, Set.of("image_info"));
+    required.put(MavisCapability.UNDERSTAND_AUDIO, Set.of("audio_info"));
+    required.put(MavisCapability.UNDERSTAND_VIDEO, Set.of("video_info"));
+    required.put(MavisCapability.ASR, Set.of("audio_info"));
     required.put(MavisCapability.LIST_VOICES, Set.of());
     required.put(MavisCapability.TTS, Set.of("text"));
     required.put(MavisCapability.TTS_BATCH, Set.of("requests"));
-    required.put(MavisCapability.GENERATE_IMAGE, Set.of("prompt"));
-    required.put(MavisCapability.GENERATE_MUSIC, Set.of("prompt"));
+    required.put(MavisCapability.GENERATE_IMAGE, Set.of("requests"));
+    required.put(MavisCapability.GENERATE_MUSIC, Set.of("requests"));
     required.put(MavisCapability.SUBMIT_VIDEO, Set.of("duration", "model", "prompt"));
     required.put(MavisCapability.QUERY_VIDEO, Set.of("model", "task_id"));
     return required;

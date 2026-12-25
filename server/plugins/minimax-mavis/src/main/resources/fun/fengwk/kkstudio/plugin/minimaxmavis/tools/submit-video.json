@@ -1,76 +1,140 @@
 {
-  "description": "Submit one asynchronous video generation task through the MiniMax Mavis gateway and return its task_id; poll it with mavis_query_video. MiniMax-H3 supports 4-15 seconds with native audio and accepts keyframe or reference sets; MiniMax-Hailuo-2.3 supports 6 or 10 silent seconds from text or a single first frame. Submission is non-idempotent and consumes quota: an uncertain failure must not be submitted again.",
+  "description": "Submit one asynchronous video generation task through the MiniMax Mavis gateway and return its task_id JSON; poll it with mavis_query_video. MiniMax-H3 supports 4-15 seconds with native audio and accepts keyframe or reference sets; MiniMax-H3-Max supports 5-15 seconds with native audio and text or first/last-frame input; MiniMax-Hailuo-2.3 supports 6 or 10 silent seconds from text or a single first frame. Submission is non-idempotent and consumes quota: an uncertain failure must not be submitted again.",
   "inputSchema": {
     "type": "object",
     "description": "Asynchronous video submission parameters. Keyframe inputs (input_image with optional last_frame_image) and reference sets are mutually exclusive.",
     "properties": {
       "model": {
         "type": "string",
-        "description": "Target model. MiniMax-H3: 4-15 seconds, 768P or 2K, native audio. MiniMax-Hailuo-2.3: 6 or 10 silent seconds, 768P or 1080P.",
-        "enum": ["MiniMax-H3", "MiniMax-Hailuo-2.3"]
+        "description": "Target model. MiniMax-H3: 4-15 seconds, 768P or 2K, native audio. MiniMax-H3-Max: fast variant, 5-15 seconds, 480P or 768P, text or first/last-frame input only, native audio. MiniMax-Hailuo-2.3: 6 or 10 silent seconds, 768P or 1080P.",
+        "enum": ["MiniMax-H3", "MiniMax-H3-Max", "MiniMax-Hailuo-2.3"]
       },
       "prompt": {
         "type": "string",
-        "description": "Video description: subject, motion, camera and, for H3, the sound the clip should contain."
+        "description": "Video description: subject, motion, camera and, for MiniMax-H3 and MiniMax-H3-Max, the sound the clip should contain. Up to 7000 characters for MiniMax-H3 and MiniMax-H3-Max, and up to 3000 characters for MiniMax-Hailuo-2.3."
       },
       "duration": {
         "type": "integer",
-        "description": "Clip length in seconds. MiniMax-H3 accepts 4-15; MiniMax-Hailuo-2.3 accepts 6 or 10."
+        "description": "Clip length in seconds. MiniMax-H3 accepts 4-15; MiniMax-H3-Max accepts 5-15; MiniMax-Hailuo-2.3 accepts 6 or 10, and subject mode accepts 6 only."
       },
       "input_image": {
-        "type": "string",
-        "description": "First frame or keyframe image: a public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+        "type": "object",
+        "description": "First frame or keyframe image; mutually exclusive with reference collections.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+          },
+          "mime_type": {
+            "type": "string",
+            "description": "Media type of the image.",
+            "enum": ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
       },
       "last_frame_image": {
-        "type": "string",
-        "description": "Closing frame image, MiniMax-H3 only and only together with input_image."
+        "type": "object",
+        "description": "Closing frame image, MiniMax-H3 and MiniMax-H3-Max only and only together with input_image.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+          },
+          "mime_type": {
+            "type": "string",
+            "description": "Media type of the image.",
+            "enum": ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
       },
       "reference_type": {
         "type": "string",
-        "description": "Role of input_image. MiniMax-H3 accepts first_frame, last_frame or subject; MiniMax-Hailuo-2.3 accepts first_frame, or subject at 6 seconds.",
+        "description": "How input_image is used. MiniMax-H3 and MiniMax-H3-Max support first_frame or last_frame. MiniMax-Hailuo-2.3 supports first_frame and legacy subject mode, which is limited to 6 seconds. Omit when input_image is omitted.",
         "enum": ["first_frame", "last_frame", "subject"]
       },
       "reference_images": {
         "type": "array",
-        "description": "Reference images, MiniMax-H3 only, up to 9 entries. Reference sets are mutually exclusive with keyframe inputs.",
+        "description": "Reference images, MiniMax-H3 only, 1-9 entries. Reference sets are mutually exclusive with keyframe inputs.",
+        "maxItems": 9,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+          "type": "object",
+          "description": "One reference image.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "A public HTTP(S) image URL or a resource://files/<uuid> image resource of the current session."
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "Media type of the image.",
+              "enum": ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
         }
       },
       "reference_videos": {
         "type": "array",
-        "description": "Reference videos, MiniMax-H3 only, up to 3 entries; supply the matching durations in reference_video_durations.",
+        "description": "Reference videos, MiniMax-H3 only, 1-3 entries, each 2-15 seconds and no larger than 50 MB with combined duration at most 15 seconds. Reference sets are mutually exclusive with keyframe inputs.",
+        "maxItems": 3,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) video URL or a resource://files/<uuid> video resource of the current session."
-        }
-      },
-      "reference_video_durations": {
-        "type": "array",
-        "description": "Duration in seconds of each reference video, in the same order and with the same length as reference_videos.",
-        "items": {
-          "type": "integer",
-          "description": "Reference video duration in seconds."
+          "type": "object",
+          "description": "One reference video and its duration.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "A public HTTP(S) video URL or a resource://files/<uuid> video resource of the current session."
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "Media type of the video.",
+              "enum": ["video/mp4", "video/quicktime"]
+            },
+            "duration_seconds": {
+              "type": "integer",
+              "description": "Actual input video duration in whole seconds, 2-15."
+            }
+          },
+          "required": ["url", "duration_seconds"],
+          "additionalProperties": false
         }
       },
       "reference_audios": {
         "type": "array",
-        "description": "Reference audio tracks, MiniMax-H3 only, up to 3 entries; they cannot be used without a reference image or video.",
+        "description": "Reference audio tracks, MiniMax-H3 only, 1-3 entries; audio requires at least one reference image or video. Reference sets are mutually exclusive with keyframe inputs.",
+        "maxItems": 3,
         "items": {
-          "type": "string",
-          "description": "A public HTTP(S) audio URL or a resource://files/<uuid> audio resource of the current session."
+          "type": "object",
+          "description": "One reference audio track.",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "A public HTTP(S) audio URL or a resource://files/<uuid> audio resource of the current session."
+            },
+            "mime_type": {
+              "type": "string",
+              "description": "Media type of the audio.",
+              "enum": ["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3"]
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
         }
       },
       "resolution": {
         "type": "string",
-        "description": "Output resolution. MiniMax-H3 supports 768P and 2K; MiniMax-Hailuo-2.3 supports 768P and 1080P, and 10 seconds only with 768P.",
-        "enum": ["1080P", "2K", "768P"]
+        "description": "Output resolution. MiniMax-H3 supports 768P and 2K; MiniMax-H3-Max supports 480P and 768P; MiniMax-Hailuo-2.3 supports 768P and 1080P, and 10 seconds only with 768P.",
+        "enum": ["480P", "768P", "1080P", "2K"]
       },
       "ratio": {
         "type": "string",
-        "description": "Output aspect ratio, MiniMax-H3 only; adaptive is required for keyframe mode and is the default for reference sets.",
-        "enum": ["16:9", "1:1", "21:9", "3:4", "4:3", "9:16", "adaptive"]
+        "description": "Output aspect ratio, MiniMax-H3 and MiniMax-H3-Max only. Text-to-video requires a concrete ratio; first/last-frame mode follows the input image and uses adaptive; reference mode defaults to adaptive and also accepts a concrete ratio.",
+        "enum": ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
       }
     },
     "required": ["duration", "model", "prompt"],
