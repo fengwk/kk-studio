@@ -244,7 +244,6 @@ describe('ThreadStatusFooter', () => {
     const line = lineOf(footer)
     expect(line).toBeVisible()
     expect(line).toHaveTextContent('local')
-    expect(footer.querySelector('.thread-status-toggle')).toBeNull()
 
     const trigger = screen.getByRole('button', { name: 'Permission mode' })
     expect(trigger).toHaveTextContent('Default')

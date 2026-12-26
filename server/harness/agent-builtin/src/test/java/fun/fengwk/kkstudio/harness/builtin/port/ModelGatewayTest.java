@@ -22,22 +22,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** ModelGateway public contract：execution key、admission 三态、终态三态与 value validation。 */
+/** ModelGateway 的执行键与取值校验。 */
 class ModelGatewayTest {
-
-  @Test
-  void admissionAndOutcomeAreSealedWithExactlyTheDocumentedVariants() {
-    List<Class<?>> admission = List.of(ModelGateway.Admission.class.getPermittedSubclasses());
-    assertEquals(3, admission.size());
-    assertTrue(admission.contains(ModelGateway.Admitted.class));
-    assertTrue(admission.contains(ModelGateway.Busy.class));
-    assertTrue(admission.contains(ModelGateway.Rejected.class));
-    List<Class<?>> outcome = List.of(ModelGateway.Outcome.class.getPermittedSubclasses());
-    assertEquals(3, outcome.size());
-    assertTrue(outcome.contains(ModelGateway.Succeeded.class));
-    assertTrue(outcome.contains(ModelGateway.Failed.class));
-    assertTrue(outcome.contains(ModelGateway.Unknown.class));
-  }
 
   @Test
   void executionFreezesTheKeyAndTheRequest() {

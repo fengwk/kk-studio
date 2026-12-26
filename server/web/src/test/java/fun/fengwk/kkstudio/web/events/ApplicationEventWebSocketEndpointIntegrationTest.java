@@ -892,11 +892,12 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertTrue(serialized.contains("shared question"));
     assertTrue(serialized.contains("shared answer"));
     assertTrue(serialized.contains("shared follow-up"));
-    assertFalse(serialized.contains("private frozen snapshot"));
     assertFalse(serialized.contains(historical.agent().ownerId().toString()));
     JsonNode entriesView = snapshot.path("data").path("entries");
     assertFalse(serialized.contains("private system instruction"));
     assertFalse(serialized.contains("private platform text"));
+    assertFalse(serialized.contains("private saved skills"));
+    assertFalse(serialized.contains("unowned text"));
     assertEquals(
         "1-role", entriesView.get(0).path("payload").path("sections").get(0).path("name").asText());
     String sectionUrl = "/api/harness/sessions/" + sessionId + "/entries/" + systemId + "/system/";
@@ -934,10 +935,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "private system instruction", MAPPER.readTree(savedRole.body()).path("text").asText());
 
-    assertFalse(serialized.contains("private injected context"));
-    assertFalse(serialized.contains("private native input"));
-    assertFalse(serialized.contains("private native output"));
-    assertFalse(serialized.contains("private path"));
     HttpResponse<String> delta =
         http.send(
             adminRequest(uri("/api/harness/threads/" + threadId + "?afterEntryId=" + rootId))

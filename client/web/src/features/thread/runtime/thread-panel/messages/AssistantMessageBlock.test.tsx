@@ -78,7 +78,7 @@ describe('AssistantMessageBlock', () => {
     )
     // 失败时原始 JSON/HTML 必须原样保留，禁止 Markdown 重排。
     expect(container.querySelector('.thread-error-raw')).toHaveTextContent('{"error":"bad request"}')
-    expect(container.querySelector('.thread-assistant-text markdown')).not.toBeInTheDocument()
+    expect(container.querySelector('.thread-assistant-text .md-root')).not.toBeInTheDocument()
     expect(screen.getByText('{"error":"bad request"}')).toBeInTheDocument()
   })
 

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.plugin;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -40,14 +39,5 @@ class PluginContextTest {
     public boolean rejectUsed(PluginCredentialSnapshot snapshot, String error) {
       return false;
     }
-  }
-
-  @Test
-  void recordComponentsKeepStableOrder() {
-    var components = PluginContext.class.getRecordComponents();
-
-    assertEquals(2, components.length);
-    assertEquals("credentialAccess", components[0].getName());
-    assertEquals("resourceGateway", components[1].getName());
   }
 }

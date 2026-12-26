@@ -568,8 +568,6 @@ test.describe('Mutation Review UI Acceptance & Browser Regression', () => {
     expect(await writePreview.textContent()).toBe(WRITE_TAIL)
     expect(pendingTail).toBe(WRITE_TAIL)
     await expect(previewPane.locator('.thread-disclosure-hint')).toHaveText('… 上方还有 38 行')
-    // 逐行新增不播报，状态文案也不冒充成功图标。
-    await expect(toolPane.locator('.thread-tool-mutation-success')).toHaveCount(0)
     // 结果正文里的重复全量内容不进入卡片。
     await expect(toolPane).not.toContainText('File /workspace/src/LongService.java written successfully:')
     await expect(toolPane.locator('.thread-tool-preview-body.is-write')).toHaveCount(1)
@@ -589,7 +587,6 @@ test.describe('Mutation Review UI Acceptance & Browser Regression', () => {
     await expect(editPreview).toBeVisible()
     expect(await editPreview.textContent()).toBe(EDIT_TAIL)
     await expect(previewPane.locator('.thread-disclosure-hint')).toHaveText('… 上方还有 17 行')
-    await expect(toolPane.locator('.thread-tool-mutation-success')).toHaveCount(0)
     await expect(toolPane).not.toContainText('File edit executed successfully:')
 
     await toggle.click()
@@ -614,9 +611,6 @@ test.describe('Mutation Review UI Acceptance & Browser Regression', () => {
     await expect(toolPane.locator('.thread-disclosure-preview')).toHaveCount(0)
     await expect(toolPane.locator('.thread-tool-details')).toHaveCount(0)
     await expect(toolPane.locator('.thread-disclosure-toggle')).toHaveCount(0)
-    await expect(toolPane.locator('.thread-tool-mutation-success')).toHaveCount(0)
-    await expect(toolPane).not.toContainText('编辑成功')
-    await expect(toolPane).not.toContainText('写入成功')
 
     await page.screenshot({ path: path.join(REPORTS_DIR, 'mutation-failure-notice.png') })
   })

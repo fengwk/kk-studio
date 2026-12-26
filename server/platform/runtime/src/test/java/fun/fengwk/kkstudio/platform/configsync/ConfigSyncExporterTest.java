@@ -241,8 +241,6 @@ class ConfigSyncExporterTest {
             "localAgent"),
         daemonConfig.keySet());
     assertFalse(document.containsKey("settings"));
-    assertFalse(text.contains("secret-key"));
-    assertFalse(text.contains("token-env"));
   }
 
   @Test

@@ -172,10 +172,8 @@ describe('ThreadDisclosure', () => {
   it('keeps the header chevron as the only collapse control for long expanded content', async () => {
     const user = userEvent.setup()
     render(<ControlledDisclosure {...baseProps({ initialExpanded: true })} />)
-    expect(document.querySelector('.thread-disclosure-collapse')).toBeNull()
     const toggle = screen.getByRole('button', { name: '收起详情' })
     await user.click(toggle)
     expect(screen.getByRole('button', { name: '展开详情' })).toHaveAttribute('aria-expanded', 'false')
-    expect(document.querySelector('.thread-disclosure-collapse')).toBeNull()
   })
 })

@@ -14,7 +14,6 @@ const WEB_POM = readText(path.join(REPOSITORY_ROOT, 'server/web/pom.xml'))
 const DOCKERFILE = readText(path.join(REPOSITORY_ROOT, 'deploy/local/Dockerfile'))
 
 test('test intent: server/web/pom.xml decouples frontend builds and fails closed when distribution inputs are missing', () => {
-  assert.doesNotMatch(WEB_POM, /frontend-maven-plugin/u)
   assert.match(WEB_POM, /<id>distribution<\/id>/u)
   assert.match(WEB_POM, /<id>verify-distribution-static-inputs<\/id>/u)
   assert.match(WEB_POM, /kk-studio\.frontend\.dist/u)

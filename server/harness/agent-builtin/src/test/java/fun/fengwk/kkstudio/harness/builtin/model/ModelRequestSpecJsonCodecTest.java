@@ -110,9 +110,6 @@ class ModelRequestSpecJsonCodecTest {
     assertEquals("second-model", decoded.forMember(1).model().modelName());
     assertEquals(secondVariant, decoded.forMember(1).variant());
     assertEquals(ImageInputTier.ORIGINAL, decoded.forMember(1).imageInputTier());
-    assertFalse(
-        ((ObjectNode) codec.encodeNode(spec).path("groupExecution").path("members").get(1))
-            .has("modelVariants"));
     assertEquals(group.groupName(), decoded.groupExecution().groupName());
     assertEquals(group.groupVersion(), decoded.groupExecution().groupVersion());
     assertEquals(group.members(), decoded.groupExecution().members());

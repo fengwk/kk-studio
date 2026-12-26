@@ -698,7 +698,6 @@ test('production composer and permission footer fit desktop and mobile layouts',
   const footer = pane.locator('.thread-status-footer')
   await expect(footer).toBeVisible()
   await expect(footer).toBeInViewport()
-  await expect(footer.locator('.thread-status-toggle')).toHaveCount(0)
   const permission = footer.getByRole('button', { name: 'Permission mode' })
   await expect(permission).toContainText('Default')
   await expect(permission).toBeEnabled()

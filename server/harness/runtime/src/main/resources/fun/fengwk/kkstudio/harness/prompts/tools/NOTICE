@@ -1,4 +1,4 @@
-Source: pi-base, revision 9c6e1ac (MIT).
+Source: pi-base, revision 65966e5 (MIT).
 
 The environment tools (shell.md, edit.md, find.md, grep.md, read.md, write.md),
 task.md, job_list.md, job_cancel.md, and task.schema.json are copied or adapted

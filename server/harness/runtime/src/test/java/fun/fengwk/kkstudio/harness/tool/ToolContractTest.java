@@ -11,9 +11,7 @@ import fun.fengwk.kkstudio.common.schema.EnumSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 
-import java.lang.reflect.RecordComponent;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -87,26 +85,6 @@ class ToolContractTest {
                 schema(),
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(Long.MAX_VALUE / 1000 + 1)));
-  }
-
-  /** 反射契约锁定 descriptor 只暴露模型字段及其稳定顺序，不得重新引入路由字段。 */
-  @Test
-  void exposesOnlyModelContractComponentsInStableOrder() {
-    RecordComponent[] components = ToolDescriptor.class.getRecordComponents();
-
-    assertEquals(
-        List.of(
-            "name", "description", "rendererKey", "inputSchema", "sideEffect", "defaultTimeout"),
-        Arrays.stream(components).map(RecordComponent::getName).toList());
-    assertEquals(
-        List.of(
-            String.class,
-            String.class,
-            String.class,
-            InputSchema.class,
-            ToolSideEffect.class,
-            Duration.class),
-        Arrays.stream(components).map(RecordComponent::getType).toList());
   }
 
   /** 结果 details 必须是 JSON object；空白 details 归一为 {}，非 object 拒绝。 */

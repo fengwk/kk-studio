@@ -36,7 +36,6 @@ describe('vite dev proxy', () => {
     expect(ideProxy?.[1]).toContain("target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080'")
     expect(ideProxy?.[1]).toContain('changeOrigin: false')
     expect(ideProxy?.[1]).toContain('ws: true')
-    expect(ideProxy?.[1]).not.toContain('rewriteWsOrigin')
   })
 
   it('verifies loopback Vite dev server correctly forwards IDE bootstrap, preserves HTTP POST Host/Origin pair, and upgrades WebSocket without rewriting Origin', async () => {

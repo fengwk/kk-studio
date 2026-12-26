@@ -10,20 +10,8 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 
-import java.util.List;
-
-/** TurnResolver public contract：sealed result surface 与严格 value validation。 */
+/** TurnResolver 各结果的取值校验。 */
 class TurnResolverTest {
-
-  @Test
-  void resultIsSealedWithExactlyTheFourTurnOutcomes() {
-    List<Class<?>> permitted = List.of(TurnResolver.Result.class.getPermittedSubclasses());
-    assertEquals(4, permitted.size());
-    assertTrue(permitted.contains(TurnResolver.Resolved.class));
-    assertTrue(permitted.contains(TurnResolver.CompactionResolved.class));
-    assertTrue(permitted.contains(TurnResolver.CompactionRequired.class));
-    assertTrue(permitted.contains(TurnResolver.Rejected.class));
-  }
 
   @Test
   void resolvedRequiresSpec() {

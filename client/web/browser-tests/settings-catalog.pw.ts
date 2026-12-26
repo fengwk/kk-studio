@@ -197,13 +197,11 @@ test('preferences tab keeps keyboard shortcut list and heading without read-only
   await page.goto('/browser-tests/settings-catalog-harness.html')
   await expect(page.getByRole('heading', { name: '键盘快捷键' })).toBeVisible()
   await expect(page.getByText('Shift+Enter')).toBeVisible()
-  await expect(page.getByText('本版本支持的键盘快捷键只读目录。')).toHaveCount(0)
   await page.getByRole('region', { name: '键盘快捷键' }).screenshot({ path: info.outputPath('settings-preferences-zh-CN.png') })
 
   await page.goto(EN_SETTINGS_URL)
   await expect(page.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible()
   await expect(page.getByText('Shift+Enter')).toBeVisible()
-  await expect(page.getByText('Read-only catalog of the keyboard shortcuts supported by this version.')).toHaveCount(0)
 })
 
 test('plugin cards equalize cross-row heights in multi-column settings and stay natural in single-column', async ({

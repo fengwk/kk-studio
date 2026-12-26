@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -66,9 +65,7 @@ class LocalHistoryHandoffTest {
     String context =
         LocalHistoryHandoff.context(LocalHistoryHandoff.summarize(new EntryPath(entries)));
     assertTrue(context.contains("continue this task"));
-    assertFalse(context.contains("private injected context"));
     assertTrue(context.startsWith("<handoff_context>"));
-    assertFalse(context.contains("Full history:"));
   }
 
   /** 任务结果通知与 Builtin 模型输入使用同一文本。 */

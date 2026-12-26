@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.environment.capability;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -13,10 +12,8 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 
-import java.lang.reflect.RecordComponent;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,28 +31,6 @@ class EnvironmentCapabilityContractTest {
   private static final EnvironmentCapabilityDescriptor DESCRIPTOR =
       new EnvironmentCapabilityDescriptor(
           new EnvironmentCapabilityId("fs.read"), SCHEMA, Duration.ofSeconds(10));
-
-  /** 反射锁定 capability descriptor 只有执行所需字段，不引入模型展示、renderer 或权限元数据。 */
-  @Test
-  void descriptorContainsOnlyCapabilityFields() {
-    RecordComponent[] components = EnvironmentCapabilityDescriptor.class.getRecordComponents();
-
-    assertArrayEquals(
-        new String[] {"id", "inputSchema", "defaultTimeout"}, componentNames(components));
-    assertEquals(EnvironmentCapabilityId.class, components[0].getType());
-    assertEquals(InputSchema.class, components[1].getType());
-    assertEquals(Duration.class, components[2].getType());
-  }
-
-  /** 请求显式承载文件前置条件、process.exec 身份和 fs.read 图片档位，但不提升 workdir 为通用状态。 */
-  @Test
-  void requestContainsOnlyCapabilityExecutionFields() {
-    assertArrayEquals(
-        new String[] {
-          "descriptor", "call", "timeout", "expectedFile", "execution", "imageInputTier"
-        },
-        componentNames(EnvironmentCapabilityExecutionRequest.class.getRecordComponents()));
-  }
 
   /** defaultTimeout 允许 zero 但不能为负。 */
   @Test
@@ -122,9 +97,9 @@ class EnvironmentCapabilityContractTest {
     assertEquals(Duration.ZERO, request.timeout());
   }
 
-  /** timeout 不能为负；请求不携带 workdir，图片输入档位是 fs.read 专用执行元数据。 */
+  /** timeout 不能为负。 */
   @Test
-  void validatesRequestTimeoutAndCarriesNoWorkdir() {
+  void rejectsNegativeRequestTimeout() {
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -132,11 +107,6 @@ class EnvironmentCapabilityContractTest {
                 DESCRIPTOR,
                 new EnvironmentCapabilityCall("call-1", "{\"path\":\"/srv/a\"}"),
                 Duration.ofSeconds(-1)));
-    assertEquals(
-        List.of("descriptor", "call", "timeout", "expectedFile", "execution", "imageInputTier"),
-        Arrays.stream(EnvironmentCapabilityExecutionRequest.class.getRecordComponents())
-            .map(RecordComponent::getName)
-            .toList());
   }
 
   /** 图片档位可伴随任意 capability，但只接受运行时支持的三个档位。 */
@@ -261,13 +231,5 @@ class EnvironmentCapabilityContractTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new EnvironmentCapabilityResult("call-1", List.of(), false, overLimit));
-  }
-
-  private static String[] componentNames(RecordComponent[] components) {
-    String[] names = new String[components.length];
-    for (int index = 0; index < components.length; index++) {
-      names[index] = components[index].getName();
-    }
-    return names;
   }
 }

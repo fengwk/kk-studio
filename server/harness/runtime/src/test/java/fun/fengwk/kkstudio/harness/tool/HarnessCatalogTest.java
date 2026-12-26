@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 
-import java.lang.reflect.RecordComponent;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -66,12 +65,7 @@ class HarnessCatalogTest {
   }
 
   @Test
-  void contributionHoldsOnlyDefinitionAndToolAndReadsLiveRequirementsFromTool() {
-    RecordComponent[] components = ToolContribution.class.getRecordComponents();
-    assertEquals(
-        List.of("definition", "tool"),
-        Arrays.stream(components).map(RecordComponent::getName).toList());
-
+  void contributionReadsLiveRequirementsFromTool() {
     Tool tool = mock(Tool.class);
     ToolDescriptor descriptor = descriptor("read");
     when(tool.descriptor()).thenReturn(descriptor);

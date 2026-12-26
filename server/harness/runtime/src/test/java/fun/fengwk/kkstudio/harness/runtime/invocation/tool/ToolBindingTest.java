@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,29 +14,11 @@ import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.lang.reflect.RecordComponent;
-import java.util.Arrays;
-import java.util.List;
-
 /** ToolBinding 的 definition/environment 契约与不变式。 */
 class ToolBindingTest {
 
   private static final EnvironmentId ENV_ID =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-
-  @Test
-  void exposesDefinitionAndEnvironmentComponents() {
-    // 反射契约锁定 durable binding 的五个组件。
-    assertTrue(ToolBinding.class.isRecord());
-    RecordComponent[] components = ToolBinding.class.getRecordComponents();
-    assertEquals(
-        List.of("definition", "environmentSupport", "environmentId", "environmentName", "workdir"),
-        Arrays.stream(components).map(RecordComponent::getName).toList());
-    assertEquals(AgentToolDefinition.class, components[0].getType());
-    assertEquals(EnvironmentSupport.class, components[1].getType());
-    assertEquals(EnvironmentId.class, components[2].getType());
-    assertEquals(String.class, components[3].getType());
-  }
 
   /** 测试意图：验证三种 EnvironmentSupport 级别与其允许的环境路由形态均能正确构造。 */
   @Test

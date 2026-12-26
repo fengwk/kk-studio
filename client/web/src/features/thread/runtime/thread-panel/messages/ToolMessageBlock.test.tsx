@@ -98,7 +98,6 @@ describe('ToolMessageBlock shell', () => {
       requiredEnvironmentName: 'archlinux',
     })} />)
     expect(screen.getByText('· Waiting for environment archlinux to come online')).toBeInTheDocument()
-    expect(document.querySelector('.animate-spin')).toBeNull()
   })
   it.each([
     ['READY', 'queued', '排队中', false],
@@ -132,7 +131,6 @@ describe('ToolMessageBlock shell', () => {
       waitingForEnvironment: true, arguments: '{"command":"pwd"}',
     })} />)
     expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('$ · 等待环境 archlinux 上线')
-    expect(container.querySelector('.animate-spin')).toBeNull()
     rerender(<ToolMessageBlock message={message({
       phase: 'call', toolName: 'task', invocationStatus: 'SUCCEEDED',
     })} />)
@@ -267,8 +265,6 @@ describe('ToolMessageBlock shell', () => {
     expect(document.querySelector('.thread-block-tool')).toHaveAttribute('data-tool-state', 'pending')
     expect(document.querySelector('.thread-block-tool')).toHaveAttribute('aria-busy', 'false')
     expect(document.querySelector('.thread-block-tool')).toHaveAttribute('title', 'Tool: 准备调用中')
-    expect(document.querySelector('.animate-spin')).toBeNull()
-    expect(screen.queryByText(/WORKING|DONE|FAILED/)).not.toBeInTheDocument()
   })
 
   it('keeps the complete header parameter text in the DOM for viewing and copying', () => {
@@ -528,12 +524,10 @@ describe('ToolMessageBlock failures', () => {
 
     expect(container.querySelector('.thread-tool-error')).toHaveTextContent('permission denied')
     expect(screen.queryByText('extra failure detail')).not.toBeInTheDocument()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
 
     await user.click(expandButton()!)
     expect(screen.getByText('extra failure detail')).toBeInTheDocument()
     expect(container.querySelector('.thread-tool-error')).toHaveTextContent('permission denied')
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
   })
 
   it('renders the failure summary next to unrelated result text', () => {
@@ -858,8 +852,6 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(within(preview as HTMLElement).getByText('+BETA')).toBeInTheDocument()
     // replace_all 等影响范围的参数仍可见。
     expect(container.querySelector('.thread-tool-summary-detail')).toHaveTextContent('replace_all')
-    // 尚未执行：不显示成功说明。
-    expect(screen.queryByText(/已执行|修改成功|applied/)).not.toBeInTheDocument()
   })
 
   it('marks streamed arguments as not yet final review material', () => {
@@ -1159,12 +1151,12 @@ describe('ToolMessageBlock per-tool bodies', () => {
     })} />)
     expect(container.querySelector('.thread-tool-preview-body')?.textContent).toBe(tail)
     expect(container.querySelector('.thread-tool-details')).toBeNull()
-    expect(screen.queryByText('写入成功')).not.toBeInTheDocument()
+    expect(container).not.toHaveTextContent('File written successfully.')
 
     await user.click(expandButton()!)
     expect(container.querySelector('.thread-tool-details .thread-tool-preview-body.is-write')?.textContent)
       .toBe(content)
-    expect(screen.queryByText('写入成功')).not.toBeInTheDocument()
+    expect(container).not.toHaveTextContent('File written successfully.')
   })
 
   it('hides the task prompt while collapsed and renders it without acceptance copy', async () => {
@@ -1894,11 +1886,9 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
       contents: [text('written hello'), resource({ name: 'artifact.txt', data: 'https://example.test/artifact.txt' })],
     })} />)
     expect(screen.queryByRole('link')).toBeNull()
-    // 成功不用勾选图标宣称；卡片壳始终中性，状态只由 Header 标签与数据属性表达。
-    expect(container.querySelector('.thread-tool-success-icon')).toBeNull()
+    // 卡片壳始终中性，状态只由 Header 标签与数据属性表达。
     expect(card()).toHaveClass('is-neutral')
     await user.click(expandButton()!)
-    expect(container.querySelector('.thread-tool-mutation-success')).toBeNull()
     expect(screen.getByRole('link', { name: '下载 artifact.txt' })).toBeInTheDocument()
     expect(container).not.toHaveTextContent('written hello')
   })

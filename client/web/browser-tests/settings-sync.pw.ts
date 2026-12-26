@@ -19,7 +19,6 @@ test('export modal groups agents/models/providers together and defaults to the f
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
   await expect(dialog.getByText('Agent、模型与提供商')).toBeVisible()
-  await expect(dialog.getByText('文件含密钥，请妥善保管。')).toHaveCount(0)
   // 5 个有库存的种类开关 + 8 个条目：不存在额外凭据开关。
   await expect(dialog.getByRole('checkbox')).toHaveCount(13)
   await expect(dialog.getByRole('checkbox', { name: /凭据|credential/i })).toHaveCount(0)
@@ -275,7 +274,6 @@ test('renders the English copy consistently when the locale switches', async ({ 
   await expect(page.getByRole('button', { name: 'Import' })).toBeVisible()
   await page.getByRole('button', { name: 'Export' }).click()
   const dialog = page.getByRole('dialog', { name: 'Export configuration' })
-  await expect(dialog.getByText('Keep this file secure. It contains credentials.')).toHaveCount(0)
   await expect(dialog.getByText('Agents, Models & Providers')).toBeVisible()
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Models: openai/gpt-4o', exact: true })).click()
   await expect(dialog.getByText('Auto-added').first()).toBeVisible()

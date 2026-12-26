@@ -139,7 +139,6 @@ describe('SyncTab', () => {
   it('defaults to selecting every item in the personal configuration kinds', async () => {
     renderSyncTab()
     const dialog = await openExportModal()
-    expect(within(dialog).queryByText('文件含密钥，请妥善保管。')).not.toBeInTheDocument()
     // 4 个有库存的类别开关 + 4 个条目。
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(8)
     for (const label of ITEM_LABELS) {

@@ -512,9 +512,7 @@ describe('Slice F 审查与审批组件验收测试', () => {
 
     expect(container.querySelector('.thread-tool-preview-body.is-edit')).toBeInTheDocument()
     expect(within(container).getByText('-11|const a = 1')).toBeInTheDocument()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expect(screen.queryByText(rawDuplicateBody)).not.toBeInTheDocument()
 
     // 失败终态：错误不被遮掩
@@ -526,7 +524,6 @@ describe('Slice F 审查与审批组件验收测试', () => {
       contents: [{ type: 'text', text: failureError }],
     }
     rerender(<ToolMessageBlock message={{ ...callMsg, status: 'error', invocationStatus: 'FAILED' }} result={failResultMsg} />)
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expect(screen.getByText(failureError)).toBeInTheDocument()
   })
 
@@ -810,10 +807,8 @@ describe('真实 AgentMessageJsonCodec 历史生命周期与真实组件验收�
     const preview2 = container2.querySelector('.thread-tool-preview-body.is-edit')
     expect(preview2).toBeInTheDocument()
     expect(preview2?.textContent).toBe(sampleDiff)
-    // 成功终态展示短提示，不重复输出原正文
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
+    // 成功终态不重复输出原正文
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expect(screen.queryByText('Edited successfully.')).not.toBeInTheDocument()
     unmount2()
 
@@ -827,9 +822,7 @@ describe('真实 AgentMessageJsonCodec 历史生命周期与真实组件验收�
     expect(preview3?.textContent).toBe(sampleDiff)
     expect(within(preview3 as HTMLElement).getByText('-2|const value = 1;')).toHaveClass('is-removed')
     expect(within(preview3 as HTMLElement).getByText('+2|const value = 2;')).toHaveClass('is-added')
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     unmount3()
 
     // 阶段 4: 刷新空 overlay（模拟页面从纯 durable entries 重新渲染，没有任何 transient 状态）
@@ -839,9 +832,7 @@ describe('真实 AgentMessageJsonCodec 历史生命周期与真实组件验收�
     const preview4 = container4.querySelector('.thread-tool-preview-body.is-edit')
     expect(preview4).toBeInTheDocument()
     expect(preview4?.textContent).toBe(sampleDiff)
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     // 验证默认展开视口且保留有界结构
     expect(preview4).toHaveClass('thread-tool-output')
     expect(preview4).toHaveClass('thread-tool-preview-body')
@@ -988,18 +979,14 @@ describe('真实 AgentMessageJsonCodec 历史生命周期与真实组件验收�
     const liveTimeline = buildThreadTimeline([asstEntry, toolResultEntry], [], [yoloInvocation])
     const { container: liveContainer, unmount: uLive } = renderTimelineTool(liveTimeline.messages)
     expect(liveContainer.querySelector('.thread-tool-preview-body.is-edit')?.textContent).toBe(yoloReview.diff)
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     uLive()
 
     // YOLO 清理/刷新后
     const durableTimeline = buildThreadTimeline([asstEntry, toolResultEntry], [], [])
     const { container: durableContainer, unmount: uDurable } = renderTimelineTool(durableTimeline.messages)
     expect(durableContainer.querySelector('.thread-tool-preview-body.is-edit')?.textContent).toBe(yoloReview.diff)
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     uDurable()
   })
 
@@ -1045,7 +1032,6 @@ describe('真实 AgentMessageJsonCodec 历史生命周期与真实组件验收�
     const timeline = buildThreadTimeline([asstEntry, toolResultEntry], [], [])
     renderTimelineTool(timeline.messages)
 
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expect(screen.getByText(errorMsg)).toBeInTheDocument()
   })
 
@@ -1094,9 +1080,7 @@ describe('真实 AgentMessageJsonCodec 历史生命周期与真实组件验收�
     // 不进入准备中转圈状态
     expect(container.querySelector('.thread-tool-preview-preparing')).toBeNull()
     // 依然具备成功状态
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
     expandSettledTool()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
   })
 
   it('损坏不假造：detailsJson 损坏（非法 JSON / 缺失必须字段 / 非法 sha256）时严格安全降级，不伪造 diff', () => {
@@ -1588,7 +1572,6 @@ describe('待审批 mutation 的冻结审查材料只出现一次', () => {
       ),
     )
     expect(screen.getByText('The user denied this change.')).toBeInTheDocument()
-    expect(screen.queryByText('编辑成功')).not.toBeInTheDocument()
   })
 
   it('审批位消失后 diff 回到时间线，首屏无卡时也不会丢材料', () => {

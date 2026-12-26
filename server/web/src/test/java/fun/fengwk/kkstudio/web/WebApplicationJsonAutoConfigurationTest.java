@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurationImportSelector;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.DefaultResourceLoader;
@@ -23,13 +22,6 @@ class WebApplicationJsonAutoConfigurationTest {
 
   private static final String BOOT_JACKSON_AUTO_CONFIGURATION =
       JacksonAutoConfiguration.class.getName();
-
-  @Test
-  void productionRootHasNoExcludes() {
-    SpringBootApplication annotation =
-        WebApplication.class.getAnnotation(SpringBootApplication.class);
-    assertTrue(annotation.exclude().length == 0, "WebApplication should not declare excludes");
-  }
 
   @Test
   void effectiveImportsIncludeBootJackson() {

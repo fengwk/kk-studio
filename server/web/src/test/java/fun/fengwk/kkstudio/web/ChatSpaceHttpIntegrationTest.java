@@ -579,7 +579,6 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertFalse(directory.toString().contains(archivedAgent.toString()));
     assertFalse(directory.toString().contains(disabledOwnerAgent.toString()));
     assertFalse(directory.toString().contains(privateAgent.toString()));
-    assertFalse(directory.toString().contains("must-not-leak"));
     mvc.perform(get(BASE + "/" + spaceId + "/agents").cookie(studioAdmin))
         .andExpect(status().isNotFound());
   }

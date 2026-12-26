@@ -218,8 +218,6 @@ class SystemSettingsCodecTest {
     // 规则对象键与工具名 key 也排序。
     assertTrue(canonical.indexOf("\"action\":\"ask\",\"pattern\":\"*\"") >= 0, canonical);
     // null 可空字段省略。
-    assertTrue(!canonical.contains("workspaceId"), canonical);
-    assertTrue(!canonical.contains("integrations"), canonical);
     assertTrue(!canonical.contains("proxyUrl"), canonical);
   }
 

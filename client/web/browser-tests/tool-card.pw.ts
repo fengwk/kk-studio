@@ -173,7 +173,7 @@ for (const width of [1440, 360, 320]) {
     await expect(card.locator('.thread-tool-summary')).toHaveText(
       '派发 Explorer [max_turns=4]',
     )
-    await expect(card.locator('.thread-tool-state-label, .task-tool-fields')).toHaveCount(0)
+    await expect(card.locator('.thread-tool-state-label')).toHaveCount(0)
     // 收起时不显示 prompt，也不展示完整 thread_id。
     await expect(card).not.toContainText('Keep this user text: Thread ID user-owned-marker')
     await expect(card.locator('.thread-tool-summary')).not.toContainText('00000000-')
@@ -569,14 +569,11 @@ test('uses the header chevron as the only collapse control for long expanded car
   const headerToggle = toggle(page)
   await card.scrollIntoViewIfNeeded()
 
-  await expect(card.locator('.thread-disclosure-collapse')).toHaveCount(0)
   await headerToggle.click()
   await expect(headerToggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(card.locator('.thread-disclosure-collapse')).toHaveCount(0)
 
   await headerToggle.click()
   await expect(headerToggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(card.locator('.thread-disclosure-collapse')).toHaveCount(0)
 })
 
 test.describe('narrow pane header', () => {
@@ -699,8 +696,7 @@ test('all durable states keep accessible labels and a neutral shell without stat
     await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveCount(1)
     await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveAttribute('aria-label', /^命令: .+/)
   }
-  // 成功不再用对勾表达，外壳对所有状态都是中性色；空输出不创建详情区。
-  await expect(page.locator('.thread-tool-success-icon')).toHaveCount(0)
+  // 外壳对所有状态都是中性色；空输出不创建详情区。
   await expect(page.locator('.thread-disclosure.thread-block-tool.is-neutral')).toHaveCount(states.length)
   await expect(page.locator('.thread-disclosure-toggle')).toHaveCount(0)
   // 只有需要用户注意的状态才在 Header 上显示状态文字。

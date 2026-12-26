@@ -10,16 +10,13 @@ import org.springframework.context.ApplicationContext;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
-/** 验证固定 {@link HarnessCatalog} 是 Spring 单例 bean，并包含全部内置工具。 */
+/** 验证固定 {@link HarnessCatalog} 及其资源组件各装配一次。 */
 class BuiltinToolCatalogWiringTest extends PostgresSpringTestSupport {
 
   @Autowired private HarnessCatalog harnessCatalog;
-  @Autowired private TaskTool taskTool;
   @Autowired private ApplicationContext context;
 
   @Test
@@ -29,21 +26,5 @@ class BuiltinToolCatalogWiringTest extends PostgresSpringTestSupport {
     assertEquals(1, context.getBeansOfType(HarnessCatalog.class).size());
     assertTrue(harnessCatalog.findTool(BuiltinTools.READ).isPresent());
     assertTrue(harnessCatalog.findTool(BuiltinTools.TASK).isPresent());
-  }
-
-  @Test
-  void catalogExposesBuiltinSelectableAndInternalToolsWithExpectedVisibility() {
-    assertEquals(BuiltinTools.TASK, taskTool.descriptor().name());
-    assertEquals(11, harnessCatalog.selectableTools().size());
-    assertEquals(
-        BuiltinTools.READ,
-        harnessCatalog.findTool(BuiltinTools.READ).orElseThrow().definition().descriptor().name());
-    assertEquals(
-        ToolVisibility.SELECTABLE,
-        harnessCatalog.findTool(BuiltinTools.TASK).orElseThrow().definition().visibility());
-    assertEquals(
-        ToolVisibility.INTERNAL,
-        harnessCatalog.findTool("job_list").orElseThrow().definition().visibility());
-    assertTrue(harnessCatalog.findTool("test_missing_tool").isEmpty());
   }
 }

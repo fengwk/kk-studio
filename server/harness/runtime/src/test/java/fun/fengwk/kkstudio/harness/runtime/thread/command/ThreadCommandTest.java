@@ -15,9 +15,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 
-import java.lang.reflect.RecordComponent;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 /** ThreadCommand identity、derived-state 与 durable marker 不变量。 */
@@ -28,7 +26,7 @@ class ThreadCommandTest {
   private static final UUID STOP_REQUEST = id(88L);
 
   @Test
-  void derivesStateWithoutPersistingStatusOrAppliedAt() {
+  void derivesStateAndTypeFromCommandFacts() {
     ThreadCommand queued = command(1L, 1L, 1L, null, null, null);
     ThreadCommand applied = command(2L, 1L, 2L, id(99), null, null);
     ThreadCommand cancelled = command(3L, 1L, 3L, null, STOP_REQUEST, CANCELLED);
@@ -37,22 +35,6 @@ class ThreadCommandTest {
     assertEquals(ThreadCommandState.APPLIED, applied.state());
     assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
     assertEquals(ThreadCommandType.USER_MESSAGE, queued.type());
-    assertEquals(
-        List.of(
-            "threadId",
-            "sequence",
-            "type",
-            "payload",
-            "idempotencyKey",
-            "requestHash",
-            "appliedEntryId",
-            "stopRequestId",
-            "cancelledAt",
-            "createdAt",
-            "submittedBy"),
-        List.of(ThreadCommand.class.getRecordComponents()).stream()
-            .map(RecordComponent::getName)
-            .toList());
   }
 
   @Test

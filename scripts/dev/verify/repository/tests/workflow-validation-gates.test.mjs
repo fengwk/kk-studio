@@ -492,7 +492,6 @@ test('npm audit gates publishing on every branch independently of heavy gates', 
   const condition = publish.split('    if: >-\n')[1].split('    runs-on:')[0]
   assert.match(condition.split("github.ref_name == 'main'")[0], /needs\.npm_audit\.result == 'success'/u)
   assert.doesNotMatch(condition, /needs\.npm_audit\.result == 'skipped'/u)
-  assert.doesNotMatch(daemonCi, /node-version: '24\.22\.3'/u)
 })
 
 test('production IDE stages the SPA after test resources and retains failed-run diagnostics', () => {

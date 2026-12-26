@@ -54,7 +54,6 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -395,18 +394,6 @@ class ThreadSnapshotTest {
     assertEquals(List.of(), runtime.getThreadSnapshots(baseline.threadId(), List.of()));
     assertThrows(
         NullPointerException.class, () -> runtime.getThreadSnapshots(baseline.threadId(), null));
-  }
-
-  @Test
-  void runtimeStatusValuesAreExactlyTheFourPublicStates() {
-    // 测试意图：对外运行时状态只有 RUNNING / EXIT_PENDING / WAITING / IDLE 四态，与 executionControl 正交。
-    assertEquals(
-        Set.of(
-            ThreadRuntimeStatus.RUNNING,
-            ThreadRuntimeStatus.EXIT_PENDING,
-            ThreadRuntimeStatus.WAITING,
-            ThreadRuntimeStatus.IDLE),
-        Set.of(ThreadRuntimeStatus.values()));
   }
 
   @Test

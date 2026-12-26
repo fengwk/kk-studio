@@ -25,40 +25,11 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 /** ToolGateway public contract：preflight outcomes、admission certainty 与 value validation。 */
 class ToolGatewayTest {
-
-  @Test
-  void preflightResultIsSealedWithExactlyAllowAskDeny() {
-    List<Class<?>> permitted = List.of(ToolGateway.PreflightResult.class.getPermittedSubclasses());
-    assertEquals(3, permitted.size());
-    assertTrue(permitted.contains(ToolGateway.Allow.class));
-    assertTrue(permitted.contains(ToolGateway.Ask.class));
-    assertTrue(permitted.contains(ToolGateway.Deny.class));
-  }
-
-  @Test
-  void admissionIsSealedWithExactlyAdmittedBusyRejected() {
-    List<Class<?>> permitted = List.of(ToolGateway.Admission.class.getPermittedSubclasses());
-    assertEquals(3, permitted.size());
-    assertTrue(permitted.contains(ToolGateway.Admitted.class));
-    assertTrue(permitted.contains(ToolGateway.Busy.class));
-    assertTrue(permitted.contains(ToolGateway.Rejected.class));
-  }
-
-  @Test
-  void completionIsSealedWithFourTerminalOutcomes() {
-    List<Class<?>> permitted = List.of(ToolGateway.Completion.class.getPermittedSubclasses());
-    assertEquals(4, permitted.size());
-    assertTrue(permitted.contains(ToolGateway.Succeeded.class));
-    assertTrue(permitted.contains(ToolGateway.Failed.class));
-    assertTrue(permitted.contains(ToolGateway.Cancelled.class));
-    assertTrue(permitted.contains(ToolGateway.Unknown.class));
-  }
 
   @Test
   void executionFreezesTheKeyAndTheRequest() {

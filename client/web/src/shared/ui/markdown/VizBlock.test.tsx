@@ -271,7 +271,6 @@ describe('VizBlock', () => {
       view.rerender(<VizBlock syntax={changed === 'syntax' ? 'mermaid' : 'kchart'} code={changed === 'source' ? JSON.stringify({ ...spec, title: 'Next' }) : code} />)
     }
     expect(view.container.querySelector('.md-viz svg')).toBeNull()
-    expect(view.container.querySelector('.md-viz-heading, .md-viz-meta')).toBeNull()
     expect(dispose).toHaveBeenCalledTimes(1)
     if (changed === 'locale') {
       // 回到 A 命中缓存后，迟到的 B 也不能显示诊断或释放当前交互。

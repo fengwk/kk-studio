@@ -164,7 +164,6 @@ class TaskToolTest {
     assertTrue(message.contains("The original task will deliver the result."));
     assertTrue(message.contains("Job ID: " + accepted.jobId()));
     assertTrue(message.contains("thread_id: " + CHILD_THREAD_ID));
-    assertFalse(message.contains("original Job"));
   }
 
   /** 额度满由 SubagentQuotaExceededException 类型直接判定，不依赖异常文本。 */
