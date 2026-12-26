@@ -6,7 +6,6 @@
 interface MockStoreData {
   keyPath: string
   data: Map<string, unknown>
-  indexes: Map<string, { keyPath: string | string[] }>
 }
 
 interface MockDatabaseData {
@@ -40,7 +39,6 @@ export function createMockIDBFactory(options?: {
   shouldFailOpen?: boolean
   shouldBlockOpen?: boolean
   shouldAbortUpgrade?: boolean
-  shouldFailGetAll?: boolean
   shouldFailDelete?: boolean
   shouldFailTransaction?: boolean
   shouldFailTransactionCreate?: boolean
@@ -112,13 +110,6 @@ export function createMockIDBFactory(options?: {
             setTimeout(step, 0)
           })
           return {
-            indexNames: {
-              contains: (idxName: string) => txStore?.indexes.has(idxName) ?? false,
-            } as unknown as DOMStringList,
-            createIndex: (indexName: string, keyPath: string | string[]) => {
-              txStore?.indexes.set(indexName, { keyPath })
-              return {} as IDBIndex
-            },
             put: (value: unknown) => {
               const req: Record<string, unknown> = { onsuccess: null, onerror: null, result: undefined }
               schedule(() => {
@@ -175,35 +166,6 @@ export function createMockIDBFactory(options?: {
               })
               return req as unknown as IDBRequest
             },
-            index: (_indexName: string) => ({
-              getAll: (query?: IDBValidKey | IDBKeyRange) => {
-                const req: Record<string, unknown> = { onsuccess: null, onerror: null, result: [] }
-                schedule(() => {
-                  if (options?.shouldFailGetAll) {
-                    req.error = new Error('Mock getAll error')
-                    if (typeof req.onerror === 'function') {
-                      ;(req.onerror as (e: unknown) => void)({ target: req })
-                    }
-                    return
-                  }
-                  const all = Array.from(txStore?.data.values() ?? [])
-                  if (query !== undefined) {
-                    const targetVal = String(query)
-                    req.result = all.filter((item) => {
-                      const record = item as Record<string, unknown>
-                      return String(record.canvasId) === targetVal
-                        || String(record.sessionKey) === targetVal
-                    })
-                  } else {
-                    req.result = all
-                  }
-                  if (typeof req.onsuccess === 'function') {
-                    ;(req.onsuccess as (e: unknown) => void)({ target: req })
-                  }
-                })
-                return req as unknown as IDBRequest
-              },
-            }),
             getAll: () => {
               const req: Record<string, unknown> = { onsuccess: null, onerror: null, result: [] }
               schedule(() => {
@@ -290,7 +252,6 @@ export function createMockIDBFactory(options?: {
             const store: MockStoreData = {
               keyPath: (storeOptions?.keyPath as string) ?? 'id',
               data: new Map<string, unknown>(),
-              indexes: new Map<string, { keyPath: string | string[] }>(),
             }
             dbRecord?.stores.set(storeName, store)
             return createStoreObject(store) as unknown as IDBObjectStore

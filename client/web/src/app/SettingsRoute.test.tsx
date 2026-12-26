@@ -155,7 +155,7 @@ describe('SettingsRoute general tab', () => {
     expect(screen.getByRole('heading', { name: '键盘快捷键' })).toBeInTheDocument()
     expect(screen.queryByText('本版本支持的键盘快捷键只读目录。')).not.toBeInTheDocument()
     // scope 分组与条目来自唯一事实源。
-    for (const title of ['应用', 'Thread', '调试', '画布']) {
+    for (const title of ['应用', 'Thread', '调试']) {
       expect(screen.getByText(title)).toBeInTheDocument()
     }
     expect(screen.getAllByText('Esc').length).toBeGreaterThan(0)

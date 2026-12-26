@@ -2,7 +2,7 @@
  * 应用事件 JSON 消息协议；由 /ws/client 上 Mux 的 events 流承载。
  *
  * client -> server（JSON 文本）：
- * - {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<UUID>"}}
+ * - {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<UUID>"}}
  *   Thread 可附带 afterEntryId（canonical UUID）；chat-space-tree 可附带 afterTreeVersion（canonical decimal）；
  *   thread-tree 可附带 afterTreeCursor（lowercase SHA-256 hex）。
  * - {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
@@ -19,11 +19,10 @@
  *   实际使用的文本 heartbeat 间隔，客户端以它推导失联预算，不写死默认值。
  * - {"type":"subscribed","resource":{...},"cursor":"<canonical>"}
  *   订阅已在 wire 上建立（首次与重连后都会发送）；Thread 与提示型资源 cursor 恒为 0。
- * - {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed"|"revision","data":{...}[,"cursor":"<canonical>"]}
+ * - {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed","data":{...}[,"cursor":"<canonical>"]}
  *   - thread snapshot：data 为 HarnessThreadSnapshotDTO，不带 cursor；订阅 ACK cursor 恒为 0。
  *   - thread realtime：data 为 lossy realtime delta envelope 的 JSON 对象（如 MODEL_DELTA），
  *     绝不携带 cursor。
- *   - canvas revision：data {"revision":"N"}，cursor 必带且与 data.revision 完全相等。
  *   - chat-space-tree snapshot：data 为 ChatSpaceTreeDTO，cursor 必带且与 data.treeVersion 完全相等。
  *   - thread-tree snapshot：resource 带执行根 id；data 为 {nodes:[HarnessThreadTreeNodeDTO]}，cursor 为投影的 SHA-256 hex。
  *   - 两种树的 delta 均携带新 cursor，data.fromCursor 标明其精确基线；data 含变化项与删除 ID。
@@ -44,8 +43,8 @@
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
  * resource 精确只有 kind+id 且 id 必须是 canonical UUID（小写十六进制）；
  * 全局 actor-threads/interactions/environments/chat-spaces resource 不带 id；
- * resource/name 组合必须合法（thread 仅 snapshot|realtime，canvas 仅 revision，
- * 提示型资源仅 changed，两种树仅 snapshot|delta）；Canvas revision 与两种树的 cursor 是相应数据中的十进制版本或 SHA-256 hex。
+ * resource/name 组合必须合法（thread 仅 snapshot|realtime，
+ * 提示型资源仅 changed，两种树仅 snapshot|delta）；两种树的 cursor 是相应数据中的十进制版本或 SHA-256 hex。
  * Thread 与提示型资源的 ack cursor 恒为 '0'，其事件不携带 cursor；realtime data 必须是非数组 JSON
  * 对象且不得携带 cursor。connected 的两个身份与 heartbeatIntervalMillis（不超过
  * Number.MAX_SAFE_INTEGER 的正毫秒数）、revision 与 bindingEpoch 都是
@@ -53,9 +52,8 @@
  * 到达 listeners。
  *
  * 只有「连资源都无法定位」的帧才是连接级协议违规：畸形 JSON、未知 type、错误外层字段集、
- * 非法 resource、非法 resource/name 组合，或 cursor 的出现与否与组合不匹配（canvas revision 必带，
- * 其余必不带）。envelope 合法但载荷值不合规（如 Thread snapshot 的 version 非字符串、canvas
- * revision cursor 与 data.revision 不等）时，解码器直接返回携带该资源的稳定
+ * 非法 resource、非法 resource/name 组合，或 cursor 的出现与否与组合不匹配（树事件必带，
+ * 其余必不带）。envelope 合法但载荷值不合规（如 Thread snapshot 的 version 非字符串）时，解码器直接返回携带该资源的稳定
  * {@link INVALID_EVENT_PAYLOAD} 错误；坏载荷与原始值永不进入 listener，物理连接与其他资源
  * 继续工作。
  */
@@ -83,7 +81,6 @@ import {
 
 type ApplicationEventResourceKind =
   | 'thread'
-  | 'canvas'
   | 'thread-tree'
   | 'actor-threads'
   | 'interactions'
@@ -94,7 +91,6 @@ type ApplicationEventResourceKind =
 
 export type ApplicationEventResource =
   | { kind: 'thread'; id: string }
-  | { kind: 'canvas'; id: string }
   | { kind: 'thread-tree'; id: string }
   | { kind: 'actor-threads' }
   | { kind: 'interactions' }
@@ -103,7 +99,7 @@ export type ApplicationEventResource =
   | { kind: 'chat-space-tree'; id: string }
   | { kind: 'chat-spaces' }
 
-export type ApplicationEventName = 'realtime' | 'changed' | 'revision' | 'snapshot' | 'delta'
+export type ApplicationEventName = 'realtime' | 'changed' | 'snapshot' | 'delta'
 
 /**
  * 资源快照超出单帧预算的提示；{@link ApplicationEventServerMessage} 中的 snapshot-ref 帧。
@@ -234,15 +230,6 @@ type ApplicationEventThreadRealtimeEvent = {
   data: Record<string, unknown>
 }
 
-/** canvas 的持久 revision 事件：cursor 必带且与 data.revision 完全相等。 */
-type ApplicationEventCanvasRevisionEvent = {
-  type: 'event'
-  resource: ApplicationEventResource & { kind: 'canvas' }
-  name: 'revision'
-  data: { revision: ApplicationEventCursor }
-  cursor: ApplicationEventCursor
-}
-
 /** thread-tree 的权威快照事件：根 id 已在 resource 上，data 为完整节点列表且绝不携带 cursor。 */
 type ApplicationEventChatSpaceTreeSnapshotEvent = {
   type: 'event'
@@ -315,7 +302,6 @@ export type ApplicationEventServerMessage =
   | { type: 'subscribed'; resource: ApplicationEventResource; cursor: ApplicationEventCursor }
   | ApplicationEventThreadSnapshotEvent
   | ApplicationEventThreadRealtimeEvent
-  | ApplicationEventCanvasRevisionEvent
   | ApplicationEventTreeSnapshotEvent
   | ApplicationEventChatSpaceTreeSnapshotEvent
   | ApplicationEventTreeDeltaEvent
@@ -602,8 +588,6 @@ function decodeEventData(
   switch (resource.kind) {
     case 'thread':
       return decodeThreadEvent(parsed, resource, name)
-    case 'canvas':
-      return decodeCanvasRevisionEvent(parsed, resource)
     case 'thread-tree':
       return decodeThreadTreeEvent(parsed, resource, name)
     case 'chat-space-tree':
@@ -623,7 +607,7 @@ function decodeEventData(
 
 /**
  * 可路由的 event envelope：外层字段集精确且包含 data、resource 合法、resource/name 组合
- * 合法，且 cursor 的**出现与否**符合该组合（Canvas 与树事件必带，其余必不带）。
+ * 合法，且 cursor 的**出现与否**符合该组合（树事件必带，其余必不带）。
  *
  * <p>这些条件不成立就定位不到合法负载，仍是连接级协议违规；cursor 的值形式与 data 的形状
  * 属于载荷，由各资源解码器继续校，失败只让该资源失效。
@@ -643,12 +627,12 @@ function readEventEnvelope(parsed: Record<string, unknown>): EventEnvelope | nul
   return { resource, name: parsed.name }
 }
 
-/** Canvas 和树事件携带可用于恢复的投影坐标。 */
+/** 树事件携带可用于恢复的投影坐标。 */
 function eventCarriesCursor(kind: ApplicationEventResource['kind']): boolean {
-  return kind === 'canvas' || kind === 'chat-space-tree' || kind === 'thread-tree'
+  return kind === 'chat-space-tree' || kind === 'thread-tree'
 }
 
-/** thread 仅 snapshot|realtime，canvas 仅 revision，其余提示型资源仅 changed。 */
+/** thread 仅 snapshot|realtime，其余提示型资源仅 changed。 */
 function isEventNameFor(
   resource: ApplicationEventResource,
   name: ApplicationEventName,
@@ -656,8 +640,6 @@ function isEventNameFor(
   switch (resource.kind) {
     case 'thread':
       return name === 'snapshot' || name === 'realtime'
-    case 'canvas':
-      return name === 'revision'
     case 'thread-tree':
     case 'chat-space-tree':
       return name === 'snapshot' || name === 'delta'
@@ -686,18 +668,6 @@ function decodeThreadEvent(
     return { type: 'event', resource, name: 'realtime', data: parsed.data }
   }
   return null
-}
-
-function decodeCanvasRevisionEvent(
-  parsed: Record<string, unknown>,
-  resource: ApplicationEventResource & { kind: 'canvas' },
-): ApplicationEventServerMessage | null {
-  const revision = parseSingleCursorField(parsed.data, 'revision')
-  // durable 事件必带 canonical cursor（envelope 已保证出现），且与 data.revision 完全相等。
-  if (revision == null || parsed.cursor !== revision) {
-    return null
-  }
-  return { type: 'event', resource, name: 'revision', data: { revision }, cursor: revision }
 }
 
 function decodeChatSpaceTreeDelta(
@@ -783,7 +753,7 @@ function parseResource(value: unknown): ApplicationEventResource | null {
     return hasExactFields(value, ['kind']) ? { kind: value.kind } : null
   }
   if (
-    (value.kind !== 'thread' && value.kind !== 'canvas' && value.kind !== 'thread-tree' && value.kind !== 'chat-space' && value.kind !== 'chat-space-tree')
+    (value.kind !== 'thread' && value.kind !== 'thread-tree' && value.kind !== 'chat-space' && value.kind !== 'chat-space-tree')
     || !hasExactFields(value, ['kind', 'id'])
     || !isCanonicalUuid(value.id)
   ) {
@@ -806,7 +776,6 @@ function isHintResourceKind(kind: ApplicationEventResourceKind): boolean {
 function isEventName(value: unknown): value is ApplicationEventName {
   return value === 'realtime'
     || value === 'changed'
-    || value === 'revision'
     || value === 'snapshot'
     || value === 'delta'
 }
@@ -829,17 +798,6 @@ function parseHeartbeatIntervalMillis(value: unknown): string | null {
     return null
   }
   return text
-}
-
-/** durable version 事件的精确 data：单字段对象且字段值为 canonical 十进制字符串。 */
-function parseSingleCursorField(
-  data: unknown,
-  key: 'version' | 'revision',
-): ApplicationEventCursor | null {
-  if (!isRecord(data) || Object.keys(data).length !== 1) {
-    return null
-  }
-  return parseCursor(data[key])
 }
 
 function parseSingleUuidField(data: unknown, key: 'projectId' | 'rootThreadId'): string | null {

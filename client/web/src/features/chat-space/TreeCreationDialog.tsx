@@ -1,25 +1,18 @@
 import { useState } from 'react'
-import { FolderPlus, Palette } from 'lucide-react'
+import { FolderPlus } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { NameDialog } from '@/shared/ui/overlays/NameDialog'
 import { freezeTreeCreation, isCreateRejected, type TreeCreation } from './chat-space-action-retry'
 
-const KINDS = {
-  folder: { title: 'chatSpace.newFolder', confirm: 'chatSpace.createFolder', Icon: FolderPlus },
-  canvas: { title: 'chatSpace.newCanvas', confirm: 'chatSpace.createCanvas', Icon: Palette },
-} as const
-
-/** Names a new directory folder or Canvas. An unconfirmed write may only retry its frozen request or cancel. */
-export function TreeCreationDialog({ kind, folderId, treeVersion, onCreate, onCancel }: {
-  kind: keyof typeof KINDS
+/** Names a new directory folder. An unconfirmed write may only retry its frozen request or cancel. */
+export function TreeCreationDialog({ folderId, treeVersion, onCreate, onCancel }: {
   folderId: string | null
   treeVersion: string
-  onCreate: (request: TreeCreation<string | null>) => Promise<void>
+  onCreate: (request: TreeCreation) => Promise<void>
   onCancel: () => void
 }) {
   const { t } = useI18n()
-  const [frozen, setFrozen] = useState<TreeCreation<string | null>>()
-  const { title, confirm, Icon } = KINDS[kind]
+  const [frozen, setFrozen] = useState<TreeCreation>()
 
   async function submit(name: string) {
     const request = frozen ?? freezeTreeCreation(name, folderId, treeVersion)
@@ -36,10 +29,10 @@ export function TreeCreationDialog({ kind, folderId, treeVersion, onCreate, onCa
   }
 
   return <NameDialog
-    title={t(title)}
-    headerIcon={<Icon aria-hidden="true" />}
+    title={t('chatSpace.newFolder')}
+    headerIcon={<FolderPlus aria-hidden="true" />}
     retryOnly={Boolean(frozen)}
-    confirmLabel={t(frozen ? 'chatSpace.retryCreation' : confirm)}
+    confirmLabel={t(frozen ? 'chatSpace.retryCreation' : 'chatSpace.createFolder')}
     onConfirm={submit}
     onCancel={onCancel}
   />

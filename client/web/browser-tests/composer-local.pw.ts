@@ -87,13 +87,12 @@ const localAgent: AgentDTO = {
 const threadTree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [],
-  items: [{
-    id: '00000000-0000-4000-8000-000000000115',
+  sessions: [{
+    id: LOCAL_COMPOSER_SESSION_ID,
+    branches: [{ id: THREAD_ID, title: 'Main' }],
     groupId: null,
     position: 0,
-    kind: 'SESSION',
-    harnessSessionId: LOCAL_COMPOSER_SESSION_ID,
-    sessionTitle: 'Local composer example',
+    title: 'Local composer example',
     environmentId: SOURCE_ENVIRONMENT_ID,
     cwd: SOURCE_CWD,
     createdByUserId: USER_ID,

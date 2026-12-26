@@ -152,7 +152,7 @@ export function canMovePointerFocus(event: PointerEvent | ReactPointerEvent<HTML
   if (document.querySelector(BLOCKING_OVERLAY_SELECTOR) != null) return false
 
   const activeEl = document.activeElement
-  if (activeEl instanceof Element && activeEl.closest('form, .canvas-text-editor') != null) {
+  if (activeEl instanceof Element && activeEl.closest('form') != null) {
     return false
   }
   if (isActivelyTyping(activeEl)) return false

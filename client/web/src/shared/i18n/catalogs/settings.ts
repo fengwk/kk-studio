@@ -976,8 +976,8 @@ export const settingsCatalog = {
   },
   // --- Storage & Media ---
   'settings.section.storageMedia.description': {
-    'en-US': 'Upload, S3 presigning and canvas media processing budgets.',
-    'zh-CN': '上传、S3 预签名与画布媒体处理预算。',
+    'en-US': 'Upload, S3 presigning and media processing budgets.',
+    'zh-CN': '上传、S3 预签名与媒体处理预算。',
   },
   'settings.section.storageMedia.upload.title': {
     'en-US': 'Uploads & S3 presigning',
@@ -997,13 +997,13 @@ export const settingsCatalog = {
     'en-US': 'Default image size and maximum image count for each model request.',
     'zh-CN': '每次模型请求的默认图片尺寸与图片数量上限。',
   },
-  'settings.section.storageMedia.canvasMedia.title': {
-    'en-US': 'Canvas media processing',
-    'zh-CN': '画布媒体处理',
+  'settings.section.storageMedia.media.title': {
+    'en-US': 'Media processing',
+    'zh-CN': '媒体处理',
   },
-  'settings.section.storageMedia.canvasMedia.description': {
-    'en-US': 'Timeout and thumbnail budgets for canvas media processing.',
-    'zh-CN': '画布媒体处理的超时与缩略图预算。',
+  'settings.section.storageMedia.media.description': {
+    'en-US': 'Timeout and thumbnail budgets for media processing.',
+    'zh-CN': '媒体处理的超时与缩略图预算。',
   },
   'settings.field.storageMedia.uploadExpiresSeconds': {
     'en-US': 'Upload expiry (s)',
@@ -1031,13 +1031,13 @@ export const settingsCatalog = {
     'en-US': 'Maximum allowable expiration duration in seconds for S3 presigned URLs.',
     'zh-CN': '允许请求 S3 预签名链接的最大过期秒数上限。',
   },
-  'settings.field.storageMedia.canvasMediaProcessTimeoutMillis': {
+  'settings.field.storageMedia.mediaProcessTimeoutMillis': {
     'en-US': 'Media process timeout (ms)',
     'zh-CN': '媒体处理超时（毫秒）',
   },
-  'settings.field.storageMedia.canvasMediaProcessTimeoutMillis.hint': {
-    'en-US': 'Timeout in milliseconds for processing and transcoding canvas audio, video, and image media.',
-    'zh-CN': '画布中对音视频、图片等多媒体素材进行转码与处理的超时毫秒数。',
+  'settings.field.storageMedia.mediaProcessTimeoutMillis.hint': {
+    'en-US': 'Timeout in milliseconds for processing and transcoding audio, video, and image media.',
+    'zh-CN': '对音视频、图片等多媒体素材进行转码与处理的超时毫秒数。',
   },
   'settings.field.storageMedia.thumbnailMaxDimension': {
     'en-US': 'Thumbnail max dimension',

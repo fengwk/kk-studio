@@ -14,7 +14,6 @@ function renderEmptyTree() {
     expanded={new Set()}
     toggle={vi.fn()}
     open={vi.fn()}
-    createCanvas={vi.fn()}
     createFolder={createFolder}
     createSession={createSession}
     rename={vi.fn(async () => {})}
@@ -61,7 +60,7 @@ describe('ChatSpaceTree', () => {
   it('delegates rename to callback via menu, F2, and r without rendering inline inputs', () => {
     const rename = vi.fn()
     const threadRow: TreeRow = { id: 't-1', kind: 'thread', name: 'main', parentId: 's-1', level: 2, children: [] }
-    const sessionRow: TreeRow = { id: 's-1', itemId: 'item-1', kind: 'session', name: 'Planning', parentId: null, level: 1, children: [threadRow] }
+    const sessionRow: TreeRow = { id: 's-1', kind: 'session', name: 'Planning', parentId: null, level: 1, children: [threadRow] }
     const index = new Map<string, TreeRow>([[sessionRow.id, sessionRow], [threadRow.id, threadRow]])
     render(<ChatSpaceTree
       roots={[sessionRow]}
@@ -69,7 +68,6 @@ describe('ChatSpaceTree', () => {
       expanded={new Set([sessionRow.id])}
       toggle={vi.fn()}
       open={vi.fn()}
-      createCanvas={vi.fn()}
       createFolder={vi.fn()}
       createSession={vi.fn()}
       rename={rename}

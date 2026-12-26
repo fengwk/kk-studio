@@ -41,10 +41,6 @@ export const shortcutsCatalog = {
     'en-US': 'Debug',
     'zh-CN': '调试',
   },
-  'ai.runtime.shortcuts.group.canvas': {
-    'en-US': 'Canvas',
-    'zh-CN': '画布',
-  },
   'ai.runtime.shortcuts.debugNav': {
     'en-US': 'Move the selected debug record',
     'zh-CN': '切换选中调试记录',
@@ -52,30 +48,6 @@ export const shortcutsCatalog = {
   'ai.runtime.shortcuts.debugEscape': {
     'en-US': 'Clear the debug selection',
     'zh-CN': '取消选中调试记录',
-  },
-  'ai.runtime.shortcuts.canvasEscape': {
-    'en-US': 'Clear the selection and focus the stage',
-    'zh-CN': '清空选择并聚焦画布',
-  },
-  'ai.runtime.shortcuts.canvasFit': {
-    'en-US': 'Fit the canvas view',
-    'zh-CN': '缩放适应画布',
-  },
-  'ai.runtime.shortcuts.canvasZoom': {
-    'en-US': 'Reset the zoom to 100%',
-    'zh-CN': '缩放重置为 100%',
-  },
-  'ai.runtime.shortcuts.canvasFocus': {
-    'en-US': 'Focus the selected node',
-    'zh-CN': '聚焦选中节点',
-  },
-  'ai.runtime.shortcuts.canvasText': {
-    'en-US': 'Create a text node',
-    'zh-CN': '新建文本节点',
-  },
-  'ai.runtime.shortcuts.canvasDelete': {
-    'en-US': 'Delete the selected link',
-    'zh-CN': '删除选中的连线',
   },
   'ai.runtime.shortcuts.label.escape': {
     'en-US': 'Close / refocus',
@@ -108,29 +80,5 @@ export const shortcutsCatalog = {
   'ai.runtime.shortcuts.label.debugEscape': {
     'en-US': 'Clear selection',
     'zh-CN': '取消选中',
-  },
-  'ai.runtime.shortcuts.label.canvasEscape': {
-    'en-US': 'Clear & focus',
-    'zh-CN': '清空并聚焦',
-  },
-  'ai.runtime.shortcuts.label.canvasFit': {
-    'en-US': 'Fit view',
-    'zh-CN': '适应视图',
-  },
-  'ai.runtime.shortcuts.label.canvasZoom': {
-    'en-US': 'Reset zoom',
-    'zh-CN': '重置缩放',
-  },
-  'ai.runtime.shortcuts.label.canvasFocus': {
-    'en-US': 'Focus node',
-    'zh-CN': '聚焦节点',
-  },
-  'ai.runtime.shortcuts.label.canvasText': {
-    'en-US': 'Text node',
-    'zh-CN': '文本节点',
-  },
-  'ai.runtime.shortcuts.label.canvasDelete': {
-    'en-US': 'Delete',
-    'zh-CN': '删除',
   },
 } satisfies LocaleCatalog

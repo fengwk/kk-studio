@@ -19,17 +19,13 @@ const spaceTree: ChatSpaceTreeDTO = {
     { id: parentGroupId, parentId: null, name: 'Work', position: 0 },
     { id: nestedGroupId, parentId: parentGroupId, name: 'Specs', position: 0 },
   ],
-  items: [
+  sessions: [
     {
       id: 'session',
       groupId: nestedGroupId,
       position: 0,
-      kind: 'SESSION',
-      harnessSessionId: 'session',
-      canvasId: null,
-      canvasTitle: null,
-      sessionTitle: 'Origin',
-      branches: null,
+      title: 'Origin',
+      branches: [],
       environmentId: 'available',
       cwd: '/work/source',
       createdByUserId: userId,

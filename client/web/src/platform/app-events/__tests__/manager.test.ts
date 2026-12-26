@@ -9,7 +9,6 @@ import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 const URL = 'ws://test/ws/client'
 const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
-const CANVAS_A = { kind: 'canvas', id: 'cccccccc-0000-4000-8000-000000000003' } as const
 const TREE_A = { kind: 'thread-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -403,34 +402,34 @@ describe('ApplicationEventManager', () => {
     const socket = harness.openLatest()
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const firstCanvas = { onSubscribed: vi.fn() }
+    const firstDirectory = { onSubscribed: vi.fn() }
     const firstThread = { onSubscribed: vi.fn() }
     const firstTree = { onSubscribed: vi.fn() }
-    const releaseCanvas1 = manager.subscribe(CANVAS_A, firstCanvas)
+    const releaseDirectory1 = manager.subscribe(CHAT_SPACE_TREE_A, firstDirectory)
     const releaseThread1 = manager.subscribe(THREAD_A, firstThread)
     const releaseTree1 = manager.subscribe(TREE_A, firstTree)
 
-    socket.emitServer({ type: 'subscribed', resource: CANVAS_A, cursor: '5' })
-    socket.emitServer({ type: 'event', resource: CANVAS_A, name: 'revision', data: { revision: '8' }, cursor: '8' })
+    socket.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, cursor: '5' })
+    socket.emitServer({ type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '8' }, cursor: '8' })
     socket.emitServer({ type: 'subscribed', resource: THREAD_A, cursor: '0' })
     socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: 'a'.repeat(64) })
 
-    expect(firstCanvas.onSubscribed).toHaveBeenCalledTimes(1)
-    expect(firstCanvas.onSubscribed).toHaveBeenCalledWith('5')
+    expect(firstDirectory.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(firstDirectory.onSubscribed).toHaveBeenCalledWith('5')
     expect(firstThread.onSubscribed).toHaveBeenCalledTimes(1)
     expect(firstTree.onSubscribed).toHaveBeenCalledTimes(1)
 
     const sentBeforeSecond = socket.sentMessages().length
 
     // 同资源的第 2 个监听者在 subscribed ACK 之后加入：立即收到当前游标的首轮同步回调，不重发 subscribe。
-    const secondCanvas = { onSubscribed: vi.fn() }
-    const releaseCanvas2 = manager.subscribe(CANVAS_A, secondCanvas)
-    expect(secondCanvas.onSubscribed).toHaveBeenCalledTimes(1)
-    expect(secondCanvas.onSubscribed).toHaveBeenCalledWith('8')
-    expect(firstCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    const secondDirectory = { onSubscribed: vi.fn() }
+    const releaseDirectory2 = manager.subscribe(CHAT_SPACE_TREE_A, secondDirectory)
+    expect(secondDirectory.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(secondDirectory.onSubscribed).toHaveBeenCalledWith('8')
+    expect(firstDirectory.onSubscribed).toHaveBeenCalledTimes(1)
     // 同一 listener 重复注册只增加 refcount，不重复回调。
-    const releaseCanvas2Dup = manager.subscribe(CANVAS_A, secondCanvas)
-    expect(secondCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    const releaseDirectory2Dup = manager.subscribe(CHAT_SPACE_TREE_A, secondDirectory)
+    expect(secondDirectory.onSubscribed).toHaveBeenCalledTimes(1)
     expect(socket.sentMessages()).toHaveLength(sentBeforeSecond)
 
     const secondThread = { onSubscribed: vi.fn() }
@@ -447,13 +446,13 @@ describe('ApplicationEventManager', () => {
     expect(socket.sentMessages()).toHaveLength(sentBeforeSecond)
 
     // 单个后加入 listener 的 onSubscribed 抛错被隔离，不影响返回清理函数。
-    const throwingCanvas = {
+    const throwingDirectory = {
       onSubscribed: vi.fn(() => {
         throw new Error('late listener boom')
       }),
     }
-    const releaseThrowing = manager.subscribe(CANVAS_A, throwingCanvas)
-    expect(throwingCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    const releaseThrowing = manager.subscribe(CHAT_SPACE_TREE_A, throwingDirectory)
+    expect(throwingDirectory.onSubscribed).toHaveBeenCalledTimes(1)
     expect(consoleError).toHaveBeenCalledTimes(1)
     releaseThrowing()
 
@@ -469,17 +468,17 @@ describe('ApplicationEventManager', () => {
     // 断线期间加入的监听者不会收到旧连接的已失效游标，等待重连后的新 subscribed ACK。
     socket.fail()
     const whileClosed = { onSubscribed: vi.fn() }
-    const releaseWhileClosed = manager.subscribe(CANVAS_A, whileClosed)
+    const releaseWhileClosed = manager.subscribe(CHAT_SPACE_TREE_A, whileClosed)
     expect(whileClosed.onSubscribed).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(250)
     const reconnected = harness.openLatest()
-    reconnected.emitServer({ type: 'subscribed', resource: CANVAS_A, cursor: '9' })
+    reconnected.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, cursor: '9' })
     expect(whileClosed.onSubscribed).toHaveBeenCalledWith('9')
 
-    releaseCanvas1()
-    releaseCanvas2()
-    releaseCanvas2Dup()
+    releaseDirectory1()
+    releaseDirectory2()
+    releaseDirectory2Dup()
     releaseThread1()
     releaseThread2()
     releaseTree1()
@@ -503,7 +502,7 @@ describe('ApplicationEventManager', () => {
     vi.useFakeTimers()
     const { manager, harness } = setup()
     manager.subscribe(THREAD_A, {})
-    manager.subscribe(CANVAS_A, {})
+    manager.subscribe(CHAT_SPACE_TREE_A, {})
     // 未 open：wire 上没有任何消息。
     expect(harness.latest?.sentMessages() ?? []).toHaveLength(0)
 
@@ -511,7 +510,7 @@ describe('ApplicationEventManager', () => {
     harness.openLatest()
     expect(harness.latest?.sentMessages()).toEqual([
       {  type: 'subscribe', resource: THREAD_A },
-      {  type: 'subscribe', resource: CANVAS_A },
+      {  type: 'subscribe', resource: CHAT_SPACE_TREE_A },
     ])
 
     // 断线重连：新 socket open 后再次重发。
@@ -521,7 +520,7 @@ describe('ApplicationEventManager', () => {
     harness.openLatest()
     expect(harness.latest?.sentMessages()).toEqual([
       {  type: 'subscribe', resource: THREAD_A },
-      {  type: 'subscribe', resource: CANVAS_A },
+      {  type: 'subscribe', resource: CHAT_SPACE_TREE_A },
     ])
   })
 
@@ -819,7 +818,7 @@ describe('ApplicationEventManager', () => {
     const onError = vi.fn<(code: string, message: string) => void>()
     const otherOnEvent = vi.fn()
     manager.subscribe(THREAD_A, { onSubscribed, onEvent, onResync, onError })
-    manager.subscribe(CANVAS_A, { onEvent: otherOnEvent })
+    manager.subscribe(CHAT_SPACE_TREE_A, { onEvent: otherOnEvent })
 
     socket.emitServer({ type: 'subscribed', resource: THREAD_A, cursor: '0' })
     expect(onSubscribed).toHaveBeenCalledWith('0')
@@ -839,9 +838,9 @@ describe('ApplicationEventManager', () => {
     expect(onError).toHaveBeenCalledWith('THREAD_SNAPSHOT_FAILED', 'boom')
 
     // 其他资源的事件不派发给 threadA。
-    socket.emitServer({ type: 'event', resource: CANVAS_A, name: 'revision', data: { revision: '2' }, cursor: '2' })
+    socket.emitServer({ type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '2' }, cursor: '2' })
     expect(onEvent).toHaveBeenCalledTimes(2)
-    expect(otherOnEvent).toHaveBeenCalledWith('revision', { revision: '2' }, '2')
+    expect(otherOnEvent).toHaveBeenCalledWith('snapshot', { groups: [], sessions: [], treeVersion: '2' }, '2')
     // 未订阅资源与无资源 error 一律丢弃。
     socket.emitServer({ type: 'subscribed', resource: THREAD_B, cursor: '1' })
     socket.emitServer({ type: 'error', code: 'INTERNAL', message: 'orphan' })

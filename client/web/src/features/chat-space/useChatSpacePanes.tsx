@@ -16,7 +16,6 @@ function targetKey(target: PaneTarget) {
   switch (target.kind) {
     case 'empty': return 'empty'
     case 'thread': return `thread:${target.threadId}`
-    case 'canvas': return `canvas:${target.canvasId}:${target.viewSlot}`
     case 'vscode': return `vscode:${target.environmentId}:${target.viewId}`
   }
 }
@@ -40,17 +39,13 @@ export function useChatSpacePanes({
 }) {
   const { t } = useI18n()
   const [stored, store] = usePaneState(userId, space.id, isPaneTarget)
-  const [observedRows, observe] = useState<ReadonlyMap<string, TreeRow>>()
   const createImplicitEmpty = useCallback(() => newEmpty(), [])
   const createImplicitEmptyRef = useRef(createImplicitEmpty)
   useLayoutEffect(() => {
     createImplicitEmptyRef.current = createImplicitEmpty
   }, [createImplicitEmpty])
 
-  const state = reconcileBindings(stored, target => observedRows === rows || (
-    target.kind !== 'canvas' || rows.get(target.canvasId)?.kind === 'canvas'
-  ), createImplicitEmpty)
-  if (observedRows !== rows) observe(rows)
+  const state = reconcileBindings(stored, createImplicitEmpty)
   if (state !== stored) store(state)
   const [fullscreen, setFullscreen] = useState(false)
   const exitFullscreen = useCallback(() => setFullscreen(false), [])
@@ -75,7 +70,6 @@ export function useChatSpacePanes({
     if (!locking.current) {
       store(previous => reconcileBindings(
         typeof action === 'function' ? action(previous) : action,
-        () => true,
         () => createImplicitEmptyRef.current(),
       ))
     }
@@ -108,7 +102,7 @@ export function useChatSpacePanes({
       void closeView(current.viewId).then(ok => {
         if (ok) {
           store(previous => sameTarget(previous.bindings[id], current)
-            ? reconcileBindings(update(previous), () => true, () => createImplicitEmptyRef.current()) : previous)
+            ? reconcileBindings(update(previous), () => createImplicitEmptyRef.current()) : previous)
           if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
             armFocusIntent(id, 'open')
           }
@@ -196,7 +190,6 @@ export function useChatSpacePanes({
           content: renderers.thread && <renderers.thread key={key} {...props} target={target} />,
         }
       }
-      case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
       case 'vscode': return {
         title: titles[id]?.key === key ? titles[id].title : 'VS Code',
         connectionEnvironmentId: target.environmentId,

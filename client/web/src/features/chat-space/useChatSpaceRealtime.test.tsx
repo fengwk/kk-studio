@@ -16,7 +16,7 @@ const treeKey = chatSpaceKeys.tree(spaceId)
 const baseline: ChatSpaceTreeDTO = {
   treeVersion: '10',
   groups: [{ id: id(2), parentId: null, name: 'Root', position: 0 }],
-  items: [],
+  sessions: [],
 }
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 
@@ -64,7 +64,7 @@ const fail = { type: 'error', resource: treeResource, code: 'TREE_SNAPSHOT_FAILE
 function emitDelta(socket: ReturnType<FakeApplicationEventChannelHarness['openLatest']>, cursor: string, fromCursor: string, name: string) {
   socket.emitRawServer(JSON.stringify({
     type: 'event', resource: treeResource, name: 'delta', cursor,
-    data: { fromCursor, groups: [{ ...baseline.groups[0]!, name }], items: [], removedGroupIds: [], removedItemIds: [] },
+    data: { fromCursor, groups: [{ ...baseline.groups[0]!, name }], sessions: [], removedGroupIds: [], removedSessionIds: [] },
   }))
 }
 

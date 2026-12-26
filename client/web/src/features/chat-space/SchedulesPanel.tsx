@@ -83,13 +83,12 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
   const isSpaceOwner = members.data?.some((member: ChatSpaceMemberDTO) => member.userId === userId && member.role === 'OWNER') ?? false
   const resourcesLoading = placement.pending || members.isPending
   const resourcesError = placement.failed || members.isError
-  const threads = tree.items.flatMap(item => (item.branches ?? []).map(branch => ({
-    value: branch.id, label: `${item.sessionTitle ?? item.cwd ?? t('chatSpace.session')} / ${branch.title}`,
+  const threads = tree.sessions.flatMap(item => item.branches.map(branch => ({
+    value: branch.id, label: `${item.title || item.cwd || t('chatSpace.session')} / ${branch.title}`,
   })))
   const threadEnvironments = new Map<string, string>()
-  for (const item of tree.items) {
-    if (!item.environmentId) continue
-    for (const branch of item.branches ?? []) {
+  for (const item of tree.sessions) {
+    for (const branch of item.branches) {
       threadEnvironments.set(branch.id, item.environmentId)
     }
   }

@@ -10,7 +10,7 @@ import { INVALID_EVENT_PAYLOAD, type ApplicationEventServerMessage } from '@/pla
 
 const URL = 'ws://test/ws/client'
 const THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const CANVAS_ID = 'cccccccc-0000-4000-8000-000000000001'
+const SPACE_ID = 'cccccccc-0000-4000-8000-000000000001'
 const HEARTBEAT_INTERVAL_MS = 1000
 /** connected 帧：20s 服务端间隔由测试统一改为 1s，方便用假定时器推导失联预算。 */
 const CONNECTED = {
@@ -102,16 +102,16 @@ describe('ApplicationEventConnection', () => {
     // 同 socket 上其他资源与后续健康帧仍正常到达。
     socket.emitServer({
       type: 'event',
-      resource: { kind: 'canvas', id: CANVAS_ID },
-      name: 'revision',
-      data: { revision: '2' },
+      resource: { kind: 'chat-space-tree', id: SPACE_ID },
+      name: 'snapshot',
+      data: { groups: [], sessions: [], treeVersion: '2' },
       cursor: '2',
     })
     expect(onMessage).toHaveBeenLastCalledWith({
       type: 'event',
-      resource: { kind: 'canvas', id: CANVAS_ID },
-      name: 'revision',
-      data: { revision: '2' },
+      resource: { kind: 'chat-space-tree', id: SPACE_ID },
+      name: 'snapshot',
+      data: { groups: [], sessions: [], treeVersion: '2' },
       cursor: '2',
     })
     // 合法服务端帧仍刷新活性基线（出现过坏载荷不会被误当失联）。
@@ -143,7 +143,7 @@ describe('ApplicationEventConnection', () => {
       'not json',
       JSON.stringify({ type: 'unknown' }),
       JSON.stringify({ type: 'event', resource: { kind: 'thread' }, name: 'snapshot', data: {} }),
-      JSON.stringify({ type: 'event', resource: { kind: 'thread', id: THREAD_ID }, name: 'revision', data: {} }),
+      JSON.stringify({ type: 'event', resource: { kind: 'thread', id: THREAD_ID }, name: 'delta', data: {} }),
       JSON.stringify({
         type: 'event', resource: { kind: 'thread', id: THREAD_ID }, name: 'snapshot', data: {}, extra: 1,
       }),
@@ -207,10 +207,10 @@ describe('ApplicationEventConnection', () => {
     // transport open（尚未 connected）即允许发送：订阅重发必须先于握手完成。
     const socket = harness.openLatest()
     expect(
-      connection.send({ type: 'unsubscribe', resource: { kind: 'canvas', id: CANVAS_ID } }),
+      connection.send({ type: 'unsubscribe', resource: { kind: 'chat-space-tree', id: SPACE_ID } }),
     ).toBe(true)
     expect(socket.sentMessages()).toEqual([
-      { type: 'unsubscribe', resource: { kind: 'canvas', id: CANVAS_ID } },
+      { type: 'unsubscribe', resource: { kind: 'chat-space-tree', id: SPACE_ID } },
     ])
   })
 

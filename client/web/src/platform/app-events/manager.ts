@@ -32,7 +32,7 @@ interface ApplicationEventListener {
   getAfterTreeVersion?: () => string | undefined
   /** wire 订阅建立（首次与每次重连后都会触发）；cursor 是资源当前游标。 */
   onSubscribed?: (cursor: string) => void
-  /** 资源事件：thread 为 snapshot/realtime，canvas 为 revision，其他通知资源为 changed。 */
+  /** 资源事件：thread 为 snapshot/realtime，其他通知资源为 changed。 */
   onEvent?: (name: ApplicationEventName, data: unknown, cursor: string | undefined) => void
   /** 服务端要求整体替换为全量快照。 */
   onResync?: () => void

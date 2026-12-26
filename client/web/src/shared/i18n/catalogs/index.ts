@@ -1,6 +1,5 @@
 import { accountCatalog } from '@/shared/i18n/catalogs/account'
 import { buildCatalog } from '@/shared/i18n/catalogs/build'
-import { canvasCatalog } from '@/shared/i18n/catalogs/canvas'
 import { chatCatalog } from '@/shared/i18n/catalogs/chat'
 import { environmentCatalog } from '@/shared/i18n/catalogs/environment'
 import { environmentCapabilityCatalog } from '@/shared/i18n/catalogs/environmentCapabilities'
@@ -27,7 +26,6 @@ export const messageCatalog = {
   ...environmentCatalog,
   ...environmentCapabilityCatalog,
   ...environmentResourcesCatalog,
-  ...canvasCatalog,
   ...settingsCatalog,
   ...skillsCatalog,
   ...shortcutsCatalog,

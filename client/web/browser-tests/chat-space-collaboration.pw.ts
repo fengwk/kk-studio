@@ -17,7 +17,6 @@ const MEMBER_AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
 const OWNER_AGENT = 'Alex helper'
 const MEMBER_AGENT = 'Sam helper'
 const GROUP_ID = 'f4000000-0000-4000-8000-000000000001'
-const ITEM_ID = 'f4000000-0000-4000-8000-000000000002'
 const SESSION_ID = 'f4000000-0000-4000-8000-000000000003'
 const SPACE_TITLE = 'Research room'
 const OWNER_USERNAME = 'alex'
@@ -56,8 +55,7 @@ function treeSnapshot(state: CollaborationState) {
   return {
     treeVersion: state.movedSession ? '2' : '1',
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    items: state.emptyDirectory ? [] : [{ id: ITEM_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, kind: 'SESSION',
-      harnessSessionId: SESSION_ID, canvasId: null, canvasTitle: null, sessionTitle: null, branches: null,
+    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', branches: [],
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
   }
 }
@@ -76,7 +74,7 @@ function publishTreeDelta(state: CollaborationState) {
   for (const subscriber of state.subscribers) {
     if (subscriber.resource.kind !== 'chat-space-tree' || subscriber.resource.id !== SPACE_ID) continue
     subscriber.send({ type: 'event', resource: subscriber.resource, name: 'delta', cursor: '2', data: {
-      fromCursor: '1', groups: [], items: snapshot.items, removedGroupIds: [], removedItemIds: [],
+      fromCursor: '1', groups: [], sessions: snapshot.sessions, removedGroupIds: [], removedSessionIds: [],
     } })
   }
 }
@@ -130,7 +128,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
         ] })
       return
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/items/${ITEM_ID}/position` && method === 'PUT') {
+    if (path === `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/position` && method === 'PUT') {
       expect(request.postDataJSON()).toEqual({ groupId: null, position: 0, expectedTreeVersion: '1' })
       state.movedSession = true
       await route.fulfill({ json: { treeVersion: '2' } })

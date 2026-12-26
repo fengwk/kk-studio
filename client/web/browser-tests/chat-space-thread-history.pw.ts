@@ -13,7 +13,6 @@ import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtur
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const USER_ID = 'f2000000-0000-4000-8000-000000000001'
 const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
-const ITEM_ID = 'f3000000-0000-4000-8000-000000000002'
 const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
 const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
 const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
@@ -102,8 +101,7 @@ async function mockHistorySpace(context: BrowserContext) {
   let tree = {
     treeVersion: '1',
     groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    items: [{ id: ITEM_ID, groupId: GROUP_ID, position: 0, kind: 'SESSION', harnessSessionId: SESSION_ID,
-      canvasId: null, canvasTitle: null, sessionTitle: 'Project session',
+    sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session',
       branches: [{ id: THREAD_ID, title: 'Main' }], environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
   }
   const snapshots = new Map([[THREAD_ID, snapshot(THREAD_ID, SESSION_ID)]])
@@ -185,12 +183,11 @@ async function mockHistorySpace(context: BrowserContext) {
       forkRequests.push({ spaceId: SPACE_ID, body })
       const sourceSettings = snapshots.get(THREAD_ID)!.thread.branchSettings
       snapshots.set(FORKED_THREAD_ID, snapshot(FORKED_THREAD_ID, FORKED_SESSION_ID, HISTORY_MESSAGE, sourceSettings))
-      const sourceItem = tree.items[0]!
-      const forkedItem = { ...sourceItem, id: FORKED_SESSION_ID, position: 1, harnessSessionId: FORKED_SESSION_ID,
-        sessionTitle: body.title, branches: [{ id: FORKED_THREAD_ID, title: 'Main' }] }
-      tree = { ...tree, treeVersion: '2', items: [...tree.items, forkedItem] }
+      const sourceSession = tree.sessions[0]!
+      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, branches: [{ id: FORKED_THREAD_ID, title: 'Main' }] }
+      tree = { ...tree, treeVersion: '2', sessions: [...tree.sessions, forkedSession] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
-        data: { fromCursor: '1', groups: [], items: [forkedItem], removedGroupIds: [], removedItemIds: [] } })
+        data: { fromCursor: '1', groups: [], sessions: [forkedSession], removedGroupIds: [], removedSessionIds: [] } })
       return json({ sessionId: FORKED_SESSION_ID, threadId: FORKED_THREAD_ID, treeVersion: '2' })
     }
     const branchMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/threads\/([^/]+)\/branches$/)

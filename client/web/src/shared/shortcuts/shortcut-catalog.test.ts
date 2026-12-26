@@ -15,7 +15,7 @@ import { setLocale, translate } from '@/shared/i18n'
  */
 describe('SHORTCUT_CATALOG', () => {
   it('declares the four fact scopes in order and a title key per scope', () => {
-    expect(SHORTCUT_SCOPE_ORDER).toEqual(['application', 'thread', 'debug', 'canvas'])
+    expect(SHORTCUT_SCOPE_ORDER).toEqual(['application', 'thread', 'debug'])
     for (const scope of SHORTCUT_SCOPE_ORDER) {
       expect(SHORTCUT_SCOPE_TITLE_KEYS[scope]).toMatch(/^ai\.runtime\.shortcuts\.group\./)
     }
@@ -81,15 +81,6 @@ describe('SHORTCUT_CATALOG', () => {
     expect(keysByScope('debug')).toEqual([
       '↑ / ↓',
       'Esc',
-    ])
-    // Canvas：useCanvasKeyboard 实际绑定的快捷键。
-    expect(keysByScope('canvas')).toEqual([
-      'Esc',
-      '0',
-      '1',
-      'F',
-      'T',
-      'Delete / Backspace',
     ])
   })
 

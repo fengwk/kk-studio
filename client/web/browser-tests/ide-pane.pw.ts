@@ -128,7 +128,7 @@ async function mockIde(page: Page, options: {
         const cursor = resource.kind === 'chat-space-tree' ? '1' : '0'
         send({ type: 'subscribed', resource, cursor })
         if (resource.kind === 'chat-space-tree') {
-          send({ type: 'event', resource, name: 'snapshot', cursor, data: { treeVersion: cursor, groups: [], items: [] } })
+          send({ type: 'event', resource, name: 'snapshot', cursor, data: { treeVersion: cursor, groups: [], sessions: [] } })
         }
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]

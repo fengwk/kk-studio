@@ -51,7 +51,7 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * 绑定 Thread 面板的共享编排（Bound Chat 与 Canvas Bound 同一事实源）：
+ * 绑定 Thread 面板的共享编排：
  *
   * - `buildBatchRef` 转发 + `useAgentThreadController` 的循环桥接
  *   （submit handler 事件驱动地读取最新 batch 构建器）；

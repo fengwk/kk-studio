@@ -13,7 +13,6 @@ const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const OTHER_SPACE_ID = 'f1000000-0000-4000-8000-000000000002'
 const USER_ID = 'f2000000-0000-4000-8000-000000000001'
 const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
-const ITEM_ID = 'f3000000-0000-4000-8000-000000000002'
 const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
 const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
 const OTHER_THREAD_ID = 'f4000000-0000-4000-8000-000000000003'
@@ -70,13 +69,12 @@ function entrySettings(settings: HarnessBranchSettingsDTO) {
 const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-  items: [{ id: ITEM_ID, groupId: GROUP_ID, position: 0, kind: 'SESSION', harnessSessionId: SESSION_ID,
-    canvasId: null, canvasTitle: null, sessionTitle: 'Project session', branches: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
+  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', branches: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
-  treeVersion: '1', groups: [], items: [{ id: 'fb000000-0000-4000-8000-000000000001', groupId: null, position: 0,
-    kind: 'SESSION', harnessSessionId: OTHER_SESSION_ID, canvasId: null, canvasTitle: null, sessionTitle: 'B session',
+  treeVersion: '1', groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
+    title: 'B session',
     branches: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
@@ -418,10 +416,9 @@ async function mockChatSpace(
       expect(body).toEqual({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, cwd: '/work/project' })
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
       snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
-      const item = { ...tree.items[0]!, id: NEW_SESSION_ID, position: 1, harnessSessionId: NEW_SESSION_ID,
-        sessionTitle: String(body.title), branches: [{ id: NEW_THREAD_ID, title: 'Main' }] }
+      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), branches: [{ id: NEW_THREAD_ID, title: 'Main' }] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
-        data: { fromCursor: '1', groups: [], items: [item], removedGroupIds: [], removedItemIds: [] } })
+        data: { fromCursor: '1', groups: [], sessions: [item], removedGroupIds: [], removedSessionIds: [] } })
       return json({ ...created, treeVersion: '2' })
     }
 
@@ -523,7 +520,7 @@ async function mockChatSpace(
     getEnvironmentUpdater: () => updateEnvironment,
     deleteReview: () => {
       snapshots.delete(REVIEW_THREAD_ID)
-      directory = { ...tree, treeVersion: '2', items: tree.items.map(item => ({
+      directory = { ...tree, treeVersion: '2', sessions: tree.sessions.map(item => ({
         ...item, branches: item.branches.filter(branch => branch.id !== REVIEW_THREAD_ID),
       })) }
     },

@@ -133,7 +133,6 @@ describe('browser test collection coverage and exclusivity', () => {
     // A case declared by a shared helper can have a different source file than its suite.
     expect(report.suites.map((suite) => suite.file).sort()).toEqual(allTestFiles)
     expect(allTestFiles).toContain('shared-ui-visual.pw.ts')
-    expect(allTestFiles).toContain('canvas-editor.pw.ts')
     expect(allTestFiles).toContain('resource-attachment-ide.pw.ts')
     expect(allTestFiles).toContain('custom-message-queue.pw.ts')
     expect(allTestFiles).toContain('viz.pw.ts')
@@ -230,7 +229,6 @@ describe('vite browser build contract', () => {
     expect(keys).toContain('custom-message-queue-harness')
     expect(keys).toContain('resource-attachment-ide-harness')
     expect(keys).toContain('questionnaire-card-harness')
-    expect(keys).toContain('canvas-editor-harness')
     expect(keys).toContain('chat-space-collaboration-harness')
   })
 
