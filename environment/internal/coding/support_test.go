@@ -27,8 +27,18 @@ func testProvider(t *testing.T) Provider {
 
 func readManagedText(t *testing.T, provider Provider, cwd, path string) string {
 	t.Helper()
+	rel, err := filepath.Rel(cwd, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		t.Fatalf("path %q is not under %q: %v", path, cwd, err)
+	}
+	// Resolve only the workspace, never links inside the managed tree.
+	workspace, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(workspace, rel)
 	root, ok := provider.Temp.WorkspaceForPath(path)
-	if !ok || root != cwd {
+	if !ok || root != workspace {
 		t.Fatalf("path %q is not a managed entry in %q", path, cwd)
 	}
 	release, err := provider.Temp.AcquirePath(path)
