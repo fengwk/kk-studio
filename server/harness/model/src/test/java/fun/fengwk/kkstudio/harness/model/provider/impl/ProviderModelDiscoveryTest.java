@@ -210,27 +210,23 @@ class ProviderModelDiscoveryTest {
     assertTrue(failure.getMessage().startsWith("Provider model list request failed: "));
   }
 
-  /** baseUrl 必须是不含 user-info/query/fragment 的 http(s) 地址。 */
+  /** 按协议拼接模型列表路径，非法地址由 ProviderEndpoint 拒绝。 */
   @Test
-  void validatesBaseUrl() {
-    for (String invalid :
-        new String[] {
-          null,
-          " ",
-          "ftp://h/v1",
-          "http://u:p@h/v1",
-          "http://h/v1?x=1",
-          "http://h/v1#f",
-          "http:///v1",
-          "http://h /v1"
-        }) {
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> ProviderModelDiscovery.modelsUri(ProviderType.OPENAI, invalid),
-          String.valueOf(invalid));
-    }
+  void resolvesModelsUriByProtocol() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ProviderModelDiscovery.modelsUri(ProviderType.OPENAI, null));
+    assertEquals(
+        URI.create("https://h:8443/v1/models"),
+        ProviderModelDiscovery.modelsUri(ProviderType.OPENAI, "HTTPS://h:8443/v1/"));
     assertEquals(
         URI.create("https://h:8443/v1/models?limit=1000"),
         ProviderModelDiscovery.modelsUri(ProviderType.ANTHROPIC, "HTTPS://h:8443/v1/"));
+    assertEquals(
+        URI.create("https://h:8443/v1/models?limit=1000"),
+        ProviderModelDiscovery.modelsUri(ProviderType.ANTHROPIC, "HTTPS://h:8443/"));
+    assertEquals(
+        URI.create("https://h:8443/v1beta/models?pageSize=1000"),
+        ProviderModelDiscovery.modelsUri(ProviderType.GOOGLE, "HTTPS://h:8443/v1beta/"));
   }
 }

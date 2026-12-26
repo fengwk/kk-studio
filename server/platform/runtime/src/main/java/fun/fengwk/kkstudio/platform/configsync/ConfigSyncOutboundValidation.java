@@ -68,10 +68,10 @@ public final class ConfigSyncOutboundValidation {
   private static void validateProvider(
       ConfigSyncParser.ProviderSpec provider, OutboundDestinationPolicy policy) {
     String baseUrl = provider.properties().getBaseUrl();
-    if (baseUrl == null) {
+    if (baseUrl == null || baseUrl.isBlank()) {
       return;
     }
-    URI uri = portableUrl(baseUrl);
+    URI uri = URI.create(baseUrl.strip());
     try {
       String host = uri.getHost();
       InetAddress literal = parseIpLiteral(isLocalhost(host) ? "127.0.0.1" : host);

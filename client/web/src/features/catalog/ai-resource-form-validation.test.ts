@@ -343,6 +343,70 @@ describe('ai-resource-form-validation', () => {
     })
   })
 
+  describe('provider baseUrl validation', () => {
+    it.each(['api.openai.com/v1', 'not a url', 'https://user:pw@host/v1'])(
+      'rejects invalid provider baseUrl %s on create and edit in fields.baseUrl',
+      (invalidUrl) => {
+        setLocale('zh-CN')
+        const expected = '请输入 http 或 https 地址，不要包含用户名、密码、查询参数或片段'
+        for (const modal of [
+          { kind: 'provider', mode: 'create' },
+          { kind: 'provider', mode: 'edit', name: 'provider', expectedVersion: '1' },
+        ] as ResourceModal[]) {
+          const result = validate(modal, { providerDraft: provider({ baseUrl: invalidUrl }) })
+          expect(result).toEqual({
+            ok: false,
+            message: expected,
+            fields: { baseUrl: expected },
+          })
+        }
+      },
+    )
+
+    it('localizes provider baseUrl validation error in English and rejects query, fragment, and bad schemes', () => {
+      setLocale('en-US')
+      try {
+        const expected = 'Enter an http or https URL without a username, password, query, or fragment'
+        for (const invalidUrl of [
+          'ftp://api.openai.com/v1',
+          'https://@host/v1',
+          'https://api.openai.com/v1?x=1',
+          'https://api.openai.com/v1?',
+          'https://api.openai.com/v1#frag',
+          'https://api.openai.com/v1#',
+          'http:///v1',
+          'http:api.openai.com/v1',
+        ]) {
+          expect(
+            validate(
+              { kind: 'provider', mode: 'create' },
+              { providerDraft: provider({ baseUrl: invalidUrl }) },
+            ),
+          ).toEqual({ ok: false, message: expected, fields: { baseUrl: expected } })
+        }
+      } finally {
+        setLocale('zh-CN')
+      }
+    })
+
+    it('accepts blank and valid http/https provider baseUrls', () => {
+      for (const validUrl of [
+        '',
+        '   ',
+        'https://api.openai.com/v1',
+        'http://[::1]:8080/v1/',
+        'https://api.openai.com:8443/base%20path/v1',
+      ]) {
+        expect(
+          validate(
+            { kind: 'provider', mode: 'create' },
+            { providerDraft: provider({ baseUrl: validUrl }) },
+          ),
+        ).toEqual({ ok: true, message: '', fields: {} })
+      }
+    })
+  })
+
   describe('provider timeout validation', () => {
     // 超时是本地可控输入：非法值必须是可读的整数提示，不能被显示成网络故障。
     it('reports the integer requirement instead of a network failure', () => {

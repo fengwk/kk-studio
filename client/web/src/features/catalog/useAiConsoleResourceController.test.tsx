@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ResourceEditorModal } from '@/features/catalog/AiConsoleResourceEditorModal'
 import { useAiConsoleResourceController } from '@/features/catalog/useAiConsoleResourceController'
+import { setLocale } from '@/shared/i18n'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -437,6 +439,75 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'close-delete' }))
     expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('')
+  })
+
+  it('shows invalid provider baseUrl under the baseUrl field without sending create or update requests', async () => {
+    setLocale('zh-CN')
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+
+    function ProviderModalHarness() {
+      const controller = useAiConsoleResourceController({
+        providers: true,
+        models: true,
+        agents: true,
+        tools: true,
+        environments: true,
+      })
+      const loaded = !controller.queries.providers.isLoading
+      return (
+        <div>
+          <div data-testid="modal-harness-ready">{loaded ? 'ready' : 'loading'}</div>
+          <button type="button" onClick={() => controller.editorActions.createProvider()}>
+            open-create-provider
+          </button>
+          <button type="button" onClick={() => controller.editorActions.editProvider('stub')}>
+            open-edit-provider
+          </button>
+          <ResourceEditorModal {...controller.resourceEditorModal} />
+        </div>
+      )
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ProviderModalHarness />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(screen.getByTestId('modal-harness-ready')).toHaveTextContent('ready'))
+
+    const expectedError = '请输入 http 或 https 地址，不要包含用户名、密码、查询参数或片段'
+    await user.click(screen.getByRole('button', { name: 'open-create-provider' }))
+    await user.type(screen.getByRole('textbox', { name: '名称' }), 'bad-provider')
+    const baseUrlInput = screen.getByRole('textbox', { name: '基础 URL' })
+    for (const invalidUrl of ['api.openai.com/v1', 'not a url', 'https://user:pw@host/v1']) {
+      await user.clear(baseUrlInput)
+      await user.type(baseUrlInput, invalidUrl)
+      await user.click(screen.getByRole('button', { name: '创建' }))
+      expect(baseUrlInput).toHaveAttribute('aria-invalid', 'true')
+      const errorId = baseUrlInput.getAttribute('aria-describedby')
+      expect(errorId).toBeTruthy()
+      expect(document.getElementById(errorId!)).toHaveTextContent(expectedError)
+    }
+    expect(agentService.createProvider).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    const discard = screen.queryByRole('button', { name: /放弃/ })
+    if (discard) {
+      await user.click(discard)
+    }
+    await user.click(screen.getByRole('button', { name: 'open-edit-provider' }))
+    const editBaseUrlInput = screen.getByRole('textbox', { name: '基础 URL' })
+    await user.clear(editBaseUrlInput)
+    await user.type(editBaseUrlInput, 'https://user:pw@host/v1')
+    await user.click(screen.getByRole('button', { name: '保存修改' }))
+    expect(editBaseUrlInput).toHaveAttribute('aria-invalid', 'true')
+    const editErrorId = editBaseUrlInput.getAttribute('aria-describedby')
+    expect(editErrorId).toBeTruthy()
+    expect(document.getElementById(editErrorId!)).toHaveTextContent(expectedError)
+    expect(agentService.updateProvider).not.toHaveBeenCalled()
   })
 })
 

@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 
@@ -14,7 +15,6 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.TreeSet;
 
@@ -76,36 +76,14 @@ public final class ProviderModelDiscovery {
   }
 
   static URI modelsUri(ProviderType type, String baseUrl) {
-    if (baseUrl == null || baseUrl.isBlank()) {
-      throw new IllegalArgumentException("Provider base URL is required to list models");
-    }
-    URI uri;
-    try {
-      uri = URI.create(baseUrl.trim());
-    } catch (IllegalArgumentException invalid) {
-      throw new IllegalArgumentException("Provider base URL is not a valid URI");
-    }
-    String scheme = uri.getScheme();
-    if (scheme == null
-        || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-        || uri.getHost() == null
-        || uri.getRawUserInfo() != null
-        || uri.getRawQuery() != null
-        || uri.getRawFragment() != null) {
-      throw new IllegalArgumentException(
-          "Provider base URL must be an http(s) URL without user-info, query or fragment");
-    }
-    String path = uri.getRawPath() == null ? "" : uri.getRawPath();
-    while (path.endsWith("/")) {
-      path = path.substring(0, path.length() - 1);
-    }
-    String modelsPath =
+    URI base = ProviderEndpoint.parse(baseUrl);
+    String suffix =
         switch (type) {
-          case OPENAI, OPENAI_RESPONSES -> path + "/models";
-          case ANTHROPIC -> (path.endsWith("/v1") ? path : path + "/v1") + "/models?limit=1000";
-          case GOOGLE -> path + "/models?pageSize=1000";
+          case OPENAI, OPENAI_RESPONSES -> "/models";
+          case ANTHROPIC -> (base.getRawPath().endsWith("/v1") ? "" : "/v1") + "/models?limit=1000";
+          case GOOGLE -> "/models?pageSize=1000";
         };
-    return URI.create(scheme.toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority() + modelsPath);
+    return URI.create(base + suffix);
   }
 
   private byte[] send(HttpRequest request) {

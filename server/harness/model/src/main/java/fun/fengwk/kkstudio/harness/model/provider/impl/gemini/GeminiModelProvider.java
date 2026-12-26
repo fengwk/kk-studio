@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
@@ -33,7 +34,7 @@ public final class GeminiModelProvider implements ModelProvider {
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;
     // 此处仅校验端点；请求 URL 由 resolveStreamUri 根据模型标识在请求时解析。
-    GeminiEndpoints.resolveBaseUri(descriptor.endpoint());
+    ProviderEndpoint.parse(descriptor.endpoint());
     this.encoder = new GeminiRequestEncoder();
   }
 

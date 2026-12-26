@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheOption;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheState;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -64,7 +63,7 @@ public record PromptCacheCapabilities(
             if (isMiniMaxStable(endpoint, modelId)) {
               yield PromptCacheState.PROVIDER_MANAGED;
             }
-            if (isOfficialAnthropic(endpoint)) {
+            if (ProviderEndpoint.hasHost(endpoint, ProviderEndpoint.ANTHROPIC_HOST)) {
               options.add(option(PromptCacheRetention.NONE, null, null));
               options.add(option(PromptCacheRetention.SHORT, 300L, 1.25));
               options.add(option(PromptCacheRetention.LONG, 3600L, 2.0));
@@ -106,34 +105,10 @@ public record PromptCacheCapabilities(
     return new PromptCacheOption(retention, ttlSeconds, writeMultiplier);
   }
 
-  private static boolean isOfficialAnthropic(String endpoint) {
-    if (endpoint == null) {
-      return false;
-    }
-    try {
-      return "api.anthropic.com".equalsIgnoreCase(URI.create(endpoint).getHost());
-    } catch (IllegalArgumentException exception) {
-      return false;
-    }
-  }
-
-  private static boolean isMiniMax(String endpoint) {
-    if (endpoint == null) {
-      return false;
-    }
-    try {
-      String host = URI.create(endpoint).getHost();
-      return host != null
-          && (host.equalsIgnoreCase("api.minimaxi.com")
-              || host.equalsIgnoreCase("api.minimax.io")
-              || host.equalsIgnoreCase("api.minimax.cn"));
-    } catch (IllegalArgumentException exception) {
-      return false;
-    }
-  }
-
   private static boolean isMiniMaxStable(String endpoint, String modelId) {
-    if (!isMiniMax(endpoint) || modelId == null) {
+    if (modelId == null
+        || !ProviderEndpoint.hasHost(
+            endpoint, "api.minimaxi.com", "api.minimax.io", "api.minimax.cn")) {
       return false;
     }
     return "MiniMax-M2.5".equalsIgnoreCase(modelId)

@@ -82,6 +82,41 @@ public class ProviderServiceUnitTest {
     verify(repository, never()).create(any());
   }
 
+  @Test
+  public void rejectsInvalidBaseUrlOnCreateAndUpdateAndAllowsBlank() {
+    Provider current = existing(null, "https://api.example.com/v1", 0L);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(current);
+
+    for (String invalid : List.of("api.openai.com/v1", "not a url", "https://user:pw@host/v1")) {
+      ProviderCreateDTO create = provider("provider", null);
+      create.setBaseUrl(invalid);
+      DomainException createError =
+          assertThrows(DomainException.class, () -> service.createProvider(OWNER, create), invalid);
+      assertEquals(DomainErrorCode.VALIDATION, createError.code());
+      assertEquals(false, createError.getMessage().contains(invalid));
+
+      ProviderUpdateDTO update = versioned(update(SecretUpdate.keep()), 0L);
+      update.setBaseUrl(invalid);
+      DomainException updateError =
+          assertThrows(
+              DomainException.class,
+              () -> service.updateProvider(OWNER, "provider", update),
+              invalid);
+      assertEquals(DomainErrorCode.VALIDATION, updateError.code());
+      assertEquals(false, updateError.getMessage().contains(invalid));
+    }
+    verify(repository, never()).create(any());
+    verify(repository, never()).updateById(any(), anyLong());
+
+    ProviderCreateDTO emptyCreate = provider("empty-url-provider", null);
+    emptyCreate.setBaseUrl("   ");
+    assertNull(created(emptyCreate).baseUrl());
+
+    ProviderUpdateDTO emptyUpdate = update(SecretUpdate.keep());
+    emptyUpdate.setBaseUrl("");
+    assertNull(updated(current, emptyUpdate).baseUrl());
+  }
+
   // 测试意图: 断言 name/baseUrl/credential 仍受 schema 列宽约束，而 description 已放开为 text
   @Test
   public void shouldEnforceProviderSchemaStringLimitsAfterNormalization() {
@@ -90,10 +125,13 @@ public class ProviderServiceUnitTest {
         () -> service.createProvider(OWNER, provider(" provider ", "c".repeat(512))));
 
     ProviderCreateDTO accepted = provider("n".repeat(64), "c".repeat(512));
+    String maxBaseUrl = "https://example.com/" + "a".repeat(512 - "https://example.com/".length());
     accepted.setDescription("d".repeat(4096));
-    accepted.setBaseUrl("u".repeat(512));
-    assertEquals("n".repeat(64), created(accepted).name());
-    assertEquals("d".repeat(4096), created(accepted).description());
+    accepted.setBaseUrl(maxBaseUrl);
+    Provider stored = created(accepted);
+    assertEquals("n".repeat(64), stored.name());
+    assertEquals("d".repeat(4096), stored.description());
+    assertEquals(maxBaseUrl, stored.baseUrl());
 
     assertThrows(
         DomainException.class, () -> service.createProvider(OWNER, provider("n".repeat(65), null)));
@@ -104,7 +142,7 @@ public class ProviderServiceUnitTest {
         DomainException.class,
         () -> service.createProvider(OWNER, provider("provider", "c".repeat(513))));
     ProviderCreateDTO oversizedBaseUrl = provider("provider", "c".repeat(512));
-    oversizedBaseUrl.setBaseUrl("u".repeat(513));
+    oversizedBaseUrl.setBaseUrl(maxBaseUrl + "a");
     assertThrows(DomainException.class, () -> service.createProvider(OWNER, oversizedBaseUrl));
   }
 

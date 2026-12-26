@@ -40,9 +40,11 @@ class ConfigSyncOutboundValidationTest {
     assertDoesNotThrow(() -> validation.validate(plan(List.of(), List.of())));
     assertDoesNotThrow(
         () -> validation.validate(plan(List.of(providerWithoutBaseUrl()), List.of())));
+    assertDoesNotThrow(() -> validation.validate(plan(List.of(provider("   ")), List.of())));
     assertDoesNotThrow(
         () ->
-            validation.validate(plan(List.of(provider("https://api.example.com/v1")), List.of())));
+            validation.validate(
+                plan(List.of(provider("  https://api.example.com/v1  ")), List.of())));
     assertThrows(
         DomainException.class,
         () -> validation.validate(plan(List.of(provider("http://127.0.0.1:8080")), List.of())));
@@ -52,11 +54,7 @@ class ConfigSyncOutboundValidationTest {
     assertThrows(
         DomainException.class,
         () -> validation.validate(plan(List.of(provider("http://[fe80::1%25eth0]")), List.of())));
-    assertThrows(
-        DomainException.class,
-        () ->
-            validation.validate(
-                plan(List.of(provider("https://api.example.com/path?q=secret")), List.of())));
+    assertThrows(DomainException.class, () -> provider("https://api.example.com/path?q=secret"));
     verify(pluginHttpClient, never()).validate(any());
   }
 

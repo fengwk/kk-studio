@@ -159,7 +159,7 @@ describe('Catalog 表单字段错误的可访问关联', () => {
     expect(describedByText(inputModalities)).toEqual(['请至少选择一种输入类型'])
   })
 
-  it('关联 Agent 表单的名称、模型、预设覆盖与能力目录错误', () => {
+  it('关联 Agent 表单的名称、模型与能力目录错误', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <AgentForm
@@ -168,7 +168,6 @@ describe('Catalog 表单字段错误的可访问关联', () => {
           fieldErrors={{
             name: '请填写名称',
             defaultModelId: '请选择默认模型',
-            variant: '请选择预设覆盖',
             tools: '请选择工具',
           }}
           onChange={() => undefined}
@@ -183,9 +182,6 @@ describe('Catalog 表单字段错误的可访问关联', () => {
     const modelSelect = screen.getByLabelText('默认模型')
     expect(modelSelect).toHaveAttribute('aria-invalid', 'true')
     expect(describedByText(modelSelect)).toEqual(['请选择默认模型'])
-
-    const variantSelect = screen.getByLabelText('模型预设覆盖')
-    expect(describedByText(variantSelect)).toEqual(['请选择预设覆盖'])
 
     const toolsPanel = screen.getByRole('group', { name: /^工具/ })
     expect(describedByText(toolsPanel)).toEqual(['请选择工具'])

@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
@@ -147,7 +148,7 @@ class GeminiSecurityTest {
     IllegalArgumentException uriEx =
         assertThrows(
             IllegalArgumentException.class,
-            () -> GeminiEndpoints.resolveBaseUri(":::invalid_" + sensitiveData));
+            () -> ProviderEndpoint.parse(":::invalid_" + sensitiveData));
     assertEquals("endpoint is not a valid URI", uriEx.getMessage());
     assertFalse(uriEx.getMessage().contains(sensitiveData));
 

@@ -139,7 +139,6 @@ public final class ConfigSyncExporter {
     map.put("name", provider.name());
     putIfNotNull(map, "description", provider.description());
     map.put("providerType", provider.providerType().wireValue());
-    ConfigSyncOutboundValidation.portableUrl(provider.baseUrl());
     putIfNotNull(map, "baseUrl", provider.baseUrl());
     map.put("modelCallTimeoutMillis", timeout.modelCallTimeout().toMillis());
     map.put("modelCallIdleTimeoutMillis", timeout.modelCallIdleTimeout().toMillis());

@@ -69,6 +69,7 @@
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>
+                                        <include>fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.ProviderErrorHelper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.ProviderJsonHelper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.ProviderMediaValidator</include>
@@ -114,7 +115,6 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.TrackedPart</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiUsageSnapshot</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiWireContents</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.OpenAiEndpointUri</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatEndpoints</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatEncodedRequest</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatRequestEncoder</include>

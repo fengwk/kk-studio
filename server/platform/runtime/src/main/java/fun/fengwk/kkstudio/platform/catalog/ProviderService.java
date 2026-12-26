@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
@@ -290,6 +291,9 @@ public class ProviderService {
     String baseUrl = editableSupport.trimToNull(rawBaseUrl);
     editableSupport.validateMaxLength(RESOURCE, "baseUrl", baseUrl, BASE_URL_MAX_LENGTH);
     try {
+      if (baseUrl != null) {
+        ProviderEndpoint.parse(baseUrl);
+      }
       Provider.resolveTimeoutPolicy(modelCallTimeoutMillis, modelCallIdleTimeoutMillis);
       ModelHttpErrorPolicy httpRetryPolicy =
           modelHttpRetryStatusCodes == null

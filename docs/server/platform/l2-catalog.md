@@ -30,7 +30,7 @@ erDiagram
 
 ## Provider、Model 与 Model Group
 
-- **Provider**：保存协议类型（`openai`、`openai_responses`、`anthropic`、`google`）、`baseUrl`、模型调用总超时与空闲超时（`null` 使用产品默认值）以及可选 HTTP 重试状态码白名单（`null` 继承系统设置，空数组禁用重试）。凭据通过 `SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入，读取接口仅返回 `{configured}` 布尔状态。提供 `/remote-models` 经出站安全策略拉取远端模型列表；若修改 `baseUrl` 会使名下已存模型的提示缓存档位失效，则直接拒绝修改。
+- **Provider**：保存协议类型（`openai`、`openai_responses`、`anthropic`、`google`）、`baseUrl`、模型调用总超时与空闲超时（`null` 使用产品默认值）以及可选 HTTP 重试状态码白名单（`null` 继承系统设置，空数组禁用重试）。`baseUrl` 可为空，表示尚未配置。非空时在保存（创建、更新、导入）阶段即校验，必须为包含主机的 `http` 或 `https` 地址，且不得包含用户信息、查询参数或片段。凭据通过 `SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入，读取接口仅返回 `{configured}` 布尔状态。提供 `/remote-models` 经出站安全策略拉取远端模型列表。若修改 `baseUrl` 会使名下已存模型的提示缓存档位失效，则直接拒绝修改。
 
 | 类型 | 关键约束与行为 |
 | --- | --- |

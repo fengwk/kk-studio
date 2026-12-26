@@ -4,8 +4,6 @@ import fun.fengwk.kkstudio.harness.model.limits.DocumentRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimits;
 
-import java.net.URI;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -80,11 +78,14 @@ public final class RequestLimitsPresets {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(endpoint, "endpoint");
     return switch (type) {
-      case ANTHROPIC -> officialHost(endpoint, "api.anthropic.com") ? CLAUDE_DIRECT : unknown();
-      case OPENAI, OPENAI_RESPONSES -> officialHost(endpoint, "api.openai.com")
+      case ANTHROPIC -> ProviderEndpoint.hasHost(endpoint, ProviderEndpoint.ANTHROPIC_HOST)
+          ? CLAUDE_DIRECT
+          : unknown();
+      case OPENAI, OPENAI_RESPONSES -> ProviderEndpoint.hasHost(
+              endpoint, ProviderEndpoint.OPENAI_HOST)
           ? OPENAI_OFFICIAL
           : unknown();
-      case GOOGLE -> officialHost(endpoint, "generativelanguage.googleapis.com")
+      case GOOGLE -> ProviderEndpoint.hasHost(endpoint, ProviderEndpoint.GOOGLE_HOST)
           ? GEMINI_INLINE
           : unknown();
     };
@@ -93,16 +94,5 @@ public final class RequestLimitsPresets {
   /** 全未知快照：代理、私有网关等非官方端点唯一合法结果。 */
   public static RequestLimits unknown() {
     return new RequestLimits(null, ImageRequestLimits.UNKNOWN, DocumentRequestLimits.UNKNOWN);
-  }
-
-  private static boolean officialHost(String endpoint, String expectedHost) {
-    URI uri;
-    try {
-      uri = URI.create(endpoint.trim());
-    } catch (IllegalArgumentException invalid) {
-      return false;
-    }
-    String host = uri.getHost();
-    return host != null && expectedHost.equalsIgnoreCase(host.toLowerCase(Locale.ROOT));
   }
 }

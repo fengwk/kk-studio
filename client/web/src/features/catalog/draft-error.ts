@@ -16,7 +16,6 @@ export type ResourceFieldKey =
   | 'defaultModelId'
   | 'environmentId'
   | 'runtime'
-  | 'variant'
   | 'tools'
   | 'skillIds'
   | 'subagentIds'

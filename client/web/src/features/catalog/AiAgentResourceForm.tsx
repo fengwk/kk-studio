@@ -87,7 +87,6 @@ export function AgentForm({
   const isBuiltin = draft.driver === 'builtin'
   const nameErrorId = useFieldErrorId(fieldErrors.name)
   const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
-  const variantErrorId = useFieldErrorId(fieldErrors.variant)
   const environmentErrorId = useFieldErrorId(fieldErrors.environmentId)
   const skillsErrorId = useFieldErrorId(fieldErrors.skillIds)
   const runtimeErrorId = useFieldErrorId(fieldErrors.runtime)
@@ -355,18 +354,15 @@ export function AgentForm({
                 {fieldErrors.defaultModelId ? <FieldError id={modelErrorId}>{fieldErrors.defaultModelId}</FieldError> : null}
                 {models.length === 0 ? <span className="inline-hint" role="status">{t('ai.catalog.form.needModel')}</span> : null}
               </div>
-              <div className={`form-group${fieldErrors.variant ? ' is-error' : ''}`}>
+              <div className="form-group">
                 <FieldLabel htmlFor={variantId}>{t('ai.catalog.form.defaultVariantOverride')}</FieldLabel>
                 <Select
                   id={variantId}
-                  aria-invalid={Boolean(fieldErrors.variant)}
-                  aria-describedby={variantErrorId}
                   value={draft.variant}
                   disabled={variantOptions.length === 0}
                   options={[{ value: '', label: t('ai.catalog.form.useModelDefault') }, ...variantOptions]}
                   onChange={(variant) => onChange({ ...draft, variant })}
                 />
-                {fieldErrors.variant ? <FieldError id={variantErrorId}>{fieldErrors.variant}</FieldError> : null}
               </div>
             </div>
           </CatalogEditorSection>

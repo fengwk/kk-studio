@@ -907,6 +907,10 @@ export const resourcesCatalog = {
     'en-US': 'Select a Provider',
     'zh-CN': '请选择提供商',
   },
+  'ai.catalog.validation.providerBaseUrl': {
+    'en-US': 'Enter an http or https URL without a username, password, query, or fragment',
+    'zh-CN': '请输入 http 或 https 地址，不要包含用户名、密码、查询参数或片段',
+  },
   'ai.catalog.validation.providerTimeout': {
     'en-US': 'Model call timeouts must be positive whole milliseconds',
     'zh-CN': '模型调用超时必须是正整数毫秒',

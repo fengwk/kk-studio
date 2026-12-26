@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.model.provider;
 
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 
-import java.net.URI;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,14 +36,7 @@ public final class OpenAiBackendCapabilities {
   }
 
   public static boolean isOfficialEndpoint(String endpoint) {
-    if (endpoint == null) {
-      return false;
-    }
-    try {
-      return "api.openai.com".equalsIgnoreCase(URI.create(endpoint).getHost());
-    } catch (IllegalArgumentException exception) {
-      return false;
-    }
+    return ProviderEndpoint.hasHost(endpoint, ProviderEndpoint.OPENAI_HOST);
   }
 
   public static boolean supportsExplicitCache(String modelId) {

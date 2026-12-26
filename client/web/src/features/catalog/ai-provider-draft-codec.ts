@@ -10,6 +10,43 @@ import type {
   ProviderUpdateDTO,
 } from '@/shared/api/generated/contracts'
 
+function validateBaseUrl(value: string): string | null {
+  const text = trimToNull(value)
+  if (text === null) return null
+  if (
+    !/^https?:\/\//i.test(text) ||
+    /\s/.test(text) ||
+    text.includes('\\') ||
+    text.includes('?') ||
+    text.includes('#')
+  ) {
+    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
+  }
+  const authorityStart = text.indexOf('://') + 3
+  const authorityEnd = text.indexOf('/', authorityStart)
+  const authority = authorityEnd === -1 ? text.slice(authorityStart) : text.slice(authorityStart, authorityEnd)
+  if (!authority || authority.includes('@')) {
+    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(text)
+  } catch {
+    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
+  }
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    !parsed.hostname ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.search !== '' ||
+    parsed.hash !== ''
+  ) {
+    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
+  }
+  return text
+}
+
 function timeoutToNull(value: string): string | null {
   const text = trimToNull(value)
   if (text === null) return null
@@ -69,7 +106,7 @@ export function toEditableProvider(draft: ProviderDraft): ProviderCreateDTO {
     name: draft.name.trim(),
     description: trimToNull(draft.description),
     providerType: draft.providerType,
-    baseUrl: trimToNull(draft.baseUrl),
+    baseUrl: validateBaseUrl(draft.baseUrl),
     // 创建只接受 SET：空凭据就是“不配置”，不存在需要保留或清除的既有值。
     credential: credential === null ? null : { operation: 'SET', value: credential },
     modelCallTimeoutMillis: timeoutToNull(draft.modelCallTimeoutMillis),
@@ -95,7 +132,7 @@ export function toEditableProviderUpdate(
   }
   return {
     description: trimToNull(draft.description),
-    baseUrl: trimToNull(draft.baseUrl),
+    baseUrl: validateBaseUrl(draft.baseUrl),
     // 更新契约必填 SecretUpdate：显式清除、设置新值，或保留既有密钥。
     credential: draft.clearCredential
       ? { operation: 'CLEAR' }

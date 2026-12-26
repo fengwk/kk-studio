@@ -1,79 +1,22 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
-import java.net.URI;
-import java.util.Locale;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
 
-/** Anthropic 端点 URI 解析与安全规范化工具。 */
+import java.net.URI;
+
+/** Anthropic Messages 端点路径幂等拼接。 */
 final class AnthropicEndpoints {
 
   private AnthropicEndpoints() {}
 
-  /**
-   * 将 ProviderDescriptor 的配置 baseUrl 校验并规范化为最终的 messages 端点 URI。
-   *
-   * <ul>
-   *   <li>支持 http / https 协议；
-   *   <li>必须包含合法 host 与 raw authority；
-   *   <li>严格禁止 user-info、query、fragment；
-   *   <li>保留 raw authority（包括 IPv6 方括号与端口）以及已编码的 base path；
-   *   <li>按 SDK/baseUrl 语义幂等解析 /messages 端点；
-   *   <li>最终 URI 构造异常严格脱敏，不回显输入内容并不保留底层的异常原因。
-   * </ul>
-   */
+  /** 校验基础地址并按 {@code /v1/messages} 或 {@code /messages} 规则幂等拼接。 */
   static URI resolveMessagesUri(String endpoint) {
-    if (endpoint == null || endpoint.isBlank()) {
-      throw new IllegalArgumentException("endpoint must not be blank");
+    URI base = ProviderEndpoint.parse(endpoint);
+    String rawPath = base.getRawPath();
+    if (rawPath.endsWith("/messages")) {
+      return base;
     }
-    URI uri;
-    try {
-      uri = URI.create(endpoint);
-    } catch (IllegalArgumentException exception) {
-      throw new IllegalArgumentException("endpoint is not a valid URI");
-    }
-    String scheme = uri.getScheme();
-    if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
-      throw new IllegalArgumentException("endpoint scheme must be http or https");
-    }
-    if (uri.getUserInfo() != null
-        || uri.getRawUserInfo() != null
-        || (uri.getRawAuthority() != null && uri.getRawAuthority().contains("@"))) {
-      throw new IllegalArgumentException("endpoint must not contain user-info");
-    }
-    if (uri.getRawQuery() != null || uri.getQuery() != null) {
-      throw new IllegalArgumentException("endpoint must not contain query");
-    }
-    if (uri.getRawFragment() != null || uri.getFragment() != null) {
-      throw new IllegalArgumentException("endpoint must not contain fragment");
-    }
-    if (uri.getHost() == null
-        || uri.getHost().isBlank()
-        || uri.getRawAuthority() == null
-        || uri.getRawAuthority().isBlank()) {
-      throw new IllegalArgumentException("endpoint must contain a valid host");
-    }
-    String rawPath = uri.getRawPath();
-    if (rawPath == null) {
-      rawPath = "";
-    }
-    while (rawPath.endsWith("/")) {
-      rawPath = rawPath.substring(0, rawPath.length() - 1);
-    }
-    String messagesPath;
-    if (rawPath.endsWith("/v1/messages")) {
-      messagesPath = rawPath;
-    } else if (rawPath.endsWith("/messages")) {
-      messagesPath = rawPath;
-    } else if (rawPath.endsWith("/v1")) {
-      messagesPath = rawPath + "/messages";
-    } else {
-      messagesPath = rawPath + "/v1/messages";
-    }
-    String targetUri =
-        scheme.toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority() + messagesPath;
-    try {
-      return URI.create(targetUri);
-    } catch (IllegalArgumentException exception) {
-      throw new IllegalArgumentException("endpoint is not a valid URI");
-    }
+    String suffix = rawPath.endsWith("/v1") ? "/messages" : "/v1/messages";
+    return URI.create(base + suffix);
   }
 }
