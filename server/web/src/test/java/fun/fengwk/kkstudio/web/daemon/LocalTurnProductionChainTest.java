@@ -22,31 +22,19 @@ import org.postgresql.PGConnection;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
-import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent.ModelDelta;
-import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -56,7 +44,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent.TextDelta;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -72,10 +59,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
-import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -85,7 +70,6 @@ import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
-import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.FakeLanguageServer;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
@@ -96,18 +80,13 @@ import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Timestamp;
-import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -138,17 +117,11 @@ import java.util.concurrent.atomic.AtomicReference;
 @EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
 // Each test starts and stops the Harness dispatcher, which cannot restart within one context.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
-class LocalTurnProductionChainTest extends WebPostgresTestSupport {
+class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   /** Optional private directory for preserving daemon logs and READY metadata. */
   private static final String RECORDS_DIR_PROPERTY = "kk-studio.it.local-turn.records-dir";
 
-  @LocalServerPort private int port;
-  @Autowired private JdbcTemplate jdbc;
-  @Autowired private HarnessStore store;
-  @Autowired private HarnessWorkDispatcher workers;
   @Autowired private RealtimeEventSource realtime;
-  @Autowired private StudioNoiseKeys noise;
-  @Autowired private ObjectMapper json;
   @Autowired private StudioAccountService accounts;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private ChatSpaceService chatSpaces;
@@ -162,7 +135,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private RelayConnections relayConnections;
   @Autowired private CopyRelayHooks hooks;
-  private final HttpClient http = HttpClient.newHttpClient();
 
   @TestConfiguration(proxyBeanMethods = false)
   static class HookConfiguration {
@@ -247,9 +219,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     try (var link = new DaemonReceiptFaultLink(port)) {
       Process daemon =
           launchDaemon(
-              repositoryRoot(), files, fixture.environment(), fixture.token(), log, link.origin());
+              DaemonBinary.repositoryRoot(),
+              files,
+              fixture.environment(),
+              fixture.token(),
+              log,
+              link.origin());
       try {
-        awaitReady(daemon, fixture.environment(), log);
+        awaitReady(daemon, fixture.environment(), log, "local-agent");
         workers.start();
         String failed = startAtHead(thread, fixture.agent());
         question(root.thread(), failed);
@@ -314,9 +291,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Path log = daemonLog(recordsDir(files), fixture.environment());
     Process daemon =
         launchDaemon(
-            repositoryRoot(), files, fixture.environment(), fixture.token(), log, origin());
+            DaemonBinary.repositoryRoot(),
+            files,
+            fixture.environment(),
+            fixture.token(),
+            log,
+            origin());
     try {
-      awaitReady(daemon, fixture.environment(), log);
+      awaitReady(daemon, fixture.environment(), log, "local-agent");
       assertEnvironmentDiscovery(fixture.environment());
       workers.start();
       assertRejectedSteerQueues(files, fixture.actor(), fixture.environment(), fixture.agent());
@@ -340,19 +322,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         environment);
     Path log = daemonLog(recordsDir(files), environment);
     Process daemon =
-        launchDaemon(repositoryRoot(), files, environment, fixture.token(), log, origin());
+        launchDaemon(
+            DaemonBinary.repositoryRoot(), files, environment, fixture.token(), log, origin());
     try {
-      awaitReady(daemon, environment, log);
-      await(
-          () ->
-              jdbc.queryForList(
-                          "select 1 from environment_connection where environment_id = ? and enabled_capabilities @> '[\"lsp\"]'",
-                          Integer.class,
-                          environment)
-                      .isEmpty()
-                  ? null
-                  : Boolean.TRUE,
-          "lsp capability");
+      awaitReady(daemon, environment, log, "local-agent", "lsp");
       workers.start();
       Root root = place(fixture.actor(), environment, workdir);
       String turn = startAtHead("/api/harness/threads/" + root.thread(), fixture.agent());
@@ -390,40 +363,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                         && item.required("supported").asBoolean()));
   }
 
-  private record LocalFixture(UUID environment, UUID actor, String token, String agent) {}
-
-  private LocalFixture registerLocalFixture(String name) throws Exception {
-    UUID environment = UUID.randomUUID();
-    UUID actor =
-        jdbc.queryForObject(
-            "select id from studio_user where username = ?",
-            UUID.class,
-            WebAccountTestFixture.ADMIN_USERNAME);
-    String token = RegistrationTokens.generate();
-    jdbc.update(
-        """
-        insert into environment(id,owner_user_id,name,config,registration_token_hash)
-        values (?,?,'Local fixture','{}'::jsonb,?)
-        """,
-        environment,
-        actor,
-        RegistrationTokens.hash(token));
-    String agent =
-        request(
-                "/api/platform/agents",
-                """
-        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skillIds":[],"useProjectSkills":false,"subagentIds":[],"launchArgs":[]}
-        """
-                    .formatted(name, environment),
-                null,
-                201)
-            .required("id")
-            .asString();
-    return new LocalFixture(environment, actor, token, agent);
-  }
-
   private void runProductionChain(Path files, DaemonReceiptFaultLink link) throws Exception {
-    Path repo = repositoryRoot();
+    Path repo = DaemonBinary.repositoryRoot();
     Path cwd = Files.createDirectory(files.resolve("work"));
     var fixture = registerLocalFixture("local-fixture");
     UUID environment = fixture.environment();
@@ -478,25 +419,27 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       Path publicationCwd = Files.createDirectory(files.resolve("publication-work"));
       Path secondaryLog = daemonLog(recordsDir, secondaryEnvironment);
       Process launchedSecondaryDaemon =
-          launchDaemonInDistribution(
-              files,
-              files.resolve("distribution"),
-              secondaryEnvironment,
-              secondaryToken,
-              secondaryLog,
-              "secondary-home",
-              origin());
+          daemonBuilder(
+                  files,
+                  files.resolve("distribution"),
+                  secondaryEnvironment,
+                  secondaryToken,
+                  secondaryLog,
+                  "secondary-home",
+                  origin())
+              .start();
       secondaryDaemon = launchedSecondaryDaemon;
       Path publicationLog = daemonLog(recordsDir, publicationEnvironment);
       Process launchedPublicationDaemon =
-          launchDaemonInDistribution(
-              files,
-              files.resolve("distribution"),
-              publicationEnvironment,
-              publicationToken,
-              publicationLog,
-              "publication-home",
-              origin());
+          daemonBuilder(
+                  files,
+                  files.resolve("distribution"),
+                  publicationEnvironment,
+                  publicationToken,
+                  publicationLog,
+                  "publication-home",
+                  origin())
+              .start();
       publicationDaemon = launchedPublicationDaemon;
       Files.writeString(cwd.resolve("fixture-copy-source.txt"), "copied from local turn\n");
       Files.writeString(
@@ -508,39 +451,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                   "targetWorkdir", secondaryCwd.toString(),
                   "sourceFile", cwd.resolve("fixture-copy-source.txt").toString(),
                   "targetFile", secondaryCwd.resolve("fixture-copy-target.txt").toString())));
-      awaitReady(daemon, environment, log);
+      awaitReady(daemon, environment, log, "local-agent", "file", "exec");
       recordReadyDaemon(recordsDir, environment, daemon, log);
-      await(
-          () -> {
-            assertTrue(
-                launchedSecondaryDaemon.isAlive(),
-                () -> "Secondary daemon exited; see " + secondaryLog);
-            return Boolean.TRUE.equals(
-                    jdbc.queryForObject(
-                        """
-          select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')
-          """,
-                        Boolean.class,
-                        secondaryEnvironment))
-                ? Boolean.TRUE
-                : null;
-          },
-          "secondary daemon READY");
+      awaitReady(launchedSecondaryDaemon, secondaryEnvironment, secondaryLog, "file", "exec");
       recordReadyDaemon(recordsDir, secondaryEnvironment, launchedSecondaryDaemon, secondaryLog);
-      await(
-          () -> {
-            assertTrue(
-                launchedPublicationDaemon.isAlive(),
-                () -> "Publication daemon exited; see " + publicationLog);
-            return Boolean.TRUE.equals(
-                    jdbc.queryForObject(
-                        "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
-                        Boolean.class,
-                        publicationEnvironment))
-                ? Boolean.TRUE
-                : null;
-          },
-          "publication daemon READY");
+      awaitReady(launchedPublicationDaemon, publicationEnvironment, publicationLog, "file");
       recordReadyDaemon(
           recordsDir, publicationEnvironment, launchedPublicationDaemon, publicationLog);
       Files.createFile(cwd.resolve("fixture-project-output"));
@@ -1014,42 +929,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       workers.stop();
       stopDaemon(daemon);
       if (publicationDaemon != null) {
-        publicationDaemon.destroy();
-        if (!publicationDaemon.waitFor(15, TimeUnit.SECONDS)) {
-          publicationDaemon.descendants().forEach(ProcessHandle::destroyForcibly);
-          assertTrue(publicationDaemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
-        }
+        stopDaemon(publicationDaemon);
       }
       if (secondaryDaemon != null) {
-        secondaryDaemon.destroy();
-        if (!secondaryDaemon.waitFor(15, TimeUnit.SECONDS)) {
-          secondaryDaemon.descendants().forEach(ProcessHandle::destroyForcibly);
-          assertTrue(secondaryDaemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
-        }
+        stopDaemon(secondaryDaemon);
       }
-    }
-  }
-
-  private void awaitReady(Process daemon, UUID environment, Path log) throws Exception {
-    await(
-        () -> {
-          assertTrue(daemon.isAlive(), () -> "Daemon exited before READY; see " + log);
-          return Boolean.TRUE.equals(
-                  jdbc.queryForObject(
-                      "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
-                      Boolean.class,
-                      environment))
-              ? Boolean.TRUE
-              : null;
-        },
-        "READY daemon");
-  }
-
-  private static void stopDaemon(Process daemon) throws InterruptedException {
-    daemon.destroy();
-    if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
-      daemon.descendants().forEach(ProcessHandle::destroyForcibly);
-      assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
     }
   }
 
@@ -2367,58 +2251,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         turn);
   }
 
-  private Root place(UUID actor, UUID environment, Path cwd) {
-    UUID space = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
-    UUID head = UUID.randomUUID();
-    var settings =
-        new BranchSettings(
-            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
-            new ExecutionSelection(
-                "local", "{\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\"}"));
-    store.transaction(
-        tx -> {
-          var now = tx.now();
-          tx.sessions().insert(new Session(session, "Local fixture", now));
-          tx.entries().insert(new Entry(head, session, null, new RootPayload(settings), now));
-          tx.threads()
-              .insert(
-                  new ThreadState(
-                      thread,
-                      session,
-                      null,
-                      head,
-                      Sha256.hex(thread.toString()),
-                      "main",
-                      thread,
-                      null,
-                      ThreadKind.USER,
-                      null,
-                      ThreadExecutionControl.RUNNABLE,
-                      0,
-                      1,
-                      0,
-                      now,
-                      now));
-          return null;
-        });
-    jdbc.update("insert into chat_space(id,title) values (?, 'Local fixture')", space);
-    jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
-    jdbc.update(
-        """
-        insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values (?,0,?,?,?,?)
-        """,
-        space,
-        session,
-        actor,
-        environment,
-        cwd.toString());
-    return new Root(thread, head, space, session);
-  }
-
   private Path recordsDir(Path files) throws IOException {
     String configured = System.getProperty(RECORDS_DIR_PROPERTY);
     Path directory =
@@ -2534,91 +2366,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     if (command.type === 'answer') {"""));
     }
     DaemonBinary.build(repo, distribution.resolve("kk-cli"));
-    return launchDaemonInDistribution(
-        files, distribution, environment, token, log, "home", daemonOrigin);
-  }
-
-  private Process launchDaemonInDistribution(
-      Path files,
-      Path distribution,
-      UUID environment,
-      String token,
-      Path log,
-      String homeName,
-      String daemonOrigin)
-      throws Exception {
-    Path node = localAgentTestNode();
-    Path home = Files.createDirectory(files.resolve(homeName));
-    var privateDirectory =
-        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
-    Path cards =
-        Files.createDirectory(home.resolve(".kk-studio"), privateDirectory).resolve("environments");
-    DaemonBinary.provisionCard(
-        cards,
-        new DaemonBinary.BoundCard(
-            daemonOrigin,
-            environment.toString(),
-            "Local fixture",
-            Base64.getEncoder().encodeToString(noise.publicKey()),
-            token));
-    var builder =
-        new ProcessBuilder(
-                distribution.resolve("kk-cli").toString(),
-                "daemon",
-                "start",
-                environment.toString(),
-                "--card-root",
-                cards.toString(),
-                "--runtime-dir",
-                distribution.toString())
-            .directory(distribution.toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(log.toFile());
-    builder.environment().put("HOME", home.toString());
-    builder.environment().put("OAR_CLAUDE_BIN", distribution.resolve("claude").toString());
-    builder
-        .environment()
-        .put("KK_FIXTURE_CLAUDE_PROBES", files.resolve("fixture-claude-probes").toString());
-    builder.environment().put("OAR_OPENCODE_BIN", distribution.resolve("opencode").toString());
-    builder
-        .environment()
-        .put("KK_FIXTURE_OPENCODE_V1", files.resolve("fixture-opencode-v1").toString());
-    builder.environment().put("PATH", distribution + ":" + node.getParent() + ":/usr/bin:/bin");
-    return builder.start();
-  }
-
-  private static Path localAgentTestNode() throws IOException {
-    String configured = System.getenv("KK_LOCALAGENT_TEST_NODE");
-    if (configured == null || configured.isBlank()) {
-      throw new IllegalStateException("KK_LOCALAGENT_TEST_NODE must point to a Node 24 executable");
-    }
-    return Path.of(configured).toRealPath();
-  }
-
-  private JsonNode request(String route, String body, String key, int status) throws Exception {
-    return request(route, body, key, status, adminCookieHeader());
-  }
-
-  private JsonNode request(String route, String body, String key, int status, String cookie)
-      throws Exception {
-    var request =
-        HttpRequest.newBuilder(URI.create(origin() + route))
-            .header("Origin", origin())
-            .header("Cookie", cookie)
-            .timeout(Duration.ofSeconds(10));
-    if (body == null) {
-      request.GET();
-    } else {
-      request
-          .header("Content-Type", "application/json")
-          .POST(HttpRequest.BodyPublishers.ofString(body));
-    }
-    if (key != null) {
-      request.header("Idempotency-Key", key);
-    }
-    var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-    assertEquals(status, response.statusCode(), () -> route + " " + response.body());
-    return json.readTree(response.body());
+    return daemonBuilder(files, distribution, environment, token, log, "home", daemonOrigin)
+        .start();
   }
 
   private JsonNode compact(String thread, String expectedHead, String cookie, int status)
@@ -2673,36 +2422,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         localTurnStart(turn));
   }
 
-  private String origin() {
-    return "http://127.0.0.1:" + port;
-  }
-
-  private static <T> T await(Check<T> check, String what) throws Exception {
-    long deadline = System.nanoTime() + Duration.ofSeconds(25).toNanos();
-    do {
-      T value = check.get();
-      if (value != null) {
-        return value;
-      }
-      Thread.sleep(100);
-    } while (System.nanoTime() < deadline);
-    throw new AssertionError("Timed out waiting for " + what);
-  }
-
-  private static Path repositoryRoot() {
-    for (Path path = Path.of("").toAbsolutePath(); path != null; path = path.getParent()) {
-      if (Files.isRegularFile(path.resolve("environment/go.mod"))) {
-        return path;
-      }
-    }
-    throw new IllegalStateException("Repository root not found");
-  }
-
-  @FunctionalInterface
-  interface Check<T> {
-    T get() throws Exception;
-  }
-
   private Member createMember() {
     String fixturePassword = UUID.randomUUID().toString();
     UUID user = accounts.create("local-fixture-member", fixturePassword, StudioRole.USER).id();
@@ -2733,8 +2452,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private record AnswerSubmission(String requestId, String questionId, JsonNode answer) {}
 
   private record UploadedResource(UUID uploadId, UUID blobId) {}
-
-  private record Root(UUID thread, UUID head, UUID space, UUID session) {}
 
   static class FakeModelConfiguration {
     @Bean
