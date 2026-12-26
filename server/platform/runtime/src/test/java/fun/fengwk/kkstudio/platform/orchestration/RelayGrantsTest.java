@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -56,6 +57,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
@@ -67,6 +69,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -695,6 +698,58 @@ class RelayGrantsTest {
             fixture);
 
     assertNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
+  }
+
+  @Test
+  void reconcileGrantsIsolatesRuntimeExceptionSoScheduledTicksContinue() throws Exception {
+    RegistryFixture fixture = registryFixture();
+    AtomicInteger calls = new AtomicInteger();
+    CountDownLatch secondTickCompleted = new CountDownLatch(1);
+    when(fixture.registry.reconcileSnapshot())
+        .thenAnswer(
+            ignored -> {
+              if (calls.incrementAndGet() == 1) {
+                throw new IllegalStateException("transient snapshot failure");
+              }
+              secondTickCompleted.countDown();
+              return new ReconcileSnapshot(List.of(), Set.of());
+            });
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
+    EnvironmentRepository environments = mock(EnvironmentRepository.class);
+    RelayGrants grants =
+        new RelayGrants(
+            mock(JdbcClient.class),
+            ignored -> Optional.empty(),
+            mock(PostgresqlEnvOperationLedger.class),
+            fixture.provider,
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
+            nodes,
+            mock(NodeRpc.class),
+            fixture.environmentRegistry,
+            environments,
+            fixture.notifications,
+            new BrowserGrants(fixture.accounts, fixture.provider),
+            fixture.accounts,
+            scheduler,
+            Duration.ofMillis(10));
+    grantsToClose.add(grants);
+    try {
+      assertTrue(
+          secondTickCompleted.await(2, TimeUnit.SECONDS),
+          "periodic reconcileGrants stopped after a single RuntimeException");
+    } finally {
+      scheduler.shutdownNow();
+    }
+  }
+
+  @Test
+  void reconcileGrantsDoesNotSwallowJvmError() {
+    RegistryFixture fixture = registryFixture();
+    when(fixture.registry.reconcileSnapshot()).thenThrow(new AssertionError("fatal jvm error"));
+    RelayGrants grants = accountGrants(fixture);
+
+    assertThrows(AssertionError.class, grants::reconcileGrants);
   }
 
   private RelayGrants.Target issueWithRelayOnly(

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -20,9 +21,12 @@ import static org.mockito.Mockito.when;
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessResourceException;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -57,12 +61,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 class FileGrantsTest {
   @Test
@@ -290,7 +297,7 @@ class FileGrantsTest {
     var f = files();
     f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
     when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
-        .thenThrow(new IllegalStateException("access could not be verified"));
+        .thenThrow(DomainException.forbidden("TEMP_RECEIPT_READ_FORBIDDEN", "access revoked"));
     when(f.registry.revoke(any(), any(), any()))
         .thenReturn(CompletableFuture.completedFuture(null));
 
@@ -831,7 +838,394 @@ class FileGrantsTest {
             eq(target.instanceId().toString()),
             owner.capture(),
             any());
-    assertEquals(new DaemonGrantRegistry.Owner(user, null, holder), owner.getValue());
+    assertEquals(user, owner.getValue().userId());
+    assertNull(owner.getValue().loginSessionId());
+    assertNotEquals(holder, owner.getValue().holderId());
     verify(accounts, never()).activeLoginSessionIds(user);
+
+    grants.holderDisconnected(new BrowserSource(user, holder), null);
+    verify(registry).setHolderPresent(owner.getValue(), false);
+  }
+
+  @ParameterizedTest
+  @MethodSource("definitiveAccessLosses")
+  void definitiveAccessLossImmediatelyRevokesGrant(DomainException loss) {
+    var f = files();
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    var owner = ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    verify(f.registry).upsert(any(), any(), owner.capture(), any());
+    when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+        .thenThrow(loss);
+    when(f.registry.revoke(any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+
+    f.grants.reconcileFileGrants();
+
+    verify(f.registry).setHolderPresent(owner.getValue(), false);
+    verify(f.registry)
+        .revoke(
+            eq(new EnvironmentId(f.target.environmentId())),
+            eq(f.target.instanceId().toString()),
+            any());
+  }
+
+  private static Stream<DomainException> definitiveAccessLosses() {
+    return Stream.of(
+        DomainException.forbidden("TEMP_RELAY_DENIED", "Access denied"),
+        DomainException.forbidden("TEMP_RECEIPT_READ_FORBIDDEN", "Read denied"),
+        DomainException.unauthorized("NOT_AUTHENTICATED", "Login required"),
+        DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Receipt expired"),
+        DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource deleted"),
+        DomainException.conflict("SPACE_ARCHIVED", "ChatSpace archived"),
+        DomainException.conflict("TEMP_RECEIPT_CONSUMED", "Receipt consumed"),
+        DomainException.validation("cwd", "Expected an absolute host directory"),
+        DomainException.inUse("environment", "Environment is not READY"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("transientRecheckFailures")
+  void transientInfrastructureFailureStopsRenewalWithoutRevokingOrAffectingSiblingGrant(
+      RuntimeException transientFailure) {
+    var f = files();
+    f.grants.issue(
+        f.source, f.login, f.space, f.target.environmentId(), f.target.publicKey(), f.upload);
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    var owners = ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    verify(f.registry, times(2)).upsert(any(), any(), owners.capture(), any());
+    DaemonGrantRegistry.Owner uploadOwner = owners.getAllValues().get(0);
+    DaemonGrantRegistry.Owner readOwner = owners.getAllValues().get(1);
+    assertNotEquals(uploadOwner, readOwner);
+    when(f.authorization.authorizeUpload(
+            f.source.userId(),
+            f.space,
+            f.target,
+            f.upload.cwd(),
+            f.upload.sessionId(),
+            null,
+            f.upload.operationId()))
+        .thenThrow(transientFailure);
+
+    f.grants.reconcileFileGrants();
+
+    verify(f.registry, never()).revoke(any(), any(), any());
+    verify(f.registry).setHolderPresent(uploadOwner, false);
+    verify(f.registry, never()).setHolderPresent(readOwner, false);
+  }
+
+  private static Stream<RuntimeException> transientRecheckFailures() {
+    return Stream.of(
+        new TransientDataAccessResourceException("database pool exhausted"),
+        new DataAccessResourceFailureException("connection refused"),
+        new IllegalStateException("jdbc datasource unavailable"),
+        DomainException.unavailable("DATABASE_UNAVAILABLE", "Database temporarily unavailable"),
+        DomainException.upstream("storage", "Upstream temporarily unavailable"));
+  }
+
+  @Test
+  void studioSourceGrantsWithSameHolderIsolateOwnerPresencePerOperation() {
+    var f = files();
+    UUID sharedHolder = UUID.randomUUID();
+    UUID op1 = UUID.randomUUID();
+    UUID op2 = UUID.randomUUID();
+    var req1 =
+        new FileGrants.Request(
+            f.target.environmentId(), op1, "/work", f.upload.sessionId(), null, null);
+    var req2 =
+        new FileGrants.Request(
+            f.target.environmentId(), op2, "/work", f.upload.sessionId(), null, null);
+    var grant1 = mock(TempRelayAuthorization.UploadGrant.class);
+    when(grant1.cwd()).thenReturn("/work");
+    when(grant1.operationKey()).thenReturn(op1.toString());
+    var grant2 = mock(TempRelayAuthorization.UploadGrant.class);
+    when(grant2.cwd()).thenReturn("/work");
+    when(grant2.operationKey()).thenReturn(op2.toString());
+    when(f.authorization.authorizeUpload(
+            f.source.userId(), f.space, f.target, "/work", f.upload.sessionId(), null, op1))
+        .thenReturn(grant1);
+    when(f.authorization.authorizeUpload(
+            f.source.userId(), f.space, f.target, "/work", f.upload.sessionId(), null, op2))
+        .thenReturn(grant2);
+
+    f.grants.issueSource(f.source.userId(), sharedHolder, f.space, f.target.publicKey(), req1);
+    f.grants.issueSource(f.source.userId(), sharedHolder, f.space, f.target.publicKey(), req2);
+    var owners = ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    verify(f.registry, times(2)).upsert(any(), any(), owners.capture(), any());
+    DaemonGrantRegistry.Owner firstOwner = owners.getAllValues().get(0);
+    DaemonGrantRegistry.Owner secondOwner = owners.getAllValues().get(1);
+    assertNotEquals(firstOwner, secondOwner);
+
+    when(f.authorization.authorizeUpload(
+            f.source.userId(), f.space, f.target, "/work", f.upload.sessionId(), null, op1))
+        .thenThrow(new TransientDataAccessResourceException("transient db error"));
+
+    f.grants.reconcileFileGrants();
+
+    verify(f.registry, never()).revoke(any(), any(), any());
+    verify(f.registry).setHolderPresent(firstOwner, false);
+    verify(f.registry, never()).setHolderPresent(secondOwner, false);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void staleRecheckFailureDoesNotOverwriteConcurrentReissuance(boolean definitiveLoss)
+      throws Exception {
+    var f = files();
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    var recheckStarted = new CountDownLatch(1);
+    var releaseStaleCheck = new CountDownLatch(1);
+    var receipt = mock(Reference.class);
+    when(receipt.environmentId()).thenReturn(f.target.environmentId());
+    when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
+    AtomicInteger calls = new AtomicInteger();
+    when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+        .thenAnswer(
+            call -> {
+              if (calls.incrementAndGet() == 1) {
+                recheckStarted.countDown();
+                assertTrue(releaseStaleCheck.await(5, TimeUnit.SECONDS));
+                throw definitiveLoss
+                    ? DomainException.forbidden("TEMP_RECEIPT_READ_FORBIDDEN", "stale denial")
+                    : new TransientDataAccessResourceException("stale transient db error");
+              }
+              return receipt;
+            });
+
+    Thread staleRecheck = Thread.ofPlatform().daemon().start(f.grants::reconcileFileGrants);
+    try {
+      assertTrue(recheckStarted.await(5, TimeUnit.SECONDS));
+      f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    } finally {
+      releaseStaleCheck.countDown();
+    }
+    staleRecheck.join(5_000);
+    assertFalse(staleRecheck.isAlive());
+
+    verify(f.registry, never()).setHolderPresent(any(), eq(false));
+    verify(f.registry, never()).revoke(any(), any(), any());
+  }
+
+  @Test
+  void postAckLoginVerificationDbFailureRevokesInstalledGrantAndDoesNotDeliver() {
+    UUID user = UUID.randomUUID();
+    UUID login = UUID.randomUUID();
+    UUID space = UUID.randomUUID();
+    UUID environment = UUID.randomUUID();
+    var source = new BrowserSource(user, UUID.randomUUID());
+    var target =
+        new Daemon(
+            environment,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            RelayTypes.encodePublicKey(new byte[32]));
+    var routes = mock(RelayGrants.class);
+    when(routes.requireReadyDaemon(environment)).thenReturn(target);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
+    when(nodes.route(new EnvironmentId(environment)))
+        .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    var authorization = mock(TempRelayAuthorization.class);
+    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, UUID.randomUUID());
+    var receipt = mock(Reference.class);
+    when(receipt.environmentId()).thenReturn(environment);
+    when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
+    when(authorization.authorizeRead(user, space, read.receiptId())).thenReturn(receipt);
+    var accounts = mock(StudioAccountService.class);
+    var dbFailure = new TransientDataAccessResourceException("login db unavailable");
+    when(accounts.activeLoginSessionIds(user)).thenReturn(Set.of(login)).thenThrow(dbFailure);
+    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
+    var server = mock(EnvironmentDaemonServer.class);
+    var registry = mock(DaemonGrantRegistry.class);
+    when(provider.getObject()).thenReturn(server);
+    when(server.grantRegistry()).thenReturn(registry);
+    when(registry.upsert(any(), any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    when(registry.revoke(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+    var snapshot = mock(SystemSettingsSnapshot.class);
+    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
+    var grants =
+        new FileGrants(
+            routes,
+            nodes,
+            mock(NodeRpc.class),
+            authorization,
+            new BrowserGrants(accounts, provider),
+            server,
+            snapshot,
+            mock(NotificationBus.class),
+            mock(ScheduledExecutorService.class));
+
+    var thrown =
+        assertThrows(
+            TransientDataAccessResourceException.class,
+            () -> grants.issue(source, login, space, null, target.publicKey(), read));
+
+    assertSame(dbFailure, thrown);
+    verify(registry).upsert(any(), any(), any(), any());
+    verify(registry)
+        .revoke(eq(new EnvironmentId(environment)), eq(target.instanceId().toString()), any());
+  }
+
+  @Test
+  void postAckRecheckDbFailureRevokesInstalledGrantAndDoesNotDeliver() {
+    var f = files();
+    var dbFailure = new TransientDataAccessResourceException("recheck db unavailable");
+    when(f.registry.upsert(any(), any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+                  .thenThrow(dbFailure);
+              return CompletableFuture.completedFuture(null);
+            });
+    when(f.registry.revoke(any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+
+    var thrown =
+        assertThrows(
+            TransientDataAccessResourceException.class,
+            () -> f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read));
+
+    assertSame(dbFailure, thrown);
+    verify(f.registry).setHolderPresent(any(), eq(false));
+    verify(f.registry)
+        .revoke(
+            eq(new EnvironmentId(f.target.environmentId())),
+            eq(f.target.instanceId().toString()),
+            any());
+  }
+
+  @Test
+  void transientFailureRecoversViaNormalReissueAndPreflightFailureNeverInstallsGrant() {
+    var f = files();
+    var preflightFailure = new TransientDataAccessResourceException("preflight db down");
+    when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+        .thenThrow(preflightFailure);
+
+    var thrown =
+        assertThrows(
+            TransientDataAccessResourceException.class,
+            () -> f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read));
+    assertSame(preflightFailure, thrown);
+    verify(f.registry, never()).upsert(any(), any(), any(), any());
+    verify(f.registry, never()).revoke(any(), any(), any());
+
+    var receipt = mock(Reference.class);
+    when(receipt.environmentId()).thenReturn(f.target.environmentId());
+    when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
+    doReturn(receipt)
+        .when(f.authorization)
+        .authorizeRead(f.source.userId(), f.space, f.read.receiptId());
+
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    var owner = ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    verify(f.registry).upsert(any(), any(), owner.capture(), any());
+
+    when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+        .thenThrow(new TransientDataAccessResourceException("transient db down"));
+    f.grants.reconcileFileGrants();
+    verify(f.registry).setHolderPresent(owner.getValue(), false);
+    verify(f.registry, never()).revoke(any(), any(), any());
+
+    // Already marked absent; next periodic tick skips unverified entry without extending renewal.
+    f.grants.reconcileFileGrants();
+    verify(f.authorization, times(4)).authorizeRead(f.source.userId(), f.space, f.read.receiptId());
+
+    // Normal re-issuance restores active state cleanly without special recovery paths.
+    doReturn(receipt)
+        .when(f.authorization)
+        .authorizeRead(f.source.userId(), f.space, f.read.receiptId());
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    f.grants.reconcileFileGrants();
+    verify(f.registry, times(2)).upsert(any(), any(), eq(owner.getValue()), any());
+    verify(f.authorization, times(7)).authorizeRead(f.source.userId(), f.space, f.read.receiptId());
+    verify(f.registry, never()).revoke(any(), any(), any());
+  }
+
+  @Test
+  void scheduledFileReconcileContinuesAfterRuntimeExceptionAndPropagatesJvmError()
+      throws Exception {
+    ScheduledExecutorService scheduler =
+        Executors.newSingleThreadScheduledExecutor(
+            task -> Thread.ofPlatform().daemon().name("file-grants-test-worker").unstarted(task));
+    UUID user = UUID.randomUUID();
+    UUID login = UUID.randomUUID();
+    UUID space = UUID.randomUUID();
+    UUID environment = UUID.randomUUID();
+    var source = new BrowserSource(user, UUID.randomUUID());
+    var target =
+        new Daemon(
+            environment,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            RelayTypes.encodePublicKey(new byte[32]));
+    var routes = mock(RelayGrants.class);
+    when(routes.requireReadyDaemon(environment)).thenReturn(target);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
+    when(nodes.route(new EnvironmentId(environment)))
+        .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    var authorization = mock(TempRelayAuthorization.class);
+    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, UUID.randomUUID());
+    var receipt = mock(Reference.class);
+    when(receipt.environmentId()).thenReturn(environment);
+    when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
+    when(authorization.authorizeRead(user, space, read.receiptId())).thenReturn(receipt);
+    var accounts = mock(StudioAccountService.class);
+    when(accounts.activeLoginSessionIds(user)).thenReturn(Set.of(login));
+    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
+    var server = mock(EnvironmentDaemonServer.class);
+    var registry = mock(DaemonGrantRegistry.class);
+    when(provider.getObject()).thenReturn(server);
+    AtomicInteger workerRegistryReads = new AtomicInteger();
+    CountDownLatch secondTickReached = new CountDownLatch(1);
+    when(server.grantRegistry())
+        .thenAnswer(
+            call -> {
+              if ("file-grants-test-worker".equals(Thread.currentThread().getName())) {
+                int count = workerRegistryReads.incrementAndGet();
+                if (count == 1) {
+                  throw new IllegalStateException("tick 1 unexpected failure");
+                }
+                if (count >= 2) {
+                  secondTickReached.countDown();
+                }
+              }
+              return registry;
+            });
+    when(registry.upsert(any(), any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    var snapshot = mock(SystemSettingsSnapshot.class);
+    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
+    var grants =
+        new FileGrants(
+            routes,
+            nodes,
+            mock(NodeRpc.class),
+            authorization,
+            new BrowserGrants(accounts, provider),
+            server,
+            snapshot,
+            mock(NotificationBus.class),
+            scheduler,
+            Duration.ofMillis(10));
+    try {
+      grants.issue(source, login, space, null, target.publicKey(), read);
+      assertTrue(
+          secondTickReached.await(2, TimeUnit.SECONDS),
+          "periodic reconcileFileGrants stopped after a RuntimeException");
+    } finally {
+      grants.close();
+      scheduler.shutdownNow();
+    }
+
+    var errorFixture = files();
+    errorFixture.grants.issue(
+        errorFixture.source,
+        errorFixture.login,
+        errorFixture.space,
+        null,
+        errorFixture.target.publicKey(),
+        errorFixture.read);
+    when(errorFixture.authorization.authorizeRead(
+            errorFixture.source.userId(), errorFixture.space, errorFixture.read.receiptId()))
+        .thenThrow(new AssertionError("fatal jvm error"));
+    assertThrows(AssertionError.class, errorFixture.grants::reconcileFileGrants);
   }
 }

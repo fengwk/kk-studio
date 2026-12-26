@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -158,6 +159,30 @@ public final class FileGrants {
       SystemSettingsSnapshot settings,
       NotificationBus notifications,
       ScheduledExecutorService lifecycleWorker) {
+    this(
+        routes,
+        clusterNodes,
+        rpc,
+        authorization,
+        browserGrants,
+        daemonServer,
+        settings,
+        notifications,
+        lifecycleWorker,
+        Duration.ofSeconds(30));
+  }
+
+  FileGrants(
+      RelayGrants routes,
+      EnvironmentOwnerRoutes clusterNodes,
+      NodeRpc rpc,
+      TempRelayAuthorization authorization,
+      BrowserGrants browserGrants,
+      EnvironmentDaemonServer daemonServer,
+      SystemSettingsSnapshot settings,
+      NotificationBus notifications,
+      ScheduledExecutorService lifecycleWorker,
+      Duration reconcileInterval) {
     this.routes = routes;
     this.clusterNodes = clusterNodes;
     this.rpc = rpc;
@@ -168,7 +193,12 @@ public final class FileGrants {
     this.daemonServer = daemonServer;
     this.settings = settings;
     this.lifecycleWorker = lifecycleWorker;
-    lifecycleWorker.scheduleWithFixedDelay(this::reconcileFileGrants, 30, 30, TimeUnit.SECONDS);
+    Objects.requireNonNull(reconcileInterval, "reconcileInterval");
+    lifecycleWorker.scheduleWithFixedDelay(
+        this::reconcileFileGrants,
+        reconcileInterval.toMillis(),
+        reconcileInterval.toMillis(),
+        TimeUnit.MILLISECONDS);
     notifications.subscribe(
         "chat_space_access", ignored -> requestRecheck(null), () -> requestRecheck(null));
     notifications.subscribe(
@@ -327,23 +357,25 @@ public final class FileGrants {
     var key =
         new FileKey(
             new EnvironmentId(environmentId), target.instanceId().toString(), streamGrant.getKey());
-    // Registry presence is owner-wide; the RPC holder remains the physical connection.
+    // Registry presence is owner-wide; derive one Owner per (connection/source holder, FileKey)
+    // while keeping the RPC holder as the physical connection or source holder.
     UUID holderId =
-        request.loginSessionId() == null
-            ? request.holderId()
-            : UUID.nameUUIDFromBytes(
-                (request.holderId()
-                        + ":"
-                        + target.instanceId()
-                        + ":"
-                        + request.publicKey()
-                        + ":"
-                        + request.request().operationId())
-                    .getBytes(StandardCharsets.UTF_8));
+        UUID.nameUUIDFromBytes(
+            (request.holderId()
+                    + ":"
+                    + environmentId
+                    + ":"
+                    + target.instanceId()
+                    + ":"
+                    + request.publicKey()
+                    + ":"
+                    + request.request().operationId())
+                .getBytes(StandardCharsets.UTF_8));
     var grantOwner =
         new DaemonGrantRegistry.Owner(request.userId(), request.loginSessionId(), holderId);
     HolderKey holder =
         new HolderKey(request.userId(), request.loginSessionId(), request.holderId());
+    boolean[] appliedGrant = {false};
     Runnable apply =
         () -> {
           var item =
@@ -367,6 +399,7 @@ public final class FileGrants {
               presenceLock.unlock();
             }
             applied.toCompletableFuture().join();
+            appliedGrant[0] = true;
           } catch (RuntimeException failed) {
             Metadata restored = previous;
             metadata.computeIfPresent(
@@ -381,7 +414,14 @@ public final class FileGrants {
     if (request.loginSessionId() == null) {
       apply.run();
     } else {
-      browserGrants.issue(grantOwner, apply);
+      try {
+        browserGrants.issue(grantOwner, apply);
+      } catch (RuntimeException failed) {
+        if (appliedGrant[0] && !isBrowserGrantDenied(failed)) {
+          revoke(registry, key, grantOwner);
+        }
+        throw failed;
+      }
     }
     // An access hint can precede metadata installation or the first committed registry entry.
     UploadGrant upload;
@@ -476,7 +516,11 @@ public final class FileGrants {
     presenceLock.lock();
     try {
       // A renewal that already replaced the observed metadata keeps its holder present.
-      if (metadata.replace(key, observed, observed.absent(nowNanos()))) {
+      if (observed.absentSince() == null) {
+        if (metadata.replace(key, observed, observed.absent(nowNanos()))) {
+          registry.setHolderPresent(observed.owner(), false);
+        }
+      } else if (metadata.get(key) == observed) {
         registry.setHolderPresent(observed.owner(), false);
       }
     } finally {
@@ -620,12 +664,67 @@ public final class FileGrants {
       }
       try {
         recheckAccess(item.owner().userId(), item.spaceId(), item.daemon(), item.request());
-      } catch (RuntimeException denied) {
-        if (!lifecycleWorker.isShutdown() && metadata.get(key) == item) {
-          revoke(daemonServer.grantRegistry(), key, item.owner());
+      } catch (RuntimeException failure) {
+        if (lifecycleWorker.isShutdown()) {
+          return;
+        }
+        try {
+          handleRecheckFailure(key, item, failure);
+        } catch (RuntimeException cleanupFailure) {
+          log.warn(
+              "File grant lifecycle failure handling failed operation={} type={}",
+              key.grant().getReference(),
+              cleanupFailure.getClass().getSimpleName());
         }
       }
     }
+  }
+
+  private void handleRecheckFailure(FileKey key, Metadata item, RuntimeException failure) {
+    if (isDefinitiveAccessLoss(failure)) {
+      revokeIfUnchanged(daemonServer.grantRegistry(), key, item);
+      return;
+    }
+    log.warn(
+        "File grant authorization check unavailable operation={} type={}",
+        key.grant().getReference(),
+        failure.getClass().getSimpleName());
+    markHolderAbsent(daemonServer.grantRegistry(), key, item);
+  }
+
+  private void revokeIfUnchanged(DaemonGrantRegistry registry, FileKey key, Metadata observed) {
+    presenceLock.lock();
+    try {
+      if (lifecycleWorker.isShutdown() || metadata.get(key) != observed) {
+        return;
+      }
+      revoke(registry, key, observed.owner());
+    } finally {
+      presenceLock.unlock();
+    }
+  }
+
+  private static boolean isDefinitiveAccessLoss(RuntimeException failure) {
+    if (!(failure instanceof DomainException domain)) {
+      return false;
+    }
+    return switch (domain.code()) {
+      case FORBIDDEN,
+          UNAUTHORIZED,
+          NOT_FOUND,
+          CONFLICT,
+          VALIDATION,
+          VERSION_CONFLICT,
+          DUPLICATE,
+          IN_USE -> true;
+      case UNAVAILABLE, UPSTREAM_FAILED, INTERNAL -> false;
+    };
+  }
+
+  private static boolean isBrowserGrantDenied(RuntimeException failure) {
+    return failure instanceof DomainException domain
+        && domain.code() == DomainErrorCode.FORBIDDEN
+        && "TEMP_RELAY_DENIED".equals(domain.reason());
   }
 
   private UploadGrant recheckAccess(UUID userId, UUID space, Daemon target, Request request) {

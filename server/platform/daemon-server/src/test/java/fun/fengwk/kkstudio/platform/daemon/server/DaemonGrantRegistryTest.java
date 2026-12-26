@@ -30,8 +30,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 class DaemonGrantRegistryTest {
 
@@ -1328,6 +1332,146 @@ class DaemonGrantRegistryTest {
             throwingEnvironment, throwingInstance, owner, grant("file", "throws", new byte[] {5}));
     assertThrows(CompletionException.class, () -> failed.toCompletableFuture().join());
     assertTrue(registry.entries(throwingEnvironment, throwingInstance).isEmpty());
+  }
+
+  @Test
+  void scheduledRenewalContinuesAfterRuntimeExceptionAndIsolatesOtherInstances() throws Exception {
+    registry.close();
+    AtomicInteger timeoutCalls = new AtomicInteger();
+    CountDownLatch secondRenewalSent = new CountDownLatch(1);
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    try {
+      registry =
+          new DaemonGrantRegistry(
+              Duration.ofSeconds(10),
+              Duration.ofMinutes(10),
+              Duration.ofMillis(10),
+              4096,
+              task -> {
+                int call = timeoutCalls.incrementAndGet();
+                if (call == 2) {
+                  throw new IllegalStateException("transient renewal scheduling failure");
+                }
+                if (call >= 3) {
+                  secondRenewalSent.countDown();
+                }
+              },
+              scheduler);
+      bind();
+      admit(grant("exec", "run-recover", new byte[] {1}));
+
+      assertTrue(
+          secondRenewalSent.await(2, TimeUnit.SECONDS),
+          "periodic renewal stopped after a single RuntimeException");
+    } finally {
+      registry.close();
+      scheduler.shutdownNow();
+    }
+  }
+
+  @Test
+  void renewalFailureOnOneInstanceDoesNotSkipRemainingInstancesInSameTick() {
+    registry.close();
+    AtomicInteger timeoutCalls = new AtomicInteger();
+    registry =
+        new DaemonGrantRegistry(
+            Duration.ofSeconds(10),
+            Duration.ofMinutes(10),
+            4096,
+            task -> {
+              if (timeoutCalls.incrementAndGet() == 3) {
+                throw new IllegalStateException("first instance renewal failure");
+              }
+            });
+    EnvironmentId secondEnvironment = EnvironmentId.of(UUID.randomUUID());
+    String secondInstance = UUID.randomUUID().toString();
+    List<Envelope> secondSent = new CopyOnWriteArrayList<>();
+    DaemonGrantRegistry.Sender secondSender =
+        envelope -> {
+          secondSent.add(envelope);
+          return DaemonOfferResult.ACCEPTED;
+        };
+    bind();
+    admit(grant("exec", "first-instance", new byte[] {1}));
+    registry.bind(secondEnvironment, secondInstance, secondSender);
+    var admitted =
+        registry.upsert(
+            secondEnvironment,
+            secondInstance,
+            owner,
+            grant("exec", "second-instance", new byte[] {2}));
+    registry.acknowledge(
+        secondEnvironment,
+        secondInstance,
+        secondSender,
+        secondSent.getFirst().getGrantUpdate().getSequence());
+    admitted.toCompletableFuture().join();
+    sent.clear();
+    secondSent.clear();
+
+    registry.renewPresentEntries();
+
+    assertEquals(1, sent.size());
+    assertEquals(1, secondSent.size());
+  }
+
+  @Test
+  void renewalDoesNotSwallowJvmError() {
+    registry.close();
+    AtomicInteger timeoutCalls = new AtomicInteger();
+    registry =
+        new DaemonGrantRegistry(
+            Duration.ofSeconds(10),
+            Duration.ofMinutes(10),
+            4096,
+            task -> {
+              if (timeoutCalls.incrementAndGet() == 2) {
+                throw new AssertionError("fatal jvm error");
+              }
+            });
+    bind();
+    admit(grant("exec", "run-error", new byte[] {2}));
+
+    assertThrows(AssertionError.class, registry::renewPresentEntries);
+  }
+
+  @Test
+  void revocationListenerRuntimeExceptionDoesNotBlockRemainingListenersOrEntries()
+      throws InterruptedException {
+    bind();
+    admit(grant("file", "isolated-revocation", new byte[] {3}));
+    List<DaemonGrantRegistry.Entry> failingSeen = new CopyOnWriteArrayList<>();
+    List<DaemonGrantRegistry.Entry> healthySeen = new CopyOnWriteArrayList<>();
+    registry.addRevocationListener(
+        entry -> {
+          failingSeen.add(entry);
+          throw new IllegalStateException("listener failed");
+        });
+    registry.addRevocationListener(healthySeen::add);
+
+    var revoked = registry.revoke(environmentId, instanceId, entry -> true);
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    revoked.toCompletableFuture().join();
+
+    awaitRevocations(healthySeen, 2);
+    assertEquals(2, healthySeen.size());
+    assertEquals(2, failingSeen.size());
+  }
+
+  @Test
+  void revocationListenerDoesNotSwallowJvmError() {
+    AtomicBoolean secondCalled = new AtomicBoolean();
+    registry.addRevocationListener(
+        entry -> {
+          throw new AssertionError("fatal listener error");
+        });
+    registry.addRevocationListener(entry -> secondCalled.set(true));
+    var entry =
+        new DaemonGrantRegistry.Entry(
+            environmentId, instanceId, owner, grant("file", "fatal-listener", new byte[] {4}));
+
+    assertThrows(AssertionError.class, () -> registry.dispatchRevocations(List.of(entry)));
+    assertFalse(secondCalled.get());
   }
 
   private void assertAggregateGrantsAreBatched(List<Envelope> envelopes, int expectedGrants) {
