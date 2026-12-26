@@ -51,7 +51,7 @@ Successful built-in `write` and `edit` operations notify LSP and queue a coalesc
 | `internal/coding` | Filesystem, search, image decoding, and command execution capabilities (`image`, `keylock`, `search` subpackages). |
 | `internal/skillset` | Confined project skill discovery, bounded SKILL.md parsing and metadata validation. |
 | `internal/skillstore` | Validates and replaces Studio skill packages in the current card, and removes interrupted staging directories. |
-| `internal/hostmcp` | Host MCP runtime (stdio/HTTP) assembled from `lsp` and `toolcli`. |
+| `internal/hostmcp` | Host MCP runtime (stdio/HTTP) assembled from `lsp`, `native`, and `toolcli`. |
 | `internal/lsp` | Language-server discovery, pinned TypeScript profile materials, pooled process sessions, local query execution, and file support reporting. |
 | `internal/capability` | Capability registry, version negotiation, and stream dispatch above `runtime`, `mux`, and `protocol`. |
 | `internal/runtime` | Session/capability orchestration, hot config, cancellation/replay, and host facts. |

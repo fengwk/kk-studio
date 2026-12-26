@@ -8,7 +8,6 @@ require (
 	github.com/Sriram-PR/go-ignore v1.13.2
 	github.com/aymanbagabas/go-udiff v0.4.1
 	github.com/bmatcuk/doublestar/v4 v4.10.4
-	github.com/charlievieth/fastwalk v1.0.14
 	github.com/coder/websocket v1.8.15
 	github.com/disintegration/imaging v1.6.2
 	github.com/flynn/noise v1.1.0

@@ -216,7 +216,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | `kk-cli install-lock hold <abs-dir>` | `install.sh` / `install.ps1` | 独占获取 `<abs-dir>/install.lock`，向 stdout 打印 `locked` 后阻塞等待 stdin EOF 再释放退出；读取 stdin 出错时先释放锁并向 stderr 报告，与取得、写出或释放锁失败一样退出 **`77`**；锁忙退出 **`75`**，参数错误退出 **`2`**。 |
 | `kk-cli install-lock wait <abs-dir> <sec>` | `install.sh` / `install.ps1` | 等待 `<abs-dir>/daemon.lock` 释放（超时 `0–3600` 秒），用于重装或卸载前确认 Daemon 已完全退出；超时退出 **`76`**，I/O 失败退出 **`77`**，参数错误退出 **`2`**。 |
 | `kk-cli __native-helper <abs-state-dir>` | [`environment/internal/native`](../../environment/internal/native) | 接收父进程创建的绝对私有状态目录，作为受管子进程（Shell / LocalAgent / 探针）的隔离启动器与进程树回收器：Linux 使用 subreaper，macOS 采样 session 与后代进程，Windows 使用 Job Object，向父 Daemon 报告权威进程退出证据。 |
-| `kk-cli __login-environment <nonce>` | Daemon、`--install-lsp`、`--lsp-config`（[`login_environment.go`](../../environment/cmd/kk-cli/login_environment.go)） | 在 `bash -lc` 登录 Shell 中通过 `exec` 启动，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 定界写入 stdout。采样逻辑过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`）；Daemon 用其解析 LSP、宿主 MCP 与本地 Agent 进程的环境，LSP 管理命令据此安装或生成配置。 |
+| `kk-cli __login-environment <nonce>` | Daemon、`--install-lsp`、`--lsp-config`（[`login_environment.go`](../../environment/cmd/kk-cli/login_environment.go)） | 在 `bash -lc` 登录 Shell 中通过 `exec` 启动，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 定界写入 stdout。采样侧对 stdout（4 MiB）和 stderr（1 MiB）执行有界读取，并过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`/`KK_STUDIO_PROCESS_SCOPE`）；Daemon 用其解析 LSP、宿主 MCP 与本地 Agent 进程的环境，LSP 管理命令据此安装或生成配置。 |
 
 ## 参考文档
 

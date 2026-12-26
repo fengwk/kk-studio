@@ -9,7 +9,6 @@ source repositories. Direct modules include:
 - `github.com/Sriram-PR/go-ignore` — MIT
 - `github.com/aymanbagabas/go-udiff` — MIT
 - `github.com/bmatcuk/doublestar/v4` — MIT
-- `github.com/charlievieth/fastwalk` — BSD 3-Clause
 - `github.com/coder/websocket` — BSD 2-Clause
 - `github.com/disintegration/imaging` — MIT
 - `github.com/flynn/noise` — BSD 3-Clause

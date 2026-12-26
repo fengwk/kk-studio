@@ -252,4 +252,3 @@ test('async rejection in control result handling fails execution cleanly and dis
   assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'frame_too_large',
     `expected frame_too_large ended frame, got ${JSON.stringify(harness.frames())}`);
 });
-
