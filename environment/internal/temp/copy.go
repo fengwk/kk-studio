@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -33,6 +34,14 @@ type copyReceipt struct {
 	expiresAt time.Time
 }
 
+func (m *Manager) pruneExpiredCopiesLocked(now time.Time) {
+	for id, receipt := range m.copyOutcomes {
+		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
+			delete(m.copyOutcomes, id)
+		}
+	}
+}
+
 // BeginCopy atomically claims one execution/turn/operation tuple. Existing
 // terminal results and in-flight attempts are returned without starting again.
 func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bool) {
@@ -43,18 +52,14 @@ func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	for id, receipt := range m.copyOutcomes {
-		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
-			delete(m.copyOutcomes, id)
-		}
-	}
+	m.pruneExpiredCopiesLocked(now)
 	if receipt, exists := m.copyOutcomes[key]; exists {
 		return receipt.status, false
 	}
-	_, admitted := m.copyAdmissions[key]
-	if admitted {
+	if m.copyAdmissions[key] > 0 {
 		delete(m.copyAdmissions, key)
-	} else if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted {
+	}
+	if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted {
 		return CopyUnknown, false
 	}
 	if len(m.copyOutcomes)+len(m.copyAdmissions) >= copyOutcomeLimit {
@@ -73,27 +78,39 @@ func (m *Manager) MarkCopyAdmitted(executionID, turnID, operationID string) bool
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := m.now()
-	for existingKey, receipt := range m.copyOutcomes {
-		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
-			delete(m.copyOutcomes, existingKey)
-		}
-	}
+	m.pruneExpiredCopiesLocked(m.now())
 	if _, exists := m.copyOutcomes[key]; exists {
 		return true
 	}
-	if _, exists := m.copyAdmissions[key]; exists {
+	if count := m.copyAdmissions[key]; count > 0 {
+		m.copyAdmissions[key] = count + 1
 		return true
 	}
 	if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted || len(m.copyOutcomes)+len(m.copyAdmissions) >= copyOutcomeLimit {
 		return false
 	}
-	m.rememberCopyReferenceLocked(key)
 	if m.copyAdmissions == nil {
-		m.copyAdmissions = make(map[string]struct{})
+		m.copyAdmissions = make(map[string]int)
 	}
-	m.copyAdmissions[key] = struct{}{}
+	m.copyAdmissions[key] = 1
 	return true
+}
+
+// ReleaseCopyAdmitted reclaims one unconsumed pre-handler admission slot without
+// disturbing concurrent admissions for the same key or already-started outcomes.
+func (m *Manager) ReleaseCopyAdmitted(executionID, turnID, operationID string) {
+	key, ok := copyKey(executionID, turnID, operationID)
+	if !ok {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := m.copyAdmissions[key]
+	if count <= 1 {
+		delete(m.copyAdmissions, key)
+		return
+	}
+	m.copyAdmissions[key] = count - 1
 }
 
 // ReconcileCopyAbsent records absence only when this process has never admitted the operation.
@@ -105,15 +122,14 @@ func (m *Manager) ReconcileCopyAbsent(executionID, turnID, operationID string) s
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	for id, receipt := range m.copyOutcomes {
-		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
-			delete(m.copyOutcomes, id)
-		}
-	}
+	m.pruneExpiredCopiesLocked(now)
 	if receipt, exists := m.copyOutcomes[key]; exists {
 		if receipt.status == CopyPending || now.Before(receipt.expiresAt) {
 			return receipt.status
 		}
+		return CopyUnknown
+	}
+	if m.copyAdmissions[key] > 0 {
 		return CopyUnknown
 	}
 	if m.copyHistoryIncomplete {
@@ -122,7 +138,7 @@ func (m *Manager) ReconcileCopyAbsent(executionID, turnID, operationID string) s
 	if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted {
 		return CopyUnknown
 	}
-	if len(m.copyOutcomes) >= copyOutcomeLimit || !m.rememberCopyReferenceLocked(key) {
+	if len(m.copyOutcomes)+len(m.copyAdmissions) >= copyOutcomeLimit || !m.rememberCopyReferenceLocked(key) {
 		return CopyUnknown
 	}
 	m.copyOutcomes[key] = copyReceipt{status: CopyNotStarted, expiresAt: now.Add(CopyOperationTimeout + 5*time.Minute)}
@@ -253,17 +269,14 @@ func PublishCopy(path string, source io.Reader, size int64, digest string, permi
 		return CopyFailed
 	}
 	defer root.Close()
-	part := name + ".part"
-	file, err := root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return CopyFailed
-	}
+	file, part, err := createCopyStageFile(root, name)
 	if err != nil {
 		return CopyFailed
 	}
 	staged, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
+		_ = root.Remove(part)
 		return CopyFailed
 	}
 	cleanup := func() {
@@ -333,6 +346,49 @@ func PublishCopy(path string, source io.Reader, size int64, digest string, permi
 		return CopyUnknown
 	}
 	return CopyComplete
+}
+
+func createCopyStageFile(root *os.Root, name string) (*os.File, string, error) {
+	for range 4 {
+		part := copyStageName(name, uuid.New())
+		file, err := root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		return file, part, err
+	}
+	return nil, "", os.ErrExist
+}
+
+func copyStageName(name, id string) string {
+	suffix := ".part." + id
+	prefix := name
+	if !strings.HasPrefix(prefix, ".") {
+		prefix = "." + prefix
+	}
+	const maxNameBytes = 255
+	if maxPrefix := maxNameBytes - len(suffix); len(prefix) > maxPrefix {
+		prefix = truncateUTF8Bytes(prefix, maxPrefix)
+		if prefix == "" || prefix == "." || prefix == ".." {
+			prefix = ".copy"
+		}
+	}
+	return prefix + suffix
+}
+
+func truncateUTF8Bytes(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	end := 0
+	for index, r := range value {
+		size := utf8.RuneLen(r)
+		if index+size > limit {
+			break
+		}
+		end = index + size
+	}
+	return value[:end]
 }
 
 func openCopyParent(path string) (*os.Root, string, error) {

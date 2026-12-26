@@ -4,8 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { AccountProvider } from '@/features/account/AccountProvider'
+import { AppProviders } from '@/app/providers'
 import { UsersPage } from '@/features/account/UsersPage'
 import { AccountContext, useAccount } from '@/features/account/account-context'
+import { interactionDraftStore } from '@/features/thread/runtime/interactions/interaction-draft-store'
+import { loadBoundPendingMessage, saveBoundPendingMessage, clearBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
+import { daemonConnections } from '@/platform/mux/daemon-connections'
+import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import { ApiError, request } from '@/shared/api/client'
 import type { StudioAccountDTO, StudioUserDTO } from '@/shared/api/generated/contracts'
 import { sessionExpiry } from '@/shared/api/session-expiry'
@@ -402,5 +407,173 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await act(() => queryClient.refetchQueries())
     expect(await screen.findByText('administrators only')).toBeInTheDocument()
     expect(screen.queryByText('bob')).toBeNull()
+  })
+
+  it('closes daemonConnections on session expiry and sign-out while preserving drafts on same-account relogin', async () => {
+    const user = userEvent.setup()
+    let signedIn = true
+    mockedRequest.mockImplementation(async (endpoint: string) => {
+      if (endpoint === 'GET /api/auth/me') {
+        if (!signedIn) {
+          throw new ApiError('unauthorized', 401, 'NOT_AUTHENTICATED', undefined, 'NOT_AUTHENTICATED')
+        }
+        return ADMIN_ACCOUNT
+      }
+      if (endpoint === 'POST /api/auth/login') {
+        signedIn = true
+        return undefined
+      }
+      if (endpoint === 'POST /api/auth/logout') {
+        signedIn = false
+        return undefined
+      }
+      throw new Error(`Unexpected: ${endpoint}`)
+    })
+
+    const closeAllSpy = vi.spyOn(daemonConnections, 'closeAll')
+    const onClearSession = vi.fn(() => interactionDraftStore.clear())
+    const interactionId = 'int-preserve-1'
+    const threadId = 'th-preserve-1'
+    interactionDraftStore.updateQuestionDraft(interactionId, 0, () => ({
+      selectedLabels: ['Option A'],
+      customText: 'unsent answer',
+    }))
+    saveBoundPendingMessage(ADMIN_ACCOUNT.id, threadId, {
+      threadId,
+      turnRequest: {
+        expectedHeadEntryId: 'entry-1',
+        agentId: 'agent-1',
+        contents: [{ type: 'TEXT', text: 'pending message' }],
+      },
+      idempotencyKey: 'idem-1',
+      targetDraft: {
+        agentId: 'agent-1',
+        execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'default', 'MiniMax'),
+        yoloEnabled: false,
+      },
+      localDraft: [{ partId: 'p-1', type: 'text', text: 'pending message' }],
+      unknownOutcome: true,
+    })
+
+    function Probe() {
+      const { user: account, signOut } = useAccount()
+      return (
+        <div>
+          <span data-testid="who">{account?.username}</span>
+          <button type="button" onClick={() => void signOut()}>logout</button>
+        </div>
+      )
+    }
+
+    try {
+      renderWithQuery(
+        <AccountProvider onClearSession={onClearSession}>
+          <Probe />
+        </AccountProvider>,
+      )
+      expect(await screen.findByTestId('who')).toHaveTextContent('admin')
+      expect(closeAllSpy).not.toHaveBeenCalled()
+
+      // Session expiry must release daemonConnections immediately without wiping drafts.
+      act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
+      const relogin = within(await screen.findByRole('dialog', { name: '登录已失效' }))
+      expect(closeAllSpy).toHaveBeenCalledTimes(1)
+      expect(onClearSession).not.toHaveBeenCalled()
+      expect(interactionDraftStore.getDraft(interactionId)?.questionDrafts[0]?.customText).toBe('unsent answer')
+      expect(loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)?.idempotencyKey).toBe('idem-1')
+
+      // Same-account relogin keeps both in-memory and persistent drafts intact.
+      await user.type(relogin.getByLabelText('密码'), 'password123')
+      await user.click(relogin.getByRole('button', { name: '登录' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull())
+      expect(interactionDraftStore.getDraft(interactionId)?.questionDrafts[0]?.customText).toBe('unsent answer')
+      expect(loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)?.idempotencyKey).toBe('idem-1')
+
+      // Explicit sign-out closes daemonConnections and invokes clear-session cleanup (wiping un-scoped memory drafts).
+      await user.click(screen.getByRole('button', { name: 'logout' }))
+      expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
+      expect(closeAllSpy).toHaveBeenCalledTimes(2)
+      expect(onClearSession).toHaveBeenCalledTimes(1)
+      expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
+      // User-scoped persistent pending message remains isolated by userId rather than destroyed.
+      expect(loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)?.idempotencyKey).toBe('idem-1')
+    } finally {
+      closeAllSpy.mockRestore()
+      clearBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)
+      interactionDraftStore.clear()
+    }
+  })
+
+  it('AppProviders wires clear-session cleanup for 401 refresh and closes daemonConnections before cross-account reload', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, reload },
+    })
+    const BOB_ACCOUNT: StudioAccountDTO = { id: 'u-bob', username: 'bob', role: 'USER' }
+    let currentAccount: StudioAccountDTO | null = ADMIN_ACCOUNT
+    mockedRequest.mockImplementation(async (endpoint: string) => {
+      if (endpoint === 'GET /api/auth/me') {
+        if (!currentAccount) {
+          throw new ApiError('unauthorized', 401, 'NOT_AUTHENTICATED', undefined, 'NOT_AUTHENTICATED')
+        }
+        return currentAccount
+      }
+      if (endpoint === 'POST /api/auth/login') {
+        currentAccount = ADMIN_ACCOUNT
+        return undefined
+      }
+      throw new Error(`Unexpected: ${endpoint}`)
+    })
+
+    const closeAllSpy = vi.spyOn(daemonConnections, 'closeAll')
+    const interactionId = 'int-refresh-1'
+    interactionDraftStore.updateQuestionDraft(interactionId, 0, () => ({
+      selectedLabels: ['Yes'],
+      customText: 'draft before 401',
+    }))
+
+    function Probe() {
+      const { user: account, refresh } = useAccount()
+      return (
+        <div>
+          <span data-testid="who">{account?.username}</span>
+          <button type="button" onClick={() => void refresh()}>refresh</button>
+        </div>
+      )
+    }
+
+    try {
+      render(<AppProviders><Probe /></AppProviders>)
+      expect(await screen.findByTestId('who')).toHaveTextContent('admin')
+
+      // 401 refresh transitions to signed-out, closes daemonConnections and clears unscoped memory drafts via AppProviders.
+      currentAccount = null
+      await user.click(screen.getByRole('button', { name: 'refresh' }))
+      expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
+      expect(closeAllSpy).toHaveBeenCalledTimes(1)
+      expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
+
+      // Sign back in as admin, then simulate cross-account cookie switch on refresh -> closeAll before hard reload.
+      await user.clear(screen.getByLabelText('用户名'))
+      await user.type(screen.getByLabelText('用户名'), 'admin')
+      await user.type(screen.getByLabelText('密码'), 'password123')
+      await user.click(screen.getByRole('button', { name: '登录' }))
+      expect(await screen.findByTestId('who')).toHaveTextContent('admin')
+
+      currentAccount = BOB_ACCOUNT
+      await user.click(screen.getByRole('button', { name: 'refresh' }))
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      expect(closeAllSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      closeAllSpy.mockRestore()
+      interactionDraftStore.clear()
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      })
+    }
   })
 })

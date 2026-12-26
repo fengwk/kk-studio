@@ -122,6 +122,24 @@ export class DaemonConnections {
     return entry ? entry.current?.route ?? (entry.active > 0 ? 'Connecting' : 'Idle') : 'Idle'
   }
 
+  closeAll = () => {
+    if (this.entries.size === 0 && this.environments.size === 0) return
+    const entries = [...this.entries.values()]
+    this.entries.clear()
+    this.environments.clear()
+    for (const entry of entries) {
+      clearTimeout(entry.idle)
+      entry.idle = undefined
+      clearTimeout(entry.retry)
+      entry.retry = undefined
+      entry.controller.abort(new Error('Daemon connections closed'))
+      const current = entry.current
+      entry.current = undefined
+      current?.session.close()
+    }
+    this.emit()
+  }
+
   async openStream(target: DaemonTarget, type: string, params: Uint8Array, priority: number,
     signal: AbortSignal | undefined, events: DaemonEvents): Promise<{ stream: MuxStream; route: StreamRoute }> {
     signal?.throwIfAborted()
@@ -151,6 +169,7 @@ export class DaemonConnections {
     this.emit()
     try {
       while (!entry.current) {
+        entry.controller.signal.throwIfAborted()
         // The Daemon retires the relay once it has the direct session, possibly before this side does.
         entry.connecting ??= (entry.upgrading ?? this.connect(entry)).finally(() => { currentEntry.connecting = undefined })
         try {
@@ -161,6 +180,7 @@ export class DaemonConnections {
           // Carrier failures back off while an opener is still waiting for a session.
         }
       }
+      entry.controller.signal.throwIfAborted()
       this.scheduleUpgrade(entry, wasP2pAllowed ? entry.p2pDelay : 0)
       signal?.throwIfAborted()
       const { session, route } = entry.current
@@ -212,10 +232,16 @@ export class DaemonConnections {
 
   private async connect(entry: Entry) {
     const signal = entry.controller.signal
+    signal.throwIfAborted()
     const delay = entry.retryAt - Date.now()
     if (delay > 0) await untilAborted(new Promise(resolve => setTimeout(resolve, delay)), signal)
+    signal.throwIfAborted()
     try {
-      const session = await this.relay(entry.target, entry.events, signal)
+      const relayPromise = this.relay(entry.target, entry.events, signal)
+      void relayPromise.then(session => {
+        if (signal.aborted) session.close()
+      }, () => {})
+      const session = await untilAborted(relayPromise, signal)
       if (signal.aborted) {
         session.close()
         throw signal.reason
@@ -223,6 +249,7 @@ export class DaemonConnections {
       this.select(entry, session, 'Relay')
       this.scheduleUpgrade(entry, 0)
     } catch (error) {
+      if (signal.aborted) throw error
       if (error instanceof RegrantRequiredError) this.retire(entry)
       else this.backoff(entry)
       throw error
@@ -230,6 +257,10 @@ export class DaemonConnections {
   }
 
   private select(entry: Entry, session: Carrier, route: StreamRoute) {
+    if (entry.controller.signal.aborted) {
+      session.close()
+      return
+    }
     const previous = entry.current
     entry.current = { session, route }
     if (previous) previous.session.goAway(ErrorCode.NO_ERROR, '', Infinity)
@@ -243,13 +274,14 @@ export class DaemonConnections {
   }
 
   private scheduleUpgrade(entry: Entry, delay: number) {
-    if (!entry.active || !entry.target.p2p || !this.canUpgrade() || entry.upgrading || entry.retry ||
+    if (entry.controller.signal.aborted || !entry.active || !entry.target.p2p || !this.canUpgrade() || entry.upgrading || entry.retry ||
         entry.current?.route !== 'Relay') return
     entry.retry = setTimeout(() => {
       entry.retry = undefined
-      if (entry.current?.route !== 'Relay') return
+      if (entry.controller.signal.aborted || entry.current?.route !== 'Relay') return
       entry.upgrading = this.upgrade(entry).finally(() => {
         entry.upgrading = undefined
+        if (entry.controller.signal.aborted) return
         if (entry.current?.route === 'P2P') {
           entry.p2pDelay = 30_000
           return
@@ -262,9 +294,14 @@ export class DaemonConnections {
   }
 
   private async upgrade(entry: Entry) {
+    const signal = entry.controller.signal
     try {
-      const session = await this.direct(entry.target, entry.events, entry.controller.signal)
-      if (!entry.active || !entry.target.p2p) session.close()
+      const directPromise = this.direct(entry.target, entry.events, signal)
+      void directPromise.then(session => {
+        if (signal.aborted) session.close()
+      }, () => {})
+      const session = await untilAborted(directPromise, signal)
+      if (signal.aborted || !entry.active || !entry.target.p2p) session.close()
       else this.select(entry, session, 'P2P')
     } catch {
       // Relay remains available when direct connectivity is unavailable.

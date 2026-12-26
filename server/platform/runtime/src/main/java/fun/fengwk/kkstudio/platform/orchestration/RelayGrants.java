@@ -5,6 +5,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -94,19 +95,14 @@ public final class RelayGrants implements AutoCloseable {
 
   private final ConcurrentMap<UUID, Set<ExecutionGrantRoute>> executionGrants =
       new ConcurrentHashMap<>();
-  private final ScheduledExecutorService lifecycleWorker =
-      Executors.newSingleThreadScheduledExecutor(
-          task -> {
-            Thread thread = new Thread(task, "execution-grant-lifecycle");
-            thread.setDaemon(true);
-            return thread;
-          });
+  private final ScheduledExecutorService lifecycleWorker;
   private final EnvironmentRepository environments;
   private final ReentrantLock lock = new ReentrantLock();
   private boolean reconcileQueued;
   private final Map<UUID, Long> accountHints = new HashMap<>();
   private long accountHintSequence;
 
+  @Autowired
   public RelayGrants(
       JdbcClient jdbc,
       ExecutionLookup executions,
@@ -120,6 +116,43 @@ public final class RelayGrants implements AutoCloseable {
       NotificationBus notifications,
       BrowserGrants browserGrants,
       StudioAccountService accounts) {
+    this(
+        jdbc,
+        executions,
+        operationLedger,
+        daemonServer,
+        settings,
+        nodes,
+        nodeRpc,
+        environmentRegistry,
+        environments,
+        notifications,
+        browserGrants,
+        accounts,
+        Executors.newSingleThreadScheduledExecutor(
+            task -> {
+              Thread thread = new Thread(task, "execution-grant-lifecycle");
+              thread.setDaemon(true);
+              return thread;
+            }),
+        Duration.ofSeconds(LIFECYCLE_CHECK_SECONDS));
+  }
+
+  RelayGrants(
+      JdbcClient jdbc,
+      ExecutionLookup executions,
+      PostgresqlEnvOperationLedger operationLedger,
+      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      SystemSettingsSnapshot settings,
+      EnvironmentOwnerRoutes nodes,
+      NodeRpc nodeRpc,
+      EnvironmentRegistry environmentRegistry,
+      EnvironmentRepository environments,
+      NotificationBus notifications,
+      BrowserGrants browserGrants,
+      StudioAccountService accounts,
+      ScheduledExecutorService lifecycleWorker,
+      Duration lifecycleCheckInterval) {
     this.jdbc = jdbc;
     this.executions = executions;
     this.browserGrants = browserGrants;
@@ -131,8 +164,13 @@ public final class RelayGrants implements AutoCloseable {
     this.settings = settings;
     this.operationLedger = operationLedger;
     this.environments = environments;
+    this.lifecycleWorker = Objects.requireNonNull(lifecycleWorker, "lifecycleWorker");
+    Objects.requireNonNull(lifecycleCheckInterval, "lifecycleCheckInterval");
     lifecycleWorker.scheduleWithFixedDelay(
-        this::reconcileGrants, LIFECYCLE_CHECK_SECONDS, LIFECYCLE_CHECK_SECONDS, TimeUnit.SECONDS);
+        this::reconcileGrants,
+        lifecycleCheckInterval.toMillis(),
+        lifecycleCheckInterval.toMillis(),
+        TimeUnit.MILLISECONDS);
     notifications.subscribe(
         "chat_space_access", ignored -> requestReconcile(), this::requestReconcile);
     notifications.subscribe(
@@ -422,6 +460,14 @@ public final class RelayGrants implements AutoCloseable {
   }
 
   void reconcileGrants() {
+    try {
+      reconcileGrantsOnce();
+    } catch (RuntimeException failure) {
+      log.warn("Grant reconciliation failed type={}", failure.getClass().getSimpleName());
+    }
+  }
+
+  private void reconcileGrantsOnce() {
     Map<UUID, Optional<Execution>> active = new HashMap<>();
     var registry = daemonServer.getObject().grantRegistry();
     Map<UUID, Long> hints;

@@ -126,7 +126,7 @@ func TestConfigureLocalAgentValidatesAndSkipsIdenticalConfiguration(t *testing.T
 }
 
 func TestConfigureMCPValidatesAndAcceptsIdenticalReplay(t *testing.T) {
-	manager := hostmcp.New(context.Background(), nil)
+	manager := hostmcp.New(context.Background(), nil, nil)
 	defer manager.Close()
 	var applier capabilityConfigurationApplier
 	invalid, err := proto.Marshal(&protocol.McpConfiguration{Servers: []*protocol.McpServer{{Id: "missing-transport"}}})

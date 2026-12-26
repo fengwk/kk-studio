@@ -88,7 +88,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupNetworks()
-	mcpServers := hostmcp.New(ctx, networks)
+	mcpServers := hostmcp.New(ctx, networks, processes)
 	defer mcpServers.Close()
 	instanceID := uuid.New()
 	loadLogin := func(ctx context.Context, bash string) ([]string, error) {

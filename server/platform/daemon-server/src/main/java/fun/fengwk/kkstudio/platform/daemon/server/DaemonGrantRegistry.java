@@ -185,15 +185,27 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       Duration grantLease,
       int aggregateMessageLimit,
       Consumer<Runnable> scheduleTimeout) {
-    this.scheduleTimeout = scheduleTimeout;
+    this(ackTimeout, grantLease, RENEWAL_INTERVAL, aggregateMessageLimit, scheduleTimeout, TIMER);
+  }
+
+  DaemonGrantRegistry(
+      Duration ackTimeout,
+      Duration grantLease,
+      Duration renewalInterval,
+      int aggregateMessageLimit,
+      Consumer<Runnable> scheduleTimeout,
+      ScheduledExecutorService renewalTimer) {
+    this.scheduleTimeout = Objects.requireNonNull(scheduleTimeout, "scheduleTimeout");
     this.ackTimeout = Objects.requireNonNull(ackTimeout, "ackTimeout");
     this.grantLease = Objects.requireNonNull(grantLease, "grantLease");
+    Objects.requireNonNull(renewalInterval, "renewalInterval");
+    Objects.requireNonNull(renewalTimer, "renewalTimer");
     this.aggregator = new DaemonGrantAggregator(aggregateMessageLimit);
     renewalTask =
-        TIMER.scheduleAtFixedRate(
+        renewalTimer.scheduleAtFixedRate(
             this::renewPresentEntries,
-            RENEWAL_INTERVAL.toMillis(),
-            RENEWAL_INTERVAL.toMillis(),
+            renewalInterval.toMillis(),
+            renewalInterval.toMillis(),
             TimeUnit.MILLISECONDS);
   }
 
@@ -794,32 +806,53 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   private void notifyRevocationListeners(List<Entry> removed) {
-    REVOCATION_CALLBACKS.execute(
-        () ->
-            removed.forEach(
-                entry -> revocationListeners.forEach(listener -> listener.accept(entry))));
+    List<Entry> snapshot = List.copyOf(removed);
+    REVOCATION_CALLBACKS.execute(() -> dispatchRevocations(snapshot));
   }
 
-  private void renewPresentEntries() {
-    for (Map.Entry<InstanceKey, InstanceState> item : instances.entrySet()) {
-      InstanceState state = item.getValue();
-      boolean unbound;
-      state.lock.lock();
-      try {
-        if (state.retired) {
-          continue;
+  void dispatchRevocations(List<Entry> removed) {
+    for (Entry entry : removed) {
+      for (Consumer<Entry> listener : revocationListeners) {
+        try {
+          listener.accept(entry);
+        } catch (RuntimeException failure) {
+          DaemonFailures.log(DaemonGrantRegistry.class, "grant revocation listener", failure);
         }
-        pruneExpired(state);
-        unbound = state.sender == null;
-        if (!unbound && !state.entries.isEmpty()) {
-          renew(state, item.getKey().environmentId());
+      }
+    }
+  }
+
+  void renewPresentEntries() {
+    try {
+      for (Map.Entry<InstanceKey, InstanceState> item : instances.entrySet()) {
+        try {
+          renewInstance(item.getKey(), item.getValue());
+        } catch (RuntimeException failure) {
+          DaemonFailures.log(DaemonGrantRegistry.class, "grant renewal", failure);
         }
-      } finally {
-        state.lock.unlock();
       }
-      if (unbound) {
-        reclaimIdleUnbound(item.getKey(), state);
+    } catch (RuntimeException failure) {
+      DaemonFailures.log(DaemonGrantRegistry.class, "grant renewal", failure);
+    }
+  }
+
+  private void renewInstance(InstanceKey key, InstanceState state) {
+    boolean unbound;
+    state.lock.lock();
+    try {
+      if (state.retired) {
+        return;
       }
+      pruneExpired(state);
+      unbound = state.sender == null;
+      if (!unbound && !state.entries.isEmpty()) {
+        renew(state, key.environmentId());
+      }
+    } finally {
+      state.lock.unlock();
+    }
+    if (unbound) {
+      reclaimIdleUnbound(key, state);
     }
   }
 

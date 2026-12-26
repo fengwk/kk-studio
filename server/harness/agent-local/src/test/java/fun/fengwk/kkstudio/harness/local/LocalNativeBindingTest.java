@@ -38,13 +38,17 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ScheduledExecutorService;
 
 class LocalNativeBindingTest {
 
@@ -480,6 +484,12 @@ class LocalNativeBindingTest {
   }
 
   private static LocalAgentDriver driver() {
+    HarnessStore store =
+        (HarnessStore)
+            Proxy.newProxyInstance(
+                HarnessStore.class.getClassLoader(),
+                new Class<?>[] {HarnessStore.class},
+                (proxy, method, args) -> null);
     LocalTurnGateway gateway =
         (LocalTurnGateway)
             Proxy.newProxyInstance(
@@ -492,7 +502,20 @@ class LocalNativeBindingTest {
                 LocalTurnWorker.Journal.class.getClassLoader(),
                 new Class<?>[] {LocalTurnWorker.Journal.class},
                 (proxy, method, args) -> null);
-    return new LocalAgentDriver(new LocalTurnWorker(gateway, journal));
+    ScheduledExecutorService scheduler =
+        (ScheduledExecutorService)
+            Proxy.newProxyInstance(
+                ScheduledExecutorService.class.getClassLoader(),
+                new Class<?>[] {ScheduledExecutorService.class},
+                (proxy, method, args) -> null);
+    return new LocalAgentDriver(
+        new LocalTurnWorker(
+            store,
+            gateway,
+            journal,
+            () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+            scheduler,
+            Runnable::run));
   }
 
   @Test

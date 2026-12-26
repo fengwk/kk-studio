@@ -53,12 +53,88 @@ type Host struct {
 	catalog       *protocol.CapabilityCatalog
 
 	mu           sync.RWMutex
-	writeMu      sync.Mutex
+	writeMu      contextMutex
+	writeTimeout time.Duration
 	attempted    bool
 	negotiated   chan struct{}
 	selected     map[string]bool
 	stream       *mux.Stream
 	isFoundation func(protocol.MessageType) bool
+}
+
+type contextMutex struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (m *contextMutex) init() {
+	m.once.Do(func() {
+		m.ch = make(chan struct{}, 1)
+		m.ch <- struct{}{}
+	})
+}
+
+func (m *contextMutex) lockContext(ctx, lifeCtx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if lifeCtx != nil {
+		if err := lifeCtx.Err(); err != nil {
+			return err
+		}
+	}
+	m.init()
+	var lifeDone <-chan struct{}
+	if lifeCtx != nil {
+		lifeDone = lifeCtx.Done()
+	}
+	select {
+	case <-m.ch:
+		if err := ctx.Err(); err != nil {
+			m.ch <- struct{}{}
+			return err
+		}
+		if lifeCtx != nil {
+			if err := lifeCtx.Err(); err != nil {
+				m.ch <- struct{}{}
+				return err
+			}
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-lifeDone:
+		return lifeCtx.Err()
+	}
+}
+
+func (m *contextMutex) lock() {
+	m.init()
+	<-m.ch
+}
+
+func (m *contextMutex) unlock() {
+	m.ch <- struct{}{}
+}
+
+func cancelStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(finished)
+		_ = stream.Reset(mux.Cancel)
+	})
+	return sync.OnceFunc(func() {
+		if !stop() {
+			<-finished
+		}
+	})
+}
+
+func (h *Host) streamWriteTimeout() time.Duration {
+	if h.writeTimeout > 0 {
+		return h.writeTimeout
+	}
+	return controlStreamTimeout
 }
 
 // NewHost validates capability declarations and prepares the deterministic handshake catalog.
@@ -210,7 +286,7 @@ func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, enviro
 	reject func(context.Context, *protocol.Envelope) error) {
 	negotiationCtx, cancel := context.WithTimeout(ctx, controlStreamTimeout)
 	defer cancel()
-	stop := context.AfterFunc(negotiationCtx, func() { _ = stream.Reset(mux.Cancel) })
+	stop := cancelStreamOnContext(negotiationCtx, stream)
 	defer stop()
 	if err := stream.Accept(nil); err != nil {
 		return
@@ -248,6 +324,8 @@ func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, enviro
 	h.selected = selected
 	h.mu.Unlock()
 	close(h.negotiated)
+	stopLife := cancelStreamOnContext(ctx, stream)
+	defer stopLife()
 	defer func() {
 		h.mu.Lock()
 		if h.stream == stream {
@@ -415,24 +493,47 @@ func (h *Host) Send(ctx context.Context, envelope *protocol.Envelope) error {
 	return h.writeFrame(ctx, stream, body)
 }
 
+// WaitWriters waits for any in-flight frame writer to finish after stream termination.
+func (h *Host) WaitWriters() {
+	h.writeMu.lock()
+	h.writeMu.unlock()
+}
+
 func (h *Host) writeFrame(ctx context.Context, stream *mux.Stream, body []byte) error {
-	if err := ctx.Err(); err != nil {
+	streamCtx := stream.Context()
+	// Stage 1: wait for write ownership under caller ctx without touching the shared stream.
+	waitCtx, waitCancel := context.WithTimeout(ctx, h.streamWriteTimeout())
+	defer waitCancel()
+	if err := h.writeMu.lockContext(waitCtx, streamCtx); err != nil {
 		return err
 	}
-	h.writeMu.Lock()
-	defer h.writeMu.Unlock()
-	writeCtx, cancel := context.WithTimeout(ctx, controlStreamTimeout)
-	defer cancel()
-	if err := writeCtx.Err(); err != nil {
+	if err := streamCtx.Err(); err != nil {
+		h.writeMu.unlock()
 		return err
 	}
-	stop := context.AfterFunc(writeCtx, func() { _ = stream.Reset(mux.Cancel) })
-	defer stop()
-	err := protocol.WriteFrame(stream, body)
-	if writeCtx.Err() != nil {
-		return writeCtx.Err()
+	// Stage 2: write the complete frame under the stream lifetime + connection write timeout.
+	// The writer retains h.writeMu until protocol.WriteFrame completes (preserving frame
+	// integrity and serializing later writers), while local caller cancellation returns
+	// promptly without resetting the shared capabilities stream.
+	done := make(chan error, 1)
+	go func() {
+		defer h.writeMu.unlock()
+		writeCtx, cancel := context.WithTimeout(streamCtx, h.streamWriteTimeout())
+		defer cancel()
+		stop := cancelStreamOnContext(writeCtx, stream)
+		defer stop()
+		err := protocol.WriteFrame(stream, body)
+		if writeCtx.Err() != nil {
+			err = writeCtx.Err()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return err
 }
 
 func writeHandshake(stream *mux.Stream, handshake *protocol.CapabilityHandshake) error {

@@ -58,7 +58,9 @@ export function useHarnessThreadRealtime(
     version: string
   } | null>(null)
   const modelStreamRef = useRef<RealtimeModelStream | null>(null)
+  const publishedModelStreamRef = useRef<RealtimeModelStream | null>(null)
   const toolStreamsRef = useRef<Map<string, RealtimeToolStream>>(new Map())
+  const publishedToolStreamsRef = useRef<ReadonlyMap<string, RealtimeToolStream>>(toolStreams)
   const snapshotModelStreamRef = useRef<RealtimeModelStream | null>(null)
   const activeOutputRef = useRef<HarnessActiveAssistantOutputDTO | null>(activeAssistantOutput)
   const toolInvocationsRef = useRef<ToolInvocationDTO[]>(toolInvocations)
@@ -74,13 +76,23 @@ export function useHarnessThreadRealtime(
   const toolPartialSeenEventIdsRef = useRef<Map<string, Set<string>>>(new Map())
   const subscriptionReady = enabled && version != null
 
+  const publishModelStream = useCallback((next: RealtimeModelStream | null) => {
+    publishedModelStreamRef.current = next
+    setModelStream(next)
+  }, [])
+
+  const publishToolStreams = useCallback((next: ReadonlyMap<string, RealtimeToolStream>) => {
+    publishedToolStreamsRef.current = next
+    setToolStreams(next)
+  }, [])
+
   const scheduler = useRealtimeFrameScheduler(
     modelStreamRef,
     activeOutputRef,
     generationFailuresRef,
     toolStreamsRef,
-    setModelStream,
-    setToolStreams,
+    publishModelStream,
+    publishToolStreams,
     schedulerOptions,
   )
 
@@ -141,7 +153,9 @@ export function useHarnessThreadRealtime(
       threadId,
       scheduler,
       modelStreamRef,
+      publishedModelStreamRef,
       toolStreamsRef,
+      publishedToolStreamsRef,
       snapshotModelStreamRef,
       activeOutputRef,
       toolInvocationsRef,
@@ -157,25 +171,35 @@ export function useHarnessThreadRealtime(
     activeOutputRef.current = activeAssistantOutput
     toolInvocationsRef.current = toolInvocations
     generationFailuresRef.current = generationFailures
+    if (!subscriptionReady) {
+      return
+    }
     reconcileSnapshotStreams(streamContext, {
       activeAssistantOutput,
       toolInvocations,
       generationFailures,
-      modelStream,
-      toolStreams,
-      setModelStream,
-      setToolStreams,
+      publishModelStream,
+      publishToolStreams,
     })
-  }, [generationFailures, activeAssistantOutput, modelStream, streamContext, toolInvocations, toolStreams])
+  }, [
+    activeAssistantOutput,
+    generationFailures,
+    publishModelStream,
+    publishToolStreams,
+    streamContext,
+    subscriptionReady,
+    toolInvocations,
+  ])
 
   // 清空 overlays：Thread 消失或订阅被禁用时把 refs 与 state 一起归零。
   const clearOverlays = useCallback(() => {
     modelStreamRef.current = null
-    setModelStream(null)
-    toolStreamsRef.current = new Map()
-    setToolStreams(new Map())
+    publishModelStream(null)
+    const empty = new Map<string, RealtimeToolStream>()
+    toolStreamsRef.current = empty
+    publishToolStreams(empty)
     toolPartialSeenEventIdsRef.current = new Map()
-  }, [])
+  }, [publishModelStream, publishToolStreams])
 
   useThreadRealtimeSubscription({
     threadId,
@@ -201,18 +225,28 @@ export function useHarnessThreadRealtime(
     return modelStream?.threadId === threadId && modelStream.invocationId === activeAssistantOutput?.generationId
       ? modelStream : null
   }, [activeAssistantOutput, modelStream, threadId])
-  // toolStreams 可能仍持有上一个 Thread 的条目；过滤结果按输入身份缓存，使
-  // 未变化时下游 timeline/events 的 useMemo 与 effect 保持稳定引用。
-  const visibleToolStreams = useMemo(
-    () => (toolStreams.size > 0
-      ? new Map(
-          [...toolStreams.entries()].filter(
-            ([, stream]) => stream.threadId === threadId,
-          ),
-        )
-      : toolStreams),
-    [threadId, toolStreams],
-  )
+  // toolStreams 可能仍持有上一个 Thread 的条目；仅当存在其他 Thread 条目时才过滤克隆，
+  // 同 Thread 场景直接复用原 Map 引用，使下游 timeline/events 的 useMemo 与 effect 保持稳定。
+  const visibleToolStreams = useMemo(() => {
+    if (toolStreams.size === 0) {
+      return toolStreams
+    }
+    let hasForeign = false
+    for (const stream of toolStreams.values()) {
+      if (stream.threadId !== threadId) {
+        hasForeign = true
+        break
+      }
+    }
+    if (!hasForeign) {
+      return toolStreams
+    }
+    return new Map(
+      [...toolStreams.entries()].filter(
+        ([, stream]) => stream.threadId === threadId,
+      ),
+    )
+  }, [threadId, toolStreams])
   return {
     modelStream: visibleModelStream,
     toolStreams: visibleToolStreams,

@@ -260,6 +260,7 @@ func streamFailureResult(capture *outputCapture) runtime.CapabilityResult {
 	result := capture.Finish(true, "")
 	result.Error = true
 	result.Contents[0].Text += "\n\n" + guideText("the process output stream failed while reading", "FAILED", verifyEffectNextAction)
+	result.Contents[0].Size = int64(len(result.Contents[0].Text))
 	var details map[string]any
 	if err := json.Unmarshal(result.Details, &details); err != nil {
 		details = make(map[string]any)
@@ -378,7 +379,7 @@ func (e *processEmitter) Snapshot(text string) {
 	if e.disabled || e.progress == nil || e.stopped() || text == "" {
 		return
 	}
-	partial := runtime.CapabilityResult{CallID: e.callID, Details: mustJSON(map[string]any{"kind": "process.output", "mode": "SNAPSHOT", "startOffset": e.nextOffset, "endOffset": e.nextOffset, "observedBytes": e.observed}), Contents: []runtime.ResultContent{{Type: "text", Text: text}}}
+	partial := runtime.CapabilityResult{CallID: e.callID, Details: mustJSON(map[string]any{"kind": "process.output", "mode": "SNAPSHOT", "startOffset": e.nextOffset, "endOffset": e.nextOffset, "observedBytes": e.observed}), Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}}}
 	if err := e.progress(partial); err != nil {
 		e.disabled = true
 	}
@@ -395,7 +396,7 @@ func (e *processEmitter) flushLocked() {
 		e.pending = append(e.pending[:0], e.pending[take:]...)
 		e.nextOffset = end
 		if !e.disabled && e.progress != nil && !e.stopped() {
-			partial := runtime.CapabilityResult{CallID: e.callID, Details: mustJSON(map[string]any{"kind": "process.output", "mode": "APPEND", "startOffset": start, "endOffset": end, "observedBytes": e.observed}), Contents: []runtime.ResultContent{{Type: "text", Text: text}}}
+			partial := runtime.CapabilityResult{CallID: e.callID, Details: mustJSON(map[string]any{"kind": "process.output", "mode": "APPEND", "startOffset": start, "endOffset": end, "observedBytes": e.observed}), Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}}}
 			if err := e.progress(partial); err != nil {
 				e.disabled = true
 			}

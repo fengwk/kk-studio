@@ -170,7 +170,7 @@ func openEditTarget(rawPath string, expected *runtime.ExpectedFile) (*editTarget
 		file.Close()
 		unlock()
 	}
-	original, err := io.ReadAll(file)
+	original, err := readBoundedMutationFile(file, "edit")
 	if err != nil {
 		closeTarget()
 		return nil, err
@@ -205,8 +205,11 @@ func editableFileInfo(path string) (os.FileInfo, error) {
 
 // editReview renders the numbered diff an approval shows and the completed result that carries it.
 func editReview(invocationID, path, hash, before, after string, replacements int, lossy *LossyDecode) (EditReview, runtime.CapabilityResult, error) {
-	diff, err := numberedDiff(before, normalizeEOL(after))
+	diff, err := numberedDiffWithBudget(before, normalizeEOL(after), maxReviewBytes)
 	if err != nil {
+		if errors.Is(err, errDiffBudgetExceeded) {
+			return EditReview{}, runtime.CapabilityResult{}, reviewBudgetExceededError("edit")
+		}
 		return EditReview{}, runtime.CapabilityResult{}, err
 	}
 	review := EditReview{Path: path, Diff: diff, SHA256: hash, LossyDecode: lossy}
@@ -621,17 +624,23 @@ func normalizeEOL(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 }
 
-func diffLineCount(text string) []string {
-	lines := strings.Split(text, "\n")
-	if strings.HasSuffix(text, "\n") {
-		lines = lines[:len(lines)-1]
+func countDiffLines(text string) int {
+	if text == "" {
+		return 1
 	}
-	return lines
+	n := strings.Count(text, "\n")
+	if strings.HasSuffix(text, "\n") {
+		return n
+	}
+	return n + 1
 }
 
 // errUnchangedFile reports identical diff inputs, so there is
 // nothing to write. The caller reports it as an input rejection.
-var errUnchangedFile = errors.New("content is identical to the current file")
+var (
+	errUnchangedFile      = errors.New("content is identical to the current file")
+	errDiffBudgetExceeded = errors.New("diff exceeds review budget")
+)
 
 const unchangedFileMessage = "The content is identical to the current file; nothing was written."
 
@@ -644,41 +653,167 @@ func unchangedFileError(err error) error {
 }
 
 func numberedDiff(oldText, newText string) (string, error) {
-	patch, err := udiff.ToUnified("old", "new", oldText, udiff.Lines(oldText, newText), 4)
+	return numberedDiffWithBudget(oldText, newText, 0)
+}
+
+// numberedDiffWithBudget computes a numbered unified diff and aborts early whenever the diff
+// mathematically or incrementally exceeds maxBytes (zero means unbounded).
+func numberedDiffWithBudget(oldText, newText string, maxBytes int) (string, error) {
+	if oldText == newText {
+		return "", errUnchangedFile
+	}
+	if maxBytes > 0 {
+		diffLen := len(oldText) - len(newText)
+		if diffLen < 0 {
+			diffLen = -diffLen
+		}
+		if diffLen > maxBytes || byteHistogramL1Exceeds(oldText, newText, maxBytes) {
+			return "", errDiffBudgetExceeded
+		}
+	}
+	edits := udiff.Lines(oldText, newText)
+	if len(edits) == 0 {
+		return "", errUnchangedFile
+	}
+	if maxBytes > 0 {
+		changed := 0
+		for _, edit := range edits {
+			changed += (edit.End - edit.Start) + len(edit.New)
+			if changed > maxBytes {
+				return "", errDiffBudgetExceeded
+			}
+		}
+	}
+	patch, err := udiff.ToUnified("old", "new", oldText, edits, 4)
 	if err != nil {
 		return "", err
 	}
-	oldLines, newLines := len(diffLineCount(oldText)), len(diffLineCount(newText))
-	d := &diffNumbering{width: max(2, len(fmt.Sprint(max(oldLines, newLines)))), oldCursor: 1, newCursor: 1}
-	lines := strings.Split(patch, "\n")
-	for i, line := range lines {
-		if i+1 < len(lines) && lines[i+1] != noNewlineMarker && strings.HasPrefix(line, " ") {
+	oldLines, newLines := countDiffLines(oldText), countDiffLines(newText)
+	d := &diffNumbering{
+		width:     max(2, len(strconv.Itoa(max(oldLines, newLines)))),
+		maxBytes:  maxBytes,
+		oldCursor: 1,
+		newCursor: 1,
+	}
+	rest := patch
+	for {
+		line, next, hasNext := cutDiffLine(rest)
+		if hasNext && peekDiffLine(next) != noNewlineMarker && strings.HasPrefix(line, " ") {
 			line = strings.TrimSuffix(line, "\r")
 		}
 		if err := d.add(line); err != nil {
 			return "", err
 		}
+		if !hasNext {
+			break
+		}
+		rest = next
 	}
 	if !d.seen {
 		return "", errUnchangedFile
 	}
 	if d.oldCursor > 0 && d.oldCursor <= oldLines || d.newCursor > 0 && d.newCursor <= newLines {
-		d.out = append(d.out, "...")
+		if err := d.appendLine("...", false); err != nil {
+			return "", err
+		}
 	}
-	return strings.Join(d.out, "\n"), nil
+	return d.buf.String(), nil
 }
 
-// diffNumbering renders one unified-diff hunk line with the file line number beside it.
+// byteHistogramL1Exceeds checks a zero-allocation lower bound on deleted + inserted bytes:
+// every byte count mismatch between oldText and newText must be emitted as '-' or '+' in the diff.
+func byteHistogramL1Exceeds(oldText, newText string, limit int) bool {
+	var counts [256]int
+	for i := 0; i < len(oldText); i++ {
+		counts[oldText[i]]++
+	}
+	for i := 0; i < len(newText); i++ {
+		counts[newText[i]]--
+	}
+	l1 := 0
+	for _, delta := range counts {
+		if delta < 0 {
+			l1 -= delta
+		} else {
+			l1 += delta
+		}
+		if l1 > limit {
+			return true
+		}
+	}
+	return false
+}
+
+func cutDiffLine(s string) (line, rest string, hasNext bool) {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i], s[i+1:], true
+	}
+	return s, "", false
+}
+
+func peekDiffLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// diffNumbering renders unified-diff hunk lines directly into a bounded builder.
 type diffNumbering struct {
-	width     int
-	out       []string
-	oldCursor int
-	newCursor int
-	inHunk    bool
-	seen      bool
+	width         int
+	maxBytes      int
+	buf           strings.Builder
+	hasLines      bool
+	lastWasChange bool
+	oldCursor     int
+	newCursor     int
+	inHunk        bool
+	seen          bool
 }
 
 const noNewlineMarker = `\ No newline at end of file`
+
+func (d *diffNumbering) appendLine(line string, isChange bool) error {
+	extra := len(line)
+	if d.hasLines {
+		extra++
+	}
+	if d.maxBytes > 0 && d.buf.Len()+extra > d.maxBytes {
+		return errDiffBudgetExceeded
+	}
+	if d.hasLines {
+		d.buf.WriteByte('\n')
+	}
+	d.buf.WriteString(line)
+	d.hasLines = true
+	d.lastWasChange = isChange
+	return nil
+}
+
+func (d *diffNumbering) appendNumbered(prefix byte, lineNumber int, body string, isChange bool) error {
+	numText := strconv.Itoa(lineNumber)
+	pad := max(0, d.width-len(numText))
+	extra := 1 + pad + len(numText) + 1 + len(body)
+	if d.hasLines {
+		extra++
+	}
+	if d.maxBytes > 0 && d.buf.Len()+extra > d.maxBytes {
+		return errDiffBudgetExceeded
+	}
+	if d.hasLines {
+		d.buf.WriteByte('\n')
+	}
+	d.buf.WriteByte(prefix)
+	for i := 0; i < pad; i++ {
+		d.buf.WriteByte(' ')
+	}
+	d.buf.WriteString(numText)
+	d.buf.WriteByte('|')
+	d.buf.WriteString(body)
+	d.hasLines = true
+	d.lastWasChange = isChange
+	return nil
+}
 
 // add renders one line of the unified diff and skips the parts the numbered view omits.
 func (d *diffNumbering) add(line string) error {
@@ -692,25 +827,33 @@ func (d *diffNumbering) add(line string) error {
 		return nil
 	}
 	if line == noNewlineMarker {
-		if len(d.out) > 0 && (strings.HasPrefix(d.out[len(d.out)-1], "-") || strings.HasPrefix(d.out[len(d.out)-1], "+")) {
-			d.out = append(d.out, line)
+		if d.lastWasChange {
+			return d.appendLine(line, false)
 		}
 		return nil
 	}
 	if line == "\\" {
 		return nil
 	}
-	line = strings.ReplaceAll(line, "\r", "␍")
+	if strings.IndexByte(line, '\r') >= 0 {
+		line = strings.ReplaceAll(line, "\r", "␍")
+	}
 	switch line[0] {
 	case ' ':
-		d.out = append(d.out, fmt.Sprintf(" %*d|%s", d.width, d.oldCursor, line[1:]))
+		if err := d.appendNumbered(' ', d.oldCursor, line[1:], false); err != nil {
+			return err
+		}
 		d.oldCursor++
 		d.newCursor++
 	case '-':
-		d.out = append(d.out, fmt.Sprintf("-%*d|%s", d.width, d.oldCursor, line[1:]))
+		if err := d.appendNumbered('-', d.oldCursor, line[1:], true); err != nil {
+			return err
+		}
 		d.oldCursor++
 	case '+':
-		d.out = append(d.out, fmt.Sprintf("+%*d|%s", d.width, d.newCursor, line[1:]))
+		if err := d.appendNumbered('+', d.newCursor, line[1:], true); err != nil {
+			return err
+		}
 		d.newCursor++
 	default:
 		return fmt.Errorf("invalid unified diff line: %s", line)
@@ -727,10 +870,14 @@ func (d *diffNumbering) startHunk(line string) error {
 	oldStart, _ := strconv.Atoi(match[1])
 	newStart, _ := strconv.Atoi(match[3])
 	if d.seen && (oldStart > d.oldCursor || newStart > d.newCursor) {
-		d.out = append(d.out, "...")
+		if err := d.appendLine("...", false); err != nil {
+			return err
+		}
 	}
 	if !d.seen && (oldStart > 1 || newStart > 1) {
-		d.out = append(d.out, "...")
+		if err := d.appendLine("...", false); err != nil {
+			return err
+		}
 	}
 	d.oldCursor, d.newCursor, d.inHunk, d.seen = oldStart, newStart, true, true
 	return nil

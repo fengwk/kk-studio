@@ -1,11 +1,13 @@
 package coding
 
 import (
+	"container/heap"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,6 +15,18 @@ import (
 
 	imagescaler "github.com/fengwk/kk-studio/environment/internal/coding/image"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
+)
+
+const (
+	readDirectoryBatchSize = 256
+	// defaultMediaReadLimit caps direct non-image media reads when no per-call output budget is set.
+	defaultMediaReadLimit int64 = 100 << 20
+)
+
+// Directory listing budgets are package vars so tests can verify boundary rejections cleanly.
+var (
+	maxReadDirectoryEntries   = 200_000
+	maxReadDirectoryNameBytes = int64(16 << 20)
 )
 
 // lspStatusFunc reports the language the optional fs.read header names for a file.
@@ -41,7 +55,7 @@ func (p Provider) readCapability(ctx context.Context, call runtime.CapabilityCal
 		return errorResult(call.InvocationID, err), nil
 	}
 	if info.IsDir() {
-		return readDirectory(call, args)
+		return readDirectory(ctx, call, args)
 	}
 	if !info.Mode().IsRegular() {
 		return errorResult(call.InvocationID, failRun("path is not a regular file", "INVALID_ARGUMENT")), nil
@@ -101,33 +115,81 @@ func decodeReadArguments(call runtime.CapabilityCall) (arguments, error) {
 	return args, nil
 }
 
-// readDirectory renders one page of a directory listing, bounded by maxDirectoryResponseBytes.
-func readDirectory(call runtime.CapabilityCall, args arguments) (runtime.CapabilityResult, error) {
-	entries, err := os.ReadDir(args.Path)
+// readDirectory renders one page of a directory listing in deterministic lexicographic order,
+// streaming ReadDir batches and capping both total entries and buffered entry-name memory.
+func readDirectory(ctx context.Context, call runtime.CapabilityCall, args arguments) (runtime.CapabilityResult, error) {
+	dir, err := os.Open(args.Path)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
-	var names []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() {
-			name += "/"
+	defer dir.Close()
+
+	windowCap := 0
+	if args.Offset <= maxReadDirectoryEntries {
+		end := int64(args.Offset-1) + int64(args.Limit)
+		if end > int64(maxReadDirectoryEntries) {
+			end = int64(maxReadDirectoryEntries)
 		}
-		names = append(names, name)
+		windowCap = int(end)
 	}
+
+	var window maxStringHeap
+	var windowBytes int64
+	total := 0
+	for {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return errorResult(call.InvocationID, ctxErr), nil
+		}
+		entries, readErr := dir.ReadDir(readDirectoryBatchSize)
+		for _, entry := range entries {
+			total++
+			if total > maxReadDirectoryEntries {
+				return errorResult(call.InvocationID, rejectInput(fmt.Sprintf("Directory exceeds the %d-entry listing limit for fs.read; use find or bash with a narrower filter.", maxReadDirectoryEntries))), nil
+			}
+			if windowCap == 0 {
+				continue
+			}
+			name := entry.Name()
+			if entry.IsDir() {
+				name += "/"
+			}
+			if len(window) < windowCap {
+				windowBytes += int64(len(name))
+				if windowBytes > maxReadDirectoryNameBytes {
+					return errorResult(call.InvocationID, rejectInput(fmt.Sprintf("Directory listing exceeds the %d MiB entry-name memory limit for fs.read; use find or bash with a narrower filter.", maxReadDirectoryNameBytes/(1<<20)))), nil
+				}
+				heap.Push(&window, name)
+			} else if name < window[0] {
+				windowBytes += int64(len(name)) - int64(len(window[0]))
+				if windowBytes > maxReadDirectoryNameBytes {
+					return errorResult(call.InvocationID, rejectInput(fmt.Sprintf("Directory listing exceeds the %d MiB entry-name memory limit for fs.read; use find or bash with a narrower filter.", maxReadDirectoryNameBytes/(1<<20)))), nil
+				}
+				window[0] = name
+				heap.Fix(&window, 0)
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return errorResult(call.InvocationID, readErr), nil
+		}
+	}
+
+	names := []string(window)
 	sort.Strings(names)
 	prefix := fmt.Sprintf("path: %s\nkind: directory\n", filepath.ToSlash(args.Path))
 	var listing string
-	if args.Offset > len(names) {
-		listing = prefix + fmt.Sprintf("\n[Showing 0 entries of %d.]", len(names))
+	if args.Offset > total {
+		listing = prefix + fmt.Sprintf("\n[Showing 0 entries of %d.]", total)
 	} else {
-		page, actualEnd, err := directoryPage(names, args.Offset, args.Limit, len(prefix))
+		page, actualEnd, err := directoryPageWithTotal(names, total, args.Offset, args.Limit, len(prefix))
 		if err != nil {
 			return errorResult(call.InvocationID, err), nil
 		}
 		listing = prefix + "\n" + strings.Join(page, "\n")
-		if actualEnd < len(names) {
-			listing += "\n\n" + directoryContinuation(args.Offset, actualEnd, len(names))
+		if actualEnd < total {
+			listing += "\n\n" + directoryContinuation(args.Offset, actualEnd, total)
 		}
 	}
 	result := textResult(call.InvocationID, listing)
@@ -135,20 +197,39 @@ func readDirectory(call runtime.CapabilityCall, args arguments) (runtime.Capabil
 	return result, nil
 }
 
+// maxStringHeap keeps the lexicographically smallest K directory entry names in O(K) memory.
+type maxStringHeap []string
+
+func (h maxStringHeap) Len() int           { return len(h) }
+func (h maxStringHeap) Less(i, j int) bool { return h[i] > h[j] }
+func (h maxStringHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *maxStringHeap) Push(x any)        { *h = append(*h, x.(string)) }
+func (h *maxStringHeap) Pop() any {
+	old := *h
+	n := len(old)
+	item := old[n-1]
+	*h = old[:n-1]
+	return item
+}
+
 // directoryPage collects the entries that fit in one response and reports the last entry shown.
 // An entry that overflows the bound on its own is an error, not a silently empty page.
 func directoryPage(names []string, offset, limit, prefixBytes int) ([]string, int, error) {
+	return directoryPageWithTotal(names, len(names), offset, limit, prefixBytes)
+}
+
+func directoryPageWithTotal(names []string, total, offset, limit, prefixBytes int) ([]string, int, error) {
 	start := offset - 1
 	end := min(len(names), start+limit)
-	page := make([]string, 0, end-start)
+	page := make([]string, 0, max(0, end-start))
 	actualEnd := start
 	entriesBytes := 0
 	for index := start; index < end; index++ {
 		candidateEnd := index + 1
 		entryBytes := 1 + len(names[index])
 		candidateBytes := prefixBytes + entriesBytes + entryBytes
-		if candidateEnd < len(names) {
-			candidateBytes += 2 + len(directoryContinuation(offset, candidateEnd, len(names)))
+		if candidateEnd < total {
+			candidateBytes += 2 + len(directoryContinuation(offset, candidateEnd, total))
 		}
 		if candidateBytes > maxDirectoryResponseBytes {
 			if index == start {
@@ -196,12 +277,18 @@ func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, 
 			return readOutputLimitError(call, size), nil
 		}
 		// The file can grow after Stat, so bound the read itself as well.
-		data, err := readAllAndClose(file, imagescaler.MaxInputBytes+1)
+		readLimit := imagescaler.MaxInputBytes + 1
+		if tier == imagescaler.Original && call.MaxOutputBytes > 0 && call.MaxOutputBytes < imagescaler.MaxInputBytes {
+			readLimit = call.MaxOutputBytes + 1
+		}
+		data, err := readAllAndClose(file, readLimit)
 		if err != nil {
 			return errorResult(call.InvocationID, err), nil
 		}
-		if size := int64(len(data)); size > imagescaler.MaxInputBytes {
-			return imageInputLimitError(call, size), nil
+		if actualSize := int64(len(data)); actualSize > imagescaler.MaxInputBytes {
+			return imageInputLimitError(call, actualSize), nil
+		} else if tier == imagescaler.Original && exceedsReadOutputLimit(call, actualSize) {
+			return readOutputLimitError(call, actualSize), nil
 		}
 		return readImage(ctx, call, imageType, tier, data)
 	}
@@ -210,9 +297,15 @@ func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, 
 		return readOutputLimitError(call, size), nil
 	}
 	if mediaType != "" {
-		data, err := readAllAndClose(file, 0)
+		// The file can grow after Stat, so bound the read by the tool output budget + 1 byte.
+		data, err := readAllAndClose(file, mediaReadLimit(call))
 		if err != nil {
 			return errorResult(call.InvocationID, err), nil
+		}
+		if actualSize := int64(len(data)); exceedsReadOutputLimit(call, actualSize) {
+			return readOutputLimitError(call, actualSize), nil
+		} else if call.MaxOutputBytes <= 0 && actualSize > defaultMediaReadLimit {
+			return errorResult(call.InvocationID, rejectInput(fmt.Sprintf("File exceeds the %d MiB media read limit.", defaultMediaReadLimit/(1<<20)))), nil
 		}
 		return readMedia(call, args.Path, mediaType, data)
 	}
@@ -233,6 +326,16 @@ func exceedsReadOutputLimit(call runtime.CapabilityCall, size int64) bool {
 	return call.MaxOutputBytes > 0 && size > call.MaxOutputBytes
 }
 
+func mediaReadLimit(call runtime.CapabilityCall) int64 {
+	if call.MaxOutputBytes <= 0 {
+		return defaultMediaReadLimit + 1
+	}
+	if call.MaxOutputBytes == math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return call.MaxOutputBytes + 1
+}
+
 func readOutputLimitError(call runtime.CapabilityCall, size int64) runtime.CapabilityResult {
 	message := fmt.Sprintf("File is %s MiB, which exceeds the tool output size limit of %d MiB. The file was not read. Use a smaller file, for example by converting or splitting it with bash, or ask the user to raise the limit in system settings.", formatMiB(size, call.MaxOutputBytes), call.MaxOutputBytes/(1<<20))
 	return codedErrorResult(call.InvocationID, "INVALID_ARGUMENT", message)
@@ -249,11 +352,11 @@ func readAllAndClose(file *os.File, limit int64) ([]byte, error) {
 		file.Close()
 		return nil, err
 	}
-	var input io.Reader = file
-	if limit > 0 {
-		input = io.LimitReader(file, limit)
+	var sizeHint int64
+	if info, err := file.Stat(); err == nil && info.Size() > 0 {
+		sizeHint = info.Size()
 	}
-	data, readErr := io.ReadAll(input)
+	data, readErr := readBoundedStream(file, sizeHint, limit)
 	closeErr := file.Close()
 	if readErr != nil {
 		return nil, readErr

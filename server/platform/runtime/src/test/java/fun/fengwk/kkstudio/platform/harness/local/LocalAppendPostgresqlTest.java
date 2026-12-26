@@ -68,6 +68,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -364,22 +365,34 @@ class LocalAppendPostgresqlTest {
               }
               return snapshot("");
             });
-    var worker = new LocalTurnWorker(ignored -> Optional.of(connection), journal);
-    for (int index = 0; index < 2; index++) {
-      worker.accept(claim);
-      store.transaction(
-          tx -> {
-            tx.threads().lock(seed.threadId()).orElseThrow();
-            tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, run), environment);
-            return null;
-          });
-      claim =
-          store.transaction(
-              tx ->
-                  tx.work()
-                      .claimNext(
-                          LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
-                      .orElseThrow());
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    try {
+      var worker =
+          new LocalTurnWorker(
+              store,
+              ignored -> Optional.of(connection),
+              journal,
+              () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+              scheduler,
+              Runnable::run);
+      for (int index = 0; index < 2; index++) {
+        worker.accept(claim);
+        store.transaction(
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, run), environment);
+              return null;
+            });
+        claim =
+            store.transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(
+                            LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                        .orElseThrow());
+      }
+    } finally {
+      scheduler.shutdownNow();
     }
     assertEquals(List.of("steer:1", "steer:2"), sent);
     assertNull(journal.reserveSteer(claim, route, snapshot("")));

@@ -2,7 +2,9 @@ package capability
 
 import (
 	"context"
+	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,4 +164,201 @@ func readCapabilityHandshake(t *testing.T, ctx context.Context, stream *mux.Stre
 	if err := ctx.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestHostSendLocalCancelDoesNotResetCapabilitiesStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	studioSession, daemonSession := capabilityTestSessions(t, ctx)
+	studio, err := studioSession.OpenStream(ctx, "capabilities", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daemon, err := daemonSession.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	host, err := NewHost([]Registration{{Name: "tool", Version: 1, Tool: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeCtx, cancelRoute := context.WithCancel(ctx)
+	defer cancelRoute()
+	go host.Route(routeCtx, daemon, capabilityTestEnvironmentID, nil, nil, nil)
+
+	readCapabilityHandshake(t, ctx, studio, &protocol.CapabilityHandshake{})
+	selection, err := proto.Marshal(&protocol.CapabilityHandshake{Body: &protocol.CapabilityHandshake_Selection{
+		Selection: &protocol.CapabilitySelection{Enabled: []string{"tool"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.WriteFrame(studio, selection); err != nil {
+		t.Fatal(err)
+	}
+	readCapabilityHandshake(t, ctx, studio, &protocol.CapabilityHandshake{})
+	<-host.Negotiated()
+
+	makeEnvelope := func(id, tag string) *protocol.Envelope {
+		msg := tag + ":" + strings.Repeat("z", 4000-len(tag)-1)
+		return &protocol.Envelope{
+			MessageType:   protocol.MessageType_FAILED,
+			EnvironmentId: proto.String(capabilityTestEnvironmentID),
+			InvocationId:  proto.String(id),
+			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(msg)}},
+		}
+	}
+
+	const prefillFrames = 64
+	for i := range prefillFrames {
+		if err := host.Send(ctx, makeEnvelope("prefill-id", "prefill")); err != nil {
+			t.Fatalf("prefill send %d failed: %v", i, err)
+		}
+	}
+
+	// Next 4 KiB frame blocks mid-write on flow control; short caller context expires mid-write.
+	blocked := makeEnvelope("blocked-id", "blocked")
+	shortCtx, stopShort := context.WithTimeout(ctx, 60*time.Millisecond)
+	defer stopShort()
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- host.Send(shortCtx, blocked)
+	}()
+
+	select {
+	case err := <-firstDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("first Send error = %v; want DeadlineExceeded", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("first Send did not return promptly at caller deadline")
+	}
+
+	if err := daemon.Context().Err(); err != nil {
+		t.Fatalf("capabilities stream reset after local Send timeout: %v", err)
+	}
+
+	// Concurrent caller timing out while waiting for writeMu must return DeadlineExceeded without resetting.
+	waiterCtx, stopWaiter := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer stopWaiter()
+	if err := host.Send(waiterCtx, makeEnvelope("waiter-id", "waiter")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting Send error = %v; want DeadlineExceeded", err)
+	}
+	if err := daemon.Context().Err(); err != nil {
+		t.Fatalf("capabilities stream reset after waiting Send timeout: %v", err)
+	}
+
+	// Peer drains all frames; blocked frame must arrive intact.
+	readEnvelope := func() *protocol.Envelope {
+		t.Helper()
+		raw, err := protocol.ReadFrame(studio)
+		if err != nil {
+			t.Fatalf("ReadFrame failed: %v", err)
+		}
+		env, err := protocol.UnmarshalEnvelope(raw)
+		if err != nil {
+			t.Fatalf("UnmarshalEnvelope failed: %v", err)
+		}
+		return env
+	}
+	for range prefillFrames {
+		readEnvelope()
+	}
+	if got := readEnvelope(); !proto.Equal(got, blocked) {
+		t.Fatalf("blocked frame corrupted on capabilities stream")
+	}
+
+	followUp := makeEnvelope("after-id", "after")
+	if err := host.Send(ctx, followUp); err != nil {
+		t.Fatalf("subsequent Send failed: %v", err)
+	}
+	if got := readEnvelope(); !proto.Equal(got, followUp) {
+		t.Fatalf("follow-up frame mismatch")
+	}
+}
+
+func TestHostSendConnectionFailureAndWriteTimeoutTerminateStream(t *testing.T) {
+	makeEnvelope := func(id string) *protocol.Envelope {
+		return &protocol.Envelope{
+			MessageType:   protocol.MessageType_FAILED,
+			EnvironmentId: proto.String(capabilityTestEnvironmentID),
+			InvocationId:  proto.String(id),
+			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(strings.Repeat("w", 4000))}},
+		}
+	}
+
+	setup := func(t *testing.T, ctx context.Context, writeTimeout time.Duration) (*Host, *mux.Stream, context.CancelFunc) {
+		t.Helper()
+		studioSession, daemonSession := capabilityTestSessions(t, ctx)
+		studio, err := studioSession.OpenStream(ctx, "capabilities", nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		daemon, err := daemonSession.AcceptStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, err := NewHost([]Registration{{Name: "tool", Version: 1, Tool: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host.writeTimeout = writeTimeout
+		routeCtx, cancelRoute := context.WithCancel(ctx)
+		go host.Route(routeCtx, daemon, capabilityTestEnvironmentID, nil, nil, nil)
+		readCapabilityHandshake(t, ctx, studio, &protocol.CapabilityHandshake{})
+		selection, err := proto.Marshal(&protocol.CapabilityHandshake{Body: &protocol.CapabilityHandshake_Selection{
+			Selection: &protocol.CapabilitySelection{Enabled: []string{"tool"}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := protocol.WriteFrame(studio, selection); err != nil {
+			t.Fatal(err)
+		}
+		readCapabilityHandshake(t, ctx, studio, &protocol.CapabilityHandshake{})
+		<-host.Negotiated()
+		for i := range 64 {
+			if err := host.Send(ctx, makeEnvelope("prefill")); err != nil {
+				t.Fatalf("prefill %d: %v", i, err)
+			}
+		}
+		return host, daemon, cancelRoute
+	}
+
+	t.Run("connection-level write timeout resets wedged stream", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		host, daemon, cancelRoute := setup(t, ctx, 120*time.Millisecond)
+		defer cancelRoute()
+		if err := host.Send(ctx, makeEnvelope("wedged")); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("wedged Send error = %v; want DeadlineExceeded", err)
+		}
+		if daemon.Context().Err() == nil {
+			t.Fatal("wedged capabilities stream was not reset after connection write timeout")
+		}
+	})
+
+	t.Run("route context cancel terminates blocked write", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		host, daemon, cancelRoute := setup(t, ctx, 0)
+		done := make(chan error, 1)
+		go func() {
+			done <- host.Send(ctx, makeEnvelope("blocked"))
+		}()
+		time.Sleep(40 * time.Millisecond)
+		cancelRoute()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("blocked Send unexpectedly succeeded after route cancel")
+			}
+		case <-ctx.Done():
+			t.Fatal("blocked Send did not unblock after route cancel")
+		}
+		if daemon.Context().Err() == nil {
+			t.Fatal("capabilities stream was not reset after route cancel")
+		}
+	})
 }

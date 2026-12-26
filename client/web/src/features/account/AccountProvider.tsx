@@ -5,6 +5,7 @@ import { sessionExpiry } from '@/shared/api/session-expiry'
 import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import type { ApplicationEventChannelFactory } from '@/platform/app-events/channel'
+import { daemonConnections } from '@/platform/mux/daemon-connections'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { PageLoading } from '@/shared/ui/feedback/PageLoading'
@@ -23,7 +24,14 @@ function readAccount(signal?: AbortSignal) {
   return request('GET /api/auth/me', {}, { signal })
 }
 
-export function AccountProvider({ children, channelFactory }: PropsWithChildren<{ channelFactory?: ApplicationEventChannelFactory }>) {
+export function AccountProvider({
+  children,
+  channelFactory,
+  onClearSession,
+}: PropsWithChildren<{
+  channelFactory?: ApplicationEventChannelFactory
+  onClearSession?: () => void
+}>) {
   const cache = useQueryClient()
   const [session, setSession] = useState<Session>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -34,6 +42,7 @@ export function AccountProvider({ children, channelFactory }: PropsWithChildren<
 
   useEffect(() => {
     function expire() {
+      daemonConnections.closeAll()
       setSession((current) => current.kind === 'ready' ? { kind: 'expired', user: current.user } : current)
     }
     sessionExpiry.addEventListener('expired', expire)
@@ -57,7 +66,9 @@ export function AccountProvider({ children, channelFactory }: PropsWithChildren<
   }, [attempt])
 
   function clearSession() {
+    daemonConnections.closeAll()
     cache.clear()
+    onClearSession?.()
     setSession({ kind: 'signed-out' })
   }
 
@@ -65,6 +76,7 @@ export function AccountProvider({ children, channelFactory }: PropsWithChildren<
     try {
       const account = await readAccount()
       if (lastSignedInUserIdRef.current !== null && lastSignedInUserIdRef.current !== account.id) {
+        daemonConnections.closeAll()
         window.location.reload()
         return
       }
@@ -80,6 +92,7 @@ export function AccountProvider({ children, channelFactory }: PropsWithChildren<
     await request('POST /api/auth/login', { body: { username, password } })
     const account = await readAccount()
     if (lastSignedInUserIdRef.current !== null && lastSignedInUserIdRef.current !== account.id) {
+      daemonConnections.closeAll()
       window.location.reload()
       return
     }

@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
@@ -63,11 +64,20 @@ func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envel
 	for _, operation := range query.Operations {
 		result.Receipts = append(result.Receipts, receiptForOperation(exec, temporary, operation, settleIDs[operation.GetOperationId()]))
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	replyTimeout := c.receiptReplyTimeout
+	if replyTimeout <= 0 {
+		replyTimeout = 2 * time.Second
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
-	return c.SendBusiness(ctx, &protocol.Envelope{
+	err := c.SendBusiness(sendCtx, &protocol.Envelope{
 		EnvironmentId: &c.environmentID,
 		MessageType:   protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT,
 		Payload:       &protocol.Envelope_EnvOperationReceiptResult{EnvOperationReceiptResult: result},
 	})
+	if err != nil && ctx.Err() == nil && sendCtx.Err() != nil {
+		slog.Warn("Env operation receipt reply timed out", "requestId", query.GetRequestId(), "error", err)
+		return nil
+	}
+	return err
 }

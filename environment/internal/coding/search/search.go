@@ -1,25 +1,33 @@
-// Package search is the in-process file search used by fs.find-files and fs.grep. File discovery and
-// content matching are parallel; every externally visible output is path sorted.
+// Package search is the in-process file search used by fs.find-files and fs.grep. Traversal and
+// matching stream in deterministic path order under bounded memory budgets.
 package search
 
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
+	"strings"
 )
 
 // SearchOutcome contains deterministic results and the reason an incomplete scan stopped.
 type SearchOutcome struct {
 	BinaryCount        int
 	TooLarge           []string
+	TooLargeCount      int
 	Results            []string
+	ResultCount        int
 	Skipped            []string
+	SkippedCount       int
 	Rejected           []string
 	RejectedCount      int
 	IgnoreSkipped      []string
 	IgnoreSkippedCount int
 	Incomplete         bool
 	StopReason         string
+	BudgetReason       string
 	LimitReached       bool
 }
 
@@ -48,83 +56,184 @@ func (e *PatternError) Unwrap() error { return e.Err }
 
 // FindContext returns available paths when a deadline expires and a cancellation error when canceled.
 func FindContext(ctx context.Context, root, glob string, limit int) (SearchOutcome, error) {
-	discovered, err := findWithContext(ctx, root, glob, limit)
+	var results []string
+	outcome, err := FindStream(ctx, root, glob, limit, func(rel string) error {
+		results = append(results, rel)
+		return nil
+	})
 	if err != nil {
 		return SearchOutcome{}, err
 	}
-	outcome := SearchOutcome{
-		Results:            discovered.files,
-		Skipped:            discovered.skipped,
-		IgnoreSkipped:      discovered.ignored,
-		IgnoreSkippedCount: discovered.ignoredCount,
-		LimitReached:       discovered.limitReached,
-		Incomplete:         discovered.timedOut,
+	outcome.Results = results
+	return outcome, nil
+}
+
+// FindStream streams matched paths in deterministic path order directly to emit without retaining
+// all discovered files in memory.
+func FindStream(ctx context.Context, root, glob string, limit int, emit func(string) error) (SearchOutcome, error) {
+	return findStreamWithReader(ctx, root, glob, limit, defaultDirReader, emit)
+}
+
+func findStreamWithReader(ctx context.Context, root, glob string, limit int, readDir dirBatchReader, emit func(string) error) (SearchOutcome, error) {
+	if limit < 0 {
+		return SearchOutcome{}, errors.New("limit cannot be negative")
 	}
+	var outcome SearchOutcome
+	emitted := 0
+	var emitErr error
+	walkOutcome, err := walkOrdered(ctx, root, glob, readDir, func(rel string) (bool, error) {
+		if limit > 0 && emitted >= limit {
+			outcome.LimitReached = true
+			return true, nil
+		}
+		if emit != nil {
+			if err := emit(rel); err != nil {
+				emitErr = err
+				return true, err
+			}
+		}
+		emitted++
+		return false, nil
+	})
+	if emitErr != nil {
+		return SearchOutcome{}, emitErr
+	}
+	if err != nil {
+		return SearchOutcome{}, err
+	}
+	outcome.ResultCount = emitted
+	outcome.Skipped = walkOutcome.skipped
+	outcome.SkippedCount = walkOutcome.skippedCount
+	outcome.IgnoreSkipped = walkOutcome.ignored
+	outcome.IgnoreSkippedCount = walkOutcome.ignoredCount
 	switch {
-	case discovered.timedOut:
+	case walkOutcome.timedOut:
+		outcome.Incomplete = true
 		outcome.StopReason = "TIMED_OUT"
-	case discovered.limitReached:
+	case walkOutcome.budgetReason != "":
+		outcome.Incomplete = true
+		outcome.StopReason = "BUDGET_EXCEEDED"
+		outcome.BudgetReason = walkOutcome.budgetReason
+	case outcome.LimitReached:
 		outcome.StopReason = "LIMIT"
 	}
 	return outcome, nil
 }
 
-// GrepContextWithReadLease holds each file's host lease while loading its bytes.
+// GrepContextWithReadLease holds each file's host lease while scanning its contents.
 func GrepContextWithReadLease(ctx context.Context, root, pattern string, literal, ignoreCase bool, glob string, limit int, acquire func(string) (func(), error)) (SearchOutcome, error) {
-	return grepContextWithReader(ctx, root, pattern, literal, ignoreCase, glob, limit, func(ctx context.Context, path string) ([]byte, func(), bool, error) {
-		release, err := acquire(path)
-		if err != nil {
-			return nil, func() {}, false, err
-		}
-		defer release()
-		return readPooledContext(ctx, path)
+	var results []string
+	outcome, err := GrepStreamWithReadLease(ctx, root, pattern, literal, ignoreCase, glob, limit, acquire, func(record string) error {
+		results = append(results, record)
+		return nil
 	})
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Results = results
+	return outcome, nil
+}
+
+// GrepStreamWithReadLease streams matching records in deterministic path order directly to emit,
+// holding each file's read lease while opening and reading it.
+func GrepStreamWithReadLease(ctx context.Context, root, pattern string, literal, ignoreCase bool, glob string, limit int, acquire func(string) (func(), error), emit func(string) error) (SearchOutcome, error) {
+	if limit < 0 {
+		return SearchOutcome{}, errors.New("limit cannot be negative")
+	}
+	spec, err := compilePattern(pattern, literal, ignoreCase)
+	if err != nil {
+		return SearchOutcome{}, err
+	}
+	resolved, err := resolveSearchRoot(root)
+	if err != nil {
+		return SearchOutcome{}, err
+	}
+	if resolved.isGitMetadata {
+		return SearchOutcome{}, nil
+	}
+	scan := &grepScan{
+		ctx:        ctx,
+		spec:       spec,
+		acquire:    acquire,
+		root:       resolved.path,
+		directFile: !resolved.isDir,
+		limit:      limit,
+		emit:       emit,
+	}
+	return scan.run(root, glob)
 }
 
 // fileReader returns the bytes of one file together with the release for them, and reports a
 // read that stopped at the deadline.
 type fileReader func(ctx context.Context, path string) (data []byte, release func(), timedOut bool, err error)
 
-// grepContextWithReader scans the discovered files in order and never opens a later file after
-// reaching limit.
+// grepContextWithReader scans discovered files in deterministic order through a test fileReader
+// and never opens a later file after reaching limit.
 func grepContextWithReader(ctx context.Context, root, pattern string, literal, ignoreCase bool, glob string, limit int, read fileReader) (SearchOutcome, error) {
 	if limit < 0 {
 		return SearchOutcome{}, errors.New("limit cannot be negative")
-	}
-	discovered, err := findWithContext(ctx, root, glob, 0)
-	if err != nil {
-		return SearchOutcome{}, err
 	}
 	spec, err := compilePattern(pattern, literal, ignoreCase)
 	if err != nil {
 		return SearchOutcome{}, err
 	}
-	root, directFile, err := resolveGrepRoot(root)
+	resolved, err := resolveSearchRoot(root)
 	if err != nil {
 		return SearchOutcome{}, err
 	}
+	if resolved.isGitMetadata {
+		return SearchOutcome{}, nil
+	}
+	var results []string
 	scan := &grepScan{
 		ctx:        ctx,
 		spec:       spec,
 		read:       read,
-		root:       root,
-		directFile: directFile,
+		root:       resolved.path,
+		directFile: !resolved.isDir,
 		limit:      limit,
-		outcome:    SearchOutcome{Skipped: discovered.skipped, IgnoreSkipped: discovered.ignored, IgnoreSkippedCount: discovered.ignoredCount, Incomplete: discovered.timedOut},
+		emit: func(record string) error {
+			results = append(results, record)
+			return nil
+		},
 	}
-	if discovered.timedOut {
-		scan.outcome.StopReason = "TIMED_OUT"
+	outcome, err := scan.run(root, glob)
+	outcome.Results = results
+	return outcome, err
+}
+
+// addBoundedPath records one unsearched path, incrementing total count while retaining at most
+// maxHintPaths smallest entries in sorted order.
+func addBoundedPath(paths *[]string, count *int, path string, less func(a, b string) bool) {
+	*count++
+	current := *paths
+	if len(current) >= maxHintPaths && !less(path, current[maxHintPaths-1]) {
+		return
 	}
-	for _, rel := range discovered.files {
-		stop, scanErr := scan.scanFile(rel)
-		if scanErr != nil {
-			return scan.outcome, scanErr
-		}
-		if stop {
-			break
-		}
+	idx := sort.Search(len(current), func(i int) bool { return !less(current[i], path) })
+	if len(current) < maxHintPaths {
+		current = append(current, "")
 	}
-	return scan.outcome, nil
+	copy(current[idx+1:], current[idx:])
+	current[idx] = path
+	*paths = current
+}
+
+// resolveGrepRoot returns the physical search root and reports whether it names a file rather
+// than a directory.
+func resolveGrepRoot(root string) (string, bool, error) {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return "", false, err
+	}
+	if absolute, err = filepath.EvalSymlinks(absolute); err != nil {
+		return "", false, err
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return "", false, err
+	}
+	return absolute, !info.IsDir(), nil
 }
 
 // patternSpec is one compiled grep pattern: the regular expression plus the literal fragment that
@@ -163,3 +272,5 @@ func compilePattern(pattern string, literal, ignoreCase bool) (patternSpec, erro
 	}
 	return spec, nil
 }
+
+func stringLess(a, b string) bool { return strings.Compare(a, b) < 0 }

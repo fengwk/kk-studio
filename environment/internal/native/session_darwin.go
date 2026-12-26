@@ -100,3 +100,9 @@ func darwinProcessMembersWithAPI(api darwinProcessAPI) ([]sessionMember, error) 
 }
 
 func enableChildSubreaper() error { return nil }
+
+type linuxOwnedScope struct{}
+
+func (p *posixProcess) convergeLinuxScope(context.Context, time.Duration) error { return nil }
+
+func (p *posixProcess) convergeOwnedAdoptedChildren(context.Context, time.Duration) error { return nil }

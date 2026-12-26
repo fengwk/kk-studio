@@ -15,7 +15,12 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/textcodec"
 )
 
-const staleWriteReviewMessage = "File changed since review; nothing was written. Review a new change before approving it."
+const (
+	staleWriteReviewMessage = "File changed since review; nothing was written. Review a new change before approving it."
+	// maxMutationFileBytes caps whole-file reads in fs.write and fs.edit, matching textcodec's
+	// declared-encoding whole-file decode ceiling so oversized files cannot exhaust daemon memory.
+	maxMutationFileBytes int64 = 64 << 20
+)
 
 type ExpectedFile struct {
 	Path   string
@@ -101,7 +106,7 @@ func planWrite(path, content string, expected *ExpectedFile, source *os.File) (p
 	replacements := 0
 	if exists {
 		var err error
-		if original, err = io.ReadAll(source); err != nil {
+		if original, err = readBoundedMutationFile(source, "write"); err != nil {
 			return pendingWrite{}, err
 		}
 		if expected != nil && expected.SHA256 != sha256Hex(original) {
@@ -117,8 +122,11 @@ func planWrite(path, content string, expected *ExpectedFile, source *os.File) (p
 	if err != nil {
 		return pendingWrite{}, err
 	}
-	diff, err := numberedDiff(string(decoded), written.text)
+	diff, err := numberedDiffWithBudget(string(decoded), written.text, maxReviewBytes)
 	if err != nil {
+		if errors.Is(err, errDiffBudgetExceeded) {
+			return pendingWrite{}, reviewBudgetExceededError("write")
+		}
 		return pendingWrite{}, unchangedFileError(err)
 	}
 	review := WriteReview{Path: path, Diff: diff, NewFile: !exists}
@@ -133,12 +141,77 @@ func planWrite(path, content string, expected *ExpectedFile, source *os.File) (p
 	return pendingWrite{review: review, bytes: written.bytes}, nil
 }
 
+// readBoundedMutationFile enforces both a Stat pre-check and a read-time limit so files that
+// exceed maxMutationFileBytes (or grow after Stat) are rejected before reading unbounded bytes.
+func readBoundedMutationFile(file *os.File, tool string) ([]byte, error) {
+	var sizeHint int64
+	if info, err := file.Stat(); err == nil {
+		if info.Size() > maxMutationFileBytes {
+			return nil, rejectInput(fmt.Sprintf("File exceeds the %d MiB size limit for %s; use a smaller file or modify it with bash.", maxMutationFileBytes/(1<<20), tool))
+		}
+		sizeHint = info.Size()
+	}
+	data, err := readBoundedStream(file, sizeHint, maxMutationFileBytes+1)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxMutationFileBytes {
+		return nil, rejectInput(fmt.Sprintf("File exceeds the %d MiB size limit for %s; use a smaller file or modify it with bash.", maxMutationFileBytes/(1<<20), tool))
+	}
+	return data, nil
+}
+
+// readBoundedStream reads up to limit bytes (when limit > 0), pre-sizing once from sizeHint
+// without bytes.Buffer.ReadFrom's trailing MinRead doubling on EOF.
+func readBoundedStream(r io.Reader, sizeHint, limit int64) ([]byte, error) {
+	if limit > 0 {
+		r = io.LimitReader(r, limit)
+	}
+	capacity := int64(512)
+	if sizeHint > capacity {
+		capacity = sizeHint + 1
+	}
+	if limit > 0 && capacity > limit {
+		capacity = limit
+	}
+	buf := make([]byte, 0, int(capacity))
+	for {
+		if len(buf) == cap(buf) {
+			if limit > 0 && int64(len(buf)) >= limit {
+				return buf, nil
+			}
+			next := cap(buf) * 2
+			if next < 512 {
+				next = 512
+			}
+			if limit > 0 && int64(next) > limit {
+				next = int(limit)
+			}
+			grown := make([]byte, len(buf), next)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return buf, nil
+			}
+			return nil, err
+		}
+	}
+}
+
+func reviewBudgetExceededError(tool string) error {
+	return rejectInput(fmt.Sprintf("Complete %s diff exceeds the review transport limit; split the change into several smaller %s calls.", tool, tool))
+}
+
 // checkReviewBudget refuses a review that cannot travel in one result frame, so the refusal happens
 // before the target is touched.
 func checkReviewBudget(tool string, review any) error {
 	details := mustJSON(map[string]any{tool + "Review": review})
 	if len(details) > maxReviewBytes {
-		return rejectInput(fmt.Sprintf("Complete %s diff exceeds the review transport limit; split the change into several smaller %s calls.", tool, tool))
+		return reviewBudgetExceededError(tool)
 	}
 	return nil
 }

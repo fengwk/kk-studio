@@ -224,14 +224,23 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         || typeof message.bindingEpoch !== 'string' || !hasExactKeys(message, ['type', 'viewId', 'bindingEpoch'])) return
       const iframe = element.querySelector('iframe')
       const url = iframe?.getAttribute('src')
-      const binding = latest.current.views[viewId]
+      const binding = latest.current.viewsRef?.current[viewId] ?? latest.current.views[viewId]
       if (!iframe?.contentWindow || event.source !== iframe.contentWindow
-        || url == null || binding?.entryUrl !== url || event.origin !== new URL(url).origin) return
+        || url == null || binding?.entryUrl !== url || binding.bindingEpoch !== message.bindingEpoch) return
+      let expectedOrigin: string
+      try {
+        const parsed = new URL(url)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return
+        expectedOrigin = parsed.origin
+      } catch {
+        return
+      }
+      if (event.origin !== expectedOrigin) return
       const epoch = message.bindingEpoch
       const ready = () => {
-        const binding = latest.current.views[viewId]
-        if (binding?.status === 'ready' && binding.environmentId === environmentId && !binding.closeInFlight
-          && binding.entryUrl === url && binding.bindingEpoch === epoch) {
+        const current = latest.current.viewsRef?.current[viewId] ?? latest.current.views[viewId]
+        if (current?.status === 'ready' && current.environmentId === environmentId && !current.closeInFlight
+          && current.entryUrl === url && current.bindingEpoch === epoch) {
           latest.current.handleWorkbenchReady(viewId, url, epoch)
         }
       }
@@ -284,21 +293,22 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   }, [force, forceStillValid])
 
   useLayoutEffect(() => {
+    const readView = () => latest.current.viewsRef?.current[viewId] ?? latest.current.views[viewId]
     async function close(): Promise<boolean> {
-      const binding = latest.current.views[viewId]
+      const binding = readView()
       if (binding == null) return true
       if (commandPending.current) return false
       commandPending.current = true
       try {
         const result = await latest.current.closeEnvironment(viewId, false)
-        if (result.ok || !result.requiresForceConfirmation || !isSameBinding(latest.current.views[viewId], binding)) {
+        if (result.ok || !result.requiresForceConfirmation || !isSameBinding(readView(), binding)) {
           return result.ok
         }
         const discard = await new Promise<boolean>((resolve) => {
           closeDecision.current = resolve
           setForce({ view: binding, unavailable: result.message === 'close-control-unavailable' })
         })
-        if (!discard || !isSameBinding(latest.current.views[viewId], binding)) return false
+        if (!discard || !isSameBinding(readView(), binding)) return false
         return (await latest.current.closeEnvironment(viewId, true)).ok
       } finally {
         commandPending.current = false
@@ -308,7 +318,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
     function onMessage(event: MessageEvent) {
       const message: unknown = event.data
       if (commandPending.current || !isRecord(message) || message.type !== 'kk-studio.ide.native-action') return
-      const binding = latest.current.views[viewId]
+      const binding = readView()
       if (
         binding?.status !== 'ready'
         || binding.environmentId !== environmentId
@@ -330,7 +340,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         commandPending.current = true
         setDirectoryError(null)
         void latest.current.changeDirectory(viewId, message.directory).then((result) => {
-          if (!result.ok && isSameBinding(latest.current.views[viewId], binding)) {
+          if (!result.ok && isSameBinding(readView(), binding)) {
             setDirectoryError({ view: binding, message: result.message })
           }
         }).finally(() => { commandPending.current = false })

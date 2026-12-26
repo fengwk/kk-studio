@@ -1384,7 +1384,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   /**
    * 测试意图：真实 Spring 上下文必须装配由 {@code JdbcConnectionDetails} 派生的 PostgreSQL 操作锁（不是测试替身），并且该 bean 的
-   * 会话锁语义在容器内真实生效。
+   * 会话锁语义与有界并发物理连接准入在容器内真实生效。
    */
   @Test
   void uploadOperationLockIsWiredToRealPostgresSessions() {
@@ -1397,6 +1397,29 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     try (StorageUploadOperationLock.Handle again =
         storageUploadOperationLock.tryAcquire(uploadId)) {
       assertNotNull(again, "closing the handle must release the session lock");
+    }
+
+    int limit = StorageUploadOperationLock.DEFAULT_MAX_CONCURRENT_CONNECTIONS;
+    long salt = UUID.randomUUID().getMostSignificantBits();
+    List<StorageUploadOperationLock.Handle> heldHandles = new ArrayList<>(limit);
+    try {
+      for (int i = 0; i < limit; i++) {
+        StorageUploadOperationLock.Handle handle =
+            storageUploadOperationLock.tryAcquire(new UUID(salt, i));
+        assertNotNull(handle, "wired bean must admit up to default concurrent lock limit");
+        heldHandles.add(handle);
+      }
+      assertNull(
+          storageUploadOperationLock.tryAcquire(new UUID(salt, limit)),
+          "wired bean must reject tryAcquire once bounded lock connections are saturated");
+    } finally {
+      for (StorageUploadOperationLock.Handle handle : heldHandles) {
+        handle.close();
+      }
+    }
+    try (StorageUploadOperationLock.Handle recovered =
+        storageUploadOperationLock.tryAcquire(new UUID(salt, limit))) {
+      assertNotNull(recovered, "closing handles must restore wired bean admission capacity");
     }
   }
 

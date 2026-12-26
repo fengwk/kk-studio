@@ -136,14 +136,20 @@ public class HarnessRuntimeConfiguration {
       RealtimeEventSink realtime,
       LocalLaunchPreparation preparation,
       EnvironmentDaemonServer daemon,
-      ObjectProvider<DriverRegistry> drivers) {
+      ObjectProvider<DriverRegistry> drivers,
+      Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
+      @Qualifier("harnessProcessorScheduler") ScheduledExecutorService scheduler,
+      @Qualifier("harnessHeartbeatWorkerExecutor") Executor heartbeatWorker) {
     return PostgresqlLocalTurnJournal.driver(
         store,
         nodeInstanceId,
         realtime,
         new DaemonLocalTurnGateway(daemon::localTurn),
         preparation,
-        drivers::getObject);
+        drivers::getObject,
+        processorLeaseConfigProvider,
+        scheduler,
+        heartbeatWorker);
   }
 
   /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
