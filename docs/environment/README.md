@@ -91,7 +91,7 @@ block-beta
 这一层记录当前连接可用的能力、正在运行的调用，以及重连后需要核对的本地状态：
 
 - **能力与会话**：`capability`（能力注册与版本协商）、`runtime`（会话协调、热配置与调用取消/对账）与 `protocol`（生成的 Protobuf 线协议）。
-- **专用子系统与运维**：`localagent`（原生 Agent 桥接、回合账本与退出证据）、`skillstore`（校验技能包、替换和清理卡片上的技能）、`temp`（工作区受管临时文件与配额回收）、`update`（受管在线升级）、`card`（环境卡片目录与双锁）与 `config`（本地配置校验与发行版本）。
+- **专用子系统与运维**：`localagent`（监管 [Node 桥接进程](../../environment/localagent-bridge/README.md)、管理回合账本与退出证据）、`skillstore`（校验技能包、替换和清理卡片上的技能）、`temp`（工作区受管临时文件与配额回收）、`update`（受管在线升级）、`card`（环境卡片目录与双锁）与 `config`（本地配置校验与发行版本）。
 
 ### L1 · 零内部依赖基础库
 
@@ -102,6 +102,7 @@ block-beta
 ## 关键架构约束
 
 - **Go 包分层**：L4–L2 可以依赖同层或更低层，下层不得反向依赖上层。L1 不依赖本模块的 `internal` 包，唯一例外是互操作测试命令 `internal/mux/cmd/mux-interop` 对 `internal/mux` 的导入。子包按其 `internal` 一级包归层。仓库检查 [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 强制校验这些规则，拒绝未登记的 `internal` 一级包，不检查 `_test.go`。
+- **执行身份隔离**：Daemon 只给带执行身份的子进程注入本机调用句柄。句柄不是操作许可；本机服务检查能力状态，Server 复核转发请求的执行身份与资源权限。
 - **能力独立**：版本不兼容的能力不启用。单项能力配置校验失败时保留该项旧配置并报告错误，不影响其他能力。
 - **授权决策与执行分离**：Server 裁决权限并定期续期授权，Daemon 按本机单调时钟检查授权有效期，放行或中止对等流，开流时不回查 Server。
 

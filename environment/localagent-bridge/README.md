@@ -4,9 +4,12 @@ bridge 使用 Node 24 和 OAR 0.157.0，在独立原生进程范围内打开会�
 
 ## 输入与输出
 
-stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命令包含唯一的正整数 `id`；控制回执为 `result{id,outcome}`，不占用流序号。重复命令 ID 不会再次派发，并以 `ended` 结束执行。
+stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命令的 `id` 必须是本次运行内唯一的 JavaScript 安全正整数。控制回执 `result{id,outcome}` 不占用流序号。JSON、ID 或首命令格式错误以 `invalid_command` 结束；重复 ID 不再派发，以 `duplicate_command_id` 结束。stdin 提前关闭时按 `aborted` 结束。
 
-第一条命令是 `start` 或 `compact`，携带 `streamEpoch` 和 `plan`。plan 包含 `runtime`、绝对路径 `cwd`，以及 start 的 `input`。可选项为 `nativeSessionId`、`model`、`effort`、`launchArgs`、`nativeAgent`、`appendSystemPrompt`、`freshSessionPrefix`。仅首次打开原生会话，或恢复失败且允许回退时，将 `freshSessionPrefix` 与原始输入以两个换行拼接。输入已经派发后的失败不能回退或重发。
+第一条命令是 `start` 或 `compact`，携带 `streamEpoch` 和 `plan`。plan 包含 `runtime`、绝对路径 `cwd`，以及 start 的 `input`。可选项为 `nativeSessionId`、`model`、`effort`、`launchArgs`、`nativeAgent`、`appendSystemPrompt`、`freshSessionPrefix`。
+
+- 恢复必须返回请求的会话 ID。仅 `start` 指定了 `nativeSessionId` 且 `freshSessionPrefix` 为字符串时，恢复失败才尝试新建一次。新会话把非空前缀与输入用两个换行拼接。输入派发后不重发。会话未打开时首帧就是失败的 `ended`（`session_open_failed`）。
+- 仅 Claude 接受 `nativeAgent`，指定后 `launchArgs` 不能再含 `--agent` 或 `--agent=…`。运行时明确拒绝的非空启动参数或追加系统提示会导致打开失败。Factory 和 Grok 恢复会话时沿用会话保存的提示，不重复传入追加提示。
 
 控制命令为 `abort`、`steer{requestId,input}`、`stop_job{jobId}`、`answer{requestId,answer}`。等待期间通过 OAR `deliver` 投递追加输入；停止全部任务后才关闭会话。不支持的控制显式返回 `unsupported`；无法确认命令是否到达时返回 `unknown`，不自动重试。
 
@@ -31,7 +34,7 @@ stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命
 
 ## 后台任务与收敛
 
-OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`、`details.endedJobIds/outcomes`、`pi-base-job-result` 自定义消息的 `details.jobs[]`，以及 `setStatus` 的 `pi-base:jobs` 活动快照。不从正文推测任务事实。OAR `task_updated` 的终态先暂存，仍按存活处理；等待 `task_ended` 合并摘要后定稿，最多等待共享的 `graceMillis`（默认 5 秒）。停止任务或结束会话立即结清暂存，原生终态优先于取消、未知或超时兜底。pi-base 的停止工具可能先返回 `endedJobIds`、再投递带报告的结果；这些 ID 同样暂存合并。首次定稿的 COMPLETED/FAILED/TIMED_OUT 产生一次待消费回执，CANCELLED 不产生。重新运行清空报告、错误、活动和计数，重设开始时间；活动快照不能重开终态任务。活动快照必须是 v1 JSON、最多 8 KiB；格式错误忽略并仅诊断一次。
+OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`、`details.endedJobIds/outcomes`、`pi-base-job-result` 自定义消息的 `details.jobs[]`，以及 `setStatus` 的 `pi-base:jobs` 活动快照。不从正文推测任务事实。OAR `task_updated` 的终态先暂存，仍按存活处理；等待 `task_ended` 合并摘要后定稿，最多等待共享的 `graceMillis`（默认 5 秒）。停止任务或结束会话立即结清暂存，优先使用原生终态，而非推定取消、未知或超时。pi-base 的停止工具可能先返回 `endedJobIds`、再投递带报告的结果；这些 ID 同样暂存合并。首次定稿的 COMPLETED/FAILED/TIMED_OUT 产生一次待消费回执，CANCELLED 不产生。重新运行清空报告、错误、活动和计数，重设开始时间；活动快照不能重开终态任务。活动快照必须是 v1 JSON、最多 8 KiB；格式错误忽略并仅诊断一次。
 
 主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执或尚未生效的追加输入时，共用一个最多 5 秒的宽限；否则结束。`deliver` 尚未返回时暂停宽限计时。宽限内恢复原生回合或出现新步骤则继续执行；到期先关闭当前步骤，对已经接收的追加输入输出 `input` 帧，再结束；结果未知的输入不补发 `input`（控制回执保持 `unknown`）。新模型步骤消费回执，取消任务不产生待消费回执。仅等待后台任务时启用两小时无原生事件上限：进入等待时启动，每个原生事件重置，恢复执行时取消，再次等待重新计时；超时先逐项输出剩余任务的终态，再结束会话。运行中的工具和未答问卷没有此上限，由用户停止。时限可通过 `serve` 的测试选项注入。
 
@@ -41,9 +44,11 @@ OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`�
 
 `--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.157.0 源码确定：Claude 默认 `bypass`；pi RPC 为 `prompts_denied`；其他运行时或显式权限参数为 `native`。
 
+安装检查移除 `KK_IPC_ADDR` 和 `KK_EXECUTION_HANDLE`，只有打开原生会话才显式传入。未安装时报告 `installed:false`；可执行文件存在也要检查 `supported`。除 OAR 的版本要求外，pi、Antigravity 和 Qoder 排除预发布版；OpenCode 仅接受 1.x ≥ 1.18.30 或 2.x ≥ 2.0.27。探测时仅 Muse、Claude ≥ 2.1.274、Codex ≥ 0.107.0 在版本受支持时报告问卷能力。若 OAR 未声明支持追加输入，OpenCode 2.x ≥ 2.2.7 报告 `steer:handshake`，要以实际 `session` 帧为准。
+
 pi 的 `extension_ui_request` 只有 UI 请求 ID，没有工具调用 ID；OAR 对 select/confirm/input/editor 自动回复 `cancelled:true`。pi-base 权限拦截返回 `block:true,reason`，拒绝原因进入工具结果正文，没有专用的结构化权限原因。因此 bridge 不通过标题、正文或时间邻近关系猜测对应工具，也不伪造 `cancelled`；工具失败仍按原生 `isError` / OAR 结果展示。
 
-`--list-models <runtime> <cwd>` 查询模型，`--inventory <runtime> <cwd> <kind>` 查询原生目录。目录读取可能加载扩展或访问配置的服务，不能把它当作纯安装探测。
+`--list-models <runtime> <cwd>` 使用绝对工作目录查询模型，给 OAR 8 秒时限，结果为 `OK`（含 `models`）、`UNAUTHENTICATED` 或 `UNSUPPORTED`。`--inventory <runtime> <cwd> <kind>` 查询原生目录。目录读取可能加载扩展或访问配置的服务，不能把它当作纯安装探测。
 
 ## 构建与验证
 
