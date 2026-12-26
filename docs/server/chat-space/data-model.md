@@ -1,6 +1,6 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 8 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话和画布放在哪里，看目录项。排期定义与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 8 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
 ## 8 张表结构关系
 
@@ -23,7 +23,7 @@ block-beta
   block:tree["目录树（2 表）"]
     columns 2
     G["chat_space_group"]:::info
-    I["chat_space_item"]:::info
+    I["chat_space_session"]:::info
   end
 
   block:sched["定时排期（2 表）"]
@@ -46,7 +46,7 @@ block-beta
 | `chat_space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
 | `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
 | `chat_space_group` | `id`；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；名称唯一天然防重，无多余幂等列 |
-| `chat_space_item` | 生成列 `id = coalesce(session_id, canvas_id)`；会话/画布各全局唯一；同级 `position` 延迟唯一 | 会话与画布严格二选一；会话行必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`，画布行两者必空；可选保存创建幂等摘要 |
+| `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；每个任务只保留最近写入的 100 条。因归档或账号停用跳过的触发点不写行 |
 
@@ -109,18 +109,16 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_item`
+### `chat_space_session`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，生成列 | 领域对象 ID，与 Session 或 Canvas ID 相同 |
+| `session_id` | `uuid` | PK，FK `harness_session` | 会话 UUID，全局至多一条放置记录 |
 | `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间内的分组；为空表示根级 |
-| `position` | `integer` | `NOT NULL` | 分组内资源序列中从零开始的顺序 |
-| `session_id` | `uuid` | 可空，唯一，FK `harness_session` | Session 放置 ID，与 canvas_id 互斥 |
-| `canvas_id` | `uuid` | 可空，唯一，FK `canvas_document` | Canvas 放置 ID，与 session_id 互斥 |
-| `environment_id` | `uuid` | 可空，FK `environment` | Session 创建时绑定的环境；删除被引用的环境受限 |
-| `cwd` | `text` | 可空 | Session 创建时绑定的工作目录；路径一致性在发送事务校验 |
+| `position` | `integer` | `NOT NULL` | 分组内会话序列中从零开始的顺序 |
+| `environment_id` | `uuid` | `NOT NULL`，FK `environment` | Session 创建时绑定的环境；删除被引用的环境受限 |
+| `cwd` | `text` | `NOT NULL` | Session 创建时绑定的工作目录；路径一致性在发送事务校验 |
 | `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建该放置的账号 |
 | `request_hash` | `char(64)` | 可空 | 可选创建请求摘要，与 created_tree_version 成对保存 |
 | `created_tree_version` | `bigint` | 可空 | 创建请求首次提交后的树版本 |
@@ -170,7 +168,7 @@ block-beta
 
 - **`durable_work`**：有下次触发点的排期只在 `('SCHEDULE', schedule_id)` 行的 `available_at` 保存该时刻。账号停用、恢复或空间归档不改闹钟，到期时再判断能否提交。暂停或删除排期则在同一事务中删除任务行。
 - **`temp_upload`**：临时上传回执绑定空间、环境和工作目录。消费前必须在已有会话 ID 与新建会话请求摘要中二选一；消费后必须有会话 ID。空间和环境绑定由 `platform.temp` 校验；会话外键级联删除回执，过期扫描同时回收已消费与未消费的回执。
-- **`environment` 与 `agent`**：会话目录项引用环境，排期引用 Agent、目标环境或已有会话和分支，外键使用 `ON DELETE RESTRICT`。删除环境或 Agent 遇到历史引用时，所属模块回滚到 `SAVEPOINT` 后软删，保留引用并释放名称。
+- **`environment` 与 `agent`**：会话放置行引用环境，排期引用 Agent、目标环境或已有会话和分支，外键使用 `ON DELETE RESTRICT`。删除环境或 Agent 遇到历史引用时，所属模块回滚到 `SAVEPOINT` 后软删，保留引用并释放名称。
 
 ## 参考文档
 

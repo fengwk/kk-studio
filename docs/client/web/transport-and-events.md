@@ -19,7 +19,7 @@ flowchart TD
 
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
 - **前后端契约单一来源**：[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)（HTTP 路由与 DTO）和同目录 9 份 Protobuf 生成模块全部从服务端源码自动生成，并由仓库门禁守护不漂移。
-- **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源、技能库、系统上下文、存储与会话过期）。空间、画布、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB、Worker 流式 SHA-256 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
+- **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源、技能库、系统上下文、存储与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB、Worker 流式 SHA-256 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
 
 ## 单连接事件通道（`/ws/client`）
 
@@ -31,7 +31,7 @@ flowchart TD
   - `4000`（`reason = STUDIO_VERSION_CHANGED`）：停止重连并提示刷新页面加载新版本；
   - `4001`：触发锁屏重登；
   - `1002` / `1008`：协议或策略错误，停止自动重连。
-- **9 类资源与单资源故障隔离**：支持 5 类带 UUID 的资源（`thread`、`canvas`、`thread-tree`、`chat-space`、`chat-space-tree`）与 4 类全局提示（`actor-threads`、`interactions`、`environments`、`chat-spaces`）。无法定位资源的坏帧终止连接且不再自动重连；已定位但载荷非法的帧仅报告该资源 `INVALID_EVENT_PAYLOAD`，绝不波及其他窗格或托管 IDE。
+- **8 类资源与单资源故障隔离**：支持 4 类带 UUID 的资源（`thread`、`thread-tree`、`chat-space`、`chat-space-tree`）与 4 类全局提示（`actor-threads`、`interactions`、`environments`、`chat-spaces`）。无法定位资源的坏帧终止连接且不再自动重连；已定位但载荷非法的帧仅报告该资源 `INVALID_EVENT_PAYLOAD`，绝不波及其他窗格或托管 IDE。
 
 ## 首次打开与断线恢复
 
@@ -41,7 +41,6 @@ flowchart TD
 | --- | --- |
 | [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 首次直接用 WebSocket 快照，不并发请求 HTTP。重订阅可带 `afterTreeVersion`，只合并与当前版本衔接的增量；缺口无法补齐时重新取快照。基线失败显示失败与重试，重试统一重新订阅（不带旧游标），由服务端再次发送快照或 `snapshot-ref`；重连后收到 `subscribed` 即清除失败提示 |
 | 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
-| [画布](../../../client/web/src/features/canvas/canvas-version-events.ts) | 事件只提示版本。首次订阅、重连订阅成功、收到更高版本或要求重新同步、出错时，通过 HTTP 核对画布快照，保留本地待确认命令和草稿 |
 | 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
 
 分支快照、执行树或空间目录的快照或增量装不进一帧时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容；快照投影失败时只返回资源级错误 `THREAD_SNAPSHOT_FAILED` 或 `TREE_SNAPSHOT_FAILED`，不终止连接。其他资源的订阅可以继续。

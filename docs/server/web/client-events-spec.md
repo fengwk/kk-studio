@@ -12,10 +12,11 @@
 
 ## 订阅集、增量合并与刷新动作
 
-- **9 类可订阅资源**：
-  - **带 ID（5 类）**：`thread`、`canvas`、`thread-tree`、`chat-space`、`chat-space-tree`（`thread` 可带 `afterEntryId`；两种树按用户隔离有界增量缓存，`chat-space-tree` 用 `afterTreeVersion`，`thread-tree` 用 `afterTreeCursor`）；
+- **8 类可订阅资源**：
+  - **带 ID（4 类）**：`thread`、`thread-tree`、`chat-space`、`chat-space-tree`（`thread` 可带 `afterEntryId`；两种树按用户隔离有界增量缓存，`chat-space-tree` 用 `afterTreeVersion`，`thread-tree` 用 `afterTreeCursor`）；
   - **无 ID（4 类）**：`actor-threads`、`interactions`、`environments`、`chat-spaces`。
-- **树增量基线**：空间目录游标为 `treeVersion` 的规范非负十进制字符串；执行树游标为当前用户可见节点列表规范 JSON 的 SHA-256 小写十六进制串，增量以 `fromCursor` 标明起点，携带 `nodes` 和 `removedThreadIds`。
+- **空间目录**：`snapshot` 的 `data` 为 `{treeVersion, groups, sessions}`，`sessions` 中每项为 `{id, groupId, position, title, branches, environmentId, cwd, createdByUserId}`，`id` 是会话 UUID，根目录的 `groupId` 为 `null`，`branches` 为数组，允许为空。`delta` 的 `data` 为 `{fromCursor, groups, sessions, removedGroupIds, removedSessionIds}`。仅在 `fromCursor` 与本地游标一致时按 ID 更新和删除，再采用外层 `cursor`。目录游标是 `treeVersion` 的规范非负十进制字符串。
+- **执行树**：游标为当前用户可见节点列表规范 JSON 的 SHA-256 小写十六进制串，增量以 `fromCursor` 标明起点，携带 `nodes` 和 `removedThreadIds`。
 - **`refresh` 动作**：支持对已订阅的 `thread`、`thread-tree` 主动索取最新完整快照；其它资源回 `INVALID_REFRESH_RESOURCE`，未订阅资源回 `RESOURCE_NOT_SUBSCRIBED`。
 - **资源级错误**：`RESOURCE_NOT_FOUND`（未知资源或失权）、`INVALID_REFRESH_RESOURCE`、`RESOURCE_NOT_SUBSCRIBED`、`THREAD_SNAPSHOT_FAILED` 与 `TREE_SNAPSHOT_FAILED` 只影响对应资源，保留事件流。
 
