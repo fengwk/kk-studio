@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 
 import java.nio.charset.StandardCharsets;
@@ -58,6 +60,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
   @Autowired private SpaceAccess access;
+  @Autowired private SessionBlobAccess blobAccess;
 
   @MockitoBean private SessionDirectoryProbe directoryProbe;
 
@@ -184,9 +187,8 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         1L,
         jdbc.queryForObject(
             "select tree_version from chat_space where id = ?", Long.class, targetSpace));
-    // Re-attach blob reference and verify Fork supports placing into a specific target folder.
-    jdbc.update(
-        "insert into session_blob_ref (session_id, blob_id) values (?, ?)", sourceSession, blob);
+    // Removing the source reference also cascades to its temp archive.
+    attachSourceBlob(sourceSession, blob, tempReceipt);
     UUID targetGroup = UUID.randomUUID();
     jdbc.update(
         "insert into chat_space_group (id, space_id, name, position) values (?, ?, 'Subfolder', 0)",
@@ -226,6 +228,35 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         3,
         jdbc.queryForObject(
             "select ref_count from storage_blob where id = ?", Integer.class, blob));
+
+    String version =
+        deleteSession(targetSpace, groupedSession, grouped.get("treeVersion").asText());
+    assertEquals(2L, blobAccess.requireSpaceActiveBlob(actorId, sourceSession, blob).getRefCount());
+    deleteSession(targetSpace, forkSession, version);
+    assertEquals(1L, blobAccess.requireSpaceActiveBlob(actorId, sourceSession, blob).getRefCount());
+    assertEquals(
+        List.of(sourceSession),
+        jdbc.queryForList(
+            "select session_id from session_blob_ref where blob_id = ?", UUID.class, blob));
+    assertEquals(
+        List.of(sourceSession),
+        jdbc.queryForList(
+            "select session_id from temp_upload_archive where temp_upload_id = ? and blob_id = ?",
+            UUID.class,
+            tempReceipt,
+            blob));
+  }
+
+  private String deleteSession(UUID space, UUID session, String version) throws Exception {
+    var result =
+        mvc.perform(
+                delete("/api/chat-spaces/{space}/sessions/{session}", space, session)
+                    .cookie(actorCookie)
+                    .header("Origin", ORIGIN)
+                    .param("expectedTreeVersion", version))
+            .andExpect(status().isOk())
+            .andReturn();
+    return mapper.readTree(result.getResponse().getContentAsString()).get("treeVersion").asText();
   }
 
   private UUID seedSource(
@@ -248,12 +279,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into storage_blob(id, sha256, size_bytes, media_type, ref_count) values (?, ?, 32, 'image/png', 1)",
         blob,
         "a".repeat(64));
-    jdbc.update("insert into session_blob_ref(session_id, blob_id) values (?, ?)", session, blob);
-    jdbc.update(
-        "insert into temp_upload_archive(session_id, temp_upload_id, blob_id) values (?, ?, ?)",
-        session,
-        tempReceipt,
-        blob);
+    attachSourceBlob(session, blob, tempReceipt);
 
     BranchSettings settings =
         new BranchSettings(
@@ -292,6 +318,15 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         thread,
         actorId);
     return end;
+  }
+
+  private void attachSourceBlob(UUID session, UUID blob, UUID tempReceipt) {
+    jdbc.update("insert into session_blob_ref(session_id, blob_id) values (?, ?)", session, blob);
+    jdbc.update(
+        "insert into temp_upload_archive(session_id, temp_upload_id, blob_id) values (?, ?, ?)",
+        session,
+        tempReceipt,
+        blob);
   }
 
   private UUID insertEntry(UUID session, UUID parent, EntryPayload payload, int pathTurnCount) {
