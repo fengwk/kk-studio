@@ -421,7 +421,7 @@ describe('EnvironmentsPage', () => {
       }),
     )
     vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-code-1', expiresAt: Date.now() + 1_800_000 })
-    installClipboard()
+    const clipboard = installClipboard()
     const { queryClient } = renderPage()
 
     await user.click(await screen.findByRole('button', { name: '新建环境' }))
@@ -463,6 +463,9 @@ describe('EnvironmentsPage', () => {
     })
     const installDialog = await screen.findByRole('dialog', { name: '安装 / 覆盖' })
     expect(screen.queryByRole('dialog', { name: '新建环境' })).toBeNull()
+    // 绑定码只在用户复制安装命令时签发。
+    expect(environmentService.createBindCode).not.toHaveBeenCalled()
+    expect(clipboard.writeText).not.toHaveBeenCalled()
     await user.click(within(installDialog).getByRole('button', { name: '复制安装命令' }))
     const commandBox = await within(installDialog).findByRole('textbox', { name: '安装命令' })
     expect((commandBox as HTMLTextAreaElement).value).toContain('bind-code-1')

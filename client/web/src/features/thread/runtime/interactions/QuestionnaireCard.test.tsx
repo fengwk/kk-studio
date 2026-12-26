@@ -550,6 +550,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     expect(selectedRule).toContain('background: var(--accent-soft)')
     expect(selectedRule).not.toContain('border-color: var(--accent)')
     // 焦点样式沿用全局 :focus-visible 轮廓，不单独覆盖。
+    expect(css).not.toMatch(/\.interaction-option-btn:focus-visible\s*\{/)
     expect(indicatorRule).toContain('width: 16px')
     expect(indicatorRule).toContain('height: 16px')
     expect(indicatorRule).toContain('flex: 0 0 16px')

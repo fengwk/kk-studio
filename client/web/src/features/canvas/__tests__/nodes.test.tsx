@@ -154,7 +154,6 @@ describe('Canvas resource/group node renderers', () => {
         expect(view.container.querySelector('.audio-player')).not.toBeNull()
         expect(view.container.querySelector('audio')).toBeNull()
       }
-      // 节点操作不放在卡片正文的按钮栏中。
       expect(view.container.querySelectorAll('.react-flow__handle')).toHaveLength(1)
       view.unmount()
     }

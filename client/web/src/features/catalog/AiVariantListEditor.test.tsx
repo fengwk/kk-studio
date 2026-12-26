@@ -63,7 +63,6 @@ describe('VariantListEditor model cache state', () => {
     const user = userEvent.setup()
     render(<Editor modelCapabilities={capabilities('CONFIGURABLE', ['NONE', 'SHORT', 'LONG'], 'SHORT')} />)
 
-    // 状态只由字段自身表达。
     await user.click(screen.getByRole('button', { name: '提示缓存留存 1' }))
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       '关闭', '标准 · 3600 秒 · 写入 ×1.5', '长',

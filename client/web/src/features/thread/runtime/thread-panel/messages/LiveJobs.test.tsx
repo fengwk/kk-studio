@@ -23,4 +23,5 @@ it('counts and renders only unanchored jobs in a mixed history window', () => {
   // 没有派发命令可用时标题即命令位，不重复显示。
   expect(screen.getByText('$ Missing')).toBeVisible()
   expect(screen.getAllByText(/Missing/)).toHaveLength(1)
+  expect(screen.queryByText(/Build/)).not.toBeInTheDocument()
 })

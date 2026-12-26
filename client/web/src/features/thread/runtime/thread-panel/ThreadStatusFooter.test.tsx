@@ -328,6 +328,6 @@ describe('ThreadStatusFooter context window', () => {
       />,
     )
     const footer = screen.getByLabelText('Thread 状态')
-    expect(footer).toHaveTextContent('上下文 61')
+    expect(lineOf(footer)).toHaveTextContent(/ · 上下文 61$/)
   })
 })
