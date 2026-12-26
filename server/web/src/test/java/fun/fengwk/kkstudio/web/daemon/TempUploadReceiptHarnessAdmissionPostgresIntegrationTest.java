@@ -291,7 +291,6 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                   snapshot.ownerId(),
                   key,
                   head,
-                  snapshot.agentId(),
                   null,
                   message(receipt),
                   snapshot,

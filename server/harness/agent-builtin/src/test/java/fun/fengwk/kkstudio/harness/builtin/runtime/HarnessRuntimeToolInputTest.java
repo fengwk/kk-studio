@@ -38,9 +38,9 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -125,14 +125,17 @@ class HarnessRuntimeToolInputTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, clock);
   }
 
-  private static ToolInputSubmissionCommand command(
+  // actorId / turnId 占位值由 TurnControlCommands.submission 按当前回合填充。
+  private static TurnToolInputSubmissionCommand command(
       UUID threadId, UUID toolId, UUID submissionId, String actor, List<List<String>> answers) {
-    return new ToolInputSubmissionCommand(threadId, toolId, submissionId, actor, false, answers);
+    return new TurnToolInputSubmissionCommand(
+        threadId, new UUID(0L, 0L), new UUID(0L, 0L), toolId, submissionId, actor, false, answers);
   }
 
-  private static ToolInputSubmissionCommand declined(
+  private static TurnToolInputSubmissionCommand declined(
       UUID threadId, UUID toolId, UUID submissionId, String actor) {
-    return new ToolInputSubmissionCommand(threadId, toolId, submissionId, actor, true, List.of());
+    return new TurnToolInputSubmissionCommand(
+        threadId, new UUID(0L, 0L), new UUID(0L, 0L), toolId, submissionId, actor, true, List.of());
   }
 
   /** 接受：结果 + 回执与 Thread 推进同事务落盘，并登记 THREAD Work 以物化结果。 */
@@ -168,7 +171,10 @@ class HarnessRuntimeToolInputTest {
     assertNull(stored.error());
     assertFalse(stored.result().error());
     // 答案按冻结问卷规范化：多选按选项顺序、单选保持单一值。
-    assertEquals("{\"answers\":[[\"fast\"],[\"a\",\"c\"]]}", stored.result().detailsJson());
+    assertEquals("{}", stored.result().detailsJson());
+    assertEquals(
+        "{\"answers\":[[\"fast\"],[\"a\",\"c\"]]}",
+        ((JsonResultContent) stored.result().contents().getFirst()).json());
     assertEquals(submissionId, stored.inputReceipt().submissionId());
     assertEquals("alice", stored.inputReceipt().actor());
     assertEquals(T5, stored.inputReceipt().acceptedAt());
@@ -312,7 +318,7 @@ class HarnessRuntimeToolInputTest {
     ToolInvocation stored =
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
     assertEquals(submissionId, stored.inputReceipt().submissionId());
-    assertEquals("{\"answers\":[[\"fast\"],[\"a\"]]}", stored.result().detailsJson());
+    assertEquals("{}", stored.result().detailsJson());
   }
 
   /** 同一提交身份携带不同答案：mismatch（重试必须携带相同答案才会被接受为原回执）。 */
@@ -397,7 +403,9 @@ class HarnessRuntimeToolInputTest {
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
     assertEquals(ToolInvocationStatus.SUCCEEDED, stored.status());
     assertFalse(stored.result().error());
-    assertEquals("{\"declined\":true}", stored.result().detailsJson());
+    assertEquals("{}", stored.result().detailsJson());
+    assertEquals(
+        "{\"declined\":true}", ((JsonResultContent) stored.result().contents().getFirst()).json());
     assertEquals(TestIds.id(17), declined.receipt().submissionId());
     assertEquals(TestIds.id(17), stored.inputReceipt().submissionId());
   }
@@ -406,7 +414,7 @@ class HarnessRuntimeToolInputTest {
   @Test
   void nonWaitingTargetsAreNotApplicable() {
     ToolBaseline ready = seedAskUserBaseline(store);
-    ToolInputSubmissionCommand readyCommand =
+    TurnToolInputSubmissionCommand readyCommand =
         command(
             ready.threadId(),
             ready.toolId(),
@@ -423,7 +431,7 @@ class HarnessRuntimeToolInputTest {
 
     ToolBaseline approval = seedToolBaseline(store);
     setWaitingApproval(store, approval);
-    ToolInputSubmissionCommand approvalCommand =
+    TurnToolInputSubmissionCommand approvalCommand =
         command(
             approval.threadId(),
             approval.toolId(),
@@ -441,7 +449,7 @@ class HarnessRuntimeToolInputTest {
     ToolBaseline cancelled = seedAskUserBaseline(store);
     parkForInput(store, cancelled, T3);
     cancelTool(store, cancelled.toolId());
-    ToolInputSubmissionCommand lateCommand =
+    TurnToolInputSubmissionCommand lateCommand =
         command(
             cancelled.threadId(),
             cancelled.toolId(),
@@ -460,7 +468,7 @@ class HarnessRuntimeToolInputTest {
 
     ToolBaseline foreign = seedAskUserBaseline(store);
     parkForInput(store, foreign, T3);
-    ToolInputSubmissionCommand foreignThread =
+    TurnToolInputSubmissionCommand foreignThread =
         command(
             ready.threadId(),
             foreign.toolId(),
@@ -521,7 +529,7 @@ class HarnessRuntimeToolInputTest {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
     UUID submissionId = TestIds.id(26);
-    ToolInputSubmissionCommand concurrent =
+    TurnToolInputSubmissionCommand concurrent =
         command(
             baseline.threadId(),
             baseline.toolId(),
@@ -542,12 +550,11 @@ class HarnessRuntimeToolInputTest {
     assertEquals(
         3L,
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow()).version());
+    var storedResult =
+        store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow()).result();
+    assertEquals("{}", storedResult.detailsJson());
     JsonNode details =
-        JsonValues.readTree(
-            store
-                .transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow())
-                .result()
-                .detailsJson());
+        JsonValues.readTree(((JsonResultContent) storedResult.contents().getFirst()).json());
     assertEquals("fast", details.get("answers").get(0).get(0).stringValue());
     assertNotEquals(0, details.get("answers").size());
   }
@@ -644,7 +651,7 @@ class HarnessRuntimeToolInputTest {
     parkForInput(store, baseline, T3);
     UUID submissionId = TestIds.id(15);
     List<List<String>> answers = List.of(List.of("safe"), List.of("c", "b"));
-    ToolInputSubmissionCommand originalCommand =
+    TurnToolInputSubmissionCommand originalCommand =
         command(baseline.threadId(), baseline.toolId(), submissionId, "alice", answers);
 
     // 1. 首次接受回答
@@ -815,7 +822,7 @@ class HarnessRuntimeToolInputTest {
     parkForInput(store, baseline, T3);
     UUID submissionId = TestIds.id(71);
     List<List<String>> answers = List.of(List.of("safe"), List.of("c", "b"));
-    ToolInputSubmissionCommand originalCommand =
+    TurnToolInputSubmissionCommand originalCommand =
         command(baseline.threadId(), baseline.toolId(), submissionId, "alice", answers);
     ToolInputAcceptance initial =
         runtime.submitTurnToolInput(TurnControlCommands.submission(runtime, originalCommand));
@@ -862,7 +869,7 @@ class HarnessRuntimeToolInputTest {
   void materializedChildResultsAreIsolatedFromParentAndSiblingForks() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    ToolInputSubmissionCommand originalCommand =
+    TurnToolInputSubmissionCommand originalCommand =
         command(
             baseline.threadId(),
             baseline.toolId(),
@@ -1050,8 +1057,7 @@ class HarnessRuntimeToolInputTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(submissionId, "alice", T5),
-                "bash"));
+                new ToolInputReceipt(submissionId, "alice", T5)));
     store.transaction(
         tx -> {
           tx.entries()
@@ -1437,7 +1443,7 @@ class HarnessRuntimeToolInputTest {
   }
 
   private ToolInputAcceptance submitAfter(
-      CountDownLatch start, ToolInputSubmissionCommand command) {
+      CountDownLatch start, TurnToolInputSubmissionCommand command) {
     try {
       if (!start.await(10, TimeUnit.SECONDS)) {
         throw new IllegalStateException("timed out waiting for concurrent start");

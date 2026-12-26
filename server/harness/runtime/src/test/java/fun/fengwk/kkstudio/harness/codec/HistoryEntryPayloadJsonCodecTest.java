@@ -170,7 +170,7 @@ class HistoryEntryPayloadJsonCodecTest {
             toolMessage("call-1"),
             null,
             new ToolResultMetadata(
-                new UUID(0L, 41L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null));
+                new UUID(0L, 41L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null));
     EntryPayload custom = new CustomMessagePayload(user("system"));
     EntryPayload attemptFailure =
         new ModelAttemptFailurePayload(
@@ -218,7 +218,7 @@ class HistoryEntryPayloadJsonCodecTest {
             toolMessage("call-1"),
             null,
             new ToolResultMetadata(
-                invocationId, assistantEntryId, 2, ToolResultStatus.SUCCEEDED, null, null, "read"));
+                invocationId, assistantEntryId, 2, ToolResultStatus.SUCCEEDED, null, null));
 
     ObjectNode encoded = CODEC.encodeNode(payload);
     ObjectNode metadata = (ObjectNode) encoded.get("toolResultMetadata");
@@ -226,14 +226,7 @@ class HistoryEntryPayloadJsonCodecTest {
     metadata.propertyNames().forEach(fields::add);
 
     assertEquals(
-        Set.of(
-            "assistantEntryId",
-            "callIndex",
-            "status",
-            "reason",
-            "inputReceipt",
-            "invocationId",
-            "toolName"),
+        Set.of("assistantEntryId", "callIndex", "status", "reason", "inputReceipt", "invocationId"),
         fields);
     assertEquals(assistantEntryId.toString(), metadata.get("assistantEntryId").stringValue());
     assertEquals(2, metadata.get("callIndex").intValue());
@@ -241,7 +234,6 @@ class HistoryEntryPayloadJsonCodecTest {
     assertTrue(metadata.get("reason").isNull());
     assertTrue(metadata.get("inputReceipt").isNull());
     assertEquals(invocationId.toString(), metadata.get("invocationId").stringValue());
-    assertEquals("read", metadata.get("toolName").stringValue());
   }
 
   @Test
@@ -251,13 +243,7 @@ class HistoryEntryPayloadJsonCodecTest {
             toolMessage("call-1"),
             null,
             new ToolResultMetadata(
-                null,
-                id(2L),
-                1,
-                ToolResultStatus.UNKNOWN,
-                ToolResultReason.HISTORY_CUT,
-                null,
-                null));
+                null, id(2L), 1, ToolResultStatus.UNKNOWN, ToolResultReason.HISTORY_CUT, null));
     EntryPayload root = new RootPayload(settings());
     EntryPayload completedEnd =
         new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null, null);
@@ -370,8 +356,8 @@ class HistoryEntryPayloadJsonCodecTest {
             0,
             ToolResultStatus.SUCCEEDED,
             null,
-            new ToolInputReceipt(new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z")),
-            null);
+            new ToolInputReceipt(
+                new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z")));
     MessagePayload payload =
         new MessagePayload(
             new AgentMessage(
@@ -409,18 +395,12 @@ class HistoryEntryPayloadJsonCodecTest {
                         "{}"))),
             null,
             new ToolResultMetadata(
-                new UUID(0L, 41L),
-                new UUID(0L, 7L),
-                0,
-                ToolResultStatus.SUCCEEDED,
-                null,
-                null,
-                null));
+                new UUID(0L, 41L), new UUID(0L, 7L), 0, ToolResultStatus.SUCCEEDED, null, null));
     assertEquals(withoutReceipt, CODEC.decode(EntryType.MESSAGE, CODEC.encode(withoutReceipt)));
     assertTrue(CODEC.encode(withoutReceipt).contains("\"inputReceipt\":null"));
   }
 
-  /** 测试意图：真实 ToolResult 必须能携带完整的冻结 ToolBinding 完整往返，并作为 metadata 严格编码。 */
+  /** 测试意图：真实 ToolResult 的工具名称只由 tool_result 内容编码，并与 metadata 一起往返。 */
   @Test
   void roundTripsToolResultWithDurableBinding() {
     ToolBinding binding =
@@ -441,13 +421,7 @@ class HistoryEntryPayloadJsonCodecTest {
 
     ToolResultMetadata metadata =
         new ToolResultMetadata(
-            new UUID(0L, 41L),
-            new UUID(0L, 7L),
-            0,
-            ToolResultStatus.SUCCEEDED,
-            null,
-            null,
-            binding.descriptor().name());
+            new UUID(0L, 41L), new UUID(0L, 7L), 0, ToolResultStatus.SUCCEEDED, null, null);
 
     MessagePayload payload =
         new MessagePayload(
@@ -469,7 +443,9 @@ class HistoryEntryPayloadJsonCodecTest {
 
     MessagePayload decoded = (MessagePayload) CODEC.decode(EntryType.MESSAGE, encoded);
     assertEquals(payload, decoded);
-    assertEquals(binding.descriptor().name(), decoded.toolResultMetadata().toolName());
+    assertEquals(
+        binding.descriptor().name(),
+        ((ToolResultMessageContent) decoded.message().contents().getFirst()).toolName());
   }
 
   /** 意图：decodeDurationMillis 的严格边界——非负整数与显式 null 合法，负值、非整数、非数字类型与未知字段一律拒绝。 */
@@ -1020,12 +996,12 @@ class HistoryEntryPayloadJsonCodecTest {
             + "\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"reason\":null,"
             + "\"inputReceipt\":null,\"invocationId\":\""
             + UUID_7
-            + "\",\"toolName\":null}";
+            + "\"}";
     String syntheticMetadata =
         "{\"assistantEntryId\":\""
             + UUID_2
             + "\",\"callIndex\":1,\"status\":\"UNKNOWN\",\"reason\":\"HISTORY_CUT\","
-            + "\"inputReceipt\":null,\"invocationId\":null,\"toolName\":null}";
+            + "\"inputReceipt\":null,\"invocationId\":null}";
     String validReal = toolMessagePrefix + "\"toolResultMetadata\":" + realMetadata + "}";
     String validSynthetic = toolMessagePrefix + "\"toolResultMetadata\":" + syntheticMetadata + "}";
 
@@ -1038,7 +1014,7 @@ class HistoryEntryPayloadJsonCodecTest {
     assertTrue(decodedSynthetic.toolResultMetadata().synthetic());
 
     String expectedFields =
-        "[assistantEntryId, callIndex, status, reason, inputReceipt, invocationId, toolName]";
+        "[assistantEntryId, callIndex, status, reason, inputReceipt, invocationId]";
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
@@ -1089,7 +1065,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 "\"assistantEntryId\":\"" + UUID_2 + "\",\"toolCallId\":\"call-1\",")
             + "}",
         "toolResultMetadata unexpected fields: [assistantEntryId, toolCallId, callIndex, status, "
-            + "reason, inputReceipt, invocationId, toolName] (expected "
+            + "reason, inputReceipt, invocationId] (expected "
             + expectedFields
             + ")");
     assertToolResultRejected(
@@ -1099,15 +1075,15 @@ class HistoryEntryPayloadJsonCodecTest {
                 "\"status\":\"UNKNOWN\",", "\"status\":\"UNKNOWN\",\"synthetic\":false,")
             + "}",
         "toolResultMetadata unexpected fields: [assistantEntryId, callIndex, status, synthetic, "
-            + "reason, inputReceipt, invocationId, toolName] (expected "
+            + "reason, inputReceipt, invocationId] (expected "
             + expectedFields
             + ")");
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
-            + realMetadata.replace(",\"toolName\":null", "")
+            + realMetadata.replace("\"callIndex\":0,", "")
             + "}",
-        "toolResultMetadata unexpected fields: [assistantEntryId, callIndex, status, reason, "
+        "toolResultMetadata unexpected fields: [assistantEntryId, status, reason, "
             + "inputReceipt, invocationId] (expected "
             + expectedFields
             + ")");
@@ -1140,12 +1116,6 @@ class HistoryEntryPayloadJsonCodecTest {
                     + "\",\"actor\":\"alice\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
             + "}",
         "synthetic tool results must not carry an input receipt");
-    assertToolResultRejected(
-        toolMessagePrefix
-            + "\"toolResultMetadata\":"
-            + syntheticMetadata.replace("\"toolName\":null", "\"toolName\":\"read\"")
-            + "}",
-        "synthetic tool results must not carry a tool name");
     assertToolResultRejected(
         toolMessagePrefix + "\"toolResultMetadata\":[]}",
         "toolResultMetadata must be a JSON object");

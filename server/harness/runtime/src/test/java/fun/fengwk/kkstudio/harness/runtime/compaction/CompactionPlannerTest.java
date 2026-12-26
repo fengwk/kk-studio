@@ -313,7 +313,7 @@ class CompactionPlannerTest {
                             "{}"))),
                 null,
                 new ToolResultMetadata(
-                    id(9302L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null)),
+                    id(9302L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null)),
             NOW);
 
     assertEquals(4_806L, TokenEstimator.estimateTokens(assistant));

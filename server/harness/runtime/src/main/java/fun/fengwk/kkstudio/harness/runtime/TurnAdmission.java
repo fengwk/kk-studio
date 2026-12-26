@@ -155,7 +155,7 @@ final class TurnAdmission {
         command instanceof TurnCommand.Start start ? start.preparationJson() : null;
     BranchSettings settings =
         command instanceof TurnCommand.Start start
-            ? new BranchSettings(start.agentId(), start.modelOverride())
+            ? new BranchSettings(start.agent().agentId(), start.modelOverride())
             : null;
     var durable =
         new UserMessageCommandPayload(
@@ -258,7 +258,7 @@ final class TurnAdmission {
         scope
             .add("START_TURN")
             .add(start.expectedHeadEntryId().toString())
-            .add(start.agentId().toString());
+            .add(start.agent().agentId().toString());
         scope.add(HarnessJson.STRICT_DECIMAL.valueToTree(start.modelOverride()));
       }
       case TurnCommand.Append append -> scope.add("APPEND_TO_TURN").add(append.turnId().toString());

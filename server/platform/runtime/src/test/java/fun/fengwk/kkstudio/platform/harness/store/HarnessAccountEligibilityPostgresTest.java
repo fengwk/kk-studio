@@ -128,7 +128,6 @@ class HarnessAccountEligibilityPostgresTest {
             actor,
             UUID.randomUUID(),
             root.rootEntryId(),
-            agent.agentId(),
             null,
             AgentMessage.user("hello"),
             agent,

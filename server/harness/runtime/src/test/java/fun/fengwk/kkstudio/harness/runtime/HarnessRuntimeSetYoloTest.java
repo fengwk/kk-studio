@@ -242,7 +242,6 @@ class HarnessRuntimeSetYoloTest {
         actorId,
         TestIds.id(705),
         baseline.rootEntryId(),
-        agentId,
         null,
         AgentMessage.user("hello"),
         agent,

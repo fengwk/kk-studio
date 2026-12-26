@@ -106,13 +106,7 @@ class ExecutionSessionExportOperationTest {
                             "{}"))),
                 null,
                 new ToolResultMetadata(
-                    UUID.randomUUID(),
-                    assistant.id(),
-                    0,
-                    ToolResultStatus.SUCCEEDED,
-                    null,
-                    null,
-                    "Bash")),
+                    UUID.randomUUID(), assistant.id(), 0, ToolResultStatus.SUCCEEDED, null, null)),
             Instant.EPOCH.plusSeconds(3));
     ThreadState thread =
         new ThreadState(

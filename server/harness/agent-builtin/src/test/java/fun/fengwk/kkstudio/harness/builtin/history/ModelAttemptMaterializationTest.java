@@ -1032,8 +1032,7 @@ class ModelAttemptMaterializationTest {
                         false,
                         "{}"))),
             null,
-            new ToolResultMetadata(
-                id(44L), id(4L), 0, ToolResultStatus.SUCCEEDED, null, null, null)),
+            new ToolResultMetadata(id(44L), id(4L), 0, ToolResultStatus.SUCCEEDED, null, null)),
         T3);
   }
 

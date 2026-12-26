@@ -331,7 +331,6 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
                 owner,
                 UUID.randomUUID(),
                 headEntryId(parentId),
-                coordinator.getId(),
                 null,
                 AgentMessage.user(
                     "ASYNC_RESUME|"

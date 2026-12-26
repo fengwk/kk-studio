@@ -1355,8 +1355,7 @@ class EntryPathTest {
                 callIndex,
                 ToolResultStatus.FAILED,
                 null,
-                null,
-                toolName)),
+                null)),
         time(entryId));
   }
 
@@ -1477,13 +1476,7 @@ class EntryPathTest {
                         "{}"))),
             null,
             new ToolResultMetadata(
-                id(9001L),
-                assistantEntryId,
-                callIndex,
-                ToolResultStatus.SUCCEEDED,
-                null,
-                null,
-                null)),
+                id(9001L), assistantEntryId, callIndex, ToolResultStatus.SUCCEEDED, null, null)),
         time(id));
   }
 
@@ -1623,7 +1616,7 @@ class EntryPathTest {
         id,
         OWNER_THREAD_ID,
         parentId,
-        new NativeCompactionPayload("auto", 100L, 50L, 50L, 10L, "h", "a", "t"),
+        new NativeCompactionPayload("auto", 100L, 50L, 50L, 10L),
         time(id));
   }
 

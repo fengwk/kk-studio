@@ -83,13 +83,7 @@ final class LocalActionEntryPath {
                     new AgentMessage(AgentMessageRole.TOOL, List.of(result.content())),
                     null,
                     new ToolResultMetadata(
-                        result.invocationId(),
-                        assistant,
-                        index++,
-                        result.status(),
-                        null,
-                        null,
-                        result.content().toolName())));
+                        result.invocationId(), assistant, index++, result.status(), null, null)));
           }
         }
         var outcome = TurnEndOutcome.valueOf(close.outcome().name());
@@ -114,14 +108,7 @@ final class LocalActionEntryPath {
         var f = compact.frame();
         add(
             new NativeCompactionPayload(
-                f.trigger(),
-                f.preTokens(),
-                f.postTokens(),
-                null,
-                f.durationMs(),
-                null,
-                null,
-                null));
+                f.trigger(), f.preTokens(), f.postTokens(), null, f.durationMs()));
       }
     }
     return new EntryPath(entries);

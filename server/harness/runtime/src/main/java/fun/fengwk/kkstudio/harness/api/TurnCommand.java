@@ -22,7 +22,6 @@ public sealed interface TurnCommand {
       UUID actorId,
       UUID idempotencyKey,
       UUID expectedHeadEntryId,
-      UUID agentId,
       ExecutionSelection modelOverride,
       AgentMessage message,
       TurnIdentity.AgentRef agent,
@@ -36,13 +35,9 @@ public sealed interface TurnCommand {
       Objects.requireNonNull(actorId, "actorId");
       Objects.requireNonNull(idempotencyKey, "idempotencyKey");
       Objects.requireNonNull(expectedHeadEntryId, "expectedHeadEntryId");
-      Objects.requireNonNull(agentId, "agentId");
       Objects.requireNonNull(message, "message");
       Objects.requireNonNull(agent, "agent");
       Objects.requireNonNull(spaceId, "spaceId");
-      if (!agentId.equals(agent.agentId())) {
-        throw new IllegalArgumentException("agent reference does not match the selected agentId");
-      }
     }
 
     public Start(
@@ -50,7 +45,6 @@ public sealed interface TurnCommand {
         UUID actorId,
         UUID idempotencyKey,
         UUID expectedHeadEntryId,
-        UUID agentId,
         ExecutionSelection modelOverride,
         AgentMessage message,
         TurnIdentity.AgentRef agent,
@@ -61,7 +55,6 @@ public sealed interface TurnCommand {
           actorId,
           idempotencyKey,
           expectedHeadEntryId,
-          agentId,
           modelOverride,
           message,
           agent,

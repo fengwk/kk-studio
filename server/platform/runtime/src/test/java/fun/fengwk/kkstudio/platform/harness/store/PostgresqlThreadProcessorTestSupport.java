@@ -215,7 +215,6 @@ final class PostgresqlThreadProcessorTestSupport {
                 actorId,
                 UUID.randomUUID(),
                 expectedHeadEntryId,
-                agent.agentId(),
                 null,
                 AgentMessage.user(text),
                 agent,

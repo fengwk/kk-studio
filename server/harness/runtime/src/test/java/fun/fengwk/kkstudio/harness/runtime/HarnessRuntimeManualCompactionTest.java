@@ -309,7 +309,6 @@ class HarnessRuntimeManualCompactionTest {
         actorId,
         UUID.randomUUID(),
         thread.headEntryId(),
-        agentId,
         null,
         message,
         inputs.agent(agentId, null),

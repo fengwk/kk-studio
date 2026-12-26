@@ -19,9 +19,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 从 root-to-head EntryPath 派生每个 COMPACTION turn 的完整事实；{@link CompactionPayload} 只保存
- * summaryText，trigger、execution 和 cut 从 enclosing TURN_START 的 {@link CompactionStart} 读取。成功压缩需要
- * summary payload 和匹配的 COMPLETED TURN_END。
+ * 从 root-to-head EntryPath 派生每个 COMPACTION turn 的完整事实；{@link CompactionPayload}
+ * 保存摘要正文与可选的模型元数据，mode、trigger 和 cut 从 enclosing TURN_START 的 {@link CompactionStart}
+ * 读取。成功完成（complete）需要 SUMMARY mode、COMPACTION summary payload 和 COMPLETED TURN_END。
  */
 public final class CompactionTurns {
 
@@ -30,8 +30,8 @@ public final class CompactionTurns {
   /**
    * 一次已完全关闭（start+end 均已看到）或仍在 open 的 COMPACTION turn 的不可变事实。
    *
-   * <p>{@code end} 为 null 表示该压缩 turn 尚未关闭；{@code result} 为 null 表示 turn 以错误 / 停止 barrier 结束 （无
-   * COMPACTION payload）。
+   * <p>{@code end} 为 null 表示该压缩 turn 尚未关闭；{@code result} 为 null 表示 turn 内没有 COMPACTION payload（例如
+   * NATIVE 模式压缩以 NativeCompactionPayload 结束，或错误 / 停止 barrier 结束）。
    */
   public record CompactionTurn(
       TurnStartPayload start,
@@ -69,7 +69,10 @@ public final class CompactionTurns {
     }
   }
 
-  /** 当前开放的用户维护回合所等待的摘要子执行；其它回合没有 STOPPED 结算资格。 */
+  /**
+   * 当前开放、归属 {@code ownerId} 且正在等待 Join（{@code joinInvocationId} 非空）的 USER_REQUEST COMPACTION 回合的
+   * {@link CompactionStart}；其它回合为空。
+   */
   public static Optional<CompactionStart> openUserRequest(Optional<Entry> openTurn, UUID ownerId) {
     return openTurn
         .map(entry -> (TurnStartPayload) entry.payload())

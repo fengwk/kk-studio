@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -39,22 +38,14 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
-import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
-import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
-import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
-import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
-import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /** history payload record 的不变量：role/metadata 矩阵、synthetic tool result 与 turn end。 */
@@ -62,7 +53,7 @@ class HistoryEntryPayloadTest {
   private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
 
   private static final ToolResultMetadata TOOL_METADATA =
-      new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null);
+      new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null);
 
   @Test
   void messagePayloadEnforcesRoleMetadataMatrix() {
@@ -276,7 +267,7 @@ class HistoryEntryPayloadTest {
   void toolResultMetadataValidatesSyntheticRuleAndCanonicalValues() {
     ToolResultMetadata synthetic =
         new ToolResultMetadata(
-            null, id(2L), 1, ToolResultStatus.UNKNOWN, ToolResultReason.HISTORY_CUT, null, null);
+            null, id(2L), 1, ToolResultStatus.UNKNOWN, ToolResultReason.HISTORY_CUT, null);
     assertNull(synthetic.invocationId());
     assertEquals(ToolResultReason.HISTORY_CUT, synthetic.reason());
     assertTrue(synthetic.synthetic());
@@ -285,9 +276,7 @@ class HistoryEntryPayloadTest {
     IllegalArgumentException missingInvocation =
         assertThrows(
             IllegalArgumentException.class,
-            () ->
-                new ToolResultMetadata(
-                    null, id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null));
+            () -> new ToolResultMetadata(null, id(2L), 0, ToolResultStatus.SUCCEEDED, null, null));
     assertEquals(
         "real tool results must carry the originating invocation id",
         missingInvocation.getMessage());
@@ -302,26 +291,24 @@ class HistoryEntryPayloadTest {
                     0,
                     ToolResultStatus.UNKNOWN,
                     ToolResultReason.HISTORY_CUT,
-                    null,
                     null));
     assertEquals(
         "synthetic tool results must not carry an invocation id",
         syntheticWithInvocation.getMessage());
     assertThrows(
         NullPointerException.class,
-        () ->
-            new ToolResultMetadata(id(22L), null, 0, ToolResultStatus.SUCCEEDED, null, null, null));
+        () -> new ToolResultMetadata(id(22L), null, 0, ToolResultStatus.SUCCEEDED, null, null));
 
     IllegalArgumentException negativeIndex =
         assertThrows(
             IllegalArgumentException.class,
             () ->
                 new ToolResultMetadata(
-                    id(22L), id(2L), -1, ToolResultStatus.SUCCEEDED, null, null, null));
+                    id(22L), id(2L), -1, ToolResultStatus.SUCCEEDED, null, null));
     assertEquals("callIndex must not be negative", negativeIndex.getMessage());
     assertThrows(
         NullPointerException.class,
-        () -> new ToolResultMetadata(id(22L), id(2L), 0, null, null, null, null));
+        () -> new ToolResultMetadata(id(22L), id(2L), 0, null, null, null));
 
     IllegalArgumentException syntheticWrongStatus =
         assertThrows(
@@ -333,7 +320,6 @@ class HistoryEntryPayloadTest {
                     0,
                     ToolResultStatus.SUCCEEDED,
                     ToolResultReason.HISTORY_CUT,
-                    null,
                     null));
     assertEquals(
         "synthetic tool results must be UNKNOWN with HISTORY_CUT reason",
@@ -349,71 +335,14 @@ class HistoryEntryPayloadTest {
                     0,
                     ToolResultStatus.UNKNOWN,
                     ToolResultReason.HISTORY_CUT,
-                    receipt,
-                    null));
+                    receipt));
     assertEquals(
         "synthetic tool results must not carry an input receipt",
         syntheticWithReceipt.getMessage());
 
-    ToolBinding sampleBinding =
-        new ToolBinding(
-            new AgentToolDefinition(
-                new ToolDescriptor(
-                    "bash",
-                    "desc",
-                    "bash",
-                    new InputSchema("arguments", Map.of(), Set.of(), false),
-                    ToolSideEffect.READ_ONLY,
-                    Duration.ofSeconds(30)),
-                ToolVisibility.SELECTABLE),
-            EnvironmentSupport.NONE,
-            null,
-            null,
-            null);
-
-    // synthetic 结果不允许携带工具名称
-    IllegalArgumentException syntheticWithName =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                new ToolResultMetadata(
-                    null,
-                    id(2L),
-                    0,
-                    ToolResultStatus.UNKNOWN,
-                    ToolResultReason.HISTORY_CUT,
-                    null,
-                    sampleBinding.descriptor().name()));
-    assertEquals(
-        "synthetic tool results must not carry a tool name", syntheticWithName.getMessage());
-
-    // 真实结果仅携带工具名称引用，名称仍按 canonical 规则校验。
-    ToolResultMetadata withName =
-        new ToolResultMetadata(
-            id(22L),
-            id(2L),
-            0,
-            ToolResultStatus.SUCCEEDED,
-            null,
-            null,
-            sampleBinding.descriptor().name());
-    assertEquals(sampleBinding.descriptor().name(), withName.toolName());
-    assertFalse(withName.synthetic());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, " "));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, " tool"));
-
-    // 未知工具槽位可以没有名称引用
-    ToolResultMetadata withoutName =
-        new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null);
-    assertNull(withoutName.toolName());
+    ToolResultMetadata real =
+        new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null);
+    assertFalse(real.synthetic());
   }
 
   @Test

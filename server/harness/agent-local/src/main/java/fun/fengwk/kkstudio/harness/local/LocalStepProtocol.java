@@ -7,7 +7,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
-import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -209,7 +208,7 @@ public final class LocalStepProtocol {
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit
         || (Set.of("title", "activity").contains(key) && !JobTitles.withinLimit(text))
-        || (key.equals("tool") && !canonicalName(text, ToolResultMetadata.TOOL_NAME_MAX_LENGTH))
+        || (key.equals("tool") && !canonicalName(text, 256))
         || (key.equals("trigger")
             && !canonicalName(text, NativeCompactionPayload.TRIGGER_MAX_LENGTH))
         || (Set.of(

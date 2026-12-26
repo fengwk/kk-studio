@@ -81,8 +81,7 @@ public final class HistoryPayloadMapper {
             invocation.callIndex(),
             statusOf(invocation),
             null,
-            invocation.inputReceipt(),
-            invocation.binding() == null ? null : invocation.binding().descriptor().name());
+            invocation.inputReceipt());
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.TOOL, List.of(content)), null, metadata);
   }
@@ -109,7 +108,6 @@ public final class HistoryPayloadMapper {
             callIndex,
             ToolResultStatus.UNKNOWN,
             ToolResultReason.HISTORY_CUT,
-            null,
             null);
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.TOOL, List.of(content)), null, metadata);

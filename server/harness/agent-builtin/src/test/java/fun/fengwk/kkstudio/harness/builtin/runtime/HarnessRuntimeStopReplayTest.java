@@ -313,7 +313,6 @@ class HarnessRuntimeStopReplayTest {
             caller.actorId(),
             TestIds.id(2),
             turnEndId,
-            caller.agent().agentId(),
             null,
             AgentMessage.user("next turn"),
             caller.agent(),

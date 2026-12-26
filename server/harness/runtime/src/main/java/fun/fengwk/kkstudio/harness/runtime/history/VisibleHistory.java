@@ -298,8 +298,7 @@ public final class VisibleHistory {
               tool.callIndex(),
               tool.status(),
               tool.reason(),
-              null,
-              tool.toolName());
+              null);
     }
     return new MessagePayload(sharedMessage(message.message()), message.assistantMetadata(), tool);
   }

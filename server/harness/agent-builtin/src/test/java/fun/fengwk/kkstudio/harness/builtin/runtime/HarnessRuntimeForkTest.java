@@ -142,12 +142,7 @@ class HarnessRuntimeForkTest {
                 callIndex,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                null,
-                HarnessRuntimeTestSupport.tooledModelRequest(List.of("bash"))
-                    .toolBindings()
-                    .get(0)
-                    .descriptor()
-                    .name())),
+                null)),
         createdAt);
   }
 

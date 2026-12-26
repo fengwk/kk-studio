@@ -91,13 +91,7 @@ public final class LocalHistoryWriter {
                     new AgentMessage(AgentMessageRole.TOOL, List.of(result.content())),
                     null,
                     new ToolResultMetadata(
-                        result.invocationId(),
-                        assistant,
-                        index++,
-                        result.status(),
-                        null,
-                        null,
-                        result.content().toolName())));
+                        result.invocationId(), assistant, index++, result.status(), null, null)));
           }
         }
         switch (close.outcome()) {
@@ -118,14 +112,7 @@ public final class LocalHistoryWriter {
         var f = compact.frame();
         writer.add(
             new NativeCompactionPayload(
-                f.trigger(),
-                f.preTokens(),
-                f.postTokens(),
-                null,
-                f.durationMs(),
-                null,
-                null,
-                null));
+                f.trigger(), f.preTokens(), f.postTokens(), null, f.durationMs()));
       } else if (action instanceof LocalStepAction.Finish finish) {
         String kind = finish.outcome().kind();
         if (writer.start != null) {
@@ -133,9 +120,7 @@ public final class LocalHistoryWriter {
           if (kind.equals("completed")) {
             if (compact) {
               if (!writer.compacted) {
-                writer.add(
-                    new NativeCompactionPayload(
-                        "manual", null, null, null, null, null, null, null));
+                writer.add(new NativeCompactionPayload("manual", null, null, null, null));
               }
             } else {
               writer.add(

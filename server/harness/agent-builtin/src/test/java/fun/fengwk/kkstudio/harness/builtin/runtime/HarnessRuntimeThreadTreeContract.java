@@ -718,7 +718,6 @@ public abstract class HarnessRuntimeThreadTreeContract {
                 callIndex,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                null,
                 null)),
         T1);
   }

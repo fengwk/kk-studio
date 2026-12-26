@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -75,21 +74,15 @@ final class ToolInputControl {
 
   ToolInputAcceptance submit(TurnToolInputSubmissionCommand command) {
     Objects.requireNonNull(command, "command");
-    return submit(command.submission(), command.actorId(), command.turnId());
-  }
-
-  private ToolInputAcceptance submit(
-      ToolInputSubmissionCommand command, UUID actorId, UUID turnId) {
-    Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
           ThreadState thread = lockForControl(tx, command.threadId());
           if (thread == null) {
             throw notApplicable("thread " + command.threadId() + " does not exist");
           }
-          ToolInvocation probe = tx.tools().find(command.toolInvocationId()).orElse(null);
+          ToolInvocation probe = tx.tools().find(command.questionId()).orElse(null);
           if (probe == null) {
-            return replayMaterialized(tx, thread, command, actorId, turnId);
+            return replayMaterialized(tx, thread, command);
           }
           if (!probe.threadId().equals(command.threadId())) {
             throw notApplicable(
@@ -98,11 +91,12 @@ final class ToolInputControl {
                     + " does not belong to thread "
                     + command.threadId());
           }
-          requireTurnAnchor(tx, probe.turnStartEntryId(), actorId, turnId);
+          requireTurnAnchor(tx, probe.turnStartEntryId(), command.actorId(), command.turnId());
           if (probe.status() == ToolInvocationStatus.SUCCEEDED) {
             return replayAccepted(probe, command);
           }
-          TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
+          TurnAdmission.requireActor(
+              tx, thread, command.turnId(), command.actorId(), driverRegistry);
           LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
           if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
             throw notApplicable(
@@ -188,55 +182,48 @@ final class ToolInputControl {
    * replay。
    */
   private ToolInputAcceptance replayMaterialized(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      ToolInputSubmissionCommand command,
-      UUID actorId,
-      UUID turnId) {
+      HarnessStore.Transaction tx, ThreadState thread, TurnToolInputSubmissionCommand command) {
     MessagePayload outcome =
-        MaterializedToolResults.find(tx, thread, command.toolInvocationId())
+        MaterializedToolResults.find(tx, thread, command.questionId())
             .orElseThrow(
-                () ->
-                    notApplicable(
-                        "tool invocation " + command.toolInvocationId() + " does not exist"));
+                () -> notApplicable("tool invocation " + command.questionId() + " does not exist"));
     ToolResultMetadata metadata = outcome.toolResultMetadata();
     var anchor =
         tx.entries().loadCurrent(metadata.assistantEntryId()).openTurnStart().orElseThrow();
-    requireTurnAnchor(tx, anchor.id(), actorId, turnId);
+    requireTurnAnchor(tx, anchor.id(), command.actorId(), command.turnId());
     ToolInputReceipt receipt = metadata.inputReceipt();
     if (receipt == null) {
       throw notApplicable(
-          "tool invocation " + command.toolInvocationId() + " is not waiting for user input");
+          "tool invocation " + command.questionId() + " is not waiting for user input");
     }
     if (!receipt.replays(command.submissionId(), command.actor())) {
       throw mismatch(
           "tool invocation "
-              + command.toolInvocationId()
+              + command.questionId()
               + " was already answered by another submission");
     }
     ToolResultMessageContent result =
         (ToolResultMessageContent) outcome.message().contents().getFirst();
-    String canonical =
-        canonicalAnswerJson(
-            materializedQuestionnaire(tx, metadata.assistantEntryId(), result.toolCallId()),
-            command);
-    if (!canonical.equals(materializedAnswers(result))) {
-      throw mismatch(
-          "submission "
-              + command.submissionId()
-              + " does not replay the accepted answers of tool invocation "
-              + command.toolInvocationId());
-    }
-    return new ToolInputAcceptance(thread.id(), command.toolInvocationId(), receipt, true);
+    requireMatchingAnswers(
+        answerJson(result.contents()),
+        materializedQuestionnaire(tx, metadata.assistantEntryId(), result.toolCallId()),
+        command);
+    return new ToolInputAcceptance(thread.id(), command.questionId(), receipt, true);
   }
 
-  /** 人工输入结果的唯一 durable 答案载荷是 TOOL 消息中的 JSON 内容。 */
-  private static String materializedAnswers(ToolResultMessageContent result) {
-    if (result.contents().size() != 1
-        || !(result.contents().getFirst() instanceof JsonMessageContent json)) {
+  /** 人工输入结果的唯一 durable 答案载荷是结果内容里的那段 JSON。 */
+  private static String answerJson(List<?> contents) {
+    if (contents.size() != 1) {
       throw new IllegalStateException("answered tool result lost its JSON answer content");
     }
-    return json.json();
+    Object content = contents.getFirst();
+    if (content instanceof JsonMessageContent json) {
+      return json.json();
+    }
+    if (content instanceof JsonResultContent json) {
+      return json.json();
+    }
+    throw new IllegalStateException("answered tool result lost its JSON answer content");
   }
 
   /**
@@ -266,11 +253,11 @@ final class ToolInputControl {
   }
 
   /**
-   * 已接受调用行的精确 replay：提交身份与操作者必须与回执一致，答案必须与已存结果按规范化结构相等，否则拒绝；replay 不触碰任何 durable 事实（不 bump
-   * version、不请求 Work）。
+   * 已接受调用行的精确 replay：提交身份与操作者必须与回执一致，答案 JSON 必须与结果内容中的规范 JSON 一致，否则拒绝；replay 不触碰任何 durable 事实（不
+   * bump version、不请求 Work）。
    */
   private static ToolInputAcceptance replayAccepted(
-      ToolInvocation tool, ToolInputSubmissionCommand command) {
+      ToolInvocation tool, TurnToolInputSubmissionCommand command) {
     ToolInputReceipt receipt = tool.inputReceipt();
     if (receipt == null) {
       throw notApplicable("tool invocation " + tool.id() + " is not waiting for user input");
@@ -279,15 +266,21 @@ final class ToolInputControl {
       throw mismatch(
           "tool invocation " + tool.id() + " was already answered by another submission");
     }
-    String submitted = canonicalAnswerJson(questionnaire(tool), command);
-    if (!submitted.equals(tool.result().detailsJson())) {
+    requireMatchingAnswers(answerJson(tool.result().contents()), questionnaire(tool), command);
+    return new ToolInputAcceptance(command.threadId(), tool.id(), receipt, false);
+  }
+
+  private static void requireMatchingAnswers(
+      String storedAnswers,
+      HumanInputQuestionnaire questionnaire,
+      TurnToolInputSubmissionCommand command) {
+    if (!canonicalAnswerJson(questionnaire, command).equals(storedAnswers)) {
       throw mismatch(
           "submission "
               + command.submissionId()
               + " does not replay the accepted answers of tool invocation "
-              + tool.id());
+              + command.questionId());
     }
-    return new ToolInputAcceptance(command.threadId(), tool.id(), receipt, false);
   }
 
   /** 首次接受：冻结问卷校验通过后写入结果与回执，推进 Thread version 并登记结果物化 Work。 */
@@ -295,12 +288,11 @@ final class ToolInputControl {
       HarnessStore.Transaction tx,
       ThreadState thread,
       ToolInvocation tool,
-      ToolInputSubmissionCommand command) {
+      TurnToolInputSubmissionCommand command) {
     Instant now = tx.now();
     String canonical = canonicalAnswerJson(questionnaire(tool), command);
     ToolResult result =
-        new ToolResult(
-            tool.call().id(), List.of(new JsonResultContent(canonical)), false, canonical);
+        new ToolResult(tool.call().id(), List.of(new JsonResultContent(canonical)), false, "{}");
     ToolInputReceipt receipt = new ToolInputReceipt(command.submissionId(), command.actor(), now);
     ToolInvocation accepted = tool.acceptInput(result, receipt, now);
     tx.tools().update(List.of(accepted));
@@ -324,7 +316,7 @@ final class ToolInputControl {
 
   /** 按冻结问卷校验并编码答案；不合法提交是类型化冲突，不写入任何 durable 事实。 */
   private static String canonicalAnswerJson(
-      HumanInputQuestionnaire questionnaire, ToolInputSubmissionCommand command) {
+      HumanInputQuestionnaire questionnaire, TurnToolInputSubmissionCommand command) {
     HumanInputAnswers answers;
     try {
       answers = HumanInputAnswers.accept(questionnaire, command.declined(), command.answers());

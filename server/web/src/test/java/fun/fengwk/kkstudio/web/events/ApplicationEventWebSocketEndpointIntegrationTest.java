@@ -1307,7 +1307,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             adminId,
             commandId,
             head,
-            settings.agentId(),
             null,
             AgentMessage.user(userText),
             new TurnIdentity.AgentRef(settings.agentId(), adminId, BuiltinExecution.DRIVER),

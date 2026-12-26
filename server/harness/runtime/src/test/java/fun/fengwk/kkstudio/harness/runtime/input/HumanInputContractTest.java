@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -296,16 +296,23 @@ class HumanInputContractTest {
     assertThrows(NullPointerException.class, () -> submission(null, false, List.of()));
     // 合法的拒答，以及"未填写的问题"以 null 占位保留（由运行时按冻结问卷精确拒绝）。
     assertTrue(submission("alice", true, List.of()).declined());
-    ToolInputSubmissionCommand withGap =
+    TurnToolInputSubmissionCommand withGap =
         submission("alice", false, Collections.singletonList(null));
     assertEquals(1, withGap.answers().size());
     assertNull(withGap.answers().get(0));
   }
 
-  private static ToolInputSubmissionCommand submission(
+  private static TurnToolInputSubmissionCommand submission(
       String actor, boolean declined, List<List<String>> answers) {
-    return new ToolInputSubmissionCommand(
-        new UUID(0L, 1L), new UUID(0L, 2L), new UUID(0L, 3L), actor, declined, answers);
+    return new TurnToolInputSubmissionCommand(
+        new UUID(0L, 1L),
+        new UUID(0L, 2L),
+        new UUID(0L, 3L),
+        new UUID(0L, 4L),
+        new UUID(0L, 5L),
+        actor,
+        declined,
+        answers);
   }
 
   /** 读取 classpath 测试资源：长结构化问卷 fixture 不写进测试代码。 */

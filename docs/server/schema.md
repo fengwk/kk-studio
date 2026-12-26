@@ -117,7 +117,7 @@ block-beta
 
 `plugin_auth_attempt` 的覆盖写入视为一次新发起，同时重置 `created_at` 与 `updated_at`，发起、更新时间与 `expires_at` 取自同一数据库语句时刻，认领与消费也按数据库时钟判断是否过期；CHECK 约束要求 `expires_at` 晚于 `created_at` 且 `updated_at` 不早于 `created_at`。
 
-消息历史统一使用 message、assistantMetadata 与 toolResultMetadata 三个组件。原生工具调用保存在助手消息内容中，工具结果使用独立 TOOL 消息，结果的 `toolCallId` 与展示内容只保存在 `tool_result` 内容里；`toolResultMetadata` 仅保存 invocation/assistant 身份、`callIndex`、`status`、`reason`、输入回执与工具名称，合成结果由 `reason=HISTORY_CUT` 与缺失 `invocationId` 表达。平台提示词使用 SYSTEM 段落。
+消息历史统一使用 message、assistantMetadata 与 toolResultMetadata 三个组件。原生工具调用保存在助手消息内容中，工具结果使用独立 TOOL 消息，结果的 `toolCallId` 与展示内容只保存在 `tool_result` 内容里；`toolResultMetadata` 仅保存 invocation/assistant 身份、`callIndex`、`status`、`reason` 与输入回执，合成结果由 `reason=HISTORY_CUT` 与缺失 `invocationId` 表达。平台提示词使用 SYSTEM 段落。
 
 ## Seed 与自动化验证
 

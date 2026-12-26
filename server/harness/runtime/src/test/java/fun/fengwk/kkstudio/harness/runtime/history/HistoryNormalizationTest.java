@@ -211,13 +211,7 @@ class HistoryNormalizationTest {
                     "{}"))),
         null,
         new ToolResultMetadata(
-            UUID.randomUUID(),
-            assistantEntry.id(),
-            0,
-            ToolResultStatus.SUCCEEDED,
-            null,
-            null,
-            null));
+            UUID.randomUUID(), assistantEntry.id(), 0, ToolResultStatus.SUCCEEDED, null, null));
   }
 
   private static ModelUsage usage() {

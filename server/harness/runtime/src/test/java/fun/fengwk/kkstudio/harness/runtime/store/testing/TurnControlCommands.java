@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
@@ -71,17 +70,17 @@ public final class TurnControlCommands {
   }
 
   public static TurnToolInputSubmissionCommand submission(
-      HarnessRuntime runtime, ToolInputSubmissionCommand command) {
+      HarnessRuntime runtime, TurnToolInputSubmissionCommand command) {
     return submission(identity(runtime, command.threadId()), command);
   }
 
   public static TurnToolInputSubmissionCommand submission(
-      TurnIdentity identity, ToolInputSubmissionCommand command) {
+      TurnIdentity identity, TurnToolInputSubmissionCommand command) {
     return new TurnToolInputSubmissionCommand(
         command.threadId(),
         identity.actorId(),
         identity.turnId(),
-        command.toolInvocationId(),
+        command.questionId(),
         command.submissionId(),
         command.actor(),
         command.declined(),

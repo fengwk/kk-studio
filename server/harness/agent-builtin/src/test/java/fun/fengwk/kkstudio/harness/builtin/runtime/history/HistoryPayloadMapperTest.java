@@ -308,7 +308,6 @@ class HistoryPayloadMapperTest {
     assertEquals("{\"a\":1}", ((JsonMessageContent) result.contents().get(1)).json());
     ToolResultMetadata metadata = payload.toolResultMetadata();
     assertEquals(ToolResultStatus.SUCCEEDED, metadata.status());
-    assertEquals(invocation.binding().descriptor().name(), metadata.toolName());
     assertEquals(id(7L), metadata.assistantEntryId());
     assertEquals(3, metadata.callIndex());
     assertEquals("call-1", result.toolCallId());
@@ -367,7 +366,6 @@ class HistoryPayloadMapperTest {
     assertEquals(blobId, mapped.blobId());
     assertEquals("report.txt", mapped.name());
     assertEquals("complete preview", mapped.preview());
-    assertEquals(invocation.binding().descriptor().name(), payload.toolResultMetadata().toolName());
   }
 
   @Test
@@ -418,8 +416,7 @@ class HistoryPayloadMapperTest {
           StrictJson.standard().read(result.detailsJson(), ToolInvocationError.class, "error");
       assertEquals("KIND_X", decoded.kind());
       assertEquals("boom", decoded.message());
-      assertEquals(
-          invocation.binding().descriptor().name(), payload.toolResultMetadata().toolName());
+      assertEquals(invocation.call().toolName(), result.toolName());
       assertEquals(
           switch (status) {
             case FAILED -> ToolResultStatus.FAILED;
@@ -491,7 +488,6 @@ class HistoryPayloadMapperTest {
     assertEquals(ToolResultStatus.UNKNOWN, metadata.status());
     assertTrue(metadata.synthetic());
     assertEquals(ToolResultReason.HISTORY_CUT, metadata.reason());
-    assertNull(metadata.toolName());
     assertTrue(result.error());
     assertEquals("No result provided", ((TextMessageContent) result.contents().get(0)).text());
     assertEquals("{}", result.detailsJson());
@@ -517,7 +513,6 @@ class HistoryPayloadMapperTest {
             NOW,
             NOW);
     MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
-    assertNull(payload.toolResultMetadata().toolName());
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
     assertEquals("tool", result.rendererKey());

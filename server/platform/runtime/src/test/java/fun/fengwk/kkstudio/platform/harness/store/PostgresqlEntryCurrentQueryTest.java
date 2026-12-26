@@ -158,8 +158,7 @@ class PostgresqlEntryCurrentQueryTest {
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
     UUID user = insert(baseline, start, userPayload(), 2);
     UUID end = insert(baseline, user, closed(start), 3);
-    NativeCompactionPayload payload =
-        new NativeCompactionPayload("auto", null, 0L, 12L, null, "native", null, null);
+    NativeCompactionPayload payload = new NativeCompactionPayload("auto", null, 0L, 12L, null);
     UUID compactionAudit = insert(baseline, end, payload, 4);
 
     EntryCurrentState coldState =
@@ -490,13 +489,7 @@ class PostgresqlEntryCurrentQueryTest {
                     callId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}"))),
         null,
         new ToolResultMetadata(
-            UUID.randomUUID(),
-            assistantEntryId,
-            0,
-            ToolResultStatus.SUCCEEDED,
-            null,
-            null,
-            "bash"));
+            UUID.randomUUID(), assistantEntryId, 0, ToolResultStatus.SUCCEEDED, null, null));
   }
 
   private static MessagePayload assistantPayload(int toolCallCount) {

@@ -79,15 +79,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> MODEL_ATTEMPT_FAILURE_FIELDS =
       orderedSet("attempt", "model", "requestedAt", "error", "retryAt");
   private static final Set<String> NATIVE_COMPACTION_FIELDS =
-      orderedSet(
-          "trigger",
-          "preTokens",
-          "postTokens",
-          "cumulativeDroppedTokens",
-          "durationMs",
-          "nativeHeadId",
-          "nativeAnchorId",
-          "nativeTailId");
+      orderedSet("trigger", "preTokens", "postTokens", "cumulativeDroppedTokens", "durationMs");
   private static final Set<String> CUSTOM_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> ASSISTANT_ERROR_FIELDS = orderedSet("error", "attempt");
   private static final Set<String> ATTEMPT_SNAPSHOT_FIELDS =
@@ -111,13 +103,7 @@ public final class HistoryEntryPayloadJsonCodec {
           "transportStage");
   private static final Set<String> TOOL_RESULT_METADATA_FIELDS =
       orderedSet(
-          "assistantEntryId",
-          "callIndex",
-          "status",
-          "reason",
-          "inputReceipt",
-          "invocationId",
-          "toolName");
+          "assistantEntryId", "callIndex", "status", "reason", "inputReceipt", "invocationId");
 
   private static final AgentMessageJsonCodec MESSAGE_CODEC = new AgentMessageJsonCodec();
 
@@ -267,9 +253,6 @@ public final class HistoryEntryPayloadJsonCodec {
     node.put("postTokens", value.postTokens());
     node.put("cumulativeDroppedTokens", value.cumulativeDroppedTokens());
     node.put("durationMs", value.durationMs());
-    node.put("nativeHeadId", value.nativeHeadId());
-    node.put("nativeAnchorId", value.nativeAnchorId());
-    node.put("nativeTailId", value.nativeTailId());
     return node;
   }
 
@@ -399,11 +382,6 @@ public final class HistoryEntryPayloadJsonCodec {
     } else {
       node.put("invocationId", metadata.invocationId().toString());
     }
-    if (metadata.toolName() == null) {
-      node.putNull("toolName");
-    } else {
-      node.put("toolName", metadata.toolName());
-    }
     return node;
   }
 
@@ -485,25 +463,11 @@ public final class HistoryEntryPayloadJsonCodec {
     ObjectNode node = object(value, "NATIVE_COMPACTION");
     JsonCodecSupport.requireFields(node, NATIVE_COMPACTION_FIELDS, "NATIVE_COMPACTION");
     return new NativeCompactionPayload(
-        nativeText(node, "trigger"),
+        JsonCodecSupport.text(node, "trigger"),
         nativeCount(node, "preTokens"),
         nativeCount(node, "postTokens"),
         nativeCount(node, "cumulativeDroppedTokens"),
-        nativeCount(node, "durationMs"),
-        nativeText(node, "nativeHeadId"),
-        nativeText(node, "nativeAnchorId"),
-        nativeText(node, "nativeTailId"));
-  }
-
-  private static String nativeText(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value.isNull()) {
-      return null;
-    }
-    if (!value.isTextual()) {
-      throw new IllegalArgumentException("invalid native compaction text: " + field);
-    }
-    return value.asText();
+        nativeCount(node, "durationMs"));
   }
 
   private static Long nativeCount(ObjectNode node, String field) {
@@ -645,8 +609,7 @@ public final class HistoryEntryPayloadJsonCodec {
         node.get("inputReceipt") == null || node.get("inputReceipt").isNull()
             ? null
             : StrictJson.standard()
-                .read(node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"),
-        JsonCodecSupport.nullableText(node, "toolName", "toolResultMetadata"));
+                .read(node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"));
   }
 
   // ---------- 通用工具方法 ----------

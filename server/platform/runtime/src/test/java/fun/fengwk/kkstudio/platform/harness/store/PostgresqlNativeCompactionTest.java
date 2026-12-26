@@ -29,7 +29,7 @@ class PostgresqlNativeCompactionTest {
   void schemaAcceptsNativeAudit() {
     var store = PostgresqlHarnessStoreFixture.create();
     var baseline = seedThreadBaseline(store);
-    var payload = new NativeCompactionPayload("auto", null, 0L, 12L, null, "native", null, null);
+    var payload = new NativeCompactionPayload("auto", null, 0L, 12L, null);
     Entry audit =
         new Entry(
             UUID.randomUUID(),

@@ -354,7 +354,7 @@ class HarnessRuntimeForkTest {
             TestIds.id(1110),
             sourceSession,
             nativeStart.id(),
-            new NativeCompactionPayload("manual", 100L, 50L, 50L, 10L, "head", "anchor", "tail"),
+            new NativeCompactionPayload("manual", 100L, 50L, 50L, 10L),
             T0);
     var nativeEnd =
         new Entry(

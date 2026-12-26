@@ -661,7 +661,6 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
       assertTrue(result.detailsJson().contains("\"kind\""));
       ToolResultMetadata metadata = toolPayload.toolResultMetadata();
       assertEquals(expectedStatus[i], metadata.status());
-      assertEquals(originals.get(i).binding().descriptor().name(), metadata.toolName());
       assertFalse(metadata.synthetic());
       assertNull(metadata.reason());
       assertEquals("call-" + (i + 1), result.toolCallId());

@@ -1111,7 +1111,7 @@ class ModelRequestMaterializerTest {
                             "{}"))),
                 null,
                 new ToolResultMetadata(
-                    id(44L), id(4L), 0, ToolResultStatus.SUCCEEDED, null, null, null))));
+                    id(44L), id(4L), 0, ToolResultStatus.SUCCEEDED, null, null))));
     return new EntryPath(entries);
   }
 

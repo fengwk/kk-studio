@@ -300,8 +300,7 @@ class VisibleHistoryTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH),
-                "tool"));
+                new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH)));
     var publicPayload = VisibleHistory.publicPayload(source);
     var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
@@ -379,8 +378,7 @@ class VisibleHistoryTest {
         VisibleHistory.sharedPayload(aborted));
     assertEquals(
         "{}",
-        VisibleHistory.publicPayload(
-                new NativeCompactionPayload("auto", 1L, 1L, null, null, null, null, null))
+        VisibleHistory.publicPayload(new NativeCompactionPayload("auto", 1L, 1L, null, null))
             .toString());
   }
 
@@ -396,8 +394,7 @@ class VisibleHistoryTest {
     assertFalse(output.toString().contains("private trace"));
     assertTrue(output.toString().contains("partial answer"));
     assertTrue(
-        VisibleHistory.publicPayload(
-                new NativeCompactionPayload("auto", 2L, 1L, null, null, "head", "anchor", "tail"))
+        VisibleHistory.publicPayload(new NativeCompactionPayload("auto", 2L, 1L, null, null))
             .isEmpty());
   }
 

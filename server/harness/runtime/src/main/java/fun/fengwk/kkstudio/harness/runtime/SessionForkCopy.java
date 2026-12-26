@@ -180,8 +180,7 @@ final class SessionForkCopy {
                   metadata.callIndex(),
                   metadata.status(),
                   metadata.reason(),
-                  metadata.inputReceipt(),
-                  metadata.toolName());
+                  metadata.inputReceipt());
       return new MessagePayload(message.message(), message.assistantMetadata(), copiedMetadata);
     }
     return payload;

@@ -85,7 +85,6 @@ class HarnessRuntimeYoloPolicyTest {
                 TestIds.id(700),
                 TestIds.id(706),
                 root.rootEntryId(),
-                frozen.agent().agentId(),
                 null,
                 AgentMessage.user("delegate"),
                 frozen.agent(),

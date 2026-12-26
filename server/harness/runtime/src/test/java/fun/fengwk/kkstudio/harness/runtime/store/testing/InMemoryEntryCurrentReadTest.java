@@ -74,7 +74,7 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             settingsEntry,
-            new NativeCompactionPayload("auto", null, 0L, 12L, null, "native", null, null),
+            new NativeCompactionPayload("auto", null, 0L, 12L, null),
             5);
 
     store.transaction(

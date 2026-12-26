@@ -42,7 +42,6 @@ public record OpeningTurn(
         actorId,
         idempotencyKey,
         headEntryId,
-        agent.agentId(),
         modelOverride,
         message,
         agent,

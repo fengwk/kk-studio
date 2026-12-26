@@ -273,7 +273,6 @@ public class HarnessTurnSubmissionService {
             actorId,
             input.key(),
             input.expectedHeadEntryId(),
-            agent.agentId(),
             agent.executionOverride(),
             input.message(),
             agent.ref(),

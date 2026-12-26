@@ -1775,8 +1775,7 @@ class PostgresqlCompactionChildTest {
                               0,
                               ToolResultStatus.FAILED,
                               null,
-                              null,
-                              "bash")),
+                              null)),
                       T1));
           tx.entries()
               .insert(

@@ -671,7 +671,6 @@ class PostgresqlCommandSubmitterTest {
         actor,
         key,
         head,
-        agent.agentId(),
         null,
         message(text),
         agent,

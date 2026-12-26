@@ -168,7 +168,6 @@ class HarnessTurnControllerTest {
             ACTOR_ID,
             KEY,
             activeTurn.acceptedHeadEntryId(),
-            agentId,
             null,
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))),
             activeTurn.agent(),

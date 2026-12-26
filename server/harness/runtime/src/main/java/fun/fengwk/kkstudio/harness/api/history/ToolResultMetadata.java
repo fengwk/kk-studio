@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
-import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 
 import java.util.Objects;
@@ -19,10 +18,7 @@ import java.util.UUID;
  *
  * <p>{@code inputReceipt} 是内部人工输入工具（{@code ask_user}）回答的 durable 提交回执：Invocation 行在结果物化后被物理删除，
  * 因此已接受回答的 submissionId / actor / acceptedAt 随结果一起迁入 Entry 元数据，绝不写入业务 {@code detailsJson}。synthetic
- * 结果不携带回执。
- *
- * <p>{@code toolName} 引用 SYSTEM 历史中定义的工具；真实终态即使 invocation 行被物理删除，也能通过该名称关联到调用时冻结的工具定义。模型调用未命中冻结定义的
- * unknown-tool 槽位与 synthetic 结果为 null。
+ * 结果不携带回执。工具名称由同一结果的 {@code tool_result} 内容承载。
  */
 public record ToolResultMetadata(
     UUID invocationId,
@@ -30,11 +26,7 @@ public record ToolResultMetadata(
     int callIndex,
     ToolResultStatus status,
     ToolResultReason reason,
-    ToolInputReceipt inputReceipt,
-    String toolName) {
-
-  /** Tool name 的字符上限。 */
-  public static final int TOOL_NAME_MAX_LENGTH = 256;
+    ToolInputReceipt inputReceipt) {
 
   public ToolResultMetadata {
     assistantEntryId = Objects.requireNonNull(assistantEntryId, "assistantEntryId");
@@ -42,9 +34,6 @@ public record ToolResultMetadata(
       throw new IllegalArgumentException("callIndex must not be negative");
     }
     status = Objects.requireNonNull(status, "status");
-    if (toolName != null) {
-      toolName = CanonicalNames.requireName(toolName, "toolName", TOOL_NAME_MAX_LENGTH);
-    }
     if (reason != null) {
       if (invocationId != null) {
         throw new IllegalArgumentException(
@@ -57,9 +46,6 @@ public record ToolResultMetadata(
       if (inputReceipt != null) {
         throw new IllegalArgumentException(
             "synthetic tool results must not carry an input receipt");
-      }
-      if (toolName != null) {
-        throw new IllegalArgumentException("synthetic tool results must not carry a tool name");
       }
     } else if (invocationId == null) {
       throw new IllegalArgumentException(

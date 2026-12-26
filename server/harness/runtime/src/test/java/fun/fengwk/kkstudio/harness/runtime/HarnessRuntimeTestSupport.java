@@ -147,7 +147,6 @@ public final class HarnessRuntimeTestSupport {
         actorId,
         key,
         expectedHead,
-        frozen.agent().agentId(),
         null,
         AgentMessage.user(text),
         frozen.agent(),

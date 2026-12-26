@@ -326,7 +326,6 @@ public final class ThreadProcessorTestSupport {
             actorId,
             idempotencyKey,
             thread.headEntryId(),
-            agentId,
             null,
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
             inputs.agent(agentId, null),
@@ -503,7 +502,6 @@ public final class ThreadProcessorTestSupport {
                   actorId,
                   idempotencyKey,
                   thread.headEntryId(),
-                  agentId,
                   modelOverride,
                   message.message(),
                   inputs.agent(agentId, null),
@@ -1037,13 +1035,7 @@ public final class ThreadProcessorTestSupport {
             callId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}");
     ToolResultMetadata metadata =
         new ToolResultMetadata(
-            toolInvocationId,
-            assistantEntryId,
-            callIndex,
-            ToolResultStatus.SUCCEEDED,
-            null,
-            null,
-            null);
+            toolInvocationId, assistantEntryId, callIndex, ToolResultStatus.SUCCEEDED, null, null);
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.TOOL, List.of(content)), null, metadata);
   }
