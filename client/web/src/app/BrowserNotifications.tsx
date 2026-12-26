@@ -7,7 +7,7 @@ import { request } from '@/shared/api/client'
 import { interactionService } from '@/shared/api/interaction-service'
 import { useI18n } from '@/shared/i18n'
 import { interactionIdentity } from '@/shared/lib/interactions'
-import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, showBrowserNotification } from '@/app/browser-notifications'
+import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, notificationStorageKey, showBrowserNotification } from '@/app/browser-notifications'
 
 export function BrowserNotifications() {
   const { user, expired } = useAccount()
@@ -70,7 +70,7 @@ export function BrowserNotifications() {
     }
     window.addEventListener('notification-preference-changed', reset)
     const storage = (event: StorageEvent) => {
-      if (event.key === `kk-studio:notifications:${user.id}` || event.key === null) reset()
+      if (event.key === notificationStorageKey(user.id) || event.key === null) reset()
     }
     window.addEventListener('storage', storage)
     const connection = events.subscribeConnectionState(state => { if (state.status !== 'ready') reset() })

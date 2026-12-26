@@ -14,14 +14,6 @@ export function hasActiveUiOverlay(root: ParentNode = document): boolean {
   return root.querySelector(BLOCKING_OVERLAY_SELECTOR) != null
 }
 
-export function isExternalFocusedElement(allowedRoot: HTMLElement | null): boolean {
-  const activeElement = document.activeElement
-  if (!activeElement || activeElement === document.body || activeElement === document.documentElement) {
-    return false
-  }
-  return !allowedRoot || !allowedRoot.contains(activeElement)
-}
-
 function isComposerEditorTarget(
   target: EventTarget | null,
   scopeRoot: HTMLElement | null,

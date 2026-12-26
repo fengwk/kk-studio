@@ -82,7 +82,7 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
       <div className="modal-body">
         <div className="chat-space-schedule-fields">
           <ScheduleField required label={t('chatSpace.scheduleTitle')} wide>{id =>
-            <TextInput required disabled={locked} id={id} value={draft.title} onChange={event => onChange({ title: event.target.value })} />
+            <TextInput required maxLength={256} disabled={locked} id={id} value={draft.title} onChange={event => onChange({ title: event.target.value })} />
           }</ScheduleField>
           <ScheduleField required label={t('chatSpace.scheduleMessage')} wide>{id =>
             <TextArea required disabled={locked} id={id} rows={2} value={draft.message} onChange={event => onChange({ message: event.target.value })} />

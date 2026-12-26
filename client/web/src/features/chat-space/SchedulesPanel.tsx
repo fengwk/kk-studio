@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
-import { apiErrorDetail, isConflictError, isConflictReason, request } from '@/shared/api/client'
+import { ApiError, apiErrorDetail, isConflictError, isConflictReason, request } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
 import type {
@@ -30,6 +30,10 @@ type Draft = ChatSpaceScheduleDraftDTO
 const RECHECK_SLACK_MS = 250
 const OVERDUE_RECHECK_MS = 5_000
 const MAX_TIMEOUT_MS = 2 ** 31 - 1
+const hasIsoControl = (text: string) => Array.from(text).some(char => {
+  const code = char.charCodeAt(0)
+  return code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+})
 
 export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, onOpenThread }: {
   spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
@@ -110,18 +114,23 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
       await refresh()
       return
     }
+    if (failure instanceof ApiError && failure.reason === 'INVALID_SCHEDULE') {
+      setError(t('chatSpace.scheduleInvalid'))
+      return
+    }
     const categoryKey = apiErrorCategoryKey(failure)
     setError(categoryKey ? t(categoryKey) : apiErrorDetail(failure) ?? t('shared.requestFailed'))
   }
   function validate(draft: Draft) {
     const value = { ...draft, title: draft.title.trim(), message: draft.message.trim(), timeZone: draft.timeZone.trim(), trigger: { ...draft.trigger, catchUpMinutes: draft.trigger.catchUpMinutes ?? 10 } }
     if (!value.title || !value.message || !value.agentId || !value.timeZone) { setError(t('chatSpace.scheduleRequired')); return }
+    if (value.title.length > 256 || hasIsoControl(value.title)) { setError(t('chatSpace.scheduleTitleInvalid')); return }
     try { new Intl.DateTimeFormat('en', { timeZone: value.timeZone }) } catch { setError(t('chatSpace.scheduleEnterTimeZone')); return }
     const trigger = value.trigger
     if (trigger.catchUpMinutes < 0 || trigger.catchUpMinutes > 1440) { setError(t('chatSpace.scheduleCatchUpRange')); return }
     if (trigger.type === 'ONCE' && (!trigger.localDate || !trigger.time)) { setError(t('chatSpace.scheduleChooseDateTime')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'WEEKLY' && !trigger.weekday) { setError(t('chatSpace.scheduleChooseWeekday')); return }
-    if (trigger.type === 'REPEAT' && trigger.frequency === 'CRON' && !trigger.cron?.trim()) { setError(t('chatSpace.scheduleEnterCron')); return }
+    if (trigger.type === 'REPEAT' && trigger.frequency === 'CRON' && trigger.cron?.trim().split(/\s+/).length !== 5) { setError(t('chatSpace.scheduleEnterCron')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'HOURLY' && (trigger.minute == null || trigger.minute < 0 || trigger.minute > 59)) { setError(t('chatSpace.scheduleMinuteRange')); return }
     const boundEnvironmentId = value.agentId ? placement.agents.environmentByAgent?.get(value.agentId) ?? null : null
     if (value.target.type === 'NEW_SESSION') {

@@ -2,13 +2,13 @@ import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generat
 import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 import { interactionIdentity } from '@/shared/lib/interactions'
 
-const key = (userId: string) => `kk-studio:notifications:${userId}`
+export const notificationStorageKey = (userId: string) => `kk-studio:notifications:${userId}`
 export function notificationEnabled(userId: string): boolean {
-  try { return localStorage.getItem(key(userId)) === 'true' } catch { return false }
+  try { return localStorage.getItem(notificationStorageKey(userId)) === 'true' } catch { return false }
 }
 export function setNotificationEnabled(userId: string, enabled: boolean): boolean {
   try {
-    localStorage.setItem(key(userId), String(enabled))
+    localStorage.setItem(notificationStorageKey(userId), String(enabled))
     window.dispatchEvent(new Event('notification-preference-changed'))
     return enabled
   } catch { return false }
@@ -63,7 +63,7 @@ export async function showBrowserNotification(userId: string, eventId: string, t
   if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
   await navigator.locks.request('kk-studio:notifications', () => {
     if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
-    const claim = `${key(userId)}:events`
+    const claim = `${notificationStorageKey(userId)}:events`
     try {
       let recent: string[] = []
       const raw = localStorage.getItem(claim)
@@ -76,7 +76,7 @@ export async function showBrowserNotification(userId: string, eventId: string, t
       if (recent.includes(eventId)) return
       localStorage.setItem(claim, JSON.stringify([...recent.slice(-199), eventId]))
     } catch { return }
-    const notification = new Notification(title, { body, tag: `${key(userId)}:${eventId}` })
+    const notification = new Notification(title, { body, tag: `${notificationStorageKey(userId)}:${eventId}` })
     notification.onclick = () => { notification.close(); window.focus(); open() }
   })
 }

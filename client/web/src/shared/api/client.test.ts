@@ -181,8 +181,6 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'application/json' } }))
-      .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'text/plain' } }))
-      .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'application/octet-stream' } }))
       .mockResolvedValueOnce(new Response('{', {
         status: 404, headers: { 'Content-Type': 'application/problem+json; charset=utf-8' },
       }))
@@ -192,14 +190,33 @@ describe('HTTP client', () => {
       path: { name: 'a' }, query: { expectedVersion: '1' },
     })).resolves.toBeUndefined()
     await expect(request('GET /api/chat-spaces', {})).resolves.toBeUndefined()
-    await expect(request('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
-      path: { environmentId: 'env-1' }, query: { os: 'linux' },
-    } as never)).resolves.toBeUndefined()
-    await expect(request('GET /api/harness/sessions/{sessionId}/resources/{resourceId}', {
-      path: { sessionId: 's', resourceId: 'r' }, query: { download: true },
-    })).resolves.toBeUndefined()
     await expect(request('GET /api/chat-spaces', {}))
       .rejects.toMatchObject({ status: 404, code: 'not_found' })
+  })
+
+  // 200 空下载是 0 字节文件而非无响应体；204/205 与 200 void 仍无值。
+  it('returns 0-byte blobs and empty text for empty 200 responses, undefined only for 204/205 or void JSON', async () => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce(new Response(new Uint8Array(0), {
+        status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': '0' },
+      }))
+      .mockResolvedValueOnce(new Response('', { status: 200, headers: { 'Content-Type': 'text/plain' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 205 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { 'Content-Length': '0' } }))
+    vi.stubGlobal('fetch', transport)
+    const blob = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download', {
+      path: { spaceId: 's', sessionId: 't', blobId: 'b' },
+    })
+    expect(blob).toBeInstanceOf(Blob)
+    expect(blob.size).toBe(0)
+    const text = await executeFetch<string>('/api/script', { responseType: 'text' })
+    expect(text).toBe('')
+    await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
+    await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
+    await expect(request('PUT /api/chat-spaces/{spaceId}/members/{userId}', {
+      path: { spaceId: 's', userId: 'u' }, body: { role: 'MEMBER' },
+    })).resolves.toBeUndefined()
   })
 
   // 底层执行器直接透传二进制体，不误用 JSON.stringify。

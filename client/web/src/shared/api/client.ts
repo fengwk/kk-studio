@@ -307,19 +307,17 @@ async function problemError(response: Response): Promise<ApiError> {
 }
 
 async function readSuccess<T>(response: Response, responseType: FetchRequestConfig['responseType']): Promise<T> {
-  if (response.status === 204 || response.status === 205 || response.headers.get('content-length') === '0') {
+  if (response.status === 204 || response.status === 205) {
     return undefined as T
   }
 
   const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
 
   if (responseType === 'blob') {
-    const blob = await response.blob()
-    return (blob.size === 0 ? undefined : blob) as T
+    return await response.blob() as T
   }
   if (responseType === 'text') {
-    const text = await response.text()
-    return (text.length === 0 ? undefined : text) as T
+    return await response.text() as T
   }
 
   const isJson = contentType === 'application/json' || contentType.endsWith('+json')
@@ -342,8 +340,7 @@ async function readSuccess<T>(response: Response, responseType: FetchRequestConf
   }
 
   if (contentType.startsWith('text/')) {
-    const text = await response.text()
-    return (text.length === 0 ? undefined : text) as T
+    return await response.text() as T
   }
 
   return (await response.blob()) as T

@@ -49,7 +49,6 @@ export function useChatSpacePanes({
   if (state !== stored) store(state)
   const [fullscreen, setFullscreen] = useState(false)
   const exitFullscreen = useCallback(() => setFullscreen(false), [])
-  const [busy, setBusy] = useState(false)
   const locking = useRef(false)
   const [unsent, setUnsent] = useState<Readonly<Record<string, string>>>({})
   const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
@@ -57,9 +56,9 @@ export function useChatSpacePanes({
   const [confirm, setConfirm] = useState<{ run: () => void }>()
   const focusSeq = useRef(0)
   const [focusIntent, setFocusIntent] = useState<(PaneFocusIntent & { paneId: string }) | null>(null)
-  const armFocusIntent = useCallback((paneId: string, source: PaneFocusIntent['source']) => {
+  const armFocusIntent = useCallback((paneId: string) => {
     focusSeq.current += 1
-    setFocusIntent({ paneId, token: focusSeq.current, source })
+    setFocusIntent({ paneId, token: focusSeq.current })
   }, [])
   const consumeFocusIntent = useCallback((token: number) => {
     setFocusIntent(current => (current?.token === token ? null : current))
@@ -85,7 +84,7 @@ export function useChatSpacePanes({
     if (next && sameTarget(current, next)) {
       setState(previous => (previous.focusedPaneId === id ? previous : { ...previous, focusedPaneId: id }))
       if (next.kind === 'thread' && !replacementAlreadyAuthorized) {
-        armFocusIntent(id, 'open')
+        armFocusIntent(id)
       }
       return
     }
@@ -93,23 +92,21 @@ export function useChatSpacePanes({
       if (current?.kind !== 'vscode') {
         setState(update)
         if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
-          armFocusIntent(id, 'open')
+          armFocusIntent(id)
         }
         return
       }
       locking.current = true
-      setBusy(true)
       void closeView(current.viewId).then(ok => {
         if (ok) {
           store(previous => sameTarget(previous.bindings[id], current)
             ? reconcileBindings(update(previous), () => createImplicitEmptyRef.current()) : previous)
           if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
-            armFocusIntent(id, 'open')
+            armFocusIntent(id)
           }
         }
       }).catch(() => report(t('shared.requestFailed'))).finally(() => {
         locking.current = false
-        setBusy(false)
       })
     }
     if (!replacementAlreadyAuthorized && hasUnsent(id)) setConfirm({ run })
@@ -131,7 +128,7 @@ export function useChatSpacePanes({
       const paneId = state.focusedPaneId
       setState(previous => bindPane(previous, paneId, target, () => createImplicitEmptyRef.current()))
       if (target.kind === 'thread') {
-        armFocusIntent(paneId, 'open')
+        armFocusIntent(paneId)
       }
     } else if (
       paneIds(state.layout).length === 1
@@ -139,7 +136,7 @@ export function useChatSpacePanes({
       && sameTarget(state.bindings[state.focusedPaneId], target)
     ) {
       // Single pane already displays this Thread: skip PanePicker and preserve its binding.
-      armFocusIntent(state.focusedPaneId, 'open')
+      armFocusIntent(state.focusedPaneId)
     } else setPick({ target, anchor })
   }
 
@@ -159,9 +156,8 @@ export function useChatSpacePanes({
         else report(t('pane.closeBeforeOpening'))
       },
       focusTree,
-      focusIntent: focusIntent?.paneId === id ? { token: focusIntent.token, source: focusIntent.source } : undefined,
+      focusIntent: focusIntent?.paneId === id ? { token: focusIntent.token } : undefined,
       onConsumeFocusIntent: consumeFocusIntent,
-      onRequestComposerFocus: () => armFocusIntent(id, 'send'),
       onUnsentChange: value => {
         setUnsent(previous => {
           const next = value
@@ -203,7 +199,6 @@ export function useChatSpacePanes({
 
   return {
     open,
-    busy,
     exitFullscreen,
     idePaneLocation: (environmentId: string, viewId: string) => {
       const id = idePane(environmentId, viewId)

@@ -178,6 +178,11 @@ export const chatSpaceCatalog = {
   'chatSpace.scheduleChooseDateTime': { 'en-US': 'Choose a date and time', 'zh-CN': '请选择日期和时间' },
   'chatSpace.scheduleChooseWeekday': { 'en-US': 'Choose a weekday', 'zh-CN': '请选择星期' },
   'chatSpace.scheduleEnterCron': { 'en-US': 'Enter a five-field cron expression', 'zh-CN': '请输入五段 cron 表达式' },
+  'chatSpace.scheduleTitleInvalid': { 'en-US': 'Title must be 1–256 characters without control characters', 'zh-CN': '标题须为 1–256 个字符，且不能包含控制字符' },
+  'chatSpace.scheduleInvalid': {
+    'en-US': 'Invalid schedule settings. Check the cron fields (minute hour day month weekday) and time zone.',
+    'zh-CN': '计划任务设置无效，请检查 Cron 各段（分钟 小时 日期 月份 星期）与时区。',
+  },
   'chatSpace.scheduleMinuteRange': { 'en-US': 'Minute must be 0–59', 'zh-CN': '分钟须为 0–59' },
   'chatSpace.scheduleConflict': { 'en-US': 'Schedule conflict. Review the list and try again.', 'zh-CN': '计划任务发生冲突。请检查列表后重试。' },
   'chatSpace.scheduleStaleVersion': { 'en-US': 'This schedule changed. Review the latest version and try again.', 'zh-CN': '计划任务已更新。请检查最新版本后重试。' },

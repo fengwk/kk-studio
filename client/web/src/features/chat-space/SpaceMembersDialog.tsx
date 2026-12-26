@@ -29,8 +29,9 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   const members = useQuery(chatSpaceMembersQuery(space.id))
   const self = members.isSuccess ? members.data.find(member => member.userId === userId) : undefined
   const owner = self?.role === 'OWNER'
+  const archived = space.archivedAt != null
   const lastOwner = owner && members.data?.filter(member => member.role === 'OWNER').length === 1
-  const users = useQuery({ queryKey: [...chatSpaceKeys.space(space.id), 'users'], enabled: owner,
+  const users = useQuery({ queryKey: [...chatSpaceKeys.space(space.id), 'users'], enabled: owner && !archived,
     queryFn: dropDataOnRejection(signal => listChatSpaceUserDirectory(space.id, signal)) })
   const [selection, setSelection] = useState('')
   const [renaming, setRenaming] = useState(false)
@@ -67,13 +68,13 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
             return <li key={member.userId} className="chat-space-space-row">
               <span className="chat-space-space-name">{name}</span>
               {owner && !(ownRow && lastOwner) ? <Select value={member.role} compact touch aria-label={t('chatSpace.roleFor', { name })}
-                disabled={!enabled} options={(['OWNER', 'MEMBER'] as const).map(role => ({ label: roleLabel(role), value: role }))}
+                disabled={!enabled || archived} options={(['OWNER', 'MEMBER'] as const).map(role => ({ label: roleLabel(role), value: role }))}
                 onChange={role => {
                   if (role !== member.role && (role === 'OWNER' || role === 'MEMBER')) {
                     void change.run(() => putChatSpaceMember(space.id, member.userId, { role }))
                   }
                 }} /> : <Badge tone={member.role === 'OWNER' ? 'accent' : 'neutral'}>{roleLabel(member.role)}</Badge>}
-              {owner && !ownRow && <Button variant="secondary" size="compact" disabled={!enabled}
+              {owner && !ownRow && <Button variant="secondary" size="compact" disabled={!enabled || archived}
                 aria-label={t('chatSpace.removeMemberName', { name })} onClick={() => {
                   change.reset(); setConfirm({ kind: 'remove', member })
                 }}>{t('chatSpace.removeMember')}</Button>}
@@ -82,10 +83,10 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
         </ul>}
         {owner && users.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
           action={<Button onClick={() => void users.refetch()}>{t('shared.retry')}</Button>} />}
-        {owner && users.isSuccess && candidates.length === 0 && <p className="chat-space-space-hint">
+        {owner && !archived && users.isSuccess && candidates.length === 0 && <p className="chat-space-space-hint">
           {t('chatSpace.noOtherAccountsToAdd')}
         </p>}
-        {owner && candidates.length > 0 && <div className="chat-space-space-actions">
+        {owner && !archived && candidates.length > 0 && <div className="chat-space-space-actions">
           <Select className="chat-space-space-account-select" touch aria-label={t('chatSpace.chooseAccount')} placeholder={t('chatSpace.chooseAccount')} value={selection}
             disabled={!enabled || users.isFetching} onChange={setSelection}
             options={candidates.map(user => ({ label: user.username, value: user.id }))} />
@@ -99,13 +100,13 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
       </div>
       {self && <div className="modal-footer chat-space-space-actions">
         {owner && <>
-          <Button variant="secondary" disabled={!enabled} onClick={() => setRenaming(true)}>{t('chatSpace.renameSpace')}</Button>
-          {space.archivedAt != null ? <Button variant="secondary" disabled={!enabled}
+          <Button variant="secondary" disabled={!enabled || archived} onClick={() => setRenaming(true)}>{t('chatSpace.renameSpace')}</Button>
+          {archived ? <Button variant="secondary" disabled={!enabled}
             onClick={() => void change.run(() => setArchived(false), undefined, chatSpaceKeys.members(space.id))}>{t('chatSpace.restoreSpace')}</Button>
             : !space.defaultForUserId && <Button variant="secondary" disabled={!enabled}
               onClick={() => { change.reset(); setConfirm({ kind: 'archive' }) }}>{t('chatSpace.archiveSpace')}</Button>}
         </>}
-        <Button variant="secondary" disabled={!enabled || lastOwner}
+        <Button variant="secondary" disabled={!enabled || lastOwner || archived}
           onClick={() => { change.reset(); setConfirm({ kind: 'leave' }) }}>{t('chatSpace.leaveSpace')}</Button>
       </div>}
     </Dialog>

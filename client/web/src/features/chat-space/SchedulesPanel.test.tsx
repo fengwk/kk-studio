@@ -276,6 +276,94 @@ describe('SchedulesPanel', () => {
     expect(keyOf(third)).not.toBe(keyOf(first))
   })
 
+  const branchTree: ChatSpaceTreeDTO = {
+    treeVersion: '0', groups: [],
+    sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', branches: [{ id: id(15), title: 'main' }] }],
+  }
+
+  function stubCreate(rejection?: Response) {
+    const bodies: string[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') {
+        bodies.push(String(init.body))
+        return rejection ?? json({ ...dailySchedule, id: id(21) })
+      }
+      if (path === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (path === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (path === `/api/chat-spaces/${spaceId}/environments` || path === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (path === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
+      throw new Error('Unexpected request: ' + path)
+    }))
+    return bodies
+  }
+
+  async function openValidCreateForm() {
+    renderPanel(branchTree)
+    fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Create schedule' }))
+    const titleInput = dialog.getByRole('textbox', { name: 'Title' })
+    fireEvent.change(titleInput, { target: { value: 'Morning check' } })
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Message' }), { target: { value: 'Review updates' } })
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Agent' })).toBeEnabled())
+    fireEvent.click(dialog.getByRole('button', { name: 'Agent' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Assistant' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Target' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Continue thread' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Source branch' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
+    return { dialog, titleInput }
+  }
+
+  // 标题与服务端一致限制 256 字符且不含 ISO 控制字符，CRON 必须恰好五段。
+  it('limits title to 256 characters without control characters and requires five cron fields', async () => {
+    const bodies = stubCreate()
+    const { dialog, titleInput } = await openValidCreateForm()
+    expect(titleInput).toHaveAttribute('maxlength', '256')
+
+    for (const badTitle of ['a'.repeat(257), 'Morning\u0007check', 'Morning\tcheck']) {
+      fireEvent.change(titleInput, { target: { value: badTitle } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
+      expect(await dialog.findByRole('alert')).toHaveTextContent('Title must be 1–256 characters without control characters')
+    }
+    expect(bodies).toHaveLength(0)
+
+    fireEvent.change(titleInput, { target: { value: 'Morning check' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Frequency' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Cron' }))
+    const cronInput = dialog.getByRole('textbox', { name: '5-field cron' })
+    for (const badCron of ['*/5 * * *', '0 */5 * * * *', '*/5 * *', '']) {
+      fireEvent.change(cronInput, { target: { value: badCron } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
+      expect(await dialog.findByRole('alert')).toHaveTextContent('Enter a five-field cron expression')
+    }
+    expect(bodies).toHaveLength(0)
+
+    fireEvent.change(cronInput, { target: { value: '*/5 * * * *' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(JSON.parse(bodies[0]!)).toMatchObject({ title: 'Morning check', trigger: { frequency: 'CRON', cron: '*/5 * * * *' } })
+  })
+
+  // 服务端拒绝字段内容（reason INVALID_SCHEDULE）时显示明确校验提示而非通用请求失败。
+  it('explains INVALID_SCHEDULE server rejections with a localized schedule message', async () => {
+    const bodies = stubCreate(new Response(JSON.stringify({ title: 'Invalid resource request.', reason: 'INVALID_SCHEDULE' }), {
+      status: 400, headers: { 'Content-Type': 'application/problem+json' },
+    }))
+    const { dialog } = await openValidCreateForm()
+    fireEvent.click(dialog.getByRole('button', { name: 'Frequency' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Cron' }))
+    fireEvent.change(dialog.getByRole('textbox', { name: '5-field cron' }), { target: { value: '99 * * * *' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    const alert = await dialog.findByRole('alert')
+    expect(alert).toHaveTextContent('Invalid schedule settings. Check the cron fields (minute hour day month weekday) and time zone.')
+    expect(alert).not.toHaveTextContent('Request failed')
+    // 400 INVALID_SCHEDULE 是确定的创建拒绝，不冻结重试。
+    expect(dialog.getByRole('button', { name: 'Create schedule' })).toBeEnabled()
+  })
+
   it('creates a one-time schedule with its local date and time', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')

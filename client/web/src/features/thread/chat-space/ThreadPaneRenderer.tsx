@@ -45,7 +45,7 @@ import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { TempFileError } from '@/platform/mux/tempFile'
 import { Button } from '@/shared/ui/controls/Button'
-import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
+import { hasActiveUiOverlay, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
 import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
 import { ForkSessionDialog } from './ForkSessionDialog'
@@ -318,8 +318,7 @@ function RootPane({
       return
     }
     const blockedByOverlay = hasActiveUiOverlay() || Boolean(rootRef.current?.closest('[inert]'))
-    const stolenExternal = focusIntent.source === 'send' && isExternalFocusedElement(rootRef.current)
-    if (!blockedByOverlay && !stolenExternal) {
+    if (!blockedByOverlay) {
       composerRef.current?.focus()
     }
     onConsumeFocusIntent?.(focusIntent.token)

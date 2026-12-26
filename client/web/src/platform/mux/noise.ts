@@ -99,6 +99,7 @@ export class NoiseHandshake {
   private cipherNonce = 0n;
   private stage: 'initial' | 'message-one' | 'complete' | 'split' = 'initial';
 
+  // Optional fixed ephemeral key and prologue serve interoperability vectors and key-zeroing tests; production uses defaults.
   constructor(options: NoiseOptions, ephemeralPrivateKey?: Uint8Array, prologue: Uint8Array = DEFAULT_PROLOGUE) {
     requireKeyLength(options.staticPrivateKey, 'staticPrivateKey');
     if (ephemeralPrivateKey !== undefined) {
@@ -126,11 +127,12 @@ export class NoiseHandshake {
     return this.remoteStatic?.slice();
   }
 
+  // Checked by interoperability vector tests only; production sessions never read the handshake hash.
   get handshakeHash(): Uint8Array {
     return this.hash.slice();
   }
 
-  // Generic IK messages for interoperability vectors; the Mux profile only uses empty payloads.
+  // Non-empty payloads serve interoperability vectors and session payload-rejection tests; production uses empty payloads.
   writeMessage(payload = EMPTY): Uint8Array {
     if (this.initiator && this.stage === 'initial') {
       const ephemeralPublicKey = x25519.getPublicKey(this.ephemeralPrivateKey);

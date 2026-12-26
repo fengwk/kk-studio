@@ -37,10 +37,9 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
   }
 }
 
-/** One-shot focus handoff for opening a Thread or focusing its composer after send. */
+/** One-shot focus handoff for opening a Thread composer. */
 export type PaneFocusIntent = {
   token: number
-  source: 'open' | 'send'
 }
 
 /** What the ChatSpace gives the component that renders one pane target. */
@@ -63,8 +62,6 @@ export type PaneRendererProps<T extends PaneTarget> = {
   focusIntent?: PaneFocusIntent
   /** Acknowledge consumption or invalidation of a focus request token. */
   onConsumeFocusIntent?: (token: number) => void
-  /** Request a one-shot composer focus handoff when replacing this pane after a send. */
-  onRequestComposerFocus?: () => void
   /** Reveal and focus the ChatSpace directory tree. */
   focusTree?: () => void
 }

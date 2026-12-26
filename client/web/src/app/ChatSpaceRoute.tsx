@@ -66,26 +66,27 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
   const notice = (location.state as { spaceNotice?: 'chatSpace.accessLost' | 'chatSpace.spaceArchived' } | null)?.spaceNotice
   const [creating, setCreating] = useState(false)
   const query = useQueryClient()
-  const { refetch } = useQuery({ ...chatSpacesQuery(userId), enabled: false })
-  const [membership, setMembership] = useState<{ spaces?: ChatSpaceDTO[]; status: 'checking' | 'ready' | 'failed' }>({ status: 'checking' })
+  const { data: spaces, refetch } = useQuery({ ...chatSpacesQuery(userId), enabled: false })
+  // Verification status also tracks visibility and expiry gates that the query cache does not model.
+  const [status, setStatus] = useState<'checking' | 'ready' | 'failed'>('checking')
   const [showArchived, setShowArchived] = useState(false)
   const sequence = useRef(0)
   const refreshMembership = useCallback(async () => {
     if (expired) return
     const check = sequence.current + 1
     sequence.current = check
-    setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
+    setStatus('checking')
     // Only the latest successful read can authorize a ChatSpace, not the shared query cache.
     await query.cancelQueries({ queryKey: chatSpaceKeys.spaces(userId), exact: true })
     if (check !== sequence.current) return
     try {
       const { data } = await refetch({ throwOnError: true })
       if (check === sequence.current && data) {
-        setMembership({ spaces: data, status: document.visibilityState === 'visible' ? 'ready' : 'checking' })
+        setStatus(document.visibilityState === 'visible' ? 'ready' : 'checking')
       }
     } catch {
       // Keep an open editor mounted but hidden until access can be verified again.
-      if (check === sequence.current) setMembership(previous => ({ ...previous, status: 'failed' }))
+      if (check === sequence.current) setStatus('failed')
     }
   }, [expired, query, refetch, userId])
   useResourceSync({ kind: 'chat-spaces' }, { sync: refreshMembership, syncOn: name => name === 'changed' })
@@ -93,23 +94,22 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
     sequence.current += 1
     if (expired) {
       setShowArchived(false)
-      setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
+      setStatus('checking')
       void query.cancelQueries({ queryKey: chatSpaceKeys.spaces(userId), exact: true })
       return () => { sequence.current += 1 }
     }
-    setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
+    setStatus('checking')
     void refreshMembership()
     return () => { sequence.current += 1 }
   }, [expired, query, refreshMembership, userId])
   useEffect(() => {
     function onVisibilityChange() {
       if (document.visibilityState === 'visible') void refreshMembership()
-      else setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
+      else setStatus('checking')
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => { document.removeEventListener('visibilitychange', onVisibilityChange) }
   }, [refreshMembership])
-  const { spaces, status } = membership
   const checking = expired || status !== 'ready'
   const storageKey = `chat-space-last-active:${userId}`
   const settings = <Link className="btn-primary" to="/settings/preferences">{t('chatSpace.settings')}</Link>

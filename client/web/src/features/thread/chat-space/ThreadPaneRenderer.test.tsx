@@ -433,32 +433,16 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 
-  it('focuses composer on open/send focusIntent once editable, and stays unfocused on plain mount or external focus', async () => {
+  it('focuses composer on open focusIntent once editable and stays unfocused on plain mount', async () => {
     const onConsume = vi.fn()
     const first = renderThreadPane()
     const editorWithoutIntent = await screen.findByRole('textbox')
     expect(editorWithoutIntent).not.toHaveFocus()
     first.unmount()
 
-    renderThreadPane({ focusIntent: { token: 1, source: 'open' }, onConsumeFocusIntent: onConsume })
+    renderThreadPane({ focusIntent: { token: 1 }, onConsumeFocusIntent: onConsume })
     await waitFor(() => expect(onConsume).toHaveBeenCalledWith(1))
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
-  })
-
-  it('drops send focusIntent when an external control holds focus at ready time', async () => {
-    const onConsume = vi.fn()
-    const outside = document.createElement('button')
-    outside.textContent = 'External control'
-    document.body.appendChild(outside)
-    outside.focus()
-    try {
-      renderThreadPane({ focusIntent: { token: 2, source: 'send' }, onConsumeFocusIntent: onConsume })
-      await waitFor(() => expect(onConsume).toHaveBeenCalledWith(2))
-      expect(outside).toHaveFocus()
-      expect(screen.getByRole('textbox')).not.toHaveFocus()
-    } finally {
-      outside.remove()
-    }
   })
 
   it('invokes /compact with authoritative expectedHeadEntryId and renders ConflictPresenter on 409', async () => {

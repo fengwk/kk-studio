@@ -259,6 +259,7 @@ export class MuxSession {
   /** Resolves when the session stops opening streams: GOAWAY in either direction, or closure. */
   readonly draining = this.drainingState.promise
   private readonly closedState = deferred<MuxError>()
+  /** Resolves on closure with the terminal error; read by the WebRTC browser probe and session close tests. */
   readonly closed = this.closedState.promise
   private readonly records = new RecordDecoder()
   private readonly clock: MuxClock

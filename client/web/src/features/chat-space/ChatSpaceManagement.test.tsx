@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -7,6 +8,7 @@ import { setLocale } from '@/shared/i18n'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
+import { SpaceMenu } from './SpaceMenu'
 import { chatSpaceKeys } from './queries'
 import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 
@@ -49,6 +51,45 @@ it('allows an ordinary member to see roles and leave, without fetching the accou
   await waitFor(() => expect(left).toHaveBeenCalledOnce())
   expect(fetcher).toHaveBeenCalledWith(`${base}/membership`, expect.objectContaining({ method: 'DELETE' }))
   expect(fetcher.mock.calls.some(([input]) => String(input).endsWith('/user-directory'))).toBe(false)
+})
+
+// 归档空间后端拒绝 lockRole 写入（含退出与重命名），只保留查看成员与恢复。
+it('disables role, member, rename and leave writes in an archived space while allowing restore', async () => {
+  const archived = { ...space, archivedAt: 100 }
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
+  mount(<SpaceMembersDialog space={archived} userId="alex" refreshSpaces={async () => {}} close={() => {}} onLeft={() => {}} />, fetcher)
+
+  expect(await screen.findByText('Sam')).toBeVisible()
+  expect(screen.getByText('Alex')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Role for Sam' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Remove Sam' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Rename space' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Leave space' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Restore space' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.some(([input]) => String(input).endsWith('/user-directory'))).toBe(false)
+})
+
+it('views an archived space members dialog opened from SpaceMenu without write controls enabled', async () => {
+  const archived = { ...space, archivedAt: 100 }
+  function Harness() {
+    const [open, setOpen] = useState(false)
+    return <>
+      <SpaceMenu current={archived} spaces={[archived]} select={() => {}} members={() => setOpen(true)} />
+      {open && <SpaceMembersDialog space={archived} userId="alex" refreshSpaces={async () => {}} close={() => setOpen(false)} onLeft={() => {}} />}
+    </>
+  }
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
+  mount(<Harness />, fetcher)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Space members' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Space members' }))
+  expect(await dialog.findByText('Sam')).toBeVisible()
+  expect(dialog.getByRole('button', { name: 'Role for Sam' })).toBeDisabled()
+  expect(dialog.getByRole('button', { name: 'Remove Sam' })).toBeDisabled()
+  expect(dialog.getByRole('button', { name: 'Rename space' })).toBeDisabled()
+  expect(dialog.getByRole('button', { name: 'Restore space' })).toBeEnabled()
 })
 
 // The last owner's restrictions are visible before any write, including on a default space.
