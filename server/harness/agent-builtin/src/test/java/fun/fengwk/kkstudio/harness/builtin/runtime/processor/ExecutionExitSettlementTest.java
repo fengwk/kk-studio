@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.NOW;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,7 +112,7 @@ class ExecutionExitSettlementTest {
         assertTrue(
             closed.head().payload() instanceof TurnEndPayload end && end.continueModel(),
             () -> "head=" + closed.head().payload().type() + " payload=" + closed.head().payload());
-        assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
         assertEquals(1, runtime.getThreadSnapshot(leafId).unconfirmedExecutions().size());
         assertEquals(
             ThreadRuntimeStatus.EXIT_PENDING, runtime.getThreadSnapshot(leafId).runtimeStatus());
@@ -123,7 +124,7 @@ class ExecutionExitSettlementTest {
         held.release().countDown();
         assertTrue(delegate.executionThread.join(Duration.ofSeconds(5)), "execution thread exits");
 
-        assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
         assertEquals(0, notificationCount(fixture.store, parentId));
         assertEquals(versionBeforeExit + 1, version(fixture.store, leafId));
         assertEquals(
@@ -176,8 +177,8 @@ class ExecutionExitSettlementTest {
             TurnControlCommands.stop(
                 runtime, new StopCommand(rootId, TestIds.id(71), rootVersion)));
 
-        assertFalse(runtime.findJoin(leafJoinId).orElseThrow().matched());
-        assertFalse(runtime.findJoin(parentJoinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, leafJoinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, parentJoinId).orElseThrow().matched());
         assertEquals(0, notificationCount(fixture.store, parentId));
         assertEquals(0, notificationCount(fixture.store, rootId));
         assertEquals(
@@ -191,8 +192,8 @@ class ExecutionExitSettlementTest {
         held.release().countDown();
         assertTrue(delegate.executionThread.join(Duration.ofSeconds(5)), "execution thread exits");
 
-        assertTrue(runtime.findJoin(leafJoinId).orElseThrow().matched());
-        assertTrue(runtime.findJoin(parentJoinId).orElseThrow().matched());
+        assertTrue(findJoin(fixture.store, leafJoinId).orElseThrow().matched());
+        assertTrue(findJoin(fixture.store, parentJoinId).orElseThrow().matched());
         assertEquals(1, notificationCount(fixture.store, parentId));
         assertEquals(1, notificationCount(fixture.store, rootId));
         assertEquals(leafVersionAfterStop + 1, version(fixture.store, leafId));
@@ -289,7 +290,7 @@ class ExecutionExitSettlementTest {
         assertEquals(0, confirmAttempts.get(), "Stop must not attempt exit confirmation");
         ThreadSnapshot before = runtime.getThreadSnapshot(leafId);
         assertEquals(ThreadRuntimeStatus.RUNNING, before.runtimeStatus());
-        assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
         assertEquals(0, notificationCount(fixture.store, parentId));
 
         runtime.stopTurn(
@@ -314,7 +315,7 @@ class ExecutionExitSettlementTest {
                 tx -> tx.exits().find(heldExecutionId).orElseThrow().state()));
         assertEquals(
             ThreadRuntimeStatus.EXIT_PENDING, runtime.getThreadSnapshot(leafId).runtimeStatus());
-        assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
         assertEquals(0, notificationCount(fixture.store, parentId));
 
         held.release().countDown();
@@ -324,7 +325,7 @@ class ExecutionExitSettlementTest {
         assertEquals(1, delegate.closes.get(), "successful close runs exactly once");
         assertEquals(1, confirmAttempts.get(), "exactly one exit confirmation persistence attempt");
         ThreadSnapshot after = runtime.getThreadSnapshot(leafId);
-        ThreadJoin join = runtime.findJoin(joinId).orElseThrow();
+        ThreadJoin join = findJoin(fixture.store, joinId).orElseThrow();
         ExecutionExitState state =
             fixture.store.transaction(tx -> tx.exits().find(heldExecutionId).orElseThrow().state());
         if (failConfirm) {

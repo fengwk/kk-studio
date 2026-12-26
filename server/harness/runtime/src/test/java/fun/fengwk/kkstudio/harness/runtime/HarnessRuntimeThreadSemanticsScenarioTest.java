@@ -8,6 +8,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.runt
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedQueuedCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -86,9 +87,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     assertEquals(ThreadExecutionControl.RUNNABLE, executionControl(sibling));
     assertEquals(rootVersion, version(root.threadId()));
     assertEquals(siblingVersion, version(sibling));
-    assertEquals(
-        root.rootEntryId(),
-        store.transaction(tx -> tx.joins().find(joinId).orElseThrow()).terminalEntryId());
+    assertEquals(root.rootEntryId(), findJoin(store, joinId).orElseThrow().terminalEntryId());
   }
 
   /** J2：已冻结 Join 结果不因之后的新子线程/fork 改写，也不重复通知。 */
@@ -105,7 +104,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
         runtime.stopTurn(
             TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
     assertStopped(stop);
-    ThreadJoin frozen = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin frozen = findJoin(store, joinId).orElseThrow();
     assertNotNull(frozen.terminalEntryId());
     UUID frozenTerminal = frozen.terminalEntryId();
     Integer deliveriesBefore =
@@ -119,9 +118,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
         runtime.stopTurn(
             TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
     assertReplayed(replay);
-    assertEquals(
-        frozenTerminal,
-        store.transaction(tx -> tx.joins().find(joinId).orElseThrow()).terminalEntryId());
+    assertEquals(frozenTerminal, findJoin(store, joinId).orElseThrow().terminalEntryId());
     assertEquals(
         deliveriesBefore,
         store.transaction(tx -> loadCommandsByThread(tx, root.threadId())).size());
@@ -139,14 +136,14 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
 
     runtime.stopRoot(root.threadId());
 
-    ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
     assertNotNull(join.deliveryCommandSequence());
     assertEquals(1, notificationCount(root.threadId()));
 
     // 新实例（模拟重启）复用同一 store：历史与停止事实不变，且没有再次交付。
-    HarnessRuntime restarted = runtime(store, CLOCK);
-    assertNotNull(restarted.findJoin(joinId).orElseThrow().terminalEntryId());
+    runtime(store, CLOCK);
+    assertNotNull(findJoin(store, joinId).orElseThrow().terminalEntryId());
     assertEquals(1, notificationCount(root.threadId()));
     boolean noQueuedCommands =
         store.transaction(

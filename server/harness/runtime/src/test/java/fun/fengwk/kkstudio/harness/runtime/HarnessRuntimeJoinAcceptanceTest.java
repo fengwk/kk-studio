@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -117,7 +118,7 @@ class HarnessRuntimeJoinAcceptanceTest {
                     thread -> {
                       throw new IllegalStateException("reject");
                     })));
-    assertTrue(runtime.findJoin(secondRequest.invocationId()).isEmpty());
+    assertTrue(findJoin(store, secondRequest.invocationId()).isEmpty());
     assertTrue(runtime.findThreadState(secondRequest.childThreadId()).isEmpty());
     assertEquals(
         List.of(first.id(), root.id()),
@@ -147,7 +148,7 @@ class HarnessRuntimeJoinAcceptanceTest {
                     1,
                     5,
                     null)));
-    assertTrue(runtime.findJoin(TestIds.id(35)).isEmpty());
+    assertTrue(findJoin(store, TestIds.id(35)).isEmpty());
 
     SubagentTaskReceipt replay = runtime.startSubagentTask(subagentStart(firstRequest));
     assertEquals(first, replay);
@@ -171,7 +172,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         ThreadExecutionControl.STOPPED,
         runtime.findThreadState(child.id()).orElseThrow().executionControl());
 
-    ThreadJoin settled = runtime.findJoin(request.invocationId()).orElseThrow();
+    ThreadJoin settled = findJoin(store, request.invocationId()).orElseThrow();
     assertTrue(settled.matched());
     assertNotNull(settled.deliveryCommandSequence());
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
@@ -234,13 +235,13 @@ class HarnessRuntimeJoinAcceptanceTest {
         SubagentQuotaExceededException.class,
         () -> runtime.startSubagentTask(subagentStart(secondRequest, parentHead, 5, 1, 5, null)));
     assertTrue(runtime.findThreadState(secondRequest.childThreadId()).isEmpty());
-    assertTrue(runtime.findJoin(secondRequest.invocationId()).isEmpty());
+    assertTrue(findJoin(store, secondRequest.invocationId()).isEmpty());
 
     long child1Version = runtime.findThreadState(child1Id).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
             runtime, new StopCommand(child1Id, TestIds.id(78), child1Version)));
-    assertTrue(runtime.findJoin(TestIds.id(72)).orElseThrow().matched());
+    assertTrue(findJoin(store, TestIds.id(72)).orElseThrow().matched());
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
     ThreadState child2 =
@@ -253,7 +254,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         SubagentTaskRejectedException.class,
         () -> runtime.startSubagentTask(subagentStart(tooDeepRequest, parentHead, 1, 5, 5, null)));
     assertTrue(runtime.findThreadState(tooDeepRequest.childThreadId()).isEmpty());
-    assertTrue(runtime.findJoin(tooDeepRequest.invocationId()).isEmpty());
+    assertTrue(findJoin(store, tooDeepRequest.invocationId()).isEmpty());
   }
 
   @Test
@@ -279,7 +280,7 @@ class HarnessRuntimeJoinAcceptanceTest {
             runtime.startSubagentTask(
                 subagentStart(a2Request, rootA.headEntryId(), 5, 5, 2, null)));
     assertTrue(runtime.findThreadState(a2Request.childThreadId()).isEmpty());
-    assertTrue(runtime.findJoin(a2Request.invocationId()).isEmpty());
+    assertTrue(findJoin(store, a2Request.invocationId()).isEmpty());
 
     ThreadState replayed = startNewChild(runtime, a1);
     assertEquals(childA1, replayed);
@@ -336,7 +337,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         SubagentTaskRejectedException.class,
         () -> runtime.startSubagentTask(subagentStart(stoppedReq, stoppedHead, 5, 5, 5, null)));
     assertTrue(runtime.findThreadState(stoppedReq.childThreadId()).isEmpty());
-    assertTrue(runtime.findJoin(stoppedReq.invocationId()).isEmpty());
+    assertTrue(findJoin(store, stoppedReq.invocationId()).isEmpty());
 
     UUID missingParent = TestIds.id(777);
     assertThrows(
@@ -350,7 +351,7 @@ class HarnessRuntimeJoinAcceptanceTest {
                     5,
                     5,
                     null)));
-    assertTrue(runtime.findJoin(TestIds.id(105)).isEmpty());
+    assertTrue(findJoin(store, TestIds.id(105)).isEmpty());
   }
 
   @Test
@@ -370,7 +371,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         SubagentTaskRejectedException.class,
         () ->
             runtime.startSubagentTask(subagentStart(rejectedRequest, stoppedHead, 5, 5, 5, null)));
-    assertTrue(runtime.findJoin(rejectedRequest.invocationId()).isEmpty());
+    assertTrue(findJoin(store, rejectedRequest.invocationId()).isEmpty());
     assertTrue(runtime.findThreadState(rejectedRequest.childThreadId()).isEmpty());
 
     HarnessRuntimeTestSupport.submitUserTurn(
@@ -388,7 +389,7 @@ class HarnessRuntimeJoinAcceptanceTest {
             subagentStart(
                 newTask(TestIds.id(3107), parentId, "after"), stoppedHead, 5, 5, 5, null));
     assertEquals(2L, acceptedChild.nextCommandSequence());
-    assertEquals(parentId, runtime.findJoin(TestIds.id(3107)).orElseThrow().parentThreadId());
+    assertEquals(parentId, findJoin(store, TestIds.id(3107)).orElseThrow().parentThreadId());
   }
 
   @Test
@@ -418,7 +419,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     SubagentTaskReceipt appended = runtime.startSubagentTask(subagentStart(resume));
     assertTrue(appended.appended());
     assertEquals(TestIds.id(902), appended.jobId());
-    assertTrue(runtime.findJoin(resume.invocationId()).isEmpty());
+    assertTrue(findJoin(store, resume.invocationId()).isEmpty());
     assertEquals(
         1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parent.id())));
     assertEquals(3L, runtime.findThreadState(child.id()).orElseThrow().nextCommandSequence());
@@ -441,7 +442,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(first, replay);
     assertEquals(3L, runtime.findThreadState(child.id()).orElseThrow().nextCommandSequence());
     assertEquals(2, store.<Integer>transaction(tx -> tx.commands().listQueued(child.id()).size()));
-    assertTrue(runtime.findJoin(invocation).isEmpty());
+    assertTrue(findJoin(store, invocation).isEmpty());
 
     SubagentTaskRequest foreignParent =
         new SubagentTaskRequest(
@@ -461,6 +462,6 @@ class HarnessRuntimeJoinAcceptanceTest {
         SubagentTaskRejectedException.class,
         () -> runtime.startSubagentTask(subagentStart(request)));
     assertTrue(runtime.findThreadState(missingThread).isEmpty());
-    assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
+    assertTrue(findJoin(store, request.invocationId()).isEmpty());
   }
 }

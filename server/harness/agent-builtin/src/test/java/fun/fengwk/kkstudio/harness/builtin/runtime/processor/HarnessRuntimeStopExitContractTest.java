@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.NOW;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -131,7 +132,7 @@ class HarnessRuntimeStopExitContractTest {
         assertEquals(0, run.closes.get(), "body has not finished");
         ThreadSnapshot before = runtime.getThreadSnapshot(fixture.baseline.threadId());
         assertEquals(ThreadRuntimeStatus.RUNNING, before.runtimeStatus());
-        assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
         assertFalse(parentNotified(fixture, parentId));
 
         runtime.stopTurn(
@@ -147,7 +148,7 @@ class HarnessRuntimeStopExitContractTest {
             "stop must be observed while the real tool body is still inside the parent gate");
         assertEquals(0, run.closes.get(), "close follows body exit");
         ThreadSnapshot child = runtime.getThreadSnapshot(fixture.baseline.threadId());
-        ThreadJoin join = fixture.store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+        ThreadJoin join = findJoin(fixture.store, joinId).orElseThrow();
         assertEquals(ThreadExecutionControl.STOPPED, child.thread().executionControl());
         boolean notified = parentNotified(fixture, parentId);
         assertAll(
@@ -160,7 +161,7 @@ class HarnessRuntimeStopExitContractTest {
     }
     // 真实 body 返回且 close 成功后，Studio 退出确认必须把 STOPPED 子线程收敛为 IDLE，并只交付一次 Join。
     ThreadSnapshot settled = runtime.getThreadSnapshot(fixture.baseline.threadId());
-    ThreadJoin delivered = runtime.findJoin(joinId).orElseThrow();
+    ThreadJoin delivered = findJoin(fixture.store, joinId).orElseThrow();
     assertEquals(ThreadRuntimeStatus.IDLE, settled.runtimeStatus());
     assertEquals(ThreadExecutionControl.STOPPED, settled.thread().executionControl());
     assertTrue(delivered.matched(), "studio exit confirmation delivers the withheld join once");
@@ -330,7 +331,7 @@ class HarnessRuntimeStopExitContractTest {
                         .orElseThrow());
         ThreadSnapshot before = runtime.getThreadSnapshot(leafId);
         assertEquals(ThreadRuntimeStatus.RUNNING, before.runtimeStatus());
-        assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+        assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
         assertFalse(parentNotified(fixture, parentId));
 
         runtime.stopTurn(
@@ -372,7 +373,7 @@ class HarnessRuntimeStopExitContractTest {
                     runtime.getThreadSnapshot(leafId).thread().executionControl()),
             () ->
                 assertFalse(
-                    runtime.findJoin(joinId).orElseThrow().matched(),
+                    findJoin(fixture.store, joinId).orElseThrow().matched(),
                     "studio exit alone must not deliver the join"),
             () -> assertEquals(0, notificationCount(fixture, parentId)));
 
@@ -390,7 +391,7 @@ class HarnessRuntimeStopExitContractTest {
                     ThreadRuntimeStatus.EXIT_PENDING,
                     runtime.getThreadSnapshot(leafId).runtimeStatus(),
                     "one remote remains unconfirmed"),
-            () -> assertFalse(runtime.findJoin(joinId).orElseThrow().matched()),
+            () -> assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched()),
             () -> assertEquals(0, notificationCount(fixture, parentId)));
 
         long versionAfterFirstAck = version(fixture.store, leafId);
@@ -424,7 +425,7 @@ class HarnessRuntimeStopExitContractTest {
 
         observer.get().confirmNotStarted(notStartedRemote);
         ThreadSnapshot settled = runtime.getThreadSnapshot(leafId);
-        ThreadJoin delivered = runtime.findJoin(joinId).orElseThrow();
+        ThreadJoin delivered = findJoin(fixture.store, joinId).orElseThrow();
         assertAll(
             () ->
                 assertEquals(

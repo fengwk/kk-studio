@@ -15,7 +15,9 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.deriveChildStopRequestId;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -238,7 +240,7 @@ class HarnessRuntimeStopSubtreeTest {
                         || op.startsWith("threads.lock:"))
             .toList());
 
-    ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
     assertNotNull(join.deliveryCommandSequence());
     List<ThreadCommand> parentCommands = store.transaction(tx -> loadCommandsByThread(tx, parent));
@@ -312,7 +314,7 @@ class HarnessRuntimeStopSubtreeTest {
     assertFalse(
         locks.contains("threads.lock:" + rootSibling), "unrelated sibling must not be locked");
 
-    ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
     assertNotNull(join.deliveryCommandSequence());
     assertEquals(1, notifications(parent).size());
@@ -384,7 +386,7 @@ class HarnessRuntimeStopSubtreeTest {
         runtime.stopTurn(
             TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(14), 0L)));
 
-    ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
     assertEquals(targetReceipt(result).stoppedTurnEndEntryId(), join.terminalEntryId());
     assertNotNull(join.deliveryCommandSequence());
@@ -411,7 +413,7 @@ class HarnessRuntimeStopSubtreeTest {
             TurnControlCommands.stop(
                 runtime, new StopCommand(root.threadId(), TestIds.id(15), 0L)));
 
-    ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
     assertNotNull(join.deliveryCommandSequence());
     assertNotEquals(0L, join.deliveryCommandSequence());
@@ -439,9 +441,8 @@ class HarnessRuntimeStopSubtreeTest {
 
     runtime.stopTurn(TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(16), 0L)));
 
-    assertTrue(store.transaction(tx -> tx.joins().find(joinId).orElseThrow()).matched());
-    assertEquals(
-        ThreadJoinOutcome.CANCELLED, runtime.projectJoinReceipt(joinId).orElseThrow().outcome());
+    assertTrue(findJoin(store, joinId).orElseThrow().matched());
+    assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, joinId).outcome());
   }
 
   private long version(UUID threadId) {
@@ -538,7 +539,7 @@ class HarnessRuntimeStopSubtreeTest {
                 runtime, new StopCommand(root.threadId(), TestIds.id(17), 0L)));
 
     assertTrue(result.stoppedThreads().stream().anyMatch(r -> r.threadId().equals(child)));
-    ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+    ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
     assertNotNull(join.finalAnswerEntryId());
     assertNotNull(join.deliveryCommandSequence());

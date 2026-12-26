@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -215,7 +216,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     assertNoRow("harness_thread_join", "invocation_id", join2InvocationId);
     assertEquals(
         1, store.<Integer>transaction(tx -> tx.threads().listChildren(baseline.threadId()).size()));
-    assertTrue(runtime.findJoin(join1InvocationId).isPresent());
+    assertTrue(findJoin(store, join1InvocationId).isPresent());
   }
 
   @Test
@@ -253,7 +254,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     assertEquals(
         threadsBefore,
         jdbcTemplate.queryForObject("select count(*) from harness_thread", Long.class).longValue());
-    ThreadJoin initialJoin = runtime.findJoin(sharedInvocationId).orElseThrow();
+    ThreadJoin initialJoin = findJoin(store, sharedInvocationId).orElseThrow();
     assertEquals(first.id(), initialJoin.childThreadId());
     assertEquals(
         1, store.<Integer>transaction(tx -> tx.threads().listChildren(baseline.threadId()).size()));
@@ -345,8 +346,8 @@ class PostgresqlJoinAcceptanceRollbackTest {
       assertTrue(children.stream().anyMatch(c -> c.id().equals(child1ThreadId)));
       assertTrue(children.stream().anyMatch(c -> c.id().equals(child2ThreadId)));
 
-      assertTrue(runtime.findJoin(join1Id).isPresent());
-      assertTrue(runtime.findJoin(join2Id).isPresent());
+      assertTrue(findJoin(store, join1Id).isPresent());
+      assertTrue(findJoin(store, join2Id).isPresent());
     }
   }
 
@@ -597,8 +598,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(childWork2));
 
       // 4. 直接从 PG 数据库底层查询 harness_thread_join 表，确认各字段真实正确落库
-      ThreadJoin joinInPg =
-          store.transaction(tx -> tx.joins().find(joinInvocationId).orElseThrow());
+      ThreadJoin joinInPg = findJoin(store, joinInvocationId).orElseThrow();
       assertTrue(joinInPg.matched(), "Join must be matched in PostgreSQL");
       assertNotNull(joinInPg.terminalEntryId(), "Join must freeze a terminal entry");
       // 子线程执行终止后持久执行控制保持 RUNNABLE（Join 配额按未完成 Join 计数，不依赖递归 IDLE）
@@ -735,7 +735,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     runtime.stopTurn(
         TurnControlCommands.stop(
             runtime, new StopCommand(childAThreadId, UUID.randomUUID(), child.version())));
-    ThreadJoin settled = store.transaction(tx -> tx.joins().find(joinAInvocationId).orElseThrow());
+    ThreadJoin settled = findJoin(store, joinAInvocationId).orElseThrow();
     assertTrue(settled.matched());
     assertNotNull(settled.deliveryCommandSequence());
     assertEquals(0, incompleteSubagentJoins());

@@ -6,7 +6,10 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTes
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -171,7 +174,7 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(input.identity().turnId(), input.appendToTurnId());
     assertEquals(accepted, runtime.appendSubagentTask(request).orElseThrow());
     assertEquals(1, snapshot(childId).queuedCommands().size());
-    assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
+    assertTrue(findJoin(store, request.invocationId()).isEmpty());
   }
 
   @Test
@@ -342,10 +345,10 @@ class PostgresqlSubagentContinuationTest {
                                 null,
                                 null))));
     assertEquals("subagent thread does not belong to this parent", rejected.getMessage());
-    assertTrue(runtime.findJoin(stolenJoin).isEmpty());
+    assertTrue(findJoin(store, stolenJoin).isEmpty());
     assertEquals(beforeCommands, commands(childId));
     assertEquals(running, snapshot(childId));
-    assertEquals(parentId, join(delegation.firstJoin()).parentThreadId());
+    assertEquals(parentId, requireJoin(store, delegation.firstJoin()).parentThreadId());
 
     // 清掉 fork 自己的输入/wake 后再完成旧 child，区分分支自有工作与回执唤醒。
     processNext(forkId);
@@ -357,11 +360,10 @@ class PostgresqlSubagentContinuationTest {
     assertFalse(hasThreadWork(parentId));
     finishModel(childId, "child final");
     ClaimedWork finalClaim = processNext(childId);
-    ThreadJoin settled = join(delegation.firstJoin());
+    ThreadJoin settled = requireJoin(store, delegation.firstJoin());
     assertTrue(settled.matched());
     assertEquals(parentId, settled.parentThreadId());
-    assertEquals(
-        "child final", runtime.projectJoinReceipt(settled.invocationId()).orElseThrow().report());
+    assertEquals("child final", requireJoinReceipt(store, settled.invocationId()).report());
     List<ThreadCommand> receipts = notifications(parentId);
     assertEquals(1, receipts.size());
     assertEquals(settled.invocationId(), receipts.getFirst().idempotencyKey());
@@ -383,15 +385,6 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(receipts, notifications(parentId));
   }
 
-  private void assertUnmatchedWithoutReceipts(Delegation delegation, UUID secondJoin) {
-    for (UUID invocation : List.of(delegation.firstJoin(), secondJoin)) {
-      assertFalse(join(invocation).matched());
-      assertTrue(runtime.projectJoinReceipt(invocation).isEmpty());
-    }
-    assertTrue(notifications(delegation.parentThreadId()).isEmpty());
-    assertFalse(hasThreadWork(delegation.parentThreadId()));
-  }
-
   private static UserMessageCommandPayload prompt(String text) {
     return new UserMessageCommandPayload(AgentMessage.user(text));
   }
@@ -411,10 +404,6 @@ class PostgresqlSubagentContinuationTest {
 
   private ThreadSnapshot snapshot(UUID threadId) {
     return runtime.getThreadSnapshot(threadId);
-  }
-
-  private ThreadJoin join(UUID invocation) {
-    return runtime.findJoin(invocation).orElseThrow();
   }
 
   private List<ThreadCommand> commands(UUID threadId) {

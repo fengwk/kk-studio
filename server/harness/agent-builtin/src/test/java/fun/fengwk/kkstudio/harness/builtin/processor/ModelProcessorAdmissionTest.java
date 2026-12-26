@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -205,7 +206,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
           ThreadProcessResult.COMPLETED,
           threadProcessor.process(
               ThreadProcessorTestSupport.claimThreadWork(fixture.store, basis.threadId(), NOW)));
-      ThreadJoin pending = fixture.store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+      ThreadJoin pending = findJoin(fixture.store, joinId).orElseThrow();
       assertFalse(pending.matched(), "join must wait for studio exit confirmation");
       EntryPath materializedPath =
           fixture.store.transaction(
@@ -233,7 +234,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
           ExecutionExitState.STUDIO_EXITED,
           fixture.store.transaction(tx -> tx.exits().find(executionId).orElseThrow().state()),
           "real finally confirmation commits before checking Join");
-      ThreadJoin settled = fixture.store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
+      ThreadJoin settled = findJoin(fixture.store, joinId).orElseThrow();
       assertTrue(settled.matched());
       assertEquals(materializedPath.head().id(), settled.terminalEntryId());
       if (completed) {
@@ -352,7 +353,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
       assertEquals(0, confirmAttempts.get(), "Stop must not attempt exit confirmation");
       ThreadSnapshot before = runtime.getThreadSnapshot(basis.threadId());
       assertEquals(ThreadRuntimeStatus.RUNNING, before.runtimeStatus());
-      assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+      assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
       assertEquals(0, notificationCount(fixture.store, parentId));
 
       runtime.stopTurn(
@@ -373,7 +374,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
       assertEquals(
           ThreadRuntimeStatus.EXIT_PENDING,
           runtime.getThreadSnapshot(basis.threadId()).runtimeStatus());
-      assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
+      assertFalse(findJoin(fixture.store, joinId).orElseThrow().matched());
       assertEquals(0, notificationCount(fixture.store, parentId));
 
       releaseClose.countDown();
@@ -383,7 +384,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
       assertEquals(1, closes.get(), "successful close runs exactly once");
       assertEquals(1, confirmAttempts.get(), "exactly one exit confirmation persistence attempt");
       ThreadSnapshot after = runtime.getThreadSnapshot(basis.threadId());
-      ThreadJoin join = runtime.findJoin(joinId).orElseThrow();
+      ThreadJoin join = findJoin(fixture.store, joinId).orElseThrow();
       ExecutionExitState state =
           fixture.store.transaction(tx -> tx.exits().find(heldExecutionId).orElseThrow().state());
       if (failConfirm) {

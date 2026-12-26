@@ -1,6 +1,10 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.projectJoinReceipt;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -120,7 +124,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -199,7 +202,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
-  @Autowired private Clock clock;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private HarnessTurnAuthorization turnAuthorization;
@@ -512,7 +514,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     // 停止传播所有执行后代：子命令被取消、子写出 STOP 边界，join 因此完成首次匹配并冻结 receipt。
     // 停止同时解除父自身的本地义务：父不再有排队工作（其停止边界就是它的 head），durable 执行控制为 STOPPED。
     assertEquals(ThreadExecutionControl.STOPPED, threadState(parentThreadId).executionControl());
-    ThreadJoin join = joinOf(invocationId);
+    ThreadJoin join = requireJoin(store, invocationId);
     assertTrue(join.matched(), "stopped parent must still freeze the child receipt");
     // 父也在停止集合内：匹配结果不排队、不唤醒，直接物化为 APPLIED NOTIFICATION 并 append 到父历史。
     assertNotNull(join.deliveryCommandSequence());
@@ -555,7 +557,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             ((UserMessageCommandPayload) childReceipt.cancelledInputs().getFirst().payload())
                 .message()));
 
-    ThreadJoinReceipt receipt = receiptOf(invocationId);
+    ThreadJoinReceipt receipt = requireJoinReceipt(store, invocationId);
     assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
     assertEquals(childThreadId, receipt.childThreadId());
 
@@ -793,19 +795,19 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(accepted.headEntryId(), threadState(childThreadId).headEntryId());
     assertEquals(1, commandsOf(childThreadId).size());
     assertTrue(hasWork(WorkTargetType.THREAD, childThreadId));
-    assertTrue(runtime.projectJoinReceipt(invocationId).isEmpty());
+    assertTrue(projectJoinReceipt(store, invocationId).isEmpty());
     assertTrue(resultCommands(parentThreadId).isEmpty());
 
     startTestDispatcher();
 
     awaitTrue(
-        () -> runtime.projectJoinReceipt(invocationId).isPresent(),
+        () -> projectJoinReceipt(store, invocationId).isPresent(),
         "durable work must be recovered without any notification");
     assertEquals(
         ThreadJoinOutcome.COMPLETED,
-        receiptOf(invocationId).outcome(),
-        () -> "Child receipt: " + receiptOf(invocationId));
-    assertNotNull(joinOf(invocationId).deliveryCommandSequence());
+        requireJoinReceipt(store, invocationId).outcome(),
+        () -> "Child receipt: " + requireJoinReceipt(store, invocationId));
+    assertNotNull(requireJoin(store, invocationId).deliveryCommandSequence());
     assertEquals(1, resultCommands(parentThreadId).size());
   }
 
@@ -826,13 +828,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     startTestDispatcher();
 
     awaitTrue(
-        () -> runtime.projectJoinReceipt(invocationId).isPresent(),
+        () -> projectJoinReceipt(store, invocationId).isPresent(),
         "child must settle at its first idle");
-    ThreadJoinReceipt frozen = receiptOf(invocationId);
+    ThreadJoinReceipt frozen = requireJoinReceipt(store, invocationId);
     assertEquals(ThreadJoinOutcome.COMPLETED, frozen.outcome());
     assertEquals("ACK:child work", frozen.report());
 
-    ThreadJoin matched = joinOf(invocationId);
+    ThreadJoin matched = requireJoin(store, invocationId);
     UUID terminalEntryId = matched.terminalEntryId();
     UUID finalAnswerEntryId = matched.finalAnswerEntryId();
     assertNotNull(terminalEntryId);
@@ -857,7 +859,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertNotEquals(invocationId, followUpJobId);
 
     awaitTrue(
-        () -> runtime.projectJoinReceipt(followUpJobId).isPresent(),
+        () -> projectJoinReceipt(store, followUpJobId).isPresent(),
         "follow-up job must settle through the real processor");
     assertTrue(
         assistantTexts(runtime.getThreadHistory(childThreadId).path().entries())
@@ -866,10 +868,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertTrue(!headEntryId(childThreadId).equals(childHead), "follow-up must advance the head");
 
     // 旧 receipt 的冻结不因后续历史与新 Job 改变。
-    ThreadJoin afterFollowUp = joinOf(invocationId);
+    ThreadJoin afterFollowUp = requireJoin(store, invocationId);
     assertEquals(terminalEntryId, afterFollowUp.terminalEntryId());
     assertEquals(finalAnswerEntryId, afterFollowUp.finalAnswerEntryId());
-    assertEquals("ACK:child work", receiptOf(invocationId).report());
+    assertEquals("ACK:child work", requireJoinReceipt(store, invocationId).report());
     assertEquals(2, resultCommands(parentThreadId).size());
   }
 
@@ -896,7 +898,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 headEntryId(parentThreadId)));
     assertTrue(appended.appended());
     assertEquals(firstInvocationId, appended.jobId());
-    assertTrue(runtime.findJoin(resumeInvocationId).isEmpty());
+    assertTrue(findJoin(store, resumeInvocationId).isEmpty());
     assertEquals(2, commandsOf(childThreadId).size());
   }
 
@@ -923,16 +925,16 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     startTestDispatcher();
 
     awaitTrue(
-        () -> runtime.projectJoinReceipt(grandChildInvocationId).isPresent(),
+        () -> projectJoinReceipt(store, grandChildInvocationId).isPresent(),
         "grandchild must settle first");
-    ThreadJoinReceipt grandChildReceipt = receiptOf(grandChildInvocationId);
+    ThreadJoinReceipt grandChildReceipt = requireJoinReceipt(store, grandChildInvocationId);
     assertEquals(ThreadJoinOutcome.COMPLETED, grandChildReceipt.outcome());
     assertEquals("ACK:grandchild work", grandChildReceipt.report());
 
     awaitTrue(
-        () -> runtime.projectJoinReceipt(childInvocationId).isPresent(),
+        () -> projectJoinReceipt(store, childInvocationId).isPresent(),
         "child must freeze its own final");
-    ThreadJoinReceipt childReceipt = receiptOf(childInvocationId);
+    ThreadJoinReceipt childReceipt = requireJoinReceipt(store, childInvocationId);
     assertEquals(ThreadJoinOutcome.COMPLETED, childReceipt.outcome(), childReceipt::error);
     // 子执行的上游 final 来自消费孙报告之后的新回合：报告携带孙身份与孙报告，证明结果自底向上传播；
     // 子执行在仍欠孙 Join 时产生的过早 final 绝不作为委派回执交付给父。
@@ -1018,18 +1020,17 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     acceptChildSession(childAThreadId, invocationC, headEntryId(childAThreadId), "C work");
 
     // 订阅关系（join 的 parent/child）来自接受时的不可变事实：C 的直接派发者是 A，A/B 的直接派发者是 R。
-    assertEquals(childAThreadId, joinOf(invocationC).parentThreadId());
-    assertEquals(grandChildCThreadId, joinOf(invocationC).childThreadId());
-    assertEquals(rootThreadId, joinOf(invocationA).parentThreadId());
-    assertEquals(childAThreadId, joinOf(invocationA).childThreadId());
-    assertEquals(rootThreadId, joinOf(invocationB).parentThreadId());
+    assertEquals(childAThreadId, requireJoin(store, invocationC).parentThreadId());
+    assertEquals(grandChildCThreadId, requireJoin(store, invocationC).childThreadId());
+    assertEquals(rootThreadId, requireJoin(store, invocationA).parentThreadId());
+    assertEquals(childAThreadId, requireJoin(store, invocationA).childThreadId());
+    assertEquals(rootThreadId, requireJoin(store, invocationB).parentThreadId());
 
     startTestDispatcher();
 
-    awaitTrue(
-        () -> runtime.projectJoinReceipt(invocationC).isPresent(), "grandchild C must settle");
-    awaitTrue(() -> runtime.projectJoinReceipt(invocationA).isPresent(), "child A must settle");
-    awaitTrue(() -> runtime.projectJoinReceipt(invocationB).isPresent(), "child B must settle");
+    awaitTrue(() -> projectJoinReceipt(store, invocationC).isPresent(), "grandchild C must settle");
+    awaitTrue(() -> projectJoinReceipt(store, invocationA).isPresent(), "child A must settle");
+    awaitTrue(() -> projectJoinReceipt(store, invocationB).isPresent(), "child B must settle");
     awaitTrue(
         () -> resultCommands(childAThreadId).size() == 1, "A must receive exactly the C result");
     awaitTrue(
@@ -1063,8 +1064,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     }
 
     // 订阅关系在交付后保持不变。
-    assertEquals(childAThreadId, joinOf(invocationC).parentThreadId());
-    assertEquals(grandChildCThreadId, joinOf(invocationC).childThreadId());
+    assertEquals(childAThreadId, requireJoin(store, invocationC).parentThreadId());
+    assertEquals(grandChildCThreadId, requireJoin(store, invocationC).childThreadId());
 
     // 整棵树收敛回 IDLE 后：没有任何 pending delivery、没有排队命令、也没有残留 THREAD Work——
     // 结算不会重复通知或重复唤醒任何节点。
@@ -1175,13 +1176,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(ThreadExecutionControl.RUNNABLE, childDto.getExecutionControl());
     assertEquals(parentThreadId.toString(), childDto.getParentThreadId());
     // 子未收敛前父不可能拿到结果。
-    assertFalse(joinOf(invocationId).matched());
+    assertFalse(requireJoin(store, invocationId).matched());
     assertTrue(resultCommands(parentThreadId).isEmpty());
 
     // 重新启动调度：durable work 是唯一恢复面，子执行与父交付都自行收敛。
     startTestDispatcher();
     awaitTrue(
-        () -> runtime.projectJoinReceipt(invocationId).isPresent(),
+        () -> projectJoinReceipt(store, invocationId).isPresent(),
         "restarted dispatcher must settle the child without any notification");
     awaitTrue(
         () ->
@@ -1189,9 +1190,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 && runtime.getThreadSnapshot(parentThreadId).runtimeStatus()
                     == ThreadRuntimeStatus.IDLE,
         "the whole tree must converge back to IDLE once every descendant settled");
-    assertEquals(ThreadJoinOutcome.COMPLETED, receiptOf(invocationId).outcome());
+    assertEquals(ThreadJoinOutcome.COMPLETED, requireJoinReceipt(store, invocationId).outcome());
     assertEquals(1, resultCommands(parentThreadId).size());
-    assertEquals("ACK:child work", receiptOf(invocationId).report());
+    assertEquals("ACK:child work", requireJoinReceipt(store, invocationId).report());
   }
 
   @ParameterizedTest
@@ -1359,7 +1360,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               parentId);
       assertEquals(pair ? 2 : 1, initialJobs.size());
       UUID jobId = initialJobs.getFirst();
-      ThreadJoin job = joinOf(jobId);
+      ThreadJoin job = requireJoin(store, jobId);
       assertEquals(JoinDelivery.NOTIFY_PARENT, job.delivery());
       assertEquals("Review task", job.title());
       assertEquals("Review task", threadState(job.childThreadId()).name());
@@ -1403,7 +1404,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         var history = runtime.getThreadHistory(parentId).path().entries();
         assertInstanceOf(NotificationPayload.class, history.getLast().payload());
         assertInstanceOf(TurnEndPayload.class, history.get(history.size() - 2).payload());
-        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, jobId).outcome());
         assertTrue(assistantTexts(history).getLast().contains(rootPrompt));
         return;
       }
@@ -1444,14 +1445,16 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 "select invocation_id from harness_thread_join where parent_thread_id = ?",
                 UUID.class,
                 job.childThreadId());
-        UUID leafId = joinOf(leafJobId).childThreadId();
+        UUID leafId = requireJoin(store, leafJobId).childThreadId();
         runtime.stopTurn(
             TurnControlCommands.stop(
                 runtime,
                 new StopCommand(leafId, UUID.randomUUID(), threadState(leafId).version())));
         echoGateway.release(heldPrompt);
-        awaitTrue(() -> joinOf(leafJobId).matched(), "leaf cancellation must freeze its receipt");
-        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(leafJobId).outcome());
+        awaitTrue(
+            () -> requireJoin(store, leafJobId).matched(),
+            "leaf cancellation must freeze its receipt");
+        assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, leafJobId).outcome());
       }
       if (mode.equals("CANCEL_ONE")) {
         runtime.stopTurn(
@@ -1469,7 +1472,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             "the cancellation must be recorded without starting a parent step");
         assertEquals(
             ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(parentId).runtimeStatus());
-        assertFalse(joinOf(initialJobs.get(1)).matched());
+        assertFalse(requireJoin(store, initialJobs.get(1)).matched());
         echoGateway.release(secondPrompt);
       }
       if (mode.equals("REPLAY")) {
@@ -1512,7 +1515,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
           if (mode.equals("RACE_COMPLETE_FIRST")) {
             echoGateway.release(heldPrompt);
             awaitTrue(
-                () -> joinOf(jobId).matched(),
+                () -> requireJoin(store, jobId).matched(),
                 "child convergence must win before the continuation is accepted");
           }
           echoGateway.release(direction);
@@ -1656,7 +1659,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                       .stream()
                       .anyMatch(text -> text.contains("added direction")),
               "waiting child must respond before the grandchild completes");
-          assertFalse(joinOf(jobId).matched());
+          assertFalse(requireJoin(store, jobId).matched());
         }
         var inputs =
             commandsOf(job.childThreadId()).stream()
@@ -1748,7 +1751,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         echoGateway.release(heldPrompt);
         awaitTrue(
             () ->
-                joinOf(jobId).matched()
+                requireJoin(store, jobId).matched()
                     && runtime.getThreadSnapshot(parentId).runtimeStatus()
                         == ThreadRuntimeStatus.IDLE,
             "stop must converge the appended child without executing queued messages");
@@ -1763,7 +1766,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         assertEquals(ThreadCommandState.CANCELLED, appends.getFirst().state());
         assertEquals(
             ThreadExecutionControl.STOPPED, threadState(job.childThreadId()).executionControl());
-        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, jobId).outcome());
         return;
       }
       if (mode.equals("COMPACTION")) {
@@ -1807,7 +1810,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     && runtime.getThreadSnapshot(parentId).runtimeStatus()
                         == ThreadRuntimeStatus.WAITING,
             "a post-compaction model request must retain the authoritative running Job inventory");
-        assertFalse(joinOf(jobId).matched());
+        assertFalse(requireJoin(store, jobId).matched());
       }
       if (mode.equals("APPEND")) {
         runtime.submitTurn(
@@ -1823,7 +1826,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 assistantTexts(runtime.getThreadHistory(parentId).path().entries()).stream()
                     .anyMatch(text -> text.contains("ACK:additional direction while waiting")),
             "waiting execution must answer appended input before the child completes");
-        assertFalse(joinOf(jobId).matched());
+        assertFalse(requireJoin(store, jobId).matched());
       }
       if (mode.equals("FAILED")) {
         echoGateway.fail(childPrompt);
@@ -1837,7 +1840,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         echoGateway.release(heldPrompt);
         awaitTrue(
             () ->
-                joinOf(jobId).matched()
+                requireJoin(store, jobId).matched()
                     && runtime.getThreadSnapshot(parentId).runtimeStatus()
                         == ThreadRuntimeStatus.IDLE,
             "cancellation must settle without a new parent step");
@@ -1846,7 +1849,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 resultCommands(parentId).size() == 1
                     && resultCommands(parentId).getFirst().state() == ThreadCommandState.APPLIED,
             "non-waking cancellation must be recorded at the closed-step boundary");
-        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, jobId).outcome());
         assertEquals(
             before.stream()
                 .filter(
@@ -1889,13 +1892,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     && runtime.getThreadSnapshot(parentId).runtimeStatus()
                         == ThreadRuntimeStatus.WAITING,
             "the first result must wake once while the second task stays live");
-        assertFalse(joinOf(initialJobs.get(1)).matched());
+        assertFalse(requireJoin(store, initialJobs.get(1)).matched());
         echoGateway.release(secondPrompt);
       }
       echoGateway.release(heldPrompt);
       awaitTrue(
           () ->
-              joinOf(jobId).matched()
+              requireJoin(store, jobId).matched()
                   && runtime.getThreadSnapshot(parentId).runtimeStatus()
                       == ThreadRuntimeStatus.IDLE,
           "child completion must wake the parent and converge");
@@ -1908,7 +1911,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               : mode.equals("CANCEL_ONE")
                   ? ThreadJoinOutcome.CANCELLED
                   : ThreadJoinOutcome.COMPLETED,
-          receiptOf(jobId).outcome());
+          requireJoinReceipt(store, jobId).outcome());
       if (appendedRequest != null) {
         var replayAfterCompletion = productionRunner.accept(appendedRequest);
         assertTrue(replayAfterCompletion.appended());
@@ -1922,7 +1925,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 job.childThreadId()));
       }
       if (mode.startsWith("TASK_APPEND")) {
-        assertTrue(receiptOf(jobId).report().contains("added direction"));
+        assertTrue(requireJoinReceipt(store, jobId).report().contains("added direction"));
         assertEquals(1, resultCommands(parentId).size());
       }
       if (!mode.equals("NESTED_TASK_APPEND")
@@ -2007,7 +2010,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         assertEquals(
             ThreadRuntimeStatus.IDLE,
             runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus());
-        assertEquals(ThreadJoinOutcome.COMPLETED, receiptOf(jobId).outcome());
+        assertEquals(ThreadJoinOutcome.COMPLETED, requireJoinReceipt(store, jobId).outcome());
         assertEquals(1, resultCommands(job.childThreadId()).size());
       }
       if (mode.equals("CANCEL_ONE")) {
@@ -2019,7 +2022,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         assertEquals(List.of(JobStatus.CANCELLED, JobStatus.COMPLETED), statuses);
       }
       if (mode.equals("RESUME")) {
-        UUID oldTerminal = joinOf(jobId).terminalEntryId();
+        UUID oldTerminal = requireJoin(store, jobId).terminalEntryId();
         runtime.submitTurn(
             new TurnCommand.Start(
                 parentId,
@@ -2065,9 +2068,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId);
         assertEquals(2, jobs.size());
         UUID second = jobs.stream().filter(id -> !id.equals(jobId)).findFirst().orElseThrow();
-        assertEquals(job.childThreadId(), joinOf(second).childThreadId());
-        assertEquals(oldTerminal, joinOf(jobId).terminalEntryId());
-        assertTrue(receiptOf(second).report().contains("continued report"));
+        assertEquals(job.childThreadId(), requireJoin(store, second).childThreadId());
+        assertEquals(oldTerminal, requireJoin(store, jobId).terminalEntryId());
+        assertTrue(requireJoinReceipt(store, second).report().contains("continued report"));
       }
     } finally {
       if (mode.equals("CANCEL_DURING_REPLY")) {
@@ -2395,14 +2398,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       thread.setDaemon(true);
       return thread;
     };
-  }
-
-  private ThreadJoin joinOf(UUID invocationId) {
-    return store.transaction(tx -> tx.joins().find(invocationId).orElseThrow());
-  }
-
-  private ThreadJoinReceipt receiptOf(UUID invocationId) {
-    return runtime.projectJoinReceipt(invocationId).orElseThrow();
   }
 
   private ThreadState threadState(UUID threadId) {

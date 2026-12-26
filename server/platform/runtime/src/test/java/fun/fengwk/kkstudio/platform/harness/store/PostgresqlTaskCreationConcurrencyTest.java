@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -195,7 +196,7 @@ class PostgresqlTaskCreationConcurrencyTest {
       assertEquals(r1.title(), r2.title());
       assertEquals(childId, r2.threadId());
 
-      assertTrue(runtime.findJoin(secondRequest.invocationId()).isEmpty());
+      assertTrue(findJoin(store, secondRequest.invocationId()).isEmpty());
       assertEquals(1, store.<Integer>transaction(tx -> tx.joins().loadByChild(childId).size()));
       assertEquals(1, count("harness_thread where id = ?", childId));
       assertEquals(2, count("harness_thread_command where thread_id = ?", childId));

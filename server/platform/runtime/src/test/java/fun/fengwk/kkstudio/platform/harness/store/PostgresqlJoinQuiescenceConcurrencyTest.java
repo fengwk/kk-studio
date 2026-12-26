@@ -4,12 +4,13 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.succeededRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.command;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.withConsumedTurnStart;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,8 +92,6 @@ import java.util.function.Function;
  * </ul>
  */
 class PostgresqlJoinQuiescenceConcurrencyTest {
-
-  private static final String REQUEST_HASH = CREATION_REQUEST_HASH;
 
   private HarnessStore store;
   private JdbcTemplate jdbc;
@@ -375,7 +374,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                           path, succeededRequest())));
       if (parentFirst) {
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(bClaim));
-        assertFalse(join(tree.joinAB()).matched());
+        assertFalse(requireJoin(store, tree.joinAB()).matched());
         assertTrue(notificationsOf(tree.threadA()).isEmpty());
         assertFalse(hasThreadWork(tree.threadA()));
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(cClaim));
@@ -385,7 +384,9 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(bClaim));
       }
       UUID earlyFinal = runtime.getThreadSnapshot(tree.threadB()).thread().headEntryId();
-      assertFalse(join(tree.joinAB()).matched(), "a local final is not delegation quiescence");
+      assertFalse(
+          requireJoin(store, tree.joinAB()).matched(),
+          "a local final is not delegation quiescence");
       assertTrue(notificationsOf(tree.threadA()).isEmpty());
       assertFalse(hasThreadWork(tree.threadA()));
       assertEquals(1, queuedOf(tree.threadB()).size());
@@ -393,25 +394,23 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       ThreadSnapshot processing = runtime.getThreadSnapshot(tree.threadB());
       assertEquals(2L, processing.thread().inputThroughSequence());
       assertEquals(ThreadRuntimeStatus.RUNNING, processing.runtimeStatus());
-      assertFalse(join(tree.joinAB()).matched(), "INPUT consumption alone is not completion");
+      assertFalse(
+          requireJoin(store, tree.joinAB()).matched(), "INPUT consumption alone is not completion");
       completeReadyModel(tree.threadB(), T1);
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim(UUID.randomUUID(), T1)));
-      ThreadJoin settled = join(tree.joinAB());
+      ThreadJoin settled = requireJoin(store, tree.joinAB());
       assertTrue(settled.matched());
       assertNotEquals(earlyFinal, settled.terminalEntryId());
       assertEquals(
           runtime.getThreadSnapshot(tree.threadB()).thread().headEntryId(),
           settled.terminalEntryId());
       assertNotNull(settled.finalAnswerEntryId());
-      assertEquals(
-          ThreadJoinOutcome.COMPLETED,
-          runtime.projectJoinReceipt(tree.joinAB()).orElseThrow().outcome());
-      assertEquals(
-          "assistant reply", runtime.projectJoinReceipt(tree.joinAB()).orElseThrow().report());
+      assertEquals(ThreadJoinOutcome.COMPLETED, requireJoinReceipt(store, tree.joinAB()).outcome());
+      assertEquals("assistant reply", requireJoinReceipt(store, tree.joinAB()).report());
       assertEquals(1, notificationsOf(tree.threadA()).size());
       // 重放已完成的 claim 不得改变冻结入口或重投。
       assertEquals(ThreadProcessResult.LOST_OWNERSHIP, processor.process(bClaim));
-      assertEquals(settled, join(tree.joinAB()));
+      assertEquals(settled, requireJoin(store, tree.joinAB()));
       assertEquals(1, notificationsOf(tree.threadA()).size());
     } finally {
       scheduler.shutdownNow();
@@ -530,10 +529,12 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               .sourceThreadId());
 
       // 释放后：C 结算 + J_BC 交付；B 恰好一条 queued NOTIFICATION + THREAD wake；A-上游仍未结算、A 无命令无唤醒。
-      ThreadJoin joinBC = join(tree.joinBC());
+      ThreadJoin joinBC = requireJoin(store, tree.joinBC());
       assertTrue(joinBC.matched(), "C must settle its own join");
       assertEquals(2L, joinBC.deliveryCommandSequence(), "delivery follows B's own source command");
-      assertFalse(join(tree.joinAB()).matched(), "B must not be settled to A while B is unsettled");
+      assertFalse(
+          requireJoin(store, tree.joinAB()).matched(),
+          "B must not be settled to A while B is unsettled");
 
       List<ThreadCommand> bQueued = queuedOf(tree.threadB());
       assertEquals(
@@ -558,7 +559,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       ThreadProcessor realProcessor = processor(store, now, scheduler);
       assertEquals(ThreadProcessResult.COMPLETED, realProcessor.process(bClaim));
 
-      ThreadJoin settledAB = join(tree.joinAB());
+      ThreadJoin settledAB = requireJoin(store, tree.joinAB());
       assertTrue(settledAB.matched(), "B's upstream join settles only after B's own next terminal");
       assertNotNull(settledAB.deliveryCommandSequence());
       List<ThreadCommand> aDeliveries = notificationsOf(tree.threadA());
@@ -576,7 +577,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
     ClaimedWork childClaim = claim(UUID.randomUUID(), now);
     ThreadSnapshot cBefore = runtime.getThreadSnapshot(tree.threadC());
     ThreadState bBefore = runtime.getThreadSnapshot(tree.threadB()).thread();
-    ThreadJoin bcBefore = join(tree.joinBC());
+    ThreadJoin bcBefore = requireJoin(store, tree.joinBC());
     List<Entry> entriesBefore =
         store.transaction(tx -> tx.entries().loadPageBySession(tree.sessionId(), null, 1000));
     var workBefore = store.transaction(tx -> tx.work().find(childClaim.target()).orElseThrow());
@@ -594,10 +595,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertEquals(0L, matched.getCount());
 
       // 整组一致回滚：Join/父序列/通知/wake 均未落地，C 的历史与模型未被改写。
-      ThreadJoin joinBCAfterRollback = join(tree.joinBC());
+      ThreadJoin joinBCAfterRollback = requireJoin(store, tree.joinBC());
       assertFalse(joinBCAfterRollback.matched());
       assertEquals(1, count("harness_thread_join", "invocation_id", tree.joinBC()));
-      assertFalse(join(tree.joinAB()).matched());
+      assertFalse(requireJoin(store, tree.joinAB()).matched());
       assertEquals(bcBefore, joinBCAfterRollback);
       assertEquals(cBefore, runtime.getThreadSnapshot(tree.threadC()));
       assertEquals(bBefore, runtime.getThreadSnapshot(tree.threadB()).thread());
@@ -614,7 +615,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       ThreadProcessor retryProcessor = processor(store, now, scheduler);
       assertEquals(ThreadProcessResult.COMPLETED, retryProcessor.process(childClaim));
 
-      ThreadJoin retriedJoin = join(tree.joinBC());
+      ThreadJoin retriedJoin = requireJoin(store, tree.joinBC());
       assertTrue(retriedJoin.matched());
       assertEquals(2L, retriedJoin.deliveryCommandSequence());
       assertEquals(
@@ -626,10 +627,11 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           count("harness_thread_command", "thread_id", tree.threadB()),
           "B keeps its applied source command plus exactly one delivered notification");
       assertFalse(
-          join(tree.joinAB()).matched(), "B's upstream join stays unmatched until B is continued");
+          requireJoin(store, tree.joinAB()).matched(),
+          "B's upstream join stays unmatched until B is continued");
       assertTrue(notificationsOf(tree.threadA()).isEmpty());
       assertEquals(ThreadProcessResult.LOST_OWNERSHIP, retryProcessor.process(childClaim));
-      assertEquals(retriedJoin, join(tree.joinBC()));
+      assertEquals(retriedJoin, requireJoin(store, tree.joinBC()));
       assertEquals(1, queuedOf(tree.threadB()).size());
     } finally {
       scheduler.shutdownNow();
@@ -647,10 +649,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
     Integer count =
         jdbc.queryForObject("select count(*) from pg_locks where not granted", Integer.class);
     return count == null ? 0 : count;
-  }
-
-  private ThreadJoin join(UUID invocationId) {
-    return store.transaction(tx -> tx.joins().find(invocationId).orElseThrow());
   }
 
   private List<ThreadCommand> commandsOf(UUID threadId) {

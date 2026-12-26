@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -193,7 +194,7 @@ class SubagentTasksTest {
     assertEquals("max_turns does not apply when appending to a running task", error.getMessage());
     assertEquals(
         2L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
-    assertTrue(runtime.findJoin(TestIds.id(402)).isEmpty());
+    assertTrue(findJoin(store, TestIds.id(402)).isEmpty());
   }
 
   @Test
@@ -207,7 +208,7 @@ class SubagentTasksTest {
                 inv1, parent.threadId(), "task", "agent", null, null, "delegated task", null)
             .childThreadId();
     assertTrue(runtime.findThreadState(derived1).isEmpty());
-    assertTrue(runtime.findJoin(inv1).isEmpty());
+    assertTrue(findJoin(store, inv1).isEmpty());
 
     runtime.stopRoot(parent.threadId());
     UUID inv2 = TestIds.id(501);
@@ -215,7 +216,7 @@ class SubagentTasksTest {
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(start(stoppedReq)));
     assertTrue(runtime.findThreadState(stoppedReq.childThreadId()).isEmpty());
-    assertTrue(runtime.findJoin(inv2).isEmpty());
+    assertTrue(findJoin(store, inv2).isEmpty());
   }
 
   @Test
@@ -287,7 +288,7 @@ class SubagentTasksTest {
     assertThrows(IllegalStateException.class, () -> runtime.startSubagentTask(failing));
     assertEquals(1, calls.get());
     assertTrue(runtime.findThreadState(request.childThreadId()).isEmpty());
-    assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
+    assertTrue(findJoin(store, request.invocationId()).isEmpty());
     assertEquals(
         threadsBefore,
         store.<Integer>transaction(tx -> tx.threads().listByRoot(parent.threadId()).size()));
