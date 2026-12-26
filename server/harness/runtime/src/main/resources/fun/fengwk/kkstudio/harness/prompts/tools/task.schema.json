@@ -12,7 +12,7 @@
     },
     "max_turns": {
       "type": "integer",
-      "description": "Positive soft step budget for a new task. Omit it to use the default."
+      "description": "Positive soft step budget when starting work on a Builtin subagent thread. Omit to use the default, when sending input to a running task, or for Local subagents."
     },
     "thread_id": {
       "type": "string",
