@@ -25,13 +25,14 @@ export interface QuestionDraft {
 export type NativeAnswers = Record<string, { selected?: string[]; text?: string }>
 export type QuestionnaireAnswers = string[][] | NativeAnswers
 
+export interface Submission {
+  id: string
+  answers: QuestionnaireAnswers | null // null 表示拒答
+  status: 'submitting' | 'retryable' | 'readonly'
+}
+
 export interface InteractionDraft {
-  interactionId: string
   questionDrafts: Record<number, QuestionDraft>
-  frozenSubmissionId?: string
-  frozenAnswers?: QuestionnaireAnswers
-  frozenDeclined?: boolean
-  isSubmitting?: boolean
-  error?: string | null
-  isNonRecoverable?: boolean
+  submission?: Submission
+  error?: string
 }
