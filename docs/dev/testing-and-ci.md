@@ -46,7 +46,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 ### 跨语言与真实 IDE 验收
 
 - **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该脚本还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
-- **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地 Turn、启动拒绝和账号撤销重连测试。该脚本还启用 Go 的 `KK_STUDIO_TEST_TS_LSP=1` 和 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。本地复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
+- **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地回合、后台任务停止、启动拒绝和账号撤销重连测试。该脚本还启用 Go 的 `KK_STUDIO_TEST_TS_LSP=1` 和 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。本地复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
 Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释放数据前等待目标 Daemon 的真实 `FAILED` 回执将退出事实确认为 `REMOTE_ACKNOWLEDGED`。访问撤销标记与退出证据独立，不能用数据暂停推断退出状态仍为 `UNCONFIRMED`。测试继续核对撤权标记保留、暂存文件清除、目标文件未发布，以及原 Local 回合仍具备执行资格。
 
 生产链脚本将 Studio SPA 构建到独立临时目录，通过 `kk-studio.it.ide.studio-dist` 激活 Maven 测试资源配置，排除回退首页并将真实 SPA 复制到测试类路径，保留正常 `test` 生命周期。失败时，job 上传三类 IDE records 目录及 Surefire 报告到 `production-interop-diagnostics`，保留浏览器错误、截图、trace 和 Daemon 日志。
@@ -60,16 +60,16 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dkk-studio.it.ide.node=<abs-node-24> \
   -Dkk-studio.it.ide.code-server-release=<abs-code-server-dir> \
   -Dkk-studio.it.ide.playwright-module=<abs-playwright> \
-  [-Dkk-studio.it.ide.studio-ui=true] [-Dkk-studio.it.ide.studio-ui.lan-ipv4=<lan-ip>]
+  [-Dkk-studio.it.ide.studio-ui=true -Dkk-studio.it.ide.studio-dist=<abs-spa-dir>] [-Dkk-studio.it.ide.studio-ui.lan-ipv4=<lan-ip>]
 ```
 
 [`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 需要 Playwright 和 `kk-studio.it.ide.lease-expiry=true`。它等待 10 分钟租约实际到期，再检查草稿备份、旧 Cookie 失效和旧视图恢复被拒。生产互操作脚本仅在 IDE 验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每个 JVM 使用独立的 PostgreSQL 容器；同一 JVM 内的用例会重建共享 Schema，因此按顺序运行。
 
-启用 `studio-ui=true` 前须先运行 `scripts/dev/package-distribution.sh` 构建前端并将 `server/web/target/classes/static/` 复制到 `server/web/target/test-classes/static/`。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
+单独运行时也要按脚本准备受管主题、Chromium 和 `server/web/target/test-classes/ide-static/`。启用 `studio-ui=true` 时先用 `npm --prefix client/web run build -- --outDir <abs-spa-dir>` 构建前端，再将该目录传给 `studio-dist`，由 Maven 复制到测试类路径。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
 
 ### Anthropic 付费手工探针
 
-仅这两项真机探针需要外部凭据，不进入 CI。先通过本机安全环境注入 `TEST_ANTHROPIC_BASE_URL`、`TEST_ANTHROPIC_API_KEY`，不要把密钥写入命令或日志。
+这两项探针会调用真实模型，不进入 CI。先通过本机安全环境注入 `TEST_ANTHROPIC_BASE_URL`、`TEST_ANTHROPIC_API_KEY`，不要把密钥写入命令或日志。
 
 ```bash
 env JAVA_HOME="$JAVA_HOME_21" KK_STUDIO_REAL_CACHE_PROBE=true \
@@ -91,13 +91,15 @@ node --test scripts/daemon/tests/*.test.mjs
 # 暂存并验收发行归档（code-server 4.150.0-kk.2 + Node 24.22.3，5 平台）
 bash scripts/daemon/prepare-release.sh v<version> <os> <arch>
 bash scripts/daemon/smoke-archive.sh <archive>
-# 编译 Linux/amd64 A1 测试并验收两份不同版本的 Linux/amd64 候选归档：先安装旧版本再更新到新版本（需本地 Z0 镜像）
+# Linux/amd64：用两份不同版本的候选归档验证安装和更新（需本地 Z0 镜像）
 (cd environment && CGO_ENABLED=0 go test -c ./internal/localagent -o /tmp/localagent.test)
 KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
   bash scripts/daemon/smoke-candidate.sh <old-candidate.tar.gz> <new-candidate.tar.gz>
 ```
 
 推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，两项只读检查并行执行：一项确认同提交 `main` 的 `docker-publish` 已整体成功，并核对该次构建的五个平台归档及摘要；另一项以上一发布 tag（首个发布使用固定基线提交）为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。两项都通过后才发布；手动触发只验证。
+
+发布任务重新校验摘要。新建 Release 时先创建草稿；已有草稿只补传缺失资产。资产重名、多出未声明文件、摘要缺失或不符都会阻止发布。已公开的 Release 必须资产齐全且匹配，重跑不会修改它。
 
 ### 浏览器门控
 
@@ -114,30 +116,34 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 ./scripts/dev/verify/e2e/run.sh --only <case_id>     # 运行指定用例
 ```
 
-- **显式能力开关**：默认不调用付费模型；真实模型、工具、分支、双节点与 UI 均须显式开启：
-  - 模型与工具：`--rebuild`、`--real`、`--real-model <google_gemini|openai_responses|minimax_anthropic|deepseek_chat>`、`--with-tools`、`--with-branch`；
-  - 产品与分布式：`--with-storage`、`--distributed`（双节点零直连网络栈，脚本 [`distributed.sh`](../../scripts/dev/verify/e2e/distributed.sh)）、`--ui`、`--level L1..L5`、`--results-only`。
+- **用例选择**：`--only` 和 `--level`（`L1` 至 `L5`）可重复指定。选择 UI 用例还须加 `--ui`。单实例模式已有后端 JAR 时默认复用，修改 Java 后加 `--rebuild` 强制重建。
+- **付费调用**：`--real` 默认启用全部真实模型，`--real-model` 限定一个模型（`google_gemini`、`openai_responses`、`minimax_anthropic` 或 `deepseek_chat`）。**`--real-model` 和 `--with-branch` 都隐含 `--real`**。所选 Provider 的 URL 和密钥必须成对非空。`--results-only` 仅用于真实模型单实例测试，要求前后端均使用脚本启动的 `127.0.0.1` 地址，报告只保留结果与耗时。
+- **执行环境与存储**：真实模型、`--ui` 或 `--with-tools` 都会启动 Daemon。工具用例需 `--with-tools`，依赖存储的真实用例另加 `--with-storage`，默认 L1 Blob 用例不需要该开关。
+- **双节点**：`--distributed` 使用[独立模拟栈](../../scripts/dev/verify/e2e/distributed.sh)，默认应用端口 `18082`、`18083`，退出时清理数据卷。不能与真实模型、工具、分支、存储或 UI 开关组合。
 - **端口、报告与凭据**：默认端口 `18081` / `5173`，工作目录 `runtime/e2e`，最新报告写入 `reports/e2e/latest/report.md`；真实模型凭据经 `TEST_*` 环境变量传入（查看清单：`node scripts/dev/verify/e2e/sync-provider-credentials.mjs --list-env`）。
 - **其他专项烟测**：离线隔离栈见 [`offline-workspace.sh`](../../scripts/dev/verify/smoke/offline-workspace.sh)。Anthropic 缓存真机探针跑 `AnthropicHistoryCacheLiveProbeTest`（需 `KK_STUDIO_REAL_CACHE_PROBE=true`）。
 
 ## 可靠性、性能与供应链验证
 
 - **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（覆盖模块与测试类清单以脚本 `TARGET_MODULES`、`TARGET_FQCNS` 为准，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
-- **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`）评估真实 Agent 可靠性；[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace。
+- **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`，默认 5 美元）评估真实 Agent 可靠性。费用上限在每个用例开始前检查，不能截断已发出的付费请求。累计费用达到上限或已启动的回合缺少可信费用记录时，跳过后续用例。[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace。
 - **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（自动清理栈）：覆盖 `health`、`catalog` 与 `group`（Group 创建事务）三个场景，并发、p95、吞吐、最小样本数与零错误门槛以 [`runner.mjs`](../../scripts/dev/verify/performance/runner.mjs) 的 `THRESHOLDS` 与 `SCENARIOS` 为准。基线 dev 库默认无模型数据，`catalog` 在空目录时只测认证后模型列表查询与空数组响应序列化，不覆盖非空 Model DTO 序列化（压测报告同步注明）；响应校验要求每个 Model/Group 携带 UUID `id`。
 - **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
 
 ## CI 流水线与报告目录
 
-[镜像工作流](../../.github/workflows/docker-publish.yml)按触发方式选择验证范围。真实付费模型和完整 UI 端到端验收需要单独运行。
+[镜像工作流](../../.github/workflows/docker-publish.yml)按触发方式选择验证范围。`preflight` 检查项目版本、仓库结构、敏感数据、本地运行时类型与数据库约束、能力 Schema 和能力版本。真实付费模型和完整 UI 端到端验收需要单独运行。
+
+**手动触发默认会尝试发布镜像**，只验证时必须显式设置 `validate_only=true`。发布只接受 `main`、`dev`。同一 Git 引用的验证与发布分组运行，同组新运行会取消进行中的任务。
 
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
 | **`main` push** | preflight + 仓库脚本测试 + npm 依赖审计 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web 覆盖率、静态检查与构建 + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
 | **PR → `main` / `dev`** | preflight + 仓库脚本测试 + npm 依赖审计 + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
-| **`dev` push** | 基础 preflight + npm 依赖审计 + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像（push） |
+| **`dev` push** | 基础 preflight + npm 依赖审计 + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 与 commit SHA 镜像（push） |
+| **手动 `validate_only=true`** | 执行与 `main` 相同的验证和归档任务，跳过镜像发布 | 验证报告、应用与 Daemon 归档 |
 
-`main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、npm 依赖审计、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。
+`main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、npm 依赖审计、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。`native-coverage` 在平台测试成功后合并 Go `internal/native` 覆盖率。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。`main` 发布只使用同一次运行、同一提交的已验证 JAR，`dev` 从源码构建；两者均发布 `linux/amd64` 镜像。
 
 [Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时不构建发行归档。`quality` 任务在非 `main` 分支推送时运行仓库脚本测试，其中检查各 Action 是否固定到完整提交 SHA 并运行工作流验证测试。
 

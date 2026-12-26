@@ -51,22 +51,22 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `DEV_WORK_DIR` | `runtime/dev` | 进程 PID 文件与日志目录 |
-| `DEV_KILL_PORTS` | `true` | 启动前是否自动停止占用开发端口的旧进程 |
-| `DEV_SKIP_PACKAGE` | `false` | 已有产物匹配当前修订时跳过重新打包后端 JAR |
+| `DEV_KILL_PORTS` | `true` | `start`、`restart`、`stop` 默认也会终止占用这两个端口的其他进程。设为 `false` 仍会停止 PID 文件记录的进程，启动时端口未释放则报错 |
+| `DEV_SKIP_PACKAGE` | `false` | 设为 `true` 时按 Git 修订标记复用 JAR（非 Git 目录只检查存在性）；未提交的源码改动需重新打包 |
 | `DEV_SKIP_NPM_INSTALL` | `false` | 跳过按需安装前端依赖 |
 | `DEV_READY_TIMEOUT_SECONDS` | `90` | 等待服务就绪的超时秒数 |
 | `LOG_LINES` | `120` | `logs` 命令默认输出行数 |
 | `JAVA_OPTS` | 空 | 传递给后端 JVM 的额外启动参数 |
 | `SHARED_PREVIEW_ENV_FILE` | 空 | 连接外部存储预览时指定的私有配置文件绝对路径 |
 
-启用 `e2e` profile 时，仅短生命周期同步器读取 `TEST_*` 写入数据库，长驻 Backend / Vite / Daemon 进程启动前显式清除全部 `TEST_*`。凭据同步失败时，脚本输出日志、停止本次启动的 Backend 并返回同步器的退出码，不启动 Vite。
+需要从空库验证首次引导时，设置 `SPRING_PROFILES_ACTIVE=dev`。默认 `e2e` 会预置 Provider，仅短生命周期同步器读取 `TEST_*` 写入数据库，后端与 Vite 不继承这些变量。`app.sh` 不启动 Daemon。凭据同步失败时，脚本输出日志、停止本次启动的 Backend 并返回同步器的退出码，不启动 Vite。
 
 ### 本机预览连接外部存储
 
 [`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh) 让本机应用连接已有部署的 PostgreSQL 和 S3。**关闭本机迁移与 Harness 后台执行不等于只读。** 登录、修改配置或提交消息仍可能写入共享数据。先取得数据所有者授权，需要隔离时使用本地独立栈。
 
 - **本机进程角色**：预览脚本自动设置 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`。直接调用 `app.sh` 并指定 `SHARED_PREVIEW_ENV_FILE` 时，必须自行设置这三项；否则脚本在执行任何子命令前报错，不会停止或启动服务。
-- **配置文件要求**：默认读取 owner-only（无 group/other 权限位；模板以 `0600` 创建）非符号链接文件 `$HOME/.config/kk-studio/shared-preview.env`（模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）；
+- **配置文件要求**：默认读取 `$HOME/.config/kk-studio/shared-preview.env`。须为当前用户所有的普通文件，不能是符号链接，也不能授予组或其他用户任何权限。按[模板](../../scripts/dev/shared-preview.env.example)逐行填写 `KEY=VALUE`，未知键、缺项或空值都会阻止执行。
 - **切换本机 Daemon 地址**：从对应环境卡片复制最新安装命令覆盖安装以更换 Studio 地址并保留工作区数据。
 
 ## 编码、格式与安全约定
@@ -96,7 +96,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 - **生成契约同步**：变更 HTTP 控制器、Protobuf 控制协议或 Harness 能力 Schema 时，用 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh) 刷新并用 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验（按需递增 [`capability-versions.json`](../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 版本）；
 - **敏感数据与版本一致**：
   - 敏感数据门禁：`node scripts/dev/verify/repository/check-sensitive-data.mjs`（命中只报规则与位置，不回显值）；
-  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。前端需同步修改 `package.json`，以及 `package-lock.json` 的 `version` 和 `packages[""].version`；依赖包的版本不参与比较。
+  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。以根 POM 的项目版本为准，同步 `kk-studio.version`、[DaemonVersion](../../environment/internal/config/version.go)、[IDE 扩展版本](../../environment/ide-extension/package.json)、前端 `package.json` 和 `package-lock.json` 的 `version` 及锁文件 `packages[""].version`。设置 `RELEASE_TAG` 时也核对去掉 `v` 的版本。脚本不得写死发行 JAR 版本。
 
 ## 构建产物与版本发布
 
@@ -110,14 +110,14 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 
 ## 共享数据库重建
 
-结构基线调整须经数据所有者批准，按「导出配置 → 停写 → 备份冻结旧库建空库 → 唯一 owner 初始化 V1 → 导入配置 → 验收清理」执行。
+重建须经数据所有者批准。先导出配置，再停写、断开其他会话并保持独占维护。备份、冻结原库并建空库后，只由一个实例初始化 V1，再导入配置，验收后清理。
 
 ### 配置导入与导出
 
-在「设置 → 同步」完成，不通过数据库脚本迁移：
+在「设置 → 同步」操作。导出文件不包含会话和工作区数据，不能替代数据库备份。
 
-- **个人配置（`kk-studio-user-config-v1`）**：导出 Provider / Model / Agent / Environment / Plugin 依赖闭包，**排除所有凭据、注册令牌与秘密**；两步导入先预检再确认，同名冲突不覆盖，硬错误整份拒绝。
-- **系统设置（`kk-studio-system-settings-v1`）**：管理员单独导出/导入，导出省略 `backendNetwork` 与 `mux_static_key`，导入保留目标实例出站白名单。
+- **个人配置（`kk-studio-user-config-v1`）**：导出 Provider / Model / Agent / Environment / Plugin 依赖闭包，不导出 Provider 凭据和环境注册令牌，但可能包含启动参数、插件配置和提示词，分享前须检查内容；两步导入先预检再确认，同名冲突不覆盖，硬错误整份拒绝。
+- **系统设置（`kk-studio-system-settings-v1`）**：仅管理员可单独导入、导出，非管理员收到 `403 ADMIN_REQUIRED`。导出省略 `backendNetwork` 与 `mux_static_key`。导入拒绝包含 `backendNetwork` 的文件，按目标实例当前版本更新，保留其完整网络设置。
 
 ### 备份与重建脚本
 
@@ -126,10 +126,14 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 | 参数 / 约束 | 说明 |
 | --- | --- |
 | 模式 | `--dry-run`（仅预览计划）、`--yes`（跳过交互确认）、`--work-dir`（默认 `${XDG_STATE_HOME:-$HOME/.local/state}/kk-studio/maintenance/backup`）、`--cleanup-snapshots` |
-| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；超级用户可直接执行，非超级用户须为目标库 owner 且具 `CREATEDB`（`pg_dump` 在变更前验证完整备份可读）；脚本不校验客户端版本（仅测试要求客户端 ≥ 17 且主版本一致） |
+| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；超级用户可直接执行，非超级用户须为目标库 owner 且具 `CREATEDB`，且能用 `pg_dump` 读取全部业务表；脚本不校验客户端版本（仅测试要求客户端 ≥ 17 且主版本一致） |
 | 行为与测试 | 在仓库外生成并校验逻辑备份，将旧库改名冻结为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁连，按原元数据建空库（不执行 Flyway）；脚本测试：`node --test scripts/ops/tests/*.test.mjs` |
 
-新库验收稳定后，使用 `--cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库；开发栈临时卷与容器清理按运维文档执行。
+脚本不会踢出已有连接。目标为模板库、禁连库或维护库，存在其他会话、自定义数据库 ACL、数据库级角色设置或同名快照时，重建会被拒绝。`pg_restore --list` 只验证备份目录可读，不代表已经验证恢复。
+
+若原库已改名但替换尚未完成，脚本失败退出时会尝试删除未完成的新库并恢复原库。替换完成后再发生错误不会自动回滚。重试前先按错误报告核对库名、连接状态和备份位置。
+
+验收后由快照所有者或超级用户单独执行 `--cleanup-snapshots --dry-run` 核对清单。移除 `--dry-run` 并确认库名（`--yes` 跳过确认）会永久删除所有符合 `<db>_pre_YYYYMMDDTHHMMSSZ` 的禁连快照库，**包括最新一份**。清理中途失败不会恢复已删除的快照，也不会删除备份文件或对象存储数据。
 
 ## 参考文档
 

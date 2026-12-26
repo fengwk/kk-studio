@@ -1,6 +1,8 @@
 # 传输契约生成
 
-前端的全部 HTTP 传输类型由
+## HTTP 类型
+
+前端的 HTTP 传输类型由
 [contracts.ts](../../../../client/web/src/shared/api/generated/contracts.ts) 提供，它从各模块控制器签名与生产
 HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试在
 [server/web/src/test/java/fun/fengwk/kkstudio/web/generated/](../../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/)。
@@ -11,7 +13,6 @@ HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试
 - 属性名、顺序与枚举 wire 值来自真实 mapper；除下文列出的存在性序列化器外，未标 jspecify `@Nullable` 的属性必填且非空。
 - 写出方向 `@JsonInclude(ALWAYS)` 的可空属性写作 `T | null`，其它可空属性写作 `?: T | null`。
 - Java `long`/`Long` 在所有 HTTP 方向都写作十进制字符串；`Instant` 是 epoch 毫秒整数。
-- `@JsonTypeInfo` 密封类型生成带判别字面量的子类型与联合。
 - 会改变写出形态的定制（未登记的自定义序列化器、格式化、unwrapped、any getter、契约包外的对象类型）直接失败，
   不回退成 `unknown`。登记的序列化器包括：属性级 `DecimalStringSerializer` 把价格 decimal 写作 `string`；
   类级 `ModelPricingRuleDTOSerializer` 按 `type` 条件写出字段，因此该 DTO 只有 `type` 必填，其余字段可选。
@@ -19,14 +20,27 @@ HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试
 Java 侧是 `@JsonTypeInfo` 密封接口（如交互、上传）时，生成器直接生成带判别字面量的子类型与联合；
 `shared/api/contracts/*` 只保存生成物之外的客户端辅助别名、视图、工厂与事件载荷，其余代码直接从生成物导入，不手改生成物。
 
-控制协议源文件位于 [protocol/](../../../../server/platform/daemon-server/src/main/protocol/)：`control.proto` 定义基座和 Envelope，`host.proto` 定义能力宿主共享消息，`host_configuration.proto` 定义能力配置请求与结果，其余文件由各能力拥有。Java 由 Maven 的官方 protoc 在编译期生成；同一组 proto 生成 Go 与浏览器 TypeScript 模块。`environment/scripts/check-generated.sh` 用相同生成器重跑并比较
+## 控制协议与样例
+
+控制协议源文件位于 [protocol/](../../../../server/platform/daemon-server/src/main/protocol/)：`control.proto` 定义通用消息和 Envelope，`host.proto` 定义能力宿主共享消息，`host_configuration.proto` 定义能力配置请求与结果，其余文件由各能力拥有。Java 由 Maven 的官方 protoc 在编译期生成；同一组 proto 生成 Go 与浏览器 TypeScript 模块。`environment/scripts/check-generated.sh` 用相同生成器重跑并比较
 生成结果；Go golden round-trip 测试校验所有 Envelope 样例。原始注册握手 protobuf 样例位于
 [golden/register](../../../../server/platform/daemon-server/src/main/protocol/golden/register)，由 `protoc --encode` 从同目录的
 textproto 输入生成。同样方式生成 [golden/local-turn](../../../../server/platform/daemon-server/src/main/protocol/golden/local-turn) 中的 Local 回合控制与 `agent-turn` 样例，以及基础环境配置 [golden/environment-config.bin](../../../../server/platform/daemon-server/src/main/protocol/golden/environment-config.bin)（输入为同目录的 `environment-config.textproto`）。`write.sh` 更新这些样例，`check.sh` 在临时目录生成并比较，不修改工作树。
 
+## 能力契约与版本
+
 Capability JSON Schema 以 Java classpath 资源为唯一来源，
-[capabilities.mjs](capabilities.mjs) 把它们同步到 `environment/internal/capability/schemas`。`check.sh` 发现内容或多余副本即失败，
-`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的整数版本和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。CI 对照事件基线校验版本；本地检查默认对照 HEAD，也可用 `CAPABILITY_VERSION_BASE_REF` 指定集成基线。当当前控制协议版本低于基线提交中的控制协议版本时，视为编号整体重新开始，基线按空处理，允许能力版本回到 `1`；协议版本未变时仍禁止降低版本，摘要变化仍必须升版本。
+[capabilities.mjs](capabilities.mjs) 把它们同步到 `environment/internal/capability/schemas`。`check.sh` 遇到副本缺失、内容不一致或多余副本时失败，
+`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的版本（`1` 至 `2147483647`）和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。
+
+[版本检查](capability-versions.mjs)对基线中已有的能力禁止降版，源文件摘要变化时必须升版。仅当两边的控制协议版本均可读且当前值低于基线值时，按空基线检查，可从 `1` 编号。
+
+- `check.sh` 默认对照 `HEAD`；`write.sh` 未指定 Git 基线时优先参考 Go 副本。两者均可通过 `CAPABILITY_VERSION_BASE_REF` 指定基线，引用无法解析时失败。
+- [镜像工作流](../../../../.github/workflows/docker-publish.yml)对 PR 使用与目标提交的合并基点，对推送优先使用推送前的提交。手动运行或推送前提交不可用时，取与 `origin/main` 的合并基点；若为当前提交则取父提交。最终基线不得等于候选提交。
+
+## 本地运行时
+
+[运行时 ID 清单](../../../../environment/localagent-bridge/runtime-ids.json)必须是非空数组，元素唯一且匹配 `^[a-z][a-z0-9-]{0,15}$`。[生成脚本](local-runtimes.mjs)据此写入 Java、Go 和 TypeScript 的运行时定义及 Go 探测数量上限。静态禁止技能或启动参数的规则只能引用清单中的 ID。`write.sh` 不修改数据库；须手动同步 [Schema](../../../../server/schema/src/main/resources/db/migration/V1__schema.sql) 中 `agent.runtime` 的取值约束，`check.sh` 会核对允许值集合。
 
 ## 校验（默认）
 
