@@ -55,7 +55,7 @@
 
 ## 插件凭据与配置迁移
 
-[插件设置](../../../client/web/src/features/extensions)通过 `/api/me/plugins` 读取当前用户的配置，按服务端 Schema 生成表单。更换目标地址等操作可能使旧密钥不适用，页面列出受影响的密钥并要求勾选确认。只读连接检查由用户发起，同一插件不能同时发起两次；用 `runId` 识别并丢弃迟到响应。
+[插件设置](../../../client/web/src/features/extensions)通过 `/api/me/plugins` 读取个人插件列表，按服务端 Schema 生成表单。保存时只提交 `expectedVersion` 和 `valuesJson`，防止覆盖并发更新。MiniMax Mavis 授权与配置分开：从 `regionCandidates` 中选择区域，通过深链授权，页面按 `status` 显示状态。凭据由 Server 管理和刷新，不随普通配置导入导出。
 
 [配置同步](../../../client/web/src/features/settings/sync)导出所选个人配置及其依赖项，YAML 不含密钥与令牌。导入时先预检，再确认，同名项默认不覆盖。管理员另有独立的系统设置同步接口；导出省略出站网络策略，导入保留目标部署的本地策略。
 
