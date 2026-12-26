@@ -329,6 +329,14 @@ export const settingsCatalog = {
     'en-US': 'Configuration must not exceed {{max}} bytes (UTF-8)',
     'zh-CN': '普通配置不得超过 {{max}} 字节（UTF-8）',
   },
+  'plugins.configDialog.valueMinLength': {
+    'en-US': '{{path}} must contain at least {{limit}} characters',
+    'zh-CN': '{{path}} 至少需要 {{limit}} 个字符',
+  },
+  'plugins.configDialog.valueMaxItems': {
+    'en-US': '{{path}} must contain at most {{limit}} items',
+    'zh-CN': '{{path}} 最多包含 {{limit}} 项',
+  },
   'plugins.configDialog.toggleTextEditor': {
     'en-US': 'Multiline/JSON text editor for {{name}}',
     'zh-CN': '{{name}} 的多行/JSON 文本编辑器',

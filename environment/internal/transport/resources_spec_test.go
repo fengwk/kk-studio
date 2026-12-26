@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
@@ -132,6 +133,44 @@ func TestUpload_AlreadyCancelledDoesNotRequestTicket(t *testing.T) {
 	if called {
 		t.Fatal("cancelled invocation sent a control request")
 	}
+}
+
+// Verifies a timed-out ticket request retries with the original transfer ID.
+func TestUpload_TicketTimeoutRetriesTransfer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var transferIDs []string
+		requestCount := 0
+		control := uploadExchangeStub{
+			request: func(ctx context.Context, _ string, request *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
+				requestCount++
+				transferIDs = append(transferIDs, request.GetTransferId())
+				if requestCount == 1 {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return uploadTicket(request.GetTransferId(), protocol.TicketState_TICKET_READY, testUploadID), nil
+			},
+			commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+				t.Fatal("READY request ticket needed no commit")
+				return nil, nil
+			},
+		}
+		uploader := &ResourceUploader{Control: control}
+		started := time.Now()
+		got, err := uploader.Upload(context.Background(), specInvocationID, uploadContent())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.UploadID != testUploadID {
+			t.Fatalf("upload ID = %q, want %q", got.UploadID, testUploadID)
+		}
+		if requestCount != 2 || len(transferIDs) != 2 || transferIDs[0] == "" || transferIDs[0] != transferIDs[1] {
+			t.Fatalf("request count=%d transfer IDs=%v", requestCount, transferIDs)
+		}
+		if elapsed := time.Since(started); elapsed != uploadTicketWait+uploadBackoff {
+			t.Fatalf("elapsed = %v, want %v", elapsed, uploadTicketWait+uploadBackoff)
+		}
+	})
 }
 
 // Verifies a pending commit is retried without repeating the PUT.

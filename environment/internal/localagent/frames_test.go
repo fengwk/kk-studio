@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
@@ -255,6 +256,12 @@ func TestInvalidTerminalOutcomeIsRecordedAsFailure(t *testing.T) {
 			}
 			if r.Terminal == nil || json.Unmarshal([]byte(r.Terminal.EventJson), &frame) != nil || frame.Outcome.Kind != "failed" || frame.Outcome.Code == "" || r.State != logicalEnd {
 				t.Fatalf("outcome %s recorded as %+v, want a failed terminal fact", outcome, r.Terminal)
+			}
+			exitCode := 1
+			exitSignal := "SIGTERM"
+			s.finish(id, r, &ScopeExit{Confirmed: true, Status: native.ProcessExit{Code: &exitCode, Signal: &exitSignal}})
+			if s.failed != nil || r.Exit == nil || !r.Exit.Confirmed || r.State != exited {
+				t.Fatalf("outcome %s finish recorded state=%v exit=%+v failed=%v, want confirmed exit", outcome, r.State, r.Exit, s.failed)
 			}
 		})
 	}

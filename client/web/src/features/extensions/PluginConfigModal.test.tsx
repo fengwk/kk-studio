@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PluginConfigModal } from './PluginConfigModal'
 import { ApiError, request } from '@/shared/api/client'
+import { setLocale } from '@/shared/i18n'
 import type {
   PluginConfigurationUpdateRequestDTO,
   PluginDTO,
@@ -728,10 +729,10 @@ describe('PluginConfigModal', () => {
     expectSaved({ valuesJson: expect.stringContaining('"decimal":-2.500000') })
   })
 
-  it('enforces minLength and maxItems from valuesSchema before submitting', async () => {
+  it('enforces minLength and maxItems from valuesSchema with localized messages before submitting', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(samplePlugin)
-    renderModal({
+    const constrainedPlugin: PluginDTO = {
       ...samplePlugin,
       configuration: {
         ...samplePlugin.configuration,
@@ -746,13 +747,14 @@ describe('PluginConfigModal', () => {
           additionalProperties: false,
         },
       },
-    })
+    }
+    const { unmount } = renderModal(constrainedPlugin)
 
     const siteName = await screen.findByRole('textbox', { name: 'siteName' })
     await user.clear(siteName)
     await user.type(siteName, 'abc')
     await user.click(screen.getByRole('button', { name: '保存配置' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('$.siteName must contain at least 4 characters')
+    expect(screen.getByRole('alert')).toHaveTextContent('$.siteName 至少需要 4 个字符')
     expect(request).not.toHaveBeenCalled()
 
     await user.clear(siteName)
@@ -760,18 +762,35 @@ describe('PluginConfigModal', () => {
     const tags = screen.getByRole('textbox', { name: 'tags' })
     fireEvent.change(tags, { target: { value: '["ok","go","no"]' } })
     await user.click(screen.getByRole('button', { name: '保存配置' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('$.tags must contain at most 2 items')
+    expect(screen.getByRole('alert')).toHaveTextContent('$.tags 最多包含 2 项')
     expect(request).not.toHaveBeenCalled()
 
     fireEvent.change(tags, { target: { value: '["ok","x"]' } })
     await user.click(screen.getByRole('button', { name: '保存配置' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('$.tags[1] must contain at least 2 characters')
+    expect(screen.getByRole('alert')).toHaveTextContent('$.tags[1] 至少需要 2 个字符')
     expect(request).not.toHaveBeenCalled()
 
     fireEvent.change(tags, { target: { value: '["ok","go"]' } })
     await user.click(screen.getByRole('button', { name: '保存配置' }))
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
     expectSaved({ valuesJson: '{"siteName":"abcde","tags":["ok","go"]}' })
+    unmount()
+
+    setLocale('en-US')
+    renderModal(constrainedPlugin)
+    const enSiteName = await screen.findByRole('textbox', { name: 'siteName' })
+    await user.clear(enSiteName)
+    await user.type(enSiteName, 'abc')
+    await user.click(screen.getByRole('button', { name: 'Save Configuration' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('$.siteName must contain at least 4 characters')
+
+    await user.clear(enSiteName)
+    await user.type(enSiteName, 'abcde')
+    fireEvent.change(screen.getByRole('textbox', { name: 'tags' }), {
+      target: { value: '["ok","go","no"]' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Save Configuration' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('$.tags must contain at most 2 items')
   })
 
   it('separates dotted property paths from nested paths and treats constructor as an own field', () => {

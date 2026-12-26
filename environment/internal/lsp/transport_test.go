@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fengwk/kk-studio/environment/internal/native"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 // Verifies an unexpected JSON-RPC disconnect terminates its supervised process.
@@ -119,4 +122,68 @@ func TestClient_BannerLimitErrorIsReported(t *testing.T) {
 	if err := client.Stop(time.Millisecond); err != nil {
 		t.Fatalf("stop after banner failure = %v", err)
 	}
+}
+
+// Preserves the transport failure when the server emits invalid non-protocol output and exits on its own,
+// while still reporting the process exit code when self-exit only causes transport EOF.
+func TestClient_InvalidFrameThenSelfExitPreservesTransportError(t *testing.T) {
+	t.Run("invalid banner then self exit", func(t *testing.T) {
+		supervisor := &fakeSupervisor{blockMethod: "initialize"}
+		client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		supervisor.process.exitOnce.Do(func() { supervisor.process.done <- native.ProcessExit{Code: intPointer(1)} })
+		select {
+		case <-client.exitSignal:
+		case <-time.After(time.Second):
+			t.Fatal("process exit signal did not arrive")
+		}
+		_, _ = io.WriteString(supervisor.process.stdoutW, strings.Repeat("x", maxBannerBytes+1))
+		_ = supervisor.process.stdoutW.Close()
+		select {
+		case <-client.transportDone:
+		case <-time.After(time.Second):
+			t.Fatal("transport did not settle after invalid banner")
+		}
+		err = client.responseFailure(context.Background(), jsonrpc2.ErrClosed, "initialize")
+		want := "LSP server produced more than 8192 bytes of non-protocol output before the first message"
+		if err == nil || err.Error() != want {
+			t.Fatalf("responseFailure error = %v, want %q", err, want)
+		}
+		if err := client.Stop(time.Millisecond); err != nil {
+			t.Fatalf("stop after failure = %v", err)
+		}
+	})
+
+	t.Run("self exit with transport EOF reports exit code", func(t *testing.T) {
+		supervisor := &fakeSupervisor{blockMethod: "initialize"}
+		client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		supervisor.process.exitOnce.Do(func() { supervisor.process.done <- native.ProcessExit{Code: intPointer(2)} })
+		select {
+		case <-client.exitSignal:
+		case <-time.After(time.Second):
+			t.Fatal("process exit signal did not arrive")
+		}
+		_ = supervisor.process.stdoutW.Close()
+		select {
+		case <-client.transportDone:
+		case <-time.After(time.Second):
+			t.Fatal("transport did not settle after EOF")
+		}
+		if !client.processExitedWithTransportEOF() {
+			t.Fatal("expected processExitedWithTransportEOF to be true")
+		}
+		err = client.responseFailure(context.Background(), jsonrpc2.ErrClosed, "initialize")
+		want := "LSP server 'fake' exited (exit code 2)"
+		if err == nil || err.Error() != want {
+			t.Fatalf("responseFailure error = %v, want %q", err, want)
+		}
+		if err := client.Stop(time.Millisecond); err != nil {
+			t.Fatalf("stop after EOF exit = %v", err)
+		}
+	})
 }

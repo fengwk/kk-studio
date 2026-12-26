@@ -213,12 +213,27 @@ describe('plugin-schema parser', () => {
     const schema = parsed.schema
 
     // 单个 emoji 占两个 UTF-16 code unit，但只有一个 Unicode code point。
-    expect(validatePluginValues(schema, { name: '😀' })).toContain('$.name')
-    expect(validatePluginValues(schema, { name: '😀' })).toContain('at least 2')
+    expect(validatePluginValues(schema, { name: '😀' })).toEqual({
+      path: '$.name',
+      rule: 'minLength',
+      limit: 2,
+    })
     expect(validatePluginValues(schema, { name: '😀a', tags: ['ok', 'go'], nested: { code: 'abc' } })).toBeNull()
-    expect(validatePluginValues(schema, { name: 'ab', tags: ['ok', 'go', 'no'] })).toContain('at most 2 items')
-    expect(validatePluginValues(schema, { name: 'ab', tags: ['ok', 'x'] })).toContain('$.tags[1]')
-    expect(validatePluginValues(schema, { name: 'ab', nested: { code: 'ab' } })).toContain('$.nested.code')
+    expect(validatePluginValues(schema, { name: 'ab', tags: ['ok', 'go', 'no'] })).toEqual({
+      path: '$.tags',
+      rule: 'maxItems',
+      limit: 2,
+    })
+    expect(validatePluginValues(schema, { name: 'ab', tags: ['ok', 'x'] })).toEqual({
+      path: '$.tags[1]',
+      rule: 'minLength',
+      limit: 2,
+    })
+    expect(validatePluginValues(schema, { name: 'ab', nested: { code: 'ab' } })).toEqual({
+      path: '$.nested.code',
+      rule: 'minLength',
+      limit: 3,
+    })
   })
 
   it('accepts null descriptions and declared special names without prototype inheritance', () => {

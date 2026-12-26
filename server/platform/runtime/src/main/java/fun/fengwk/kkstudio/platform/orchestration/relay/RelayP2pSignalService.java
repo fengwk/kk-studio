@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.P2pNetwork;
 import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
@@ -303,7 +304,9 @@ final class RelayP2pSignalService {
             && (request.answer().isBlank()
                 || request.answer().getBytes(StandardCharsets.UTF_8).length > MAX_SDP_BYTES))
         || (request.failure() != null
-            && (request.failure().isBlank() || request.failure().length() > 64))) {
+            && (request.failure().isBlank()
+                || request.failure().getBytes(StandardCharsets.UTF_8).length
+                    > ControlProtocolValidator.MAX_P2P_FAILURE_BYTES))) {
       return new Ack(false, "UNAUTHORIZED");
     }
     PendingOffer pending = pendingOffers.get(signalId.toString());

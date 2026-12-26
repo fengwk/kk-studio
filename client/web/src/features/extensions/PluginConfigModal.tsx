@@ -170,7 +170,17 @@ export function PluginConfigModal({
       JSON.parse(valuesJson) as Record<string, unknown>,
     )
     if (constraintError) {
-      setSaveError(constraintError)
+      setSaveError(
+        constraintError.rule === 'minLength'
+          ? t('plugins.configDialog.valueMinLength', {
+              path: constraintError.path,
+              limit: constraintError.limit,
+            })
+          : t('plugins.configDialog.valueMaxItems', {
+              path: constraintError.path,
+              limit: constraintError.limit,
+            }),
+      )
       return
     }
 

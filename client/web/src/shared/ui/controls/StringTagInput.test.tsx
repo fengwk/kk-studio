@@ -153,6 +153,33 @@ describe('StringTagInput', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Pasted value is invalid')
   })
 
+  it('ignores whitespace-only paste without creating a permanent blank tag when validateEntry is set', () => {
+    const changes: string[][] = []
+    function PastedInput() {
+      const [value, setValue] = useState<string[]>(['first'])
+      return (
+        <StringTagInput
+          id="tags"
+          label="Tags"
+          value={value}
+          onChange={(next) => {
+            changes.push(next)
+            setValue(next)
+          }}
+          validateEntry={(entry) => entry === 'bad' ? 'Invalid' : undefined}
+        />
+      )
+    }
+    render(<PastedInput />)
+
+    const input = screen.getByRole('textbox', { name: 'Tags' })
+    fireEvent.input(input, { target: { value: '   ' }, inputType: 'insertFromPaste' })
+
+    expect(input).toHaveValue('')
+    expect(changes).toEqual([])
+    expect(screen.getAllByRole('button', { name: /^移除 / })).toHaveLength(1)
+  })
+
   it.each([false, true])('preserves native selection on paste (validate: %s)', async (validate) => {
     const user = userEvent.setup()
     function ControlledInput() {

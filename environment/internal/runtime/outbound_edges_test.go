@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -141,5 +142,64 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	}
 	if !connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) {
 		t.Fatal("READY recovery did not report an unknown invocation")
+	}
+}
+
+// Direct readiness checks return errUnbound before binding and after disconnect cleanup.
+func TestRuntimeRequireBoundAndReadyReturnUnboundBeforeBindAndAfterDisconnect(t *testing.T) {
+	connection := newTestConnection()
+	runtime, err := NewRuntime(RuntimeOptions{
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.requireBound(); !errors.Is(err, errUnbound) {
+		t.Fatalf("requireBound before attach = %v, want errUnbound", err)
+	}
+	if err := runtime.requireReady(); !errors.Is(err, errUnbound) {
+		t.Fatalf("requireReady before attach = %v, want errUnbound", err)
+	}
+
+	active := runtime.attachConnection(connection)
+	if err := runtime.requireBound(); !errors.Is(err, errUnbound) {
+		t.Fatalf("requireBound before bind = %v, want errUnbound", err)
+	}
+	if err := runtime.requireReady(); !errors.Is(err, errUnbound) {
+		t.Fatalf("requireReady before bind = %v, want errUnbound", err)
+	}
+
+	settings := &protocol.Envelope{
+		MessageType:   protocol.MessageType_SETTINGS,
+		EnvironmentId: stringPtr("env"),
+		Payload:       &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
+	}
+	if err := runtime.handleSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.requireBound(); err != nil {
+		t.Fatalf("requireBound after bind = %v, want nil", err)
+	}
+	if err := runtime.requireReady(); !errors.Is(err, errNotReady) {
+		t.Fatalf("requireReady before READY = %v, want errNotReady", err)
+	}
+
+	runtime.mu.Lock()
+	runtime.ready = true
+	runtime.mu.Unlock()
+	if err := runtime.requireReady(); err != nil {
+		t.Fatalf("requireReady after READY = %v, want nil", err)
+	}
+
+	if err := runtime.dropConnection(active); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.requireBound(); !errors.Is(err, errUnbound) {
+		t.Fatalf("requireBound after disconnect = %v, want errUnbound", err)
+	}
+	if err := runtime.requireReady(); !errors.Is(err, errUnbound) {
+		t.Fatalf("requireReady after disconnect = %v, want errUnbound", err)
 	}
 }

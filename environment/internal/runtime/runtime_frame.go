@@ -122,7 +122,6 @@ func (r *Runtime) writeControlFrame(ctx context.Context, active *activeConnectio
 		return err
 	}
 	if e.MessageType == protocol.MessageType_READY {
-		active.sentReady = true
 		r.mu.Lock()
 		now := r.now()
 		if r.connection == active {

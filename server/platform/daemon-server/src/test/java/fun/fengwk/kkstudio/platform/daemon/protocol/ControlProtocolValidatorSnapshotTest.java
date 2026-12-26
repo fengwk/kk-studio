@@ -181,6 +181,25 @@ class ControlProtocolValidatorSnapshotTest {
                 full.toBuilder()
                     .setRuntimeStatus(
                         full.getRuntimeStatus().toBuilder()
+                            .setStatus(RuntimeBody.newBuilder().setDaemonVersion("1.2.3")))));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            encodeReady(
+                full.toBuilder()
+                    .setRuntimeStatus(
+                        full.getRuntimeStatus().toBuilder()
+                            .setStatus(
+                                RuntimeBody.newBuilder()
+                                    .setDaemonVersion("1.2.3")
+                                    .setConfiguration(ConfigurationStatus.getDefaultInstance())))));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            encodeReady(
+                full.toBuilder()
+                    .setRuntimeStatus(
+                        full.getRuntimeStatus().toBuilder()
                             .setStatus(RuntimeBody.newBuilder().setDaemonVersion("9.9.9")))));
     assertThrows(
         ControlProtocolException.class,
@@ -221,17 +240,18 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
-  void acceptsEmptyOptionalHostIdentityStringsWhenPresent() {
+  void rejectsBlankHostIdentityStringsWhenPresent() {
     Ready full = ReadinessFixtures.ready();
-    assertDoesNotThrow(
-        () ->
-            encodeReady(
-                full.toBuilder()
-                    .setHostInfo(
-                        full.getHostInfo().toBuilder()
-                            .setUserName("")
-                            .setHomeDirectory("")
-                            .setTempDirectory(""))));
+    HostInfo host = full.getHostInfo();
+    assertThrows(
+        ControlProtocolException.class,
+        () -> encodeReady(full.toBuilder().setHostInfo(host.toBuilder().setUserName(""))));
+    assertThrows(
+        ControlProtocolException.class,
+        () -> encodeReady(full.toBuilder().setHostInfo(host.toBuilder().setHomeDirectory(" "))));
+    assertThrows(
+        ControlProtocolException.class,
+        () -> encodeReady(full.toBuilder().setHostInfo(host.toBuilder().setTempDirectory(""))));
   }
 
   @Test
@@ -279,7 +299,10 @@ class ControlProtocolValidatorSnapshotTest {
       RuntimeSnapshot snapshot =
           RuntimeSnapshot.newBuilder()
               .setRevision(1)
-              .setStatus(RuntimeBody.newBuilder().setDaemonVersion("1.2.3"))
+              .setStatus(
+                  RuntimeBody.newBuilder()
+                      .setDaemonVersion("1.2.3")
+                      .setConfiguration(ConfigurationStatus.newBuilder().setAppliedVersion(0)))
               .build();
       return Ready.newBuilder()
           .setDaemonVersion("1.2.3")

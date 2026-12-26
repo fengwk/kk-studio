@@ -23,6 +23,8 @@ import java.util.regex.Pattern;
 
 /** Bridge envelope validation and deterministic tool invocation identity. */
 public final class LocalStepProtocol {
+  private static final int MAX_CALL_ID_BYTES = 256;
+
   private LocalStepProtocol() {}
 
   /** Stable identity scoped to an execution, independent of clocks and random ID generators. */
@@ -30,7 +32,7 @@ public final class LocalStepProtocol {
     if (executionId == null
         || callId == null
         || callId.isBlank()
-        || callId.getBytes(StandardCharsets.UTF_8).length > 256) {
+        || callId.getBytes(StandardCharsets.UTF_8).length > MAX_CALL_ID_BYTES) {
       throw new ProtocolException("Invalid invocation identity");
     }
     return UUID.nameUUIDFromBytes(
@@ -203,7 +205,8 @@ public final class LocalStepProtocol {
         switch (key) {
           case "text", "report", "error" -> 16 << 10;
           case "input" -> 32 << 10;
-          case "callId", "jobId" -> 256;
+          case "callId" -> MAX_CALL_ID_BYTES;
+          case "jobId" -> 256;
           default -> Integer.MAX_VALUE;
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit

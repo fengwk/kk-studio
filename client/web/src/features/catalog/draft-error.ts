@@ -13,7 +13,6 @@ export type ResourceFieldKey =
   | 'group'
   | 'fallbackStatusCodes'
   | 'cooldownSeconds'
-  | 'model'
   | 'defaultModelId'
   | 'environmentId'
   | 'runtime'

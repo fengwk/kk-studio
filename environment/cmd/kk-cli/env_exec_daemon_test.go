@@ -272,6 +272,42 @@ func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
 	}
 }
 
+func TestExecDaemonRejectsInvalidExecStartBeforeOpeningPeer(t *testing.T) {
+	const targetID = "33333333-3333-4333-8333-333333333333"
+	for _, tc := range []struct {
+		name string
+		argv []string
+	}{
+		{"oversized argv", []string{"echo", strings.Repeat("a", 9*1024)}},
+		{"nul byte in argv", []string{"echo", "bad\x00arg"}},
+		{"invalid utf8 in argv", []string{"echo", string([]byte{0xff, 0xfe})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forwardCalled := false
+			openPeerCalled := false
+			d := execDaemon{
+				forward: func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+					forwardCalled = true
+					return nil, errors.New("unexpected forward")
+				},
+				openPeer: func(context.Context, transport.PeerTarget) (*mux.Session, func(), error) {
+					openPeerCalled = true
+					return nil, nil, errors.New("unexpected openPeer")
+				},
+			}
+			_, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.ExecRequest{
+				Target: targetID, Workdir: "/workspace", Argv: tc.argv,
+			}, io.Discard, io.Discard)
+			if !errors.Is(err, executionipc.ErrInvalidArguments) {
+				t.Fatalf("error = %v; want ErrInvalidArguments", err)
+			}
+			if forwardCalled || openPeerCalled {
+				t.Fatalf("forwardCalled=%v openPeerCalled=%v; want neither called before validation fails", forwardCalled, openPeerCalled)
+			}
+		})
+	}
+}
+
 func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.ExecOutcome_State, cut bool) error {
 	session, err := mux.Accept(ctx, conn, mux.Config{})
 	if err != nil {

@@ -10,10 +10,9 @@ import { Select } from '@/shared/ui/controls/Select'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
+import { localRuntimesQueryOptions } from './environment-queries'
 import {
-  environmentResourceQueryKeys,
   getLocalRuntimeInventory,
-  listLocalRuntimes,
   type LocalRuntime,
   type RuntimeInventory,
   type RuntimeInventoryKind,
@@ -233,8 +232,7 @@ export function EnvironmentLocalRuntimesSection({
   const { t } = useI18n()
   const offline = environment.status === 'OFFLINE'
   const runtimesQuery = useQuery({
-    queryKey: environmentResourceQueryKeys.localRuntimes(environment.id),
-    queryFn: ({ signal }) => listLocalRuntimes(environment.id, signal),
+    ...localRuntimesQueryOptions(environment.id),
     enabled: !offline,
   })
   const runtimes = runtimesQuery.data ?? []

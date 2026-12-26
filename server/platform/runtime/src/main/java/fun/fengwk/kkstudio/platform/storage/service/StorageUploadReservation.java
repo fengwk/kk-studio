@@ -193,8 +193,8 @@ final class StorageUploadReservation {
   }
 
   /**
-   * 首次签发与续签共用的预签名 PUT 签发：剩余预约毫秒向上取整为秒并与签名上限取较小值，只保留签名到期这一持久到期事实 {@code
-   * presigned_put_expires_at}（对象墓碑退休依据），不再比较签名到期与预约到期。
+   * 首次签发与续签共用的预签名 PUT 签发：剩余预约毫秒向上取整为秒并与签名上限取较小值，并记录持久签名到期时间 {@code presigned_put_expires_at}
+   * 作为对象墓碑退休依据。
    */
   StoragePresignedUrlDTO issuePresignedPut(StorageUpload upload, long uploadTtl) {
     SystemSettings.StorageMedia media = settingsSnapshot.get().storageMedia();

@@ -156,7 +156,7 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
 	}
-	if !canonicalID(q.RunId) || q.RequestId == "" || len(q.RequestId) > 256 {
+	if !canonicalID(q.RunId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil) {
 		out.ErrorCode = "INVALID_REQUEST"
 		return out
 	}

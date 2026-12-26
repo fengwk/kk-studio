@@ -106,6 +106,31 @@ class ControlProtocolValidatorP2pTransferTest {
                         .setSignalId(SIGNAL_ID)
                         .setFailure("UNAUTHORIZED")
                         .build())));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                p2p(
+                    P2pSignal.newBuilder()
+                        .setSignalId(SIGNAL_ID)
+                        .setFailure("a".repeat(256))
+                        .build())));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                p2p(
+                    P2pSignal.newBuilder()
+                        .setSignalId(SIGNAL_ID)
+                        .setFailure("界".repeat(85) + "a")
+                        .build())));
+    assertRejected(
+        "p2pSignal.failure must not be blank",
+        p2p(P2pSignal.newBuilder().setSignalId(SIGNAL_ID).setFailure("   ").build()));
+    assertRejected(
+        "p2pSignal.failure exceeds 256 UTF-8 bytes",
+        p2p(P2pSignal.newBuilder().setSignalId(SIGNAL_ID).setFailure("a".repeat(257)).build()));
+    assertRejected(
+        "p2pSignal.failure exceeds 256 UTF-8 bytes",
+        p2p(P2pSignal.newBuilder().setSignalId(SIGNAL_ID).setFailure("界".repeat(86)).build()));
     assertRejected(
         "Unexpected routing fields on P2P reply",
         p2p(reply.toBuilder().setPeerKey(ByteString.copyFrom(new byte[32])).build()));

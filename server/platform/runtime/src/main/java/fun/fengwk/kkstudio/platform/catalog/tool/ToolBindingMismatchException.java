@@ -17,7 +17,7 @@ public final class ToolBindingMismatchException extends RuntimeException {
   public enum Reason {
     /** 当前目录中不存在该模型可见工具名（例如插件已关闭或移除）。 */
     NOT_FOUND,
-    /** 工具定义、贡献身份或环境需求不一致。 */
+    /** 工具定义或环境需求不一致。 */
     MISMATCH
   }
 

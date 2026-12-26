@@ -249,6 +249,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 	receipt := steer(execution)
 	receipt.ReceiptOnly = true
 	receiptStopJob := &p.LocalTurnControl{RunId: run, RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution, JobId: "job-1"}}}
+	receiptAbort := &p.LocalTurnControl{RunId: run, RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
 	otherRun := steer(execution)
 	otherRun.RunId = uuid.New()
 	stopped := func(s *Service, _ *journalRecord) { delete(s.live, run) }
@@ -280,7 +281,8 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		{name: "answer to another question", control: answer("earlier"), want: "STALE_QUESTION"},
 		{name: "second answer", control: answer("question"), change: func(_ *Service, r *journalRecord) { r.Requests["first"] = requestReceipt{Question: "question"} }, want: "ANSWER_ALREADY_SUBMITTED"},
 		{name: "receipt of an unseen request", control: receipt, want: "DELIVERY_UNKNOWN"},
-		{name: "receipt-only stop job is not dispatched", control: receiptStopJob, want: "DELIVERY_UNKNOWN"},
+		{name: "receipt-only stop job is rejected", control: receiptStopJob, want: "INVALID_REQUEST"},
+		{name: "receipt-only abort is rejected", control: receiptAbort, want: "INVALID_REQUEST"},
 		{name: "receipt after the process ended", control: receipt, change: stopped, want: "NOT_ACTIVE"},
 		{name: "request budget", control: steer(execution), change: requests(requestBudget), want: "CAPACITY"},
 		{name: "stop uses its reserved slot", control: abort, change: requests(requestBudget), calls: 1},
@@ -301,7 +303,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 			switch tc.name {
 			case "another execution":
 				wantExecution = instance
-			case "no action":
+			case "no action", "receipt-only stop job is rejected", "receipt-only abort is rejected":
 				wantExecution = ""
 			}
 			if got.ErrorCode != tc.want || got.RunId != tc.control.RunId || got.RequestId != "request" || got.ExecutionId != wantExecution || host.calls != tc.calls {

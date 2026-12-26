@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Model 可用池的判定：快照 Model 先进入池，文件同名条目不覆盖既有 Model，其余文件条目在此判定 Provider 依赖，最后消解组依赖并按 MODEL → GROUP 排序。
+ * Model 可用池的判定：快照 Model 先进入池，调用方已剔除同名冲突的新增条目在此判定 Provider 依赖，最后消解组依赖并按 MODEL → GROUP 排序。
  *
  * <p>只做确定性判定，不写数据库；组只能引用池中的 MODEL，任一成员缺失或 Variant 未声明时移除该组，依赖它的 Agent 随池判定被 skip。
  */
@@ -82,9 +82,6 @@ final class ConfigSyncModelPlanning {
     Map<String, ModelSpec> candidateModels = new LinkedHashMap<>();
     for (ModelSpec spec : document.models()) {
       String key = spec.name();
-      if (availableModels.containsKey(key)) {
-        continue;
-      }
       ModelKind kind = spec.kind();
       if (kind == ModelKind.MODEL) {
         if (!availableProviders.contains(spec.providerName())) {
@@ -92,7 +89,6 @@ final class ConfigSyncModelPlanning {
               new ConfigSyncSkipped(
                   ConfigSyncKind.MODELS, key, "missing provider: " + spec.providerName()));
           skippedModels.add(key);
-          availableModels.remove(key);
           continue;
         }
         ProviderIdentity providerIdentity = providerIdentities.get(spec.providerName());

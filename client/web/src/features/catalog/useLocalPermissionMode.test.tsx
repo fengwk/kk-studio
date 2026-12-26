@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
+import { environmentResourceQueryKeys } from '@/features/environment/local-resources'
 import { useLocalPermissionMode } from './useLocalPermissionMode'
 import { useLocalRuntimeProbe } from './useLocalRuntimeProbe'
 
@@ -42,4 +44,50 @@ it('shares one runtime query between the form probe and card permission lookup',
   render(<QueryClientProvider client={new QueryClient()}><Both /></QueryClientProvider>)
   expect(await screen.findByText('ready:1:bypass')).toBeVisible()
   expect(list).toHaveBeenCalledTimes(1)
+})
+
+it('shows loading during retry after a refetch failure and does not cancel an in-flight retry', async () => {
+  list.mockReset()
+  let resolveRetry!: (value: Array<{ runtime: string }>) => void
+  let aborted = false
+  list
+    .mockResolvedValueOnce([{ runtime: 'claude' }])
+    .mockRejectedValueOnce(new Error('probe failed'))
+    .mockImplementationOnce((_env: string, signal?: AbortSignal) => new Promise((resolve) => {
+      signal?.addEventListener('abort', () => { aborted = true })
+      resolveRetry = resolve
+    }))
+
+  function ProbeView() {
+    const probe = useLocalRuntimeProbe('env-retry', true)
+    return (
+      <div>
+        <span data-testid="status">{probe.status}:{probe.runtimes.length}</span>
+        <button type="button" onClick={probe.retry}>Retry</button>
+      </div>
+    )
+  }
+
+  const user = userEvent.setup()
+  const queryClient = new QueryClient()
+  render(<QueryClientProvider client={queryClient}><ProbeView /></QueryClientProvider>)
+
+  expect(await screen.findByText('ready:1')).toBeInTheDocument()
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: environmentResourceQueryKeys.localRuntimes('env-retry') })
+  })
+  expect(await screen.findByText('error:0')).toBeInTheDocument()
+  expect(list).toHaveBeenCalledTimes(2)
+
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(screen.getByTestId('status')).toHaveTextContent('loading:0')
+
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(aborted).toBe(false)
+  expect(list).toHaveBeenCalledTimes(3)
+
+  await act(async () => {
+    resolveRetry([{ runtime: 'codex' }])
+  })
+  expect(await screen.findByText('ready:1')).toBeInTheDocument()
 })

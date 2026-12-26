@@ -1,5 +1,7 @@
 import type { ModelDraft, VariantDraft } from '@/features/catalog/ai-console-types'
 import {
+  MAX_INT32,
+  MAX_VARIANT_ID_LENGTH,
   newVariantDraft,
   trimToNull,
 } from '@/features/catalog/ai-resource-draft-primitives'
@@ -115,13 +117,10 @@ export function toModelDraft(model: ModelDTO): ModelDraft {
   }
 }
 
-const MAX_TOKEN_LIMIT = 2147483647
-const MAX_VARIANT_ID_LENGTH = 64
-
 function requireTokenLimit(value: string, field: ResourceFieldKey, key: TranslationKey): number {
   const normalized = value.trim()
   const parsed = Number(normalized)
-  if (!/^[1-9]\d*$/.test(normalized) || parsed > MAX_TOKEN_LIMIT) {
+  if (!/^[1-9]\d*$/.test(normalized) || parsed > MAX_INT32) {
     throw new DraftError(field, translate(key))
   }
   return parsed

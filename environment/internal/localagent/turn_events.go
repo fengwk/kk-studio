@@ -138,7 +138,15 @@ func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {
 	r.Expires = s.admissionNow().Add(journalWindow)
 	if scope != nil {
 		r.Exit = &p.LocalTurnExit{Confirmed: scope.Confirmed}
-		slog.Debug("Local turn process scope settled", "turnId", id, "confirmed", scope.Confirmed, "code", scope.Status.Code, "signal", scope.Status.Signal)
+		var code any
+		if scope.Status.Code != nil {
+			code = *scope.Status.Code
+		}
+		var signal any
+		if scope.Status.Signal != nil {
+			signal = *scope.Status.Signal
+		}
+		slog.Debug("Local turn process scope settled", "turnId", id, "confirmed", scope.Confirmed, "code", code, "signal", signal)
 		if scope.Confirmed {
 			r.State = exited
 			r.clearHolds()

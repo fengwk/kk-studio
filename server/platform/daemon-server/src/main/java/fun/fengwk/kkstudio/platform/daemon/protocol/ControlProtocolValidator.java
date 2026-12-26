@@ -85,6 +85,9 @@ public final class ControlProtocolValidator {
 
   public static final int MAX_STUN_URL_BYTES = 512;
 
+  /** P2P 失败原因的 UTF-8 字节上限，与 Daemon 保持一致。 */
+  public static final int MAX_P2P_FAILURE_BYTES = 256;
+
   private static final Pattern LSP_ENV_KEY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:[\\\\/].*");
   private static final Pattern CONFIG_ERROR_CODE_PATTERN =
@@ -205,7 +208,8 @@ public final class ControlProtocolValidator {
         requireSignalReplyFieldsEmpty(signal);
       }
       case FAILURE -> {
-        requireText(true, signal.getFailure(), "p2pSignal.failure", 64, true);
+        requireUtf8Text(
+            true, signal.getFailure(), "p2pSignal.failure", MAX_P2P_FAILURE_BYTES, true);
         requireSignalReplyFieldsEmpty(signal);
       }
       case DESCRIPTION_NOT_SET -> throw new ControlProtocolException(
@@ -791,6 +795,11 @@ public final class ControlProtocolValidator {
       throw new ControlProtocolException(
           "ready.runtimeStatus.status.daemonVersion must match ready.daemonVersion");
     }
+    if (!snapshot.getStatus().hasConfiguration()
+        || !snapshot.getStatus().getConfiguration().hasAppliedVersion()) {
+      throw new ControlProtocolException(
+          "ready.runtimeStatus.status.configuration.appliedVersion is required");
+    }
   }
 
   private static void validateHostInfo(HostInfo info) {
@@ -804,23 +813,17 @@ public final class ControlProtocolValidator {
     }
     requireZone(info.hasTimeZone(), info.getTimeZone(), "ready.hostInfo.timeZone");
     requireSingleLine(
-        info.hasUserName(),
-        info.getUserName(),
-        "ready.hostInfo.userName",
-        Integer.MAX_VALUE,
-        false);
+        info.hasUserName(), info.getUserName(), "ready.hostInfo.userName", Integer.MAX_VALUE);
     requireSingleLine(
         info.hasHomeDirectory(),
         info.getHomeDirectory(),
         "ready.hostInfo.homeDirectory",
-        Integer.MAX_VALUE,
-        false);
+        Integer.MAX_VALUE);
     requireSingleLine(
         info.hasTempDirectory(),
         info.getTempDirectory(),
         "ready.hostInfo.tempDirectory",
-        Integer.MAX_VALUE,
-        false);
+        Integer.MAX_VALUE);
   }
 
   private static void validateHeartbeat(Heartbeat heartbeat) {

@@ -227,14 +227,20 @@ function parseElement(raw: unknown, path: string): PluginSchemaElement {
   }
 }
 
+interface PluginValueConstraintViolation {
+  path: string
+  rule: 'minLength' | 'maxItems'
+  limit: number
+}
+
 /**
  * 提交前校验普通值中的 minLength 与 maxItems：字符串按 Unicode code point 计长（同 Java codePointCount），
- * 数组按元素个数计上限并递归校验子项。返回第一条错误文案，合法时返回 null。
+ * 数组按元素个数计上限并递归校验子项。返回第一条违规约束，合法时返回 null。
  */
 export function validatePluginValues(
   schema: PluginRootSchema,
   values: Record<string, unknown>,
-): string | null {
+): PluginValueConstraintViolation | null {
   for (const [key, element] of Object.entries(schema.properties)) {
     if (Object.hasOwn(values, key)) {
       const error = validateElementConstraints(element, values[key], `$.${key}`)
@@ -251,14 +257,14 @@ function validateElementConstraints(
   element: PluginSchemaElement,
   value: unknown,
   path: string,
-): string | null {
+): PluginValueConstraintViolation | null {
   switch (element.kind) {
     case 'string': {
       if (typeof value !== 'string' || element.minLength === undefined) {
         return null
       }
       return Array.from(value).length < element.minLength
-        ? `${path} must contain at least ${element.minLength} characters`
+        ? { path, rule: 'minLength', limit: element.minLength }
         : null
     }
     case 'array': {
@@ -266,7 +272,7 @@ function validateElementConstraints(
         return null
       }
       if (element.maxItems !== undefined && value.length > element.maxItems) {
-        return `${path} must contain at most ${element.maxItems} items`
+        return { path, rule: 'maxItems', limit: element.maxItems }
       }
       for (let index = 0; index < value.length; index++) {
         const itemError = validateElementConstraints(element.items, value[index], `${path}[${index}]`)

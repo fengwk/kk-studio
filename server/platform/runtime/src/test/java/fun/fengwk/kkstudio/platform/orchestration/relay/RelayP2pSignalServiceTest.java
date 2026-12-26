@@ -308,4 +308,95 @@ class RelayP2pSignalServiceTest {
     assertEquals("UNAUTHORIZED", failure.get(5, TimeUnit.SECONDS).getFailure());
     verifyNoInteractions(connections);
   }
+
+  @Test
+  void acceptsFailureUpTo256Utf8BytesAndRejectsLongerFailureOnAnswer() throws Exception {
+    UUID localNode = UUID.randomUUID();
+    UUID environment = UUID.randomUUID();
+    UUID instance = UUID.randomUUID();
+    UUID user = UUID.randomUUID();
+    UUID signalId = UUID.randomUUID();
+    Daemon daemon =
+        new Daemon(
+            environment, instance, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
+    var routes = mock(EnvironmentOwnerRoutes.class);
+    when(routes.route(new EnvironmentId(environment)))
+        .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
+    var target = mock(RelayTarget.class);
+    when(target.authorizeRelay(any()))
+        .thenReturn(new RelayTarget.RelayAuthorization(daemon, user, null));
+    var connections = mock(RelayConnections.class);
+    when(connections.signal(eq(daemon), any(P2pSignal.class))).thenReturn(true);
+    when(connections.isReady(daemon)).thenReturn(true);
+    var settings = mock(SystemSettingsSnapshot.class);
+    var system = mock(SystemSettings.class);
+    when(settings.get()).thenReturn(system);
+    when(system.mux()).thenReturn(new SystemSettings.Mux(List.of(), 0));
+    var forwarded = new CompletableFuture<P2pSignal>();
+    doAnswer(
+            invocation -> {
+              forwarded.complete(invocation.getArgument(1));
+              return true;
+            })
+        .when(connections)
+        .signal(eq(daemon), any(P2pSignal.class));
+    var reply = new CompletableFuture<P2pSignal>();
+    var service =
+        new RelayP2pSignalService(
+            localNode,
+            mock(NodeRpc.class),
+            routes,
+            target,
+            environments(),
+            connections,
+            settings,
+            mock(ScheduledExecutorService.class));
+
+    service.offerBrowser(
+        new BrowserSource(user, UUID.randomUUID()),
+        signalId,
+        environment,
+        instance,
+        RelayTypes.encodePublicKey(new byte[32]),
+        "offer-sdp",
+        reply::complete);
+    forwarded.get(5, TimeUnit.SECONDS);
+
+    String maxFailure = "界".repeat(85) + "a";
+    service.offerDaemon(
+        daemon,
+        P2pSignal.newBuilder().setSignalId(signalId.toString()).setFailure(maxFailure).build());
+    assertEquals(maxFailure, reply.get(5, TimeUnit.SECONDS).getFailure());
+
+    // 超过 256 UTF-8 字节的远端失败回执被 ANSWER RPC 拒绝。
+    var rpc = mock(NodeRpc.class);
+    var answerHandler =
+        new CompletableFuture<
+            NodeRpc.Handler<RelayP2pSignalService.AnswerRequest, RelayP2pSignalService.Ack>>();
+    doAnswer(
+            invocation -> {
+              if (RelayP2pSignalService.ANSWER.equals(invocation.getArgument(0))) {
+                answerHandler.complete(invocation.getArgument(1));
+              }
+              return null;
+            })
+        .when(rpc)
+        .register(any(), any());
+    new RelayP2pSignalService(
+        localNode,
+        rpc,
+        routes,
+        target,
+        environments(),
+        connections,
+        settings,
+        mock(ScheduledExecutorService.class));
+    var handler = answerHandler.get(5, TimeUnit.SECONDS);
+    var rejected =
+        handler.handle(
+            localNode,
+            new RelayP2pSignalService.AnswerRequest(
+                UUID.randomUUID().toString(), environment, instance, null, "界".repeat(86)));
+    assertEquals(new RelayP2pSignalService.Ack(false, "UNAUTHORIZED"), rejected);
+  }
 }

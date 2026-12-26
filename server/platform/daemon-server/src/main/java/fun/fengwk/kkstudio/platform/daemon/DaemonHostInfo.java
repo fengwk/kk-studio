@@ -102,20 +102,6 @@ public record DaemonHostInfo(
   }
 
   /**
-   * 校验 OS 暂不可用时的 homeDirectory 展示结构，接受任一支持 OS 的绝对路径形状。
-   *
-   * <p>仅用于可选宿主事实投影；READY wire 必须使用带明确目标 OS 的重载。
-   */
-  public static String validateHomeDirectory(String value) {
-    validateHomeDirectoryStructure(value, "homeDirectory");
-    if (!DaemonWorkdirSyntax.isAbsolutePath(value, DaemonOperatingSystem.LINUX)
-        && !DaemonWorkdirSyntax.isAbsolutePath(value, DaemonOperatingSystem.WINDOWS)) {
-      throw new IllegalArgumentException("homeDirectory must be an absolute path");
-    }
-    return value;
-  }
-
-  /**
    * 校验操作系统临时目录的展示结构：非空白、无周边空白、单行、无控制字符，且是任一支持 OS 的绝对路径。
    *
    * <p>tempDirectory 是 Daemon 上报的宿主事实，只在 READY 元数据中校验与往返保留；它不构成沙箱或默认 workdir。

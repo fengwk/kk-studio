@@ -956,9 +956,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   /**
-   * 环境等待投影（聚合 / 分页 / total / 恢复）：同一执行根下两个带环境亲和性的 READY TOOL 调用只呈现一个分组并计数 2；另一根、另一环境的待领取调用各自独立 分组；按
-   * keyset 游标跨页不重不漏，{@code total} 恒为全部可见分组（而非首页长度）；环境获得有效 READY 连接租约后分组立即消失，租约自然过期后重新出现，
-   * 全程不依赖任何写事件或新的持久等待状态。
+   * 环境等待投影（聚合 / 分页 / 恢复）：同一执行根下两个带环境亲和性的 READY TOOL 调用只呈现一个分组并计数 2；另一根、另一环境的待领取调用各自独立分组；按 keyset
+   * 游标跨页不重不漏；环境获得有效 READY 连接租约后分组立即消失，租约自然过期后重新出现，全程不依赖任何写事件或新的持久等待状态。
    */
   @Test
   void environmentWaitAggregatesOfflineInvocationsAndRecoversWhenEnvironmentBecomesReady() {
@@ -1013,7 +1012,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(secondEnvironmentId));
     bindChatSpace(third.sessionId());
 
-    // 执行根 R4：无产品归属的独立根，拥有同环境待领取调用但任何 owner 都无法解析 -> 永不暴露、也不计入 total。
+    // 执行根 R4：无产品归属的独立根，拥有同环境待领取调用但任何 owner 都无法解析 -> 永不暴露。
     Seed ownerless =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(secondEnvironmentId));
 

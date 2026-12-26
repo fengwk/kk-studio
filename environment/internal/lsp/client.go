@@ -192,6 +192,18 @@ func (c *Client) processExitedWithTransportEOF() bool {
 	return c.closed.Load() && errors.Is(c.getTransportFailure(), io.EOF)
 }
 
+func (c *Client) stopRequested() bool {
+	if c.stopStarted == nil {
+		return false
+	}
+	select {
+	case <-c.stopStarted:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) watchTransport() {
 	<-c.conn.DisconnectNotify()
 	defer close(c.transportDone)
@@ -305,7 +317,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 			}
 		}
 		stateMu.Lock()
-		if abandoned || requestCtx.Err() != nil || c.closed.Load() {
+		if abandoned || requestCtx.Err() != nil || c.stopRequested() {
 			stateMu.Unlock()
 			if requestCtx.Err() != nil {
 				done <- contextFailure(requestCtx)
@@ -441,7 +453,7 @@ func timedOutFailure(ctx context.Context, method string, started time.Time, dead
 
 // responseFailure prefers the recorded transport or exit cause over the JSON-RPC error.
 func (c *Client) responseFailure(ctx context.Context, err error, method string) error {
-	if c.closed.Load() {
+	if c.stopRequested() {
 		return c.exitFailure(ctx)
 	}
 	if c.processExitedWithTransportEOF() {
@@ -469,7 +481,7 @@ func (c *Client) responseFailure(ctx context.Context, err error, method string) 
 		if transportErr := c.getTransportFailure(); transportErr != nil {
 			return transportErr
 		}
-		if !c.closed.Load() {
+		if !c.stopRequested() {
 			exitErr := c.exitError()
 			var lspErr *LspError
 			if errors.As(exitErr, &lspErr) && lspErr.Message != "LSP client stopped" {

@@ -144,7 +144,7 @@ class PluginCredentialRefreshServiceTest {
         "plugin credential renewal failed with an unknown outcome");
   }
 
-  /** 已收到但不可用的结果（换了 region、已过期或非交互）不替换旧凭据。 */
+  /** 已收到但不可用的结果（换了 region、已过期、下次刷新时间已过或非交互）不替换旧凭据。 */
   @Test
   void unusableRenewalsAreRetriedWithoutReplacingTheCredential() {
     for (PluginCredentialMaterial material :
@@ -152,6 +152,8 @@ class PluginCredentialRefreshServiceTest {
             new PluginCredentialMaterial(
                 "US", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NEW_PAYLOAD),
             new PluginCredentialMaterial("CN", NOW, NOW, NEW_PAYLOAD),
+            new PluginCredentialMaterial(
+                "CN", NOW.plusSeconds(3600), NOW.minusSeconds(30), NEW_PAYLOAD),
             new PluginCredentialMaterial(null, null, null, NEW_PAYLOAD))) {
       assertFailure(
           snapshot -> material,

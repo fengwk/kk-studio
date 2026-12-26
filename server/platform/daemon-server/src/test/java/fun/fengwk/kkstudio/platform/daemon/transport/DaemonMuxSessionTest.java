@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityCatalog;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityDescriptor;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityHandshake;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilitySelectionApplied;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
@@ -499,7 +500,11 @@ class DaemonMuxSessionTest {
                 .setRuntimeStatus(
                     RuntimeSnapshot.newBuilder()
                         .setRevision(1)
-                        .setStatus(RuntimeBody.newBuilder().setDaemonVersion("1.2.3"))))
+                        .setStatus(
+                            RuntimeBody.newBuilder()
+                                .setDaemonVersion("1.2.3")
+                                .setConfiguration(
+                                    ConfigurationStatus.newBuilder().setAppliedVersion(0)))))
         .build();
   }
 

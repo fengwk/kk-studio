@@ -1,6 +1,10 @@
 import type { ModelGroupDraft, ModelGroupMemberDraft } from '@/features/catalog/ai-console-types'
 import type { ModelDTO, ModelGroupCreateDTO } from '@/shared/api/generated/contracts'
-import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
+import {
+  MAX_INT32,
+  MAX_VARIANT_ID_LENGTH,
+  trimToNull,
+} from '@/features/catalog/ai-resource-draft-primitives'
 import { DraftError } from '@/features/catalog/draft-error'
 import { translate } from '@/shared/i18n'
 
@@ -42,8 +46,6 @@ export function toModelGroupDraft(model: ModelDTO): ModelGroupDraft {
   }
 }
 
-const MAX_INT32 = 2147483647
-
 function cooldownToNumber(value: string): number {
   const normalized = value.trim()
   const parsed = Number(normalized)
@@ -81,7 +83,7 @@ export function toEditableModelGroup(draft: ModelGroupDraft): ModelGroupCreateDT
     if (!member.modelName || !member.variant) {
       throw new DraftError('group', translate('ai.catalog.validation.groupMemberInvalid'))
     }
-    if (member.variant.length > 64) {
+    if (member.variant.length > MAX_VARIANT_ID_LENGTH) {
       throw new DraftError('group', translate('ai.catalog.validation.variantIdLength'))
     }
     const key = `${member.modelName}\u0000${member.variant}`

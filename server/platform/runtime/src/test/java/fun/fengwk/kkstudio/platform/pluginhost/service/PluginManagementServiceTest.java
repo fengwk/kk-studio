@@ -465,7 +465,11 @@ class PluginManagementServiceTest {
         DomainException.class,
         () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, validHandle, "app://cb"));
     for (PluginCredentialMaterial material :
-        List.of(material("US", NOW.plusSeconds(3600)), material("CN", NOW))) {
+        List.of(
+            material("US", NOW.plusSeconds(3600)),
+            material("CN", NOW),
+            new PluginCredentialMaterial(
+                "CN", NOW.plusSeconds(3600), NOW.minusSeconds(30), "{\"token\":\"t\"}"))) {
       when(authHandler.complete("app://other")).thenReturn(material);
       assertThrows(
           DomainException.class,

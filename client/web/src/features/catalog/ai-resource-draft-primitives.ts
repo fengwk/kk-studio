@@ -1,5 +1,8 @@
 import type { VariantDraft } from '@/features/catalog/ai-console-types'
 
+export const MAX_INT32 = 2147483647
+export const MAX_VARIANT_ID_LENGTH = 64
+
 let draftIdSeed = 0
 
 function nextDraftId(prefix: string): string {

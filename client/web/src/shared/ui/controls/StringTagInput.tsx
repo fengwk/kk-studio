@@ -229,11 +229,16 @@ export function StringTagInput({
               commitPastedList(raw)
               return
             }
-            updatePending(raw)
             if (validateEntry) {
+              const entry = raw.trim()
+              if (entry !== '' && validateEntry(entry, committed)) {
+                updatePending(raw)
+                setRejected(true)
+                return
+              }
               commit(raw)
+              return
             }
-            return
           }
           updatePending(raw)
         }}

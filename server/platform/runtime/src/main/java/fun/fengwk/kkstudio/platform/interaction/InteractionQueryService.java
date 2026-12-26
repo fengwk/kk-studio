@@ -151,11 +151,9 @@ public class InteractionQueryService {
           var thread = visible.get(row.threadId());
           if (inScope(thread)) {
             var key = new InteractionCursor(row.createdAt(), row.invocationId());
-            if (ORDER.compare(key, after) > 0) {
-              firstItems.add(new VisibleItem(key, () -> manualDto(row, thread)));
-              if (++collected > limit) {
-                return;
-              }
+            firstItems.add(new VisibleItem(key, () -> manualDto(row, thread)));
+            if (++collected > limit) {
+              return;
             }
           }
         }
@@ -188,27 +186,25 @@ public class InteractionQueryService {
           var thread = visible.get(row.threadId());
           if (inScope(thread)) {
             var key = new InteractionCursor(row.createdAt(), row.interactionId());
-            if (ORDER.compare(key, after) > 0) {
-              firstItems.add(
-                  new VisibleItem(
-                      key,
-                      () ->
-                          new InteractionDTO.LocalQuestion(
-                              row.interactionId().toString(),
-                              row.threadId().toString(),
-                              row.sessionId().toString(),
-                              thread.root().rootId().toString(),
-                              thread.placement().spaceId().toString(),
-                              row.turnId().toString(),
-                              row.runId().toString(),
-                              row.questionId(),
-                              row.answerStatus(),
-                              row.answerRequestId(),
-                              row.argumentsJson(),
-                              row.createdAt())));
-              if (++collected > limit) {
-                return;
-              }
+            firstItems.add(
+                new VisibleItem(
+                    key,
+                    () ->
+                        new InteractionDTO.LocalQuestion(
+                            row.interactionId().toString(),
+                            row.threadId().toString(),
+                            row.sessionId().toString(),
+                            thread.root().rootId().toString(),
+                            thread.placement().spaceId().toString(),
+                            row.turnId().toString(),
+                            row.runId().toString(),
+                            row.questionId(),
+                            row.answerStatus(),
+                            row.answerRequestId(),
+                            row.argumentsJson(),
+                            row.createdAt())));
+            if (++collected > limit) {
+              return;
             }
           }
         }
@@ -241,11 +237,9 @@ public class InteractionQueryService {
             var key =
                 new InteractionCursor(
                     row.representativeCreatedAt(), row.representativeInvocationId());
-            if (ORDER.compare(key, after) > 0) {
-              firstItems.add(new VisibleItem(key, () -> environmentDto(row, thread)));
-              if (++collected > limit) {
-                return;
-              }
+            firstItems.add(new VisibleItem(key, () -> environmentDto(row, thread)));
+            if (++collected > limit) {
+              return;
             }
           }
         }

@@ -27,11 +27,9 @@ function failureMessage(error: unknown): string {
 export function RemoteModelIdPicker({
   listId,
   providerName,
-  load = agentService.listRemoteModels,
 }: {
   listId: string
   providerName: string
-  load?: (providerName: string) => Promise<string[]>
 }) {
   const { t } = useI18n()
   const [state, setState] = useState<LoadState>({ status: 'idle' })
@@ -41,7 +39,7 @@ export function RemoteModelIdPicker({
     const target = providerName
     setState({ status: 'loading', providerName: target })
     try {
-      const ids = await load(target)
+      const ids = await agentService.listRemoteModels(target)
       setState({ status: 'loaded', providerName: target, ids })
     } catch (error) {
       setState({ status: 'failed', providerName: target, message: failureMessage(error) })

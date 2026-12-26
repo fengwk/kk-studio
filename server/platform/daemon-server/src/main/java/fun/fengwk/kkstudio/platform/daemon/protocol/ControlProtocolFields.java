@@ -195,12 +195,7 @@ final class ControlProtocolFields {
   }
 
   static void requireSingleLine(boolean present, String value, String name, int maxChars) {
-    requireSingleLine(present, value, name, maxChars, true);
-  }
-
-  static void requireSingleLine(
-      boolean present, String value, String name, int maxChars, boolean nonBlank) {
-    String text = requireText(present, value, name, maxChars, nonBlank);
+    String text = requireText(present, value, name, maxChars, true);
     if (!text.equals(text.strip())) {
       throw new ControlProtocolException(name + " must not have surrounding whitespace");
     }

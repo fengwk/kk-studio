@@ -21,9 +21,7 @@ type activeConnection struct {
 	goaway atomic.Bool
 	// configChanged is set before closing a generation to switch endpoints.
 	configChanged atomic.Bool
-	// sentReady is owned by the generation loop and survives connection teardown.
-	sentReady bool
-	readySent chan struct{}
+	readySent     chan struct{}
 }
 
 // controlAttempt carries transport-level events for one connection attempt back to the runtime. It
@@ -158,8 +156,10 @@ func (r *Runtime) serveGenerations(runCtx context.Context) error {
 			// existing backoff state instead of waiting on it.
 			continue
 		}
-		if active.sentReady {
+		select {
+		case <-active.readySent:
 			delay = r.options.InitialReconnectDelay
+		default:
 		}
 		if active.configChanged.Load() {
 			continue
