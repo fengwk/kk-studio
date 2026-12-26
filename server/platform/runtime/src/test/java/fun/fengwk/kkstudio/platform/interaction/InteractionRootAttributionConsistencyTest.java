@@ -99,7 +99,7 @@ class InteractionRootAttributionConsistencyTest {
                 childThreadId,
                 new VisibleThread(
                     new ThreadRoot(childThreadId, rootThreadId, rootSessionId, ThreadKind.USER),
-                    new Placement(workspaceId, null, null))));
+                    new Placement(workspaceId, id(501), "/workspace"))));
 
     // 查询：来源与真实根及根 Session 由同一次可见性查询返回。
     PendingInteraction row =
@@ -152,23 +152,23 @@ class InteractionRootAttributionConsistencyTest {
 
   /** Interaction queries expose only roots placed in a visible Chat Space. */
   @Test
-  void visiblePluginTaskIsAttributedToItsSpacePlacement() {
+  void visibleUserRootIsAttributedToItsSpacePlacement() {
     UUID root = id(1);
     UUID session = id(2);
-    stubSingleRoot(root, session, ThreadKind.PLUGIN_TASK);
+    stubSingleRoot(root, session);
     InteractionDTO dto = queryService.listInteractions(ACTOR, null, null, 10).getItems().get(0);
     assertEquals(id(500).toString(), dto.spaceId());
     verify(visibility, times(1)).visibleThreads(ACTOR, List.of(root));
   }
 
-  private void stubSingleRoot(UUID root, UUID session, ThreadKind kind) {
+  private void stubSingleRoot(UUID root, UUID session) {
     when(visibility.visibleThreads(ACTOR, List.of(root)))
         .thenReturn(
             Map.of(
                 root,
                 new VisibleThread(
-                    new ThreadRoot(root, root, session, kind),
-                    new Placement(id(500), null, null))));
+                    new ThreadRoot(root, root, session, ThreadKind.USER),
+                    new Placement(id(500), id(501), "/workspace"))));
     PendingInteraction row =
         new PendingInteraction(
             id(9),

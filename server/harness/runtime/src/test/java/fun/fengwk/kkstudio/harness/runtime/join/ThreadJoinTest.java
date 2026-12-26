@@ -67,36 +67,6 @@ class ThreadJoinTest {
   }
 
   @Test
-  void acceptsValidInitialRootJoin() {
-    // 测试意图：验证 parentThreadId 与 maxTurns 为 null 的根 Join 可成功构造。
-    UUID invocationId = id(10);
-    UUID childId = id(11);
-    ThreadJoin rootJoin =
-        new ThreadJoin(
-            invocationId,
-            null,
-            childId,
-            1L,
-            null,
-            0L,
-            null,
-            null,
-            null,
-            T0,
-            T1,
-            JoinDelivery.RECEIPT_ONLY,
-            "Agent task",
-            null);
-
-    assertEquals(invocationId, rootJoin.invocationId());
-    assertNull(rootJoin.parentThreadId());
-    assertEquals(childId, rootJoin.childThreadId());
-    assertNull(rootJoin.maxTurns());
-    assertEquals(T1, rootJoin.updatedAt());
-    assertFalse(rootJoin.matched());
-  }
-
-  @Test
   void acceptsValidMatchedAndDeliveredJoin() {
     // 测试意图：验证已匹配且已投递的完整状态 ThreadJoin 构造及 matched 判定为 true。
     UUID invocationId = id(20);
@@ -407,27 +377,7 @@ class ThreadJoinTest {
 
   @Test
   void rejectsInvalidDeliveryCommandSequence() {
-    // 测试意图：验证 deliveryCommandSequence 必须在有 parentThreadId、已匹配（matched）且序号大于 0 时才合法。
-    // deliveryCommandSequence 非空但 parentThreadId 为空
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                null,
-                id(3),
-                1L,
-                null,
-                0L,
-                id(4),
-                null,
-                1L,
-                T0,
-                T0,
-                JoinDelivery.RECEIPT_ONLY,
-                "Agent task",
-                null));
-
+    // 测试意图：验证 deliveryCommandSequence 必须在已匹配（matched）且序号大于 0 时才合法。
     // deliveryCommandSequence 非空但尚未匹配（terminalEntryId 为空）
     assertThrows(
         IllegalArgumentException.class,
@@ -568,7 +518,7 @@ class ThreadJoinTest {
 
   @Test
   void validateTransitionSuccess() {
-    // 测试意图：验证 validateTransition 接受合法生命周期演进（初始->remind->match->delivered、无变更幂等校验以及根 Join 演进）。
+    // 测试意图：验证 validateTransition 接受合法生命周期演进（初始->remind->match->delivered、无变更幂等校验以及无轮次上限的子任务交付）。
     ThreadJoin initial = initialJoin(id(1), id(2), id(3));
 
     // 初始 -> remind
@@ -628,11 +578,11 @@ class ThreadJoinTest {
             null);
     assertDoesNotThrow(() -> ThreadJoin.validateTransition(initial, initialAdvanceTime));
 
-    // 根 Join（parentThreadId 为 null，maxTurns 为 null）生命周期演进
-    ThreadJoin rootInitial =
+    // 无轮次上限的子任务也可提醒和匹配。
+    ThreadJoin uncapped =
         new ThreadJoin(
             id(100),
-            null,
+            id(99),
             id(101),
             1L,
             null,
@@ -642,13 +592,13 @@ class ThreadJoinTest {
             null,
             T0,
             T0,
-            JoinDelivery.RECEIPT_ONLY,
+            JoinDelivery.NOTIFY_PARENT,
             "Agent task",
             null);
-    ThreadJoin rootReminded = rootInitial.remind(1L, T1);
-    assertDoesNotThrow(() -> ThreadJoin.validateTransition(rootInitial, rootReminded));
-    ThreadJoin rootMatched = rootReminded.match(id(102), null, T2);
-    assertDoesNotThrow(() -> ThreadJoin.validateTransition(rootReminded, rootMatched));
+    ThreadJoin remindedUncapped = uncapped.remind(1L, T1);
+    assertDoesNotThrow(() -> ThreadJoin.validateTransition(uncapped, remindedUncapped));
+    ThreadJoin matchedUncapped = remindedUncapped.match(id(102), null, T2).delivered(1L, T2);
+    assertDoesNotThrow(() -> ThreadJoin.validateTransition(remindedUncapped, matchedUncapped));
   }
 
   @Test
@@ -685,32 +635,10 @@ class ThreadJoinTest {
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateInvocation));
 
-    // parentThreadId 篡改（非空 -> null）
-    ThreadJoin mutateParentToNull =
-        new ThreadJoin(
-            old.invocationId(),
-            null,
-            old.childThreadId(),
-            old.sourceCommandSequence(),
-            old.maxTurns(),
-            old.reminderTurn(),
-            null,
-            null,
-            null,
-            old.createdAt(),
-            T1,
-            JoinDelivery.RECEIPT_ONLY,
-            "Agent task",
-            null);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> ThreadJoin.validateTransition(old, mutateParentToNull));
-
-    // parentThreadId 篡改（null -> 非空）
-    ThreadJoin rootOld =
+    ThreadJoin uncappedOld =
         new ThreadJoin(
             id(10),
-            null,
+            id(12),
             id(11),
             1L,
             null,
@@ -720,29 +648,9 @@ class ThreadJoinTest {
             null,
             T0,
             T0,
-            JoinDelivery.RECEIPT_ONLY,
-            "Agent task",
-            null);
-    ThreadJoin mutateParentFromNull =
-        new ThreadJoin(
-            rootOld.invocationId(),
-            id(99),
-            rootOld.childThreadId(),
-            rootOld.sourceCommandSequence(),
-            rootOld.maxTurns(),
-            rootOld.reminderTurn(),
-            null,
-            null,
-            null,
-            rootOld.createdAt(),
-            T1,
             JoinDelivery.NOTIFY_PARENT,
             "Agent task",
             null);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> ThreadJoin.validateTransition(rootOld, mutateParentFromNull));
-
     // parentThreadId 篡改（不同非空 UUID）
     ThreadJoin mutateParentDiff =
         new ThreadJoin(
@@ -847,23 +755,23 @@ class ThreadJoinTest {
     // maxTurns 篡改（null -> 非空）
     ThreadJoin mutateMaxTurnsFromNull =
         new ThreadJoin(
-            rootOld.invocationId(),
-            rootOld.parentThreadId(),
-            rootOld.childThreadId(),
-            rootOld.sourceCommandSequence(),
+            uncappedOld.invocationId(),
+            uncappedOld.parentThreadId(),
+            uncappedOld.childThreadId(),
+            uncappedOld.sourceCommandSequence(),
             5,
-            rootOld.reminderTurn(),
+            uncappedOld.reminderTurn(),
             null,
             null,
             null,
-            rootOld.createdAt(),
+            uncappedOld.createdAt(),
             T1,
-            JoinDelivery.RECEIPT_ONLY,
+            JoinDelivery.NOTIFY_PARENT,
             "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
-        () -> ThreadJoin.validateTransition(rootOld, mutateMaxTurnsFromNull));
+        () -> ThreadJoin.validateTransition(uncappedOld, mutateMaxTurnsFromNull));
 
     // maxTurns 篡改（不同非空数值）
     ThreadJoin mutateMaxTurnsDiff =
@@ -1116,12 +1024,9 @@ class ThreadJoinTest {
   }
 
   @Test
-  void deliveryFollowsTheParent() {
-    // 测试意图：RECEIPT_ONLY 当且仅当无父。
-    ThreadJoin rootJoin = join(null, JoinDelivery.RECEIPT_ONLY);
-    assertEquals(JoinDelivery.RECEIPT_ONLY, rootJoin.delivery());
-    assertThrows(IllegalArgumentException.class, () -> join(null, JoinDelivery.NOTIFY_PARENT));
-    assertThrows(IllegalArgumentException.class, () -> join(id(2), JoinDelivery.RECEIPT_ONLY));
+  void requiresParentForBothDeliveryModes() {
+    assertThrows(NullPointerException.class, () -> join(null, JoinDelivery.NOTIFY_PARENT));
+    assertThrows(NullPointerException.class, () -> join(null, JoinDelivery.SETTLE_OWNER_TURN));
     assertEquals(JoinDelivery.NOTIFY_PARENT, join(id(2), JoinDelivery.NOTIFY_PARENT).delivery());
     assertEquals(
         JoinDelivery.SETTLE_OWNER_TURN, join(id(2), JoinDelivery.SETTLE_OWNER_TURN).delivery());

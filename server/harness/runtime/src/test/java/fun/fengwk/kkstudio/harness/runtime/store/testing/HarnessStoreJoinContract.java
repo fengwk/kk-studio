@@ -179,7 +179,7 @@ public abstract class HarnessStoreJoinContract {
         deliveryCommandSequence,
         createdAt,
         updatedAt,
-        parentThreadId == null ? JoinDelivery.RECEIPT_ONLY : JoinDelivery.NOTIFY_PARENT,
+        JoinDelivery.NOTIFY_PARENT,
         "Agent task",
         "call-1");
   }
@@ -204,25 +204,6 @@ public abstract class HarnessStoreJoinContract {
     assertTrue(loaded.isPresent());
     assertEquals(join, loaded.get());
     assertFalse(loaded.get().matched());
-  }
-
-  @Test
-  void insertAndFindJoinRoundTripWithoutParent() {
-    // 测试意图：验证 根 Join（parentThreadId 为 null）可成功写入并完整读取。
-    insertCommand(baseline.threadId(), 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(101);
-    ThreadJoin join = initialJoin(invocationId, null, baseline.threadId(), 1L);
-
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(baseline.threadId());
-          tx.joins().insert(join);
-        });
-
-    Optional<ThreadJoin> loaded = store.transaction(tx -> tx.joins().find(invocationId));
-    assertTrue(loaded.isPresent());
-    assertEquals(join, loaded.get());
   }
 
   @Test
@@ -2002,7 +1983,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void countIncompleteChildJoinsCountsOnlyUnmatchedDirectChildJoinsOfParent() {
     // 测试意图：验证 countIncompleteChildJoins 只统计 parentThreadId 等于入参且尚未冻结 terminal 结果的直接子 Join：
-    // 每条未匹配 Join 各占一个额度，已匹配或属于其他父 Thread 的 Join 不计入，根 Join 与不存在的父 Thread 均返回 0。
+    // 每条未匹配 Join 各占一个额度，已匹配或属于其他父 Thread 的 Join 不计入，不存在的父 Thread 返回 0。
     UUID rootId = baseline.threadId();
     UUID childId1 = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
     UUID childId2 = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
@@ -2024,7 +2005,6 @@ public abstract class HarnessStoreJoinContract {
           return null;
         });
 
-    UUID rootJoinId = TestIds.id(801);
     UUID joinId1 = TestIds.id(802);
     UUID joinId2 = TestIds.id(803);
     UUID joinId3 = TestIds.id(804);
@@ -2033,9 +2013,7 @@ public abstract class HarnessStoreJoinContract {
     inTransaction(
         store,
         tx -> {
-          // 根 Join（parentThreadId 为 null）不占任何父 Thread 的 child quota
           tx.threads().lock(rootId);
-          tx.joins().insert(initialJoin(rootJoinId, null, rootId, 1L));
 
           tx.threads().lock(childId1);
           tx.joins().insert(initialJoin(joinId1, rootId, childId1, 1L));
@@ -2050,7 +2028,7 @@ public abstract class HarnessStoreJoinContract {
 
     store.transaction(
         tx -> {
-          // rootId 的直接未匹配子 Join：childId1 两条 + childId2 一条 = 3（根 Join 与孙级 Join 不计入）
+          // rootId 的直接未匹配子 Join：childId1 两条 + childId2 一条 = 3（孙级 Join 不计入）
           assertEquals(3, tx.joins().countIncompleteChildren(rootId));
           // childId1 的直接未匹配子 Join 只有孙级那一条
           assertEquals(1, tx.joins().countIncompleteChildren(childId1));
@@ -2149,9 +2127,9 @@ public abstract class HarnessStoreJoinContract {
   }
 
   @Test
-  void countIncompleteSubagentJoinsCountsUnmatchedNonRootJoinsAcrossAllRoots() {
+  void countIncompleteSubagentJoinsCountsUnmatchedJoinsAcrossAllRoots() {
     // 测试意图：验证 countIncompleteSubagentJoins 全局统计尚未冻结 terminal 结果且 parentThreadId 非空的 Join：
-    // 跨 root 聚合、包含更深后代，根 Join（parentThreadId 为 null）不计入，匹配或删除 Join 都会改变计数。
+    // 跨 root 聚合、包含更深后代，匹配或删除 Join 都会改变计数。
     Baseline other = seedThreadBaseline(store);
     UUID rootA = baseline.threadId();
     UUID rootB = other.threadId();
@@ -2175,7 +2153,6 @@ public abstract class HarnessStoreJoinContract {
     insertCommand(childA1, 2L, TestIds.id(6));
     insertCommand(rootB, 1L, TestIds.id(7));
 
-    UUID rootJoinAId = TestIds.id(901);
     UUID joinA1Id = TestIds.id(902);
     UUID grandChildJoinId = TestIds.id(903);
     UUID joinA2Id = TestIds.id(904);
@@ -2191,8 +2168,6 @@ public abstract class HarnessStoreJoinContract {
                   .toList()) {
             tx.threads().lock(threadId);
           }
-          // 根 Join（parentThreadId 为 null）不占全局 subagent 额度
-          tx.joins().insert(initialJoin(rootJoinAId, null, rootA, 1L));
           tx.joins().insert(initialJoin(joinA1Id, rootA, childA1, 1L));
           // 更深的后代 Join（父为 childA1）同样计入全局未完成计数
           tx.joins().insert(initialJoin(grandChildJoinId, childA1, grandChildA1, 1L));
@@ -2202,7 +2177,7 @@ public abstract class HarnessStoreJoinContract {
 
     store.transaction(
         tx -> {
-          // 4 条带父未匹配 Join（跨 rootA / rootB、含孙级），根 Join 不计入
+          // 4 条带父未匹配 Join（跨 rootA / rootB、含孙级）
           assertEquals(4, tx.joins().countIncompleteSubagent());
           return null;
         });
@@ -2236,8 +2211,7 @@ public abstract class HarnessStoreJoinContract {
               tx.threads().lock(childA2);
               return tx.joins().deleteForThreads(List.of(rootA, childA2));
             });
-    // 删除的是 根 Join（child 为 rootA）与 childA2 的 Join
-    assertEquals(2, deleted);
+    assertEquals(1, deleted);
 
     store.transaction(
         tx -> {

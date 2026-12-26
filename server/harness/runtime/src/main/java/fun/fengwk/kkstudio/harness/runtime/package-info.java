@@ -2,8 +2,8 @@
  * 持久化 Agent Runtime 的领域边界与同步控制面。
  *
  * <p>本模块承载 Session Entry Tree、Thread/Command 邮箱、Invocation 与 Work 调度邮箱的持久化协议；root 包内的 {@link
- * HarnessRuntime} 是唯一同步 command/control/query 入口（submitTurn / startSubagentTask / startPluginTask /
- * stopTurn / decideTurnToolApproval / submitTurnToolInput / setThreadYolo / renameSession /
+ * HarnessRuntime} 是唯一同步 command/control/query 入口（submitTurn / startSubagentTask / stopTurn /
+ * decideTurnToolApproval / submitTurnToolInput / setThreadYolo / renameSession /
  * manualCompactionAvailability / compactThread / getThreadSnapshot /
  * listThreadsBySession）。名称由服务端在创建时派生，不进入创建请求或 creation request hash；Session 名称可经 renameSession
  * 独立更新。普通持久化写入在一个 {@code HarnessStore} 事务内按 Session -&gt; Thread -&gt; Commands -&gt; Model -&gt;

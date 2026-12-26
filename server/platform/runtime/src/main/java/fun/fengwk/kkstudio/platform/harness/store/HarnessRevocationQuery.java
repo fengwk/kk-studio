@@ -115,9 +115,9 @@ public class HarnessRevocationQuery {
               and e.kind = 'TURN_START' and e.payload ->> 'ownerThreadId' = x.thread_id::text
       )
       select root_thread_id, identity, null::uuid as dependency_environment,
-             null::uuid as remote_execution, true as active from active where identity <> 'null'::jsonb
+             null::uuid as remote_execution from active where identity <> 'null'::jsonb
       union all
-      select t.root_thread_id, s.identity, s.dependency_environment, s.remote_execution, false
+      select t.root_thread_id, s.identity, s.dependency_environment, s.remote_execution
       from surviving s join harness_thread t on t.id = s.thread_id where s.identity is not null
       """;
 
@@ -132,8 +132,7 @@ public class HarnessRevocationQuery {
     this.select = SELECT_SQL.formatted(IDENTITY_MATCH, activeTurns, liveJobSql);
   }
 
-  public record Selection(
-      Set<UUID> roots, Set<UUID> spaces, Set<UUID> activeRoots, Set<UUID> remoteExecutions) {}
+  public record Selection(Set<UUID> roots, Set<UUID> remoteExecutions) {}
 
   /** Resolves the revocation matcher for a post-commit domain event. */
   public RevokedDependencies dependenciesFor(PlatformAccessRevokedEvent event) {
@@ -185,7 +184,7 @@ public class HarnessRevocationQuery {
     }
 
     if (patterns.isEmpty()) {
-      return new Selection(Set.of(), Set.of(), Set.of(), Set.of());
+      return new Selection(Set.of(), Set.of());
     }
     Map<String, Object> parameters = new HashMap<>();
     parameters.put("remoteIds", new SqlArrayValue("uuid", environments.toArray(UUID[]::new)));
@@ -195,8 +194,6 @@ public class HarnessRevocationQuery {
         .query(
             rs -> {
               Set<UUID> roots = new HashSet<>();
-              Set<UUID> spaces = new HashSet<>();
-              Set<UUID> activeRoots = new HashSet<>();
               Set<UUID> remoteExecutions = new HashSet<>();
               while (rs.next()) {
                 TurnIdentity identity =
@@ -212,18 +209,9 @@ public class HarnessRevocationQuery {
                 if (remoteMatch) {
                   remoteExecutions.add(rs.getObject("remote_execution", UUID.class));
                 }
-                UUID root = rs.getObject("root_thread_id", UUID.class);
-                roots.add(root);
-                spaces.add(identity.spaceId());
-                if (rs.getBoolean("active")) {
-                  activeRoots.add(root);
-                }
+                roots.add(rs.getObject("root_thread_id", UUID.class));
               }
-              return new Selection(
-                  Set.copyOf(roots),
-                  Set.copyOf(spaces),
-                  Set.copyOf(activeRoots),
-                  Set.copyOf(remoteExecutions));
+              return new Selection(Set.copyOf(roots), Set.copyOf(remoteExecutions));
             });
   }
 

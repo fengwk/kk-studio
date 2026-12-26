@@ -44,7 +44,7 @@ final class PostgresqlJoinStore implements JoinStore {
     if (tx.threads().find(join.childThreadId()).isEmpty()) {
       throw new IllegalArgumentException("join child thread does not exist");
     }
-    if (join.parentThreadId() != null && tx.threads().find(join.parentThreadId()).isEmpty()) {
+    if (tx.threads().find(join.parentThreadId()).isEmpty()) {
       throw new IllegalArgumentException("join parent thread does not exist");
     }
     if (join.matched() || join.deliveryCommandSequence() != null || join.reminderTurn() != 0) {
@@ -72,12 +72,8 @@ final class PostgresqlJoinStore implements JoinStore {
         join.title(),
         join.toolCallId());
     tx.notifyThreadSnapshotChanged(join.childThreadId());
-    if (join.parentThreadId() != null) {
-      tx.notifyThreadSnapshotChanged(join.parentThreadId());
-      if (isIncompleteForParent(join)) {
-        tx.notifyExecutionTree(tx.executionRootOfThread(join.parentThreadId()));
-      }
-    }
+    tx.notifyThreadSnapshotChanged(join.parentThreadId());
+    tx.notifyExecutionTree(tx.executionRootOfThread(join.parentThreadId()));
   }
 
   @Override
@@ -225,7 +221,7 @@ final class PostgresqlJoinStore implements JoinStore {
             """
             select count(*)
             from harness_thread_join
-            where parent_thread_id is not null and terminal_entry_id is null
+            where terminal_entry_id is null
               and delivery = 'NOTIFY_PARENT'
             """,
             Integer.class);
@@ -341,20 +337,14 @@ final class PostgresqlJoinStore implements JoinStore {
     }
     if (!old.equals(join)) {
       tx.notifyThreadSnapshotChanged(join.childThreadId());
-      if (join.parentThreadId() != null) {
-        tx.notifyThreadSnapshotChanged(join.parentThreadId());
-        if (isIncompleteForParent(old) != isIncompleteForParent(join)) {
-          tx.notifyExecutionTree(tx.executionRootOfThread(join.parentThreadId()));
-        }
+      tx.notifyThreadSnapshotChanged(join.parentThreadId());
+      if (old.matched() != join.matched()) {
+        tx.notifyExecutionTree(tx.executionRootOfThread(join.parentThreadId()));
       }
     }
   }
 
   /** 0 行更新有两种来源：行已被删除，或前像已被并发改写。后者是并发冲突，必须与「不存在」区分，否则排障会把并发写竞争误读成数据缺失。 */
-  private static boolean isIncompleteForParent(ThreadJoin join) {
-    return join.parentThreadId() != null && join.terminalEntryId() == null;
-  }
-
   private RuntimeException joinUpdateFailure(ThreadJoin join) {
     if (tx.joins().find(join.invocationId()).isPresent()) {
       return new IllegalStateException(
@@ -385,8 +375,7 @@ final class PostgresqlJoinStore implements JoinStore {
     List<UUID> pendingDelete = new ArrayList<>();
     Set<UUID> affectedThreadIds = new LinkedHashSet<>();
     for (ThreadJoin join : joins) {
-      boolean parentAlsoDeleted =
-          join.parentThreadId() == null || deleting.contains(join.parentThreadId());
+      boolean parentAlsoDeleted = deleting.contains(join.parentThreadId());
       if (!parentAlsoDeleted
           && (!join.matched()
               || (join.delivery() == JoinDelivery.NOTIFY_PARENT
@@ -396,9 +385,7 @@ final class PostgresqlJoinStore implements JoinStore {
       }
       pendingDelete.add(join.invocationId());
       affectedThreadIds.add(join.childThreadId());
-      if (join.parentThreadId() != null) {
-        affectedThreadIds.add(join.parentThreadId());
-      }
+      affectedThreadIds.add(join.parentThreadId());
     }
     if (pendingDelete.isEmpty()) {
       return 0;

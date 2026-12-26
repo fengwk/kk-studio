@@ -269,65 +269,6 @@ class PostgresqlTaskCreationConcurrencyTest {
     }
   }
 
-  @Test
-  void concurrentPluginTaskSubmissionsCreateOneExecutionRoot() throws Exception {
-    UUID taskId = UUID.randomUUID();
-    UUID agentId = UUID.randomUUID();
-    CountDownLatch firstInputEntered = new CountDownLatch(1);
-    CountDownLatch releaseFirstInput = new CountDownLatch(1);
-    AtomicInteger inputCalls = new AtomicInteger();
-    ExecutorService pool = Executors.newFixedThreadPool(2);
-
-    try {
-      Future<ThreadState> first =
-          pool.submit(
-              () -> {
-                runtime.startPluginTask(
-                    taskId,
-                    agentId,
-                    "Run plugin prompt",
-                    thread -> {
-                      if (inputCalls.incrementAndGet() == 1) {
-                        firstInputEntered.countDown();
-                        await(releaseFirstInput);
-                      }
-                      return new UserMessageCommandPayload(AgentMessage.user("plugin prompt"));
-                    });
-                return runtime.findThreadState(taskId).orElseThrow();
-              });
-      assertTrue(firstInputEntered.await(10, TimeUnit.SECONDS));
-
-      Future<ThreadState> second =
-          pool.submit(
-              () -> {
-                runtime.startPluginTask(
-                    taskId,
-                    agentId,
-                    "Run plugin prompt",
-                    thread -> {
-                      inputCalls.incrementAndGet();
-                      return new UserMessageCommandPayload(AgentMessage.user("plugin prompt"));
-                    });
-                return runtime.findThreadState(taskId).orElseThrow();
-              });
-      releaseFirstInput.countDown();
-
-      ThreadState left = first.get(10, TimeUnit.SECONDS);
-      ThreadState right = second.get(10, TimeUnit.SECONDS);
-      assertEquals(taskId, left.id());
-      assertEquals(left.id(), right.id());
-      assertEquals(1, inputCalls.get());
-      assertEquals(1, count("harness_thread where id = ?", taskId));
-      assertEquals(1, count("harness_session where id = ?", taskId));
-      assertEquals(1, count("harness_thread_command where thread_id = ?", taskId));
-      assertEquals(1, count("harness_thread_join where invocation_id = ?", taskId));
-      assertEquals(2L, left.nextCommandSequence());
-    } finally {
-      releaseFirstInput.countDown();
-      pool.shutdownNow();
-    }
-  }
-
   private SubagentTaskStart subagentStart(
       SubagentTaskRequest request,
       UUID parentHead,

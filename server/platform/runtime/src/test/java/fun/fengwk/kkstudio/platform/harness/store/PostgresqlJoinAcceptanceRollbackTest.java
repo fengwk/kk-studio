@@ -447,61 +447,6 @@ class PostgresqlJoinAcceptanceRollbackTest {
         store.transaction(tx -> tx.threads().findAncestorChain(childThreadId)));
   }
 
-  @Test
-  void concurrentIdenticalRootSpawnReplayBlocksOnTreeLockWithoutDuplicateRows() throws Exception {
-    UUID taskId = TestIds.id(6001);
-    CountDownLatch tx1HoldingTreeLock = new CountDownLatch(1);
-    CountDownLatch tx1CanCommit = new CountDownLatch(1);
-    CountDownLatch tx2Started = new CountDownLatch(1);
-
-    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<ThreadState> first =
-          executor.submit(
-              () -> {
-                runtime.startPluginTask(
-                    taskId,
-                    StoreTestSupport.branchSettings().agentId(),
-                    "Run plugin prompt",
-                    thread -> {
-                      tx1HoldingTreeLock.countDown();
-                      awaitOrFail(tx1CanCommit);
-                      return new UserMessageCommandPayload(AgentMessage.user("root task"));
-                    });
-                return runtime.findThreadState(taskId).orElseThrow();
-              });
-      assertTrue(tx1HoldingTreeLock.await(10, TimeUnit.SECONDS));
-
-      Future<ThreadState> second =
-          executor.submit(
-              () -> {
-                tx2Started.countDown();
-                runtime.startPluginTask(
-                    taskId,
-                    StoreTestSupport.branchSettings().agentId(),
-                    "Run plugin prompt",
-                    thread -> new UserMessageCommandPayload(AgentMessage.user("root task")));
-                return runtime.findThreadState(taskId).orElseThrow();
-              });
-      assertTrue(tx2Started.await(10, TimeUnit.SECONDS));
-      assertThrows(
-          TimeoutException.class,
-          () -> second.get(250, TimeUnit.MILLISECONDS),
-          "identical plugin task replay must block on the task tree advisory lock");
-
-      tx1CanCommit.countDown();
-      ThreadState firstThread = first.get(10, TimeUnit.SECONDS);
-      ThreadState secondThread = second.get(10, TimeUnit.SECONDS);
-      assertEquals(firstThread, secondThread);
-    }
-
-    assertSingleRow("harness_session", "id", taskId);
-    assertSingleRow("harness_entry", "session_id", taskId);
-    assertSingleRow("harness_thread", "id", taskId);
-    assertSingleRow("harness_thread_command", "thread_id", taskId);
-    assertSingleRow("harness_thread_join", "invocation_id", taskId);
-    assertSingleRow("durable_work", "target_id", taskId);
-  }
-
   private static Child newSession(
       UUID sessionId, UUID threadId, UUID parentThreadId, UUID commandKey, String prompt) {
     return new Child(

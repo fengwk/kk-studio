@@ -234,7 +234,7 @@ final class InMemoryThreadStore implements ThreadStore {
     Set<UUID> threadIdSet = Set.copyOf(copied);
     for (ThreadJoin join : state.joins.values()) {
       if (threadIdSet.contains(join.childThreadId())
-          || (join.parentThreadId() != null && threadIdSet.contains(join.parentThreadId()))) {
+          || threadIdSet.contains(join.parentThreadId())) {
         throw new IllegalArgumentException(
             "cannot delete thread referenced by join " + join.invocationId());
       }

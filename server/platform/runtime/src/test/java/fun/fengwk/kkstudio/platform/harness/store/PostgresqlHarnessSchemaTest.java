@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -408,7 +409,7 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(error.getMessage().contains("ck_harness_thread_command_applied_cancelled"));
   }
 
-  /** 最终回答与父通知交付只能出现在已冻结终态的 Join 上，父通知还要求有父 Thread。 */
+  /** Join 必须有父 Thread，最终回答与父通知交付只能出现在已冻结终态的 Join 上。 */
   @Test
   void threadJoinResultFieldsRequireMatchedTerminal() {
     UUID child = seedExecutionExitThread();
@@ -428,7 +429,13 @@ class PostgresqlHarnessSchemaTest {
     assertJoinRejected(
         "ck_harness_thread_join_final_answer", insert, parent, false, true, null, child);
     assertJoinRejected("ck_harness_thread_join_delivery", insert, parent, false, false, 1L, child);
-    assertJoinRejected("ck_harness_thread_join_delivery", insert, null, true, false, 1L, child);
+    var missingParent =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () -> jdbc.update(insert, null, false, false, null, child));
+    var cause = (SQLException) missingParent.getMostSpecificCause();
+    assertEquals("23502", cause.getSQLState());
+    assertTrue(cause.getMessage().contains("parent_thread_id"));
     assertEquals(1, jdbc.update(insert, parent, true, true, 1L, child));
   }
 
