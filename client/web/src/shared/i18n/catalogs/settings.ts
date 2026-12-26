@@ -53,10 +53,6 @@ export const settingsCatalog = {
     'en-US': 'Users',
     'zh-CN': '用户',
   },
-  'settings.sections.environmentDefaults': {
-    'en-US': 'Environment defaults',
-    'zh-CN': '环境默认值',
-  },
   'settings.back': {
     'en-US': 'Back',
     'zh-CN': '返回',

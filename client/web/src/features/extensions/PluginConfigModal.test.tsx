@@ -728,6 +728,52 @@ describe('PluginConfigModal', () => {
     expectSaved({ valuesJson: expect.stringContaining('"decimal":-2.500000') })
   })
 
+  it('enforces minLength and maxItems from valuesSchema before submitting', async () => {
+    const user = userEvent.setup()
+    vi.mocked(request).mockResolvedValue(samplePlugin)
+    renderModal({
+      ...samplePlugin,
+      configuration: {
+        ...samplePlugin.configuration,
+        valuesJson: '{"siteName":"abcd","tags":["ok"]}',
+        valuesSchema: {
+          type: 'object',
+          properties: {
+            siteName: { type: 'string', minLength: 4 },
+            tags: { type: 'array', maxItems: 2, items: { type: 'string', minLength: 2 } },
+          },
+          required: [],
+          additionalProperties: false,
+        },
+      },
+    })
+
+    const siteName = await screen.findByRole('textbox', { name: 'siteName' })
+    await user.clear(siteName)
+    await user.type(siteName, 'abc')
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('$.siteName must contain at least 4 characters')
+    expect(request).not.toHaveBeenCalled()
+
+    await user.clear(siteName)
+    await user.type(siteName, 'abcde')
+    const tags = screen.getByRole('textbox', { name: 'tags' })
+    fireEvent.change(tags, { target: { value: '["ok","go","no"]' } })
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('$.tags must contain at most 2 items')
+    expect(request).not.toHaveBeenCalled()
+
+    fireEvent.change(tags, { target: { value: '["ok","x"]' } })
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('$.tags[1] must contain at least 2 characters')
+    expect(request).not.toHaveBeenCalled()
+
+    fireEvent.change(tags, { target: { value: '["ok","go"]' } })
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    expectSaved({ valuesJson: '{"siteName":"abcde","tags":["ok","go"]}' })
+  })
+
   it('separates dotted property paths from nested paths and treats constructor as an own field', () => {
     renderModal({
       ...samplePlugin,

@@ -292,6 +292,62 @@ describe('PluginsTab', () => {
     })
   })
 
+  it('closes configure and connect modals when the plugin disappears from the refreshed list', async () => {
+    const user = userEvent.setup()
+    vi.mocked(client.listPlugins).mockResolvedValue([samplePlugin()])
+    renderTab()
+
+    await user.click(await screen.findByRole('button', { name: /配置.*MiniMax Mavis/ }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    vi.mocked(client.listPlugins).mockResolvedValue([])
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all })
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    vi.mocked(client.listPlugins).mockResolvedValue([samplePlugin()])
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all })
+    })
+    await user.click(await screen.findByRole('button', { name: /连接.*MiniMax Mavis/ }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    vi.mocked(client.listPlugins).mockResolvedValue([])
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all })
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('reads current plugin for open modal display but saves with the expectedVersion seen at open', async () => {
+    const user = userEvent.setup()
+    const initial = samplePlugin({
+      name: 'MiniMax Mavis',
+      configuration: { ...samplePlugin().configuration, version: '1', valuesJson: '{"enabled":true}' },
+    })
+    const refreshed = samplePlugin({
+      name: 'MiniMax Mavis Renamed',
+      configuration: { ...samplePlugin().configuration, version: '2', valuesJson: '{"enabled":false}' },
+    })
+    vi.mocked(client.listPlugins).mockResolvedValue([initial])
+    vi.mocked(client.updateConfiguration).mockResolvedValue(refreshed)
+    renderTab()
+
+    await user.click(await screen.findByRole('button', { name: /配置.*MiniMax Mavis/ }))
+    expect(await screen.findByRole('heading', { name: /配置插件：MiniMax Mavis/ })).toBeInTheDocument()
+
+    vi.mocked(client.listPlugins).mockResolvedValue([refreshed])
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all })
+    })
+
+    expect(await screen.findByRole('heading', { name: '配置插件：MiniMax Mavis Renamed' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(client.updateConfiguration).toHaveBeenCalledTimes(1))
+    expect(client.updateConfiguration.mock.calls[0]![1]).toMatchObject({ expectedVersion: '1' })
+  })
+
   // 列表读取失败按 HTTP 分类出本地化文案，并提供重试；不展示传输层或后端原文。
   it('localizes the list failure and retries it', async () => {
     const user = userEvent.setup()
@@ -647,7 +703,7 @@ describe('PluginsTab', () => {
     expect(client.checkConnection).not.toHaveBeenCalled()
   })
 
-  it('runs exactly one POST with the applied coordinates and shows the three dimensions independently', async () => {
+  it('runs exactly one POST with the applied coordinates and shows reachability and authentication independently', async () => {
     const user = userEvent.setup()
     vi.mocked(client.listPlugins).mockResolvedValue([checkablePlugin()])
     const pending = deferred<PluginConnectionCheckDTO>()

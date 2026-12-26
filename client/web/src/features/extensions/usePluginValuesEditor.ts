@@ -204,13 +204,12 @@ export function usePluginValuesEditor({
     rawText: string,
     isInteger: boolean,
   ) {
-    setFieldDrafts((prev) => ({ ...prev, [fieldKey]: rawText }))
-
     const isValid = isInteger
       ? isValidJsonIntegerLiteral(rawText)
       : isValidJsonNumberLiteral(rawText)
 
     if (!isValid) {
+      setFieldDrafts((prev) => ({ ...prev, [fieldKey]: rawText }))
       setFieldErrors((prev) => ({
         ...prev,
         [fieldKey]: isInteger
@@ -220,12 +219,9 @@ export function usePluginValuesEditor({
       return
     }
 
-    // 草稿合法，清除错误并更新 valuesJson
-    setFieldErrors((prev) => {
-      const next = { ...prev }
-      delete next[fieldKey]
-      return next
-    })
+    // 合法值直接落 valuesJson 原文并丢弃草稿，输入框随后读取 valuesJson 中的同一数字 token。
+    setFieldDrafts((prev) => withoutKey(prev, fieldKey))
+    setFieldErrors((prev) => withoutKey(prev, fieldKey))
 
     const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
     const res = updateStrictJsonField({
@@ -246,10 +242,9 @@ export function usePluginValuesEditor({
     snippetText: string,
     expectedType: 'array' | 'object',
   ) {
-    setFieldDrafts((prev) => ({ ...prev, [fieldKey]: snippetText }))
-
     const strict = parseStrictJsonContainer(snippetText, expectedType)
     if (!strict.ok) {
+      setFieldDrafts((prev) => ({ ...prev, [fieldKey]: snippetText }))
       setFieldErrors((prev) => ({
         ...prev,
         [fieldKey]: t('plugins.configDialog.invalidContainerJson', {
@@ -259,11 +254,9 @@ export function usePluginValuesEditor({
       return
     }
 
-    setFieldErrors((prev) => {
-      const next = { ...prev }
-      delete next[fieldKey]
-      return next
-    })
+    // 合法 JSON 以原文片段写入 valuesJson（内部格式不变），因此无需再保留第二份草稿。
+    setFieldDrafts((prev) => withoutKey(prev, fieldKey))
+    setFieldErrors((prev) => withoutKey(prev, fieldKey))
 
     const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
     const res = updateStrictJsonField({

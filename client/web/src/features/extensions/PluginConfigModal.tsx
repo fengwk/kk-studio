@@ -11,7 +11,7 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { isConflictError, request } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
 import { getNodeSlice, MAX_PLUGIN_VALUES_UTF8_BYTES, parseStrictJsonObject } from './plugin-config-json'
-import { parsePluginValuesSchema } from './plugin-schema'
+import { parsePluginValuesSchema, validatePluginValues } from './plugin-schema'
 import { SchemaElementRenderer } from './SchemaElementRenderer'
 import { usePluginSecretDraft } from './usePluginSecretDraft'
 import { usePluginValuesEditor } from './usePluginValuesEditor'
@@ -63,7 +63,8 @@ export function PluginConfigModal({
 }: PluginConfigModalProps) {
   const { t } = useI18n()
   const isDeepLink = plugin.authKind?.type === 'DEEP_LINK'
-  const version = plugin.configuration.version
+  // CAS 版本与表单初值一样固定在打开弹层时所见版本；列表刷新只更新展示用的当前对象，不推进提交版本。
+  const [expectedVersion] = useState(() => plugin.configuration.version)
 
   const {
     secretOperations,
@@ -164,6 +165,15 @@ export function PluginConfigModal({
       return
     }
 
+    const constraintError = validatePluginValues(
+      schemaResult.schema,
+      JSON.parse(valuesJson) as Record<string, unknown>,
+    )
+    if (constraintError) {
+      setSaveError(constraintError)
+      return
+    }
+
     const secretPatchResult = buildSecretPatch()
     if (!secretPatchResult.ok) {
       setSaveError(
@@ -176,7 +186,7 @@ export function PluginConfigModal({
     const secretPatch = secretPatchResult.patch
 
     const payload: PluginConfigurationUpdateRequestDTO = {
-      expectedVersion: version,
+      expectedVersion,
       valuesJson,
       secretPatch: Object.keys(secretPatch).length > 0 ? secretPatch : undefined,
       ...(confirmCredentialReset ? { confirmCredentialReset: true } : {}),

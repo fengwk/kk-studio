@@ -70,8 +70,6 @@ export function useSystemSettingsEditor(enabled = true) {
     return validateSystemSettingsSchema(rawSchema, draft) == null ? rawSchema : null
   }, [draft, rawSchema])
 
-  const version = authoritative?.version ?? null
-
   const mutation = useMutation({
     mutationFn: async (payload: { sections: SystemSettingsSectionsDraft; baseVersion: string }) => {
       return systemSettingsService.update(
@@ -165,29 +163,6 @@ export function useSystemSettingsEditor(enabled = true) {
     ])
   }, [queryClient])
 
-  /**
-   * 用户明确的「重新加载」：读取权威聚合成功后才放弃 draft 并显示最新值。
-   * 读取失败时保留现有 draft 与原 baseVersion 并向上抛错，由触发方就地展示。
-   */
-  const reload = useCallback(async () => {
-    if (savingRef.current) {
-      throw new Error(t('settings.saving'))
-    }
-    await queryClient.fetchQuery({
-      queryKey: queryKeys.systemSettings.all,
-      queryFn: () => systemSettingsService.get(),
-      staleTime: 0,
-    })
-    if (savingRef.current) {
-      throw new Error(t('settings.saving'))
-    }
-    discardDraft()
-    setSaveError(null)
-    setFieldErrors({})
-    setConflict(null)
-    setDraftError(null)
-  }, [queryClient, discardDraft, t])
-
   // 权威数据缺失（初始加载失败）才视为整页加载错误；draft 存在时后台刷新失败不打断编辑。
   const loadError = useMemo(() => {
     if ((query.isError || schemaQuery.isError) && draft === null) {
@@ -212,7 +187,6 @@ export function useSystemSettingsEditor(enabled = true) {
     loadError,
     schemaError,
     retryLoad,
-    reload,
     dirty,
     saving: mutation.isPending,
     save,
@@ -222,7 +196,6 @@ export function useSystemSettingsEditor(enabled = true) {
     conflict,
     dismissConflict,
     draftError,
-    version,
     draft,
     updateDraft,
     schema,

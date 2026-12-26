@@ -65,7 +65,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
       { title: t('settings.groups.system'), options: [
         { value: 'general', label: t('settings.tabs.general') },
         { value: 'users', label: t('settings.sections.users') },
-        ...serverSections.map((item) => ({ value: item.key, label: item.key === 'environment' ? t('settings.sections.environmentDefaults') : t(requireTranslationKey(item.labelKey)) })),
+        ...serverSections.map((item) => ({ value: item.key, label: t(requireTranslationKey(item.labelKey)) })),
       ] },
     ] : []),
   ]

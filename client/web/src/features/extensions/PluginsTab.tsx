@@ -22,8 +22,8 @@ import type { PluginDTO } from '@/shared/api/generated/contracts'
 export function PluginsTab() {
   const { t } = useI18n()
   const queryClient = useQueryClient()
-  const [configureTarget, setConfigureTarget] = useState<PluginDTO | null>(null)
-  const [connectTarget, setConnectTarget] = useState<PluginDTO | null>(null)
+  const [configureTargetId, setConfigureTargetId] = useState<string | null>(null)
+  const [connectTargetId, setConnectTargetId] = useState<string | null>(null)
   const [disconnectTarget, setDisconnectTarget] = useState<PluginDTO | null>(null)
   const [disconnectError, setDisconnectError] = useState<string | null>(null)
   const [connectionCheck, setConnectionCheck] = useState<PluginConnectionCheckRun | null>(null)
@@ -160,11 +160,26 @@ export function PluginsTab() {
   }
 
   const plugins = pluginsQuery.data ?? []
-  // 弹层永远读取列表中的当前 Plugin：列表换版后旧结果只能按陈旧呈现，不会被当作当前健康。
+  // 弹层读取列表中的当前 Plugin（从列表消失即关闭）；连接检查据此判陈旧，配置保存版本在弹层内固定在打开时。
   const connectionCheckPlugin =
     connectionCheck === null
       ? null
       : plugins.find((plugin) => plugin.pluginId === connectionCheck.pluginId) ?? null
+  const configurePlugin =
+    configureTargetId === null
+      ? null
+      : plugins.find((plugin) => plugin.pluginId === configureTargetId) ?? null
+  const connectPlugin =
+    connectTargetId === null
+      ? null
+      : plugins.find((plugin) => plugin.pluginId === connectTargetId) ?? null
+  // 插件消失时同步清掉目标 id，避免之后同名插件重新出现又自动弹出旧弹层。
+  if (configureTargetId !== null && configurePlugin === null) {
+    setConfigureTargetId(null)
+  }
+  if (connectTargetId !== null && connectPlugin === null) {
+    setConnectTargetId(null)
+  }
 
   return (
     <>
@@ -176,8 +191,8 @@ export function PluginsTab() {
             <PluginCard
               key={plugin.pluginId}
               plugin={plugin}
-              onConfigure={() => setConfigureTarget(plugin)}
-              onConnect={() => setConnectTarget(plugin)}
+              onConfigure={() => setConfigureTargetId(plugin.pluginId)}
+              onConnect={() => setConnectTargetId(plugin.pluginId)}
               onDisconnect={() => {
                 setDisconnectError(null)
                 setDisconnectTarget(plugin)
@@ -197,23 +212,23 @@ export function PluginsTab() {
         />
       ) : null}
 
-      {configureTarget && (
+      {configurePlugin && (
         <PluginConfigModal
-          plugin={configureTarget}
-          onClose={() => setConfigureTarget(null)}
+          plugin={configurePlugin}
+          onClose={() => setConfigureTargetId(null)}
           onSuccess={() => {
-            setConfigureTarget(null)
+            setConfigureTargetId(null)
             void queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all })
           }}
         />
       )}
 
-      {connectTarget && (
+      {connectPlugin && (
         <PluginConnectModal
-          plugin={connectTarget}
-          onClose={() => setConnectTarget(null)}
+          plugin={connectPlugin}
+          onClose={() => setConnectTargetId(null)}
           onSuccess={() => {
-            setConnectTarget(null)
+            setConnectTargetId(null)
             void queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all })
           }}
         />

@@ -3,6 +3,7 @@ export type PluginSchemaElement =
       kind: 'string'
       description?: string
       enum?: readonly string[]
+      minLength?: number
     }
   | {
       kind: 'integer'
@@ -20,6 +21,7 @@ export type PluginSchemaElement =
       kind: 'array'
       description?: string
       items: PluginSchemaElement
+      maxItems?: number
     }
   | {
       kind: 'object'
@@ -54,9 +56,30 @@ const ALLOWED_OBJECT_KEYS = new Set([
   'additionalProperties',
 ])
 
-const ALLOWED_STRING_KEYS = new Set(['type', 'description', 'enum'])
+const ALLOWED_STRING_KEYS = new Set(['type', 'description', 'enum', 'minLength'])
 const ALLOWED_SCALAR_KEYS = new Set(['type', 'description'])
-const ALLOWED_ARRAY_KEYS = new Set(['type', 'description', 'items'])
+const ALLOWED_ARRAY_KEYS = new Set(['type', 'description', 'items', 'maxItems'])
+
+/** 与 SchemaJsonCodec.optionalNonNegativeInt 一致：32 位非负整数，显式 null 也拒绝。 */
+function optionalNonNegativeInt(
+  record: Record<string, unknown>,
+  key: 'minLength' | 'maxItems',
+  path: string,
+): number | undefined {
+  if (!Object.hasOwn(record, key)) {
+    return undefined
+  }
+  const value = record[key]
+  if (
+    typeof value !== 'number'
+    || !Number.isInteger(value)
+    || value < 0
+    || value > 2147483647
+  ) {
+    throw new Error(`"${key}" at ${path} must be a non-negative integer`)
+  }
+  return value
+}
 
 function checkUnknownKeys(
   record: Record<string, unknown>,
@@ -114,7 +137,8 @@ function parseElement(raw: unknown, path: string): PluginSchemaElement {
         }
         enumValues = record.enum
       }
-      return { kind: 'string', description, enum: enumValues }
+      const minLength = optionalNonNegativeInt(record, 'minLength', path)
+      return { kind: 'string', description, enum: enumValues, minLength }
     }
     case 'integer': {
       checkUnknownKeys(record, ALLOWED_SCALAR_KEYS, path)
@@ -134,7 +158,8 @@ function parseElement(raw: unknown, path: string): PluginSchemaElement {
         throw new Error(`Array schema at ${path} must declare "items"`)
       }
       const items = parseElement(record.items, `${path}.items`)
-      return { kind: 'array', description, items }
+      const maxItems = optionalNonNegativeInt(record, 'maxItems', path)
+      return { kind: 'array', description, items, maxItems }
     }
     case 'object': {
       checkUnknownKeys(record, ALLOWED_OBJECT_KEYS, path)
@@ -199,6 +224,75 @@ function parseElement(raw: unknown, path: string): PluginSchemaElement {
     }
     default:
       throw new Error(`Unsupported schema type "${String(type)}" at ${path}`)
+  }
+}
+
+/**
+ * 提交前校验普通值中的 minLength 与 maxItems：字符串按 Unicode code point 计长（同 Java codePointCount），
+ * 数组按元素个数计上限并递归校验子项。返回第一条错误文案，合法时返回 null。
+ */
+export function validatePluginValues(
+  schema: PluginRootSchema,
+  values: Record<string, unknown>,
+): string | null {
+  for (const [key, element] of Object.entries(schema.properties)) {
+    if (Object.hasOwn(values, key)) {
+      const error = validateElementConstraints(element, values[key], `$.${key}`)
+      if (error !== null) {
+        return error
+      }
+    }
+  }
+  return null
+}
+
+/** 只校验已提供值的 minLength / maxItems（规则同 InputValidator），缺失默认值由服务端补齐后判定。 */
+function validateElementConstraints(
+  element: PluginSchemaElement,
+  value: unknown,
+  path: string,
+): string | null {
+  switch (element.kind) {
+    case 'string': {
+      if (typeof value !== 'string' || element.minLength === undefined) {
+        return null
+      }
+      return Array.from(value).length < element.minLength
+        ? `${path} must contain at least ${element.minLength} characters`
+        : null
+    }
+    case 'array': {
+      if (!Array.isArray(value)) {
+        return null
+      }
+      if (element.maxItems !== undefined && value.length > element.maxItems) {
+        return `${path} must contain at most ${element.maxItems} items`
+      }
+      for (let index = 0; index < value.length; index++) {
+        const itemError = validateElementConstraints(element.items, value[index], `${path}[${index}]`)
+        if (itemError !== null) {
+          return itemError
+        }
+      }
+      return null
+    }
+    case 'object': {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return null
+      }
+      const record = value as Record<string, unknown>
+      for (const [key, child] of Object.entries(element.properties)) {
+        if (Object.hasOwn(record, key)) {
+          const childError = validateElementConstraints(child, record[key], `${path}.${key}`)
+          if (childError !== null) {
+            return childError
+          }
+        }
+      }
+      return null
+    }
+    default:
+      return null
   }
 }
 

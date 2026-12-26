@@ -104,6 +104,12 @@ async function serverTab(name: string) {
   return await screen.findByRole('link', { name })
 }
 
+// 服务端 environment 页签按 labelKey 显示「环境」，与个人「环境」入口同名，按目标路由区分。
+async function environmentServerTab() {
+  await waitFor(() => expect(document.querySelector('a[href="/settings/environment"]')).not.toBeNull())
+  return document.querySelector('a[href="/settings/environment"]') as HTMLElement
+}
+
 describe('SettingsRoute server editor', () => {
   // 完整 CAS mock 验证全局代理保存和清空不丢失其他设置。
   it('edits and clears the global proxy while preserving every other section', async () => {
@@ -249,8 +255,8 @@ describe('SettingsRoute server editor', () => {
     expect(field).not.toHaveAttribute('aria-describedby')
   })
 
-  // 字段组拦不住旧回调或其他页面发起的重载；控制器仍须保护草稿。
-  it('rejects stale draft changes, reset and reload while saving', async () => {
+  // 字段组拦不住旧回调；控制器仍须保护保存期间的草稿。
+  it('rejects stale draft changes and reset while saving', async () => {
     mocks.get.mockResolvedValue(makeSettingsDto())
     const update = deferredUpdate()
     mocks.update.mockReturnValue(update.promise)
@@ -264,7 +270,7 @@ describe('SettingsRoute server editor', () => {
     const baseline = result.current.draft!
     const submitted = { ...baseline, backendNetwork: { ...baseline.backendNetwork, proxyUrl: 'http://proxy.test:8080' } }
     act(() => result.current.updateDraft(submitted))
-    const { save, updateDraft, reset, reload } = result.current
+    const { save, updateDraft, reset } = result.current
     let saving!: Promise<void>
     act(() => { saving = save() })
     await waitFor(() => expect(result.current.saving).toBe(true))
@@ -272,7 +278,6 @@ describe('SettingsRoute server editor', () => {
       updateDraft(baseline)
       reset()
     })
-    await expect(reload()).rejects.toThrow()
     expect(mocks.get).toHaveBeenCalledOnce()
     expect(result.current.draft).toEqual(submitted)
     await act(async () => {
@@ -280,6 +285,41 @@ describe('SettingsRoute server editor', () => {
       await saving
     })
     expect(result.current.draft).toEqual(submitted)
+  })
+
+  // 真实页面与查询入口：保存过程中后台重新加载权威聚合不会覆盖未保存草稿。
+  it('keeps the edited draft when the authoritative query refetches during saving', async () => {
+    const user = userEvent.setup()
+    const backend = createBackend(makeSettingsDto())
+    mocks.get.mockImplementation(backend.get)
+    const update = deferredUpdate()
+    mocks.update.mockReturnValue(update.promise)
+    const { queryClient } = renderSettings()
+
+    await user.click(await serverTab('后端网络'))
+    const proxy = await screen.findByLabelText('代理地址')
+    await user.clear(proxy)
+    await user.type(proxy, 'http://proxy.test:8080')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(proxy).toBeDisabled())
+    expect(screen.getByRole('button', { name: '重置' })).toBeDisabled()
+
+    const refreshed = makeSettingsDto({ version: '9' })
+    refreshed.backendNetwork.proxyUrl = 'http://other-writer:8080'
+    backend.setState(refreshed)
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: queryKeys.systemSettings.all })
+    })
+
+    expect(screen.getByLabelText('代理地址')).toHaveValue('http://proxy.test:8080')
+    expect(screen.getByText('有未保存的更改')).toBeInTheDocument()
+
+    await act(async () => {
+      update.reject(new Error('offline'))
+      await update.promise.catch(() => {})
+    })
+    await waitFor(() => expect(screen.getByLabelText('代理地址')).toBeEnabled())
+    expect(screen.getByLabelText('代理地址')).toHaveValue('http://proxy.test:8080')
   })
 
   it('hydrates the authoritative GET aggregate into the section editors', async () => {
@@ -538,7 +578,7 @@ describe('SettingsRoute server editor', () => {
     mocks.get.mockImplementation(backend.get)
     const { queryClient } = renderSettings()
 
-    await userEvent.click(await serverTab('环境默认值'))
+    await userEvent.click(await environmentServerTab())
     const field = await screen.findByLabelText('心跳超时（毫秒）')
     await userEvent.clear(field)
     await userEvent.type(field, '99999999')
@@ -563,7 +603,7 @@ describe('SettingsRoute server editor', () => {
     mocks.get.mockImplementation(backend.get)
     renderSettings()
 
-    await userEvent.click(await serverTab('环境默认值'))
+    await userEvent.click(await environmentServerTab())
     const field = await screen.findByLabelText('心跳超时（毫秒）')
     await userEvent.clear(field)
 

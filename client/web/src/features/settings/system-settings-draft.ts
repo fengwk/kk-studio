@@ -35,7 +35,7 @@ interface SystemSettingsAiRuntimeDraft {
   compactionKeepRecentTokens: DraftNumericField
   subagentMaxDepth: DraftNumericField
   subagentMaxConcurrency: DraftNumericField
-  /** '' 表示不额外限制（无 cap）。 */
+  /** 字符串草稿：'0' 表示不设上限；'' 是非法空值而非无限制，保存时按必填数值拒绝。 */
   subagentMaxTotalConcurrency: DraftNumericField
   subagentMaxTurns: DraftNumericField
   modelHttpRetryStatusCodes: (number | string)[]

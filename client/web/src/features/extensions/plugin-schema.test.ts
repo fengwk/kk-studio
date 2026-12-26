@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSchemaPlaceholder, parsePluginValuesSchema } from './plugin-schema'
+import { buildSchemaPlaceholder, parsePluginValuesSchema, validatePluginValues } from './plugin-schema'
 
 describe('plugin-schema parser', () => {
   it('parses valid controlled schemas correctly', () => {
@@ -142,6 +142,83 @@ describe('plugin-schema parser', () => {
     if (!undeclared.ok) {
       expect(undeclared.error).toContain('not defined in properties')
     }
+  })
+
+  it('parses minLength on strings and enums and maxItems on arrays', () => {
+    const result = parsePluginValuesSchema({
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 2 },
+        mode: { type: 'string', enum: ['FAST', 'THOROUGH'], minLength: 3 },
+        tags: { type: 'array', maxItems: 3, items: { type: 'string', minLength: 1 } },
+        emptyOk: { type: 'array', maxItems: 0, items: { type: 'string', minLength: 0 } },
+      },
+      required: [],
+      additionalProperties: false,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const { name, mode, tags, emptyOk } = result.schema.properties
+    expect(name).toMatchObject({ kind: 'string', minLength: 2 })
+    expect(mode).toMatchObject({ kind: 'string', enum: ['FAST', 'THOROUGH'], minLength: 3 })
+    expect(tags).toMatchObject({ kind: 'array', maxItems: 3 })
+    expect(emptyOk).toMatchObject({ kind: 'array', maxItems: 0 })
+  })
+
+  it('rejects invalid minLength and maxItems values and misplaced keywords like the backend codec', () => {
+    const root = {
+      type: 'object',
+      properties: {} as Record<string, unknown>,
+      required: [],
+      additionalProperties: false,
+    }
+    for (const badValue of [-1, 1.5, '2', null, 2147483648]) {
+      for (const element of [
+        { type: 'string', minLength: badValue },
+        { type: 'string', enum: ['AB'], minLength: badValue },
+        { type: 'array', items: { type: 'string' }, maxItems: badValue },
+      ]) {
+        expect(parsePluginValuesSchema({ ...root, properties: { bad: element } }).ok).toBe(false)
+      }
+    }
+    for (const misplaced of [
+      { type: 'integer', minLength: 1 },
+      { type: 'number', minLength: 1 },
+      { type: 'boolean', minLength: 1 },
+      { type: 'array', items: { type: 'string' }, minLength: 1 },
+      { type: 'string', maxItems: 1 },
+      { type: 'object', properties: {}, required: [], additionalProperties: false, maxItems: 1 },
+    ]) {
+      expect(parsePluginValuesSchema({ ...root, properties: { bad: misplaced } }).ok).toBe(false)
+    }
+  })
+
+  it('validates minLength by code points and maxItems recursively before submit', () => {
+    const parsed = parsePluginValuesSchema({
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 2 },
+        tags: { type: 'array', maxItems: 2, items: { type: 'string', minLength: 2 } },
+        nested: {
+          type: 'object',
+          properties: { code: { type: 'string', minLength: 3 } },
+          required: [],
+          additionalProperties: false,
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    })
+    if (!parsed.ok) throw new Error(parsed.error)
+    const schema = parsed.schema
+
+    // 单个 emoji 占两个 UTF-16 code unit，但只有一个 Unicode code point。
+    expect(validatePluginValues(schema, { name: '😀' })).toContain('$.name')
+    expect(validatePluginValues(schema, { name: '😀' })).toContain('at least 2')
+    expect(validatePluginValues(schema, { name: '😀a', tags: ['ok', 'go'], nested: { code: 'abc' } })).toBeNull()
+    expect(validatePluginValues(schema, { name: 'ab', tags: ['ok', 'go', 'no'] })).toContain('at most 2 items')
+    expect(validatePluginValues(schema, { name: 'ab', tags: ['ok', 'x'] })).toContain('$.tags[1]')
+    expect(validatePluginValues(schema, { name: 'ab', nested: { code: 'ab' } })).toContain('$.nested.code')
   })
 
   it('accepts null descriptions and declared special names without prototype inheritance', () => {

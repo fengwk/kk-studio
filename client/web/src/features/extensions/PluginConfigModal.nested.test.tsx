@@ -352,7 +352,7 @@ describe('PluginConfigModal nested editing', () => {
     expect(values.settingsJson).toBe('{"manual":1}')
   })
 
-  it('drops only the drafts whose array item was removed or shifted', async () => {
+  it('keeps committed item values attached to their entries when an item is removed', async () => {
     renderModal()
     const user = userEvent.setup()
     const slotIndex = (index: number) =>
@@ -362,12 +362,11 @@ describe('PluginConfigModal nested editing', () => {
         }),
       ).getByRole('textbox', { name: 'index' })
 
-    // 合法数字草稿不会阻止删除，因此这里的断言只反映草稿归属，而不是被错误状态屏蔽。
+    // 合法数字直接写入 valuesJson 且不保留草稿，因此删除后输入框只反映移位后的值。
     fireEvent.change(slotIndex(0), { target: { value: '5' } })
     fireEvent.change(slotIndex(1), { target: { value: '7' } })
 
-    // 删除 entries[0]：被删条目自身的草稿不能留给占据该索引的旧 entries[1]，
-    // 否则被删条目的输入会静默套到还活着的条目上。
+    // 删除 entries[0] 后旧 entries[1] 的值随条目移位到索引 0，不残留旧索引 0 的内容。
     await user.click(
       within(screen.getByRole('group', { name: 'entries[0]' })).getByRole('button', {
         name: '删除 entries[0]',
@@ -375,7 +374,7 @@ describe('PluginConfigModal nested editing', () => {
     )
     expect(slotIndex(0)).toHaveValue('7')
 
-    // 反向：删除 entries[1] 时，索引更小的 entries[0] 草稿保持原位。
+    // 反向：删除后面的 entries[1] 时，索引更小的 entries[0] 值保持原位。
     await user.click(screen.getByRole('button', { name: '添加 entries 条目' }))
     fireEvent.change(slotIndex(0), { target: { value: '5' } })
     await user.click(
