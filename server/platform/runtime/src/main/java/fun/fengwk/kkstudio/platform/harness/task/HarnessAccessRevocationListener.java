@@ -39,8 +39,16 @@ public class HarnessAccessRevocationListener {
   }
 
   private boolean stillRevoked(PlatformAccessRevokedEvent event, TurnIdentity identity) {
-    return !(event instanceof PlatformAccessRevokedEvent.UserDisabled disabled)
-        || accounts.revoked(disabled.userId(), identity);
+    return switch (event) {
+      case PlatformAccessRevokedEvent.UserDisabled disabled -> accounts.revoked(
+          disabled.userId(), identity);
+      case PlatformAccessRevokedEvent.AssetUnavailable unavailable -> true;
+      case PlatformAccessRevokedEvent.ScopeAccessChanged scope -> identity.authorizationEpoch()
+          < scope.authorizationEpoch();
+      case PlatformAccessRevokedEvent.AgentDelegationRemoved delegation -> identity
+              .authorizationEpoch()
+          < delegation.authorizationEpoch();
+    };
   }
 
   @Order(40)

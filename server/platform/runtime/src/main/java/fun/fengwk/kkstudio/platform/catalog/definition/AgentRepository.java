@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
@@ -136,6 +137,10 @@ public class AgentRepository {
     insertSubagents(agent, agent.subagentIds());
     insertSkills(agent);
     return true;
+  }
+
+  long nextAuthorizationEpoch() {
+    return PlatformAccessRevokedEvent.nextAuthorizationEpoch(jdbcClient);
   }
 
   boolean update(

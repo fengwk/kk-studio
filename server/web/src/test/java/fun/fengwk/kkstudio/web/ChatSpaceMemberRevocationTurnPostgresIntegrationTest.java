@@ -16,6 +16,8 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -249,10 +251,17 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     }
   }
 
-  // A delayed revocation stops pre-removal work, not work admitted after the member rejoins.
-  @Test
+  private enum ScopeRevocation {
+    MEMBER,
+    ENVIRONMENT_SHARE
+  }
+
+  // A delayed revocation stops only work admitted before the access was restored.
+  @ParameterizedTest
+  @EnumSource(ScopeRevocation.class)
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
-  void delayedMemberRevocationDoesNotStopTurnAcceptedAfterRejoin() throws Exception {
+  void delayedScopeRevocationDoesNotStopTurnAcceptedAfterRestoration(ScopeRevocation revocation)
+      throws Exception {
     Scenario oldTurn = createScenario();
     ThreadState oldBefore = threadState(oldTurn.threadId());
     assertTrue(oldBefore.threadWakeVersion() > 0);
@@ -271,17 +280,22 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     ThreadState newBefore;
     try {
       assertTrue(entered.await(10, TimeUnit.SECONDS), "Dispatcher barrier did not start");
-      mvc.perform(
-              delete(memberPath(oldTurn.spaceId(), oldTurn.memberId()))
-                  .cookie(adminCookie)
-                  .header("Origin", ORIGIN))
-          .andExpect(status().isOk());
-      assertMembershipRemoved(oldTurn);
-      chatSpaces.putMember(
-          WebAccountTestFixture.adminUserId(jdbc),
-          oldTurn.spaceId(),
-          oldTurn.memberId(),
-          Role.MEMBER);
+      UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+      switch (revocation) {
+        case MEMBER -> {
+          mvc.perform(
+                  delete(memberPath(oldTurn.spaceId(), oldTurn.memberId()))
+                      .cookie(adminCookie)
+                      .header("Origin", ORIGIN))
+              .andExpect(status().isOk());
+          assertMembershipRemoved(oldTurn);
+          chatSpaces.putMember(owner, oldTurn.spaceId(), oldTurn.memberId(), Role.MEMBER);
+        }
+        case ENVIRONMENT_SHARE -> {
+          chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+          chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+        }
+      }
       newTurn =
           acceptSessionTurn(
               oldTurn.spaceId(), oldTurn.memberId(), oldTurn.memberCookie(), oldTurn.agentId());
