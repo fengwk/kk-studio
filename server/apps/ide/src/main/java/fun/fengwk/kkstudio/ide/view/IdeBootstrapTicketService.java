@@ -106,8 +106,4 @@ public class IdeBootstrapTicketService {
                 && binding.viewId().equals(viewId)
                 && binding.bindingEpoch() < currentBindingEpoch);
   }
-
-  int pendingCount() {
-    return store.pendingCount();
-  }
 }

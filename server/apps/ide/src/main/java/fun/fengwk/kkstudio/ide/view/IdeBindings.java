@@ -237,15 +237,6 @@ final class IdeBindings {
     }
   }
 
-  int trackedUserBindingCount() {
-    lock.lock();
-    try {
-      return userBindings.size();
-    } finally {
-      lock.unlock();
-    }
-  }
-
   private void retainSnapshot(EnvironmentId environmentId) {
     lock.lock();
     try {

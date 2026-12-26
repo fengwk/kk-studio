@@ -77,16 +77,6 @@ public sealed interface EnvironmentIdeOpenViewDTO {
       @Nullable String directory,
       @Nullable String chatSpaceId)
       implements EnvironmentIdeOpenViewDTO {
-    public Create(
-        String browserSessionId,
-        String eventNodeId,
-        String connectionId,
-        String claimId,
-        String intentRevision,
-        @Nullable String directory) {
-      this(browserSessionId, eventNodeId, connectionId, claimId, intentRevision, directory, null);
-    }
-
     @Override
     public IdeOpenIntent toIntent() {
       return new IdeOpenIntent.Create(directory);
@@ -103,25 +93,6 @@ public sealed interface EnvironmentIdeOpenViewDTO {
       @JsonProperty(required = true) String expectedBindingEpoch,
       @Nullable String chatSpaceId)
       implements EnvironmentIdeOpenViewDTO {
-    public Resume(
-        String browserSessionId,
-        String eventNodeId,
-        String connectionId,
-        String claimId,
-        String intentRevision,
-        String expectedDaemonInstanceId,
-        String expectedBindingEpoch) {
-      this(
-          browserSessionId,
-          eventNodeId,
-          connectionId,
-          claimId,
-          intentRevision,
-          expectedDaemonInstanceId,
-          expectedBindingEpoch,
-          null);
-    }
-
     @Override
     public IdeOpenIntent toIntent() {
       return new IdeOpenIntent.Resume(
@@ -147,31 +118,6 @@ public sealed interface EnvironmentIdeOpenViewDTO {
           @Nullable String expectedBindingEpoch,
       @Nullable String chatSpaceId)
       implements EnvironmentIdeOpenViewDTO {
-    public Recover(
-        String browserSessionId,
-        String eventNodeId,
-        String connectionId,
-        String claimId,
-        String intentRevision,
-        String originalClaimId,
-        String originalEventNodeId,
-        String originalConnectionId,
-        @Nullable String expectedDaemonInstanceId,
-        @Nullable String expectedBindingEpoch) {
-      this(
-          browserSessionId,
-          eventNodeId,
-          connectionId,
-          claimId,
-          intentRevision,
-          originalClaimId,
-          originalEventNodeId,
-          originalConnectionId,
-          expectedDaemonInstanceId,
-          expectedBindingEpoch,
-          null);
-    }
-
     public Recover {
       if (expectedBindingEpoch != null && expectedDaemonInstanceId == null) {
         throw new IllegalArgumentException("expected instance is required with an epoch");

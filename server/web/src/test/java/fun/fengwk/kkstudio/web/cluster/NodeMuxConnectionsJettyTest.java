@@ -294,7 +294,8 @@ class NodeMuxConnectionsJettyTest {
                   firstClaim,
                   "1",
                   daemonId.toString(),
-                  "7"),
+                  "7",
+                  null),
               principal,
               digest,
               studioOrigin,
@@ -1282,7 +1283,8 @@ class NodeMuxConnectionsJettyTest {
         connectionId.toString(),
         claimId,
         "1",
-        directory);
+        directory,
+        null);
   }
 
   private static long countAction(List<IdeCommand> commands, IdeAction action) {

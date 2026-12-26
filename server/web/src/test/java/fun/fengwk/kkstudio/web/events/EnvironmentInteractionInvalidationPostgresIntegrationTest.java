@@ -35,10 +35,12 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
     List<Signal> interactionSignals = new CopyOnWriteArrayList<>();
     List<Signal> environmentSignals = new CopyOnWriteArrayList<>();
     Subscription interactionSubscription =
-        hub.subscribe(new ResourceKey(ResourceKind.INTERACTIONS, null), interactionSignals::add);
+        hub.subscribe(
+            new ResourceKey(ResourceKind.INTERACTIONS, null), interactionSignals::add, null);
     interactionSubscription.activate();
     try (Subscription environmentSubscription =
-        hub.subscribe(new ResourceKey(ResourceKind.ENVIRONMENTS, null), environmentSignals::add)) {
+        hub.subscribe(
+            new ResourceKey(ResourceKind.ENVIRONMENTS, null), environmentSignals::add, null)) {
       environmentSubscription.activate();
 
       UUID environmentId = UUID.randomUUID();

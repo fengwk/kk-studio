@@ -205,4 +205,19 @@ public final class IdeDataHeaderPolicy {
       response.sendError(status);
     }
   }
+
+  /** 响应体转发失败：未提交时返回错误状态；已提交时上抛异常由容器中断连接，避免截断响应被正常结束。 */
+  static void transferFailed(HttpServletResponse response, int errorStatus, Exception error)
+      throws IOException {
+    if (error instanceof InterruptedException) {
+      Thread.currentThread().interrupt();
+    }
+    if (response.isCommitted()) {
+      if (error instanceof IOException ioError) {
+        throw ioError;
+      }
+      throw new IOException("IDE response transfer failed", error);
+    }
+    sendError(response, errorStatus);
+  }
 }

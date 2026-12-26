@@ -59,7 +59,7 @@ export function utf8ByteLength(value: string): number {
 
 const MAX_IDE_DIRECTORY_CODE_POINTS = 4096
 
-/** 与服务端 IdeInputs.requireDirectory 对齐：非空白、合法 Unicode、最多 4096 码点、无 C0/DEL/C1 控制字符。 */
+/** 与服务端 IdeOpenIntent.requireDirectory 对齐：非空白、合法 Unicode、最多 4096 码点、无 C0/DEL/C1 控制字符。 */
 export function isValidIdeDirectory(value: unknown): value is string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     return false

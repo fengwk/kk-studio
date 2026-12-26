@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
 
 import java.util.HashSet;
 import java.util.Objects;
@@ -106,13 +107,18 @@ public sealed interface IdeOpenIntent
     }
   }
 
-  /** 目录：null 表示未指定；非 null 必须非空白、不超过 4096 个码点且不含控制字符（C0、DEL 与 C1）。 */
+  /** 目录：null 表示未指定；非 null 必须非空白、合法 Unicode、不超过 4096 个码点且不含控制字符（C0、DEL 与 C1）。 */
   static String requireDirectory(String value) {
     if (value == null) {
       return null;
     }
     if (value.isBlank()) {
       throw DomainException.validation("environment", "directory must not be blank when present");
+    }
+    try {
+      ResourceRef.utf8Length(value, "directory");
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation("environment", "directory must be valid Unicode", error);
     }
     if (value.codePointCount(0, value.length()) > 4096) {
       throw DomainException.validation("environment", "directory exceeds 4096 characters");

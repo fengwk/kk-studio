@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.web.events;
 
+import lombok.extern.slf4j.Slf4j;
+
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
 
@@ -19,6 +21,7 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 
 /** Serializes authoritative projections per Thread and shares each multi-cursor read. */
+@Slf4j
 final class ThreadSnapshotPublisher {
 
   private final Executor executor;
@@ -81,6 +84,10 @@ final class ThreadSnapshotPublisher {
       try {
         executor.execute(this::projectUntilClean);
       } catch (RuntimeException rejected) {
+        log.warn(
+            "thread snapshot submit failed; threadId={}; errorType={}",
+            threadId,
+            rejected.getClass().getSimpleName());
         List<Subscriber> batch;
         synchronized (states) {
           running = false;
@@ -129,6 +136,10 @@ final class ThreadSnapshotPublisher {
             snapshotsByCursor.put(cursors.get(i), snapshots.get(i));
           }
         } catch (RuntimeException failure) {
+          log.warn(
+              "thread snapshot projection failed; threadId={}; errorType={}",
+              threadId,
+              failure.getClass().getSimpleName());
           synchronized (states) {
             running = false;
             projecting = false;
@@ -142,6 +153,10 @@ final class ThreadSnapshotPublisher {
         try {
           scheduleFreshness(snapshots, projectionStartedAt);
         } catch (RuntimeException schedulingFailure) {
+          log.warn(
+              "thread snapshot freshness schedule failed; threadId={}; errorType={}",
+              threadId,
+              schedulingFailure.getClass().getSimpleName());
           synchronized (states) {
             running = false;
             projecting = false;
@@ -173,10 +188,17 @@ final class ThreadSnapshotPublisher {
               }
             }
           } catch (RuntimeException deliveryFailure) {
+            log.warn(
+                "thread snapshot delivery failed; threadId={}; errorType={}",
+                threadId,
+                deliveryFailure.getClass().getSimpleName());
             try {
               subscriber.onFailure.run();
-            } catch (RuntimeException ignored) {
-              // One failed connection must not prevent other subscribers from receiving the batch.
+            } catch (RuntimeException callbackFailure) {
+              log.warn(
+                  "thread snapshot failure callback failed; threadId={}; errorType={}",
+                  threadId,
+                  callbackFailure.getClass().getSimpleName());
             }
           }
         }
@@ -222,8 +244,11 @@ final class ThreadSnapshotPublisher {
         }
         try {
           subscriber.onFailure.run();
-        } catch (RuntimeException ignored) {
-          // Failure callbacks are isolated; later real requests can still proceed.
+        } catch (RuntimeException callbackFailure) {
+          log.warn(
+              "thread snapshot failure callback failed; threadId={}; errorType={}",
+              threadId,
+              callbackFailure.getClass().getSimpleName());
         }
       }
       boolean submitAgain = false;

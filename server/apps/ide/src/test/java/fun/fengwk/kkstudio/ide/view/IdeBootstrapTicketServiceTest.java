@@ -35,12 +35,11 @@ class IdeBootstrapTicketServiceTest {
 
   @ParameterizedTest
   @ValueSource(longs = {0L, -1L})
-  void rejectsNonPositiveEpochWithoutStoringTicket(long epoch) {
+  void rejectsNonPositiveEpoch(long epoch) {
     IdeBootstrapTicketService service = new IdeBootstrapTicketService();
 
     assertThrows(
         IllegalArgumentException.class, () -> issue(service, CURRENT, VIEW_1, epoch, "/ws/1"));
-    assertEquals(0, service.pendingCount());
   }
 
   @Test

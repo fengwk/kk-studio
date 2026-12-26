@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -119,7 +120,7 @@ class IdeViewServiceTest {
   void setUp() {
     transport = new FakeTransport();
     browserUse = new FakeBrowserUse();
-    tickets = new IdeBootstrapTicketService();
+    tickets = spy(new IdeBootstrapTicketService());
     snapshots = new IdeViewSnapshotStore(transport);
     chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
@@ -361,7 +362,7 @@ class IdeViewServiceTest {
     assertTrue(dto.getEntryUrl().contains("?token="));
     assertFalse(dto.isRequiresResume());
     assertNotNull(dto.getEntryExpiresAt());
-    assertEquals(1, tickets.pendingCount());
+    assertOneTicketIssued();
 
     IdeCommand command = transport.commands.get(0);
     assertEquals(IdeAction.OPEN_VIEW, command.getAction());
@@ -444,7 +445,7 @@ class IdeViewServiceTest {
     assertFalse(dto.isRequiresResume());
     assertNotNull(dto.getEntryUrl());
     assertNotNull(dto.getEntryExpiresAt());
-    assertEquals(1, tickets.pendingCount());
+    assertOneTicketIssued();
   }
 
   /** 旧 epoch 尚未变化并不能证明在途 resume 没有执行。 */
@@ -460,7 +461,7 @@ class IdeViewServiceTest {
 
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
     assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
@@ -476,7 +477,7 @@ class IdeViewServiceTest {
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
     assertEquals(1, browserUse.admissions.size());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
@@ -551,7 +552,8 @@ class IdeViewServiceTest {
             EVENT_NODE.toString(),
             CONNECTION.toString(),
             DAEMON_INSTANCE,
-            "7");
+            "7",
+            null);
 
     EnvironmentIdeViewDTO dto = openView(VIEW.toString(), request, PRINCIPAL);
 
@@ -561,7 +563,7 @@ class IdeViewServiceTest {
     assertEquals(CONNECTION.toString(), dto.getConnectionId());
     assertNull(dto.getEntryUrl());
     assertNull(dto.getEntryExpiresAt());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
@@ -574,7 +576,7 @@ class IdeViewServiceTest {
     assertNull(dto.getDirectory());
     assertEquals("/daemon/ws", dto.getWorkspacePath());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
-    assertEquals(1, tickets.pendingCount());
+    assertOneTicketIssued();
   }
 
   /** workspacePath 与 epoch 是绑定必备事实：零根只能用空目录表示，不能用缺失 workspace 表示。 */
@@ -588,7 +590,7 @@ class IdeViewServiceTest {
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("IDE_PROTOCOL_ERROR", error.reason());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
@@ -681,7 +683,7 @@ class IdeViewServiceTest {
             .code());
 
     assertEquals(before, transport.commands.size());
-    assertEquals(1, tickets.pendingCount());
+    assertOneTicketIssued();
   }
 
   @Test
@@ -693,7 +695,7 @@ class IdeViewServiceTest {
 
     assertEquals(7L, dto.getBindingEpoch());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
-    assertEquals(1, tickets.pendingCount());
+    assertOneTicketIssued();
   }
 
   @Test
@@ -721,7 +723,7 @@ class IdeViewServiceTest {
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
@@ -982,7 +984,7 @@ class IdeViewServiceTest {
   @Test
   void boundCommandsCarryBrowserSessionAndEpochAndCloseRevokesTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeViewBindingDTO binding = binding(7L);
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
     service.collapseMobile(ENV, VIEW.toString(), binding, PRINCIPAL);
@@ -1003,19 +1005,19 @@ class IdeViewServiceTest {
     assertEquals(7L, closed.getBindingEpoch());
     assertEquals(DAEMON_INSTANCE, closed.getExpectedDaemonInstanceId());
     verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
-    assertEquals(0, tickets.pendingCount());
+    assertTrue(tickets.consume(entryToken(opened)).isEmpty());
   }
 
   @Test
   void listManagedWindowsRevokesReplacedEpochTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    assertEquals(1, tickets.pendingCount());
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    assertOneTicketIssued();
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
     assertTrue(service.listManagedWindows(ENV, USER_ID).isEmpty());
     assertEquals(8L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
-    assertEquals(0, tickets.pendingCount());
+    assertTrue(tickets.consume(entryToken(opened)).isEmpty());
   }
 
   @Test
@@ -1099,7 +1101,7 @@ class IdeViewServiceTest {
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
     assertEquals(2, transport.abandoned.get());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
@@ -1189,7 +1191,7 @@ class IdeViewServiceTest {
   @Test
   void cancelledCloseKeepsBindingAndReason() {
     transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeCloseViewDTO close = closeRequest(false);
     transport.replies.add(
         IdeResult.newBuilder().setOk(false).setCode("CANCELLED").setMessage("cancelled").build());
@@ -1201,14 +1203,16 @@ class IdeViewServiceTest {
     assertEquals("IDE_CLOSE_CANCELLED", error.reason());
     assertEquals("validation", error.code().code());
     assertTrue(snapshot().find(VIEW).isPresent());
-    assertEquals(1, tickets.pendingCount(), "a cancelled close keeps the current entry ticket");
+    assertTrue(
+        tickets.consume(entryToken(opened)).isPresent(),
+        "a cancelled close keeps the current entry ticket");
   }
 
   /** 目录切换被用户取消：只映射为可重试的 validation，绑定、入口票据与租约来源快照都不变，同一 epoch 仍可重试。 */
   @Test
   void cancelledChangeDirectoryKeepsBindingTicketsAndLeaseSnapshot() {
     transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -1229,7 +1233,9 @@ class IdeViewServiceTest {
     assertEquals("IDE_CLOSE_CANCELLED", error.reason());
     assertEquals("validation", error.code().code());
     assertEquals("/daemon/dir", snapshot().find(VIEW).orElseThrow().directory());
-    assertEquals(1, tickets.pendingCount(), "a cancelled change keeps the current entry ticket");
+    assertTrue(
+        tickets.consume(entryToken(opened)).isPresent(),
+        "a cancelled change keeps the current entry ticket");
 
     // 续租读取的权威快照仍包含同一 epoch 的 OPEN 视图，旧目录没有被取消结果修改。
     transport.replies.add(snapshot(5L, summary(7L, CLAIM, "/daemon/dir")));
@@ -1266,17 +1272,16 @@ class IdeViewServiceTest {
 
     assertEquals("STALE_BINDING", error.reason());
     assertTrue(transport.commands.isEmpty());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
     assertEquals(1, browserUse.admissions.size());
   }
 
   @Test
   void missingIntentDoesNotDeleteExistingViewOrDispatchWriteCommand() {
     transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     int before = transport.commands.size();
     assertTrue(snapshot().find(VIEW).isPresent());
-    assertEquals(1, tickets.pendingCount());
 
     browserUse.matched = false;
     DomainException error =
@@ -1287,7 +1292,7 @@ class IdeViewServiceTest {
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(before, transport.commands.size());
     assertTrue(snapshot().find(VIEW).isPresent());
-    assertEquals(1, tickets.pendingCount());
+    assertTrue(tickets.consume(entryToken(opened)).isPresent());
   }
 
   @Test
@@ -1300,7 +1305,7 @@ class IdeViewServiceTest {
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
     assertTrue(snapshotIfPresent().isEmpty());
   }
 
@@ -1316,13 +1321,13 @@ class IdeViewServiceTest {
 
     assertEquals("VIEW_GONE", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-    assertEquals(0, tickets.pendingCount());
+    assertNoTicketIssued();
   }
 
   @Test
   void closeViewGoneRevokesExactBindingTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(
         IdeResult.newBuilder().setOk(false).setCode("VIEW_GONE").setMessage("gone").build());
 
@@ -1333,7 +1338,7 @@ class IdeViewServiceTest {
 
     assertEquals("VIEW_GONE", error.reason());
     verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
-    assertEquals(0, tickets.pendingCount());
+    assertTrue(tickets.consume(entryToken(opened)).isEmpty());
   }
 
   @Test
@@ -1454,7 +1459,6 @@ class IdeViewServiceTest {
         opened.toBuilder().setViewId(unknownViewId.toString()).setBindingEpoch(8L).build();
     transport.replies.add(snapshot(9L, opened, unknown));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    int ticketCount = tickets.pendingCount();
     IdeViewSummary deferred =
         opened.toBuilder().setDirectory("C:\\private\\project\\").setReleaseDeferred(true).build();
     transport.replies.add(snapshot(10L, deferred, unknown));
@@ -1465,7 +1469,7 @@ class IdeViewServiceTest {
         service.listManagedWindows(ENV, USER_ID));
     transport.replies.add(snapshot(10L, deferred, unknown));
     assertTrue(service.listManagedWindows(ENV, otherUser).isEmpty());
-    assertEquals(ticketCount, tickets.pendingCount());
+    assertOneTicketIssued();
     IdeViewSummary replacement =
         unknown.toBuilder().setViewId(VIEW.toString()).setBindingEpoch(11L).build();
     transport.replies.add(snapshot(12L, replacement, unknown));
@@ -1497,10 +1501,10 @@ class IdeViewServiceTest {
         assertThrows(
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
     assertEquals("IDE_CAPACITY_EXCEEDED", rejectedCreate.reason());
-    assertEquals(0, service.trackedUserBindingCount());
+    DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
+    assertNull(service.boundUser(identity, VIEW, 7L));
 
     // 切主后本地没有归属，事件节点上的原连接仍认证为 PRINCIPAL。
-    DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
     browserUse.authenticatedOwner = USER_ID;
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
     DomainException foreignResume =
@@ -1508,14 +1512,13 @@ class IdeViewServiceTest {
             DomainException.class,
             () -> openView(VIEW.toString(), resumeRequest(DAEMON_INSTANCE, "7"), otherPrincipal));
     assertEquals("RESOURCE_NOT_FOUND", foreignResume.reason());
-    assertEquals(0, service.trackedUserBindingCount());
+    assertNull(service.boundUser(identity, VIEW, 7L));
 
     // Only the matching authenticated user can confirm the binding after owner failover.
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
     browserUse.admissionDecision = IdeOpenAdmission.Decision.REPLAY;
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     browserUse.admissionDecision = IdeOpenAdmission.Decision.FIRST;
-    assertEquals(1, service.trackedUserBindingCount());
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
     List<EnvironmentIdeManagedWindowDTO> recoveredWindows =
@@ -1547,14 +1550,14 @@ class IdeViewServiceTest {
     transport.replies.add(snapshot(6L, resumedSummary));
     EnvironmentIdeViewDTO resumed = openView(VIEW.toString(), ownerResume, PRINCIPAL);
     assertEquals(8L, resumed.getBindingEpoch());
-    assertEquals(1, service.trackedUserBindingCount());
+    assertEquals(USER_ID, service.boundUser(identity, VIEW, 8L));
 
     // 3. 关闭视图后快照不再包含该 view -> userBindings 自动清零。
     EnvironmentIdeCloseViewDTO close = closeRequest(true);
     close.setBindingEpoch(8L);
     transport.replies.add(snapshot(7L));
     service.closeView(ENV, VIEW.toString(), close, PRINCIPAL);
-    assertEquals(0, service.trackedUserBindingCount());
+    assertNull(service.boundUser(identity, VIEW, 8L));
   }
 
   /** 缺少原连接的认证证据，或核验失败时，同一 tab 也不能认领旧视图。 */
@@ -1580,8 +1583,9 @@ class IdeViewServiceTest {
                 DomainException.class,
                 () -> service.collapseMobile(ENV, VIEW.toString(), binding(7L), PRINCIPAL))
             .reason());
-    assertEquals(0, service.trackedUserBindingCount());
-    assertEquals(0, tickets.pendingCount());
+    DaemonConnectionIdentity identity = transport.connectionIdentity(ENV).orElseThrow();
+    assertNull(service.boundUser(identity, VIEW, 7L));
+    assertNoTicketIssued();
     assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
 
     // 新建独立视图无需认领或删除旧视图。
@@ -1591,7 +1595,6 @@ class IdeViewServiceTest {
     transport.replies.add(snapshot(6L, summary(7L, CLAIM), fresh));
     assertEquals(
         freshViewId.toString(), openView(freshViewId.toString(), create, PRINCIPAL).getViewId());
-    DaemonConnectionIdentity identity = transport.connectionIdentity(ENV).orElseThrow();
     assertNull(service.boundUser(identity, VIEW, 7L));
     assertTrue(snapshot().find(VIEW).isPresent());
   }
@@ -1628,6 +1631,20 @@ class IdeViewServiceTest {
     transport.replies.add(snapshot(7L, summary(7L, CLAIM)));
   }
 
+  private void assertNoTicketIssued() {
+    verify(tickets, never())
+        .issue(any(), any(), anyLong(), any(), any(), any(), any(), any(), any());
+  }
+
+  private void assertOneTicketIssued() {
+    verify(tickets, times(1))
+        .issue(any(), any(), anyLong(), any(), any(), any(), any(), any(), any());
+  }
+
+  private static String entryToken(EnvironmentIdeViewDTO dto) {
+    return dto.getEntryUrl().substring(dto.getEntryUrl().indexOf("token=") + 6);
+  }
+
   private List<IdeAction> actions() {
     return transport.commands.stream().map(IdeCommand::getAction).toList();
   }
@@ -1639,7 +1656,8 @@ class IdeViewServiceTest {
         CONNECTION.toString(),
         CLAIM.toString(),
         "4",
-        directory);
+        directory,
+        null);
   }
 
   private EnvironmentIdeOpenViewDTO resumeRequest(
@@ -1666,7 +1684,8 @@ class IdeViewServiceTest {
         EVENT_NODE.toString(),
         CONNECTION.toString(),
         expectedDaemonInstanceId,
-        expectedEpoch);
+        expectedEpoch,
+        null);
   }
 
   private static EnvironmentIdeOpenViewDTO resumeRequest(
@@ -1684,7 +1703,8 @@ class IdeViewServiceTest {
         claimId.toString(),
         intentRevision,
         expectedDaemonInstanceId,
-        expectedEpoch);
+        expectedEpoch,
+        null);
   }
 
   private static EnvironmentIdeViewBindingDTO binding(long epoch) {

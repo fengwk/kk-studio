@@ -285,7 +285,6 @@ class ThreadSnapshotHubIntegrationTest {
         capacity,
         publisher,
         ignored -> {},
-        ignored -> {},
         new ChatSpaceNotifications(),
         threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }

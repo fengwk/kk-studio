@@ -161,27 +161,28 @@ class IdeSnapshotsTest {
 
   @Test
   void replacedEpochTicketIsRevokedWhileTheCurrentEpochTicketSurvives() {
-    tickets.issue(
-        IDENTITY,
-        VIEW.toString(),
-        7L,
-        "/ws",
-        USER_ID,
-        null,
-        new StudioSessionDigest("a".repeat(64)),
-        "https://studio.example.com",
-        "https://ide.example.com");
-    tickets.issue(
-        IDENTITY,
-        VIEW.toString(),
-        8L,
-        "/ws",
-        USER_ID,
-        null,
-        new StudioSessionDigest("a".repeat(64)),
-        "https://studio.example.com",
-        "https://ide.example.com");
-    assertEquals(2, tickets.pendingCount());
+    String oldEpochTicket =
+        tickets.issue(
+            IDENTITY,
+            VIEW.toString(),
+            7L,
+            "/ws",
+            USER_ID,
+            null,
+            new StudioSessionDigest("a".repeat(64)),
+            "https://studio.example.com",
+            "https://ide.example.com");
+    String currentEpochTicket =
+        tickets.issue(
+            IDENTITY,
+            VIEW.toString(),
+            8L,
+            "/ws",
+            USER_ID,
+            null,
+            new StudioSessionDigest("a".repeat(64)),
+            "https://studio.example.com",
+            "https://ide.example.com");
 
     transport.replies.add(snapshot(1L, summary(7L, "/dir")));
     snapshots.refresh(ENV, IDENTITY);
@@ -189,7 +190,8 @@ class IdeSnapshotsTest {
     snapshots.refresh(ENV, IDENTITY);
 
     // 只有被替换的旧 epoch 被撤销；已接受的当前 epoch 票据不被更早快照的清理删除。
-    assertEquals(1, tickets.pendingCount());
+    assertTrue(tickets.consume(oldEpochTicket).isEmpty());
+    assertTrue(tickets.consume(currentEpochTicket).isPresent());
   }
 
   @Test

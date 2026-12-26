@@ -276,7 +276,7 @@ class IdeOwnerRouterTest {
 
   private static EnvironmentIdeOpenViewDTO openViewRequest() {
     return new EnvironmentIdeOpenViewDTO.Create(
-        BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project");
+        BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project", null);
   }
 
   private static final class StubRegistry extends EnvironmentOwnerRoutes {

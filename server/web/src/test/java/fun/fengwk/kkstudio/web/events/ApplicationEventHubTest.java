@@ -16,9 +16,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
@@ -97,7 +102,6 @@ class ApplicationEventHubTest {
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
-            ignored -> {},
             spaces,
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
@@ -123,13 +127,13 @@ class ApplicationEventHubTest {
               return subscribed(() -> {});
             });
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_TREE_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_TREE_KEY, received::add, null);
     subscription.activate();
 
     consumer.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
     consumer.get().accept(new NotificationInvalidationSource.Event.Resync());
     List<Signal> otherPane = new ArrayList<>();
-    Subscription other = hub.subscribe(THREAD_TREE_KEY, otherPane::add);
+    Subscription other = hub.subscribe(THREAD_TREE_KEY, otherPane::add, null);
     other.activate();
     assertTrue(hub.requestThreadTreeSnapshot(subscription));
     assertTrue(otherPane.isEmpty());
@@ -146,7 +150,7 @@ class ApplicationEventHubTest {
 
   @Test
   void firstThreadSubscribeEstablishesSnapshotAndRealtimeUpstreams() {
-    Subscription subscription = hub.subscribe(THREAD_KEY, sink());
+    Subscription subscription = hub.subscribe(THREAD_KEY, sink(), null);
 
     assertEquals(THREAD_KEY, subscription.resource());
     verify(threadSnapshotSource).subscribe(any(UUID.class), any());
@@ -160,8 +164,8 @@ class ApplicationEventHubTest {
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(snapshotHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
 
-    Subscription first = hub.subscribe(THREAD_KEY, sink());
-    Subscription second = hub.subscribe(THREAD_KEY, sink());
+    Subscription first = hub.subscribe(THREAD_KEY, sink(), null);
+    Subscription second = hub.subscribe(THREAD_KEY, sink(), null);
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
     verify(realtimeSource, times(1)).subscribe(any(), any(), any());
     verify(realtimeSubscriptions, times(1)).register(any(), any());
@@ -181,8 +185,8 @@ class ApplicationEventHubTest {
   @Test
   void closingHubUnregistersEveryLiveThreadSubscription() {
     UUID otherThread = new UUID(0L, 9L);
-    hub.subscribe(THREAD_KEY, sink());
-    hub.subscribe(new ResourceKey(ResourceKind.THREAD, otherThread), sink());
+    hub.subscribe(THREAD_KEY, sink(), null);
+    hub.subscribe(new ResourceKey(ResourceKind.THREAD, otherThread), sink(), null);
 
     hub.close();
 
@@ -205,7 +209,8 @@ class ApplicationEventHubTest {
         .register(any(), any());
     List<Signal> signals = new ArrayList<>();
 
-    Subscription subscription = assertDoesNotThrow(() -> hub.subscribe(THREAD_KEY, signals::add));
+    Subscription subscription =
+        assertDoesNotThrow(() -> hub.subscribe(THREAD_KEY, signals::add, null));
     RealtimeEvent event = modelDelta("local");
     realtimeConsumer.get().accept(event);
     subscription.activate();
@@ -218,7 +223,7 @@ class ApplicationEventHubTest {
   @Test
   void renewalResyncCallbackFansOutToThreadSubscribers() {
     List<Signal> signals = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, signals::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, signals::add, null);
     subscription.activate();
     ArgumentCaptor<Runnable> resync = ArgumentCaptor.forClass(Runnable.class);
     verify(realtimeSubscriptions).register(any(), resync.capture());
@@ -234,7 +239,7 @@ class ApplicationEventHubTest {
     doThrow(new IllegalStateException("database unavailable"))
         .when(realtimeSubscriptions)
         .unregister(any(), any());
-    Subscription subscription = hub.subscribe(THREAD_KEY, sink());
+    Subscription subscription = hub.subscribe(THREAD_KEY, sink(), null);
 
     assertDoesNotThrow(subscription::close);
   }
@@ -249,7 +254,7 @@ class ApplicationEventHubTest {
               return (AutoCloseable) () -> {};
             });
     List<Signal> signals = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, signals::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, signals::add, null);
 
     RealtimeEvent event = modelDelta("before activate");
     realtimeConsumer.get().accept(event);
@@ -269,7 +274,7 @@ class ApplicationEventHubTest {
               return (AutoCloseable) () -> {};
             });
     List<Signal> signals = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, signals::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, signals::add, null);
     subscription.activate();
 
     assertEquals(THREAD_KEY, subscription.resource());
@@ -292,8 +297,8 @@ class ApplicationEventHubTest {
 
     List<Signal> first = new ArrayList<>();
     List<Signal> second = new ArrayList<>();
-    Subscription firstSub = hub.subscribe(THREAD_KEY, first::add);
-    Subscription secondSub = hub.subscribe(THREAD_KEY, second::add);
+    Subscription firstSub = hub.subscribe(THREAD_KEY, first::add, null);
+    Subscription secondSub = hub.subscribe(THREAD_KEY, second::add, null);
     firstSub.activate();
     secondSub.activate();
 
@@ -324,8 +329,8 @@ class ApplicationEventHubTest {
             });
     List<Signal> threadSignals = new ArrayList<>();
     List<Signal> spaceSignals = new ArrayList<>();
-    Subscription threadSub = hub.subscribe(THREAD_KEY, threadSignals::add);
-    Subscription spaceSub = hub.subscribe(CHAT_SPACE_KEY, spaceSignals::add);
+    Subscription threadSub = hub.subscribe(THREAD_KEY, threadSignals::add, null);
+    Subscription spaceSub = hub.subscribe(CHAT_SPACE_KEY, spaceSignals::add, null);
     threadSub.activate();
     spaceSub.activate();
 
@@ -360,7 +365,8 @@ class ApplicationEventHubTest {
                 Thread.currentThread().interrupt();
                 throw new AssertionError(error);
               }
-            });
+            },
+            null);
     subscription.activate();
     try (ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor()) {
       Future<?> delivery =
@@ -413,12 +419,11 @@ class ApplicationEventHubTest {
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
-            ignored -> {},
             new ChatSpaceNotifications(),
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     List<Signal> signals = new ArrayList<>();
 
-    Subscription subscription = treeHub.subscribe(THREAD_TREE_KEY, signals::add);
+    Subscription subscription = treeHub.subscribe(THREAD_TREE_KEY, signals::add, null);
     assertEquals(THREAD, subscribedKey.get());
     assertTrue(signals.isEmpty(), "the hint must wait until the subscription ACK is activated");
     subscription.activate();
@@ -457,9 +462,11 @@ class ApplicationEventHubTest {
     List<Signal> interactionSignals = new ArrayList<>();
     List<Signal> environmentSignals = new ArrayList<>();
     Subscription interactionsSub =
-        hub.subscribe(new ResourceKey(ResourceKind.INTERACTIONS, null), interactionSignals::add);
+        hub.subscribe(
+            new ResourceKey(ResourceKind.INTERACTIONS, null), interactionSignals::add, null);
     Subscription environmentsSub =
-        hub.subscribe(new ResourceKey(ResourceKind.ENVIRONMENTS, null), environmentSignals::add);
+        hub.subscribe(
+            new ResourceKey(ResourceKind.ENVIRONMENTS, null), environmentSignals::add, null);
     interactionsSub.activate();
     environmentsSub.activate();
 
@@ -489,7 +496,6 @@ class ApplicationEventHubTest {
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
-            ignored -> {},
             notifications,
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     List<Signal> spaceSignals = new ArrayList<>();
@@ -497,13 +503,13 @@ class ApplicationEventHubTest {
     List<Signal> treeSignals = new ArrayList<>();
     Subscription space =
         chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACE, spaceId), spaceSignals::add);
+            new ResourceKey(ResourceKind.CHAT_SPACE, spaceId), spaceSignals::add, null);
     Subscription list =
         chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACES, UUID.randomUUID()), listSignals::add);
+            new ResourceKey(ResourceKind.CHAT_SPACES, UUID.randomUUID()), listSignals::add, null);
     Subscription tree =
         chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACE_TREE, spaceId), treeSignals::add);
+            new ResourceKey(ResourceKind.CHAT_SPACE_TREE, spaceId), treeSignals::add, null);
     space.activate();
     list.activate();
     tree.activate();
@@ -529,8 +535,8 @@ class ApplicationEventHubTest {
     when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(handle));
 
     ResourceKey key = new ResourceKey(ResourceKind.INTERACTIONS, null);
-    Subscription first = hub.subscribe(key, sink());
-    Subscription second = hub.subscribe(key, sink());
+    Subscription first = hub.subscribe(key, sink(), null);
+    Subscription second = hub.subscribe(key, sink(), null);
     verify(interactionChangeSource, times(1)).subscribe(any(), any());
 
     first.close();
@@ -540,22 +546,62 @@ class ApplicationEventHubTest {
   }
 
   @Test
+  void upstreamCloseFailuresLogWarningsWithoutDetailAndReleaseOthers() {
+    when(threadSnapshotSource.subscribe(any(), any()))
+        .thenReturn(
+            () -> {
+              throw new IllegalArgumentException("sensitive-runnable-detail");
+            });
+    when(realtimeSource.subscribe(any(), any(), any()))
+        .thenReturn(
+            (AutoCloseable)
+                () -> {
+                  throw new IllegalStateException("sensitive-close-detail");
+                });
+    AtomicInteger environmentRelease = new AtomicInteger();
+    when(environmentChangeSource.subscribe(any(), any()))
+        .thenReturn(environmentRelease::incrementAndGet);
+    hub.subscribe(THREAD_KEY, sink(), null);
+
+    Logger logger = (Logger) LoggerFactory.getLogger(ApplicationEventHub.class);
+    ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      assertDoesNotThrow(hub::close);
+    } finally {
+      logger.detachAppender(logs);
+    }
+
+    assertEquals(1, environmentRelease.get());
+    List<ILoggingEvent> warnings =
+        logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+    assertEquals(2, warnings.size());
+    String allMessages =
+        logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList().toString();
+    assertTrue(allMessages.contains(THREAD.toString()), allMessages);
+    assertTrue(allMessages.contains("IllegalArgumentException"), allMessages);
+    assertTrue(allMessages.contains("IllegalStateException"), allMessages);
+    assertTrue(!allMessages.contains("sensitive"), allMessages);
+  }
+
+  @Test
   void unknownResourceFailsWithoutLeakingState() {
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenThrow(new IllegalArgumentException("unknown thread: " + THREAD));
-    assertThrows(IllegalArgumentException.class, () -> hub.subscribe(THREAD_KEY, sink()));
+    assertThrows(IllegalArgumentException.class, () -> hub.subscribe(THREAD_KEY, sink(), null));
 
     // 失败后状态干净：修复 source 后同资源可正常订阅。
     doReturn(subscribed(() -> {})).when(threadSnapshotSource).subscribe(any(), any());
-    Subscription subscription = hub.subscribe(THREAD_KEY, sink());
+    Subscription subscription = hub.subscribe(THREAD_KEY, sink(), null);
     assertEquals(THREAD_KEY, subscription.resource());
     subscription.close();
   }
 
   @Test
   void hubCloseReleasesEveryResourceUpstream() {
-    Subscription first = hub.subscribe(THREAD_KEY, sink());
-    hub.subscribe(CHAT_SPACE_KEY, sink());
+    Subscription first = hub.subscribe(THREAD_KEY, sink(), null);
+    hub.subscribe(CHAT_SPACE_KEY, sink(), null);
     hub.close();
     first.close(); // 关闭后释放是幂等的
   }
@@ -574,7 +620,7 @@ class ApplicationEventHubTest {
             });
 
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, null);
     assertEquals(THREAD_KEY, subscription.resource());
     assertTrue(received.isEmpty());
     subscription.activate();
@@ -594,7 +640,7 @@ class ApplicationEventHubTest {
             });
 
     List<Signal> live = Collections.synchronizedList(new ArrayList<>());
-    Subscription keep = hub.subscribe(THREAD_KEY, live::add);
+    Subscription keep = hub.subscribe(THREAD_KEY, live::add, null);
     keep.activate();
 
     int fanouts = 500;
@@ -609,7 +655,7 @@ class ApplicationEventHubTest {
               try {
                 start.await();
                 for (int i = 0; i < 250; i++) {
-                  Subscription subscription = hub.subscribe(THREAD_KEY, sink());
+                  Subscription subscription = hub.subscribe(THREAD_KEY, sink(), null);
                   subscription.close();
                 }
               } catch (InterruptedException error) {
@@ -667,7 +713,7 @@ class ApplicationEventHubTest {
         .when(threadSnapshotSource)
         .subscribe(any(), any());
 
-    Subscription first = hub.subscribe(THREAD_KEY, sink());
+    Subscription first = hub.subscribe(THREAD_KEY, sink(), null);
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
       Future<?> release =
@@ -683,7 +729,7 @@ class ApplicationEventHubTest {
           executor.submit(
               () -> {
                 subscribeTaskStarted.countDown();
-                return hub.subscribe(THREAD_KEY, sink());
+                return hub.subscribe(THREAD_KEY, sink(), null);
               });
       // 等 subscribe 任务已开始执行（其状态查找必然先于 release 放行后的 map 删除）。
       assertTrue(subscribeTaskStarted.await(5, TimeUnit.SECONDS), "subscribe task must start");
@@ -710,7 +756,7 @@ class ApplicationEventHubTest {
               return (AutoCloseable) () -> {};
             });
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, null);
     subscription.activate();
     subscription.close(); // 最后释放：上游关闭、state 淘汰并移出 map
 
@@ -737,13 +783,13 @@ class ApplicationEventHubTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> hub.subscribe(THREAD_KEY, sink()),
+        () -> hub.subscribe(THREAD_KEY, sink(), null),
         "establish failure must fail the subscribe");
 
     // 建立失败后旧 consumer 的迟到回调必须被丢弃（state 已 retired），不得泄漏到后续订阅。
     List<Signal> received = new ArrayList<>();
     staleConsumer.get().accept(modelDelta("stale"));
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, null);
     subscription.activate();
     assertTrue(
         received.isEmpty(),
@@ -787,7 +833,7 @@ class ApplicationEventHubTest {
                 () -> {
                   start.await();
                   try {
-                    accepted.add(hub.subscribe(key, sink()));
+                    accepted.add(hub.subscribe(key, sink(), null));
                   } catch (IllegalStateException ignored) {
                     // close 已设立边界：拒绝是正确结果。
                   }
@@ -811,7 +857,7 @@ class ApplicationEventHubTest {
           established.get(),
           closedUpstreams.get(),
           "every established upstream must be closed; none may survive hub close");
-      assertThrows(IllegalStateException.class, () -> hub.subscribe(THREAD_KEY, sink()));
+      assertThrows(IllegalStateException.class, () -> hub.subscribe(THREAD_KEY, sink(), null));
       assertEquals(
           established.get(),
           closedUpstreams.get(),
@@ -846,7 +892,7 @@ class ApplicationEventHubTest {
                   }
                 }));
 
-    hub.subscribe(THREAD_KEY, sink());
+    hub.subscribe(THREAD_KEY, sink(), null);
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
       Future<?> closing = executor.submit(hub::close);
@@ -855,7 +901,7 @@ class ApplicationEventHubTest {
       Future<?> subscribe =
           executor.submit(
               () -> {
-                hub.subscribe(CHAT_SPACE_KEY, sink());
+                hub.subscribe(CHAT_SPACE_KEY, sink(), null);
                 return null;
               });
       ExecutionException error =
@@ -884,7 +930,7 @@ class ApplicationEventHubTest {
               return (AutoCloseable) () -> {};
             });
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, null);
 
     realtimeConsumer.get().accept(modelDelta("before close")); // 激活前缓冲
     hub.close();
@@ -896,7 +942,7 @@ class ApplicationEventHubTest {
     subscription.close(); // 幂等
     hub.close(); // 幂等
 
-    assertThrows(IllegalStateException.class, () -> hub.subscribe(THREAD_KEY, sink()));
+    assertThrows(IllegalStateException.class, () -> hub.subscribe(THREAD_KEY, sink(), null));
   }
 
   @Test
@@ -910,7 +956,7 @@ class ApplicationEventHubTest {
               return (AutoCloseable) () -> {};
             });
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, null);
 
     for (int i = 1; i <= BUFFER_CAPACITY + 2; i++) {
       realtimeConsumer.get().accept(modelDelta(Integer.toString(i)));
@@ -940,7 +986,7 @@ class ApplicationEventHubTest {
             });
 
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, null);
     subscription.activate();
 
     assertEquals(List.of(new Signal.Resync()), received, "early overflow must fold to one resync");

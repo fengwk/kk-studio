@@ -170,7 +170,6 @@ class ClientWebSocketHandlerTest {
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
-            ignored -> {},
             chatSpaceNotifications,
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     browserUseRegistry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
@@ -1047,7 +1046,6 @@ class ClientWebSocketHandlerTest {
             environmentChangeSource,
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
-            ignored -> {},
             ignored -> {
               throw new IllegalArgumentException("private execution tree");
             },
@@ -1309,7 +1307,6 @@ class ClientWebSocketHandlerTest {
             environmentChangeSource,
             () -> DEFAULT_SENDER_CAPACITY,
             publisher,
-            ignored -> {},
             ignored -> {},
             new ChatSpaceNotifications(),
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
@@ -1862,7 +1859,6 @@ class ClientWebSocketHandlerTest {
         environmentChangeSource,
         () -> DEFAULT_SENDER_CAPACITY,
         publisher,
-        ignored -> {},
         ignored -> {},
         new ChatSpaceNotifications(),
         threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));

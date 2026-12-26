@@ -794,10 +794,6 @@ public class IdeViewService {
     return bindings.confirmUser(identity, view, userId, OwnerEvidence.VERIFIED);
   }
 
-  int trackedUserBindingCount() {
-    return bindings.trackedUserBindingCount();
-  }
-
   private static void requireSupportedAttachmentType(String value) {
     if (value == null || value.isBlank()) {
       throw DomainException.validation("attachment", "attachment media type is unsupported");

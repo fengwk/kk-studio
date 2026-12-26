@@ -178,7 +178,6 @@ final class ApplicationEventHub implements AutoCloseable {
   private final IntSupplier maxBufferedSignals;
   private final ThreadSnapshotPublisher threadSnapshotPublisher;
   private final Consumer<UUID> threadValidator;
-  private final Consumer<UUID> threadTreeValidator;
   private final ChatSpaceNotifications chatSpaceNotifications;
   private final Map<ResourceKey, ApplicationEventResourceState> resources =
       new ConcurrentHashMap<>();
@@ -204,7 +203,6 @@ final class ApplicationEventHub implements AutoCloseable {
       IntSupplier maxBufferedSignals,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<UUID> threadValidator,
-      Consumer<UUID> threadTreeValidator,
       ChatSpaceNotifications chatSpaceNotifications,
       Consumer<UUID> releaseRealtimeLease) {
     this.releaseRealtimeLease = Objects.requireNonNull(releaseRealtimeLease);
@@ -219,7 +217,6 @@ final class ApplicationEventHub implements AutoCloseable {
     this.threadSnapshotPublisher =
         Objects.requireNonNull(threadSnapshotPublisher, "threadSnapshotPublisher");
     this.threadValidator = Objects.requireNonNull(threadValidator, "threadValidator");
-    this.threadTreeValidator = Objects.requireNonNull(threadTreeValidator, "threadTreeValidator");
   }
 
   /**
@@ -231,21 +228,14 @@ final class ApplicationEventHub implements AutoCloseable {
    * @throws IllegalArgumentException 资源不存在
    * @throws IllegalStateException hub 已关闭
    */
-  Subscription subscribe(ResourceKey resource, Sink sink) {
-    return subscribe(resource, sink, null);
-  }
-
   Subscription subscribe(ResourceKey resource, Sink sink, UUID afterEntryId) {
     Objects.requireNonNull(resource, "resource");
     Objects.requireNonNull(sink, "sink");
     if (resource.kind() != ResourceKind.THREAD && afterEntryId != null) {
       throw new IllegalArgumentException("afterEntryId is only valid for threads");
     }
-    if (resource.kind() == ResourceKind.THREAD) {
+    if (resource.kind() == ResourceKind.THREAD || resource.kind() == ResourceKind.THREAD_TREE) {
       threadValidator.accept(resource.id());
-    }
-    if (resource.kind() == ResourceKind.THREAD_TREE) {
-      threadTreeValidator.accept(resource.id());
     }
     while (true) {
       ApplicationEventResourceState state;
@@ -587,7 +577,7 @@ final class ApplicationEventHub implements AutoCloseable {
     } finally {
       state.lock.unlock();
     }
-    closeQuietly(threadHandle);
+    closeQuietly(state.key, threadHandle);
     if (last) {
       closeUpstreams(state);
       unregisterRealtimeSubscription(state);
@@ -635,35 +625,43 @@ final class ApplicationEventHub implements AutoCloseable {
   }
 
   private static void closeUpstreams(ApplicationEventResourceState state) {
-    closeQuietly(state.threadSnapshotInvalidationRelease);
-    closeQuietly(state.threadEnvironmentInvalidationRelease);
+    closeQuietly(state.key, state.threadSnapshotInvalidationRelease);
+    closeQuietly(state.key, state.threadEnvironmentInvalidationRelease);
     for (ThreadSnapshotPublisher.Handle handle : state.threadSnapshotHandles.values()) {
-      closeQuietly(handle);
+      closeQuietly(state.key, handle);
     }
     state.threadSnapshotHandles.clear();
-    closeQuietly(state.realtimeHandle);
-    closeQuietly(state.invalidationRelease);
+    closeQuietly(state.key, state.realtimeHandle);
+    closeQuietly(state.key, state.invalidationRelease);
   }
 
-  private static void closeQuietly(AutoCloseable handle) {
+  private static void closeQuietly(ResourceKey resource, AutoCloseable handle) {
     if (handle == null) {
       return;
     }
     try {
       handle.close();
     } catch (Exception error) {
-      // 释放失败不影响其余订阅
+      log.warn(
+          "event upstream close failed; kind={}; resourceId={}; errorType={}",
+          resource.kind(),
+          resource.id(),
+          error.getClass().getSimpleName());
     }
   }
 
-  private static void closeQuietly(Runnable release) {
+  private static void closeQuietly(ResourceKey resource, Runnable release) {
     if (release == null) {
       return;
     }
     try {
       release.run();
     } catch (RuntimeException error) {
-      // 释放失败不影响其余订阅
+      log.warn(
+          "event upstream release failed; kind={}; resourceId={}; errorType={}",
+          resource.kind(),
+          resource.id(),
+          error.getClass().getSimpleName());
     }
   }
 }

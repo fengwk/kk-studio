@@ -295,9 +295,7 @@ public class IdeGatewayDataPlane {
           environmentId,
           viewId,
           error.getClass().getSimpleName());
-      if (!response.isCommitted()) {
-        IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_GATEWAY);
-      }
+      IdeDataHeaderPolicy.transferFailed(response, HttpServletResponse.SC_BAD_GATEWAY, error);
     } finally {
       pumpStopping.set(true);
       try {
@@ -421,29 +419,28 @@ public class IdeGatewayDataPlane {
     }
   }
 
-  /** 逐块转发 Daemon 响应体到浏览器；响应输出流由本方法打开并关闭。 */
+  /** 逐块转发 Daemon 响应体到浏览器；响应输出流由容器管理，失败时保持未关闭以便未提交的错误状态生效。 */
   private void copyResponseBody(
       EnvironmentIdeStream.Exchange exchange, HttpServletResponse response)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    try (OutputStream out = response.getOutputStream()) {
-      while (true) {
-        ByteBuffer chunk =
-            exchange
-                .read()
-                .toCompletableFuture()
-                .get(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-        if (chunk == null) {
-          break;
-        }
-        if (chunk.hasRemaining()) {
-          byte[] bytes = new byte[chunk.remaining()];
-          chunk.get(bytes);
-          out.write(bytes);
-          out.flush();
-        }
+    OutputStream out = response.getOutputStream();
+    while (true) {
+      ByteBuffer chunk =
+          exchange
+              .read()
+              .toCompletableFuture()
+              .get(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+      if (chunk == null) {
+        break;
       }
-      out.flush();
+      if (chunk.hasRemaining()) {
+        byte[] bytes = new byte[chunk.remaining()];
+        chunk.get(bytes);
+        out.write(bytes);
+        out.flush();
+      }
     }
+    out.flush();
   }
 
   private static IdeStreamOpen ideRequest(

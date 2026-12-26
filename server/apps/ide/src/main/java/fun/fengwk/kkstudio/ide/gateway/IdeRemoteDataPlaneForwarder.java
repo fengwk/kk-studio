@@ -155,17 +155,13 @@ public class IdeRemoteDataPlaneForwarder {
         }
       }
     } catch (Exception error) {
-      if (error instanceof InterruptedException) {
-        Thread.currentThread().interrupt();
-      }
       log.info(
           "remote IDE HTTP forwarding failed; environmentId={}; viewId={}; exception={}",
           environmentId,
           viewId,
           error.getClass().getSimpleName());
-      if (!response.isCommitted()) {
-        IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-      }
+      IdeDataHeaderPolicy.transferFailed(
+          response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, error);
     }
   }
 

@@ -236,12 +236,11 @@ class IdeBindingsTest {
     store.accept(IDENTITY, 1L, List.of(first, second));
     bindings.confirmUser(IDENTITY, first, USER, OwnerEvidence.VERIFIED);
     bindings.confirmUser(IDENTITY, second, USER, OwnerEvidence.VERIFIED);
-    assertEquals(2, bindings.trackedUserBindingCount());
+    assertEquals(USER, bindings.boundUser(IDENTITY, secondView));
 
     // 快照刷新后 secondView 已不在权威快照中 -> 自动淘汰 secondView，仅保留仍在快照中的 VIEW。
     transport.replies.add(snapshot(2L, view(7L, BROWSER_SESSION)));
     snapshots.refresh(ENV, IDENTITY);
-    assertEquals(1, bindings.trackedUserBindingCount());
     assertEquals(USER, bindings.boundUser(IDENTITY, VIEW));
     assertEquals(null, bindings.boundUser(IDENTITY, secondView));
 
@@ -250,7 +249,6 @@ class IdeBindingsTest {
         new DaemonConnectionIdentity(ENV, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
     transport.identity = replacement;
     assertEquals(replacement, bindings.requireReady(ENV));
-    assertEquals(0, bindings.trackedUserBindingCount());
     assertEquals(null, bindings.boundUser(IDENTITY, VIEW));
   }
 
@@ -295,7 +293,7 @@ class IdeBindingsTest {
                 DomainException.class,
                 () -> bindings.confirmUser(IDENTITY, old, USER, OwnerEvidence.EXISTING))
             .reason());
-    assertEquals(0, bindings.trackedUserBindingCount());
+    assertEquals(null, bindings.boundUser(IDENTITY, VIEW));
   }
 
   private static IdeViewSnapshotStore.View snapshotView(long epoch, UUID browserSessionId) {

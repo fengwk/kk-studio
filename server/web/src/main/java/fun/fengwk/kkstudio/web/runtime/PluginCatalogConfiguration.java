@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.web.runtime;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.convert.DurationStyle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
@@ -21,6 +19,9 @@ public class PluginCatalogConfiguration {
   /** 空闲实例回收周期；只操作内存，不执行目录或凭据数据库查询。 */
   static final Duration IDLE_REAP_INTERVAL = Duration.ofMinutes(1);
 
+  private static final int CACHE_MAX_ENTRIES = 128;
+  private static final Duration CACHE_IDLE_TIMEOUT = Duration.ofMinutes(5);
+
   /**
    * 唯一运行期所有者。
    *
@@ -31,15 +32,13 @@ public class PluginCatalogConfiguration {
   public PluginCatalogRuntime pluginCatalogRuntime(
       PluginRegistry registry,
       PluginConfigurationRepository repository,
-      PluginContextFactory contextFactory,
-      @Value("${kk-studio.plugins.cache.max-entries:128}") int maxEntries,
-      @Value("${kk-studio.plugins.cache.idle-timeout:PT5M}") String idleTimeout) {
+      PluginContextFactory contextFactory) {
     return new PluginCatalogRuntime(
         registry,
         repository,
         contextFactory::create,
-        maxEntries,
-        DurationStyle.detectAndParse(idleTimeout),
+        CACHE_MAX_ENTRIES,
+        CACHE_IDLE_TIMEOUT,
         Clock.systemUTC());
   }
 

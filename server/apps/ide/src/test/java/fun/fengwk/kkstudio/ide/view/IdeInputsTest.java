@@ -52,6 +52,14 @@ class IdeInputsTest {
   }
 
   @Test
+  void directoryRejectsUnpairedSurrogates() {
+    for (String invalid : List.of("/a\ud800", "/a\udc00", "\ud800a", "\ud83d\ude00\ud800")) {
+      assertValidation(
+          "directory must be valid Unicode", () -> IdeOpenIntent.requireDirectory(invalid));
+    }
+  }
+
+  @Test
   void epochAndViewIdKeepTheirValidationErrors() {
     assertEquals(7L, IdeInputs.requireEpoch(7L));
     assertValidation("bindingEpoch must be positive", () -> IdeInputs.requireEpoch(null));

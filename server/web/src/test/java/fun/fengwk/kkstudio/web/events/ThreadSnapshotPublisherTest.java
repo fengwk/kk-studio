@@ -3,9 +3,14 @@ package fun.fengwk.kkstudio.web.events;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
@@ -144,6 +149,85 @@ class ThreadSnapshotPublisherTest {
     tasks.remove().run();
     assertEquals(3, projections.get());
     handleRef[0].close();
+  }
+
+  @Test
+  void projectionFailureLogsWarningWithoutBusinessDetail() {
+    Queue<Runnable> tasks = new ArrayDeque<>();
+    ThreadSnapshotPublisher publisher =
+        new ThreadSnapshotPublisher(
+            tasks::add,
+            (threadId, cursors) -> {
+              throw new IllegalStateException("sensitive-projection-detail");
+            },
+            Executors.newSingleThreadScheduledExecutor());
+    ThreadSnapshotPublisher.Handle handle =
+        publisher.subscribe(THREAD, BASE, ignored -> {}, () -> {});
+
+    Logger logger = (Logger) LoggerFactory.getLogger(ThreadSnapshotPublisher.class);
+    ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      handle.activate();
+      tasks.remove().run();
+    } finally {
+      logger.detachAppender(logs);
+      handle.close();
+    }
+
+    assertEquals(1, logs.list.size());
+    ILoggingEvent event = logs.list.getFirst();
+    assertEquals(Level.WARN, event.getLevel());
+    String message = event.getFormattedMessage();
+    assertTrue(message.contains(THREAD.toString()), message);
+    assertTrue(message.contains("IllegalStateException"), message);
+    assertTrue(!message.contains("sensitive"), message);
+  }
+
+  @Test
+  void callbackFailureLogsWarningAndStillRunsFailureCallback() {
+    Queue<Runnable> tasks = new ArrayDeque<>();
+    AtomicInteger failures = new AtomicInteger();
+    ThreadSnapshotPublisher publisher =
+        new ThreadSnapshotPublisher(
+            tasks::add,
+            (threadId, cursors) -> cursors.stream().map(ignored -> snapshot(HEAD)).toList(),
+            Executors.newSingleThreadScheduledExecutor());
+    ThreadSnapshotPublisher.Handle handle =
+        publisher.subscribe(
+            THREAD,
+            BASE,
+            ignored -> {
+              throw new IllegalArgumentException("sensitive-delivery-detail");
+            },
+            () -> {
+              failures.incrementAndGet();
+              throw new IllegalStateException("sensitive-callback-detail");
+            });
+
+    Logger logger = (Logger) LoggerFactory.getLogger(ThreadSnapshotPublisher.class);
+    ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      handle.activate();
+      tasks.remove().run();
+    } finally {
+      logger.detachAppender(logs);
+      handle.close();
+    }
+
+    assertEquals(1, failures.get());
+    List<ILoggingEvent> warnings =
+        logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+    assertEquals(2, warnings.size());
+    String allMessages =
+        logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList().toString();
+    assertTrue(allMessages.contains(THREAD.toString()), allMessages);
+    assertTrue(allMessages.contains("IllegalArgumentException"), allMessages);
+    assertTrue(allMessages.contains("IllegalStateException"), allMessages);
+    assertTrue(!allMessages.contains("sensitive"), allMessages);
   }
 
   /** 测试意图：投递回调报错时订阅游标不得推进，下一次投影仍用原游标（未被接受的快照不能当已投递）。 */

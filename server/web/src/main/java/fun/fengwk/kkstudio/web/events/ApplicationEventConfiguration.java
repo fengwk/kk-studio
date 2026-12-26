@@ -152,7 +152,6 @@ public class ApplicationEventConfiguration {
         () -> settingsProvider.get().queueCapacity(),
         threadSnapshotPublisher,
         threadService::requireExistingThread,
-        threadService::requireExistingThread,
         chatSpaceNotifications,
         threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
   }
