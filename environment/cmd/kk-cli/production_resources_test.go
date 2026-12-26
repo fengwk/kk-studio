@@ -45,7 +45,7 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	}
 	var runErr error
 	var loginPath localAgentPath
-	mcpManager := hostmcp.New(ctx, nil)
+	mcpManager := hostmcp.New(ctx, nil, loginTestSupervisor(t))
 	mcpManager.SetAuthority(func() hostmcp.AuthorityStatus {
 		return hostmcp.AuthorityStatus{Ready: true, Changed: make(chan struct{})}
 	})

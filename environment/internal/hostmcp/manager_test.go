@@ -14,10 +14,18 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "__native-helper" {
+		os.Exit(native.HelperMain(os.Args[2:]))
+	}
+	os.Exit(m.Run())
+}
 
 const helperServerEnv = "KK_STUDIO_MCP_STDIO_TEST_SERVER"
 const helperLoginEnv = "KK_STUDIO_MCP_LOGIN_ENV"
@@ -237,13 +245,27 @@ func TestPublishKeepsInFlightCallOnItsConfiguration(t *testing.T) {
 
 func newTestManager(t *testing.T) *Manager {
 	t.Helper()
+	supervisor, err := native.NewSupervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := supervisor.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return newTestManagerWithSupervisor(t, supervisor)
+}
+
+func newTestManagerWithSupervisor(t *testing.T, supervisor native.Supervisor) *Manager {
+	t.Helper()
 	policy, err := transport.NewProxyPolicy("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := policy.HTTPClient()
 	t.Cleanup(client.CloseIdleConnections)
-	return New(context.Background(), client.Transport)
+	return New(context.Background(), client.Transport, supervisor)
 }
 
 func newMCPHTTPServer(t *testing.T, handler mcp.ToolHandler) *httptest.Server {

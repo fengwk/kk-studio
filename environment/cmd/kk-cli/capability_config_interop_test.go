@@ -80,7 +80,7 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	manager := hostmcp.New(ctx, networks)
+	manager := hostmcp.New(ctx, networks, processes)
 	manager.SetLoginEnvironment([]string{"PATH=" + os.Getenv("PATH")})
 	manager.SetAuthority(func() hostmcp.AuthorityStatus {
 		return hostmcp.AuthorityStatus{Ready: true, Changed: make(chan struct{})}

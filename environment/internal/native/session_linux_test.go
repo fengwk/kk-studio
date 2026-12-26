@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,27 +20,37 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestLinuxSupervisor_UnknownBaselineFailsBeforeStartingCommand(t *testing.T) {
+func TestLinuxSupervisor_ScopeTokenOverridesCallerEnv(t *testing.T) {
 	supervisor, err := NewSupervisor()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer supervisor.Close(context.Background())
-	snapshotErr := errors.New("process list is unreadable")
-	posixSupervisor := supervisor.(*PosixSupervisor)
-	posixSupervisor.snapshotDirectChildren = func(int, []int) ([]sessionMember, error) {
-		return nil, snapshotErr
-	}
-	marker := filepath.Join(t.TempDir(), "command-started")
-	_, err = supervisor.Start(context.Background(), ProcessSpec{
+
+	process, err := supervisor.Start(context.Background(), ProcessSpec{
 		Executable: "/bin/sh",
-		Args:       []string{"-c", "printf started > " + strconv.Quote(marker)},
+		Args:       []string{"-c", "printf '%s' \"$" + ProcessScopeEnvVar + "\""},
+		Env:        []string{ProcessScopeEnvVar + "=caller-spoofed"},
 	})
-	if !errors.Is(err, snapshotErr) {
-		t.Fatalf("Start() error = %v, want baseline error", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("command marker exists or cannot be inspected: %v", err)
+	managed := process.(*posixProcess)
+	out, err := io.ReadAll(process.Stdout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := string(out)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := process.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if managed.scopeToken == "" {
+		t.Fatal("Linux supervisor did not assign a scope token")
+	}
+	if observed != managed.scopeToken {
+		t.Fatalf("command observed %s=%q, want supervisor token %q", ProcessScopeEnvVar, observed, managed.scopeToken)
 	}
 }
 
@@ -286,11 +297,11 @@ func TestLinuxSupervisor_ConvergesAdoptedSessionAfterHelperDeath(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = convergeSessionExcept(ctx, managed.sid, 0, 0)
-		_ = managed.convergeAdoptedChildren(ctx, 0)
+		_ = managed.convergeOwnedAdoptedChildren(ctx, 0)
 		_ = removeStateDir(managed.stateDir)
 	})
-	if !managed.baselineKnown {
-		t.Fatal("process baseline was not safely captured")
+	if managed.scopeToken == "" {
+		t.Fatal("process scope token was not assigned")
 	}
 	if err := unix.Kill(managed.pid, unix.SIGKILL); err != nil {
 		t.Fatal(err)

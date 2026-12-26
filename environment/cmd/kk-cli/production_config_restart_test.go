@@ -97,7 +97,7 @@ func TestFoundationConfigurationRestartRestoresProxyWithoutCapabilitySettings(t 
 	if code, field := configureLocalAgent(context.Background(), localPayload, applier, &sessions); code != "" || field != "" {
 		t.Fatalf("Local Agent capability application = %q %q", code, field)
 	}
-	mcp := hostmcp.New(context.Background(), nil)
+	mcp := hostmcp.New(context.Background(), nil, nil)
 	defer mcp.Close()
 	mcpPayload, err := proto.Marshal(&protocol.McpConfiguration{Servers: []*protocol.McpServer{{Id: "fixture", Transport: &protocol.McpServer_Stdio{Stdio: &protocol.McpStdio{Command: []string{bash}}}}}})
 	if err != nil {
