@@ -178,7 +178,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
     })
 
     test('lists and syncs installed Environment skills', async ({ page }) => {
-      const environment = testEnvironment({ id: 'env', name: 'build-host', status: 'READY', ready: true })
+      const environment = testEnvironment({ id: 'env', name: 'build-host', status: 'READY' })
       const installed = [{ id: SKILL_IDS.review, name: 'review', sha256: 'a'.repeat(64) }, { id: SKILL_IDS.release, name: 'release', sha256: 'c'.repeat(64) }]
       await page.route('**/api/platform/environments**', route => {
         const path = new URL(route.request().url()).pathname

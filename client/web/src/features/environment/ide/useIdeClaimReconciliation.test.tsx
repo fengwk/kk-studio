@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PropsWithChildren } from 'react'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { ApiError } from '@/shared/api/client'
-import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentIdeViewDTO, EnvironmentStatus } from '@/shared/api/generated/contracts'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import {
   ideSessionStorageKey,
@@ -54,8 +54,8 @@ class MemoryStorage implements IdeSessionStorage {
   }
 }
 
-function makeEnvMap(): Map<string, { ready: boolean }> {
-  return new Map([[ENV, { ready: true }]])
+function makeEnvMap(): Map<string, { status: EnvironmentStatus }> {
+  return new Map([[ENV, { status: 'READY' }]])
 }
 
 function connectSocket(

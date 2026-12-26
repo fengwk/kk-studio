@@ -29,7 +29,7 @@ vi.mock('./ide-views-inventory', async (importOriginal) => {
 })
 
 const environment = (overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO => ({
-  id: 'env-1', name: 'Dev', status: 'READY', ready: true, ownerId: 'me', sharedInSpace: false, capabilities: [], ...overrides,
+  id: 'env-1', name: 'Dev', status: 'READY', ownerId: 'me', sharedInSpace: false, capabilities: [], ...overrides,
 })
 
 describe('EnvironmentList', () => {
@@ -61,14 +61,14 @@ describe('EnvironmentList', () => {
   })
 
   it('shows a shared warning spinner while the environment is connecting', () => {
-    render(<EnvironmentList userId="me" environments={[environment({ status: 'CONNECTING', ready: false })]} open={vi.fn()} />)
+    render(<EnvironmentList userId="me" environments={[environment({ status: 'CONNECTING' })]} open={vi.fn()} />)
     const status = screen.getByRole('img', { name: '连接中' })
     expect(status).toHaveClass('ui-list-row-running')
     expect(status.querySelector('.ui-loading-spinner-icon')).toBeInTheDocument()
   })
 
   it('shows no connection route when the environment is offline', () => {
-    render(<EnvironmentList userId="me" environments={[environment({ status: 'OFFLINE', ready: false })]} open={vi.fn()} />)
+    render(<EnvironmentList userId="me" environments={[environment({ status: 'OFFLINE' })]} open={vi.fn()} />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByTestId('environment-connection-route')).toBeNull()
   })

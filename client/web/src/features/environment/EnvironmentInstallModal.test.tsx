@@ -18,7 +18,7 @@ vi.mock('@/features/environment/environment-service', () => ({
 }))
 vi.mock('@/shared/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
 
-const card = testEnvironment({ id: 'env-1', name: 'box', version: '7', status: 'OFFLINE', ready: false })
+const card = testEnvironment({ id: 'env-1', name: 'box', version: '7', status: 'OFFLINE' })
 const copyInstall = () => screen.getByRole('button', { name: '复制安装命令' })
 const copyUninstall = () => screen.getByRole('button', { name: '复制卸载命令' })
 const commandLabel = '安装命令'

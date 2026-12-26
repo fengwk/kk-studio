@@ -41,7 +41,7 @@ beforeEach(() => {
 
 const environment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000100', name: 'Build host' })
 const secondEnvironment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000101', name: 'Second host' })
-const offlineEnvironment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000102', name: 'Offline host', ready: false, status: 'OFFLINE' })
+const offlineEnvironment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000102', name: 'Offline host', status: 'OFFLINE' })
 
 const modelId = '00000000-0000-4000-8000-000000000001'
 const agentId = '00000000-0000-4000-8000-000000000002'

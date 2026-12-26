@@ -21,7 +21,6 @@ const environment = testEnvironment({
   id: 'env-switch-geometry',
   name: 'switch-geometry',
   status: 'OFFLINE',
-  ready: false,
   daemonConfig: serverConfig,
 })
 

@@ -9,7 +9,7 @@ import { SessionCreationDialog } from './SessionCreationDialog'
 import * as api from './chat-space-api'
 import { chatSpaceKeys } from './queries'
 
-const environment = { id: 'env', name: 'Build', ownerId: 'me', ready: true, sharedInSpace: false, status: 'READY' as const, capabilities: [] }
+const environment = { id: 'env', name: 'Build', ownerId: 'me', sharedInSpace: false, status: 'READY' as const, capabilities: [] }
 
 const personal: AgentDTO = {
   id: 'agent', name: 'Coder', driver: 'builtin', sharedSpaceCount: 0,
@@ -51,7 +51,7 @@ describe('SessionCreationDialog', () => {
       { id: 'shared', name: 'Reviewer', driver: 'local', ownerId: 'sam', sharedInSpace: true },
       { id: 'both', name: 'Planner', driver: 'builtin', ownerId: 'me', sharedInSpace: true }])
     vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([
-      { ...environment, id: 'offline', ready: false, status: 'OFFLINE' }, environment])
+      { ...environment, id: 'offline', status: 'OFFLINE' }, environment])
     setup()
     const selector = screen.getByRole('button', { name: 'Agent' })
     await waitFor(() => expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('Build (自有)'))

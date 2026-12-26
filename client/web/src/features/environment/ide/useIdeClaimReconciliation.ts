@@ -5,6 +5,7 @@ import {
 } from 'react'
 import { useApplicationEvents } from '@/platform/app-events'
 import type { ApplicationEventConnectionIdentity } from '@/platform/app-events/protocol'
+import type { EnvironmentStatus } from '@/shared/api/generated/contracts'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   type IdeSessionLoadResult,
@@ -53,7 +54,7 @@ export interface UseIdeClaimReconciliationOptions {
   storage?: IdeSessionStorage
   initial: IdeSessionLoadResult
   session: IdeBrowserSessionState
-  getEnvironmentMap: () => Map<string, { ready: boolean }>
+  getEnvironmentMap: () => Map<string, { status: EnvironmentStatus }>
   onStorageStatusChange: (unavailable: boolean) => void
   workbenchReadyTimeoutMs?: number
   onTimingMetric?: (metric: IdeViewTiming & { environmentId: string; viewId: string }) => void
@@ -246,7 +247,7 @@ export function useIdeClaimReconciliation({
 
   function environmentReady(environmentId: string): boolean {
     const environment = getEnvironmentMap().get(environmentId)
-    return environment?.ready === true
+    return environment?.status === 'READY'
   }
 
   function canRun(viewId: string): boolean {

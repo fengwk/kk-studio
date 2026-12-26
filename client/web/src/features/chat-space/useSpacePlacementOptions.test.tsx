@@ -52,9 +52,9 @@ it('uses the Agent owner ID when a new personal Agent is not in the catalog snap
 
 it('maps Local Agents to their pinned Environment and Builtin Agents to null', async () => {
   vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] },
-    { id: 'env-b', name: 'B', ownerId: 'other', sharedInSpace: true, status: 'READY', ready: true, capabilities: [] },
-    { id: 'env-offline', name: 'Offline', ownerId: 'me', sharedInSpace: false, status: 'OFFLINE', ready: false, capabilities: [] },
+    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', capabilities: [] },
+    { id: 'env-b', name: 'B', ownerId: 'other', sharedInSpace: true, status: 'READY', capabilities: [] },
+    { id: 'env-offline', name: 'Offline', ownerId: 'me', sharedInSpace: false, status: 'OFFLINE', capabilities: [] },
   ])
   const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([
@@ -85,7 +85,7 @@ it('cancels all three outstanding placement reads when their last observer leave
 
 it('keeps loaded placement choices when a background refetch fails', async () => {
   vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] },
+    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', capabilities: [] },
   ])
   vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
     { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
@@ -119,7 +119,7 @@ it('keeps loaded placement choices when a background refetch fails', async () =>
 
 it('drops placement choices once the server rejects access to their lists', async () => {
   vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] },
+    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', capabilities: [] },
   ])
   vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
     { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },

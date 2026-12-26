@@ -194,7 +194,6 @@ class EnvironmentServiceTest {
     assertFalse(single.toString().contains("secret-token"));
     assertFalse(single.toString().contains(h("secret-token")));
     assertEquals(EnvironmentStatus.READY, single.getStatus());
-    assertTrue(single.isReady());
     assertEquals(NOW.plusSeconds(60), single.getStatusExpiresAt());
     assertEquals(DaemonOperatingSystem.LINUX, single.getOperatingSystem());
     assertEquals("Asia/Shanghai", single.getTimeZone());
@@ -250,7 +249,7 @@ class EnvironmentServiceTest {
             null);
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(unknownSelection));
     EnvironmentDTO pending = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
-    assertTrue(pending.isReady());
+    assertEquals(EnvironmentStatus.READY, pending.getStatus());
     assertTrue(pending.getCapabilities().isEmpty());
   }
 
@@ -283,7 +282,6 @@ class EnvironmentServiceTest {
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
     assertEquals(EnvironmentStatus.OFFLINE, card.getStatus());
-    assertFalse(card.isReady());
     assertNull(card.getOperatingSystem());
     assertNull(card.getTimeZone());
     assertNull(card.getNote());
@@ -344,7 +342,6 @@ class EnvironmentServiceTest {
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
     assertEquals(EnvironmentStatus.CONNECTING, card.getStatus());
-    assertFalse(card.isReady());
     assertTrue(card.getCapabilities().isEmpty());
     assertEquals(DaemonOperatingSystem.WSL, card.getOperatingSystem());
     assertEquals("Asia/Shanghai", card.getTimeZone());
@@ -442,7 +439,6 @@ class EnvironmentServiceTest {
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     // 卡片只投影当前连接状态；历史事件由单独的接口返回。
     assertEquals(EnvironmentStatus.READY, card.getStatus());
-    assertTrue(card.isReady());
 
     // 历史事件仍按时间正序完整保留，供管理 Events 展示。
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -695,7 +691,6 @@ class EnvironmentServiceTest {
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
     assertEquals(EnvironmentStatus.OFFLINE, card.getStatus());
-    assertFalse(card.isReady());
     assertNull(card.getStatusExpiresAt(), "失效连接没有未来的状态截止时间");
     assertTrue(card.getCapabilities().isEmpty(), "过期连接的能力不得再当作可用");
     assertEquals(
@@ -724,7 +719,7 @@ class EnvironmentServiceTest {
     assertEquals(EnvironmentStatus.READY, ready.getStatus());
     assertEquals(NOW.plusSeconds(300), ready.getStatusExpiresAt());
     assertEquals(
-        new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, NOW.plusSeconds(300)),
+        new EnvironmentSummaryStatus(EnvironmentStatus.READY, NOW.plusSeconds(300)),
         service.summaryStatus(EnvironmentId.of(ENV_ID)));
 
     when(registry.find(EnvironmentId.of(ENV_ID)))
@@ -741,7 +736,7 @@ class EnvironmentServiceTest {
     assertEquals(EnvironmentStatus.CONNECTING, connecting.getStatus());
     assertEquals(NOW.plusSeconds(30), connecting.getStatusExpiresAt());
     assertEquals(
-        new EnvironmentSummaryStatus(EnvironmentStatus.CONNECTING, false, NOW.plusSeconds(30)),
+        new EnvironmentSummaryStatus(EnvironmentStatus.CONNECTING, NOW.plusSeconds(30)),
         service.summaryStatus(EnvironmentId.of(ENV_ID)));
   }
 
@@ -766,11 +761,10 @@ class EnvironmentServiceTest {
             mock(ApplicationEventPublisher.class));
 
     assertEquals(
-        new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, leaseUntil),
+        new EnvironmentSummaryStatus(EnvironmentStatus.READY, leaseUntil),
         service.summaryStatus(EnvironmentId.of(ENV_ID)));
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(EnvironmentStatus.READY, card.getStatus());
-    assertTrue(card.isReady());
     assertEquals(leaseUntil, card.getStatusExpiresAt());
   }
 

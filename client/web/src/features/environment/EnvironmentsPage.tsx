@@ -4,12 +4,10 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Box, CircleAlert, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import {
   ENVIRONMENT_STATUS_LABEL_KEY,
-  environmentDisplayStatus,
   isEnvironmentRuntimeUnavailableError,
   filterEnvironments,
   presentEnvironmentConfig,
   presentUpdateProgress,
-  type EnvironmentDisplayStatus,
 } from '@/features/environment/environment-utils'
 import { EnvironmentInstallModal } from '@/features/environment/EnvironmentInstallModal'
 import { EnvironmentConfigModal } from '@/features/environment/EnvironmentConfigModal'
@@ -40,6 +38,7 @@ import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironme
 import './environment-page.css'
 import type {
   EnvironmentDTO,
+  EnvironmentStatus,
   EnvironmentUpdateProgressDTO,
 } from '@/shared/api/generated/contracts'
 
@@ -65,9 +64,8 @@ function formatUpdateProgress(update: EnvironmentUpdateProgressDTO, t: Translate
   })
 }
 
-/** 连接状态与配置状态是两个事实：READY 且租约有效才展示为 READY，过期租约明确降级。 */
 function connectionBadgeTone(
-  status: EnvironmentDisplayStatus,
+  status: EnvironmentStatus,
 ): 'success' | 'info' | 'warning' {
   if (status === 'READY') return 'success'
   if (status === 'CONNECTING') return 'info'
@@ -195,14 +193,13 @@ export function EnvironmentsPage() {
           <ResourceGrid>
             {cards.map((environment) => {
               const runtimeQuery = runtimeById.get(environment.id)!
-              const displayStatus = environmentDisplayStatus(environment)
+              const status = environment.status
               const capabilityStates = displayedEnvironmentCapabilities(environment).map((name) => ({
                 name,
                 state: environmentCapabilityState(environment, name),
               }))
               const hasUnavailableCapability = capabilityStates.some(({ state }) => state === 'unavailable')
-              const neverConnected = !environment.ready && environment.lastSeenAt == null
-              const status = environment.status
+              const neverConnected = status !== 'READY' && environment.lastSeenAt == null
               const runtimeUnavailable = status === 'OFFLINE' ||
                 isEnvironmentRuntimeUnavailableError(runtimeQuery.error)
               const runtime = runtimeUnavailable || runtimeQuery.isError ? undefined : runtimeQuery.data
@@ -258,8 +255,8 @@ export function EnvironmentsPage() {
                   title={environment.name}
                   subtitle={environment.note || undefined}
                   badge={(
-                    <Badge tone={neverConnected ? 'neutral' : connectionBadgeTone(displayStatus)} title={neverConnected ? undefined : displayStatus}>
-                      {t(neverConnected ? 'ai.environment.install.notConnectedYet' : ENVIRONMENT_STATUS_LABEL_KEY[displayStatus])}
+                    <Badge tone={neverConnected ? 'neutral' : connectionBadgeTone(status)} title={neverConnected ? undefined : status}>
+                      {t(neverConnected ? 'ai.environment.install.notConnectedYet' : ENVIRONMENT_STATUS_LABEL_KEY[status])}
                     </Badge>
                   )}
                   meta={rows}
@@ -366,7 +363,7 @@ export function EnvironmentsPage() {
       )}
 
       {deleteTarget && (() => {
-        const isOnline = environmentDisplayStatus(deleteTarget) !== 'OFFLINE'
+        const isOnline = deleteTarget.status !== 'OFFLINE'
         return (
           <ConfirmActionModal
             className="modal-touch-target"

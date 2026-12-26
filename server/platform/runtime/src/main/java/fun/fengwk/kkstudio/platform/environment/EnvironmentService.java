@@ -124,7 +124,9 @@ public class EnvironmentService {
     EnvironmentSummaryStatus status = summaryStatus(conn);
     return new ConnectionSummary(
         status,
-        status.ready() && conn.enabledCapabilities() != null ? capabilities(conn) : List.of());
+        status.status() == EnvironmentStatus.READY && conn.enabledCapabilities() != null
+            ? capabilities(conn)
+            : List.of());
   }
 
   private EnvironmentSummaryStatus summaryStatus(EnvironmentConnection conn) {
@@ -137,7 +139,6 @@ public class EnvironmentService {
                 ? EnvironmentStatus.READY
                 : EnvironmentStatus.CONNECTING)
             : EnvironmentStatus.OFFLINE,
-        conn.isReady(now),
         statusValid ? conn.leaseUntil() : null);
   }
 
@@ -309,7 +310,6 @@ public class EnvironmentService {
     EnvironmentConnection conn = registry.find(id).orElse(null);
     if (conn == null) {
       dto.setStatus(EnvironmentStatus.OFFLINE);
-      dto.setReady(false);
       dto.setCapabilities(List.of());
       dto.setConfigurationProblems(List.of());
       return dto;
@@ -318,7 +318,6 @@ public class EnvironmentService {
     EnvironmentSummaryStatus status = summary.status();
     dto.setStatus(status.status());
     dto.setStatusExpiresAt(status.statusExpiresAt());
-    dto.setReady(status.ready());
     dto.setLastSeenAt(conn.lastSeenAt());
     DaemonReadyMetadata ready = conn.readyMetadata();
     DaemonHostInfo host = ready == null ? null : ready.hostInfo();
@@ -327,7 +326,8 @@ public class EnvironmentService {
     dto.setUserName(host == null ? null : host.userName());
     dto.setHomeDirectory(host == null ? null : host.homeDirectory());
     dto.setDaemonVersion(ready == null ? null : ready.daemonVersion());
-    dto.setConfigurationProblems(status.ready() ? conn.configurationProblems() : List.of());
+    dto.setConfigurationProblems(
+        status.status() == EnvironmentStatus.READY ? conn.configurationProblems() : List.of());
     dto.setCapabilities(summary.capabilities());
     return dto;
   }

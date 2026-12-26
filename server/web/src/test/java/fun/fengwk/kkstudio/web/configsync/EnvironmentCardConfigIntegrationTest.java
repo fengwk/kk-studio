@@ -34,7 +34,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
           "relayOnly",
           "daemonConfig",
           "status",
-          "ready",
           "statusExpiresAt",
           "configurationProblems",
           "capabilities",

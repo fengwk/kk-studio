@@ -15,7 +15,7 @@ public class EnvironmentDTO {
   private String id;
   private String name;
 
-  /** 卡片备注；保存后立即影响展示和提示词，不依赖 Daemon READY。 */
+  /** 卡片备注；保存后立即影响展示，不依赖 Daemon READY。 */
   private @Nullable String note;
 
   /** Whether P2P is restricted to the environment owner. */
@@ -26,9 +26,6 @@ public class EnvironmentDTO {
 
   /** 当前连接状态；租约已过期的连接派生为 OFFLINE。 */
   private EnvironmentStatus status;
-
-  /** 是否就绪。 */
-  private boolean ready;
 
   /**
    * 当前状态仍然成立的截止时间：有效连接取 {@code leaseUntil}；无连接或已失效时为 null。

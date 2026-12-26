@@ -189,7 +189,6 @@ public class ChatSpaceController {
                   environment.ownerId(),
                   sharedIds.contains(environment.id()),
                   status.status(),
-                  status.ready(),
                   status.statusExpiresAt(),
                   summary.capabilities());
             })

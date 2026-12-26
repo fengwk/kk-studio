@@ -11,10 +11,7 @@ import { Mono } from '@/shared/ui/data/Mono'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import {
-  ENVIRONMENT_STATUS_LABEL_KEY,
-  environmentDisplayStatus,
-} from '@/features/environment/environment-utils'
+import { ENVIRONMENT_STATUS_LABEL_KEY } from '@/features/environment/environment-utils'
 import { ideFailureReason, safeIdeError } from '@/features/environment/ide/ide-failure'
 import { useIdeWorkspace } from '@/features/environment/ide/ide-workspace-context'
 import {
@@ -45,7 +42,7 @@ function defaultEnvironmentId(
   if (preferred && environments.some((env) => env.id === preferred)) {
     return preferred
   }
-  const ready = environments.find((env) => environmentDisplayStatus(env) === 'READY')
+  const ready = environments.find((env) => env.status === 'READY')
   return ready?.id ?? environments[0]?.id ?? ''
 }
 
@@ -140,11 +137,10 @@ export function IdeViewsDialog({
   const environmentOptions: SelectOption[] = useMemo(
     () =>
       environments.map((env) => {
-        const status = environmentDisplayStatus(env)
         const label =
-          status === 'READY'
+          env.status === 'READY'
             ? env.name
-            : `${env.name} (${t(ENVIRONMENT_STATUS_LABEL_KEY[status])})`
+            : `${env.name} (${t(ENVIRONMENT_STATUS_LABEL_KEY[env.status])})`
         return { value: env.id, label }
       }),
     [environments, t],

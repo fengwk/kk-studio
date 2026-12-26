@@ -233,28 +233,25 @@ describe('EnvironmentsPage', () => {
         lastSeenAt: 1784509323000,
         capabilities: [{ name: 'process.exec', enabled: true }],
       }),
-      environment({ id: 'env-2', name: 'stale-box', ready: false, daemonVersion: 'development' }),
-      environment({ id: 'env-3', name: 'connecting-box', status: 'CONNECTING', ready: false }),
-      environment({ id: 'env-4', name: 'offline-unknown', status: 'OFFLINE', ready: false, lastSeenAt: null }),
+      environment({ id: 'env-3', name: 'connecting-box', status: 'CONNECTING' }),
+      environment({ id: 'env-4', name: 'offline-unknown', status: 'OFFLINE', lastSeenAt: null }),
       environment({
         id: 'env-5',
         name: 'offline-known',
         status: 'OFFLINE',
-        ready: false,
         daemonVersion: '0.9.0',
       }),
     ])
     renderPage()
 
     expect(await screen.findByText('local-dev')).toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(5)
-    // 状态徽标以可读名称展示连接状态；stale-box 必须显示不可用而非就绪，卡面不出现英文枚举码。
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+    // 状态徽标以可读名称展示连接状态，卡面不出现英文枚举码。
     expect(screen.getAllByText('就绪')).toHaveLength(1)
-    expect(screen.getByText('不可用')).toBeInTheDocument()
     expect(screen.getByText('连接中')).toBeInTheDocument()
     expect(within(await cardFor('offline-unknown')).getByText('尚未连接')).toBeVisible()
     expect(within(await cardFor('offline-known')).getByText('离线')).toBeVisible()
-    for (const code of ['READY', 'CONNECTING', 'OFFLINE', 'UNAVAILABLE']) {
+    for (const code of ['READY', 'CONNECTING', 'OFFLINE']) {
       expect(screen.queryByText(code)).toBeNull()
     }
 
@@ -269,7 +266,6 @@ describe('EnvironmentsPage', () => {
     // 每张卡只有两条元信息行：版本来源 + 更新状态。
     for (const name of [
       'local-dev',
-      'stale-box',
       'connecting-box',
       'offline-unknown',
       'offline-known',
@@ -279,15 +275,14 @@ describe('EnvironmentsPage', () => {
       expectCardActions(card, name)
     }
     // 同一信息行在兄弟卡片间共用同一标签；有版本记录的卡片与从未上报的卡片不改写行名。
-    expect(screen.getAllByText('Daemon 版本')).toHaveLength(5)
+    expect(screen.getAllByText('Daemon 版本')).toHaveLength(4)
     expect(screen.queryByText('上次 Daemon 版本')).toBeNull()
     expect(screen.getByText('1.2.3')).toBeInTheDocument()
-    expect(screen.getByText('development')).toBeInTheDocument()
     expect(screen.getByText('0.9.0')).toBeInTheDocument()
     expect(screen.getAllByText('未上报')).toHaveLength(2)
 
     // 默认没有可用运行快照：明确展示状态不可用，不把缺失的 update 伪造成无更新。
-    expect(await screen.findAllByText('状态不可用，等待 Daemon 重连')).toHaveLength(5)
+    expect(await screen.findAllByText('状态不可用，等待 Daemon 重连')).toHaveLength(4)
     expect(screen.queryByText('无进行中的更新')).toBeNull()
 
     // 有过安装记录但当前离线，不提示执行中断。
@@ -316,8 +311,8 @@ describe('EnvironmentsPage', () => {
   it('filters only the cards by name or id and keeps runtime pairing on the full list', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-zeta', name: 'zeta-box', status: 'READY', ready: true }),
-      environment({ id: 'env-alpha', name: 'alpha-box', status: 'READY', ready: true }),
+      environment({ id: 'env-zeta', name: 'zeta-box', status: 'READY' }),
+      environment({ id: 'env-alpha', name: 'alpha-box', status: 'READY' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime).mockImplementation(async (id: string) =>
       testRuntimeStatus({ daemonVersion: id === 'env-zeta' ? '9.9.9' : '1.1.1' }),
@@ -390,7 +385,7 @@ describe('EnvironmentsPage', () => {
 
   it('updates the open install dialog after a registry change event', async () => {
     const user = userEvent.setup()
-    const fresh = environment({ id: 'env-1', name: 'fresh-box', version: '7', status: 'OFFLINE', lastSeenAt: null, ready: false })
+    const fresh = environment({ id: 'env-1', name: 'fresh-box', version: '7', status: 'OFFLINE', lastSeenAt: null })
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([fresh])
     vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'fresh-code', expiresAt: Date.now() + 1_800_000 })
     const { sockets } = renderPage()
@@ -399,7 +394,7 @@ describe('EnvironmentsPage', () => {
     expect(within(dialog).getByRole('status')).toHaveTextContent('正在等待连接…')
 
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      { ...fresh, version: '8', status: 'READY', ready: true, lastSeenAt: Date.now() },
+      { ...fresh, version: '8', status: 'READY', lastSeenAt: Date.now() },
     ])
     const socket = sockets.openLatest()
     act(() => socket.emitServer({ type: 'event', resource: { kind: 'environments' }, name: 'changed', data: {} }))
@@ -417,7 +412,6 @@ describe('EnvironmentsPage', () => {
         id: 'env-new',
         name: 'new-env',
         status: 'CONNECTING',
-        ready: false,
       }),
     )
     vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-code-1', expiresAt: Date.now() + 1_800_000 })
@@ -545,7 +539,7 @@ describe('EnvironmentsPage', () => {
       environment({ id: 'env-applied', name: 'applied-box', version: '3' }),
       environment({ id: 'env-pending', name: 'pending-box', version: '3' }),
       environment({ id: 'env-failed', name: 'failed-box', version: '3' }),
-      environment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE', ready: false }),
+      environment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime).mockImplementation(async (id) => {
       if (id === 'env-pending') {
@@ -599,7 +593,6 @@ describe('EnvironmentsPage', () => {
         id: 'env-connecting',
         name: 'connecting-box',
         status: 'CONNECTING',
-        ready: false,
         version: '2',
       }),
     ])
@@ -640,8 +633,8 @@ describe('EnvironmentsPage', () => {
   it('guides online environment deletion to uninstall first and deletes offline environments directly', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'online', name: 'online-box', version: '1', status: 'READY', ready: true }),
-      environment({ id: 'offline', name: 'offline-box', version: '2', status: 'OFFLINE', ready: false }),
+      environment({ id: 'online', name: 'online-box', version: '1', status: 'READY' }),
+      environment({ id: 'offline', name: 'offline-box', version: '2', status: 'OFFLINE' }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockResolvedValue(undefined)
     renderPage()
@@ -1079,7 +1072,6 @@ describe('EnvironmentsPage', () => {
         id: 'env-1',
         name: 'flaky-box',
         status: 'OFFLINE',
-        ready: false,
         daemonVersion: '1.2.0',
       }),
     ])
@@ -1100,7 +1092,7 @@ describe('EnvironmentsPage', () => {
   it('shows visible error on delete failure and handles 409 conflict refresh', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'to-delete', version: '1', status: 'OFFLINE', ready: false }),
+      environment({ id: 'env-1', name: 'to-delete', version: '1', status: 'OFFLINE' }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(
       new ApiError('conflict', 409, 'conflict', undefined, 'ENVIRONMENT_ONLINE', 'Environment is currently online'),
@@ -1151,7 +1143,7 @@ describe('EnvironmentsPage', () => {
   it('shows host, configuration and localized event history as soon as management opens', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-recovered', name: 'recovered-box', status: 'READY', ready: true }),
+      environment({ id: 'env-recovered', name: 'recovered-box', status: 'READY' }),
     ])
     vi.mocked(environmentService.listEnvironmentEvents).mockResolvedValue([
       {
@@ -1257,7 +1249,6 @@ describe('EnvironmentsPage', () => {
           id: 'env-1',
           name: 'lease-box',
           status: 'OFFLINE',
-          ready: false,
           statusExpiresAt: null,
         }),
       ])
@@ -1349,7 +1340,6 @@ describe('EnvironmentsPage', () => {
           id: 'env-1',
           name: 'dying-box',
           status: 'OFFLINE',
-          ready: false,
           statusExpiresAt: null,
         }),
       ])

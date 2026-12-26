@@ -176,9 +176,9 @@ export function EnvironmentInstallModal({
           {!uninstall && (
             <div className="install-connection">
               <p className="field-help" role="status">
-                {t(environment.ready ? 'ai.environment.install.connected' : 'ai.environment.install.waitingForConnection')}
+                {t(environment.status === 'READY' ? 'ai.environment.install.connected' : 'ai.environment.install.waitingForConnection')}
               </p>
-              {environment.ready && (
+              {environment.status === 'READY' && (
                 <p className="field-help">{t('ai.environment.install.reinstallWarning')}</p>
               )}
             </div>

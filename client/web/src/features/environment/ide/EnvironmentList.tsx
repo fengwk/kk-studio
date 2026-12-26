@@ -3,7 +3,7 @@ import { AppWindow } from 'lucide-react'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { useI18n } from '@/shared/i18n'
-import { ENVIRONMENT_STATUS_LABEL_KEY, environmentDisplayStatus } from '@/features/environment/environment-utils'
+import { ENVIRONMENT_STATUS_LABEL_KEY } from '@/features/environment/environment-utils'
 import { Button } from '@/shared/ui/controls/Button'
 import { IdeOpenButton } from './IdeOpenButton'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
@@ -34,14 +34,14 @@ export function EnvironmentList({ environments, userId, open, actions, paneLocat
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const viewsTriggerRef = useRef<HTMLButtonElement>(null)
   const firstReadyEnvironment = environments.find(
-    (environment) => environmentDisplayStatus(environment) === 'READY',
+    (environment) => environment.status === 'READY',
   )
 
   return (
     <div className="environment-list-panel">
       <ul className="environment-list" aria-label={t('ai.environment.ide.listLabel')}>
         {environments.map(environment => {
-          const status = environmentDisplayStatus(environment)
+          const status = environment.status
           const connection = t(ENVIRONMENT_STATUS_LABEL_KEY[status])
           const owned = environment.ownerId === userId
           return <li className="environment-list__item" key={environment.id}>
@@ -55,7 +55,7 @@ export function EnvironmentList({ environments, userId, open, actions, paneLocat
                 <span>{connection}</span>
                 <SpaceAssetOwnership owned={owned} sharedInSpace={environment.sharedInSpace} />
               </div>
-              {environment.ready && <ConnectionRouteLabel environmentId={environment.id} className="environment-list__route" testId="environment-connection-route" />}
+              {status === 'READY' && <ConnectionRouteLabel environmentId={environment.id} className="environment-list__route" testId="environment-connection-route" />}
             </div>
             <div className="environment-list__actions">
               {open && <IdeOpenButton environment={environment} open={open} />}

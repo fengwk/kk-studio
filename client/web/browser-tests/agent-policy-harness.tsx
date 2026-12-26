@@ -9,7 +9,7 @@ import { setLocale } from '@/shared/i18n'
 import '@/styles.css'
 
 setLocale(new URLSearchParams(location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
-const environments = [{ id: 'a', name: 'archlinux', ready: true }, { id: 'b', name: 'debian', ready: true }] as EnvironmentDTO[]
+const environments = [{ id: 'a', name: 'archlinux', status: 'READY' }, { id: 'b', name: 'debian', status: 'READY' }] as EnvironmentDTO[]
 const agents = [
   { id: 'builtin', name: 'builtin-worker', driver: 'builtin' },
   { id: 'parent', name: 'Parent', driver: 'local', environmentId: 'a', environmentName: 'archlinux' },

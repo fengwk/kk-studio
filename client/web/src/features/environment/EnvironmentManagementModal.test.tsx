@@ -257,7 +257,7 @@ describe('EnvironmentManagementModal', () => {
   it('reports pending connection and an unknown proxy for an offline environment', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironmentEvents).mockResolvedValue([])
-    renderModal(testEnvironment({ status: 'OFFLINE', ready: false }))
+    renderModal(testEnvironment({ status: 'OFFLINE' }))
 
     await expandDiagnostics(user)
 

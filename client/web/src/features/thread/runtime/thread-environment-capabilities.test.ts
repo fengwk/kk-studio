@@ -9,7 +9,6 @@ function environment(overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpac
     ownerId: 'owner-1',
     sharedInSpace: true,
     status: 'READY',
-    ready: true,
     statusExpiresAt: null,
     capabilities: [],
     ...overrides,
@@ -20,8 +19,8 @@ describe('thread environment capabilities', () => {
   it('preserves unknown when no usable capability manifest is available', () => {
     expect(threadEnvironmentCapabilityState(undefined, 'file')).toBe('unknown')
     expect(threadEnvironmentCapabilityState(environment(), 'file')).toBe('unknown')
-    expect(threadEnvironmentCapabilityState({ ready: true, capabilities: null }, 'file')).toBe('unknown')
-    expect(threadEnvironmentCapabilityState(environment({ ready: false, capabilities: [{ name: 'file', enabled: false }] }), 'file'))
+    expect(threadEnvironmentCapabilityState({ status: 'READY', capabilities: null }, 'file')).toBe('unknown')
+    expect(threadEnvironmentCapabilityState(environment({ status: 'OFFLINE', capabilities: [{ name: 'file', enabled: false }] }), 'file'))
       .toBe('unknown')
   })
 

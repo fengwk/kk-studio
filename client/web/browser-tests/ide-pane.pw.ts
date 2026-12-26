@@ -170,8 +170,8 @@ async function mockIde(page: Page, options: {
           sharedInSpace: options.sharedInSpace ?? false,
           capabilities: options.capabilities ?? [],
         }),
-        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING', ready: false }),
-        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE', ready: false }),
+        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
+        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
       ]
       await route.fulfill({ json: environments })
       return

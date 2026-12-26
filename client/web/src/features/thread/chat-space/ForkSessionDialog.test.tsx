@@ -39,7 +39,7 @@ const streamedTree: ChatSpaceTreeDTO = {
   groups: [...spaceTree.groups, { id: '00000000-0000-4000-8000-000000000012', parentId: null, name: 'Fresh', position: 1 }],
 }
 const offlineEnvironment = testChatSpaceEnvironment({
-  id: 'inherited', name: 'Inherited environment', ownerId: userId, status: 'OFFLINE', ready: false,
+  id: 'inherited', name: 'Inherited environment', ownerId: userId, status: 'OFFLINE',
 })
 const readyEnvironment = testChatSpaceEnvironment({
   id: 'available', name: 'Available environment', ownerId: userId,

@@ -220,6 +220,7 @@ class ExecutionOperationsTest {
   void environmentListIncludesOnlyOwnedOrSharedCandidatesAndUsesServiceReadiness()
       throws Exception {
     UUID owned = UUID.randomUUID();
+    UUID connecting = UUID.randomUUID();
     UUID shared = UUID.randomUUID();
     UUID privateToOther = UUID.randomUUID();
     // Sharing is checked against the actual candidate owner rather than a caller-supplied owner.
@@ -228,26 +229,32 @@ class ExecutionOperationsTest {
         .thenReturn(
             List.of(
                 new SpaceDirectoryInputs.Environment(owned, "owned", ACTOR),
+                new SpaceDirectoryInputs.Environment(connecting, "connecting", ACTOR),
                 new SpaceDirectoryInputs.Environment(shared, "shared", sharedOwner),
                 new SpaceDirectoryInputs.Environment(
                     privateToOther, "private", UUID.randomUUID())));
     when(spaces.shared(SPACE, AssetKind.ENVIRONMENT, shared, sharedOwner)).thenReturn(true);
     when(environmentService.summaryStatus(EnvironmentId.of(owned)))
         .thenReturn(EnvironmentSummaryStatus.offline());
+    when(environmentService.summaryStatus(EnvironmentId.of(connecting)))
+        .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.CONNECTING, null));
     when(environmentService.summaryStatus(EnvironmentId.of(shared)))
-        .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, null));
+        .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.READY, null));
 
     var result =
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), call(TURN, "env.list"));
     var values = json.readTree(result.getResultJson()).get("environments");
 
-    assertEquals(2, values.size());
+    assertEquals(3, values.size());
     assertEquals("owned", values.get(0).get("name").asString());
     assertFalse(values.get(0).get("online").asBoolean());
-    assertEquals("shared", values.get(1).get("name").asString());
-    assertTrue(values.get(1).get("online").asBoolean());
+    assertEquals("connecting", values.get(1).get("name").asString());
+    assertFalse(values.get(1).get("online").asBoolean());
+    assertEquals("shared", values.get(2).get("name").asString());
+    assertTrue(values.get(2).get("online").asBoolean());
     assertFalse(result.hasErrorCode());
     verify(environmentService).summaryStatus(EnvironmentId.of(owned));
+    verify(environmentService).summaryStatus(EnvironmentId.of(connecting));
     verify(environmentService).summaryStatus(EnvironmentId.of(shared));
   }
 

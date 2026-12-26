@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
@@ -59,7 +60,10 @@ class ExecutionEnvironmentList implements ExecutionOperations.Operation {
                   EnvironmentSummaryStatus status =
                       environments.summaryStatus(EnvironmentId.of(env.id()));
                   return new EnvironmentListItem(
-                      env.id(), env.name(), env.ownerId(), status.ready());
+                      env.id(),
+                      env.name(),
+                      env.ownerId(),
+                      status.status() == EnvironmentStatus.READY);
                 })
             .toList();
     return ExecutionOperations.success(json, Map.of("environments", visible));

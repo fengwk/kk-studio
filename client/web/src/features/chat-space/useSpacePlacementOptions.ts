@@ -68,7 +68,7 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
   const environmentsLoaded = environments.data != null
   const environmentChoices: PlacementChoices = {
     status: environmentsLoaded ? 'success' : environments.status,
-    options: environmentsLoaded ? environments.data.filter(env => env.ready).map(env => option(env, env.ownerId === userId)) : [],
+    options: environmentsLoaded ? environments.data.filter(env => env.status === 'READY').map(env => option(env, env.ownerId === userId)) : [],
     ...(environments.data
       ? { labels: new Map(environments.data.map(env => [env.id, env.name])) }
       : {}),

@@ -10,8 +10,8 @@ import '@/styles.css'
 
 setLocale('en-US')
 
-const ownerEnvironment: Pick<ChatSpaceEnvironmentDTO, 'ready' | 'capabilities'> = {
-  ready: true,
+const ownerEnvironment: Pick<ChatSpaceEnvironmentDTO, 'status' | 'capabilities'> = {
+  status: 'READY',
   capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
 }
 const attachmentsDisabled = threadEnvironmentCapabilityState(ownerEnvironment, 'file') === 'unavailable'

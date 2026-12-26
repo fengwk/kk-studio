@@ -15,7 +15,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
   let writes = 0
   const providers: ProviderDTO[] = []
   const agents: AgentDTO[] = []
-  const environments: EnvironmentDTO[] = [testEnvironment({ id: '00000000-0000-4000-8000-000000000003', name: 'Build host', status: 'READY', ready: true })]
+  const environments: EnvironmentDTO[] = [testEnvironment({ id: '00000000-0000-4000-8000-000000000003', name: 'Build host', status: 'READY' })]
   const sockets: WebSocketRoute[] = []
   await page.addInitScript(() => localStorage.setItem('kk-studio.locale', 'zh-CN'))
   await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, (socket) => {
@@ -60,7 +60,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
       if (req.method() === 'GET') return route.fulfill({ json: environments })
       const body = req.postDataJSON() as EnvironmentCreateDTO
       const card = testEnvironment({ id: '00000000-0000-4000-8000-000000000004', name: body.name, note: body.note,
-        daemonConfig: body.daemonConfig, status: 'OFFLINE', ready: false })
+        daemonConfig: body.daemonConfig, status: 'OFFLINE' })
       environments.push(card)
       return route.fulfill({ json: card })
     }

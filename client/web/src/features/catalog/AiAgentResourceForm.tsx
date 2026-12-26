@@ -106,7 +106,7 @@ export function AgentForm({
   const environmentDirectory = capabilityDirectories?.environments
   const environmentStatus = environmentDirectory?.status ?? 'ready'
   const selectedEnvironment = environments.find((environment) => environment.id === draft.environmentId)
-  const environmentOnline = selectedEnvironment?.ready === true
+  const environmentOnline = selectedEnvironment?.status === 'READY'
   const runtimeProbe = useLocalRuntimeProbe(draft.environmentId, environmentOnline)
 
   const environmentLabel = (id: string) => environments.find((environment) => environment.id === id)?.name ?? id
@@ -215,7 +215,7 @@ export function AgentForm({
   }
 
   const environmentOptions: SelectOption[] = environments
-    .filter((environment) => environment.ready)
+    .filter((environment) => environment.status === 'READY')
     .map((environment) => ({ value: environment.id, label: environment.name }))
   if (draft.environmentId && !environmentOptions.some((option) => option.value === draft.environmentId)) {
     const bound = environments.find((environment) => environment.id === draft.environmentId)

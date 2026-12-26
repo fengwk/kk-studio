@@ -29,7 +29,6 @@ const env = (id: string, name: string, overrides: Partial<ChatSpaceEnvironmentDT
   ownerId: 'u-test',
   sharedInSpace: false,
   status: 'READY',
-  ready: true,
   capabilities: [],
   ...overrides,
 })

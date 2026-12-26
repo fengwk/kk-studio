@@ -15,6 +15,5 @@ public record ChatSpaceEnvironmentDTO(
     UUID ownerId,
     boolean sharedInSpace,
     EnvironmentStatus status,
-    boolean ready,
     @Nullable Instant statusExpiresAt,
     List<EnvironmentCapabilityDTO> capabilities) {}

@@ -131,7 +131,7 @@ class ChatSpaceControllerTest {
         .thenReturn(
             new EnvironmentService.ConnectionSummary(
                 new EnvironmentSummaryStatus(
-                    EnvironmentStatus.READY, true, Instant.parse("2026-07-26T00:01:00Z")),
+                    EnvironmentStatus.READY, Instant.parse("2026-07-26T00:01:00Z")),
                 List.of()));
     when(shares.sharedAgents(ACTOR_ID, SPACE_ID)).thenReturn(List.of(AGENT_ID));
     var agentKeys = List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID));
@@ -224,7 +224,6 @@ class ChatSpaceControllerTest {
         .andExpect(jsonPath("$[0].name").value("dev"))
         .andExpect(jsonPath("$[0].sharedInSpace").value(true))
         .andExpect(jsonPath("$[0].status").value("READY"))
-        .andExpect(jsonPath("$[0].ready").value(true))
         .andExpect(jsonPath("$[0].statusExpiresAt").value(1785024060000.0));
     mvc.perform(get(BASE + "/" + SPACE_ID + "/agents"))
         .andExpect(status().isOk())

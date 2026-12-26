@@ -157,7 +157,7 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
     const path = String(input)
     if (path === `${base}/environments`) return json([
       testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: environmentShared }),
-      testChatSpaceEnvironment({ id: 'remote', name: 'Build', ownerId: 'sam', sharedInSpace: true, status: 'OFFLINE', ready: false }),
+      testChatSpaceEnvironment({ id: 'remote', name: 'Build', ownerId: 'sam', sharedInSpace: true, status: 'OFFLINE' }),
     ])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])

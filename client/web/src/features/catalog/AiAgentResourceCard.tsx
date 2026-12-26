@@ -53,7 +53,7 @@ export function AgentResourceCard({
   const permission = useLocalPermissionMode(
     environmentId,
     agent.runtime,
-    (environment?.ready ?? agent.environmentReady) === true,
+    environment ? environment.status === 'READY' : agent.environmentReady === true,
   )
   const label = formatAgentLabel(agent.name, environment?.name)
   const rows: ResourceCardRow[] = [

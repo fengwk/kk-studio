@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import { formatBackendDate } from '@/shared/lib/date-format'
 import {
-  environmentDisplayStatus,
   environmentProxyText,
   filterEnvironments,
   formatTimestamp,
@@ -66,41 +65,35 @@ describe('update progress formatting', () => {
   })
 })
 
-describe('card search and display status', () => {
-  // 测试意图：卡片搜索只按名称或 id 匹配，且 READY 但租约已失效的卡片降级为不可用。
-  it('matches cards by name or id and degrades a stale READY lease to unavailable', () => {
-    const stale = testEnvironment({ id: 'env-1', name: 'local-dev', status: 'READY', ready: false })
-    const other = testEnvironment({ id: 'env-2', name: 'remote-box' })
+describe('card search', () => {
+  // 测试意图：卡片搜索只按名称或 id 匹配。
+  it('matches cards by name or id', () => {
+    const first = testEnvironment({ id: 'env-1', name: 'local-dev' })
+    const second = testEnvironment({ id: 'env-2', name: 'remote-box' })
 
-    expect(filterEnvironments([other, stale], 'local').map(({ name }) => name)).toEqual(['local-dev'])
-    expect(filterEnvironments([other, stale], 'ENV-1')).toEqual([stale])
-    expect(filterEnvironments([other, stale], '')).toEqual([stale, other])
-
-    expect(environmentDisplayStatus(stale)).toBe('UNAVAILABLE')
-    expect(environmentDisplayStatus(other)).toBe('READY')
-    expect(environmentDisplayStatus(testEnvironment({ status: 'OFFLINE', ready: false }))).toBe(
-      'OFFLINE',
-    )
+    expect(filterEnvironments([second, first], 'local').map(({ name }) => name)).toEqual(['local-dev'])
+    expect(filterEnvironments([second, first], 'ENV-1')).toEqual([first])
+    expect(filterEnvironments([second, first], '')).toEqual([first, second])
   })
 })
 
 describe('configuration status', () => {
   // 测试意图：只有当前 owner 快照的 appliedVersion 与卡片版本相等才是已应用，并明确区分直连与未知。
-  it('derives applied, pending, failed, unavailable and unknown from the runtime snapshot', () => {
+  it('derives applied, pending, failed, pendingConnect and unknown from the runtime snapshot', () => {
     expect(presentEnvironmentConfig(testEnvironment({ version: '3' }), undefined)).toMatchObject({
       state: 'unknown',
       proxy: { known: false },
     })
     expect(
       presentEnvironmentConfig(
-        testEnvironment({ version: '3', status: 'OFFLINE', ready: false }),
+        testEnvironment({ version: '3', status: 'OFFLINE' }),
         undefined,
       ),
     ).toMatchObject({ state: 'pendingConnect', proxy: { known: false } })
     // 断线后即使缓存里仍有上一代已应用快照，也不得继续显示已应用或直连。
     expect(
       presentEnvironmentConfig(
-        testEnvironment({ version: '3', status: 'OFFLINE', ready: false }),
+        testEnvironment({ version: '3', status: 'OFFLINE' }),
         testRuntimeStatus({
           configuration: { appliedVersion: '3', proxyUrl: null, error: null },
         }),
@@ -110,16 +103,6 @@ describe('configuration status', () => {
       proxy: { known: false },
       error: null,
     })
-
-    // 租约过期而状态仍是 READY 时，缓存快照同样不代表当前进程。
-    expect(
-      presentEnvironmentConfig(
-        testEnvironment({ version: '3', status: 'READY', ready: false }),
-        testRuntimeStatus({
-          configuration: { appliedVersion: '3', proxyUrl: null, error: null },
-        }),
-      ),
-    ).toMatchObject({ state: 'pendingConnect', proxy: { known: false } })
 
     const applied = presentEnvironmentConfig(
       testEnvironment({ version: '3' }),

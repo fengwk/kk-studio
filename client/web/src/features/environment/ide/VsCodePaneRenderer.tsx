@@ -395,7 +395,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         viewBusy={busy}
         claimError={capabilityDisabled ? IDE_CAPABILITY_DISABLED : view?.errorMessage}
         capabilityAction={capabilityDisabled && isOwner && environment ? <DaemonUpgradeButton environmentId={environmentId} name={environment.name} /> : undefined}
-        onOpenNewView={environment?.ready ? () => {
+        onOpenNewView={environment?.status === 'READY' ? () => {
           const next = latest.current.resolveTarget(environmentId, view?.status === 'waiting-release' ? view.directory : undefined)
           if (next != null) {
             replace(next)

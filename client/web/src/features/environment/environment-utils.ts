@@ -17,18 +17,11 @@ import { compareDecimal } from '@/shared/lib/decimal'
 type RuntimeConfiguration = EnvironmentRuntimeDTO['configuration']
 type RuntimeConfigurationError = NonNullable<RuntimeConfiguration['error']>
 
-/**
- * 卡片展示的连接状态。`UNAVAILABLE` 不是服务端枚举：READY 但租约已过期时由客户端降级，
- * 不能继续宣称就绪。
- */
-export type EnvironmentDisplayStatus = EnvironmentStatus | 'UNAVAILABLE'
-
 /** 连接状态以用户可读名称呈现；内部状态码只留在诊断事件里。 */
-export const ENVIRONMENT_STATUS_LABEL_KEY: Record<EnvironmentDisplayStatus, TranslationKey> = {
+export const ENVIRONMENT_STATUS_LABEL_KEY: Record<EnvironmentStatus, TranslationKey> = {
   READY: 'ai.environment.status.ready',
   CONNECTING: 'ai.environment.status.connecting',
   OFFLINE: 'ai.environment.status.offline',
-  UNAVAILABLE: 'ai.environment.status.unavailable',
 }
 
 export function filterEnvironments(
@@ -38,11 +31,6 @@ export function filterEnvironments(
   return environments
     .filter(({ name, id }) => includesSearch(name, search) || includesSearch(id, search))
     .sort((left, right) => naturalNameCompare(left.name, right.name))
-}
-
-/** READY 且租约有效才是就绪；过期租约明确降级为不可用。 */
-export function environmentDisplayStatus(environment: Pick<EnvironmentDTO, 'status' | 'ready'>): EnvironmentDisplayStatus {
-  return environment.status === 'READY' && !environment.ready ? 'UNAVAILABLE' : environment.status
 }
 
 /** 事件级别是封闭枚举，因此 class 映射只在这里定义一次，避免遗漏样式。 */
@@ -168,7 +156,7 @@ export function presentEnvironmentConfig(
 ): EnvironmentConfigView {
   // 没有有效连接租约时，即使 react-query 仍缓存着上一代快照，也只能显示待连接；
   // 旧快照不能冒充当前进程仍已应用，更不能把 proxy null 说成直连。
-  if (!environment.ready) {
+  if (environment.status !== 'READY') {
     return { ...unknownConfigView(), state: 'pendingConnect' }
   }
   if (runtime == null) {

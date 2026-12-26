@@ -91,7 +91,7 @@ describe('EnvironmentLocalRuntimesSection', () => {
     empty.unmount()
 
     listRuntimes.mockClear()
-    renderRuntimes(testEnvironment({ status: 'OFFLINE', ready: false }))
+    renderRuntimes(testEnvironment({ status: 'OFFLINE' }))
     expect(screen.getByText('环境离线，无法查询本地运行时')).toBeInTheDocument()
     expect(screen.queryByText('未发现本地运行时')).toBeNull()
     expect(listRuntimes).not.toHaveBeenCalled()

@@ -80,7 +80,7 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
 
   function resolveTarget(environmentId: string, directory?: string): VsCodeTarget | null {
     const environment = currentEnvironments.current.get(environmentId)
-    if (initial.recoveryError || !environment?.ready) return null
+    if (initial.recoveryError || environment?.status !== 'READY') return null
     const target: VsCodeTarget = { kind: 'vscode', environmentId, viewId: createUuid() }
     newTargets.set(target, { directory })
     return target
@@ -95,7 +95,7 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
   function attachmentView(environmentId: string) {
     const environment = currentEnvironments.current.get(environmentId)
     const identity = claim.identity
-    if (initial.recoveryError || identity == null || !environment?.ready) return undefined
+    if (initial.recoveryError || identity == null || environment?.status !== 'READY') return undefined
     return Object.values(claim.viewsRef.current).find((view) => (
       view.environmentId === environmentId && !view.closeInFlight && view.bindingEpoch != null
       && view.daemonInstanceId != null && isBoundToConnection(view, identity.eventNodeId, identity.connectionId)

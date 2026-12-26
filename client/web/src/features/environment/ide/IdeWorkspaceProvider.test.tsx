@@ -34,7 +34,7 @@ it('always derives an independent UUID without reusing recovered views or claimi
   expect(saveIdeSession('u-1', 'b1000000-0000-4000-8000-000000000001', {
     [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: 'd1000000-0000-4000-8000-000000000001', bindingEpoch: '1' },
   }, storage)).toBe(true)
-  vi.mocked(listChatSpaceEnvironments).mockResolvedValue([{ id: ENV, name: 'Dev', ownerId: 'u-1', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] }])
+  vi.mocked(listChatSpaceEnvironments).mockResolvedValue([{ id: ENV, name: 'Dev', ownerId: 'u-1', sharedInSpace: false, status: 'READY', capabilities: [] }])
   const sockets = new FakeApplicationEventChannelHarness()
   render(<QueryClientProvider client={new QueryClient()}>
     <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
@@ -66,7 +66,7 @@ it('reconciles retained environments when access verification ends during a fail
   saveIdeSession('u-1', 'b1000000-0000-4000-8000-000000000001', {
     [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '1' },
   }, storage)
-  const environment = { id: ENV, name: 'Dev', ownerId: 'u-1', sharedInSpace: false, status: 'READY' as const, ready: true, capabilities: [] }
+  const environment = { id: ENV, name: 'Dev', ownerId: 'u-1', sharedInSpace: false, status: 'READY' as const, capabilities: [] }
   vi.mocked(listChatSpaceEnvironments).mockResolvedValueOnce([environment])
   const sockets = new FakeApplicationEventChannelHarness()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

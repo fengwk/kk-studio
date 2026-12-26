@@ -207,7 +207,7 @@ describe('ThreadPaneRenderer', () => {
   ])('shows $scenario in the footer', async ({ ownerId, ready, sameName, missing }) => {
     const placed = testChatSpaceEnvironment({
       id: 'placed', name: 'Workshop', ownerId, sharedInSpace: ownerId !== 'u-test',
-      status: ready ? 'READY' : 'OFFLINE', ready,
+      status: ready ? 'READY' : 'OFFLINE',
     })
     const personal = testChatSpaceEnvironment({
       id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test',
@@ -560,7 +560,7 @@ describe('ThreadPaneRenderer', () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([localAgent])
     const ownerEnvironment: ChatSpaceEnvironmentDTO = {
       id: 'owner-env', name: 'Owner environment', ownerId, sharedInSpace,
-      status: 'READY', ready: true, statusExpiresAt: null,
+      status: 'READY', statusExpiresAt: null,
       capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
@@ -600,7 +600,7 @@ describe('ThreadPaneRenderer', () => {
     }])
     const sharedEnvironment: ChatSpaceEnvironmentDTO = {
       id: 'shared-env', name: 'Shared environment', ownerId: 'other-user', sharedInSpace: true,
-      status: 'READY', ready: true, statusExpiresAt: null, capabilities: [],
+      status: 'READY', statusExpiresAt: null, capabilities: [],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',

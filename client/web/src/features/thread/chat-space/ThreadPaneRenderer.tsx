@@ -107,14 +107,14 @@ function LoadedPane(props: Props) {
   const capabilityEnvironments = (environments ?? []).map(item => ({
     environmentId: item.id,
     isOwner: item.ownerId === user?.id,
-    ...(item.ownerId === user?.id && item.ready && (item.capabilities?.length ?? 0) > 0
+    ...(item.ownerId === user?.id && item.status === 'READY' && (item.capabilities?.length ?? 0) > 0
       ? { action: <DaemonUpgradeButton environmentId={item.id} name={item.name} /> }
       : {}),
   }))
   const environment: ThreadPaneEnvironment = environmentId == null ? null : {
     environmentId,
     environmentName: placedEnvironment?.name,
-    online: placedEnvironment?.ready === true,
+    online: placedEnvironment?.status === 'READY',
     capabilityEnvironments,
     cwd: placement?.cwd ?? undefined,
   }

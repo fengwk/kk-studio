@@ -5,7 +5,7 @@ for (const width of [1440, 390]) for (const scheme of ['light', 'dark'] as const
     const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: scheme, hasTouch: width === 390 })
     const page = await context.newPage()
     page.on('pageerror', error => { throw error })
-    const environments = [{ id: 'arch', name: 'archlinux', ready: true }, { id: 'debian', name: 'debian-offline', ready: false }]
+    const environments = [{ id: 'arch', name: 'archlinux', status: 'READY' }, { id: 'debian', name: 'debian-offline', status: 'OFFLINE' }]
     const agents = [
       { id: 'builtin', name: 'Builtin', driver: 'builtin' },
       { id: 'arch-pi', name: 'pi', driver: 'local', environmentId: 'arch', environmentName: 'archlinux' },

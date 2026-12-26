@@ -1,5 +1,6 @@
 import { naturalNameCompare } from './search-utils'
 import { formatAgentLabel } from './agent-label'
+import type { EnvironmentStatus } from '@/shared/api/generated/contracts'
 import type { SelectOption } from '@/shared/lib/select-option'
 
 interface AgentIdentity {
@@ -13,18 +14,20 @@ interface AgentIdentity {
 interface EnvironmentIdentity {
   id: string
   name: string
-  ready?: boolean | null
+  status: EnvironmentStatus
 }
 
 export function groupAgents<T extends AgentIdentity>(
   agents: T[], environments: EnvironmentIdentity[],
 ) {
   const sorted = [...agents].sort((a, b) => naturalNameCompare(a.name, b.name))
-  const known = new Map(environments.map(e => [e.id, e]))
+  const known = new Map<string, { id: string; name: string; ready: boolean | null }>(
+    environments.map(e => [e.id, { id: e.id, name: e.name, ready: e.status === 'READY' }]),
+  )
   for (const agent of agents) {
     if (agent.driver === 'local' && agent.environmentId && agent.environmentName && !known.has(agent.environmentId)) {
       known.set(agent.environmentId, {
-        id: agent.environmentId, name: agent.environmentName, ready: agent.environmentReady,
+        id: agent.environmentId, name: agent.environmentName, ready: agent.environmentReady ?? null,
       })
     }
   }
@@ -33,7 +36,7 @@ export function groupAgents<T extends AgentIdentity>(
     ...[...known.values()].sort((a, b) =>
       Number(b.ready === true) - Number(a.ready === true) || naturalNameCompare(a.name, b.name))
       .map(e => ({
-        id: e.id, name: e.name, ready: e.ready ?? null,
+        id: e.id, name: e.name, ready: e.ready,
         agents: sorted.filter(a => a.driver === 'local' && a.environmentId === e.id),
       })),
     {

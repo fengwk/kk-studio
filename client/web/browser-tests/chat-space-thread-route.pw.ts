@@ -299,7 +299,6 @@ async function mockChatSpace(
         ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
         sharedInSpace: sharedEnvironment,
         status: placementReady ? 'READY' : 'OFFLINE',
-        ready: placementReady,
         capabilities: environmentCapabilities,
       })
       const environments: ChatSpaceEnvironmentDTO[] = sharedEnvironment
@@ -314,9 +313,8 @@ async function mockChatSpace(
         name: 'Space B environment',
         ownerId: USER_ID,
         sharedInSpace: true,
-        status: 'READY',
-        ready: false,
-        statusExpiresAt: 1,
+        status: 'OFFLINE',
+        statusExpiresAt: null,
       })]
       return json(environments)
     }
@@ -545,7 +543,7 @@ test('Status opens a cross-space execution root with destination placement and l
   expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/environments`)
   await page.getByRole('tab', { name: 'Environments' }).click()
   const spaceEnvironment = page.getByRole('tabpanel', { name: 'Environments' }).getByRole('listitem').filter({ hasText: 'Space B environment' })
-  await expect(spaceEnvironment).toContainText('Unavailable')
+  await expect(spaceEnvironment).toContainText('Offline')
   await page.screenshot({ path: testInfo.outputPath('r4-space-navigation-environments.png'), fullPage: true, animations: 'disabled' })
   await page.getByRole('tab', { name: 'Directory' }).click()
 

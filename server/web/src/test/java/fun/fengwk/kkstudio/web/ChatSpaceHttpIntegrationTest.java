@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -69,7 +68,6 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
   @Autowired private Clock clock;
-  @Autowired private SystemSettingsSnapshot settings;
   @Autowired private EnvironmentRegistry environmentRegistry;
 
   private MockMvc mvc;
@@ -317,22 +315,19 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isNotFound());
   }
 
-  /**
-   * Ensure both owner and shared-space views apply the same heartbeat and lease freshness rules.
-   */
+  /** Ensure both owner and shared-space views apply the same lease freshness rules. */
   @Test
   void ownerAndSharedSpaceUseTheSameFreshnessProjection() throws Exception {
     String aliceSpace = createSpace(alice, "Environment status space");
     UUID readyEnvironment = environment(aliceId, "fresh-env");
     UUID expiredEnvironment = environment(aliceId, "expired-env");
     Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-    Duration heartbeatTimeout =
-        Duration.ofMillis(settings.get().environment().heartbeatTimeoutMillis());
     Instant freshHeartbeat = now.minusSeconds(1);
-    Instant validLease = now.plus(heartbeatTimeout).plusSeconds(30);
-    Instant expiredHeartbeat = now.minus(heartbeatTimeout).minusSeconds(30);
+    Instant validLease = now.plusSeconds(60);
+    Instant expiredHeartbeat = now.minusSeconds(120);
+    Instant expiredLease = now.minusSeconds(30);
     environmentConnection(readyEnvironment, freshHeartbeat, validLease);
-    environmentConnection(expiredEnvironment, expiredHeartbeat, validLease);
+    environmentConnection(expiredEnvironment, expiredHeartbeat, expiredLease);
 
     mvc.perform(
             write(
@@ -355,12 +350,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     JsonNode ownedReady = environmentById(space, readyEnvironment);
     JsonNode ownedExpired = environmentById(space, expiredEnvironment);
     assertEquals("READY", ownedReady.get("status").asText());
-    assertTrue(ownedReady.get("ready").asBoolean());
-    assertEquals(
-        freshHeartbeat.plus(heartbeatTimeout).toEpochMilli(),
-        ownedReady.get("statusExpiresAt").asLong());
+    assertEquals(validLease.toEpochMilli(), ownedReady.get("statusExpiresAt").asLong());
     assertEquals("OFFLINE", ownedExpired.get("status").asText());
-    assertFalse(ownedExpired.get("ready").asBoolean());
     assertFalse(ownedExpired.hasNonNull("statusExpiresAt"));
     assertSameStatus(environmentById(owned, readyEnvironment), ownedReady);
     assertSameStatus(environmentById(owned, expiredEnvironment), ownedExpired);
@@ -476,7 +467,6 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(1, environments.size());
     JsonNode environment = environmentById(environments, environmentId);
     assertEquals("READY", environment.get("status").asText());
-    assertTrue(environment.get("ready").asBoolean());
     JsonNode capabilities = environment.get("capabilities");
     assertEquals(allCapabilities.size(), capabilities.size());
     Set<String> returnedCapabilities = new HashSet<>();
@@ -513,7 +503,6 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
   private static void assertSameStatus(JsonNode expected, JsonNode actual) {
     assertEquals(expected.get("status"), actual.get("status"));
-    assertEquals(expected.get("ready"), actual.get("ready"));
     assertEquals(expiry(expected), expiry(actual));
   }
 

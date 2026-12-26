@@ -73,9 +73,9 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     [t, tree.data?.groups],
   )
   const environments = useQuery(chatSpaceEnvironmentsQuery(space.id))
-  const readyEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.ready), [environments.data])
+  const readyEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.status === 'READY'), [environments.data])
   const inheritedEnvironmentOffline = environmentId === placement.environmentId
-    && environments.data?.some(item => item.id === placement.environmentId && !item.ready) === true
+    && environments.data?.some(item => item.id === placement.environmentId && item.status !== 'READY') === true
   const mutation = useMutation({
     mutationFn: ({ body, key }: { body: ChatSpaceForksRequest; key: string }) => request(
       'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId: space.id }, body }, { idempotencyKey: key },

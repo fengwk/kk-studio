@@ -284,10 +284,6 @@ export const environmentCatalog = {
     'en-US': 'Offline',
     'zh-CN': '离线',
   },
-  'ai.environment.status.unavailable': {
-    'en-US': 'Unavailable',
-    'zh-CN': '不可用',
-  },
   'ai.environment.searchLabel': {
     'en-US': 'Search environments',
     'zh-CN': '搜索环境',

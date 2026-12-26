@@ -69,7 +69,7 @@ it('does not present the previous list as current when rereading after a failed 
 })
 
 it('does not contact an offline Environment', () => {
-  const section = renderSection(testEnvironment({ status: 'OFFLINE', ready: false }))
+  const section = renderSection(testEnvironment({ status: 'OFFLINE' }))
   expect(section.getByText('环境离线')).toBeInTheDocument()
   expect(section.getByRole('button', { name: '同步' })).toBeDisabled()
   expect(list).not.toHaveBeenCalled()

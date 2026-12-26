@@ -142,7 +142,6 @@ export interface ChatSpaceEnvironmentDTO {
   ownerId: string
   sharedInSpace: boolean
   status: EnvironmentStatus
-  ready: boolean
   statusExpiresAt?: number | null
   capabilities: EnvironmentCapabilityDTO[]
 }
@@ -613,7 +612,6 @@ export interface EnvironmentDTO {
   relayOnly: boolean
   daemonConfig: DaemonConfigDTO
   status: EnvironmentStatus
-  ready: boolean
   statusExpiresAt: number | null
   lastSeenAt?: number | null
   operatingSystem?: DaemonOperatingSystem | null

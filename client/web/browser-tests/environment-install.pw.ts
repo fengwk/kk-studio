@@ -27,7 +27,6 @@ const environmentPageCopy = {
     connecting: '连接中',
     offline: '离线',
     neverConnected: '尚未连接',
-    unavailable: '不可用',
     searchLabel: '搜索环境',
     searchPlaceholder: '搜索环境名称或 ID',
     daemonVersionRow: 'Daemon 版本',
@@ -44,7 +43,6 @@ const environmentPageCopy = {
     connecting: 'Connecting',
     offline: 'Offline',
     neverConnected: 'Not connected yet',
-    unavailable: 'Unavailable',
     searchLabel: 'Search environments',
     searchPlaceholder: 'Search environment name or ID',
     daemonVersionRow: 'Daemon Version',
@@ -136,7 +134,7 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
     const { pathname, search } = new URL(route.request().url())
     await route.fulfill({ response: await route.fetch({ url: new URL(pathname + search, baseURL).href }) })
   })
-  const card = testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', ready: false, lastSeenAt: null })
+  const card = testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null })
   let connected = false
   const bindCodeCalls: string[] = []
   await page.route(`${origin}/api/platform/environments**`, async route => {
@@ -149,7 +147,7 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
       bindCodeCalls.push(route.request().method())
       return route.fulfill({ json: { code: 'browser-install-code', expiresAt: Date.now() + 30 * 60_000 } satisfies EnvironmentBindCodeDTO })
     }
-    return route.fulfill({ json: [connected ? { ...card, status: 'READY', ready: true, lastSeenAt: Date.now() } : card] })
+    return route.fulfill({ json: [connected ? { ...card, status: 'READY', lastSeenAt: Date.now() } : card] })
   })
   let notifyConnected: (() => void) | undefined
   await routeApplicationEvents(context, (frame, send) => {
@@ -225,7 +223,6 @@ async function api(
     version: '7',
     // 曾经安装过、当前离线：卡片只有管理入口，安装/覆盖仍可从弹窗进入。
     status: configurationProblems.length > 0 ? 'READY' : 'OFFLINE',
-    ready: configurationProblems.length > 0,
     statusExpiresAt: configurationProblems.length > 0 ? Date.now() + 60_000 : null,
     daemonVersion: '1.0.0',
     daemonConfig,
@@ -284,7 +281,6 @@ async function api(
         daemonConfig: body.daemonConfig,
         version: '0',
         status: 'OFFLINE',
-        ready: false,
       })
       return route.fulfill({ json: card })
     }
@@ -648,7 +644,6 @@ test('shows known capability gaps, treats empty manifests as unknown, and offers
     id: 'env-capability',
     name: 'capability-box',
     status: 'READY',
-    ready: true,
     capabilities: [
       { name: 'ide', enabled: true },
       { name: 'file', enabled: false },
@@ -660,7 +655,6 @@ test('shows known capability gaps, treats empty manifests as unknown, and offers
     id: 'env-unknown',
     name: 'unknown-box',
     status: 'READY',
-    ready: true,
     capabilities: [],
   })
   await page.route('**/api/platform/environments**', async route => {
@@ -743,7 +737,6 @@ test('shows event history and config details directly in management', async ({
     name: 'recovered-box',
     version: '3',
     status: 'READY',
-    ready: true,
     lastSeenAt: 1784505660000,
     capabilities: [
       { name: 'ide', enabled: true },
@@ -849,14 +842,12 @@ test('guides online environment deletion to uninstall first and deletes offline 
     name: 'online-box',
     version: '3',
     status: 'READY',
-    ready: true,
   })
   const offlineCard = testEnvironment({
     id: 'env-danger',
     name: 'danger-box',
     version: '4',
     status: 'OFFLINE',
-    ready: false,
   })
   let offlineDeleted = false
   const runtime = testRuntimeStatus({ revision: '3' })
@@ -906,7 +897,7 @@ test('an initial list failure offers an in-place retry instead of a stale-data n
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  const card = testEnvironment({ id: 'env-1', name: 'first-load', status: 'OFFLINE', ready: false })
+  const card = testEnvironment({ id: 'env-1', name: 'first-load', status: 'OFFLINE' })
   let listCalls = 0
   await page.route('**/api/platform/environments**', async route => {
     const path = new URL(route.request().url()).pathname
@@ -956,7 +947,6 @@ for (const width of [1280, 390]) {
       name: 'cached-box',
       version: '2',
       status: 'READY',
-      ready: true,
       daemonVersion: '0.3.0',
       statusExpiresAt: Date.now() + 400,
     })
@@ -1032,7 +1022,6 @@ test('one failed runtime read masks only that card and stops presenting its cach
     name: 'alpha-box',
     version: '5',
     status: 'READY',
-    ready: true,
     daemonVersion: '9.9.9',
   })
   const beta = testEnvironment({
@@ -1040,7 +1029,6 @@ test('one failed runtime read masks only that card and stops presenting its cach
     name: 'beta-box',
     version: '4',
     status: 'READY',
-    ready: true,
     daemonVersion: '0.9.0',
   })
   const alphaRuntime = testRuntimeStatus({
@@ -1250,7 +1238,6 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         name: 'diag-box',
         version: '3',
         status: 'READY',
-        ready: true,
       })
       const runtime = testRuntimeStatus({ revision: '3' })
       // 事件响应由用例控制：先挂起，放行时以 HTTP 500 落定；重试后成功返回空列表。
@@ -1389,7 +1376,6 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         name: 'diag-box',
         version: '3',
         status: 'READY',
-        ready: true,
         capabilities: populatedCapabilities,
       })
       const runtime = testRuntimeStatus({ revision: '3' })
@@ -1478,11 +1464,10 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await page.setViewportSize(viewport)
       const lastSeenAt = 1_784_505_600_000
       const cards = [
-        testEnvironment({ id: 'env-ready', name: 'ready-box', status: 'READY', ready: true, lastSeenAt }),
-        testEnvironment({ id: 'env-stale', name: 'stale-box', status: 'READY', ready: false, lastSeenAt }),
-        testEnvironment({ id: 'env-connecting', name: 'connecting-box', status: 'CONNECTING', ready: false, lastSeenAt }),
-        testEnvironment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE', ready: false, lastSeenAt }),
-        testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', ready: false, lastSeenAt: null }),
+        testEnvironment({ id: 'env-ready', name: 'ready-box', status: 'READY', lastSeenAt }),
+        testEnvironment({ id: 'env-connecting', name: 'connecting-box', status: 'CONNECTING', lastSeenAt }),
+        testEnvironment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE', lastSeenAt }),
+        testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null }),
       ]
       await page.route('**/api/platform/environments**', async route => {
         const path = new URL(route.request().url()).pathname
@@ -1494,11 +1479,10 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await expect(page.locator('.environment-card')).toHaveCount(cards.length, { timeout: 15000 })
       await expect(statusBadge(page, 'fresh-box')).toHaveText(labels.neverConnected)
       await expect(statusBadge(page, 'ready-box')).toHaveText(labels.ready)
-      await expect(statusBadge(page, 'stale-box')).toHaveText(labels.unavailable)
       await expect(statusBadge(page, 'connecting-box')).toHaveText(labels.connecting)
       await expect(statusBadge(page, 'offline-box')).toHaveText(labels.offline)
-      // 内部状态码只留在诊断事件里：卡片正文不出现 READY/CONNECTING/OFFLINE/UNAVAILABLE。
-      for (const code of ['READY', 'CONNECTING', 'OFFLINE', 'UNAVAILABLE']) {
+      // 内部状态码只留在诊断事件里：卡片正文不出现 READY/CONNECTING/OFFLINE。
+      for (const code of ['READY', 'CONNECTING', 'OFFLINE']) {
         await expect(page.getByText(code, { exact: true })).toHaveCount(0)
       }
 
@@ -1649,7 +1633,6 @@ test('syncs installed skills and queries runtime inventory only on explicit requ
     id: 'env-skills',
     name: 'skills-box',
     status: 'READY',
-    ready: true,
   })
   const runtimes = [
     { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { agentSelectOptions, groupAgents } from './agent-groups'
 import type { AgentDTO, EnvironmentDTO } from '@/shared/api/generated/contracts'
-const environment = (id: string, ready: boolean) => ({ id, name: id, ready }) as EnvironmentDTO
+const environment = (id: string, ready: boolean) => ({ id, name: id, status: ready ? 'READY' : 'OFFLINE' }) as EnvironmentDTO
 const agent = (id: string, environmentId?: string) => ({ id, name: id, driver: environmentId ? 'local' : 'builtin', environmentId }) as AgentDTO
 
 describe('groupAgents', () => {
@@ -22,7 +22,7 @@ it('uses IDs, environment labels and ownership only for duplicates within a grou
     { ...agent('two', 'b'), name: 'pi', environmentName: 'debian', environmentReady: false },
     { ...agent('three', 'a'), name: 'pi', environmentName: 'archlinux' },
     agent('builtin'), agent('lost', 'missing'),
-  ], [{ id: 'a', name: 'archlinux', ready: true }], { builtin: '内置', unavailable: '不可用', ownership: a => a.id === 'one' ? '我的' : '共享' })
+  ], [{ id: 'a', name: 'archlinux', status: 'READY' }], { builtin: '内置', unavailable: '不可用', ownership: a => a.id === 'one' ? '我的' : '共享' })
   expect(options.map(o => o.value)).toEqual(['builtin', 'one', 'three', 'two', 'lost'])
   expect(options.map(o => o.label)).toEqual(['builtin', 'pi (我的)', 'pi (共享)', 'pi', 'lost'])
   expect(options[1].triggerLabel).toBe('pi · archlinux')
