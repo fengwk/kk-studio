@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -41,7 +40,6 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
 import java.time.Instant;
@@ -65,8 +63,6 @@ class ConfigSyncApplierTest {
   private final AgentService agentService = mock(AgentService.class);
   private final EnvironmentService environments = mock(EnvironmentService.class);
   private final PluginConfigurationService plugins = mock(PluginConfigurationService.class);
-  private final PluginAgentDependencies pluginAgentDependencies =
-      mock(PluginAgentDependencies.class);
 
   private final ConfigSyncApplier applier =
       new ConfigSyncApplier(
@@ -78,8 +74,7 @@ class ConfigSyncApplierTest {
           agents,
           agentService,
           environments,
-          plugins,
-          pluginAgentDependencies);
+          plugins);
 
   @BeforeEach
   void configureTransactionLock() {
@@ -114,19 +109,13 @@ class ConfigSyncApplierTest {
         .thenReturn(existingModel);
     when(models.lockReferences(ConfigSyncFixtures.OWNER_USER_ID, List.of("builtin-model")))
         .thenReturn(List.of(existingModel));
-    UUID pluginAgentId = UUID.randomUUID();
-    Agent pluginAgent = Agent.builder().id(pluginAgentId).build();
-    when(pluginAgentDependencies.declaredPortableAgentNames(
-            "portable.plugin", 3L, "{\"enabled\":true}"))
-        .thenReturn(Set.of("plugin-agent"));
+    UUID existingId = UUID.randomUUID();
+    Agent existing = Agent.builder().id(existingId).build();
     when(agents.getByReference(
-            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("plugin-agent", null)))
-        .thenReturn(pluginAgent);
-    when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, pluginAgentId))
-        .thenReturn(pluginAgent);
-    when(pluginAgentDependencies.importPortableValues(
-            ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}"))
-        .thenReturn("{\"enabled\":true}");
+            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("existing", null)))
+        .thenReturn(existing);
+    when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, existingId))
+        .thenReturn(existing);
 
     SingleModelCreateDTO modelProperties = new SingleModelCreateDTO();
     modelProperties.setName("portable-model");
@@ -149,7 +138,7 @@ class ConfigSyncApplierTest {
             "root",
             new ModelSelection("builtin-model", "default"),
             properties,
-            List.of("leaf"),
+            List.of("leaf", "existing"),
             List.of("skill-a"),
             null);
     ConfigSyncPlan plan =
@@ -177,7 +166,7 @@ class ConfigSyncApplierTest {
     applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
 
     var lockOrder = inOrder(agents, providers, models, modelService, environments, agentService);
-    lockOrder.verify(agents).getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, pluginAgentId);
+    lockOrder.verify(agents).getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, existingId);
     lockOrder.verify(providers).createProvider(eq(ConfigSyncFixtures.OWNER_USER_ID), any());
     lockOrder
         .verify(models)
@@ -212,20 +201,11 @@ class ConfigSyncApplierTest {
     verify(agentService)
         .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq(rootId), updateCaptor.capture());
     assertEquals(7L, updateCaptor.getValue().getExpectedVersion());
-    assertEquals(List.of(leafId), updateCaptor.getValue().getSubagentIds());
+    assertEquals(List.of(leafId, existingId), updateCaptor.getValue().getSubagentIds());
     assertEquals(List.of(skillA), updateCaptor.getValue().getSkillIds());
     assertTrue(updateCaptor.getValue().isUseProjectSkills());
-    verify(pluginAgentDependencies)
-        .importPortableValues(
-            ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}");
     verify(plugins)
-        .configure(
-            ConfigSyncFixtures.OWNER_USER_ID,
-            "portable.plugin",
-            3L,
-            "{\"enabled\":true}",
-            Map.of(),
-            false);
+        .configure(ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}");
   }
 
   // Single Models lock their existing Provider; Groups need no Provider lookup.
@@ -352,8 +332,7 @@ class ConfigSyncApplierTest {
     verify(modelService, never()).createModel(any(), any());
     verify(agentService, never()).createAgent(any(), any());
     verify(environments, never()).create(any(), any());
-    verify(plugins, never())
-        .configure(any(), anyString(), anyLong(), anyString(), any(), anyBoolean());
+    verify(plugins, never()).configure(any(), anyString(), anyLong(), anyString());
   }
 
   private static ConfigSyncPlan plan(

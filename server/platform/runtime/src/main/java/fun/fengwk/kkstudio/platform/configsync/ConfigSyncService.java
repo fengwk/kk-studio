@@ -19,8 +19,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
-import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -46,7 +44,6 @@ public class ConfigSyncService {
   private final ConfigSyncParser parser;
   private final ConfigSyncPlanner planner;
   private final ConfigSyncApplier applier;
-  private final PluginRegistry pluginRegistry;
   private final ConfigSyncOutboundValidation outboundValidation;
 
   /** 返回可导出条目及其可导出依赖闭包；不含配置值与凭据。 */
@@ -196,12 +193,7 @@ public class ConfigSyncService {
         .filter(
             ref ->
                 switch (ref.getKind()) {
-                  case PROVIDERS -> true;
-                  case PLUGINS -> !(pluginRegistry
-                          .find(ref.getName())
-                          .orElseThrow()
-                          .authenticationSpec()
-                      instanceof PluginAuthSpec.None);
+                  case PROVIDERS, PLUGINS -> true;
                   case ENVIRONMENTS -> plan.environments().stream()
                       .anyMatch(
                           spec ->

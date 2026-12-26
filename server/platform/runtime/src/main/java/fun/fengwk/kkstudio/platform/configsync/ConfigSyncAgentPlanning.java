@@ -20,7 +20,7 @@ final class ConfigSyncAgentPlanning {
 
   private static final String RESOURCE = "config_sync";
 
-  AgentPlan plan(
+  List<AgentSpec> plan(
       List<AgentSpec> candidates,
       ConfigSyncSnapshot snapshot,
       Set<String> availableModelKeys,
@@ -67,7 +67,7 @@ final class ConfigSyncAgentPlanning {
                 dependencies.unsatisfiedReason(agentPool, spec)));
       }
     }
-    return new AgentPlan(agentPool, agents);
+    return agents;
   }
 
   /** 技能库缺少的技能逐个列入 skip，Agent 仍带着其余技能导入。 */
@@ -149,6 +149,4 @@ final class ConfigSyncAgentPlanning {
           .orElse(false);
     }
   }
-
-  record AgentPlan(Set<String> pool, List<AgentSpec> ordered) {}
 }

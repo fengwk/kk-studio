@@ -4,13 +4,11 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RES
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.skipUnknown;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.PluginSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.util.List;
 import java.util.Optional;
@@ -39,9 +37,7 @@ final class ConfigSyncPluginEntries {
     if (plugin.isPresent()) {
       // known 字段非法值（类型不符、未声明字段、超限）即使伴随未知字段也必须硬拒绝：与其它类别一样先用写入路径校验，再判定未知字段 skip。
       try {
-        resolvedValues =
-            JsonValues.write(
-                PluginAgentDependencies.normalizePortableValues(plugin.get(), 0L, valuesJson));
+        resolvedValues = plugin.get().configurationSchema().resolveValues(valuesJson);
       } catch (IllegalArgumentException error) {
         // 底层消息可能含用户值，统一替换为安全的类别与条目名；秘密字段名不得借插件条目夹带。
         throw DomainException.validation(RESOURCE, "plugins entry is invalid: " + pluginId);

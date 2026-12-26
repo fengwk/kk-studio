@@ -3,11 +3,9 @@ package fun.fengwk.kkstudio.platform.configsync;
 import static org.mockito.Mockito.mock;
 
 import org.springframework.context.ApplicationEventPublisher;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -45,23 +43,22 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialRefresher;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -291,45 +288,16 @@ final class ConfigSyncFixtures {
     return new PluginRegistry(List.of(plugins));
   }
 
-  /** 宿主依赖服务替身：Graph/Planner 只做纯声明解析，仓库替身不会被调用。 */
-  static PluginAgentDependencies agentDependencies(Plugin... plugins) {
-    return new PluginAgentDependencies(
-        registry(plugins), mock(PluginConfigurationRepository.class), mock(AgentRepository.class));
-  }
-
-  static PluginAgentDependencies agentDependencies(
-      AgentRepository definitionRepository, Plugin... plugins) {
-    return new PluginAgentDependencies(
-        registry(plugins), mock(PluginConfigurationRepository.class), definitionRepository);
-  }
-
-  /**
-   * 合成插件：普通配置声明一个 Agent UUID 字段，供依赖与 portable-name 映射测试使用。
-   *
-   * <p>用于证明「插件声明 Agent 依赖」的通用机制，不引用也不猜测任何具体插件的字段或实现。名称以 {@code "!"} 开头表示插件拒绝该普通配置
-   * （真实的插件会纯解析内嵌结构化配置并抛输入错误），用于证明输入边界异常被收敛为固定去敏校验失败。
-   */
-  static final class AgentDependencyPlugin implements Plugin {
-
-    static final String AGENT_FIELD = "promptAgentId";
-    static final String DESTINATION_FIELD = "serviceTarget";
+  static final class LabelPlugin implements Plugin {
 
     private static final PluginConfigSchema SCHEMA =
         new PluginConfigSchema(
-            new InputSchema(
-                "config",
-                Map.of(
-                    AGENT_FIELD, new StringSchema("prompt Agent UUID or portable name"),
-                    DESTINATION_FIELD, new StringSchema("outbound service URL")),
-                Set.of(),
-                false),
-            "{}",
-            Map.of());
+            new InputSchema("config", Map.of("label", new StringSchema("label")), Set.of(), false),
+            "{}");
 
     private final String pluginId;
-    private String lastOutboundValuesJson;
 
-    AgentDependencyPlugin(String pluginId) {
+    LabelPlugin(String pluginId) {
       this.pluginId = pluginId;
     }
 
@@ -345,7 +313,7 @@ final class ConfigSyncFixtures {
 
     @Override
     public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.None();
+      return new PluginAuthSpec(List.of("cn"));
     }
 
     @Override
@@ -354,69 +322,13 @@ final class ConfigSyncFixtures {
     }
 
     @Override
-    public Set<URI> outboundDestinations(PluginConfig config) {
-      lastOutboundValuesJson = config.valuesJson();
-      JsonNode destination = JsonValues.readTree(config.valuesJson()).get(DESTINATION_FIELD);
-      if (destination == null || !destination.isTextual()) {
-        return Set.of();
-      }
-      return Set.of(URI.create(destination.textValue()));
-    }
-
-    String lastOutboundValuesJson() {
-      return lastOutboundValuesJson;
+    public PluginAuthHandler authHandler() {
+      return mock(PluginAuthHandler.class);
     }
 
     @Override
-    public Set<String> agentIdFields(PluginConfig config) {
-      JsonNode node = JsonValues.readTree(config.valuesJson());
-      JsonNode agent = node.get(AGENT_FIELD);
-      if (agent == null || !agent.isString() || agent.stringValue().isBlank()) {
-        return Set.of();
-      }
-      if (agent.stringValue().startsWith("!")) {
-        throw new IllegalArgumentException("invalid Agent reference");
-      }
-      return Set.of(AGENT_FIELD);
-    }
-  }
-
-  /**
-   * 合成插件：声明解析抛非输入边界异常。
-   *
-   * <p>用于证明未知运行时错误绝不被伪装成校验失败或 skip，而是照常上抛。
-   */
-  static final class FailingAgentDeclarationPlugin implements Plugin {
-
-    private final String pluginId;
-
-    FailingAgentDeclarationPlugin(String pluginId) {
-      this.pluginId = pluginId;
-    }
-
-    @Override
-    public PluginDescriptor descriptor() {
-      return new PluginDescriptor(pluginId, "Failing " + pluginId, "1.0.0");
-    }
-
-    @Override
-    public PluginConfigSchema configurationSchema() {
-      return AgentDependencyPlugin.SCHEMA;
-    }
-
-    @Override
-    public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.None();
-    }
-
-    @Override
-    public PluginInstance configure(PluginConfig config, PluginContext context) {
-      return TestPluginFixtures.emptyInstance();
-    }
-
-    @Override
-    public Set<String> agentIdFields(PluginConfig config) {
-      throw new IllegalStateException("declaration failure for " + pluginId);
+    public PluginCredentialRefresher refresher() {
+      return mock(PluginCredentialRefresher.class);
     }
   }
 

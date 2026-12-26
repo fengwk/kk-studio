@@ -18,8 +18,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -28,26 +26,15 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
-import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
-import fun.fengwk.kkstudio.platform.plugin.PluginContext;
-import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
-import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
-import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
 import javax.sql.DataSource;
 
@@ -55,8 +42,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -65,10 +50,10 @@ import java.util.function.Consumer;
  */
 class ConfigSyncPluginImportPostgresIntegrationTest {
 
-  private static final String PLUGIN_ID = "configsync.static.plugin";
+  private static final String FIRST_PLUGIN_ID = "configsync.first.plugin";
+  private static final String PLUGIN_ID = "configsync.label.plugin";
   private static final UUID OWNER_USER_ID = new UUID(0L, 1L);
-  private static final String IMPORTED_VALUES =
-      "{\"endpoint\":\"https://v1.example.com\",\"label\":\"portable\"}";
+  private static final String IMPORTED_VALUES = "{\"label\":\"portable\"}";
 
   private static DataSource dataSource;
   private static JdbcClient jdbc;
@@ -105,14 +90,15 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
         .param("id", OWNER_USER_ID)
         .update();
 
-    PluginRegistry registry = ConfigSyncFixtures.registry(new StaticKeyPlugin());
+    PluginRegistry registry =
+        ConfigSyncFixtures.registry(
+            new ConfigSyncFixtures.LabelPlugin(FIRST_PLUGIN_ID),
+            new ConfigSyncFixtures.LabelPlugin(PLUGIN_ID));
     transactionManager = new DataSourceTransactionManager(dataSource);
     configurationRepository = new PluginConfigurationRepository(jdbc);
     credentialRepository = new PluginCredentialRepository(jdbc);
     PluginAuthAttemptRepository authAttemptRepository = new PluginAuthAttemptRepository(jdbc);
     AgentRepository agentRepository = new AgentRepository(jdbc);
-    PluginAgentDependencies agentDependencies =
-        new PluginAgentDependencies(registry, configurationRepository, agentRepository);
     PluginConfigurationService configurationService =
         new PluginConfigurationService(
             registry,
@@ -121,10 +107,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             authAttemptRepository,
             new PluginContextFactory(
                 new DatabasePluginCredentialStore(credentialRepository, Clock.systemUTC()),
-                mock(PluginResourceGateway.class),
-                () -> mock(PluginPromptTasks.class),
-                mock(PluginPromptResources.class)),
-            agentDependencies,
+                mock(PluginResourceGateway.class)),
             transactionManager,
             new NoopNotificationBus());
 
@@ -138,8 +121,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             agentRepository,
             mock(AgentService.class),
             mock(EnvironmentService.class),
-            configurationService,
-            agentDependencies);
+            configurationService);
   }
 
   @Test
@@ -150,7 +132,10 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
         configurationRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty(),
         "failed CAS must roll back the default configuration row inserted in the transaction");
 
+    assertTrue(configurationRepository.find(OWNER_USER_ID, FIRST_PLUGIN_ID).isEmpty());
     applyInTransaction(pluginPlan(1L));
+    assertEquals(
+        2L, configurationRepository.find(OWNER_USER_ID, FIRST_PLUGIN_ID).orElseThrow().version());
 
     PluginConfigurationRow imported =
         configurationRepository.find(OWNER_USER_ID, PLUGIN_ID).orElseThrow();
@@ -165,7 +150,9 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
         List.of(),
         List.of(),
         List.of(),
-        List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, expectedVersion, IMPORTED_VALUES)),
+        List.of(
+            new ConfigSyncPlan.PluginImport(FIRST_PLUGIN_ID, 1L, IMPORTED_VALUES),
+            new ConfigSyncPlan.PluginImport(PLUGIN_ID, expectedVersion, IMPORTED_VALUES)),
         List.of(),
         List.of());
   }
@@ -184,39 +171,5 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
 
     @Override
     public void subscribe(String topic, Consumer<String> onMessage, Runnable onResync) {}
-  }
-
-  private static final class StaticKeyPlugin implements Plugin {
-    private static final PluginConfigSchema SCHEMA =
-        new PluginConfigSchema(
-            new InputSchema(
-                "config",
-                Map.of(
-                    "endpoint", new StringSchema("endpoint"),
-                    "label", new StringSchema("label")),
-                Set.of(),
-                false),
-            "{\"endpoint\":\"https://api.example.com\",\"label\":\"default\"}",
-            Map.of("apiKey", "synthetic API key"));
-
-    @Override
-    public PluginDescriptor descriptor() {
-      return new PluginDescriptor(PLUGIN_ID, "ConfigSync static plugin", "1.0");
-    }
-
-    @Override
-    public PluginConfigSchema configurationSchema() {
-      return SCHEMA;
-    }
-
-    @Override
-    public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.StaticKey("apiKey", Set.of("endpoint"));
-    }
-
-    @Override
-    public PluginInstance configure(PluginConfig config, PluginContext context) {
-      return TestPluginFixtures.emptyInstance();
-    }
   }
 }

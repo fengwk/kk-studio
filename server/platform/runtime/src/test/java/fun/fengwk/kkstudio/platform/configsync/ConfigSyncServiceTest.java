@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 
 import java.time.Instant;
 import java.util.List;
@@ -46,15 +45,12 @@ import java.util.UUID;
 class ConfigSyncServiceTest {
 
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
-  private final ConfigSyncGraph graph =
-      new ConfigSyncGraph(
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC, ConfigSyncFixtures.agentDependencies());
+  private final ConfigSyncGraph graph = new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC);
   private final ConfigSyncExporter exporter =
       new ConfigSyncExporter(
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           yaml,
-          ConfigSyncFixtures.agentDependencies(),
           ConfigSyncFixtures.registry());
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
 
@@ -62,25 +58,16 @@ class ConfigSyncServiceTest {
   private final ConfigSyncApplier applier = mock(ConfigSyncApplier.class);
   private final ConfigSyncOutboundValidation outboundValidation =
       mock(ConfigSyncOutboundValidation.class);
-  private final PluginRegistry pluginRegistry = ConfigSyncFixtures.registry();
   private final HarnessCatalog toolCatalog = mock(HarnessCatalog.class);
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
           toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-          ConfigSyncFixtures.agentDependencies());
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC);
 
   private final ConfigSyncService service =
       new ConfigSyncService(
-          snapshotReader,
-          graph,
-          exporter,
-          parser,
-          planner,
-          applier,
-          pluginRegistry,
-          outboundValidation);
+          snapshotReader, graph, exporter, parser, planner, applier, outboundValidation);
 
   private ConfigSyncSnapshot richSnapshot() {
     return snapshot(
@@ -122,39 +109,14 @@ class ConfigSyncServiceTest {
         agent("root", "m", List.of(), List.of()).toBuilder()
             .subagentIds(List.of(orphan.id()))
             .build();
-    String pluginId = "acme.blocked";
-    var plugin = new ConfigSyncFixtures.AgentDependencyPlugin(pluginId);
-    var dependencies = ConfigSyncFixtures.agentDependencies(plugin);
-    var registry = ConfigSyncFixtures.registry(plugin);
-    var testGraph = new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC, dependencies);
-    var testExporter =
-        new ConfigSyncExporter(
-            ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-            yaml,
-            dependencies,
-            registry);
-    var testService =
-        new ConfigSyncService(
-            snapshotReader,
-            testGraph,
-            testExporter,
-            parser,
-            planner,
-            applier,
-            registry,
-            outboundValidation);
     var snapshot =
-        ConfigSyncFixtures.snapshotWithPlugins(
+        snapshot(
             List.of(provider("p")),
             List.of(model("p", "m")),
             List.of(orphan, builtin, parent),
-            List.of(env),
-            List.of(
-                ConfigSyncFixtures.pluginRow(
-                    pluginId, 1L, "{\"promptAgentId\":\"" + orphan.id() + "\"}")));
+            List.of(env));
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(snapshot);
-    var inventory = testService.inventory(ConfigSyncFixtures.OWNER_USER_ID);
+    var inventory = service.inventory(ConfigSyncFixtures.OWNER_USER_ID);
     var refs =
         inventory.getItems().stream()
             .map(item -> new ConfigSyncRef(item.getKind(), item.getName()))
@@ -169,27 +131,23 @@ class ConfigSyncServiceTest {
       var request = new ConfigSyncExportRequestDTO();
       request.setItems(selection);
       assertTrue(
-          testService
-              .export(ConfigSyncFixtures.OWNER_USER_ID, request)
-              .getYaml()
-              .contains("builtin"));
+          service.export(ConfigSyncFixtures.OWNER_USER_ID, request).getYaml().contains("builtin"));
     }
     var check = new ConfigSyncImportCheckRequestDTO();
     check.setYaml(
         "format: kk-studio-user-config-v1\nenvironments:\n  - name: fresh\n    daemonConfig: {}\n");
     assertEquals(
-        1, testService.checkImport(ConfigSyncFixtures.OWNER_USER_ID, check).getCreated().size());
+        1, service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, check).getCreated().size());
     for (var blocked :
         List.of(
             new ConfigSyncRef(ConfigSyncKind.AGENTS, "retired/a"),
-            new ConfigSyncRef(ConfigSyncKind.AGENTS, "root"),
-            new ConfigSyncRef(ConfigSyncKind.PLUGINS, pluginId))) {
+            new ConfigSyncRef(ConfigSyncKind.AGENTS, "root"))) {
       var request = new ConfigSyncExportRequestDTO();
       request.setItems(List.of(blocked));
       var error =
           assertThrows(
               DomainException.class,
-              () -> testService.export(ConfigSyncFixtures.OWNER_USER_ID, request));
+              () -> service.export(ConfigSyncFixtures.OWNER_USER_ID, request));
       assertEquals("AGENT_ENVIRONMENT_UNAVAILABLE", error.reason());
       assertTrue(error.getMessage().contains("rebound"));
     }
@@ -388,31 +346,6 @@ class ConfigSyncServiceTest {
   /** 预检与导入共用依赖判定：裸名称指向绑定环境的 Agent 在两条路径都以缺失引用理由拒绝并报告名称。 */
   @Test
   void checkImportAndImportReportMissingBareReferencesByName() {
-    var plugin = new ConfigSyncFixtures.AgentDependencyPlugin("acme.plugin");
-    var pluginRegistry = ConfigSyncFixtures.registry(plugin);
-    var agentDependencies = ConfigSyncFixtures.agentDependencies(plugin);
-    var testParser = ConfigSyncFixtures.parser(yaml, pluginRegistry);
-    var testPlanner =
-        new ConfigSyncPlanner(
-            toolCatalog,
-            ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-            agentDependencies);
-    var testService =
-        new ConfigSyncService(
-            snapshotReader,
-            new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC, agentDependencies),
-            new ConfigSyncExporter(
-                ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-                ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-                yaml,
-                agentDependencies,
-                pluginRegistry),
-            testParser,
-            testPlanner,
-            applier,
-            pluginRegistry,
-            outboundValidation);
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(
@@ -447,10 +380,7 @@ class ConfigSyncServiceTest {
                     "skills",
                     List.of(),
                     "subagents",
-                    List.of("coder"))),
-            "plugins",
-            List.of(
-                Map.of("pluginId", "acme.plugin", "valuesJson", "{\"promptAgentId\":\"coder\"}")));
+                    List.of("coder"))));
     String yamlText = ConfigSyncFixtures.documentYaml(document);
     ConfigSyncImportCheckRequestDTO checkRequest = new ConfigSyncImportCheckRequestDTO();
     checkRequest.setYaml(yamlText);
@@ -459,9 +389,9 @@ class ConfigSyncServiceTest {
     importRequest.setAllowPartial(true);
 
     ConfigSyncImportCheckDTO check =
-        testService.checkImport(ConfigSyncFixtures.OWNER_USER_ID, checkRequest);
+        service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, checkRequest);
     ConfigSyncImportResultDTO imported =
-        testService.importYaml(ConfigSyncFixtures.OWNER_USER_ID, importRequest);
+        service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, importRequest);
 
     for (List<ConfigSyncSkipped> skipped : List.of(check.getSkipped(), imported.getSkipped())) {
       assertTrue(
@@ -471,13 +401,6 @@ class ConfigSyncServiceTest {
                       entry.getKind() == ConfigSyncKind.AGENTS
                           && "parent".equals(entry.getName())
                           && "missing subagent: coder".equals(entry.getReason())));
-      assertTrue(
-          skipped.stream()
-              .anyMatch(
-                  entry ->
-                      entry.getKind() == ConfigSyncKind.PLUGINS
-                          && "acme.plugin".equals(entry.getName())
-                          && "missing agent: coder".equals(entry.getReason())));
     }
     assertTrue(
         imported

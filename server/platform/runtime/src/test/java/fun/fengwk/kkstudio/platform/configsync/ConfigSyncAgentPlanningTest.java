@@ -58,7 +58,7 @@ class ConfigSyncAgentPlanningTest {
     assertEquals("missing subagent: ghost", reason(skipped, "missing-subagent"));
     assertEquals(
         "missing environment: absent-env", reason(skipped, "absent-env/missing-environment"));
-    assertTrue(plan.pool().isEmpty());
+    assertTrue(plan.isEmpty());
     assertTrue(imported.isEmpty());
   }
 
@@ -91,8 +91,7 @@ class ConfigSyncAgentPlanningTest {
     assertEquals("unsupported or unknown agent tool: unknown", reason(skipped, "unknown-tool"));
     assertEquals("unsupported or unknown agent tool: hidden", reason(skipped, "hidden-tool"));
     assertEquals(
-        List.of("selectable-tool", "no-tool-list"),
-        plan.ordered().stream().map(AgentSpec::name).toList());
+        List.of("selectable-tool", "no-tool-list"), plan.stream().map(AgentSpec::name).toList());
     assertEquals(
         List.of(
             new ConfigSyncRef(ConfigSyncKind.AGENTS, "selectable-tool"),
@@ -118,7 +117,7 @@ class ConfigSyncAgentPlanningTest {
                 skipped,
                 new ArrayList<>());
 
-    assertTrue(plan.pool().isEmpty());
+    assertTrue(plan.isEmpty());
     assertEquals("missing subagent: child", reason(skipped, "parent"));
     assertEquals("missing model: absent", reason(skipped, "child"));
   }
@@ -151,13 +150,14 @@ class ConfigSyncAgentPlanningTest {
             new ConfigSyncSkipped(ConfigSyncKind.AGENTS, "child", "missing skill: gone"),
             new ConfigSyncSkipped(ConfigSyncKind.AGENTS, "child", "missing skill: Lost")),
         skipped);
-    assertEquals(List.of("b", "a"), plan.ordered().getFirst().skillNames());
+    assertEquals(List.of("b", "a"), plan.getFirst().skillNames());
     assertEquals(
         List.of(
             new ConfigSyncRef(ConfigSyncKind.AGENTS, "child"),
             new ConfigSyncRef(ConfigSyncKind.AGENTS, "parent")),
         imported);
-    assertEquals(Set.of("child", "parent"), plan.pool());
+    assertEquals(
+        Set.of("child", "parent"), Set.copyOf(plan.stream().map(AgentSpec::name).toList()));
   }
 
   private static AgentSpec agent(

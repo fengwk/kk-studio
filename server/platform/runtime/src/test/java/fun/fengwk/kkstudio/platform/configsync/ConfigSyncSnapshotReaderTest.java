@@ -25,7 +25,7 @@ import java.util.List;
  */
 class ConfigSyncSnapshotReaderTest {
 
-  private static final String PLUGIN_VALUES = "{\"promptAgentId\":\"h3-agent\"}";
+  private static final String PLUGIN_VALUES = "{\"label\":\"example\"}";
 
   private final ProviderRepository providerRepository = mock(ProviderRepository.class);
   private final ModelRepository modelRepository = mock(ModelRepository.class);
@@ -42,8 +42,8 @@ class ConfigSyncSnapshotReaderTest {
           environmentRepository,
           pluginConfigurationRepository,
           ConfigSyncFixtures.registry(
-              new ConfigSyncFixtures.AgentDependencyPlugin("acme.plugin"),
-              new ConfigSyncFixtures.AgentDependencyPlugin("beta.plugin")));
+              new ConfigSyncFixtures.LabelPlugin("acme.plugin"),
+              new ConfigSyncFixtures.LabelPlugin("beta.plugin")));
 
   private void stubEmptyOwnerFacts() {
     when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());

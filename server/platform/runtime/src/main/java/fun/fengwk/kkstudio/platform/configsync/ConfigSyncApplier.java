@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
 import java.util.ArrayList;
@@ -56,7 +55,6 @@ public class ConfigSyncApplier {
   private final AgentService agentService;
   private final EnvironmentService environmentService;
   private final PluginConfigurationService pluginConfigurationService;
-  private final PluginAgentDependencies pluginAgentDependencies;
 
   @Transactional
   public void apply(UUID ownerUserId, ConfigSyncPlan plan) {
@@ -82,13 +80,7 @@ public class ConfigSyncApplier {
     applyAgents(ownerUserId, plan.agents());
     for (var plugin : plan.plugins()) {
       pluginConfigurationService.configure(
-          ownerUserId,
-          plugin.pluginId(),
-          plugin.expectedVersion(),
-          pluginAgentDependencies.importPortableValues(
-              ownerUserId, plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson()),
-          Map.of(),
-          false);
+          ownerUserId, plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson());
     }
   }
 
@@ -99,11 +91,6 @@ public class ConfigSyncApplier {
     for (var spec : plan.agents()) {
       importedNames.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()));
       referencedNames.addAll(spec.subagentNames());
-    }
-    for (var plugin : plan.plugins()) {
-      referencedNames.addAll(
-          pluginAgentDependencies.declaredPortableAgentNames(
-              plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson()));
     }
     referencedNames.removeIf(
         name -> importedNames.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, name)));

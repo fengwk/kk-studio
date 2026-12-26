@@ -4,20 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -27,15 +19,11 @@ import java.util.List;
 
 class ConfigSyncOutboundValidationTest {
 
-  private static final String PLUGIN_ID = "custom.outbound.plugin";
-
-  private final PluginHttpClient pluginHttpClient = mock(PluginHttpClient.class);
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
 
   @Test
-  void acceptsPortableProviderDestinationsAndRejectsPrivateOrMalformedLiterals()
-      throws PluginHttpClient.DestinationException {
+  void acceptsPortableProviderDestinationsAndRejectsPrivateOrMalformedLiterals() {
     // Public destinations are portable; explicit private addresses require policy authorization.
     ConfigSyncOutboundValidation validation = validation("");
     assertDoesNotThrow(() -> validation.validate(plan(List.of(), List.of())));
@@ -58,7 +46,6 @@ class ConfigSyncOutboundValidationTest {
         () ->
             validation.validate(
                 plan(List.of(provider("https://api.example.com/path?q=secret")), List.of())));
-    verify(pluginHttpClient, never()).validate(any());
   }
 
   // Short numeric host forms are rejected instead of being interpreted as addresses.
@@ -97,74 +84,6 @@ class ConfigSyncOutboundValidationTest {
   }
 
   @Test
-  void validatesPluginDeclaredDestinationsFromPortableValuesRegardlessOfPluginIdOrFieldName()
-      throws Exception {
-    // Plugin-declared destinations are checked even without legacy IDs, baseUrl, or enabled fields.
-    ConfigSyncFixtures.AgentDependencyPlugin plugin =
-        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
-    ConfigSyncOutboundValidation validation = validation("", plugin);
-    String values =
-        "{\"serviceTarget\":\"https://service.example/api\",\"promptAgentId\":\"render-agent\"}";
-
-    validation.validate(plan(List.of(), List.of(plugin(PLUGIN_ID, values))));
-
-    verify(pluginHttpClient).validate(URI.create("https://service.example/api"));
-    assertEquals(values, plugin.lastOutboundValuesJson());
-  }
-
-  @Test
-  void preservesPolicyFailuresAndRejectsInvalidOrNonPortablePluginDestinations() throws Exception {
-    // Policy failures remain intact; invalid declarations and non-portable URIs fail safely.
-    ConfigSyncFixtures.AgentDependencyPlugin plugin =
-        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
-    ConfigSyncOutboundValidation validation = validation("", plugin);
-    doThrow(new PluginHttpClient.DestinationException("blocked"))
-        .when(pluginHttpClient)
-        .validate(URI.create("https://blocked.example"));
-    DomainException denied =
-        assertThrows(
-            DomainException.class,
-            () ->
-                validation.validate(
-                    plan(
-                        List.of(),
-                        List.of(
-                            plugin(
-                                PLUGIN_ID, "{\"serviceTarget\":\"https://blocked.example\"}")))));
-    assertTrue(denied.getMessage().contains(PLUGIN_ID + ": blocked"));
-
-    DomainException nonPortable =
-        assertThrows(
-            DomainException.class,
-            () ->
-                validation.validate(
-                    plan(
-                        List.of(),
-                        List.of(
-                            plugin(
-                                PLUGIN_ID,
-                                "{\"serviceTarget\":\"https://service.example?token=x\"}")))));
-    assertTrue(nonPortable.getMessage().contains("non-portable URL"));
-    assertThrows(
-        DomainException.class,
-        () ->
-            validation.validate(
-                plan(
-                    List.of(),
-                    List.of(plugin(PLUGIN_ID, "{\"serviceTarget\":\"file:///tmp/config\"}")))));
-    DomainException invalid =
-        assertThrows(
-            DomainException.class,
-            () ->
-                validation.validate(
-                    plan(
-                        List.of(),
-                        List.of(plugin(PLUGIN_ID, "{\"serviceTarget\":\"http://[\"}")))));
-    assertTrue(invalid.getMessage().contains("plugins entry is invalid: " + PLUGIN_ID));
-    verify(pluginHttpClient, never()).validate(URI.create("https://service.example?token=x"));
-  }
-
-  @Test
   void validatesPortableUrlSyntax() {
     // Portable destinations must be valid absolute outbound URIs without fragments or queries.
     assertNull(ConfigSyncOutboundValidation.portableUrl(null));
@@ -178,7 +97,7 @@ class ConfigSyncOutboundValidationTest {
         () -> ConfigSyncOutboundValidation.portableUrl("https://api.example#fragment"));
   }
 
-  private ConfigSyncOutboundValidation validation(String allowlist, Plugin... plugins) {
+  private ConfigSyncOutboundValidation validation(String allowlist) {
     SystemSettings base = SystemSettingsTestFixture.DEFAULT;
     SystemSettings settings =
         new SystemSettings(
@@ -189,10 +108,7 @@ class ConfigSyncOutboundValidationTest {
             base.storageMedia(),
             base.mux(),
             base.advanced());
-    return new ConfigSyncOutboundValidation(
-        new SystemSettingsSnapshot(settings),
-        ConfigSyncFixtures.registry(plugins),
-        pluginHttpClient);
+    return new ConfigSyncOutboundValidation(new SystemSettingsSnapshot(settings));
   }
 
   private ConfigSyncParser.ProviderSpec providerWithoutBaseUrl() {
@@ -216,10 +132,6 @@ class ConfigSyncOutboundValidationTest {
                 + "\"\n")
         .providers()
         .get(0);
-  }
-
-  private static ConfigSyncPlan.PluginImport plugin(String pluginId, String valuesJson) {
-    return new ConfigSyncPlan.PluginImport(pluginId, 1L, valuesJson);
   }
 
   private static ConfigSyncPlan plan(
