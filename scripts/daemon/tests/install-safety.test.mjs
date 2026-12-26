@@ -226,6 +226,22 @@ describe('install.sh safety', () => {
       assert.ok(!existsSync(path.join(fixture.state, 'active')))
     }))
 
+  it('reinstall replaces a different build with the same version without deleting card data', () =>
+    withInstall(({ fixture, install }) => {
+      assert.equal(install().status, 0)
+      const program = path.join(fixture.envRoot, 'lib/kk-cli')
+      const expected = sha256Of(program)
+      const userFile = path.join(fixture.envRoot, 'notes.txt')
+      writeFileSync(userFile, 'keep', { mode: 0o600 })
+      // The fixture executable still reports the same version, but its bytes differ.
+      writeFileSync(program, '\n# different build\n', { flag: 'a' })
+      assert.notEqual(sha256Of(program), expected)
+      assert.equal(install().status, 0)
+      assert.equal(sha256Of(program), expected)
+      assert.equal(readFileSync(userFile, 'utf8'), 'keep')
+      assert.ok(existsSync(path.join(fixture.state, 'active')))
+    }))
+
   it('a failed reinstall keeps the running installation unchanged', () =>
     withInstall(({ fixture, install }) => {
       assert.equal(install().status, 0)
