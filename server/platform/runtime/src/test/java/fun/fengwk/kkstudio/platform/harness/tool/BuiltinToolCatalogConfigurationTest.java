@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -112,7 +113,8 @@ class BuiltinToolCatalogConfigurationTest {
 
     SubagentRunner runner =
         new BuiltinToolCatalogConfiguration()
-            .subagentRunner(runtimeProvider, admission, configProvider);
+            .subagentRunner(
+                runtimeProvider, admission, mock(TurnPreparation.class), configProvider);
 
     assertInstanceOf(SubagentTaskRunner.class, runner);
   }

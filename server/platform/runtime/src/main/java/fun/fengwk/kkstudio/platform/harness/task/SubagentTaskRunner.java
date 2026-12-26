@@ -40,14 +40,17 @@ public class SubagentTaskRunner implements SubagentRunner {
 
   private final Supplier<HarnessRuntime> runtimeProvider;
   private final SubagentTurnAdmission admission;
+  private final TurnPreparation turnPreparation;
   private final SubagentConfigProvider configProvider;
 
   public SubagentTaskRunner(
       Supplier<HarnessRuntime> runtimeProvider,
       SubagentTurnAdmission admission,
+      TurnPreparation turnPreparation,
       SubagentConfigProvider configProvider) {
     this.runtimeProvider = Objects.requireNonNull(runtimeProvider, "runtimeProvider");
     this.admission = Objects.requireNonNull(admission, "admission");
+    this.turnPreparation = Objects.requireNonNull(turnPreparation, "turnPreparation");
     this.configProvider = Objects.requireNonNull(configProvider, "configProvider");
   }
 
@@ -91,17 +94,24 @@ public class SubagentTaskRunner implements SubagentRunner {
     TurnPreparation.Target turnTarget =
         new TurnPreparation.Target(rootSessionId, request.childThreadId());
 
-    if (request.resumeThreadId() != null) {
-      admission.validate(rootThreadId, identity, target.id(), target.name(), turnTarget);
-      var appended = runtime.appendSubagentTask(request);
-      if (appended.isPresent()) {
-        return appended.get();
-      }
+    var selected =
+        admission.withSelection(
+            rootThreadId,
+            identity,
+            target.id(),
+            turnTarget,
+            selection ->
+                new SelectedTask(
+                    selection,
+                    request.resumeThreadId() == null
+                        ? Optional.empty()
+                        : runtime.appendSubagentTask(request)));
+    if (selected.appended().isPresent()) {
+      return selected.appended().get();
     }
 
-    var prepared =
-        admission.prepare(rootThreadId, identity, target.id(), target.name(), turnTarget);
-    boolean local = "local".equals(prepared.selection().snapshot().driverId());
+    var prepared = turnPreparation.prepare(selected.selection());
+    boolean local = "local".equals(selected.selection().agent().driverId());
     if (local && request.maxTurns() != null) {
       throw reject(
           "max_turns does not apply to Local subagents: the platform cannot inject reminders during a native run; omit max_turns.");
@@ -125,6 +135,9 @@ public class SubagentTaskRunner implements SubagentRunner {
                     maxConcurrentGlobal,
                     input(request, identity, snapshot, preparationJson))));
   }
+
+  private record SelectedTask(
+      TurnPreparation.Selection selection, Optional<SubagentTaskReceipt> appended) {}
 
   private static Function<ThreadState, UserMessageCommandPayload> input(
       SubagentTaskRequest request,
@@ -155,13 +168,7 @@ public class SubagentTaskRunner implements SubagentRunner {
     AgentRuntime parentRuntime = currentAgent(identity);
     List<AgentRuntime.SubagentRuntime> allowed =
         parentRuntime.subagents().stream()
-            .filter(
-                subagent ->
-                    subagent.environmentId() == null
-                        || (identity.placement() != null
-                            && subagent
-                                .environmentId()
-                                .equals(identity.placement().environmentId())))
+            .filter(subagent -> AgentTools.eligibleSubagent(subagent, identity.placement()))
             .toList();
 
     if (resumeAgentId != null) {

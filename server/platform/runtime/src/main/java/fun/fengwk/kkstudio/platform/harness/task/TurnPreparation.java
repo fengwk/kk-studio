@@ -143,7 +143,8 @@ public class TurnPreparation {
             .map(EnvironmentConnection::readyMetadata)
             .map(ready -> ready.hostInfo())
             .orElse(null);
-    var config = environment.getDaemonConfig();
+    boolean builtin = BuiltinExecution.DRIVER.equals(agent.driverId());
+    var config = builtin ? environment.getDaemonConfig() : null;
     var facts =
         new EnvironmentFacts(
             environment.getVersion(),
@@ -250,7 +251,7 @@ public class TurnPreparation {
         String skillsPrompt =
             SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillIds, useProjectSkills));
         yield new Prepared(
-            selected, collaboration(selected, true), null, evidence, stamp, skillsPrompt);
+            selected, collaboration(selected, false), null, evidence, stamp, skillsPrompt);
       }
       default -> throw DomainException.validation("agent", "Unsupported Agent driver");
     };

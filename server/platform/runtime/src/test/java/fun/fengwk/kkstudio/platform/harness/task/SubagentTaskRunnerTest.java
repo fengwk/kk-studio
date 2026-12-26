@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /** 平台侧 task Runner 的职责：窄查询校验调用与子 Thread Agent、解析目标角色、调用 Runtime 原子准入并直接传播拒绝。 */
 class SubagentTaskRunnerTest {
@@ -55,6 +56,7 @@ class SubagentTaskRunnerTest {
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
+  private final TurnPreparation preparation = mock(TurnPreparation.class);
   private final UUID parentThreadId = UUID.randomUUID();
   private final UUID rootThreadId = UUID.randomUUID();
   private final UUID invocationId = UUID.randomUUID();
@@ -108,7 +110,7 @@ class SubagentTaskRunnerTest {
   }
 
   private SubagentTaskRunner runner(SubagentConfig config) {
-    return new SubagentTaskRunner(() -> runtime, admission, () -> config);
+    return new SubagentTaskRunner(() -> runtime, admission, preparation, () -> config);
   }
 
   private static SubagentConfig config() {
@@ -131,13 +133,30 @@ class SubagentTaskRunnerTest {
   private void stubTarget(List<String> allowed, UUID environment) {
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(parentRuntime(parentAgentId, allowed, environment));
-    when(admission.prepare(any(), any(), any(), any(), any()))
+    stubSelection(childRuntime());
+  }
+
+  private void stubSelection(AgentRuntime child) {
+    when(admission.withSelection(any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Function<TurnPreparation.Selection, Object> action = invocation.getArgument(4);
+              return action.apply(
+                  new TurnPreparation.Selection(
+                      TurnPreparation.Purpose.MESSAGE,
+                      parentActorId,
+                      invocation.getArgument(3),
+                      parentSpaceId,
+                      parentPlacement,
+                      child,
+                      null,
+                      null));
+            });
+    when(preparation.prepare(any()))
         .thenAnswer(
             invocation ->
-                new SubagentTurnAdmission.Prepared(
-                    new SubagentTurnAdmission.Selection(
-                        null, childRuntime(), invocation.getArgument(4)),
-                    null));
+                new TurnPreparation.Prepared(
+                    invocation.getArgument(0), null, null, null, null, null));
   }
 
   @Test
@@ -149,7 +168,7 @@ class SubagentTaskRunnerTest {
 
     assertEquals(existing, runner(config()).accept(request));
     verify(runtime, never()).findRunningToolCall(any());
-    verify(admission, never()).prepare(any(), any(), any(), any(), any());
+    verify(preparation, never()).prepare(any());
   }
 
   @Test
@@ -160,7 +179,7 @@ class SubagentTaskRunnerTest {
         SubagentTaskRejectedException.class,
         () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
 
-    verify(admission, never()).prepare(any(), any(), any(), any(), any());
+    verify(preparation, never()).prepare(any());
     verify(runtime, never()).startSubagentTask(any());
   }
 
@@ -178,7 +197,7 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void resumeValidatesBeforeAppendAndReturnsAppendWithoutPrepare() {
+  void resumeSelectsBeforeAppendAndReturnsAppendWithoutPrepare() {
     UUID childId = UUID.randomUUID();
     SubagentTaskRequest request = taskRequest(null, childId, null, null);
     stubTarget(List.of(AGENT), null);
@@ -191,9 +210,9 @@ class SubagentTaskRunnerTest {
     assertEquals(appended, runner(config()).accept(request));
 
     InOrder order = inOrder(admission, runtime);
-    order.verify(admission).validate(any(), any(), any(), any(), any());
+    order.verify(admission).withSelection(any(), any(), any(), any(), any());
     order.verify(runtime).appendSubagentTask(any());
-    verify(admission, never()).prepare(any(), any(), any(), any(), any());
+    verify(preparation, never()).prepare(any());
     verify(runtime, never()).startSubagentTask(any());
 
     verify(runtime).appendSubagentTask(request);
@@ -305,6 +324,12 @@ class SubagentTaskRunnerTest {
     SubagentTaskReceipt accepted = runner(config()).accept(request);
     assertEquals(childId, accepted.threadId());
 
+    InOrder order = inOrder(admission, runtime, preparation);
+    order.verify(admission).withSelection(any(), any(), any(), any(), any());
+    order.verify(runtime).appendSubagentTask(request);
+    order.verify(preparation).prepare(any());
+    order.verify(admission).commit(any(), any(), any(), any());
+    verify(admission).withSelection(any(), any(), any(), any(), any());
     ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
     verify(runtime).startSubagentTask(captor.capture());
     SubagentTaskStart start = captor.getValue();
@@ -329,13 +354,7 @@ class SubagentTaskRunnerTest {
   @Test
   void localSubagentBudgetRulesArePreserved() {
     when(admission.currentAgent(TARGET_AGENT_ID, OWNER_ID)).thenReturn(childRuntime("local"));
-    when(admission.prepare(any(), any(), any(), any(), any()))
-        .thenAnswer(
-            invocation ->
-                new SubagentTurnAdmission.Prepared(
-                    new SubagentTurnAdmission.Selection(
-                        null, childRuntime("local"), invocation.getArgument(4)),
-                    null));
+    stubSelection(childRuntime("local"));
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), null));
 

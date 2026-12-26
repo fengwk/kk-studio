@@ -41,13 +41,7 @@ public class CatalogToolExecutionAuthorization implements ToolExecutionAuthoriza
     }
     boolean hasSubagents =
         agent.subagents().stream()
-            .anyMatch(
-                subagent ->
-                    subagent.environmentId() == null
-                        || identity.placement() != null
-                            && subagent
-                                .environmentId()
-                                .equals(identity.placement().environmentId()));
+            .anyMatch(subagent -> AgentTools.eligibleSubagent(subagent, identity.placement()));
     return AgentTools.withDerived(agent.agent().tools(), hasSubagents)
             .contains(request.call().toolName())
         ? Optional.empty()
