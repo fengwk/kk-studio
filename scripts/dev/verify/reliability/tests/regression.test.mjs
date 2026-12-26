@@ -21,7 +21,7 @@ const RUNNER_SOURCE = readFileSync(RUNNER, 'utf8')
 const TARGET_CLASSES = [...RUNNER_SOURCE.matchAll(
   /^\s+(fun\.fengwk\.kkstudio\.[\w.]+Test)\s*$/gm,
 )].map((match) => match[1])
-assert.equal(TARGET_CLASSES.length, 17)
+assert.equal(TARGET_CLASSES.length, 13)
 
 function runRunner(args, extraEnv = {}) {
   return spawnSync('bash', [RUNNER, ...args], {
@@ -34,9 +34,6 @@ function runRunner(args, extraEnv = {}) {
 function moduleOf(fqcn) {
   if (fqcn.startsWith('fun.fengwk.kkstudio.web.')) {
     return 'web'
-  }
-  if (fqcn.startsWith('fun.fengwk.kkstudio.canvas.')) {
-    return 'apps/canvas/runtime'
   }
   if (fqcn.startsWith('fun.fengwk.kkstudio.platform.daemon.')) {
     return 'platform/daemon-server'
@@ -252,7 +249,7 @@ test('regression CLI normalizes a dedicated report root before publishing latest
   })
 })
 
-test('regression fixture accepts all 17 targets only with real Surefire evidence', () => {
+test('regression fixture accepts all 13 targets only with real Surefire evidence', () => {
   // This all-valid fixture models the actual frozen class list and proves the
   // report gate still records every target as executed, not merely discovered.
   withFixture('valid', TARGET_CLASSES[0], (root, env) => {
@@ -264,7 +261,7 @@ test('regression fixture accepts all 17 targets only with real Surefire evidence
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
     const iteration = readLatestSummary(reportRoot).iterations[0]
     assert.equal(iteration.result, 'pass')
-    assert.equal(iteration.matchedClasses.length, 17)
+    assert.equal(iteration.matchedClasses.length, 13)
     assert.deepEqual(iteration.missingClasses, [])
     assert.deepEqual(iteration.invalidClasses, [])
     for (const fqcn of TARGET_CLASSES) {
@@ -297,7 +294,7 @@ for (const [mode, label] of [
       const iteration = summary.iterations[0]
       assert.equal(summary.status, 'fail')
       assert.equal(iteration.result, 'fail')
-      assert.equal(iteration.matchedClasses.length, 16)
+      assert.equal(iteration.matchedClasses.length, 12)
       assert.deepEqual(iteration.missingClasses, [])
       assert.deepEqual(iteration.invalidClasses, [invalidClass])
       assert.match(iteration.reason, /invalid-target/)

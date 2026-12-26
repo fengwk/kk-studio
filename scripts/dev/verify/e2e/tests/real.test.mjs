@@ -83,7 +83,7 @@ test('真实用例矩阵 capability 声明严格对齐规范（text_cache/reason
 
   const readTurnCase = ALL_CASES.find((c) => c.id === 'tool.read_turn')
   assert.ok(readTurnCase, 'tool.read_turn missing')
-  assert.deepEqual([...readTurnCase.requires].sort(), ['canvas-storage', 'real', 'tools'])
+  assert.deepEqual([...readTurnCase.requires].sort(), ['real', 'storage', 'tools'])
 })
 
 test('真实文本缓存 case 文案契约：Google 明确只观测 cache hit 且由单测覆盖映射，其余模型保持强断言', () => {

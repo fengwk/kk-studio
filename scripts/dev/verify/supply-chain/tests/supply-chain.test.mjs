@@ -23,7 +23,6 @@ const SUPPLY_CHAIN_SOURCES = readdirSync(path.dirname(SCRIPT))
     .map(name => readFileSync(path.join(path.dirname(SCRIPT), name), 'utf8'))
     .join('\n')
 const POM = path.join(REPOSITORY_ROOT, 'server/pom.xml')
-const CANVAS_RUNTIME_POM = path.join(REPOSITORY_ROOT, 'server/apps/canvas/runtime/pom.xml')
 const PLATFORM_POM = path.join(REPOSITORY_ROOT, 'server/platform/runtime/pom.xml')
 const WEB_POM = path.join(REPOSITORY_ROOT, 'server/web/pom.xml')
 const SUPPRESSIONS = path.join(
@@ -382,7 +381,6 @@ test('centralizes security revisions without downgrading the Boot platform', () 
 test('locks tool versions, policy thresholds, and secret indirection', () => {
     // Intent: policy changes must be reviewable as a small static diff and keys must stay out of POM/CLI text.
     const pom = readFileSync(POM, 'utf8')
-    const canvasRuntimePom = readFileSync(CANVAS_RUNTIME_POM, 'utf8')
     const platformPom = readFileSync(PLATFORM_POM, 'utf8')
     const webPom = readFileSync(WEB_POM, 'utf8')
     const script = SUPPLY_CHAIN_SOURCES
@@ -427,7 +425,6 @@ test('locks tool versions, policy thresholds, and secret indirection', () => {
     // Zero suppressions and strict build hygiene policy assertions
     assert.equal(existsSync(SUPPRESSIONS), false)
     assert.doesNotMatch(pom, /<suppressionFile>|suppressionFile/)
-    assert.match(canvasRuntimePom, /<artifactId>spring-boot-starter-jdbc<\/artifactId>/)
     assert.match(platformPom, /<artifactId>spring-boot-starter-jdbc<\/artifactId>/)
     assert.match(
         pom,

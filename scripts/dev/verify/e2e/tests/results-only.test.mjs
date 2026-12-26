@@ -107,7 +107,7 @@ async function fixture(t, { failLogin = false } = {}) {
         response.writeHead(upstream.status, { 'Content-Type': 'text/plain' })
         return response.end(await upstream.text())
       }
-      if (url === `/api/chat-spaces/${spaceId}/tree`) return json({ treeVersion: '1', groups: [], items: [] })
+      if (url === `/api/chat-spaces/${spaceId}/tree`) return json({ treeVersion: '1', groups: [], sessions: [] })
       if (url === '/api/chat-spaces' && method === 'GET') {
         return json([{ id: spaceId, version: '1', archivedAt: null }])
       }

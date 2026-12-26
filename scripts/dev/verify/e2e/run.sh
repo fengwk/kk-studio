@@ -6,7 +6,7 @@
 #   scripts/dev/verify/e2e/run.sh --rebuild        # 强制 Java 21 clean package 并重启 backend/frontend
 #   scripts/dev/verify/e2e/run.sh --real           # + 真实四 Provider 轮次（需 8 个 TEST_* 变量）
 #   scripts/dev/verify/e2e/run.sh --real --with-branch
-#   scripts/dev/verify/e2e/run.sh --real --with-tools --with-canvas-storage  # 真实 Tool turn（Resource 外部化需 S3）
+#   scripts/dev/verify/e2e/run.sh --real --with-tools --with-storage  # 真实 Tool turn（Resource 外部化需 S3）
 #   scripts/dev/verify/e2e/run.sh --distributed    # + 双节点 distributed mock topology（免费）
 #   scripts/dev/verify/e2e/run.sh --ui              # + Playwright UI E2E（截图进报告）
 #   scripts/dev/verify/e2e/run.sh --list           # 只打印矩阵，不执行
@@ -35,8 +35,7 @@ source "$SCRIPT_DIR/lib.sh"
 REBUILD=false
 WITH_TOOLS=false
 WITH_BRANCH=false
-WITH_CANVAS_STORAGE=false
-WITH_CANVAS_FUNCTION=false
+WITH_STORAGE=false
 REAL=false
 RESULTS_ONLY=false
 REAL_MODEL_ARGS=()
@@ -60,8 +59,7 @@ Options:
   --results-only    Keep only case results and timings for an isolated real run
   --with-tools      Enable daemon/tool cases (starts and cleans up an owned daemon)
   --with-branch     Enable branch usage cases (implies --real)
-  --with-canvas-storage  Enable storage-dependent real model and tool cases (default L1 Blob cases run without this flag)
-  --with-canvas-function Enable free fake Canvas Function E2E (implies storage + rebuild)
+  --with-storage  Enable storage-dependent real model and tool cases (default L1 Blob cases run without this flag)
   --distributed     Run the two-node distributed mock topology (free; no real provider)
   --ui              Enable Playwright UI E2E (screenshots in report)
   --only <caseId>   Run one case id (repeatable)
@@ -102,14 +100,7 @@ while [ $# -gt 0 ]; do
       ;;
     --with-tools) WITH_TOOLS=true; shift ;;
     --with-branch) WITH_BRANCH=true; REAL=true; shift ;;
-    --with-canvas-storage) WITH_CANVAS_STORAGE=true; shift ;;
-    --with-canvas-function)
-      WITH_CANVAS_FUNCTION=true
-      WITH_CANVAS_STORAGE=true
-      REBUILD=true
-      export KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true
-      shift
-      ;;
+    --with-storage) WITH_STORAGE=true; shift ;;
     --ui) WITH_UI=true; shift ;;
     --distributed) DISTRIBUTED=true; shift ;;
     --only)
@@ -147,12 +138,6 @@ if [ "$DOCS_ONLY" = "true" ]; then
   exit 0
 fi
 
-# Free Canvas Function regression needs both the E2E catalog/permission seed and the
-# disposable canvas-test S3/integration seed. Preserve an explicit caller override.
-if [ "$WITH_CANVAS_FUNCTION" = "true" ]; then
-  export SPRING_FLYWAY_LOCATIONS=${SPRING_FLYWAY_LOCATIONS:-classpath:db/migration,classpath:db/seed/disposable,classpath:db/seed/e2e,classpath:db/seed/canvas-test}
-fi
-
 DISTRIBUTED_RUNNER="$SCRIPT_DIR/distributed.sh"
 
 start_distributed() {
@@ -184,14 +169,13 @@ start_distributed() {
 # 才启停隔离的双节点免费 mock 栈，不与真实 Provider、宿主 Daemon、UI 或 storage
 # capability 组合。
 if [ "$DISTRIBUTED" = "true" ]; then
-  for flag in REAL WITH_TOOLS WITH_BRANCH WITH_CANVAS_STORAGE WITH_CANVAS_FUNCTION WITH_UI; do
+  for flag in REAL WITH_TOOLS WITH_BRANCH WITH_STORAGE WITH_UI; do
     if [ "${!flag}" = "true" ]; then
       case "$flag" in
         REAL) flag_name=--real ;;
         WITH_TOOLS) flag_name=--with-tools ;;
         WITH_BRANCH) flag_name=--with-branch ;;
-        WITH_CANVAS_STORAGE) flag_name=--with-canvas-storage ;;
-        WITH_CANVAS_FUNCTION) flag_name=--with-canvas-function ;;
+        WITH_STORAGE) flag_name=--with-storage ;;
         WITH_UI) flag_name=--ui ;;
       esac
       die "--distributed cannot be combined with ${flag_name} capability"
@@ -304,8 +288,7 @@ fi
 if [ "$REAL" = "true" ]; then MATRIX_ARGS+=(--real "${REAL_MODEL_ARGS[@]}"); fi
 if [ "$WITH_TOOLS" = "true" ]; then MATRIX_ARGS+=(--with-tools); fi
 if [ "$WITH_BRANCH" = "true" ]; then MATRIX_ARGS+=(--with-branch); fi
-if [ "$WITH_CANVAS_STORAGE" = "true" ]; then MATRIX_ARGS+=(--with-canvas-storage); fi
-if [ "$WITH_CANVAS_FUNCTION" = "true" ]; then MATRIX_ARGS+=(--with-canvas-function); fi
+if [ "$WITH_STORAGE" = "true" ]; then MATRIX_ARGS+=(--with-storage); fi
 MATRIX_ARGS+=("${RESULTS_ARGS[@]}" "${ONLY_ARGS[@]}")
 MATRIX_ARGS+=("${LEVEL_ARGS[@]}")
 if [ ${#UI_ONLY_ARGS[@]} -gt 0 ] && [ "$API_ONLY_COUNT" -eq 0 ]; then
@@ -344,9 +327,6 @@ if [ "$WITH_UI" = "true" ] && { [ ${#ONLY_ARGS[@]} -eq 0 ] || [ ${#UI_ONLY_ARGS[
   fi
   if [ "$WITH_TOOLS" = "true" ]; then
     UI_ARGS+=(--with-tools --daemon-env "$DAEMON_ENV_NAME")
-  fi
-  if [ "$WITH_CANVAS_FUNCTION" = "true" ]; then
-    UI_ARGS+=(--with-canvas-function)
   fi
   UI_ARGS+=("${RESULTS_ARGS[@]}" "${UI_ONLY_ARGS[@]}")
   node "$SCRIPT_DIR/ui-smoke.mjs" "${UI_ARGS[@]}"

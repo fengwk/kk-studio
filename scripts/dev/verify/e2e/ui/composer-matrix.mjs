@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { TINY_PNG } from '../lib/image-attachment.mjs'
 import { baseModelConfig } from '../lib/fixtures.mjs'
 import {
   assert,
@@ -41,12 +42,6 @@ import {
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
 
-const TINY_IMAGE = readFileSync(
-  path.join(
-    REPO_ROOT,
-    'server/apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake/tiny.png',
-  ),
-)
 const TINY_VIDEO = readFileSync(
   path.join(REPO_ROOT, 'scripts/dev/verify/e2e/ui/fixtures/tiny.mp4'),
 )
@@ -590,7 +585,7 @@ export async function runComposerMatrix(ui) {
             const videoName = `clip-${stamp}.mp4`
             const fileName = `notes-${stamp}.pdf`
             await page.locator('input[type="file"]').setInputFiles([
-              { name: imageName, mimeType: 'image/png', buffer: TINY_IMAGE },
+              { name: imageName, mimeType: 'image/png', buffer: TINY_PNG },
               { name: videoName, mimeType: 'video/mp4', buffer: TINY_VIDEO },
               {
                 name: fileName,

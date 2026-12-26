@@ -164,7 +164,7 @@ esac
 test('test intent: distributed stays a free mock topology and rejects paid or host-stack capabilities', () => {
   assert.ok(
     E2E_ENTRY.includes(
-      'for flag in REAL WITH_TOOLS WITH_BRANCH WITH_CANVAS_STORAGE WITH_CANVAS_FUNCTION WITH_UI; do',
+      'for flag in REAL WITH_TOOLS WITH_BRANCH WITH_STORAGE WITH_UI; do',
     ),
   )
   assert.ok(E2E_ENTRY.includes('cannot be combined with'))

@@ -247,7 +247,7 @@ function requestSummaryFixture() {
       throw problemError(404, 'not_found', 'Thread not found', pathname, 'RESOURCE_NOT_FOUND')
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
-      return { status: 200, json: { treeVersion: '1', groups: [], items: [] } }
+      return { status: 200, json: { treeVersion: '1', groups: [], sessions: [] } }
     }
     if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/sessions/${session?.sessionId}`) {
       return { status: 200, json: { treeVersion: '2' } }

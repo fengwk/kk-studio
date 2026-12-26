@@ -50,9 +50,6 @@ import { cases as runtimeIdeCases } from './cases/environment-runtime-ide.mjs'
 import { cases as appEventsCases } from './cases/app-events.mjs'
 import { cases as modelAttemptCases } from './cases/model-attempt-visibility.mjs'
 import { cases as sessionAttachmentCases } from './cases/session-attachment.mjs'
-import { cases as canvasStorageCases } from './cases/canvas-storage.mjs'
-import { cases as canvasFunctionCases } from './cases/canvas-function.mjs'
-import { cases as canvasApiCases } from './cases/canvas-api.mjs'
 import { cases as interactionCases } from './cases/interaction.mjs'
 import { cases as queuedBatchCases } from './cases/thread-queued-batch.mjs'
 import { cases as realCases } from './cases/real.mjs'
@@ -65,8 +62,8 @@ const __dirname = path.dirname(__filename)
 export const ALL_CASES = [
   ...seedCases, ...crudCases, ...i18nCases, ...configMatrixCases,
   ...systemSettingsCases, ...environmentCardCases, ...configSyncCases, ...runtimeIdeCases,
-  ...appEventsCases, ...modelAttemptCases, ...canvasFunctionCases,
-  ...canvasApiCases, ...canvasStorageCases, ...sessionAttachmentCases, ...interactionCases, ...queuedBatchCases,
+  ...appEventsCases, ...modelAttemptCases,
+  ...sessionAttachmentCases, ...interactionCases, ...queuedBatchCases,
   ...realCases, ...distributedCases,
 ]
 export const getCase = (id) => findCase(ALL_CASES, id)
@@ -80,8 +77,7 @@ class CaseContext {
     realModel,
     withTools,
     withBranch,
-    withCanvasStorage,
-    withCanvasFunction,
+    withStorage,
     reportDir,
     resultsOnly,
     client,
@@ -101,8 +97,7 @@ class CaseContext {
     this.realModel = realModel
     this.withTools = withTools
     this.withBranch = withBranch
-    this.withCanvasStorage = withCanvasStorage
-    this.withCanvasFunction = withCanvasFunction
+    this.withStorage = withStorage
     this.reportDir = reportDir
     this.resultsOnly = resultsOnly
     this.caseId = null
@@ -247,8 +242,7 @@ export function buildSummary(runId, args, results, startedAt, finishedAt, durati
       real: args.real,
       withTools: args.withTools,
       withBranch: args.withBranch,
-      withCanvasStorage: args.withCanvasStorage,
-      withCanvasFunction: args.withCanvasFunction,
+      withStorage: args.withStorage,
       distributed: args.distributed,
       only: args.only,
       level: args.level,
@@ -405,8 +399,7 @@ export function parseArgs(argv) {
     real: false,
     withTools: false,
     withBranch: false,
-    withCanvasStorage: false,
-    withCanvasFunction: false,
+    withStorage: false,
     distributed: false,
     only: [],
     uiOnly: false,
@@ -449,12 +442,8 @@ export function parseArgs(argv) {
         args.withBranch = true
         args.real = true
         break
-      case '--with-canvas-storage':
-        args.withCanvasStorage = true
-        break
-      case '--with-canvas-function':
-        args.withCanvasFunction = true
-        args.withCanvasStorage = true
+      case '--with-storage':
+        args.withStorage = true
         break
       case '--distributed':
         args.distributed = true
@@ -510,8 +499,7 @@ export function caseEnabled(c, args) {
   if (args.realModel && c.modelIdSuffix && c.modelIdSuffix !== args.realModel.idSuffix) return false
   if (c.requires.has('tools') && !args.withTools) return false
   if (c.requires.has('branch') && !args.withBranch) return false
-  if (c.requires.has('canvas-storage') && !args.withCanvasStorage) return false
-  if (c.requires.has('canvas-function') && !args.withCanvasFunction) return false
+  if (c.requires.has('storage') && !args.withStorage) return false
   if (c.requires.has('distributed') && !args.distributed) return false
   // host-mock 表示 case 依赖宿主 127.0.0.1 上自建的 mock server；单实例路径
   // （宿主 jar）天然满足，distributed（容器 App）无法回连宿主 loopback。
@@ -537,7 +525,7 @@ async function main(argv) {
   if (args.help) {
     console.log(`Usage: node scripts/dev/verify/e2e/run-matrix.mjs [options]
   --base-url URL --base-url-b URL --frontend-url URL
-  --real --real-model ID --with-tools --with-branch --with-canvas-storage --with-canvas-function
+  --real --real-model ID --with-tools --with-branch --with-storage
   --distributed
   --only CASE_ID (repeatable) --level L1/L2/L3/L4/L5 (repeatable)
   --daemon-env NAME   Daemon environment name for tool cases
@@ -599,8 +587,7 @@ async function main(argv) {
     realModel: args.realModel,
     withTools: args.withTools,
     withBranch: args.withBranch,
-    withCanvasStorage: args.withCanvasStorage,
-    withCanvasFunction: args.withCanvasFunction,
+    withStorage: args.withStorage,
     reportDir: runDir,
     resultsOnly: args.resultsOnly,
   })

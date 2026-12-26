@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Small exact-route HTTP mock used by the isolated Canvas test stack. */
+/** Small exact-route HTTP mock used by the isolated offline test stack. */
 
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -86,49 +86,8 @@ function chatCompletionsSse(model) {
 const EXECUTION_PATH = /^\/api\/executions\/([A-Za-z0-9-]+)$/
 const EXECUTION_CANCEL_PATH = /^\/api\/executions\/([A-Za-z0-9-]+)\/cancel$/
 
-/** 与本仓库适配器一致的 OpenCLI 命令声明：只接受真实 CLI 的连字符选项。 */
-const OPENCLI_FAKE_COMMANDS = new Map([
-  [
-    'chatgpt-agent/ask',
-    {
-      options: ['session', 'timeout', 'file', 'op'],
-      requiredOptions: [],
-      positionals: ['prompt'],
-      requiredPositionals: 1,
-    },
-  ],
-  [
-    'jimeng-agent/video',
-    {
-      options: [
-        'workspace',
-        'image',
-        'video',
-        'audio',
-        'prompt',
-        'duration',
-        'ratio',
-        'model-version',
-        'retry',
-        'submit',
-        'asset-id',
-        'max-credits',
-      ],
-      requiredOptions: ['workspace', 'ratio', 'model-version'],
-      positionals: [],
-      requiredPositionals: 0,
-    },
-  ],
-  [
-    'jimeng-agent/status',
-    {
-      options: ['workspace', 'search-key', 'download', 'type', 'limit', 'max-pages', 'op'],
-      requiredOptions: ['workspace', 'search-key'],
-      positionals: [],
-      requiredPositionals: 0,
-    },
-  ],
-])
+/** A local command exercises Hub argv, execution and resource transfer without contacting a provider. */
+const OPENCLI_FAKE_COMMAND = 'fixture/read'
 
 /** Parse argv against the declared hyphenated command contract; reject undeclared options before any execution exists. */
 function parseOpenCliArgv(argv) {
@@ -140,12 +99,10 @@ function parseOpenCliArgv(argv) {
     throw new ValueError('argv site and command must not be blank')
   }
   const key = `${site}/${name}`
-  const command = OPENCLI_FAKE_COMMANDS.get(key)
-  if (command === undefined) {
+  if (key !== OPENCLI_FAKE_COMMAND) {
     throw new ValueError(`unsupported OpenCLI command: ${key}`)
   }
   const options = new Map()
-  const positionals = []
   let cursor = 2
   while (cursor < argv.length) {
     const token = argv[cursor]
@@ -158,7 +115,7 @@ function parseOpenCliArgv(argv) {
     if (token.startsWith('--')) {
       const equals = token.indexOf('=')
       const optionName = equals > 0 ? token.slice(2, equals) : token.slice(2)
-      if (!command.options.includes(optionName)) {
+      if (!['input-file', 'timeout'].includes(optionName)) {
         throw new ValueError(`undeclared OpenCLI option: --${optionName}`)
       }
       let value
@@ -181,21 +138,11 @@ function parseOpenCliArgv(argv) {
     if (token.startsWith('-')) {
       throw new ValueError(`undeclared OpenCLI option: ${token}`)
     }
-    positionals.push(token)
-    cursor += 1
-  }
-  if (positionals.length > command.positionals.length) {
     throw new ValueError(`unexpected positional argument for ${key}`)
   }
-  if (positionals.length < command.requiredPositionals) {
-    throw new ValueError(`missing required positional argument for ${key}`)
+  if (!options.has('input-file')) {
+    throw new ValueError('missing required OpenCLI option: --input-file')
   }
-  for (const required of command.requiredOptions) {
-    if (!options.has(required)) {
-      throw new ValueError(`missing required OpenCLI option: --${required}`)
-    }
-  }
-  return { key, options, positionals }
 }
 
 function readBody(request) {
@@ -303,6 +250,9 @@ class Mock {
 
   isOpencliFakeRequest(request, requestPath) {
     const { method } = request
+    if (method === 'GET' && requestPath === '/api/resources/dates') {
+      return true
+    }
     if (method === 'POST' && (requestPath === '/api/resources/uploads' || requestPath === '/api/opencli/execute')) {
       return true
     }
@@ -340,6 +290,11 @@ class Mock {
     }
     const { method } = request
 
+    if (method === 'GET' && requestPath === '/api/resources/dates') {
+      this.result(response, request, [])
+      return true
+    }
+
     if (method === 'POST' && requestPath === '/api/resources/uploads') {
       const disposition = /Content-Disposition:[^\r\n]*filename="([^"]+)"/.exec(body.toString('latin1'))
       const filename = disposition ? Buffer.from(disposition[1], 'latin1').toString('utf8') : 'resource.bin'
@@ -365,9 +320,8 @@ class Mock {
         this.sendJson(response, request, 400, { error: 'execute body must be a JSON object' })
         return true
       }
-      let parsed
       try {
-        parsed = parseOpenCliArgv(payload.argv)
+        parseOpenCliArgv(payload.argv)
       } catch (error) {
         if (error instanceof ValueError) {
           this.sendJson(response, request, 400, { error: error.message })
@@ -378,32 +332,11 @@ class Mock {
       const { argv } = payload
       this.executionCounter += 1
       const executionId = `fake-${this.executionCounter}`
-      let resources = []
-      let stdout
-      if (parsed.key === 'chatgpt-agent/ask') {
-        resources = this.mediaResource(executionId, 'output.png', 'image/png', 'tiny.png')
-        stdout = '[]'
-      } else if (parsed.key === 'jimeng-agent/video') {
-        const submitted = parsed.options.get('submit') === '1'
-        const assetId = parsed.options.get('asset-id') ?? '0123456789abcdef'
-        stdout = JSON.stringify([
-          { status: submitted ? 'submitted' : 'prepared', submitted, 'asset-id': assetId },
-        ])
-      } else if (parsed.key === 'jimeng-agent/status') {
-        resources = this.mediaResource(executionId, 'output.mp4', 'video/mp4', 'tiny.mp4')
-        stdout = JSON.stringify([
-          {
-            status: 'ready',
-            workspace: parsed.options.get('workspace'),
-            'search-key': parsed.options.get('search-key'),
-            downloaded: true,
-          },
-        ])
-      }
+      const resources = this.mediaResource(executionId, 'output.png', 'image/png', 'tiny.png')
       const pending = this.pendingExecution(executionId, argv, payload.timeoutMillis)
       this.executions.set(executionId, {
         pending,
-        completed: this.completedExecution(pending, stdout, resources),
+        completed: this.completedExecution(pending, '[]', resources),
       })
       this.result(response, request, pending, 202, 200)
       return true

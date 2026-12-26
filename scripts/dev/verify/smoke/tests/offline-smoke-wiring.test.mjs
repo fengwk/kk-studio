@@ -1,9 +1,3 @@
-/**
- * offline-smoke.mjs 的闭环必须真正使用共享契约并发出当前 wire：createAndRun 与 opencli 初始化
- * 被直接执行，请求被记录、应答按固定序列返回，因此 payload、revision 推进与 replay 幂等都是真实
- * 行为，而不是源码字符串匹配。
- */
-
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -12,10 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
-import { functionBatch } from '../offline-canvas-contract.mjs'
 import {
-  canvasBlobUrlPath,
-  createAndRun,
   createChatSpace,
   createOfflineChatSpaceSession,
   runChatSpaceSessionSmoke,
@@ -25,11 +16,8 @@ import {
   initializeOpencliPlugin,
   uploadBlob,
 } from '../offline-smoke.mjs'
-import { CANVAS_ID, documentDto, functionDefinitions, functionVersion, patchDto, runDto } from './support/canvas-dto.mjs'
 
 const REPOSITORY_ROOT = repositoryRoot()
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const clone = (value) => structuredClone(value)
 
 test('application client reads resource bodies and empty 204 responses', async () => {
   // Exercise the actual fetch path rather than a substituted jsonCall.
@@ -37,90 +25,18 @@ test('application client reads resource bodies and empty 204 responses', async (
     if (request.url === '/empty') {
       response.writeHead(204).end()
     } else {
-      response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"id":"canvas"}')
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"id":"session"}')
     }
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {
     const client = createClient(`http://127.0.0.1:${server.address().port}`)
-    assert.deepEqual(await client.jsonCall('GET', '/canvas'), { id: 'canvas' })
+    assert.deepEqual(await client.jsonCall('GET', '/session'), { id: 'session' })
     assert.equal(await client.jsonCall('DELETE', '/empty'), null)
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
   }
 })
-
-/**
- * 按固定顺序应答 createAndRun 的请求，并记录它真正发出的 wire payload。
- *
- * 序列覆盖目录版本、声明、启动、轮询成功、快照和重放。每次应答都是独立副本，
- * 因此脚本对 replay 的相等比较无法被共享引用绕过。
- */
-class CreateAndRunHarness {
-  constructor(functionName, steps) {
-    this.functionName = functionName
-    this.nodeId = randomUUID()
-    this.requestId = randomUUID()
-    // 脚本按 nodeId、idempotencyKey、requestId 的顺序取三个 id。
-    this.ids = [this.nodeId, randomUUID(), this.requestId]
-    this.completed = runDto(this.nodeId, this.requestId)
-    this.node = {
-      id: this.nodeId,
-      name: `mock-${functionName}`,
-      canvasId: CANVAS_ID,
-      groupId: null,
-      transform: { x: 100, y: 100, width: 320, height: 260 },
-      function: { name: functionName, args: {} },
-      run: this.completed,
-      resources: [
-        {
-          id: randomUUID(),
-          name: 'generated.png',
-          kind: functionName.startsWith('seedance') ? 'VIDEO' : 'IMAGE',
-        },
-      ],
-    }
-    const settled = documentDto(1 + steps)
-    this.responses = [
-      functionDefinitions([functionName]),
-      { document: documentDto(0), nodes: [], groups: [], references: [] },
-      patchDto('1', [{ type: 'UPSERT', node: { ...this.node, resources: [], run: null } }]),
-      runDto(this.nodeId, this.requestId, { status: 'READY' }),
-      this.completed,
-      this.snapshot(settled),
-      this.completed,
-      this.snapshot(settled),
-    ]
-    this.requests = []
-  }
-
-  snapshot(document) {
-    return { document, nodes: [this.node], groups: [], references: [] }
-  }
-
-  async jsonCall(method, requestPath, body = null) {
-    this.requests.push([method, requestPath, body])
-    const response = this.responses.shift()
-    if (method === 'POST' && requestPath.endsWith('/commands')) {
-      // 回读投影保留实际声明的名称与函数参数，不凭空生成另一份配置。
-      this.node.name = body.commands[0].name
-      this.node.function = body.commands[1].function
-      Object.assign(response.nodes[0].node, { name: this.node.name, function: this.node.function })
-    }
-    return clone(response)
-  }
-
-  /** 执行脚本自带的 createAndRun：builders 与断言都是真实共享契约。 */
-  run(functionName, name, parameters, steps) {
-    const ids = [...this.ids]
-    const client = {
-      jsonCall: (...args) => this.jsonCall(...args),
-      newId: () => ids.shift(),
-      sleep: async () => {},
-    }
-    return createAndRun(client, CANVAS_ID, functionName, name, parameters, steps)
-  }
-}
 
 test('test intent: Chat Space smoke uses the default list and creates a named owner space', async () => {
   const spaceId = '54d18f6a-2bfd-3260-9e6d-307226e3d083'
@@ -229,73 +145,6 @@ test('test intent: Chat Space session creation sends required placement, Idempot
   ]])
 })
 
-test('test intent: createAndRun sends flat args, settles the revision and replays without side effects', async () => {
-  for (const [functionName, name, parameters, steps] of [
-    ['gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 6],
-    ['seedance2.0fast', 'mock-seedance', { ratio: '16:9', duration: 4 }, 8],
-  ]) {
-    const harness = new CreateAndRunHarness(functionName, steps)
-    const node = await harness.run(functionName, name, parameters, steps)
-
-    const batch = harness.requests.find(([, requestPath]) => requestPath.endsWith('/commands'))[2]
-    const [create, assign] = batch.commands
-    assert.deepEqual([create.type, create.name, create.resources], ['CREATE_NODE', name, []])
-    assert.deepEqual(assign, {
-      type: 'SET_NODE_FUNCTION',
-      nodeId: harness.nodeId,
-      expectedFunction: null,
-      function: { name: functionName, args: { prompt: `mock ${functionName}`, ...parameters } },
-    })
-    assert.deepEqual(
-      batch,
-      functionBatch(harness.nodeId, name, functionName, assign.function.args, batch.idempotencyKey),
-    )
-    // run 请求必须回传目录项的真实版本；收尾后相同 requestId 的重放必须原样返回。
-    assert.deepEqual(
-      harness.requests
-        .filter(([method, requestPath]) => method === 'POST' && requestPath.endsWith('/function-run'))
-        .map(([, , body]) => body),
-      Array(2).fill({ requestId: harness.requestId, expectedVersion: functionVersion(harness.functionName) }),
-    )
-    assert.deepEqual(node.resources, harness.node.resources)
-    const canvasPath = `/api/canvas/canvases/${CANVAS_ID}`
-    const runPath = `${canvasPath}/nodes/${harness.nodeId}/function-run`
-    assert.deepEqual(
-      harness.requests.map(([method, requestPath]) => [method, requestPath]),
-      [
-        ['GET', '/api/canvas/functions'],
-        ['GET', canvasPath],
-        ['POST', `${canvasPath}/commands`],
-        ['POST', runPath],
-        ['GET', runPath],
-        ['GET', canvasPath],
-        ['POST', runPath],
-        ['GET', canvasPath],
-      ],
-      functionName,
-    )
-    assert.deepEqual(harness.responses, [])
-  }
-})
-
-test('test intent: createAndRun fails when the replay returns a different run', async () => {
-  const harness = new CreateAndRunHarness('gpt-image-2', 4)
-  harness.responses[6] = runDto(harness.nodeId, harness.requestId, { updatedAt: '2026-01-01T00:00:01Z' })
-  await assert.rejects(harness.run('gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 4), assert.AssertionError)
-})
-
-test('test intent: createAndRun rejects revision or resource changes on replay', async () => {
-  for (const mutation of [{ document: documentDto(10) }, { nodes: [] }]) {
-    const harness = new CreateAndRunHarness('gpt-image-2', 4)
-    harness.responses[7] = { ...harness.responses[7], ...mutation }
-    await assert.rejects(
-      harness.run('gpt-image-2', 'mock-gpt', { ratio: '1:1' }, 4),
-      assert.AssertionError,
-      JSON.stringify(Object.keys(mutation)),
-    )
-  }
-})
-
 test('test intent: the smoke script lives outside the deploy runtime assets', () => {
   // Human host runners belong to scripts/; deploy/ keeps only compose/images/runtime assets.
   assert.ok(existsSync(path.join(REPOSITORY_ROOT, 'scripts/dev/verify/smoke/offline-workspace.sh')))
@@ -347,12 +196,6 @@ test('test intent: the stub catalog uses the unified SecretUpdate credential and
     subagentIds: [],
     launchArgs: [],
   })
-})
-
-test('test intent: Canvas Blob signing uses holder-scoped Blob routes, never resource IDs', () => {
-  assert.equal(canvasBlobUrlPath('canvas-1', 'blob-1', 'download-url'), '/api/canvas/canvases/canvas-1/blobs/blob-1/download-url')
-  assert.equal(canvasBlobUrlPath('canvas-2', 'blob-2', 'preview-url'), '/api/canvas/canvases/canvas-2/blobs/blob-2/preview-url')
-  assert.throws(() => canvasBlobUrlPath('canvas-1', 'blob-1', 'resource-preview-url'), assert.AssertionError)
 })
 
 test('test intent: blob upload reads the current PENDING/READY union and enforces create-only PUT', async () => {
@@ -444,6 +287,10 @@ test('test intent: opencli initialization takes coordinates from the GET and sen
             applicationError: null,
           }
     }
+    if (method === 'POST' && requestPath === '/api/me/plugins/opencli/check-connection') {
+      assert.deepEqual(body, { expectedVersion: '100' })
+      return { pluginId: 'opencli', appliedVersion: '100', reachability: 'REACHABLE', authentication: 'ACCEPTED' }
+    }
     if (method === 'PUT' && requestPath === '/api/me/plugins/opencli/configuration') {
       return { configuration: { version: '100' } }
     }
@@ -452,7 +299,8 @@ test('test intent: opencli initialization takes coordinates from the GET and sen
 
   await initializeOpencliPlugin({ jsonCall, ...noSleep })
 
-  assert.ok(requests.length >= 3)
+  assert.equal(requests.length, 4)
+  assert.equal(requests[3][1], '/api/me/plugins/opencli/check-connection')
   assert.deepEqual(requests[0], ['GET', '/api/me/plugins/opencli', null])
   const [putMethod, putPath, putBody] = requests[1]
   assert.equal(putMethod, 'PUT')
@@ -460,12 +308,7 @@ test('test intent: opencli initialization takes coordinates from the GET and sen
   // 验证从 GET 实际取得坐标
   assert.equal(putBody.expectedVersion, '99')
   assert.deepEqual(putBody.secretPatch, { apiKey: { operation: 'SET', value: 'synthetic-opencli-key' } })
-  const values = JSON.parse(putBody.valuesJson)
-  assert.equal(values.enabled, true)
-  assert.equal(values.baseUrl, 'http://opencli-hub:8080')
-  assert.equal(values.gptImage2.paidEnabled, true)
-  assert.equal(values.seedance.enabled, true)
-  assert.equal(values.seedance.workspaceId, 'mock-workspace')
+  assert.deepEqual(JSON.parse(putBody.valuesJson), { enabled: true, baseUrl: 'http://opencli-hub:8080' })
 })
 
 test('test intent: opencli initialization fails when the poll never converges', async () => {

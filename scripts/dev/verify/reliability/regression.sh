@@ -31,7 +31,6 @@ CURRENT_ITERATION_SIGNAL=
 
 TARGET_MODULES=(
   web
-  apps/canvas/runtime
   platform/daemon-server
   platform/runtime
 )
@@ -42,10 +41,6 @@ TARGET_FQCNS=(
   fun.fengwk.kkstudio.web.daemon.DaemonWebSocketEndpointTest
   fun.fengwk.kkstudio.web.events.ApplicationEventHubTest
   fun.fengwk.kkstudio.web.events.ClientWebSocketHandlerTest
-  fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStoreIntegrationTest
-  fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRuntimeConfigurationTest
-  fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionExecutionContextImplTest
-  fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionWorkerHeartbeatTest
   fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherHandoffTest
   fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherLifecycleTest
   fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkTest
@@ -112,9 +107,6 @@ target_module() {
     fun.fengwk.kkstudio.web.*)
       printf 'web\n'
       ;;
-    fun.fengwk.kkstudio.canvas.*)
-      printf 'apps/canvas/runtime\n'
-      ;;
     fun.fengwk.kkstudio.platform.daemon.*)
       printf 'platform/daemon-server\n'
       ;;
@@ -131,9 +123,6 @@ target_area() {
   case "$1" in
     web)
       printf 'Web\n'
-      ;;
-    apps/canvas/runtime)
-      printf 'Canvas\n'
       ;;
     platform/daemon-server)
       printf 'Daemon Server\n'

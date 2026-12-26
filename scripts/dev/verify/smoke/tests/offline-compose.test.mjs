@@ -21,8 +21,8 @@ function composeConfig(...extraArgs) {
   return JSON.parse(result.stdout)
 }
 
-test('test intent: the canvas-test profile omits app so the resident stack stays minimal', { skip: !dockerAvailable && 'docker compose is not available' }, () => {
-  const { services = {} } = composeConfig('--profile', 'canvas-test')
+test('test intent: the offline-test profile omits app so the resident stack stays minimal', { skip: !dockerAvailable && 'docker compose is not available' }, () => {
+  const { services = {} } = composeConfig('--profile', 'offline-test')
   for (const name of ['postgres', 'minio', 'minio-init', 'http-mock']) {
     assert.ok(name in services, name)
   }
@@ -79,9 +79,9 @@ test('reliability profile preserves its isolated project and excludes smoke moun
   assert.ok(config.services['reliability-app'].networks.reliability.aliases.includes('app'))
   assert.ok(config.services['reliability-minio'].networks.reliability.aliases.includes('minio'))
   assert.equal(config.services.daemon.depends_on['reliability-app'].condition, 'service_healthy')
-  const canvas = composeConfig('--profile', 'app')
-  assert.equal(config.services['reliability-minio'].image, canvas.services.minio.image)
-  assert.equal(config.services['reliability-minio'].platform, canvas.services.minio.platform)
-  assert.equal(config.services['reliability-minio-init'].image, canvas.services['minio-init'].image)
-  assert.deepEqual(config.services['reliability-minio-init'].entrypoint, canvas.services['minio-init'].entrypoint)
+  const offline = composeConfig('--profile', 'app')
+  assert.equal(config.services['reliability-minio'].image, offline.services.minio.image)
+  assert.equal(config.services['reliability-minio'].platform, offline.services.minio.platform)
+  assert.equal(config.services['reliability-minio-init'].image, offline.services['minio-init'].image)
+  assert.deepEqual(config.services['reliability-minio-init'].entrypoint, offline.services['minio-init'].entrypoint)
 })

@@ -80,7 +80,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
       uploadExpiresSeconds: '3600',
       s3PresignDefaultExpiresSeconds: '900',
       s3PresignMaxExpiresSeconds: '3600',
-      canvasMediaProcessTimeoutMillis: '60000',
+      mediaProcessTimeoutMillis: '60000',
       thumbnailMaxDimension: 1024,
       thumbnailQuality: 80,
       imageTier: '720P',

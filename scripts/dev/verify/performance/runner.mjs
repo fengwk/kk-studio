@@ -33,7 +33,7 @@ export const THRESHOLDS = Object.freeze({
     minThroughputRps: 25,
     minSamples: MIN_SAMPLES,
   }),
-  canvas: Object.freeze({
+  group: Object.freeze({
     maxErrors: 0,
     maxP95Ms: 1_500,
     minThroughputRps: 5,
@@ -55,10 +55,10 @@ export const SCENARIOS = Object.freeze([
     path: '/api/platform/models',
   }),
   Object.freeze({
-    id: 'canvas',
-    name: 'Canvas create transaction',
+    id: 'group',
+    name: 'Group create transaction',
     concurrency: 4,
-    path: '/api/chat-spaces/{spaceId}/canvases',
+    path: '/api/chat-spaces/{spaceId}/groups',
   }),
 ])
 
@@ -324,16 +324,16 @@ export function validateCatalogResponse(response) {
   return data
 }
 
-export function validateCanvasCreateResponse(response) {
-  requireStatus(response, 200, 'canvas create')
-  const canvas = response.json
-  requireObject(canvas, 'canvas create data')
-  requireCanonical(canvas.canvasId, UUID_PATTERN, 'canvas create canvasId', 'UUID')
-  requireCanonical(canvas.treeVersion, DECIMAL_PATTERN, 'canvas create treeVersion', 'decimal string')
-  if (Object.keys(canvas).length !== 2) {
-    throw new BenchmarkError('canvas create must return only canvasId and treeVersion')
+export function validateGroupCreateResponse(response) {
+  requireStatus(response, 200, 'group create')
+  const group = response.json
+  requireObject(group, 'group create data')
+  requireCanonical(group.id, UUID_PATTERN, 'group create id', 'UUID')
+  requireCanonical(group.treeVersion, DECIMAL_PATTERN, 'group create treeVersion', 'decimal string')
+  if (Object.keys(group).length !== 2) {
+    throw new BenchmarkError('group create must return only id and treeVersion')
   }
-  return canvas
+  return group
 }
 
 export function usage() {
@@ -592,8 +592,7 @@ export function renderReport(summary) {
     `- Compose: \`${summary.isolation.composeFile}\`, profile \`${summary.isolation.profile}\`.`,
     `- Services: ${summary.isolation.services.map((service) => `\`${service}\``).join(', ')}.`,
     `- Real Provider: \`${summary.isolation.realProvider}\`; daemon: \`${summary.isolation.daemon}\`.`,
-    '- Worker spaces and Canvas create rows (including warmup and possibly interrupted requests) persist until isolated test database/volume cleanup; the runner does not delete them.',
-    '- Canvas create-only results are not comparable to the former create+delete workload.',
+    '- Worker spaces and Group create rows (including warmup and possibly interrupted requests) persist until isolated test database/volume cleanup; the runner does not delete them.',
     '',
     '## Failure details',
     '',
@@ -806,7 +805,7 @@ async function operationFor(scenario, manager, runId) {
   if (scenario.id === 'catalog') {
     return async () => validateCatalogResponse(await manager.request('GET', scenario.path))
   }
-  if (scenario.id === 'canvas') {
+  if (scenario.id === 'group') {
     // Provision outside the timed phases and keep each worker's tree version across both phases.
     const workers = []
     for (let index = 0; index < scenario.concurrency; index += 1) {
@@ -817,8 +816,8 @@ async function operationFor(scenario, manager, runId) {
       requireCanonical(spaceId, UUID_PATTERN, 'benchmark space id', 'UUID')
       const tree = await manager.request('GET', `/api/chat-spaces/${spaceId}/tree`)
       requireStatus(tree, 200, 'read benchmark Chat Space tree')
-      if (!Array.isArray(tree.json?.groups) || !Array.isArray(tree.json?.items)) {
-        throw new BenchmarkError('benchmark Chat Space tree must expose flat groups and items arrays')
+      if (!Array.isArray(tree.json?.groups) || !Array.isArray(tree.json?.sessions)) {
+        throw new BenchmarkError('benchmark Chat Space tree must expose flat groups and sessions arrays')
       }
       const treeVersion = tree.json?.treeVersion
       requireCanonical(treeVersion, DECIMAL_PATTERN, 'benchmark treeVersion', 'decimal string')
@@ -826,9 +825,9 @@ async function operationFor(scenario, manager, runId) {
     }
     return async (workerIndex) => {
       const worker = workers[workerIndex]
-      const receipt = validateCanvasCreateResponse(await manager.request('POST', worker.path, {
-        groupId: null,
-        title: `${worker.title}-${worker.sequence++}`,
+      const receipt = validateGroupCreateResponse(await manager.request('POST', worker.path, {
+        parentId: null,
+        name: `${worker.title}-${worker.sequence++}`,
         expectedTreeVersion: worker.treeVersion,
       }, randomUUID()))
       worker.treeVersion = receipt.treeVersion

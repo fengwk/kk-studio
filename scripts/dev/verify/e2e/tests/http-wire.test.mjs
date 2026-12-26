@@ -25,7 +25,7 @@ test('HTTP helper reads resources, empty 204 and problem details without a respo
         .writeHead(502, { 'Content-Type': 'application/problem+json' })
         .end(JSON.stringify({ type: 'about:blank', title: 'failed', status: 502, code: 'upstream_failed' }))
     } else {
-      response.writeHead(201, { 'Content-Type': 'application/json' }).end('{"id":"canvas"}')
+      response.writeHead(201, { 'Content-Type': 'application/json' }).end('{"id":"session"}')
     }
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -33,7 +33,7 @@ test('HTTP helper reads resources, empty 204 and problem details without a respo
     const base = `http://127.0.0.1:${server.address().port}`
     const created = await httpJson(base, 'POST', '/resource')
     assert.equal(created.status, 201)
-    assert.deepEqual(created.json, { id: 'canvas' })
+    assert.deepEqual(created.json, { id: 'session' })
     assert.deepEqual((await httpJson(base, 'DELETE', '/empty')).json, null)
     await assert.rejects(() => httpJson(base, 'GET', '/conflict'), (error) => {
       assert.ok(error instanceof HttpError)

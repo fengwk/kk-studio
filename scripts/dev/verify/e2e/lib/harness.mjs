@@ -15,7 +15,7 @@ import {
  * - PUT  /api/harness/threads/{id}/yolo；POST /api/harness/threads/{id}/stop
  * - PUT  /api/harness/threads/{id}/tool-invocations/{toolInvocationId}/approval
  * - GET  /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request：历史请求预览
- * - WS   /ws/client：明文 Mux events 流承载应用级 Thread/Canvas 事件订阅
+ * - WS   /ws/client：明文 Mux events 流承载应用级 Thread 事件订阅
  * - GET  /api/platform/environments：只读 Environment 注册表
  * - /api/chat-spaces：ChatSpace、Session 与 Branch 创建；创建请求使用 canonical UUID Idempotency-Key。
  *
@@ -255,14 +255,14 @@ export async function getChatSpaceTree(ctx, spaceId) {
   const response = await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)
   assert(response.status === 200, `get ChatSpace tree failed: HTTP ${response.status}`)
   const tree = response.json ?? response
-  assert(tree && Array.isArray(tree.groups) && Array.isArray(tree.items), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
+  assert(tree && Array.isArray(tree.groups) && Array.isArray(tree.sessions), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
   return tree
 }
 
 /** Assert the durable placement of a Session using the ChatSpace directory. */
 export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, { environmentId, cwd }) {
-  const { items } = await getChatSpaceTree(ctx, spaceId)
-  const session = items.find((item) => item.harnessSessionId === sessionId)
+  const { sessions } = await getChatSpaceTree(ctx, spaceId)
+  const session = sessions.find(({ id }) => id === sessionId)
   assert(session?.environmentId === environmentId && session.cwd === cwd,
     `Session ${sessionId} placement mismatch: ${JSON.stringify(session)}`)
 }

@@ -20,17 +20,17 @@ const LOOPBACK_CASES = [
   {
     name: 'HTTP IPv4 loopback',
     proxy: 'http://127.0.0.1:45678',
-    variable: 'CANVAS_TEST_BUILD_HTTP_PROXY',
+    variable: 'OFFLINE_TEST_BUILD_HTTP_PROXY',
   },
   {
     name: 'HTTPS localhost',
     proxy: 'https://localhost:45679',
-    variable: 'CANVAS_TEST_BUILD_HTTPS_PROXY',
+    variable: 'OFFLINE_TEST_BUILD_HTTPS_PROXY',
   },
   {
     name: 'HTTP IPv6 loopback',
     proxy: 'http://[::1]:45680',
-    variable: 'CANVAS_TEST_BUILD_HTTP_PROXY',
+    variable: 'OFFLINE_TEST_BUILD_HTTP_PROXY',
   },
 ]
 
@@ -47,8 +47,8 @@ for (const { name, proxy, variable } of LOOPBACK_CASES) {
 test('an explicit build network overrides loopback proxy detection', () => {
   const proxy = 'http://127.0.0.1:45681'
   const run = runEntrypoint({
-    CANVAS_TEST_BUILD_HTTP_PROXY: proxy,
-    CANVAS_TEST_BUILD_NETWORK: 'default',
+    OFFLINE_TEST_BUILD_HTTP_PROXY: proxy,
+    OFFLINE_TEST_BUILD_NETWORK: 'default',
   })
 
   assert.equal(run.result.status, 0, run.result.stderr)
@@ -58,7 +58,7 @@ test('an explicit build network overrides loopback proxy detection', () => {
 
 test('a non-loopback proxy keeps the default build network', () => {
   const proxy = 'http://proxy.example.test:45682'
-  const run = runEntrypoint({ CANVAS_TEST_BUILD_HTTP_PROXY: proxy })
+  const run = runEntrypoint({ OFFLINE_TEST_BUILD_HTTP_PROXY: proxy })
 
   assert.equal(run.result.status, 0, run.result.stderr)
   assert.equal(readBuildNetwork(run.dockerLog), 'default')
@@ -77,7 +77,7 @@ function runEntrypoint(extraEnvironment) {
     ...process.env,
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
     FAKE_DOCKER_LOG: dockerLog,
-    CANVAS_TEST_APP_IMAGE: 'kk-studio-app:performance-entrypoint-test',
+    OFFLINE_TEST_APP_IMAGE: 'kk-studio-app:performance-entrypoint-test',
     ...extraEnvironment,
   }
   for (const variable of [
@@ -87,16 +87,16 @@ function runEntrypoint(extraEnvironment) {
     'https_proxy',
     'NO_PROXY',
     'no_proxy',
-    'CANVAS_TEST_BUILD_HTTP_PROXY',
-    'CANVAS_TEST_BUILD_HTTPS_PROXY',
-    'CANVAS_TEST_BUILD_NO_PROXY',
+    'OFFLINE_TEST_BUILD_HTTP_PROXY',
+    'OFFLINE_TEST_BUILD_HTTPS_PROXY',
+    'OFFLINE_TEST_BUILD_NO_PROXY',
   ]) {
     if (!(variable in extraEnvironment)) {
       delete environment[variable]
     }
   }
-  if (!('CANVAS_TEST_BUILD_NETWORK' in extraEnvironment)) {
-    delete environment.CANVAS_TEST_BUILD_NETWORK
+  if (!('OFFLINE_TEST_BUILD_NETWORK' in extraEnvironment)) {
+    delete environment.OFFLINE_TEST_BUILD_NETWORK
   }
 
   try {

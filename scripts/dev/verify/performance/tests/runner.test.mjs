@@ -23,7 +23,7 @@ import {
   runBenchmark,
   runPhase,
   summarizeSamples,
-  validateCanvasCreateResponse,
+  validateGroupCreateResponse,
   validateCatalogResponse,
   validateHealthResponse,
   validateReportRoot,
@@ -91,7 +91,7 @@ test('frozen threshold values fail closed for errors, latency, throughput, and s
   assert.deepEqual(THRESHOLDS, {
     health: { maxErrors: 0, maxP95Ms: 250, minThroughputRps: 50, minSamples: MIN_SAMPLES },
     catalog: { maxErrors: 0, maxP95Ms: 500, minThroughputRps: 25, minSamples: MIN_SAMPLES },
-    canvas: { maxErrors: 0, maxP95Ms: 1500, minThroughputRps: 5, minSamples: MIN_SAMPLES },
+    group: { maxErrors: 0, maxP95Ms: 1500, minThroughputRps: 5, minSamples: MIN_SAMPLES },
   })
 
   const healthy = summarizeSamples(
@@ -119,11 +119,11 @@ test('frozen threshold values fail closed for errors, latency, throughput, and s
   assert.match(evaluateScenario('health', errored).failures.join(' '), /errors/)
 
   const tooFew = summarizeSamples([{ ok: true, durationMs: 1 }], 1)
-  assert.equal(evaluateScenario('canvas', tooFew).passed, false)
-  assert.match(evaluateScenario('canvas', tooFew).failures.join(' '), /samples/)
+  assert.equal(evaluateScenario('group', tooFew).passed, false)
+  assert.match(evaluateScenario('group', tooFew).failures.join(' '), /samples/)
 })
 
-test('response validators enforce health, catalog list, and Canvas receipt contracts', () => {
+test('response validators enforce health, catalog list, and Group receipt contracts', () => {
   // Lists and receipts are returned directly, not under a nested data member.
   assert.doesNotThrow(() => validateHealthResponse({ status: 200, json: { status: 'UP' } }))
   assert.throws(
@@ -156,7 +156,7 @@ test('response validators enforce health, catalog list, and Canvas receipt contr
     () => validateCatalogResponse({ status: 200, json: {} }),
     /catalog data must be an array/,
   )
-  // The canvas-test profile seeds no models; an empty list is a valid Catalog response.
+  // The dev profile seeds no models; an empty list is a valid Catalog response.
   assert.deepEqual(validateCatalogResponse({ status: 200, json: [] }), [])
   assert.equal(validateCatalogResponse({
     status: 200,
@@ -181,19 +181,19 @@ test('response validators enforce health, catalog list, and Canvas receipt contr
   )
 
   const id = '00000000-0000-4000-8000-000000000001'
-  const receipt = { canvasId: id, treeVersion: '1' }
-  assert.deepEqual(validateCanvasCreateResponse({ status: 200, json: receipt }), receipt)
-  assert.throws(() => validateCanvasCreateResponse({ status: 201, json: receipt }), /expected HTTP 200/)
+  const receipt = { id, treeVersion: '1' }
+  assert.deepEqual(validateGroupCreateResponse({ status: 200, json: receipt }), receipt)
+  assert.throws(() => validateGroupCreateResponse({ status: 201, json: receipt }), /expected HTTP 200/)
   for (const [patch, expected] of [
-    [{ canvasId: 'bad' }, /canonical UUID/],
-    [{ kind: 'CANVAS' }, /only/],
+    [{ id: 'bad' }, /canonical UUID/],
+    [{ kind: 'GROUP' }, /only/],
     [{ revision: '0' }, /only/],
     [{ treeVersion: undefined }, /treeVersion/],
     [{ treeVersion: '01' }, /treeVersion/],
     [{ treeVersion: 1 }, /treeVersion/],
   ]) {
     assert.throws(
-      () => validateCanvasCreateResponse({ status: 200, json: { ...receipt, ...patch } }),
+      () => validateGroupCreateResponse({ status: 200, json: { ...receipt, ...patch } }),
       expected,
     )
   }
@@ -259,7 +259,7 @@ test('report writer creates timestamped and latest summary/report files', () => 
       requestTimeoutMs: 5000,
       reportRoot,
       skipBuild: true,
-      concurrency: { health: 16, catalog: 16, canvas: 4 },
+      concurrency: { health: 16, catalog: 16, group: 4 },
     },
     isolation: {
       composeFile: 'deploy/test/compose.yaml',
@@ -306,14 +306,14 @@ test('report writer creates timestamped and latest summary/report files', () => 
     )
     const reportText = readFileSync(path.join(report.runDir, 'report.md'), 'utf8')
     assert.match(reportText, /persist until isolated test database\/volume cleanup/)
-    assert.match(reportText, /not comparable to the former create\+delete workload/)
+    assert.match(reportText, /\| group \| 1\.00 \| 1\.25 \|/)
   } finally {
     rmSync(reportRoot, { recursive: true, force: true })
   }
 })
 
 test(
-  'one-second local fake integration runs all fixed scenarios and retains created Chat Space canvases',
+  'one-second local fake integration runs all fixed scenarios and retains created Chat Space groups',
   { timeout: 30_000 },
   async () => {
     const reportRoot = mkdtempSync(path.join(tmpdir(), 'performance-fake-report-'))
@@ -350,14 +350,14 @@ test(
         if (method === 'GET' && url === '/api/platform/models') {
           return sendJson(response, 200, [])
         }
-        if (method === 'POST' && url.includes('/canvases')) {
+        if (method === 'POST' && url.includes('/groups')) {
           const key = headers['idempotency-key']
           assert.match(key, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
-          assert.equal(keys.has(key), false, 'each logical Canvas create gets a fresh key')
+          assert.equal(keys.has(key), false, 'each logical Group create gets a fresh key')
           keys.add(key)
         }
         if (method === 'POST' && url === '/api/chat-spaces') {
-          assert.equal(firstWrites, 0, 'setup must finish before any Canvas create')
+          assert.equal(firstWrites, 0, 'setup must finish before any Group create')
           assert.equal(pendingSpace, undefined, 'the previous Chat Space must already be provisioned')
           const { title, ...extra } = JSON.parse(await readRequestBody(request))
           assert.deepEqual(extra, {})
@@ -370,31 +370,31 @@ test(
             id, title, defaultForUserId: null, archivedAt: null, version: '0', treeVersion: '0',
           })
         }
-        const [, spaceId, resource] = url.match(/^\/api\/chat-spaces\/([^/]+)\/(tree|canvases)$/) ?? []
+        const [, spaceId, resource] = url.match(/^\/api\/chat-spaces\/([^/]+)\/(tree|groups)$/) ?? []
         const space = spaces.get(spaceId)
         assert.ok(space, `unexpected ${method} ${url}`)
         if (method === 'GET' && resource === 'tree') {
           assert.equal(spaceId, pendingSpace)
           assert.equal(++space.treeReads, 1)
           pendingSpace = undefined
-          return sendJson(response, 200, { treeVersion: String(space.version), groups: [], items: [] })
+          return sendJson(response, 200, { treeVersion: String(space.version), groups: [], sessions: [] })
         }
         assert.equal(method, 'POST')
-        assert.equal(resource, 'canvases')
+        assert.equal(resource, 'groups')
         assert.equal(space.treeReads, 1)
         assert.equal(space.inflight, false, 'writes to each Chat Space must be serial')
         space.inflight = true
-        const { groupId, title, expectedTreeVersion, ...extra } = JSON.parse(await readRequestBody(request))
+        const { parentId, name, expectedTreeVersion, ...extra } = JSON.parse(await readRequestBody(request))
         assert.deepEqual(extra, {})
-        assert.equal(groupId, null)
-        assert.match(title, /^performance-/)
+        assert.equal(parentId, null)
+        assert.match(name, /^performance-/)
         assert.equal(expectedTreeVersion, String(space.version))
         if (space.version === 0) {
           if (++firstWrites === 4) releaseFirstWrites()
           await allWorkersActive
         }
         space.inflight = false
-        return sendJson(response, 200, { canvasId: randomUUID(), treeVersion: String(++space.version) })
+        return sendJson(response, 200, { id: randomUUID(), treeVersion: String(++space.version) })
       } catch (error) {
         violations.push(error)
         sendJson(response, 400, { title: 'Unexpected benchmark request' })
@@ -425,17 +425,17 @@ test(
       })
       assert.deepEqual(violations, [])
       assert.equal(result.summary.status, 'pass')
-      const canvasScenario = result.summary.scenarios.find((scenario) => scenario.id === 'canvas')
-      assert.equal(canvasScenario.name, 'Canvas create transaction')
-      assert.equal(canvasScenario.path, '/api/chat-spaces/{spaceId}/canvases')
+      const groupScenario = result.summary.scenarios.find((scenario) => scenario.id === 'group')
+      assert.equal(groupScenario.name, 'Group create transaction')
+      assert.equal(groupScenario.path, '/api/chat-spaces/{spaceId}/groups')
       assert.equal(spaces.size, 4)
       assert.equal(firstWrites, 4)
       assert.equal(spaces.size, 4, 'each worker gets an isolated Chat Space')
       const creates = [...spaces.values()].reduce((sum, space) => sum + space.version, 0)
-      assert.equal(canvasScenario.warmup.error, 0)
+      assert.equal(groupScenario.warmup.error, 0)
       // Chat Space creation and tree reads do not contribute to either timed phase.
-      assert.equal(creates, canvasScenario.warmup.requests + canvasScenario.metrics.requests)
-      assert.equal(creates, canvasScenario.warmup.success + canvasScenario.metrics.success)
+      assert.equal(creates, groupScenario.warmup.requests + groupScenario.metrics.requests)
+      assert.equal(creates, groupScenario.warmup.success + groupScenario.metrics.success)
       assert.equal('cleanup' in result.summary, false)
       assert.equal(result.summary.scenarios.length, 3)
       for (const scenario of result.summary.scenarios) {

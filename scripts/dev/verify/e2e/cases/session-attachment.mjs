@@ -23,7 +23,7 @@ registerCase({
   level: 'L1',
   requires: ['tools'],
   title: '会话附件持有关系、下载签名与同源流',
-  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话；验证下载签名、预览签名和同源流读取，无持有关系时三个入口均返回 404。仅使用未配置的 seed Provider。',
+  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话；验证下载签名、预览签名和同源流读取，无持有关系或非空间成员访问时三个入口均返回 404。仅使用未配置的 seed Provider。',
   async run(ctx) {
     const environment = (await listEnvironments(ctx)).find((candidate) => candidate.ready)
     assert(environment, 'session attachment requires a READY Environment')
@@ -60,12 +60,17 @@ registerCase({
         assert(response.ok, `signed ${operation} returned HTTP ${response.status}`)
         const bytes = Buffer.from(await response.arrayBuffer())
         if (operation === 'download-url') assert(bytes.equals(TINY_PNG), 'signed download differs from uploaded PNG')
-        else assert(bytes.length > 0 && response.headers.get('content-type')?.startsWith('image/'), 'signed preview did not return an image')
+        else assert(
+          response.headers.get('content-type')?.startsWith('image/')
+            && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP',
+          'signed preview did not return a WebP image',
+        )
       }
       const stream = await ctx.call('GET', `${session}/resources/${upload.blobId}`)
       assert(stream.status === 200 && stream.headers.get('content-type') === 'image/png' && stream.text.startsWith('\uFFFDPNG'),
         'same-origin stream did not return the PNG')
 
+      await expectAttachmentNotFound(await ctx.createUser(), session, upload.blobId)
       unrelated = await createChatSpaceSession(ctx, spaceId, {
         ...placement, idempotencyKey: cid(), title: 'No attachment',
       })

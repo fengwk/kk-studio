@@ -58,7 +58,7 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
         return { status: 200, json: { sessionId, threadId, treeVersion: '1', initialCommandId } }
       }
       if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
-        return { status: 200, json: { groups: [], items: [{ harnessSessionId: sessionId, environmentId, cwd: storedCwd }] } }
+        return { status: 200, json: { groups: [], sessions: [{ id: sessionId, environmentId, cwd: storedCwd }] } }
       }
       throw new Error(`unexpected request: ${method} ${requestPath}`)
     },

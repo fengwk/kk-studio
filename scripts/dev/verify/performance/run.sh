@@ -12,7 +12,7 @@ source "$SCRIPT_DIR/../../lib/repo-root.sh"
 resolve_repo_root "$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 COMPOSE_FILE="$REPO_ROOT/deploy/test/compose.yaml"
-APP_IMAGE=${CANVAS_TEST_APP_IMAGE:-kk-studio-app:performance-baseline}
+APP_IMAGE=${OFFLINE_TEST_APP_IMAGE:-kk-studio-app:performance-baseline}
 DURATION_SECONDS=10
 REPORT_ROOT="$REPO_ROOT/reports/performance"
 SKIP_BUILD=false
@@ -121,16 +121,16 @@ cd "$REPO_ROOT"
 validate_report_root
 
 # Keep the compose ports and the application URL frozen for comparable runs.
-export CANVAS_TEST_APP_IMAGE="$APP_IMAGE"
-export CANVAS_TEST_APP_PORT=18088
-export CANVAS_TEST_PG_PORT=15432
-export CANVAS_TEST_MINIO_PORT=19000
-export CANVAS_TEST_MOCK_PORT=18089
+export OFFLINE_TEST_APP_IMAGE="$APP_IMAGE"
+export OFFLINE_TEST_APP_PORT=18088
+export OFFLINE_TEST_PG_PORT=15432
+export OFFLINE_TEST_MINIO_PORT=19000
+export OFFLINE_TEST_MOCK_PORT=18089
 export PERFORMANCE_IMAGE="$APP_IMAGE"
 export PERFORMANCE_SKIP_BUILD="$SKIP_BUILD"
 
-export COMPOSE_PROFILES=canvas-test
-COMPOSE=(docker compose --project-name kk-studio-canvas-test -f "$COMPOSE_FILE")
+export COMPOSE_PROFILES=offline-test
+COMPOSE=(docker compose --project-name kk-studio-offline-test -f "$COMPOSE_FILE")
 
 cleanup() {
   local status=$?
@@ -160,11 +160,11 @@ printf '\n==> Resetting isolated performance stack\n'
 stack_down true --profile app
 
 if [[ "$SKIP_BUILD" != "true" ]]; then
-  BUILD_HTTP_PROXY=${CANVAS_TEST_BUILD_HTTP_PROXY:-${HTTP_PROXY:-${http_proxy:-}}}
-  BUILD_HTTPS_PROXY=${CANVAS_TEST_BUILD_HTTPS_PROXY:-${HTTPS_PROXY:-${https_proxy:-}}}
-  BUILD_NO_PROXY=${CANVAS_TEST_BUILD_NO_PROXY:-${NO_PROXY:-${no_proxy:-}}}
-  BUILD_NETWORK=${CANVAS_TEST_BUILD_NETWORK:-default}
-  if [[ -z "${CANVAS_TEST_BUILD_NETWORK+x}" ]] && (
+  BUILD_HTTP_PROXY=${OFFLINE_TEST_BUILD_HTTP_PROXY:-${HTTP_PROXY:-${http_proxy:-}}}
+  BUILD_HTTPS_PROXY=${OFFLINE_TEST_BUILD_HTTPS_PROXY:-${HTTPS_PROXY:-${https_proxy:-}}}
+  BUILD_NO_PROXY=${OFFLINE_TEST_BUILD_NO_PROXY:-${NO_PROXY:-${no_proxy:-}}}
+  BUILD_NETWORK=${OFFLINE_TEST_BUILD_NETWORK:-default}
+  if [[ -z "${OFFLINE_TEST_BUILD_NETWORK+x}" ]] && (
     is_loopback_proxy "$BUILD_HTTP_PROXY" ||
       is_loopback_proxy "$BUILD_HTTPS_PROXY"
   ); then
@@ -180,7 +180,7 @@ if [[ "$SKIP_BUILD" != "true" ]]; then
     --build-arg "KK_STUDIO_BUILD_HTTP_PROXY=$BUILD_HTTP_PROXY" \
     --build-arg "KK_STUDIO_BUILD_HTTPS_PROXY=$BUILD_HTTPS_PROXY" \
     --build-arg "KK_STUDIO_BUILD_NO_PROXY=$BUILD_NO_PROXY" \
-    --build-arg "KK_STUDIO_MAVEN_BUILD_OPTS=${CANVAS_TEST_BUILD_MAVEN_OPTS:-}" \
+    --build-arg "KK_STUDIO_MAVEN_BUILD_OPTS=${OFFLINE_TEST_BUILD_MAVEN_OPTS:-}" \
     "$REPO_ROOT"
 else
   printf '\n==> Reusing application image %s\n' "$APP_IMAGE"
