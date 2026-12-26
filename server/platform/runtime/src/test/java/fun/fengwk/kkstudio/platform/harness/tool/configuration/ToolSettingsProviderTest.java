@@ -53,7 +53,8 @@ class ToolSettingsProviderTest {
     assertEquals(PermissionAction.ASK, provider.get().rulesFor("write").getFirst().action());
 
     // 运行期快照刷新由现有通知回读 + CAS 机制驱动；provider 只消费替换后的当前值。
-    snapshot.replace(
+    SystemSettingsTestFixture.replace(
+        snapshot,
         systemSettingsWithTool(
             new SystemSettings.Tool(
                 Map.of("write", List.of(new PermissionRule("*", PermissionAction.DENY))),
@@ -80,7 +81,7 @@ class ToolSettingsProviderTest {
 
   private static ToolSettingsProvider providerFor(SystemSettings.Tool tool) {
     return new SystemSettingsToolSettingsProvider(
-        new SystemSettingsSnapshot(systemSettingsWithTool(tool)));
+        SystemSettingsTestFixture.snapshot(systemSettingsWithTool(tool)));
   }
 
   private static SystemSettings systemSettingsWithTool(SystemSettings.Tool tool) {

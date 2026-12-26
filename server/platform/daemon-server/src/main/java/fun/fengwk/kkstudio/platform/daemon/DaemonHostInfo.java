@@ -7,8 +7,9 @@ import java.util.Objects;
 /**
  * READY 中冻结的类型化宿主事实：OS、CPU 架构、时区、真实进程用户、canonical HOME 与操作系统临时目录。
  *
- * <p>{@code architecture}、{@code userName} 与 {@code homeDirectory} 只用于 Environment 和当前 Environment
- * Prompt 展示；{@code tempDirectory} 只用于当前 Environment Prompt 展示与工具指引，不构成 cwd、默认 workdir 或沙箱。
+ * <p>{@code operatingSystem}、{@code timeZone}、{@code userName} 与 {@code homeDirectory} 通过
+ * Environment 摘要接口展示，{@code operatingSystem} 与 {@code architecture} 还用于 Environment Prompt；{@code
+ * tempDirectory} 只随 READY 元数据校验与往返保留，当前没有下游读取方，不构成 cwd、默认 workdir 或沙箱。
  */
 public record DaemonHostInfo(
     DaemonOperatingSystem operatingSystem,
@@ -117,7 +118,7 @@ public record DaemonHostInfo(
   /**
    * 校验操作系统临时目录的展示结构：非空白、无周边空白、单行、无控制字符，且是任一支持 OS 的绝对路径。
    *
-   * <p>tempDirectory 是 Daemon 上报的宿主事实，只用于模型可见的当前 Environment 展示与工具指引；它不构成沙箱或默认 workdir。
+   * <p>tempDirectory 是 Daemon 上报的宿主事实，只在 READY 元数据中校验与往返保留；它不构成沙箱或默认 workdir。
    */
   public static String validateTempDirectory(String value) {
     validateHomeDirectoryStructure(value, "tempDirectory");

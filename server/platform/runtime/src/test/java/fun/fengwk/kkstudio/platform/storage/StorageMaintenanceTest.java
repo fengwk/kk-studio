@@ -14,7 +14,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
@@ -423,7 +422,7 @@ class StorageMaintenanceTest {
           mock(StorageObjectCleanupService.class),
           mock(StorageUploadOperationLock.class),
           wakeups(),
-          new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+          SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
           new StorageMaintenanceProperties(),
           Clock.systemUTC(),
           mock(PlatformTransactionManager.class));

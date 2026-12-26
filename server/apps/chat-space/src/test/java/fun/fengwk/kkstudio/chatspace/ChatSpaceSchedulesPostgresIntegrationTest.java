@@ -666,7 +666,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     .environmentId(other)
                     .version(1L)
                     .build(),
-                actor,
                 null,
                 null,
                 List.of(),
@@ -1651,7 +1650,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .driver("builtin")
             .version(1L)
             .build();
-    return new AgentRuntime(agent, owner, null, null, List.of(), null);
+    return new AgentRuntime(agent, null, null, List.of(), null);
   }
 
   private TurnPreparation mockTurnPreparation() {

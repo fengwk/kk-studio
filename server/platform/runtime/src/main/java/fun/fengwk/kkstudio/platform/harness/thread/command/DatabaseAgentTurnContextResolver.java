@@ -116,13 +116,7 @@ public final class DatabaseAgentTurnContextResolver {
     }
     CurrentEnvironmentContext selected =
         new CurrentEnvironmentContext(
-            EnvironmentId.of(placement.environmentId()),
-            environment.getName(),
-            null,
-            null,
-            null,
-            null,
-            null);
+            EnvironmentId.of(placement.environmentId()), environment.getName(), null);
     if (prepared == null) {
       return selected;
     }
@@ -131,13 +125,7 @@ public final class DatabaseAgentTurnContextResolver {
       return selected;
     }
     return new CurrentEnvironmentContext(
-        selected.environmentId(),
-        selected.environmentName(),
-        previous.operatingSystem(),
-        previous.userName(),
-        previous.homeDirectory(),
-        previous.tempDirectory(),
-        previous.note());
+        selected.environmentId(), selected.environmentName(), previous.operatingSystem());
   }
 
   private Map<String, String> composeSections(

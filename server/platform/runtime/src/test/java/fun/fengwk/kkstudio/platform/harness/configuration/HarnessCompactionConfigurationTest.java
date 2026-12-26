@@ -43,7 +43,7 @@ class HarnessCompactionConfigurationTest {
         .withUserConfiguration(HarnessCompactionConfiguration.class)
         .withBean(
             SystemSettingsSnapshot.class,
-            () -> new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT))
+            () -> SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT))
         .run(
             context -> {
               CompactionConfigProvider provider = context.getBean(CompactionConfigProvider.class);
@@ -58,7 +58,7 @@ class HarnessCompactionConfigurationTest {
         .withUserConfiguration(HarnessCompactionConfiguration.class)
         .withBean(
             SystemSettingsSnapshot.class,
-            () -> new SystemSettingsSnapshot(settingsWithCompaction(8_192)))
+            () -> SystemSettingsTestFixture.snapshot(settingsWithCompaction(8_192)))
         .run(
             context -> {
               CompactionConfig config =
@@ -74,7 +74,7 @@ class HarnessCompactionConfigurationTest {
         .withUserConfiguration(HarnessCompactionConfiguration.class)
         .withBean(
             SystemSettingsSnapshot.class,
-            () -> new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT))
+            () -> SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT))
         .run(
             context -> {
               RequestTokenEstimator estimator = context.getBean(RequestTokenEstimator.class);

@@ -84,7 +84,6 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
@@ -220,7 +219,7 @@ class PostgresqlHarnessExecutionLookupTest {
                 new PermissionEvaluator(new BashSurfaceAnalyzer()),
                 (ToolSettingsProvider) () -> settings,
                 mock(StorageUploadService.class),
-                new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+                SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
                 new ConcurrencyAdmission(1),
                 Clock.systemUTC());
     ToolGateway.Run run =

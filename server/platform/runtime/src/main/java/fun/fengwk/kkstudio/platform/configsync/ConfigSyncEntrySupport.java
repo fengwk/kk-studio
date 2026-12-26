@@ -15,8 +15,9 @@ import java.util.Set;
 /**
  * 配置同步文档的条目级契约：把一类类别读成条目、判定未知字段 skip，以及把写入路径的校验失败收敛为安全错误。
  *
- * <p>「未知字段」永远是条目级 skip，而结构错误、类型错误、非法有效值与缺必填是硬错误：本类只提供判定与收敛的工具， 由各 {@code *Entries}
- * 协作者决定调用顺序，从而让「先校验 known 字段、再判定未知字段」的既有顺序在所有类别上保持一致。
+ * <p>Provider、Model、Agent 与 Plugin 的「未知字段」按条目 skip，Environment
+ * 的未知字段与各类别的结构错误、类型错误、非法有效值、缺必填均为硬拒绝：本类只提供判定与收敛的工具， 由各 {@code *Entries} 协作者决定调用顺序，从而让「先校验 known
+ * 字段、再判定未知字段」的既有顺序在支持 skip 的类别上保持一致。
  */
 final class ConfigSyncEntrySupport {
 

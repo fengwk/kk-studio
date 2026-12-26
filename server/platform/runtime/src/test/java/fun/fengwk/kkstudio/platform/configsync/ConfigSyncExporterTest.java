@@ -153,7 +153,6 @@ class ConfigSyncExporterTest {
             .variant("default")
             .tools(new ArrayList<>(List.of("tool")))
             .skillNames(List.of("skill"))
-            .subagentNames(new ArrayList<>())
             .build();
     var environment = environment("dev-env");
     Agent local =

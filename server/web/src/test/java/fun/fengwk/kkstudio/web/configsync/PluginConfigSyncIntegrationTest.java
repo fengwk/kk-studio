@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRo
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -193,7 +194,8 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
     SystemSettings settings = systemSettingsSnapshot.get();
     SystemSettings.BackendNetwork backendNetwork = settings.backendNetwork();
-    systemSettingsSnapshot.replace(
+    SystemSettingsTestFixture.replace(
+        systemSettingsSnapshot,
         new SystemSettings(
             settings.tool(),
             settings.aiRuntime(),
@@ -218,7 +220,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
       assertEquals(2L, saved.version());
       assertEquals(values, JsonValues.readTree(saved.valuesJson()));
     } finally {
-      systemSettingsSnapshot.replace(settings);
+      SystemSettingsTestFixture.replace(systemSettingsSnapshot, settings);
     }
   }
 

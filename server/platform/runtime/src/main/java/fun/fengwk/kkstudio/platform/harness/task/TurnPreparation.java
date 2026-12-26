@@ -147,8 +147,7 @@ public class TurnPreparation {
     var facts =
         new EnvironmentFacts(
             environment.getVersion(),
-            CurrentEnvironmentContext.selected(
-                id, environment.getName(), environment.getNote(), host),
+            CurrentEnvironmentContext.selected(id, environment.getName(), host),
             host == null ? null : host.architecture(),
             config == null
                 ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS

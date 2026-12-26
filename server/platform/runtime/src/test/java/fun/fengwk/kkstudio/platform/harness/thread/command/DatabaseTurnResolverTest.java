@@ -99,7 +99,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Duration;
@@ -296,7 +295,7 @@ class DatabaseTurnResolverTest {
             () -> new CompactionConfig(20_000),
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
-            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
     TurnResolver.Result result =
         resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
     TurnResolver.Rejected rejected = assertInstanceOf(TurnResolver.Rejected.class, result);
@@ -1261,7 +1260,7 @@ class DatabaseTurnResolverTest {
             () -> new CompactionConfig(20_000),
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
-            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
     TurnResolver.Rejected rejected =
         assertInstanceOf(
             TurnResolver.Rejected.class,
@@ -1824,7 +1823,6 @@ class DatabaseTurnResolverTest {
         CurrentEnvironmentContext.selected(
             EnvironmentId.of(ENVIRONMENT_ID),
             "Work environment",
-            "Fixture environment",
             new DaemonHostInfo(
                 DaemonOperatingSystem.LINUX,
                 "UTC",
@@ -2019,7 +2017,7 @@ class DatabaseTurnResolverTest {
                 estimatedSystemMessages = List.copyOf(messages);
                 return TokenEstimator.estimateRequestTokens(path, messages);
               },
-              new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
+              SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
       reload();
     }
 
@@ -2058,7 +2056,12 @@ class DatabaseTurnResolverTest {
     private AgentRuntime runtime() {
       Model model = hasModel ? currentModel() : null;
       UUID owner = ownerMismatch ? UUID.randomUUID() : OWNER_ID;
-      return new AgentRuntime(agent(), owner, model, variant, List.copyOf(subagents), null);
+      return new AgentRuntime(
+          agent().toBuilder().ownerUserId(owner).build(),
+          model,
+          variant,
+          List.copyOf(subagents),
+          null);
     }
 
     private Model currentModel() {
@@ -2195,8 +2198,7 @@ class DatabaseTurnResolverTest {
 
     private void stubOverride(ExecutionSelection override, Model model, String effectiveVariant) {
       AgentRuntime overridden =
-          new AgentRuntime(
-              agent(), OWNER_ID, model, effectiveVariant, List.copyOf(subagents), override);
+          new AgentRuntime(agent(), model, effectiveVariant, List.copyOf(subagents), override);
       when(runtimes.readCurrent(AGENT_ID, OWNER_ID, override)).thenReturn(overridden);
     }
 

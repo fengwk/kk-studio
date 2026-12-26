@@ -67,7 +67,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
   @BeforeEach
   void setUpStorage() {
     s3Storage.clear();
-    settingsSnapshot.replace(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsTestFixture.replace(settingsSnapshot, SystemSettingsTestFixture.DEFAULT);
     storage = new StorageIntegrationSupport(uploadService, s3Storage, jdbc);
     tx = new TransactionTemplate(transactionManager);
   }
@@ -75,7 +75,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
   @AfterEach
   void restoreDefaultSettings() {
     // snapshot 是类级共享 bean：每个测试后恢复默认，避免 TTL 热更新泄漏到其它用例。
-    settingsSnapshot.replace(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsTestFixture.replace(settingsSnapshot, SystemSettingsTestFixture.DEFAULT);
   }
 
   /** 缩短 TTL：存量未 claim 上传在下一次判断立即过期，complete 拒绝且后台清理删除对象与行。 */
@@ -224,7 +224,8 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
 
   private void setUploadTtl(long ttlSeconds) {
     SystemSettings.StorageMedia base = settingsSnapshot.get().storageMedia();
-    settingsSnapshot.replace(
+    SystemSettingsTestFixture.replace(
+        settingsSnapshot,
         new SystemSettings(
             SystemSettingsTestFixture.DEFAULT.tool(),
             SystemSettingsTestFixture.DEFAULT.aiRuntime(),

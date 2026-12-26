@@ -45,7 +45,6 @@ class SubagentTurnAdmissionTest {
     var child =
         new AgentRuntime(
             Agent.builder().id(childId).ownerUserId(owner).driver("builtin").build(),
-            owner,
             null,
             null,
             List.of(),
@@ -97,7 +96,7 @@ class SubagentTurnAdmissionTest {
             .driver("builtin")
             .version(1L)
             .build();
-    AgentRuntime runtime = new AgentRuntime(agent, ownerId, null, null, List.of(), null);
+    AgentRuntime runtime = new AgentRuntime(agent, null, null, List.of(), null);
     when(reader.readCurrentAgent(agentId, ownerId)).thenReturn(runtime);
     @SuppressWarnings("unchecked")
     ObjectProvider<AgentRuntimeReader> readers = mock(ObjectProvider.class);

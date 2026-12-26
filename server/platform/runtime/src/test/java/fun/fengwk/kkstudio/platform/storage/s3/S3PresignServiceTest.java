@@ -167,7 +167,8 @@ public class S3PresignServiceTest {
           "default 1800s window, got delta " + firstDelta);
 
       // 热更新默认有效期为 900s：下一次签名立即生效。
-      snapshot.replace(
+      SystemSettingsTestFixture.replace(
+          snapshot,
           settingsWith(
               new SystemSettings.StorageMedia(
                   86_400L, 900L, 3_600L, 30_000L, 512, 80, ImageInputTier.P720, 20)));
@@ -331,7 +332,7 @@ public class S3PresignServiceTest {
   }
 
   private static SystemSettingsSnapshot snapshotWith(SystemSettings.StorageMedia storageMedia) {
-    return new SystemSettingsSnapshot(settingsWith(storageMedia));
+    return SystemSettingsTestFixture.snapshot(settingsWith(storageMedia));
   }
 
   private static SystemSettings settingsWith(SystemSettings.StorageMedia storageMedia) {

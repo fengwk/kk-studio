@@ -168,7 +168,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             notifier,
             new StudioUserLock(jdbcClient));
 
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     EnvironmentSessionListener sessionListener = env -> {};
     EnvironmentConfigSource configSource = new DatabaseEnvironmentConfigSource(reads);
     this.configExecutor = Executors.newSingleThreadExecutor();

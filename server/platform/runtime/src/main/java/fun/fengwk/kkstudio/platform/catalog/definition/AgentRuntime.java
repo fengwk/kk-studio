@@ -15,7 +15,6 @@ import java.util.UUID;
  */
 public record AgentRuntime(
     Agent agent,
-    UUID ownerId,
     Model model,
     String effectiveVariant,
     List<SubagentRuntime> subagents,
@@ -23,7 +22,6 @@ public record AgentRuntime(
 
   public AgentRuntime {
     agent = Objects.requireNonNull(agent, "agent");
-    ownerId = Objects.requireNonNull(ownerId, "ownerId");
     subagents = List.copyOf(Objects.requireNonNull(subagents, "subagents"));
   }
 
@@ -31,16 +29,16 @@ public record AgentRuntime(
     return agent.id();
   }
 
+  public UUID ownerId() {
+    return agent.ownerUserId();
+  }
+
   public String driverId() {
     return agent.driver();
   }
 
-  public String name() {
-    return agent.name();
-  }
-
   public TurnIdentity.AgentRef ref() {
-    return new TurnIdentity.AgentRef(agent.id(), ownerId, agent.driver());
+    return new TurnIdentity.AgentRef(agent.id(), ownerId(), agent.driver());
   }
 
   public record SubagentRuntime(

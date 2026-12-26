@@ -106,8 +106,13 @@ public final class ModelGroupConfigCodec {
       String field = "group.members[" + index + "].variant";
       String variant =
           requireCanonical(member.getVariant() == null ? null : member.getVariant().strip(), field);
-      if (variant.length() > 64) {
-        throw DomainException.validation("model", field + " must be <= 64 characters");
+      if (variant.length() > ModelRuntimeConfigParser.MAX_VARIANT_ID_LENGTH) {
+        throw DomainException.validation(
+            "model",
+            field
+                + " must be <= "
+                + ModelRuntimeConfigParser.MAX_VARIANT_ID_LENGTH
+                + " characters");
       }
       if (!seen.add(modelName + '\u0000' + variant)) {
         throw DomainException.validation(

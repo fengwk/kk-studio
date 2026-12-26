@@ -171,19 +171,12 @@ class ConfigSyncPlannerTest {
   private static boolean skipped(List<ConfigSyncSkipped> skipped, String kind, String name) {
     return skipped.stream()
         .anyMatch(
-            entry ->
-                entry.getKind() != null
-                    && kind.equals(entry.getKind().wireValue())
-                    && name.equals(entry.getName()));
+            entry -> kind.equals(entry.getKind().wireValue()) && name.equals(entry.getName()));
   }
 
   private static String reason(List<ConfigSyncSkipped> skipped, String kind, String name) {
     return skipped.stream()
-        .filter(
-            entry ->
-                entry.getKind() != null
-                    && kind.equals(entry.getKind().wireValue())
-                    && name.equals(entry.getName()))
+        .filter(entry -> kind.equals(entry.getKind().wireValue()) && name.equals(entry.getName()))
         .map(ConfigSyncSkipped::getReason)
         .findFirst()
         .orElseThrow();
@@ -293,8 +286,7 @@ class ConfigSyncPlannerTest {
     when(toolCatalog.findTool("builtin")).thenReturn(Optional.empty());
 
     String yamlText =
-        PROVIDER_AND_MODEL
-            + "agents:\n"
+        "agents:\n"
             + agent("a", "m", "      tools: [builtin]\n      skills: []\n      subagents: []\n");
     ConfigSyncPlan plan = plan(yamlText);
 
@@ -395,55 +387,8 @@ class ConfigSyncPlannerTest {
     assertTrue(error.getMessage().contains("model group with variant"));
   }
 
-  /** 文件内同名 Model config 覆盖快照：文件新增的 variant 通过，快照独有而被移除的 variant 被拒。 */
-  @Test
-  void fileModelConfigOverridesSnapshotForVariantPrecheck() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(
-                    model(
-                        "p",
-                        "m",
-                        ConfigSyncFixtures.modelConfigWithVariants(List.of("old"), "old"))),
-                List.of(),
-                List.of()));
-
-    Map<String, Object> fileModel =
-        ConfigSyncFixtures.mapOf(
-            "kind",
-            "MODEL",
-            "providerName",
-            "p",
-            "name",
-            "m",
-            "modelId",
-            "gpt",
-            "config",
-            ConfigSyncFixtures.modelConfigMap(
-                ConfigSyncFixtures.modelConfigWithVariants(List.of("new"), "new")));
-
-    Map<String, Object> withNew =
-        documentWithModel(fileModel, agent("a", "m", "new", List.of(), List.of()));
-    ConfigSyncPlan plan = plan(ConfigSyncFixtures.documentYaml(withNew));
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-
-    Map<String, Object> withOld =
-        documentWithModel(fileModel, agent("a", "m", "old", List.of(), List.of()));
-    assertThrows(DomainException.class, () -> plan(ConfigSyncFixtures.documentYaml(withOld)));
-  }
-
   private static Map<String, Object> document(Map<String, Object> agent) {
     Map<String, Object> document = new LinkedHashMap<>();
-    document.put("agents", List.of(agent));
-    return document;
-  }
-
-  private static Map<String, Object> documentWithModel(
-      Map<String, Object> model, Map<String, Object> agent) {
-    Map<String, Object> document = new LinkedHashMap<>();
-    document.put("models", List.of(model));
     document.put("agents", List.of(agent));
     return document;
   }

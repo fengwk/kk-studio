@@ -179,13 +179,7 @@ class AgentPromptComposerTest {
             List.of(new SubagentBinding("agent<&>", "sub & desc")),
             collaboration(
                 new CurrentEnvironmentContext(
-                    TestEnvironments.environmentId("env-1"),
-                    "NAS<&>",
-                    DaemonOperatingSystem.LINUX,
-                    null,
-                    null,
-                    null,
-                    null),
+                    TestEnvironments.environmentId("env-1"), "NAS<&>", DaemonOperatingSystem.LINUX),
                 CHAT_SPACE_ID,
                 SESSION_ID,
                 THREAD_ID,
@@ -328,12 +322,6 @@ class AgentPromptComposerTest {
 
   private static CurrentEnvironmentContext environment() {
     return new CurrentEnvironmentContext(
-        TestEnvironments.environmentId("env-1"),
-        "NAS",
-        DaemonOperatingSystem.LINUX,
-        "fengwk",
-        "/home/dev",
-        "/tmp",
-        "Linux environment.");
+        TestEnvironments.environmentId("env-1"), "NAS", DaemonOperatingSystem.LINUX);
   }
 }

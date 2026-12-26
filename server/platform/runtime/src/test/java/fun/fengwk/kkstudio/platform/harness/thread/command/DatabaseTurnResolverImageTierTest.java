@@ -61,7 +61,8 @@ class DatabaseTurnResolverImageTierTest {
 
   @Test
   void readsCurrentImageTierForEachRequestWithoutChangingOlderSpec() {
-    SystemSettingsSnapshot settings = new SystemSettingsSnapshot(settings(ImageInputTier.P720));
+    SystemSettingsSnapshot settings =
+        SystemSettingsTestFixture.snapshot(settings(ImageInputTier.P720));
     ModelRuntimeConfigParser modelConfigParser = mock(ModelRuntimeConfigParser.class);
     DatabaseAgentTurnContextResolver contextResolver = mock(DatabaseAgentTurnContextResolver.class);
     ParsedAgentModelConfig parsed =
@@ -102,7 +103,7 @@ class DatabaseTurnResolverImageTierTest {
             .build();
     AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
     when(agentRuntimes.readCurrent(AGENT_ID, ACTOR_ID, null))
-        .thenReturn(new AgentRuntime(agent, ACTOR_ID, model, "default", List.of(), null));
+        .thenReturn(new AgentRuntime(agent, model, "default", List.of(), null));
     AgentAccessQuery access = mock(AgentAccessQuery.class);
     when(access.providerType(ACTOR_ID, PROVIDER_ID)).thenReturn(ProviderType.OPENAI.wireValue());
 
@@ -125,7 +126,7 @@ class DatabaseTurnResolverImageTierTest {
         assertInstanceOf(TurnResolver.Resolved.class, firstResult, firstResult.toString()).spec();
     assertEquals(ImageInputTier.P720, first.imageInputTier());
 
-    settings.replace(settings(ImageInputTier.P1080));
+    SystemSettingsTestFixture.replace(settings, settings(ImageInputTier.P1080));
     ModelRequestSpec next =
         assertInstanceOf(
                 TurnResolver.Resolved.class,

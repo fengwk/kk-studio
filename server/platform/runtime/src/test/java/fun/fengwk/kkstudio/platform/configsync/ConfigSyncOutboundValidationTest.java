@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.net.URI;
@@ -187,7 +186,7 @@ class ConfigSyncOutboundValidationTest {
             base.mux(),
             base.advanced());
     return new ConfigSyncOutboundValidation(
-        new SystemSettingsSnapshot(settings),
+        SystemSettingsTestFixture.snapshot(settings),
         ConfigSyncFixtures.registry(plugins),
         pluginHttpClient);
   }

@@ -34,7 +34,7 @@ class HarnessResourceConfigurationTest {
         .withBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class))
         .withBean(
             SystemSettingsSnapshot.class,
-            () -> new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT))
+            () -> SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT))
         .run(
             context -> {
               assertThat(context)

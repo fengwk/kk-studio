@@ -37,7 +37,8 @@ class HarnessProcessorConfigurationTest {
 
   @Test
   void processorAndEventSettingsUseValuesFromTheCurrentSnapshot() {
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     HarnessProcessorConfiguration processors = new HarnessProcessorConfiguration();
     Supplier<ProcessorLeaseConfig> lease = processors.processorLeaseConfigProvider(snapshot);
     var thread = processors.threadProcessorConfig((CompactionConfigProvider) () -> null, snapshot);
@@ -55,7 +56,7 @@ class HarnessProcessorConfigurationTest {
     SystemSettings.Advanced updated =
         new SystemSettings.Advanced(
             100_000, 1_001, 1_002, 1_003, 1_004, 1_005, 19, 2_000_006, 1_007, 1_008, 1_009, 1_010);
-    snapshot.replace(withAdvanced(updated));
+    SystemSettingsTestFixture.replace(snapshot, withAdvanced(updated));
 
     assertNotEquals(Duration.ofMillis(100_000), activeLease.leaseDuration());
     assertNotEquals(Duration.ofMillis(1_002), activeThreadDelay);

@@ -216,12 +216,11 @@ class DatabaseAgentTurnContextResolverTest {
             ? new AgentRuntime(
                 Agent.builder()
                     .id(AGENT_ID)
-                    .ownerUserId(UUID.randomUUID())
+                    .ownerUserId(new UUID(0L, 555L))
                     .name("assistant")
                     .driver("builtin")
                     .version(7L)
                     .build(),
-                new UUID(0L, 555L),
                 null,
                 null,
                 List.of(),
@@ -400,14 +399,13 @@ class DatabaseAgentTurnContextResolverTest {
             .tools(tools)
             .version(7L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, null, null, subagents, null);
+    return new AgentRuntime(agent, null, null, subagents, null);
   }
 
   private static CurrentEnvironmentContext environment() {
     return CurrentEnvironmentContext.selected(
         ENVIRONMENT_ID,
         "Work environment",
-        "Fixture environment",
         new DaemonHostInfo(
             DaemonOperatingSystem.LINUX,
             "UTC",

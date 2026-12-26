@@ -173,8 +173,7 @@ function ImportPreview({
           <ul className="settings-sync-result-list">
             {preview.skipped.map((entry, index) => (
               <li key={`${entry.kind}:${entry.name}:${index}`}>
-                {entry.kind ? `${kindLabel(entry.kind)}: ` : ''}
-                {entry.name} — {entry.reason}
+                {kindLabel(entry.kind)}: {entry.name} — {entry.reason}
               </li>
             ))}
           </ul>
@@ -275,8 +274,7 @@ function ImportResult({
           <ul className="settings-sync-result-list">
             {result.skipped.map((entry, index) => (
               <li key={`${entry.kind}:${entry.name}:${index}`}>
-                {entry.kind ? `${kindLabel(entry.kind)}: ` : ''}
-                {entry.name} — {entry.reason}
+                {kindLabel(entry.kind)}: {entry.name} — {entry.reason}
               </li>
             ))}
           </ul>

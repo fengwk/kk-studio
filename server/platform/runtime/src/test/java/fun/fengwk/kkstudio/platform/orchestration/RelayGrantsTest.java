@@ -55,7 +55,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.util.ArrayList;
@@ -734,7 +733,7 @@ class RelayGrantsTest {
             lookup,
             ledger,
             fixture.provider,
-            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
             nodes,
             mock(NodeRpc.class),
             fixture.environmentRegistry,

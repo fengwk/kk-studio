@@ -406,8 +406,30 @@ class AgentServicePostgresIntegrationTest {
         .update();
     assertThat(listedAgent(created.getId()).getSubagentIds())
         .containsExactlyInAnyOrder(first.getId(), second.getId());
-    assertThat(repository.getById(owner, created.getId()).subagentNames())
-        .containsExactlyInAnyOrder("renamed-pi", "claude");
+  }
+
+  // 测试意图：子 Agent 按 id 引用，含 ':' 或 '@' 的合法 Agent 名在保存后能经运行入口解析。
+  @Test
+  void subagentNamesWithSeparatorsResolveThroughCurrentRuntime() {
+    var colonChild = service.createAgent(owner, local("team:reviewer", "pi", null, List.of()));
+    var atChild = service.createAgent(owner, local("ops@reviewer", "pi", null, List.of()));
+    AgentCreateDTO parentInput = new AgentCreateDTO();
+    parentInput.setName("parent-with-separator-subagents");
+    parentInput.setDriver(BuiltinExecution.DRIVER);
+    parentInput.setDefaultModelId(insertBuiltinModel());
+    parentInput.setVariant("default");
+    parentInput.setTools(List.of());
+    parentInput.setSkillIds(List.of());
+    parentInput.setSubagentIds(List.of(colonChild.getId(), atChild.getId()));
+    var parent = service.createAgent(owner, parentInput);
+
+    AgentRuntime runtime =
+        tx.execute(status -> service.resolveCurrentRuntime(parent.getId(), owner, null));
+
+    assertThat(runtime.subagents())
+        .extracting(AgentRuntime.SubagentRuntime::name)
+        .containsExactlyInAnyOrder("team:reviewer", "ops@reviewer");
+    assertThat(runtime.ownerId()).isEqualTo(owner);
   }
 
   @Test

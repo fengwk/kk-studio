@@ -188,7 +188,7 @@ public class AgentService {
       throw DomainException.notFound(RESOURCE);
     }
     Agent agent = requireActiveSnapshotAgent(repository.getById(authorizedOwnerId, agentId));
-    return new AgentRuntime(agent, agent.ownerUserId(), null, null, subagents(agent), null);
+    return new AgentRuntime(agent, null, null, subagents(agent), null);
   }
 
   /** Resolves the current Agent and selected model inside the caller's planning transaction. */
@@ -301,7 +301,7 @@ public class AgentService {
       throw DomainException.conflict(
           "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
     }
-    configValidator.validate(agent.tools(), agent.subagentNames());
+    configValidator.validate(agent.tools());
     if (model != null && model.kind() == ModelKind.GROUP) {
       model =
           model.toBuilder()
@@ -313,8 +313,7 @@ public class AgentService {
     if (override != null) {
       canonicalOverride = model != null ? BuiltinExecution.of(model.id(), variant) : override;
     }
-    return new AgentRuntime(
-        agent, agent.ownerUserId(), model, variant, subagents, canonicalOverride);
+    return new AgentRuntime(agent, model, variant, subagents, canonicalOverride);
   }
 
   private record SnapshotSelection(Model model, String variant) {}
@@ -512,7 +511,7 @@ public class AgentService {
       systemPrompt = trim(dto.getSystemPrompt());
       variant = trim(dto.getVariant());
       effectiveVariant(owner, modelId, variant);
-      configValidator.validate(tools, List.of());
+      configValidator.validate(tools);
     } else {
       if (dto.getDefaultModelId() != null
           || dto.getVariant() != null

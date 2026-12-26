@@ -19,7 +19,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.harness.model.TestImages;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
@@ -60,7 +59,7 @@ class FfmpegStorageMediaProbeTest {
     FfmpegStorageMediaProbe probe =
         new FfmpegStorageMediaProbe(
             properties,
-            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
             storageService,
             JsonMapper.builder().build());
 
@@ -208,7 +207,7 @@ class FfmpegStorageMediaProbeTest {
     FfmpegStorageMediaProbe probe =
         new FfmpegStorageMediaProbe(
             properties,
-            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
             storageService,
             JsonMapper.builder().build());
     return probe.probe("blobs/probe", head, ReadDeadline.after(Duration.ofSeconds(10)));
@@ -224,7 +223,7 @@ class FfmpegStorageMediaProbeTest {
     FfmpegStorageMediaProbe probe =
         new FfmpegStorageMediaProbe(
             properties,
-            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
             storageService,
             JsonMapper.builder().build());
     ReadDeadline expired = ReadDeadline.after(Duration.ofMillis(1));

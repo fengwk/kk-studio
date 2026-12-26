@@ -775,6 +775,9 @@ class ModelRuntimeConfigParserTest {
     assertInvalid(
         validConfig().replace("\"id\":\"quality\"", "\"id\":\" quality \""),
         "surrounding whitespace");
+    assertInvalid(
+        validConfig().replace("\"id\":\"quality\"", "\"id\":\"" + "q".repeat(65) + "\""),
+        "config.variants[0].id must not exceed 64 characters");
   }
 
   /** 类型化 DTO 形式拒绝损坏的必填子结构；缺失 pricing 保持 null，而不是推断为零。 */

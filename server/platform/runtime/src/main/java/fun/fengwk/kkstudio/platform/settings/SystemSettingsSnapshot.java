@@ -18,8 +18,6 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 public class SystemSettingsSnapshot {
 
-  private static final long UNVERSIONED = -1L;
-
   private final AtomicReference<VersionedSettings> current;
 
   /** Spring 装配：启动时立即读取当前数据库权威配置；缺失或损坏属于部署不变量错误，直接失败。 */
@@ -29,14 +27,6 @@ public class SystemSettingsSnapshot {
     this.current = new AtomicReference<>(requireVersionedSettings(repository.get()));
   }
 
-  /** 测试 / 手动装配：直接提供已经物化好的配置。 */
-  public SystemSettingsSnapshot(SystemSettings settings) {
-    this.current =
-        new AtomicReference<>(
-            new VersionedSettings(
-                Objects.requireNonNull(settings, "system settings snapshot"), UNVERSIONED));
-  }
-
   /** 返回当前 system settings 快照。 */
   public SystemSettings get() {
     return current.get().settings();
@@ -44,12 +34,6 @@ public class SystemSettingsSnapshot {
 
   long version() {
     return current.get().version();
-  }
-
-  /** 不改变版本地原子替换当前配置；用于测试或手动装配。权威回读必须使用带版本门控的替换。 */
-  public void replace(SystemSettings settings) {
-    Objects.requireNonNull(settings, "settings");
-    current.updateAndGet(existing -> new VersionedSettings(settings, existing.version()));
   }
 
   /** 仅当权威记录不旧于当前快照时原子替换；返回是否采用该记录。 */

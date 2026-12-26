@@ -55,7 +55,7 @@ class SystemSettingsServiceTest {
   private final SystemSettingsCodec codec = new SystemSettingsCodec();
   private final SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
   private final SystemSettingsSnapshot snapshot =
-      new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+      SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
   private final SystemSettingsService service =
       new SystemSettingsService(repository, codec, snapshot);
 

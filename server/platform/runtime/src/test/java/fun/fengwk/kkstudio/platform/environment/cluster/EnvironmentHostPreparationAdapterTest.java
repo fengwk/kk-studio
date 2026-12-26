@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Duration;
@@ -58,7 +57,7 @@ class EnvironmentHostPreparationAdapterTest {
       mock(EnvironmentCapabilityExecutionHandle.class);
   private final EnvironmentHostPreparationAdapter adapter =
       new EnvironmentHostPreparationAdapter(
-          daemons, routes, new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
+          daemons, routes, SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
 
   @Test
   void sessionProbeUsesStructuredKindAndDoesNotTrustFileContents() {

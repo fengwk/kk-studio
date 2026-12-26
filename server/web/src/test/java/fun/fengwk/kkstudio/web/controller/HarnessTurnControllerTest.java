@@ -91,8 +91,7 @@ class HarnessTurnControllerTest {
             .driver("builtin")
             .version(1L)
             .build();
-    agentRuntime =
-        new AgentRuntime(agent, activeTurn.agent().ownerId(), null, null, List.of(), null);
+    agentRuntime = new AgentRuntime(agent, null, null, List.of(), null);
     when(agents.resolve(activeTurn.agent().agentId(), null)).thenReturn(agentRuntime);
     when(agents.readCurrent(activeTurn.agent().agentId(), activeTurn.agent().ownerId(), null))
         .thenReturn(agentRuntime);

@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -434,7 +435,8 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
 
   private void verifyRtc(Path root, Path files, Map<String, String> browser) throws Exception {
     var previous = settings.get();
-    settings.replace(
+    SystemSettingsTestFixture.replace(
+        settings,
         new SystemSettings(
             previous.tool(),
             previous.aiRuntime(),
@@ -450,7 +452,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
           jdbc.queryForObject("select count(*) from temp_upload", Integer.class),
           "Only the warm-up, direct and fallback transfers may add Temp rows");
     } finally {
-      settings.replace(previous);
+      SystemSettingsTestFixture.replace(settings, previous);
     }
   }
 

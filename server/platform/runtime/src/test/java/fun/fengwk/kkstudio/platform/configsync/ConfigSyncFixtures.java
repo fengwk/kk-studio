@@ -227,7 +227,6 @@ final class ConfigSyncFixtures {
         .defaultModelId(
             UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)))
         .tools(new ArrayList<>(tools))
-        .subagentNames(new ArrayList<>(subagents))
         .version(0L)
         .build();
   }

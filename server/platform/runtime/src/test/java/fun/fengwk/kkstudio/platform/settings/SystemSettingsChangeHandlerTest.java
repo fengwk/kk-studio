@@ -28,7 +28,8 @@ class SystemSettingsChangeHandlerTest {
   @Test
   void notificationPayloadNeverPreventsAuthoritativeRefresh() {
     SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     when(repository.get()).thenReturn(record(VERSION_ONE, 1), record(VERSION_TWO, 2));
     SystemSettingsChangeHandler handler = new SystemSettingsChangeHandler(repository, snapshot);
 
@@ -43,7 +44,8 @@ class SystemSettingsChangeHandlerTest {
   @Test
   void resyncRefreshesFromAuthoritativeRow() {
     SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     when(repository.get()).thenReturn(record(VERSION_ONE, 1));
 
     new SystemSettingsChangeHandler(repository, snapshot).onResync();
@@ -55,7 +57,8 @@ class SystemSettingsChangeHandlerTest {
   @Test
   void versionCheckRecoversFailedNotificationAndSkipsCurrentVersion() {
     SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     when(repository.get())
         .thenThrow(new IllegalStateException("database unavailable"))
         .thenReturn(record(VERSION_ONE, 1));
@@ -76,7 +79,8 @@ class SystemSettingsChangeHandlerTest {
   @Test
   void missingRowLeavesSnapshotUnchanged() {
     SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     when(repository.get()).thenReturn(null);
 
     assertDoesNotThrow(() -> new SystemSettingsChangeHandler(repository, snapshot).onResync());
@@ -110,7 +114,8 @@ class SystemSettingsChangeHandlerTest {
             throw new UnsupportedOperationException();
           }
         };
-    SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSnapshot snapshot =
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
     SystemSettingsChangeHandler handler = new SystemSettingsChangeHandler(repository, snapshot);
     Thread older = new Thread(() -> handler.onNotification("1"));
 

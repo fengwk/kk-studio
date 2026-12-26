@@ -43,6 +43,9 @@ import java.util.Set;
 @Component
 public final class ModelRuntimeConfigParser {
 
+  /** 变体 id 长度上限，与模型组成员引用的 variant 上限共用。 */
+  public static final int MAX_VARIANT_ID_LENGTH = 64;
+
   private static final Set<String> RETENTIONS =
       Set.of(
           PromptCacheRetention.NONE.name(),
@@ -260,13 +263,16 @@ public final class ModelRuntimeConfigParser {
     return options;
   }
 
-  /** 变体 id 必须非空、无首尾空白且全局唯一；三条拒绝按此顺序执行。 */
+  /** 变体 id 必须非空、无首尾空白、长度不超上限且全局唯一；四条拒绝按此顺序执行。 */
   private static void checkVariantId(ModelVariantDTO variant, Set<String> ids, String path) {
     if (variant.getId() == null || variant.getId().isBlank()) {
       throw invalid(path + ".id must be a non-blank string");
     }
     if (!variant.getId().equals(variant.getId().trim())) {
       throw invalid(path + ".id must not have surrounding whitespace");
+    }
+    if (variant.getId().length() > MAX_VARIANT_ID_LENGTH) {
+      throw invalid(path + ".id must not exceed " + MAX_VARIANT_ID_LENGTH + " characters");
     }
     if (!ids.add(variant.getId())) {
       throw invalid("config.variants contains duplicate id: " + variant.getId());

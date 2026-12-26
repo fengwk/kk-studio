@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Duration;
@@ -63,7 +62,7 @@ class BuiltinToolCatalogConfigurationTest {
 
     SubagentConfig config =
         new BuiltinToolCatalogConfiguration()
-            .subagentConfigProvider(new SystemSettingsSnapshot(customSettings(aiRuntime)))
+            .subagentConfigProvider(SystemSettingsTestFixture.snapshot(customSettings(aiRuntime)))
             .subagentConfig();
 
     assertEquals(4, config.maxDepth());

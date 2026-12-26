@@ -18,6 +18,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
@@ -320,6 +321,97 @@ class ConfigSyncServiceTest {
     assertTrue(check.getConflicts().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(check.getConflicts().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     verify(applier, never()).apply(any(), any());
+  }
+
+  // 同名 Model 保留既有项：variant 预检按库中保留的模型配置判定，不按文件同名配置覆盖。
+  @Test
+  void sameNameModelKeepsExistingConfigForVariantPrecheck() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(
+            snapshot(
+                List.of(provider("p")),
+                List.of(
+                    model(
+                        "p",
+                        "m",
+                        ConfigSyncFixtures.modelConfigWithVariants(List.of("old"), "old"))),
+                List.of(),
+                List.of()));
+    Map<String, Object> fileModel =
+        ConfigSyncFixtures.mapOf(
+            "kind",
+            "MODEL",
+            "providerName",
+            "p",
+            "name",
+            "m",
+            "modelId",
+            "gpt",
+            "config",
+            ConfigSyncFixtures.modelConfigMap(
+                ConfigSyncFixtures.modelConfigWithVariants(List.of("new"), "new")));
+    ConfigSyncRef modelRef = new ConfigSyncRef(ConfigSyncKind.MODELS, "m");
+    ConfigSyncImportCheckRequestDTO checkRequest = new ConfigSyncImportCheckRequestDTO();
+    checkRequest.setYaml(
+        "format: kk-studio-user-config-v1\n"
+            + ConfigSyncFixtures.documentYaml(
+                Map.of(
+                    "models", List.of(fileModel), "agents", List.of(variantAgent("keep", "old")))));
+
+    ConfigSyncImportCheckDTO check =
+        service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, checkRequest);
+    assertEquals(List.of(modelRef), check.getConflicts());
+    assertEquals(List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "keep")), check.getCreated());
+
+    ConfigSyncImportRequestDTO importRequest = new ConfigSyncImportRequestDTO();
+    importRequest.setYaml(checkRequest.getYaml());
+    importRequest.setKeepExisting(true);
+    importRequest.setConfirmedConflicts(check.getConflicts());
+    ConfigSyncImportResultDTO imported =
+        service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, importRequest);
+
+    assertEquals(
+        List.of(new ConfigSyncSkipped(ConfigSyncKind.MODELS, "m", "existing configuration kept")),
+        imported.getSkipped());
+    ArgumentCaptor<ConfigSyncPlan> planCaptor = ArgumentCaptor.forClass(ConfigSyncPlan.class);
+    verify(applier).apply(eq(ConfigSyncFixtures.OWNER_USER_ID), planCaptor.capture());
+    assertTrue(planCaptor.getValue().models().isEmpty());
+    assertEquals(
+        List.of("keep"),
+        planCaptor.getValue().agents().stream().map(ConfigSyncParser.AgentSpec::key).toList());
+
+    ConfigSyncImportCheckRequestDTO rejectedRequest = new ConfigSyncImportCheckRequestDTO();
+    rejectedRequest.setYaml(
+        "format: kk-studio-user-config-v1\n"
+            + ConfigSyncFixtures.documentYaml(
+                Map.of(
+                    "models",
+                    List.of(fileModel),
+                    "agents",
+                    List.of(variantAgent("newer", "new")))));
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, rejectedRequest));
+    assertTrue(error.getMessage().contains("unknown model variant"));
+  }
+
+  private static Map<String, Object> variantAgent(String name, String variant) {
+    return ConfigSyncFixtures.mapOf(
+        "name",
+        name,
+        "driver",
+        "builtin",
+        "defaultModelName",
+        "m",
+        "variant",
+        variant,
+        "tools",
+        List.of(),
+        "skills",
+        List.of(),
+        "subagents",
+        List.of());
   }
 
   @Test

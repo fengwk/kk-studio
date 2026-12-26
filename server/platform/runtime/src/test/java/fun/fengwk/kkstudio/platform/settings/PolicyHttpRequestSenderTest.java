@@ -137,7 +137,7 @@ class PolicyHttpRequestSenderTest {
             .timeout(timeout)
             .GET()
             .build();
-    var snapshot = new SystemSettingsSnapshot(settings(proxy, "", host));
+    var snapshot = SystemSettingsTestFixture.snapshot(settings(proxy, "", host));
     // Both production beans must reject proxy routing and pick up a live bypass without rebuilding.
     try {
       new ApplicationContextRunner()
@@ -164,7 +164,7 @@ class PolicyHttpRequestSenderTest {
                     () -> assertEquals(expected, pluginFailure.getMessage()),
                     () -> assertEquals(expected, pluginValidationFailure.getMessage()),
                     () -> assertEquals(0, requestCount.get()));
-                snapshot.replace(settings(proxy, host, host));
+                SystemSettingsTestFixture.replace(snapshot, settings(proxy, host, host));
                 try (var response = provider.send(request, timeout)) {
                   assertEquals(200, response.statusCode());
                 }

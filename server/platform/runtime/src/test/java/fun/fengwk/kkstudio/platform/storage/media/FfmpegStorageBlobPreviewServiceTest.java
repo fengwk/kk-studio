@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
@@ -40,7 +39,7 @@ class FfmpegStorageBlobPreviewServiceTest {
     s3.clearNetworkCalls();
     FfmpegStorageBlobPreviewService service =
         new FfmpegStorageBlobPreviewService(
-            properties, new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT), s3);
+            properties, SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT), s3);
 
     ReadDeadline expired = ReadDeadline.after(Duration.ofMillis(1));
     Thread.sleep(15L);
@@ -61,7 +60,7 @@ class FfmpegStorageBlobPreviewServiceTest {
     S3StorageService s3 = mock(S3StorageService.class);
     FfmpegStorageBlobPreviewService service =
         new FfmpegStorageBlobPreviewService(
-            properties, new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT), s3);
+            properties, SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT), s3);
 
     assertFalse(
         service.ensurePreview(
@@ -80,7 +79,7 @@ class FfmpegStorageBlobPreviewServiceTest {
         () ->
             new FfmpegStorageBlobPreviewService(
                 zero,
-                new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+                SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
                 mock(S3StorageService.class)));
   }
 }

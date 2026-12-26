@@ -382,7 +382,7 @@ class TurnPreparationTest {
             .useProjectSkills(true)
             .version(1L)
             .build();
-    return new AgentRuntime(agent, ACTOR, null, null, List.of(), null);
+    return new AgentRuntime(agent, null, null, List.of(), null);
   }
 
   private static final class TestPlugin implements Plugin {

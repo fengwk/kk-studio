@@ -20,12 +20,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
- * Model 可用池的判定：快照 Model 先进入池，文件条目覆盖同名并在此判定 Provider 依赖，最后消解组依赖并按 MODEL → GROUP 排序。
+ * Model 可用池的判定：快照 Model 先进入池，文件同名条目不覆盖既有 Model，其余文件条目在此判定 Provider 依赖，最后消解组依赖并按 MODEL → GROUP 排序。
  *
  * <p>只做确定性判定，不写数据库；组只能引用池中的 MODEL，任一成员缺失或 Variant 未声明时移除该组，依赖它的 Agent 随池判定被 skip。
  */
@@ -57,7 +55,7 @@ final class ConfigSyncModelPlanning {
         if (!availableProviders.contains(model.providerName())) {
           continue;
         }
-        // 快照中未被文件覆盖的 Model 以 DB config 为准；解码失败与写入路径一致地硬拒绝。
+        // 快照中的 Model 以 DB config 为准；解码失败与写入路径一致地硬拒绝。
         availableModels.put(
             key,
             new ModelAvailability(ModelKind.MODEL, configParser.decode(model.configJson()), null));
@@ -75,18 +73,18 @@ final class ConfigSyncModelPlanning {
       providerIdentities.put(
           provider.name(), new ProviderIdentity(provider.providerType(), provider.baseUrl()));
     }
-    Map<String, ProviderIdentity> changedProviders = new HashMap<>();
     for (ConfigSyncParser.ProviderSpec providerSpec : document.providers()) {
-      ProviderIdentity target =
-          new ProviderIdentity(providerSpec.providerType(), providerSpec.properties().getBaseUrl());
-      ProviderIdentity current = providerIdentities.put(providerSpec.name(), target);
-      if (current != null && !Objects.equals(current.endpoint(), target.endpoint())) {
-        changedProviders.put(providerSpec.name(), target);
-      }
+      providerIdentities.put(
+          providerSpec.name(),
+          new ProviderIdentity(
+              providerSpec.providerType(), providerSpec.properties().getBaseUrl()));
     }
     Map<String, ModelSpec> candidateModels = new LinkedHashMap<>();
     for (ModelSpec spec : document.models()) {
       String key = spec.name();
+      if (availableModels.containsKey(key)) {
+        continue;
+      }
       ModelKind kind = spec.kind();
       if (kind == ModelKind.MODEL) {
         if (!availableProviders.contains(spec.providerName())) {
@@ -106,39 +104,12 @@ final class ConfigSyncModelPlanning {
             model.getModelId(),
             spec.config());
       }
-      // 文件内同名 Model 覆盖快照：预检查按导入后将生效的配置判定。
       availableModels.put(key, new ModelAvailability(kind, spec.config(), spec.group()));
       candidateModels.put(key, spec);
     }
     removeUnsatisfiedGroups(availableModels, skippedModels, skipped);
     List<ModelSpec> ordered = orderModels(candidateModels, availableModels, imported);
-    validateRetainedModels(snapshot, changedProviders, ordered);
     return new ModelPlan(availableModels, ordered);
-  }
-
-  /** 只排除实际写入计划中的模型；跳过的 YAML 条目不改变数据库中的模型。 */
-  private void validateRetainedModels(
-      ConfigSyncSnapshot snapshot,
-      Map<String, ProviderIdentity> changedProviders,
-      List<ModelSpec> ordered) {
-    if (changedProviders.isEmpty()) {
-      return;
-    }
-    Set<String> plannedNames = ordered.stream().map(ModelSpec::name).collect(Collectors.toSet());
-    for (var model : snapshot.models()) {
-      if (model.kind() != ModelKind.MODEL || plannedNames.contains(model.name())) {
-        continue;
-      }
-      ProviderIdentity target = changedProviders.get(model.providerName());
-      if (target != null) {
-        ModelService.validateVariantCapabilities(
-            model.providerName(),
-            target.providerType(),
-            target.endpoint(),
-            model.modelId(),
-            configParser.decode(model.configJson()));
-      }
-    }
   }
 
   /** 组只能引用可用的 MODEL；任一成员缺失或 Variant 未声明时移除该组，依赖它的 Agent 随池判定被 skip。 */
@@ -207,7 +178,7 @@ final class ConfigSyncModelPlanning {
     return null;
   }
 
-  /** 一类 Model 在导入后将生效的形态；{@code group} 仅对 GROUP 有值，{@code config} 仅对 MODEL 有值。 */
+  /** 池中一个 Model 的形态；{@code group} 仅对 GROUP 有值，{@code config} 仅对 MODEL 有值。 */
   record ModelAvailability(ModelKind kind, ModelConfigDTO config, ModelGroupConfigDTO group) {}
 
   record ModelPlan(Map<String, ModelAvailability> available, List<ModelSpec> ordered) {}

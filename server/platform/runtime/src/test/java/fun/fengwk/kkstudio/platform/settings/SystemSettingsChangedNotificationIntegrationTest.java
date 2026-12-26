@@ -254,7 +254,7 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
         SystemSettingsRepository repository,
         SystemSettings initialSettings,
         Duration checkInterval) {
-      this.snapshot = new SystemSettingsSnapshot(initialSettings);
+      this.snapshot = SystemSettingsTestFixture.snapshot(initialSettings);
       SystemSettingsChangeHandler changeHandler =
           new SystemSettingsChangeHandler(repository, snapshot);
       this.bus =

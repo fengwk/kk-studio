@@ -48,7 +48,6 @@ public class AgentRepository {
               List.of(),
               rs.getBoolean("use_project_skills"),
               List.of(),
-              List.of(),
               rs.getString("runtime"),
               rs.getString("runtime_model"),
               rs.getString("effort"),
@@ -446,16 +445,6 @@ public class AgentRepository {
             .param("id", agent.id())
             .query(UUID.class)
             .list();
-    List<String> names =
-        jdbcClient
-            .sql(
-                "select s.name from agent_subagent r join agent s on"
-                    + " s.owner_user_id=r.owner_user_id and s.id=r.subagent_id where"
-                    + " r.owner_user_id=:owner and r.agent_id=:id order by s.name_key")
-            .param("owner", agent.ownerUserId())
-            .param("id", agent.id())
-            .query(String.class)
-            .list();
     List<UUID> skillIds = new ArrayList<>();
     List<String> skillNames = new ArrayList<>();
     jdbcClient
@@ -470,12 +459,7 @@ public class AgentRepository {
               skillIds.add(rs.getObject("id", UUID.class));
               skillNames.add(rs.getString("name"));
             });
-    return agent.toBuilder()
-        .subagentIds(ids)
-        .subagentNames(names)
-        .skillIds(skillIds)
-        .skillNames(skillNames)
-        .build();
+    return agent.toBuilder().subagentIds(ids).skillIds(skillIds).skillNames(skillNames).build();
   }
 
   private void insertSubagents(Agent agent, List<UUID> subagentIds) {

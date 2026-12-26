@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.nio.charset.StandardCharsets;
@@ -84,7 +83,8 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
     Function<String, ModelHttpErrorPolicy> provider =
         new HarnessProcessorConfiguration()
             .modelHttpErrorPolicyProvider(
-                new SystemSettingsSnapshot(settingsWithRetryList(List.of(429))), repository());
+                SystemSettingsTestFixture.snapshot(settingsWithRetryList(List.of(429))),
+                repository());
     return provider.apply(
         providerName == null || providerName.isBlank()
             ? providerName

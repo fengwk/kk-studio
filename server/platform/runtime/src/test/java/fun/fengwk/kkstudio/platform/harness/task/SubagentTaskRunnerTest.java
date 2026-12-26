@@ -266,7 +266,7 @@ class SubagentTaskRunnerTest {
     List<AgentRuntime.SubagentRuntime> subs =
         List.of(new AgentRuntime.SubagentRuntime(TARGET_AGENT_ID, AGENT, AGENT, null), other);
     when(admission.currentAgent(parentAgentId, OWNER_ID))
-        .thenReturn(new AgentRuntime(agent, OWNER_ID, null, null, subs, null));
+        .thenReturn(new AgentRuntime(agent, null, null, subs, null));
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
         .thenReturn(Optional.of(TARGET_AGENT_ID));
 
@@ -288,7 +288,6 @@ class SubagentTaskRunnerTest {
         .thenReturn(
             new AgentRuntime(
                 parent,
-                OWNER_ID,
                 null,
                 null,
                 List.of(
@@ -437,7 +436,7 @@ class SubagentTaskRunnerTest {
             .driver("builtin")
             .version(1L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, null, null, List.copyOf(subagents), null);
+    return new AgentRuntime(agent, null, null, List.copyOf(subagents), null);
   }
 
   private static AgentRuntime childRuntime() {
@@ -454,6 +453,6 @@ class SubagentTaskRunnerTest {
             .defaultModelId(null)
             .version(1L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, null, null, List.of(), null);
+    return new AgentRuntime(agent, null, null, List.of(), null);
   }
 }

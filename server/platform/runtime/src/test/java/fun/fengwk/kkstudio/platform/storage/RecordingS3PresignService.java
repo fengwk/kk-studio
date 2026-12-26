@@ -4,7 +4,6 @@ import static org.mockito.Mockito.mock;
 
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignedUrl;
@@ -28,7 +27,7 @@ public class RecordingS3PresignService extends S3PresignService {
     super(
         new S3StorageProperties(),
         mock(S3Presigner.class),
-        new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
   }
 
   private final List<PresignRecord> records = new ArrayList<>();

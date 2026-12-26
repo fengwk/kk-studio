@@ -101,13 +101,13 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   @BeforeEach
   void resetS3() {
     s3Storage.clear();
-    settingsSnapshot.replace(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsTestFixture.replace(settingsSnapshot, SystemSettingsTestFixture.DEFAULT);
     tx = new TransactionTemplate(transactionManager);
   }
 
   @AfterEach
   void everyS3CallRunsOutsideDatabaseTransactions() {
-    settingsSnapshot.replace(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsTestFixture.replace(settingsSnapshot, SystemSettingsTestFixture.DEFAULT);
     assertTrue(
         s3Storage.networkCalls().stream()
             .noneMatch(InMemoryS3StorageService.NetworkCall::transactionActive),
@@ -811,7 +811,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   private void setStorageMediaExpiries(
       long uploadExpiresSeconds, long presignDefaultSeconds, long presignMaxSeconds) {
     SystemSettings.StorageMedia base = settingsSnapshot.get().storageMedia();
-    settingsSnapshot.replace(
+    SystemSettingsTestFixture.replace(
+        settingsSnapshot,
         new SystemSettings(
             SystemSettingsTestFixture.DEFAULT.tool(),
             SystemSettingsTestFixture.DEFAULT.aiRuntime(),

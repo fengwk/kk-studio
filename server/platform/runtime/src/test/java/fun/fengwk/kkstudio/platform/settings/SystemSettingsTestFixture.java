@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.settings;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
@@ -68,4 +71,19 @@ public final class SystemSettingsTestFixture {
           TOOL, AI_RUNTIME, ENVIRONMENT, BACKEND_NETWORK, STORAGE_MEDIA, MUX, ADVANCED);
 
   private SystemSettingsTestFixture() {}
+
+  /** 不读数据库的测试快照：版本从 -1 起，后续权威回读不受起始版本阻挡。 */
+  public static SystemSettingsSnapshot snapshot(SystemSettings settings) {
+    SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
+    when(repository.get())
+        .thenReturn(new SystemSettingsRepository.SystemSettingsRecord(settings, -1L, null, null));
+    return new SystemSettingsSnapshot(repository);
+  }
+
+  /** 通过生产版本门控替换配置，保留当前快照版本。 */
+  public static void replace(SystemSettingsSnapshot snapshot, SystemSettings settings) {
+    snapshot.replaceIfNotOlder(
+        new SystemSettingsRepository.SystemSettingsRecord(
+            settings, snapshot.version(), null, null));
+  }
 }

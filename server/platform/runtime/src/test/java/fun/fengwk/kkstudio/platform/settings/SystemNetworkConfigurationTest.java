@@ -74,7 +74,8 @@ class SystemNetworkConfigurationTest {
                 InputStream body = held.body();
                 assertEquals("proxy-a", new String(body.readNBytes(7), StandardCharsets.UTF_8));
 
-                snapshot.replace(settings("http://127.0.0.1:" + proxyB.getAddress().getPort(), ""));
+                SystemSettingsTestFixture.replace(
+                    snapshot, settings("http://127.0.0.1:" + proxyB.getAddress().getPort(), ""));
 
                 assertEquals("proxy-b", send(managed, TARGET));
                 assertEquals(
@@ -148,7 +149,8 @@ class SystemNetworkConfigurationTest {
                     context.getBean("systemProxySelector", ProxySelector.class);
                 Proxy first = selector.select(TARGET).getFirst();
                 SystemSettings current = snapshot.get();
-                snapshot.replace(
+                SystemSettingsTestFixture.replace(
+                    snapshot,
                     new SystemSettings(
                         current.tool(),
                         current.aiRuntime(),
@@ -183,7 +185,8 @@ class SystemNetworkConfigurationTest {
                     planner.determineRoute(
                         target, new BasicHttpRequest("GET", "/"), new BasicHttpContext());
                 assertEquals("proxy-a.example", first.getProxyHost().getHostName());
-                snapshot.replace(settings("http://proxy-b.example:3128", ""));
+                SystemSettingsTestFixture.replace(
+                    snapshot, settings("http://proxy-b.example:3128", ""));
                 HttpRoute second =
                     planner.determineRoute(
                         target, new BasicHttpRequest("GET", "/"), new BasicHttpContext());
@@ -227,7 +230,7 @@ class SystemNetworkConfigurationTest {
   }
 
   private static SystemSettingsSnapshot snapshot(String proxyUrl, String bypass) {
-    return new SystemSettingsSnapshot(settings(proxyUrl, bypass));
+    return SystemSettingsTestFixture.snapshot(settings(proxyUrl, bypass));
   }
 
   private static SystemSettings settings(String proxyUrl, String bypass) {

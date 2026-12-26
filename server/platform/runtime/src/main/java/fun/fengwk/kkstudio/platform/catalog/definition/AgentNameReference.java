@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
-
 import java.util.Map;
 
 /** Portable names are resolved only at the import boundary; persisted references use UUIDs. */
@@ -30,16 +28,6 @@ public record AgentNameReference(String name, String environment) {
 
   public Object portableValue() {
     return environment == null ? name : Map.of("name", name, "environment", environment);
-  }
-
-  public JsonNode portable() {
-    if (environment == null) {
-      return HarnessJson.STRICT_DECIMAL.getNodeFactory().textNode(name);
-    }
-    return HarnessJson.STRICT_DECIMAL
-        .createObjectNode()
-        .put("name", name)
-        .put("environment", environment);
   }
 
   public static AgentNameReference parse(JsonNode node) {

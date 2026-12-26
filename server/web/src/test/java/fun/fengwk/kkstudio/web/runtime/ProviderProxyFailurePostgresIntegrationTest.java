@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -121,7 +122,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
           "update provider set base_url = ? where owner_user_id = ? and name = 'stub'",
           endpoint + "/v1",
           actor);
-      settings.replace(withProxy(previous, endpoint));
+      SystemSettingsTestFixture.replace(settings, withProxy(previous, endpoint));
       workers.start();
       String body =
           json.writeValueAsString(
@@ -170,7 +171,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
       assertEquals(0, requests.get(), "neither the proxy nor the Provider may be contacted");
     } finally {
       workers.stop();
-      settings.replace(previous);
+      SystemSettingsTestFixture.replace(settings, previous);
       upstream.stop(0);
     }
   }

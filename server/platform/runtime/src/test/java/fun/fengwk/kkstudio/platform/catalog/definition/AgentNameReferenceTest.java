@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -17,10 +16,11 @@ class AgentNameReferenceTest {
           new AgentNameReference("pi", "archlinux"),
           new AgentNameReference("pi", "mi-ubuntu")
         }) {
-      assertThat(AgentNameReference.parse(reference.portable())).isEqualTo(reference);
+      assertThat(
+              AgentNameReference.parse(
+                  HarnessJson.STRICT_DECIMAL.valueToTree(reference.portableValue())))
+          .isEqualTo(reference);
       assertThat(AgentNameReference.fromKey(reference.key())).isEqualTo(reference);
-      assertThat(HarnessJson.STRICT_DECIMAL.<JsonNode>valueToTree(reference.portableValue()))
-          .isEqualTo(reference.portable());
     }
     assertThat(new AgentNameReference("pi", null).key())
         .isNotEqualTo(new AgentNameReference("pi", "archlinux").key());

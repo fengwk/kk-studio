@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouterTest.MuxPair;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.util.Map;
@@ -185,7 +184,7 @@ public final class NodeRelayWssAssertions {
               lookup,
               ledger,
               sourceProvider,
-              new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+              SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
               route,
               sourceRpc,
               environmentRegistry,

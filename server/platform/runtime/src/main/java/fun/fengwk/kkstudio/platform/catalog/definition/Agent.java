@@ -23,7 +23,6 @@ public record Agent(
     List<String> skillNames,
     boolean useProjectSkills,
     List<UUID> subagentIds,
-    List<String> subagentNames,
     String runtime,
     String model,
     String effort,
@@ -39,7 +38,6 @@ public record Agent(
     skillIds = skillIds == null ? List.of() : List.copyOf(skillIds);
     skillNames = skillNames == null ? List.of() : List.copyOf(skillNames);
     subagentIds = subagentIds == null ? List.of() : List.copyOf(subagentIds);
-    subagentNames = subagentNames == null ? List.of() : List.copyOf(subagentNames);
     launchArgs = launchArgs == null ? List.of() : List.copyOf(launchArgs);
   }
 

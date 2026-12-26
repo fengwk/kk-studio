@@ -451,7 +451,7 @@ export interface ConfigSyncRef {
 
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped */
 export interface ConfigSyncSkipped {
-  kind?: ConfigSyncKind | null
+  kind: ConfigSyncKind
   name: string
   reason: string
 }

@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.io.IOException;
@@ -51,7 +50,7 @@ class EnvironmentHostInventoryTest {
   private final EnvironmentHostRoutes routes = mock(EnvironmentHostRoutes.class);
   private final EnvironmentHostPreparationAdapter adapter =
       new EnvironmentHostPreparationAdapter(
-          daemons, routes, new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
+          daemons, routes, SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
 
   @Test
   void localInventoryUsesTurnlessRequestAndBoundedDaemonTimeout() throws Exception {

@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSend
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -103,7 +104,8 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
         });
     server.start();
     SystemSettings originalSettings = systemSettingsSnapshot.get();
-    systemSettingsSnapshot.replace(withAllowedDestination(originalSettings, "127.0.0.1"));
+    SystemSettingsTestFixture.replace(
+        systemSettingsSnapshot, withAllowedDestination(originalSettings, "127.0.0.1"));
     try {
       HttpRequest request =
           HttpRequest.newBuilder(
@@ -124,7 +126,7 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
             new String(bodyStream.readAllBytes(), StandardCharsets.UTF_8));
       }
     } finally {
-      systemSettingsSnapshot.replace(originalSettings);
+      SystemSettingsTestFixture.replace(systemSettingsSnapshot, originalSettings);
       server.stop(0);
     }
   }

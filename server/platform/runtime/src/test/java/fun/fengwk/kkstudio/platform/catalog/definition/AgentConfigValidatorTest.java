@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
@@ -24,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Agent 配置的校验：工具名语法、存在性与可见性、去重以及 subagent 共享规则。 */
+/** Agent 配置的校验：工具名语法、存在性与可见性、去重。 */
 class AgentConfigValidatorTest {
 
   private static final String ENVIRONMENT_TOOL_NAME = "read";
@@ -36,15 +35,13 @@ class AgentConfigValidatorTest {
 
   @Test
   void acceptsSelectableBuiltinTools() {
-    assertDoesNotThrow(
-        () -> validator.validate(List.of(ENVIRONMENT_TOOL_NAME, "task"), List.of("reviewer")));
+    assertDoesNotThrow(() -> validator.validate(List.of(ENVIRONMENT_TOOL_NAME, "task")));
   }
 
   @Test
   void rejectsUnknownToolName() {
     assertTrue(
-        assertThrows(
-                DomainException.class, () -> validator.validate(List.of("missing_tool"), List.of()))
+        assertThrows(DomainException.class, () -> validator.validate(List.of("missing_tool")))
             .getMessage()
             .contains("unknown agent tool: missing_tool"));
   }
@@ -52,9 +49,7 @@ class AgentConfigValidatorTest {
   @Test
   void rejectsInternalToolSelection() {
     DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> validator.validate(List.of(INTERNAL_TOOL_NAME), List.of()));
+        assertThrows(DomainException.class, () -> validator.validate(List.of(INTERNAL_TOOL_NAME)));
     assertTrue(error.getMessage().contains("internal tool"));
   }
 
@@ -62,46 +57,17 @@ class AgentConfigValidatorTest {
   void rejectsMissingAndMalformedToolLists() {
     assertEquals(
         "agent config tools is required",
-        assertThrows(DomainException.class, () -> validator.validate(null, List.of()))
-            .getMessage());
+        assertThrows(DomainException.class, () -> validator.validate(null)).getMessage());
     assertEquals(
         "agent config tools must contain valid model-visible tool names:  read ",
-        assertThrows(DomainException.class, () -> validator.validate(List.of(" read "), List.of()))
+        assertThrows(DomainException.class, () -> validator.validate(List.of(" read ")))
             .getMessage());
     assertEquals(
         "agent config tools must not contain duplicates: read",
         assertThrows(
                 DomainException.class,
-                () ->
-                    validator.validate(
-                        List.of(ENVIRONMENT_TOOL_NAME, ENVIRONMENT_TOOL_NAME), List.of()))
+                () -> validator.validate(List.of(ENVIRONMENT_TOOL_NAME, ENVIRONMENT_TOOL_NAME)))
             .getMessage());
-  }
-
-  @Test
-  void rejectsSubagentNameExceeding64Characters() {
-    assertTrue(
-        assertThrows(
-                DomainException.class, () -> validator.validate(List.of(), List.of("x".repeat(65))))
-            .getMessage()
-            .contains("subagent name must be <= 64 characters"));
-  }
-
-  @Test
-  void rejectsMissingAndMalformedSubagentNames() {
-    assertEquals(
-        "agent config subagents is required",
-        assertThrows(DomainException.class, () -> validator.validate(List.of(), null))
-            .getMessage());
-    for (String name :
-        List.of(" ", " agent", "agent ", "my:agent", "my/agent", "my@agent", "my\\agent")) {
-      assertEquals(
-          DomainErrorCode.VALIDATION,
-          assertThrows(DomainException.class, () -> validator.validate(List.of(), List.of(name)))
-              .code(),
-          name);
-    }
-    assertDoesNotThrow(() -> validator.validate(List.of(), List.of("a".repeat(64))));
   }
 
   private static HarnessCatalog catalog() {

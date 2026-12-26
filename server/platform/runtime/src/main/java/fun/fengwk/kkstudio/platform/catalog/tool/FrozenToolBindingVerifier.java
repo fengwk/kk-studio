@@ -29,13 +29,13 @@ public final class FrozenToolBindingVerifier {
     }
     if (!contribution.definition().equals(binding.definition())) {
       throw new ToolBindingMismatchException(
-          ToolBindingMismatchException.Reason.DEFINITION,
+          ToolBindingMismatchException.Reason.MISMATCH,
           "Frozen tool definition " + toolName + " does not match its catalog definition");
     }
     ToolRequirements requirements = contribution.tool().requirements();
     if (binding.environmentSupport() != requirements.environmentSupport()) {
       throw new ToolBindingMismatchException(
-          ToolBindingMismatchException.Reason.REQUIREMENTS,
+          ToolBindingMismatchException.Reason.MISMATCH,
           "Frozen tool environment requirement does not match catalog requirements: " + toolName);
     }
     return contribution;

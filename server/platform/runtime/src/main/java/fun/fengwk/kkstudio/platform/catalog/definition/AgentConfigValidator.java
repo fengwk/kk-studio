@@ -15,7 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 依据固定 {@link HarnessCatalog} 校验可选择工具；subagent 名复用 {@link SubagentNames} 的共享规则。
+ * 依据固定 {@link HarnessCatalog} 校验可选择工具。
  *
  * <p>Agent 与 Environment 解耦：环境工具的可用性由每个 branch 的 Environment 选择在执行期决定，配置阶段不对环境工具做环境绑定的过滤。
  */
@@ -28,9 +28,8 @@ public final class AgentConfigValidator {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
   }
 
-  public void validate(@Nullable List<String> tools, @Nullable List<String> subagents) {
+  public void validate(@Nullable List<String> tools) {
     validateToolNames(tools);
-    validateSubagents(subagents);
   }
 
   private void validateToolNames(@Nullable List<String> values) {
@@ -58,20 +57,6 @@ public final class AgentConfigValidator {
       if (!seen.add(value)) {
         throw DomainException.validation(
             "agent", "agent config tools must not contain duplicates: " + value);
-      }
-    }
-  }
-
-  private static void validateSubagents(@Nullable List<String> names) {
-    if (names == null) {
-      throw DomainException.validation("agent", "agent config subagents is required");
-    }
-    for (String name : names) {
-      try {
-        SubagentNames.require(name);
-      } catch (IllegalArgumentException error) {
-        // 长度与字符集规则由 SubagentNames 单点定义；这里只把失败分类成 domain validation。
-        throw DomainException.validation("agent", error.getMessage(), error);
       }
     }
   }

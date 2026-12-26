@@ -13,14 +13,12 @@ public final class ToolBindingMismatchException extends RuntimeException {
 
   private static final long serialVersionUID = 1L;
 
-  /** 冻结绑定与租用目录不一致的具体维度。 */
+  /** 不一致类别：当前目录不存在，或存在但冻结绑定事实不一致。 */
   public enum Reason {
     /** 当前目录中不存在该模型可见工具名（例如插件已关闭或移除）。 */
     NOT_FOUND,
-    /** 完整定义不一致。 */
-    DEFINITION,
-    /** environment 支持级别或必需环境不一致。 */
-    REQUIREMENTS
+    /** 工具定义、贡献身份或环境需求不一致。 */
+    MISMATCH
   }
 
   private final Reason reason;
