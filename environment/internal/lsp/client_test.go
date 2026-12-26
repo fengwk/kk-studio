@@ -30,6 +30,7 @@ type fakeSupervisor struct {
 	blockMethod      string
 	errorMethod      string
 	emptyMethod      string
+	symbolCount      int
 	exitBlocks       bool
 	exitSeen         chan struct{}
 	allowProcessExit chan struct{}
@@ -70,6 +71,7 @@ func (s *fakeSupervisor) Start(_ context.Context, spec native.ProcessSpec) (nati
 	}
 	process.errorMethod = s.errorMethod
 	process.emptyMethod = s.emptyMethod
+	process.symbolCount = s.symbolCount
 	process.exitBlocks = s.exitBlocks
 	process.exitSeen = s.exitSeen
 	process.allowProcessExit = s.allowProcessExit
@@ -99,6 +101,7 @@ type fakeProcess struct {
 	oversizedMethod       string
 	errorMethod           string
 	emptyMethod           string
+	symbolCount           int
 	exitBlocks            bool
 	exitSeen              chan struct{}
 	allowProcessExit      chan struct{}
@@ -253,7 +256,11 @@ func (p *fakeProcess) serve() {
 		case "textDocument/definition":
 			result = []map[string]any{{"uri": "file:///tmp/target.go", "range": map[string]any{"start": map[string]int{"line": 2, "character": 4}}}}
 		case "workspace/symbol":
-			result = []map[string]any{}
+			symbols := make([]map[string]any, p.symbolCount)
+			for i := range symbols {
+				symbols[i] = map[string]any{"name": fmt.Sprintf("Symbol%d", i), "kind": 1}
+			}
+			result = symbols
 		case "java/classFileContents", "workspace/executeCommand":
 			result = "class contents"
 		case "shutdown":
@@ -333,11 +340,10 @@ func TestClient_RequestTimeoutSendsCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer cancel()
-	sent, finished := false, false
-	err = client.call(ctx, "slow/request", map[string]any{}, nil, func() { sent = true }, func() { finished = true })
+	err = client.Call(ctx, "slow/request", map[string]any{}, nil)
 	var timeout *LspTimeoutError
-	if !errors.As(err, &timeout) || !sent || finished {
-		t.Fatalf("call err=%v sent=%v finished=%v", err, sent, finished)
+	if !errors.As(err, &timeout) {
+		t.Fatalf("call err=%v", err)
 	}
 	select {
 	case <-supervisor.process.cancelled:

@@ -1,13 +1,13 @@
 package lsp
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
 // Verifies oversized transport failures stop the current process and allow a clean rebuild.
@@ -21,24 +21,24 @@ func TestLSPTransport_OversizedResponseTerminatesAndRebuilds(t *testing.T) {
 	if err := os.WriteFile(source, []byte("package main\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	discovery, err := NewDiscovery([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	supervisor := &fakeSupervisor{oversizedMethod: "textDocument/definition", oversizedStarts: 1}
-	service := NewService(discovery, supervisor, PoolOptions{IdleTimeout: time.Hour})
-	lease, err := service.Pool.LeaseWithExit(context.Background(), source, nil)
-	if err != nil {
+	facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
+	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 		t.Fatal(err)
 	}
-	firstClient := lease.Client
-	lease.Release()
+	if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
+		t.Fatal(err)
+	}
+	firstClient := facade.current.service.Pool.Client(source)
+	if firstClient == nil {
+		t.Fatal("query did not start a language server")
+	}
 	supervisor.mu.Lock()
 	firstProcess := supervisor.process
 	supervisor.mu.Unlock()
 
-	if _, err := service.GotoDefinition(context.Background(), source, 1, 1); err == nil || err.Error() != "LSP message of 67108865 bytes exceeds the 64 MiB limit" {
-		t.Fatalf("oversized definition error = %v", err)
+	if output, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"}); output != "" || err == nil || err.Error() != "LSP message of 67108865 bytes exceeds the 64 MiB limit" {
+		t.Fatalf("oversized definition output=%q error=%v", output, err)
 	}
 	deadline := time.Now().Add(time.Second)
 	for firstClient.IsAlive() && time.Now().Before(deadline) {
@@ -47,7 +47,7 @@ func TestLSPTransport_OversizedResponseTerminatesAndRebuilds(t *testing.T) {
 	if firstClient.IsAlive() || firstProcess.terminates.Load() != 1 {
 		t.Fatalf("oversized response left client alive=%v, termination calls=%d", firstClient.IsAlive(), firstProcess.terminates.Load())
 	}
-	result, err := service.GotoDefinition(context.Background(), source, 1, 1)
+	result, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"})
 	if err != nil || result != filepath.FromSlash("/tmp/target.go")+":3:5" {
 		t.Fatalf("rebuilt definition = %q, %v", result, err)
 	}
@@ -57,7 +57,7 @@ func TestLSPTransport_OversizedResponseTerminatesAndRebuilds(t *testing.T) {
 	if starts != 2 || currentProcess == firstProcess {
 		t.Fatalf("starts=%d, old process reused=%v", starts, currentProcess == firstProcess)
 	}
-	if err := service.Close(); err != nil {
+	if err := facade.Close(); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -2,7 +2,6 @@ package lsp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,54 +9,45 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
-	"github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
-// Verify cancellation, timeout, and safe capability error mapping.
-func TestCapabilities_ErrorMapping(t *testing.T) {
-	source := filepath.Join(t.TempDir(), "main.go")
+// Query errors are safe to print and distinguish expired from cancelled requests.
+func TestQuery_ErrorMapping(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "main.go")
 	if err := os.WriteFile(source, []byte("package main\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	arguments, err := json.Marshal(map[string]any{"path": source, "line": 1})
-	if err != nil {
-		t.Fatal(err)
+	args := []string{source, "1"}
+
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{context.Canceled, "Operation cancelled"},
+		{context.DeadlineExceeded, "Operation timed out"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if tc.cause == context.DeadlineExceeded {
+				ctx, cancel = context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+				defer cancel()
+			} else {
+				ctx, cancel = context.WithCancel(t.Context())
+				cancel()
+			}
+			facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
+			for _, op := range []executionipc.Operation{executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile} {
+				if output, err := facade.Query(ctx, op, args); output != "" || err == nil || err.Error() != tc.want {
+					t.Fatalf("%s output=%q error=%v, want %q", op, output, err, tc.want)
+				}
+			}
+		})
 	}
-	call := runtime.CapabilityCall{InvocationID: "mapping", CapabilityID: "lsp.goto-definition", Arguments: arguments}
-
-	t.Run("pre-cancel", func(t *testing.T) {
-		facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		confirmed := 0
-		for _, id := range []string{"lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile"} {
-			call.CapabilityID = id
-			result, err := facade.Capabilities()[id](ctx, call, runtime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }})
-			if err != nil || !result.Error || result.Contents[0].Text != "Operation cancelled" {
-				t.Fatalf("%s result=%#v err=%v", id, result, err)
-			}
-		}
-		if confirmed != 3 {
-			t.Fatalf("confirmations=%d, want 3", confirmed)
-		}
-	})
-
-	t.Run("pre-timeout", func(t *testing.T) {
-		facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-		defer cancel()
-		for _, id := range []string{"lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile"} {
-			call.CapabilityID = id
-			result, err := facade.Capabilities()[id](ctx, call, runtime.CapabilityContext{})
-			if err != nil || !result.Error || result.Contents[0].Text != "Operation timed out" {
-				t.Fatalf("%s result=%#v err=%v", id, result, err)
-			}
-		}
-	})
 
 	t.Run("bootstrap failure preserves safe text", func(t *testing.T) {
-		call.CapabilityID = "lsp.goto-definition"
-		call.Arguments = arguments
 		root := t.TempDir()
 		executable := filepath.Join(root, "fake-lsp")
 		if err := os.WriteFile(executable, []byte("fake"), 0700); err != nil {
@@ -68,15 +58,14 @@ func TestCapabilities_ErrorMapping(t *testing.T) {
 		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
-		confirmed := 0
-		result, err := facade.Capabilities()[call.CapabilityID](context.Background(), call, runtime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }})
+		output, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, args)
 		resolvedExecutable, resolveErr := filepath.EvalSymlinks(executable)
 		if resolveErr != nil {
 			t.Fatal(resolveErr)
 		}
 		want := "LSP server 'go' cannot be started: " + resolvedExecutable
-		if err != nil || !result.Error || result.Contents[0].Text != want || confirmed != 1 {
-			t.Fatalf("result=%#v err=%v confirmations=%d", result, err, confirmed)
+		if output != "" || err == nil || err.Error() != want || errors.Unwrap(err) != nil {
+			t.Fatalf("output=%q error=%v, want %q without a cause", output, err, want)
 		}
 		if err := facade.Close(); err != nil {
 			t.Fatal(err)
@@ -84,8 +73,6 @@ func TestCapabilities_ErrorMapping(t *testing.T) {
 	})
 
 	t.Run("in-flight cancel", func(t *testing.T) {
-		call.CapabilityID = "lsp.goto-definition"
-		call.Arguments = arguments
 		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", startEntered: make(chan struct{}, 1)}
 		facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
 		executable := filepath.Join(t.TempDir(), "fake-lsp")
@@ -97,13 +84,10 @@ func TestCapabilities_ErrorMapping(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		confirmed := 0
-		resultCh := make(chan runtime.CapabilityResult, 1)
-		errCh := make(chan error, 1)
+		queryErr := make(chan error, 1)
 		go func() {
-			result, err := facade.Capabilities()[call.CapabilityID](ctx, call, runtime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }})
-			resultCh <- result
-			errCh <- err
+			_, err := facade.Query(ctx, executionipc.LSPGotoDefinition, args)
+			queryErr <- err
 		}()
 		select {
 		case <-supervisor.startEntered:
@@ -112,9 +96,18 @@ func TestCapabilities_ErrorMapping(t *testing.T) {
 		}
 		waitForFakeRequest(t, supervisor.process, "textDocument/definition")
 		cancel()
-		result, err := <-resultCh, <-errCh
-		if err != nil || !result.Error || result.Contents[0].Text != "Operation cancelled" || confirmed != 0 {
-			t.Fatalf("result=%#v err=%v confirmations=%d", result, err, confirmed)
+		select {
+		case err := <-queryErr:
+			if err == nil || err.Error() != "Operation cancelled" {
+				t.Fatalf("query error=%v", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("cancelled query did not return")
+		}
+		select {
+		case <-supervisor.process.cancelled:
+		case <-time.After(time.Second):
+			t.Fatal("language server did not receive cancellation")
 		}
 		if err := facade.Close(); err != nil {
 			t.Fatal(err)
@@ -136,16 +129,10 @@ func TestCapabilities_ErrorMapping(t *testing.T) {
 		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
-		arguments, err := json.Marshal(map[string]any{"path": source, "line": 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		call.Arguments = arguments
-		call.TimeoutMillis = 20
-		confirmed := 0
-		result, err := facade.Capabilities()[call.CapabilityID](context.Background(), call, runtime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }})
-		if err != nil || !result.Error || result.Contents[0].Text != "Operation timed out" || confirmed != 0 {
-			t.Fatalf("result=%#v err=%v confirmations=%d", result, err, confirmed)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		if output, err := facade.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"}); output != "" || err == nil || err.Error() != "Operation timed out" {
+			t.Fatalf("output=%q error=%v", output, err)
 		}
 		if err := facade.Close(); err != nil {
 			t.Fatal(err)

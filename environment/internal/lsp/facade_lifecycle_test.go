@@ -1,10 +1,15 @@
 package lsp
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
 // Keeps an acquired generation alive until its calls release it.
@@ -89,6 +94,64 @@ func TestFacade_PublishRoutesGenerations(t *testing.T) {
 	}
 	if err := facade.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Cancelling the last query does not wait for retired-generation cleanup.
+func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(source, []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	openGate := sync.OnceFunc(func() { close(gate) })
+	defer openGate()
+	supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", terminateGate: gate}
+	facade := NewFacade(supervisor, PoolOptions{ShutdownGrace: time.Millisecond})
+	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
+		t.Fatal(err)
+	}
+	old := facade.current
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := facade.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"})
+		result <- err
+	}()
+	waitForFakeRequest(t, supervisor.process, "textDocument/definition")
+	if err := publishServers(t, facade, nil); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if err == nil || err.Error() != "Operation cancelled" {
+			t.Fatalf("query error=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancelled query blocked on cleanup")
+	}
+	select {
+	case <-old.done:
+		t.Fatal("retirement completed before managed cleanup")
+	default:
+	}
+	openGate()
+	select {
+	case <-old.done:
+		if old.closeErr != nil || supervisor.process.terminates.Load() != 1 {
+			t.Fatalf("retirement error=%v terminations=%d", old.closeErr, supervisor.process.terminates.Load())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("retirement did not complete")
 	}
 }
 

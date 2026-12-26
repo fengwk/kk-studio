@@ -9,7 +9,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
-// Verifies a locally stopped request is rejected before confirmation until managed cleanup settles.
+// Rejects a stopped request promptly without abandoning managed cleanup.
 func TestProtocol_StopExitBarrier(t *testing.T) {
 	gate := make(chan struct{})
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate}
@@ -20,10 +20,9 @@ func TestProtocol_StopExitBarrier(t *testing.T) {
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	finished := make(chan struct{}, 1)
 	request := make(chan error, 1)
 	go func() {
-		request <- client.call(context.Background(), "slow/request", map[string]any{}, nil, nil, func() { finished <- struct{}{} })
+		request <- client.Call(context.Background(), "slow/request", map[string]any{}, nil)
 	}()
 	waitForFakeRequest(t, supervisor.process, "slow/request")
 	stop := make(chan error, 1)
@@ -37,77 +36,61 @@ func TestProtocol_StopExitBarrier(t *testing.T) {
 		t.Fatal("stopped request did not settle")
 	}
 	select {
-	case <-finished:
-		t.Fatal("confirmed exit before managed termination completed")
+	case err := <-stop:
+		t.Fatalf("stop returned before managed termination completed: %v", err)
 	default:
 	}
 	close(gate)
 	if err := <-stop; err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("exit was not confirmed after termination")
-	}
 }
 
-// Waits for the same managed stop after an external process exit before confirming the request.
-func TestProtocol_ExitWaitsForStop(t *testing.T) {
+// An externally exited server must finish managed cleanup before a replacement starts.
+func TestPool_ExitedServerRetirement(t *testing.T) {
+	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
 	gate := make(chan struct{})
-	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate}
-	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
+	supervisor.terminateGate = gate
+	first, err := pool.Lease(t.Context(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Initialize(context.Background(), time.Second); err != nil {
-		t.Fatal(err)
-	}
-	finished := make(chan struct{}, 1)
-	request := make(chan error, 1)
-	go func() {
-		request <- client.call(context.Background(), "slow/request", map[string]any{}, nil, nil, func() { finished <- struct{}{} })
-	}()
-	waitForFakeRequest(t, supervisor.process, "slow/request")
-	supervisor.process.exitOnce.Do(func() { supervisor.process.done <- native.ProcessExit{Code: intPointer(12)} })
+	process := supervisor.process
+	first.Release()
+	process.exitOnce.Do(func() { process.done <- native.ProcessExit{Code: intPointer(12)} })
 	select {
-	case <-client.exitSignal:
+	case <-first.Client.exitSignal:
 	case <-time.After(time.Second):
 		t.Fatal("process exit was not observed")
 	}
-	select {
-	case err := <-request:
-		if err == nil || err.Error() != "LSP server 'fake' exited (exit code 12)" {
-			t.Fatalf("request error = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("request waited for managed stop")
-	}
-	stopDeadline := time.After(time.Second)
-	for supervisor.process.terminates.Load() == 0 {
+	deadline := time.After(time.Second)
+	for process.terminates.Load() == 0 {
 		select {
 		case <-time.After(time.Millisecond):
-		case <-stopDeadline:
-			t.Fatal("managed stop did not begin")
+		case <-deadline:
+			t.Fatal("managed cleanup did not begin")
 		}
 	}
-	select {
-	case <-finished:
-		t.Fatal("exit was confirmed before stop settled")
-	default:
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := pool.Lease(ctx, file); !errors.Is(err, context.DeadlineExceeded) || supervisor.starts != 1 {
+		t.Fatalf("lease during cleanup error=%v starts=%d", err, supervisor.starts)
 	}
 	close(gate)
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("exit was not confirmed after stop settled")
+	next, err := pool.Lease(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := client.Stop(time.Second); err != nil {
+	defer next.Release()
+	if next.Client == first.Client || process.terminates.Load() != 1 || supervisor.starts != 2 {
+		t.Fatalf("starts=%d old terminations=%d", supervisor.starts, process.terminates.Load())
+	}
+	if err := pool.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Keeps an exit unconfirmed after managed termination fails and never retries the stop.
+// Shares the failed termination result without retrying the stop.
 func TestProtocol_StopFailureNoRetry(t *testing.T) {
 	gate := make(chan struct{})
 	terminateErr := errors.New("termination unavailable")
@@ -119,10 +102,9 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	finished := make(chan struct{}, 1)
 	request := make(chan error, 1)
 	go func() {
-		request <- client.call(context.Background(), "slow/request", map[string]any{}, nil, nil, func() { finished <- struct{}{} })
+		request <- client.Call(context.Background(), "slow/request", map[string]any{}, nil)
 	}()
 	waitForFakeRequest(t, supervisor.process, "slow/request")
 	supervisor.process.exitOnce.Do(func() { supervisor.process.done <- native.ProcessExit{Code: intPointer(13)} })
@@ -134,6 +116,8 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 	if err := <-request; err == nil {
 		t.Fatal("expected process exit error")
 	}
+	stop := make(chan error, 1)
+	go func() { stop <- client.Stop(time.Second) }()
 	stopDeadline := time.After(time.Second)
 	for supervisor.process.terminates.Load() == 0 {
 		select {
@@ -143,15 +127,10 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 		}
 	}
 	close(gate)
-	first := client.Stop(time.Second)
+	first := <-stop
 	second := client.Stop(time.Second)
 	if first == nil || first != second || !errors.Is(first, terminateErr) || supervisor.process.terminates.Load() != 1 {
 		t.Fatalf("stop errors=%v,%v terminations=%d", first, second, supervisor.process.terminates.Load())
-	}
-	select {
-	case <-finished:
-		t.Fatal("failed stop confirmed process exit")
-	default:
 	}
 }
 
@@ -167,10 +146,9 @@ func TestProtocol_StopDoesNotSelfWait(t *testing.T) {
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	finished := make(chan struct{}, 1)
 	request := make(chan error, 1)
 	go func() {
-		request <- client.call(context.Background(), "slow/request", map[string]any{}, nil, nil, func() { finished <- struct{}{} })
+		request <- client.Call(context.Background(), "slow/request", map[string]any{}, nil)
 	}()
 	waitForFakeRequest(t, supervisor.process, "slow/request")
 	stop := make(chan error, 1)
@@ -194,11 +172,6 @@ func TestProtocol_StopDoesNotSelfWait(t *testing.T) {
 	case <-request:
 	case <-time.After(time.Second):
 		t.Fatal("request did not observe process exit")
-	}
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("request exit was not confirmed")
 	}
 	if err := client.Stop(time.Second); err != nil {
 		t.Fatal(err)

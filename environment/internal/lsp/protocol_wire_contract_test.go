@@ -70,13 +70,21 @@ func TestProtocol_WirePayloadContracts(t *testing.T) {
 	assertWireJSON(t, workspaceSymbol.Params, map[string]any{"query": "Sample"})
 
 	const jdtTarget = "jdt://contents/java.base/java/lang/String.class"
-	if _, err := client.JavaDecompile(context.Background(), jdtTarget); err != nil {
+	parsedJDT, err := parseClassTarget(jdtTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.JavaDecompile(context.Background(), parsedJDT); err != nil {
 		t.Fatal(err)
 	}
 	classContents := takeFakeEvent(t, events, "java/classFileContents")
 	assertWireJSON(t, classContents.Params, map[string]any{"uri": jdtTarget})
 
-	if _, err := client.JavaDecompile(context.Background(), classFile); err != nil {
+	parsedClass, err := parseClassTarget(classFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.JavaDecompile(context.Background(), parsedClass); err != nil {
 		t.Fatal(err)
 	}
 	decompile := takeFakeEvent(t, events, "workspace/executeCommand")

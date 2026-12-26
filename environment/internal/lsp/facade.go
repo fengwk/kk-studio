@@ -2,17 +2,17 @@ package lsp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
-	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
 type generation struct {
@@ -39,7 +39,8 @@ func (g *generation) acquire() (*Service, func()) {
 		closeNow := g.retired && g.active == 0
 		g.mu.Unlock()
 		if closeNow {
-			g.close()
+			// Retiring a generation must not extend the last query's deadline.
+			go g.close()
 		}
 	}
 }
@@ -62,21 +63,18 @@ func (g *generation) close() {
 	<-g.done
 }
 
-// Facade keeps capability executors stable while configurations hot-swap generations.
+// Facade keeps queries and file support stable while configurations hot-swap generations.
 type Facade struct {
-	mu           sync.RWMutex
-	current      *generation
-	processes    native.Supervisor
-	options      PoolOptions
-	capabilities map[string]runtime.CapabilityExecutor
+	mu        sync.RWMutex
+	current   *generation
+	processes native.Supervisor
+	options   PoolOptions
 }
 
 func NewFacade(processes native.Supervisor, options PoolOptions) *Facade {
-	f := &Facade{current: newGeneration(nil), processes: processes, options: options}
-	f.capabilities = map[string]runtime.CapabilityExecutor{"lsp.goto-definition": f.gotoDefinition, "lsp.workspace-symbols": f.workspaceSymbols, "lsp.java-decompile": f.javaDecompile}
-	return f
+	return &Facade{current: newGeneration(nil), processes: processes, options: options}
 }
-func (f *Facade) Capabilities() map[string]runtime.CapabilityExecutor { return f.capabilities }
+
 func (f *Facade) currentService() (*Service, func()) {
 	f.mu.RLock()
 	service, release := f.current.acquire()
@@ -151,220 +149,138 @@ func (f *Facade) Close() error {
 	return old.closeErr
 }
 
-func (f *Facade) execute(ctx context.Context, call runtime.CapabilityCall, capctx runtime.CapabilityContext, kind string) (runtime.CapabilityResult, error) {
-	confirm := onceConfirm(capctx.ConfirmExecutionExit)
-	fail := func(message string) runtime.CapabilityResult {
-		confirm()
-		return capabilityFailure(call.InvocationID, message)
-	}
+const queryTimeout = 180 * time.Second
+
+// Query runs an execution-scoped LSP operation against the current configuration.
+func (f *Facade) Query(ctx context.Context, op executionipc.Operation, args []string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	if ctx.Err() != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return fail("Operation timed out"), nil
-		}
-		return fail("Operation cancelled"), nil
+		return "", queryError(contextFailure(ctx))
 	}
-	realPath, arguments, message := targetArguments(kind, call.Arguments)
-	if message != "" {
-		return fail(message), nil
+	path, arguments, err := queryArguments(op, args)
+	if err != nil {
+		return "", err
 	}
 	service, release := f.currentService()
 	defer release()
 	if service == nil {
-		return fail("LSP is not configured for this environment"), nil
+		return "", errors.New("LSP is not configured for this environment")
 	}
-	requestCtx, cancel := requestContext(ctx, call.TimeoutMillis)
-	defer cancel()
-	output, err := dispatch(kind, service, requestCtx, realPath, arguments, confirm)
+	var output string
+	switch op {
+	case executionipc.LSPGotoDefinition:
+		output, err = service.GotoDefinition(ctx, path, arguments.line, arguments.character)
+	case executionipc.LSPWorkspaceSymbols:
+		output, err = service.WorkspaceSymbols(ctx, path, arguments.query, arguments.limit)
+	case executionipc.LSPJavaDecompile:
+		output, err = service.JavaDecompile(ctx, path, arguments.target)
+	}
 	if err != nil {
-		return capabilityFailure(call.InvocationID, capabilityErrorMessage(err)), nil
+		return "", queryError(err)
 	}
-	confirm()
-	return runtime.CapabilityResult{CallID: call.InvocationID, Contents: []runtime.ResultContent{{Type: "text", Text: output}}}, nil
+	return output, nil
 }
 
-// lspArguments carries the validated kind-specific arguments.
 type lspArguments struct {
 	query     string
-	target    string
+	target    classTarget
 	line      int
 	character int
 	limit     int
 }
 
-// targetArguments validates the shared and kind-specific arguments before any service is acquired.
-func targetArguments(kind string, raw json.RawMessage) (string, lspArguments, string) {
-	args, err := decodeObject(raw)
+func queryArguments(op executionipc.Operation, args []string) (string, lspArguments, error) {
+	var parsed lspArguments
+	var usage string
+	maxArgs := 3
+	switch op {
+	case executionipc.LSPGotoDefinition:
+		usage = "<path> <line> [<character>]"
+	case executionipc.LSPWorkspaceSymbols:
+		usage = "<path> <query> [<limit>]"
+	case executionipc.LSPJavaDecompile:
+		usage = "<path> <target>"
+		maxArgs = 2
+	default:
+		return "", parsed, errors.New("Unknown LSP operation")
+	}
+	if len(args) < 2 || len(args) > maxArgs {
+		return "", parsed, errors.New("Expected " + usage)
+	}
+	path, err := queryPath(args[0])
 	if err != nil {
-		return "", lspArguments{}, err.Error()
+		return "", parsed, err
 	}
-	path, err := stringArg(args, "path")
-	if err != nil {
-		return "", lspArguments{}, err.Error()
-	}
-	realPath, err := validatePath(path)
-	if err != nil {
-		return "", lspArguments{}, err.Error()
-	}
-	if kind == "definition" {
-		info, statErr := os.Stat(realPath)
-		if statErr != nil {
-			return "", lspArguments{}, "path must exist: " + realPath
+	switch op {
+	case executionipc.LSPGotoDefinition:
+		parsed.line, err = strconv.Atoi(args[1])
+		if err != nil || parsed.line < 1 {
+			return "", parsed, errors.New("line must be a positive integer")
 		}
-		if info.IsDir() {
-			return "", lspArguments{}, "path must be a file: " + realPath
-		}
-	}
-	switch kind {
-	case "definition":
-		line, err := integerArg(args, "line", true, 0)
-		if err != nil || line < 1 {
-			return "", lspArguments{}, "line is required and must be a positive integer"
-		}
-		character, err := integerArg(args, "character", false, 1)
-		if err != nil || character < 1 {
-			return "", lspArguments{}, "character must be a positive integer"
-		}
-		return realPath, lspArguments{line: line, character: character}, ""
-	case "symbols":
-		query, err := stringArg(args, "query")
-		if err != nil {
-			return "", lspArguments{}, "query is required and must be a string"
-		}
-		if strings.TrimSpace(query) == "" {
-			return "", lspArguments{}, "query must not be blank"
-		}
-		limit := 50
-		if value, ok := args["limit"]; ok && value != nil {
-			limit, err = integerArg(args, "limit", false, 0)
-			if err != nil || limit < 0 {
-				return "", lspArguments{}, "limit must be a non-negative integer"
-			}
-			if limit > 500 {
-				return "", lspArguments{}, "limit must be <= 500"
+		parsed.character = 1
+		if len(args) == 3 {
+			parsed.character, err = strconv.Atoi(args[2])
+			if err != nil || parsed.character < 1 {
+				return "", parsed, errors.New("character must be a positive integer")
 			}
 		}
-		return realPath, lspArguments{query: query, limit: limit}, ""
-	case "decompile":
-		target, err := stringArg(args, "target")
+	case executionipc.LSPWorkspaceSymbols:
+		parsed.query = args[1]
+		if strings.TrimSpace(parsed.query) == "" {
+			return "", parsed, errors.New("query must not be blank")
+		}
+		parsed.limit = 50
+		if len(args) == 3 {
+			parsed.limit, err = strconv.Atoi(args[2])
+			if err != nil || parsed.limit < 0 || parsed.limit > 500 {
+				return "", parsed, errors.New("limit must be an integer between 0 and 500")
+			}
+		}
+	case executionipc.LSPJavaDecompile:
+		parsed.target, err = parseClassTarget(args[1])
 		if err != nil {
-			return "", lspArguments{}, "target is required and must be a string"
+			return "", parsed, err
 		}
-		if strings.TrimSpace(target) == "" {
-			return "", lspArguments{}, "target must not be blank"
-		}
-		return realPath, lspArguments{target: target}, ""
 	}
-	return realPath, lspArguments{}, ""
+	return path, parsed, nil
 }
 
-// dispatch runs the capability through the acquired generation.
-func dispatch(kind string, service *Service, ctx context.Context, path string, arguments lspArguments, confirm func()) (string, error) {
-	switch kind {
-	case "definition":
-		return service.GotoDefinition(ctx, path, arguments.line, arguments.character, confirm)
-	case "symbols":
-		return service.WorkspaceSymbols(ctx, path, arguments.query, arguments.limit, confirm)
-	case "decompile":
-		return service.JavaDecompile(ctx, path, arguments.target, confirm)
-	}
-	return "", nil
-}
-func (f *Facade) gotoDefinition(ctx context.Context, c runtime.CapabilityCall, x runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	return f.execute(ctx, c, x, "definition")
-}
-func (f *Facade) workspaceSymbols(ctx context.Context, c runtime.CapabilityCall, x runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	return f.execute(ctx, c, x, "symbols")
-}
-func (f *Facade) javaDecompile(ctx context.Context, c runtime.CapabilityCall, x runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	return f.execute(ctx, c, x, "decompile")
-}
-func capabilityErrorMessage(err error) string {
+func queryError(err error) error {
 	var timeout *LspTimeoutError
-	if errors.As(err, &timeout) {
-		return "Operation timed out"
-	}
-	if errors.Is(err, context.Canceled) {
-		return "Operation cancelled"
-	}
 	var lspErr *LspError
-	if errors.As(err, &lspErr) {
-		return lspErr.Error()
-	}
 	var bootstrap *LspBootstrapError
-	if errors.As(err, &bootstrap) {
-		return bootstrap.Error()
+	switch {
+	case errors.As(err, &timeout), errors.Is(err, context.DeadlineExceeded):
+		return errors.New("Operation timed out")
+	case errors.Is(err, context.Canceled):
+		return errors.New("Operation cancelled")
+	case errors.As(err, &lspErr):
+		return errors.New(lspErr.Error())
+	case errors.As(err, &bootstrap):
+		return errors.New(bootstrap.Error())
+	default:
+		return errors.New("LSP query failed")
 	}
-	return "The capability failed while running and the underlying error is not repeated to avoid leaking details"
 }
 
-func capabilityFailure(callID, message string) runtime.CapabilityResult {
-	return runtime.CapabilityResult{CallID: callID, Error: true, Contents: []runtime.ResultContent{{Type: "text", Text: message}}}
-}
-
-func onceConfirm(fn func()) func() {
-	var once sync.Once
-	return func() {
-		if fn != nil {
-			once.Do(fn)
-		}
-	}
-}
-func decodeObject(raw json.RawMessage) (map[string]any, error) {
-	var v any
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.UseNumber()
-	if err := dec.Decode(&v); err != nil {
-		return nil, &LspError{Message: "tool arguments must be an object"}
-	}
-	obj, ok := v.(map[string]any)
-	if !ok || obj == nil {
-		return nil, &LspError{Message: "tool arguments must be an object"}
-	}
-	return obj, nil
-}
-func stringArg(args map[string]any, key string) (string, error) {
-	v, ok := args[key]
-	s, isString := v.(string)
-	if !ok || v == nil || !isString {
-		return "", &LspError{Message: key + " is required and must be a string"}
-	}
-	return s, nil
-}
-func integerArg(args map[string]any, key string, required bool, fallback int) (int, error) {
-	v, ok := args[key]
-	if !ok || v == nil {
-		if required {
-			return 0, errors.New("required")
-		}
-		return fallback, nil
-	}
-	n, ok := v.(json.Number)
-	if !ok {
-		return 0, errors.New("not integer")
-	}
-	i, err := n.Int64()
-	if err != nil || i > math.MaxInt || i < math.MinInt {
-		return 0, errors.New("not integer")
-	}
-	return int(i), nil
-}
-func validatePath(path string) (string, error) {
+func queryPath(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
-		return "", &LspError{Message: "path is required"}
+		return "", errors.New("path is required")
 	}
 	if !filepath.IsAbs(path) {
-		return "", &LspError{Message: "path must be an absolute path (a relative or non-absolute value was given)"}
+		return "", errors.New("path must be an absolute path")
 	}
-	candidate, err := filepath.Abs(path)
+	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", &LspError{Message: "path does not exist: " + filepath.ToSlash(filepath.Clean(path))}
+		return "", errors.New("path does not exist or is not accessible")
 	}
-	if _, err = os.Stat(candidate); err != nil {
-		return "", &LspError{Message: "path does not exist: " + filepath.ToSlash(candidate)}
-	}
-	real, err := filepath.EvalSymlinks(candidate)
+	info, err := os.Stat(real)
 	if err != nil {
-		return "", &LspError{Message: "path must exist: " + candidate}
+		return "", errors.New("path does not exist or is not accessible")
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("path must be a regular file")
 	}
 	return real, nil
 }

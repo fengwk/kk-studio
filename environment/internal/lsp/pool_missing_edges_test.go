@@ -3,7 +3,6 @@ package lsp
 import (
 	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -18,7 +17,7 @@ func TestPool_SharedFailedBoot(t *testing.T) {
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
-			_, err := pool.LeaseWithExit(context.Background(), file, nil)
+			_, err := pool.Lease(context.Background(), file)
 			results <- err
 		}()
 	}
@@ -52,7 +51,7 @@ func TestPool_SharedFailedBoot(t *testing.T) {
 		t.Fatalf("failed boot errors=%v,%v starts=%d", first, second, supervisor.starts)
 	}
 	supervisor.startErr = nil
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,10 +72,10 @@ func TestPool_LastWaiterCleanupFailure(t *testing.T) {
 	cleanupErr := errors.New("last waiter termination failed")
 	supervisor.terminateErr = cleanupErr
 	ctx, cancel := context.WithCancel(context.Background())
-	confirmed := 0
+
 	owner := make(chan error, 1)
 	go func() {
-		_, err := pool.LeaseWithExit(ctx, file, func() { confirmed++ })
+		_, err := pool.Lease(ctx, file)
 		owner <- err
 	}()
 	select {
@@ -115,14 +114,14 @@ func TestPool_LastWaiterCleanupFailure(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if confirmed != 0 || boot.err == nil || !errors.Is(boot.err, cleanupErr) || supervisor.starts != 1 {
-		t.Fatalf("boot error=%v confirmations=%d starts=%d", boot.err, confirmed, supervisor.starts)
+	if boot.err == nil || !errors.Is(boot.err, cleanupErr) || supervisor.starts != 1 {
+		t.Fatalf("boot error=%v starts=%d", boot.err, supervisor.starts)
 	}
-	_, firstErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
-	_, secondErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
+	_, firstErr := pool.Lease(context.Background(), file)
+	_, secondErr := pool.Lease(context.Background(), file)
 	var bootstrap *LspBootstrapError
-	if firstErr == nil || firstErr != secondErr || !errors.As(firstErr, &bootstrap) || bootstrap.Converged || !errors.Is(firstErr, cleanupErr) || supervisor.starts != 1 || confirmed != 2 {
-		t.Fatalf("isolated failure errors=%v,%v starts=%d confirmations=%d", firstErr, secondErr, supervisor.starts, confirmed)
+	if firstErr == nil || firstErr != secondErr || !errors.As(firstErr, &bootstrap) || bootstrap.Converged || !errors.Is(firstErr, cleanupErr) || supervisor.starts != 1 {
+		t.Fatalf("isolated failure errors=%v,%v starts=%d ", firstErr, secondErr, supervisor.starts)
 	}
 	if err := pool.Close(); err == nil || !errors.Is(err, cleanupErr) {
 		t.Fatalf("close error=%v", err)
@@ -138,13 +137,9 @@ func TestPool_NonOverlappingRestart(t *testing.T) {
 	supervisor.terminateGate = cleanupGate
 	ctx, cancel := context.WithCancel(context.Background())
 	ownerDone := make(chan error, 1)
-	confirmation := make(chan struct{}, 1)
-	var confirmed int32
+
 	go func() {
-		_, err := pool.LeaseWithExit(ctx, file, func() {
-			atomic.AddInt32(&confirmed, 1)
-			confirmation <- struct{}{}
-		})
+		_, err := pool.Lease(ctx, file)
 		ownerDone <- err
 	}()
 	select {
@@ -174,7 +169,7 @@ func TestPool_NonOverlappingRestart(t *testing.T) {
 		}
 	}
 	waitCtx, stopWait := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	_, waitErr := pool.LeaseWithExit(waitCtx, file, nil)
+	_, waitErr := pool.Lease(waitCtx, file)
 	stopWait()
 	var timeout *LspTimeoutError
 	if !errors.As(waitErr, &timeout) || supervisor.starts != 1 {
@@ -196,15 +191,7 @@ func TestPool_NonOverlappingRestart(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	select {
-	case <-confirmation:
-	case <-time.After(time.Second):
-		t.Fatal("cancelled owner was not confirmed after boot convergence")
-	}
-	if atomic.LoadInt32(&confirmed) != 1 {
-		t.Fatalf("cancelled owner confirmations=%d", confirmed)
-	}
-	second, err := pool.LeaseWithExit(context.Background(), file, nil)
+	second, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}

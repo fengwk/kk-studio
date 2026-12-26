@@ -21,8 +21,8 @@ func TestErrors_TimeoutIsLspError(t *testing.T) {
 
 // Ensures arbitrary internal errors are mapped without leaking details.
 func TestCapabilityErrorMessage_SanitizesUnknownErrors(t *testing.T) {
-	const safe = "The capability failed while running and the underlying error is not repeated to avoid leaking details"
-	if got := capabilityErrorMessage(errors.New("private internal detail")); got != safe {
+	const safe = "LSP query failed"
+	if got := queryError(errors.New("private internal detail")).Error(); got != safe {
 		t.Fatalf("unknown error message = %q, want %q", got, safe)
 	}
 }
