@@ -32,7 +32,7 @@ export async function provisionMockCatalog(
   ctx,
   catalog,
   mock,
-  { name, systemPrompt, tools = [], outputLimit = 128 },
+  { name, systemPrompt, tools = [], outputLimit = 128, abilities },
 ) {
   catalog.mock = mock
   catalog.restoreHostMockLoopback = await allowHostMockLoopback(ctx)
@@ -57,7 +57,7 @@ export async function provisionMockCatalog(
       name: `e2e-model-${name}`,
       modelId: `wire-${name}`,
       description: 'Local mock E2E model.',
-      config: baseModelConfig({ limit: { context: 4096, output: outputLimit } }),
+      config: baseModelConfig({ limit: { context: 4096, output: outputLimit }, abilities }),
     })
   ).json
   assert(model?.providerName === provider.name && model?.id && model?.name, JSON.stringify(model))

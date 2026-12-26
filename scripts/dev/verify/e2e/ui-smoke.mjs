@@ -36,7 +36,7 @@ import {
 } from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
 import { openSessionThread, resolveSessionPlacement, UI_LABELS } from './ui/chat-space-helpers.mjs'
-import { waitForSettledAssistantText } from './ui/assertions.mjs'
+import { waitForFooterEnvironment, waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
 
@@ -664,9 +664,9 @@ async function main(argv) {
           `expected Thread pane title after selecting the Session, got: ${paneThreadTitle}`)
         const statusFooter = activePane.getByLabel(UI_LABELS.threadStatusFooter)
         await statusFooter.waitFor({ state: 'visible', timeout: 15_000 })
-        const footerEnvText = (await statusFooter.locator('.thread-status-line span').first().innerText()).trim()
-        assert(/^(?:No environment|无环境)$/i.test(footerEnvText),
-          `new Session execution settings must not invent an Environment selection: ${footerEnvText}`)
+        const footerEnvText = await waitForFooterEnvironment(statusFooter, placement.environment.name, 15_000)
+        assert(footerEnvText === placement.environment.name,
+          `expected Session status footer to show Environment '${placement.environment.name}', got: ${footerEnvText}`)
 
         const composer = activePane.getByRole('textbox', { name: UI_LABELS.composerInput })
         await composer.waitFor({ state: 'visible', timeout: 15_000 })

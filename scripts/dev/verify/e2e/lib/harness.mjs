@@ -610,6 +610,78 @@ export async function waitForQuiescentThread(
   throw new Error(`thread did not become quiescent: ${JSON.stringify(last)}`)
 }
 
+/** 等待 Thread 收敛；期间若指定工具进入 WAITING_APPROVAL，则批准一次继续执行。 */
+export async function waitForQuiescentAllowingTool(
+  ctx,
+  threadId,
+  toolName,
+  { timeoutMs = 60_000, intervalMs = 200 } = {},
+) {
+  const deadline = Date.now() + timeoutMs
+  const approved = new Set()
+  let last = null
+  let quiescentKey = null
+  while (Date.now() <= deadline) {
+    const snapshot = await getThreadSnapshot(ctx, threadId)
+    last = snapshot
+    const waiting = (snapshot.toolInvocations || []).find(
+      (invocation) =>
+        invocation.toolName === toolName
+        && invocation.status === 'WAITING_APPROVAL'
+        && !approved.has(invocation.id),
+    )
+    if (waiting) {
+      assert(snapshot.activeTurnId, `WAITING_APPROVAL ${toolName} missing activeTurnId: ${JSON.stringify(snapshot)}`)
+      await approveToolInvocation(ctx, threadId, waiting.id, {
+        turnId: snapshot.activeTurnId,
+        decision: 'ALLOW',
+        decisionId: cid(),
+        reason: null,
+      })
+      approved.add(waiting.id)
+      quiescentKey = null
+      await sleep(intervalMs)
+      continue
+    }
+    const observation = observeQuiescentSnapshot(quiescentKey, snapshot)
+    if (observation.stable) {
+      return snapshot.thread
+    }
+    quiescentKey = observation.key
+    await sleep(intervalMs)
+  }
+  throw new Error(`thread ${threadId} did not become quiescent: ${JSON.stringify(last)}`)
+}
+
+/** 断言持久历史中包含成功的 read 工具结果且携带图片资源，返回该资源块。 */
+export function requireReadImageResource(entries) {
+  const readResults = []
+  for (const entry of entries || []) {
+    if (String(entry?.entryType || '').toUpperCase() !== 'MESSAGE') continue
+    const message = entry.payload?.message
+    if (message?.role !== 'TOOL') continue
+    for (const content of message.contents || []) {
+      if (content?.type === 'tool_result' && content.toolName === 'read') {
+        readResults.push(content)
+      }
+    }
+  }
+  const succeeded = readResults.filter((result) => result.error === false)
+  assert(succeeded.length > 0, `expected a succeeded read tool_result: ${JSON.stringify(readResults)}`)
+  const image = succeeded
+    .flatMap((result) => result.contents || [])
+    .find(
+      (content) =>
+        content?.type === 'resource'
+        && typeof content.imageTier === 'string'
+        && content.imageTier.length > 0
+        && content.totalBytes == null,
+    )
+  assert(image, `expected read tool_result to contain an image resource: ${JSON.stringify(succeeded)}`)
+  canonicalUuid(image.blobId, 'read image blobId')
+  return image
+}
+
 /**
  * 将完整快照推进为稳定 quiescent 观测。
  *

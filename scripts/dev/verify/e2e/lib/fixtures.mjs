@@ -5,6 +5,12 @@ import { assert, assertExactFields, HttpError } from './http.mjs'
 /** 单实例 E2E 默认目标 Environment 卡片名（与 e2e seed 的 tool-e2e 卡片对应）。 */
 export const DEFAULT_DAEMON_ENV_NAME = 'tool-e2e'
 
+/** 1×1 透明 PNG 测试图像。 */
+export const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 /** 卡片 Daemon 配置，供 API 往返断言。 */
 export function daemonConfigFixture(overrides = {}) {
   return {

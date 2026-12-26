@@ -3,8 +3,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { TINY_PNG } from '../lib/image-attachment.mjs'
-import { baseModelConfig } from '../lib/fixtures.mjs'
+import { baseModelConfig, TINY_PNG } from '../lib/fixtures.mjs'
 import {
   assert,
   assertDecimalVersion,

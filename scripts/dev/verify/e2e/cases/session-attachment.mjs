@@ -1,92 +1,356 @@
-import { assert, cid, expectHttpError, listResults } from '../lib/http.mjs'
-import { createChatSpaceSession, deleteChatSpaceSession, listEnvironments } from '../lib/harness.mjs'
-import { TINY_PNG, uploadPng } from '../lib/image-attachment.mjs'
+import { rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import path from 'node:path'
+
+import { TINY_PNG } from '../lib/fixtures.mjs'
+import {
+  createChatSpaceSession,
+  deleteChatSpaceSession,
+  getThreadSnapshot,
+  listEnvironments,
+  requireReadImageResource,
+  submitTurn,
+  waitForQuiescentAllowingTool,
+} from '../lib/harness.mjs'
+import { assert, cid, expectHttpError } from '../lib/http.mjs'
+import { cleanupMockCatalog, provisionMockCatalog, sseFrame } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
 const registerCase = createCaseAdder(cases)
 
 registerCase({
-  id: 'session.attachment_missing_session',
-  level: 'L1',
-  title: '私有 Blob 不因上传成功而可从不存在的会话访问',
-  docs: '无 Daemon：上传 PNG 至 READY，使用真实 blobId 和未分配的 sessionId 请求下载签名、预览签名及同源流，均返回 404 not_found。',
-  async run(ctx) {
-    const upload = await uploadPng(ctx)
-    const session = `/api/harness/sessions/${cid()}`
-    await expectAttachmentNotFound(ctx, session, upload.blobId)
-  },
-})
-
-registerCase({
   id: 'session.attachment_sign_and_stream',
   level: 'L1',
-  requires: ['tools'],
-  title: '会话附件持有关系、下载签名与同源流',
-  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话；验证下载签名、预览签名和同源流读取，无持有关系或非空间成员访问时三个入口均返回 404。仅使用未配置的 seed Provider。',
+  requires: ['host-mock', 'tools'],
+  title: '会话图片读取后的持有关系、下载签名、预览签名与同源流',
+  docs: '把 TINY_PNG 写入 DAEMON_ENV_ROOT，用本机 OpenAI SSE mock（声明 IMAGE 输入）触发一次 read 读取该图片，按需批准 WAITING_APPROVAL 后从工具结果取得 blobId；验证下载签名逐字节一致、预览签名返回 WebP、同源流返回 PNG，并验证非成员、无持有关系的会话及未分配的会话 ID 访问三个入口均返回 404 not_found。',
   async run(ctx) {
-    const environment = (await listEnvironments(ctx)).find((candidate) => candidate.status === 'READY')
-    assert(environment, 'session attachment requires a READY Environment')
-    assert(
-      typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
-      'READY Environment must expose an absolute homeDirectory for cwd validation',
-    )
-    const agents = listResults((await ctx.call('GET', '/api/platform/agents')).json)
-    const agent = agents.find((candidate) => candidate.name === 'default-assistant' && candidate.driver === 'builtin')
-    const models = listResults((await ctx.call('GET', '/api/platform/models')).json)
-    const model = models.find((candidate) => candidate.id === agent?.defaultModelId && candidate.type === 'MODEL')
-    const providers = listResults((await ctx.call('GET', '/api/platform/providers')).json)
-    const provider = providers.find((candidate) => candidate.name === model?.providerName)
-    assert(provider?.credential?.configured === false && !provider.baseUrl,
-      'session attachment requires an unconfigured seed Provider')
+    const envRoot = process.env.DAEMON_ENV_ROOT
+    assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
+    const resolvedEnvRoot = path.resolve(envRoot)
+    const suffix = cid().slice(0, 8)
+    const fixturePath = path.resolve(resolvedEnvRoot, `e2e-attachment-${suffix}.png`)
+    assert(path.isAbsolute(fixturePath), `fixture path must be absolute: ${fixturePath}`)
 
-    const spaceId = await ctx.createSpace(`e2e-attachment-${cid().slice(0, 8)}`)
-    const placement = { environmentId: environment.id, cwd: environment.homeDirectory, agentId: agent.id }
-    const upload = await uploadPng(ctx)
-    let held
-    let unrelated
+    const marker = `SESSION-ATTACHMENT-${suffix}`
+    const finalText = `E2E_SESSION_ATTACHMENT_READ ${suffix}`
+    const mock = new ReadImageMock({ marker, filePath: fixturePath, finalText })
+    const catalog = {}
+    let spaceId = null
+    let held = null
+    let unrelated = null
+    let threadId = null
+    let activeTurnId = null
+    let primaryError = null
+
     try {
+      writeFileSync(fixturePath, TINY_PNG)
+      const environment = (await listEnvironments(ctx)).find(
+        (candidate) =>
+          candidate.status === 'READY' && (!ctx.daemonEnv || candidate.name === ctx.daemonEnv),
+      )
+      assert(environment, 'session attachment requires a READY Environment')
+
+      await provisionMockCatalog(ctx, catalog, mock, {
+        name: `attachment-${suffix}`,
+        systemPrompt: 'Read the requested image file with the read tool, then confirm.',
+        tools: ['read'],
+        outputLimit: 256,
+        abilities: { inputModalities: ['TEXT', 'IMAGE'] },
+      })
+
+      spaceId = await ctx.createSpace(`e2e-attachment-${suffix}`)
+      const placement = {
+        environmentId: environment.id,
+        cwd: resolvedEnvRoot,
+        agentId: catalog.agent.id,
+      }
       held = await createChatSpaceSession(ctx, spaceId, {
         ...placement,
         idempotencyKey: cid(),
         title: 'Image attachment',
-        contents: [{ type: 'TEXT', text: 'Image attachment.' }, { type: 'ATTACHMENT', uploadId: upload.id }],
+        contents: null,
       })
+      threadId = String(held.threadId)
+      const emptyThread = await getThreadSnapshot(ctx, threadId)
+      const startReceipt = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: emptyThread.thread.headEntryId,
+        agentId: catalog.agent.id,
+        contents: [{ type: 'TEXT', text: marker }],
+      })
+      activeTurnId = startReceipt.turnId
+
+      const finalThread = await waitForQuiescentAllowingTool(ctx, threadId, 'read', {
+        timeoutMs: 60_000,
+        intervalMs: 200,
+      })
+      assert(finalThread.status === 'IDLE', JSON.stringify(finalThread))
+
+      const snapshot = await getThreadSnapshot(ctx, threadId)
+      const entries = snapshot.entries || []
+      assert(
+        !entries.some((entry) => String(entry?.entryType || '').toUpperCase() === 'ASSISTANT_ERROR'),
+        `unexpected ASSISTANT_ERROR during image read: ${JSON.stringify(entries)}`,
+      )
+      const { blobId } = requireReadImageResource(entries)
       const session = `/api/harness/sessions/${held.sessionId}`
+
       for (const operation of ['download-url', 'preview-url']) {
-        const { json: signed } = await ctx.call('POST', `${session}/blobs/${upload.blobId}/${operation}`)
-        assert(signed.method === 'GET' && /^https?:\/\//.test(signed.url) && signed.headers, `invalid ${operation} signing response`)
-        const response = await fetch(signed.url, { headers: signed.headers, signal: AbortSignal.timeout(15_000) })
+        const { json: signed } = await ctx.call('POST', `${session}/blobs/${blobId}/${operation}`)
+        assert(
+          signed.method === 'GET' && /^https?:\/\//.test(signed.url) && signed.headers,
+          `invalid ${operation} signing response`,
+        )
+        const response = await fetch(signed.url, {
+          headers: signed.headers,
+          signal: AbortSignal.timeout(15_000),
+        })
         assert(response.ok, `signed ${operation} returned HTTP ${response.status}`)
         const bytes = Buffer.from(await response.arrayBuffer())
-        if (operation === 'download-url') assert(bytes.equals(TINY_PNG), 'signed download differs from uploaded PNG')
-        else assert(
-          response.headers.get('content-type')?.startsWith('image/')
-            && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP',
-          'signed preview did not return a WebP image',
-        )
+        if (operation === 'download-url') {
+          assert(bytes.equals(TINY_PNG), 'signed download differs from read PNG')
+        } else {
+          assert(
+            response.headers.get('content-type')?.startsWith('image/')
+              && bytes.toString('latin1', 0, 4) === 'RIFF'
+              && bytes.toString('latin1', 8, 12) === 'WEBP',
+            'signed preview did not return a WebP image',
+          )
+        }
       }
-      const stream = await ctx.call('GET', `${session}/resources/${upload.blobId}`)
-      assert(stream.status === 200 && stream.headers.get('content-type') === 'image/png' && stream.text.startsWith('\uFFFDPNG'),
-        'same-origin stream did not return the PNG')
 
-      await expectAttachmentNotFound(await ctx.createUser(), session, upload.blobId)
+      const stream = await ctx.call('GET', `${session}/resources/${blobId}`)
+      assert(
+        stream.status === 200
+          && stream.headers.get('content-type') === 'image/png'
+          && stream.text.startsWith('\uFFFDPNG'),
+        'same-origin stream did not return the PNG',
+      )
+
+      await expectAttachmentNotFound(await ctx.createUser(), session, blobId)
       unrelated = await createChatSpaceSession(ctx, spaceId, {
-        ...placement, idempotencyKey: cid(), title: 'No attachment',
+        ...placement,
+        idempotencyKey: cid(),
+        title: 'No attachment',
+        contents: null,
       })
-      await expectAttachmentNotFound(ctx, `/api/harness/sessions/${unrelated.sessionId}`, upload.blobId)
+      await expectAttachmentNotFound(ctx, `/api/harness/sessions/${unrelated.sessionId}`, blobId)
+      await expectAttachmentNotFound(ctx, `/api/harness/sessions/${cid()}`, blobId)
+    } catch (error) {
+      primaryError = error
     } finally {
-      if (unrelated) await deleteChatSpaceSession(ctx, spaceId, unrelated.sessionId)
-      if (held) await deleteChatSpaceSession(ctx, spaceId, held.sessionId)
+      rmSync(fixturePath, { force: true })
+      if (unrelated) {
+        try {
+          await deleteChatSpaceSession(ctx, spaceId, unrelated.sessionId)
+        } catch (error) {
+          primaryError ??= error
+        }
+      }
+      const cleanupError = await cleanupMockCatalog(ctx, catalog, {
+        spaceId,
+        sessionId: held?.sessionId,
+        threadId,
+        turnId: activeTurnId,
+      })
+      primaryError ??= cleanupError
     }
+    if (primaryError != null) throw primaryError
   },
 })
 
 async function expectAttachmentNotFound(ctx, session, blobId) {
   for (const operation of ['download-url', 'preview-url']) {
-    await expectHttpError(() => ctx.call('POST', `${session}/blobs/${blobId}/${operation}`),
-      { status: 404, code: 'not_found' })
+    await expectHttpError(() => ctx.call('POST', `${session}/blobs/${blobId}/${operation}`), {
+      status: 404,
+      code: 'not_found',
+    })
   }
-  await expectHttpError(() => ctx.call('GET', `${session}/resources/${blobId}`),
-    { status: 404, code: 'not_found' })
+  await expectHttpError(() => ctx.call('GET', `${session}/resources/${blobId}`), {
+    status: 404,
+    code: 'not_found',
+  })
+}
+
+/** 监听 127.0.0.1 的 OpenAI SSE mock：首轮返回一次 read 工具调用，收到结果后返回终态文本。 */
+class ReadImageMock {
+  constructor({ marker, filePath, finalText }) {
+    this.marker = marker
+    this.filePath = filePath
+    this.finalText = finalText
+    this.requests = []
+    this.sockets = new Set()
+    this.server = createServer((request, response) => {
+      void this.handle(request, response)
+    })
+    this.server.on('connection', (socket) => {
+      this.sockets.add(socket)
+      socket.once('close', () => this.sockets.delete(socket))
+    })
+    this.listening = false
+    this.base = null
+    this.toolCallSent = false
+  }
+
+  async start() {
+    await new Promise((resolve, reject) => {
+      this.server.once('error', reject)
+      this.server.listen(0, '127.0.0.1', () => {
+        this.server.removeListener('error', reject)
+        resolve()
+      })
+    })
+    const address = this.server.address()
+    assert(address && typeof address === 'object', 'mock server did not bind an address')
+    this.base = `http://127.0.0.1:${address.port}`
+    this.listening = true
+  }
+
+  baseUrl(suffix = '') {
+    assert(this.base, 'mock server is not started')
+    return `${this.base}${suffix}`
+  }
+
+  async handle(request, response) {
+    if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
+      response.writeHead(request.method === 'POST' ? 404 : 405, { Connection: 'close' })
+      response.end()
+      return
+    }
+    const body = JSON.parse(await readRequestBody(request))
+    const messages = JSON.stringify(body.messages || [])
+    const record = { index: this.requests.length + 1, body, outcome: null }
+    this.requests.push(record)
+    if (!messages.includes(this.marker)) {
+      record.outcome = 'unexpected-request'
+      response.writeHead(400, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: 'expected E2E marker in messages' } }))
+      return
+    }
+    if (!this.toolCallSent) {
+      this.toolCallSent = true
+      record.outcome = 'tool-call'
+      this.sendToolCall(response, body, record.index)
+      return
+    }
+    record.outcome = 'final'
+    this.sendText(response, body, this.finalText, record.index)
+  }
+
+  sendToolCall(response, body, requestIndex) {
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    })
+    response.write(
+      sseFrame({
+        id: `e2e-read-${requestIndex}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        choices: [
+          {
+            index: 0,
+            delta: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call_${requestIndex}`,
+                  type: 'function',
+                  function: {
+                    name: 'read',
+                    arguments: JSON.stringify({ path: this.filePath }),
+                  },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      }),
+    )
+    response.write(
+      sseFrame({
+        id: `e2e-read-final-${requestIndex}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      }),
+    )
+    response.write(
+      sseFrame({
+        id: `e2e-read-usage-${requestIndex}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+        },
+      }),
+    )
+    response.end('data: [DONE]\n\n')
+  }
+
+  sendText(response, body, text, requestIndex) {
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    })
+    response.write(
+      sseFrame({
+        id: `e2e-read-done-${requestIndex}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }],
+      }),
+    )
+    response.write(
+      sseFrame({
+        id: `e2e-read-done-final-${requestIndex}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      }),
+    )
+    response.write(
+      sseFrame({
+        id: `e2e-read-done-usage-${requestIndex}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+        },
+      }),
+    )
+    response.end('data: [DONE]\n\n')
+  }
+
+  async close() {
+    for (const socket of this.sockets) socket.destroy()
+    this.sockets.clear()
+    if (!this.listening) return
+    await new Promise((resolve, reject) => {
+      this.server.close((error) => (error ? reject(error) : resolve()))
+    })
+    this.listening = false
+  }
+}
+
+async function readRequestBody(request) {
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  return Buffer.concat(chunks).toString('utf8')
 }

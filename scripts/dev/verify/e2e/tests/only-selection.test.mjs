@@ -79,11 +79,11 @@ node() {
 
 test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selection', () => {
   // 显式选择必须收窄两个矩阵，不能运行未请求的 UI 用例。
-  const mixed = runEntry(['--ui', '--only', 'session.attachment_missing_session', '--only', 'ui.chat-space.smoke'])
+  const mixed = runEntry(['--ui', '--only', 'session.attachment_sign_and_stream', '--only', 'ui.chat-space.smoke'])
   assert.equal(mixed.status, 0, mixed.stderr)
-  assert.deepEqual(mixed.api.slice(-4), ['--only', 'session.attachment_missing_session', '--only', 'ui.chat-space.smoke'])
+  assert.deepEqual(mixed.api.slice(-4), ['--only', 'session.attachment_sign_and_stream', '--only', 'ui.chat-space.smoke'])
   assert.deepEqual(mixed.ui.slice(-2), ['--only', 'ui.chat-space.smoke'])
-  assert.ok(!mixed.ui.includes('session.attachment_missing_session'))
+  assert.ok(!mixed.ui.includes('session.attachment_sign_and_stream'))
   assert.ok(!mixed.api.includes('--ui-only'))
 
   const ui = runEntry(['--ui', '--only', 'ui.agents.page_loads'])
@@ -91,7 +91,7 @@ test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selec
   assert.deepEqual(ui.api.slice(-3), ['--only', 'ui.agents.page_loads', '--ui-only'])
   assert.deepEqual(ui.ui.slice(-2), ['--only', 'ui.agents.page_loads'])
 
-  const api = runEntry(['--ui', '--only', 'session.attachment_missing_session'])
+  const api = runEntry(['--ui', '--only', 'session.attachment_sign_and_stream'])
   assert.equal(api.status, 0, api.stderr)
   assert.equal(api.ui, null)
 
@@ -218,7 +218,7 @@ test('API runner permits an empty selection only for explicitly selected UI case
   }
   // 混选时即使另一个 API ID 有效，也不能静默忽略拼错的 ID。
   const mixed = spawnSync(process.execPath, [
-    runner, '--only', 'session.attachment_missing_session', '--only', 'not-an-api-case', '--only', 'ui.agents.page_loads',
+    runner, '--only', 'session.attachment_sign_and_stream', '--only', 'not-an-api-case', '--only', 'ui.agents.page_loads',
   ], { encoding: 'utf8' })
   assert.notEqual(mixed.status, 0)
   assert.match(mixed.stderr, /unknown API case id: not-an-api-case/)

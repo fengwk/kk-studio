@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { ALL_CASES, caseEnabled, getCase, parseArgs as parseApiArgs } from '../run-matrix.mjs'
@@ -80,7 +81,7 @@ test('真实图片用例仅注册给 seed 声明 IMAGE 输入的模型', () => {
   assert.deepEqual(imageCases.map((entry) => entry.id), expectedIds)
   for (const entry of imageCases) {
     assert.equal(entry.level, 'L2')
-    assert.deepEqual([...entry.requires].sort(), ['real', 'storage'])
+    assert.deepEqual([...entry.requires].sort(), ['real', 'storage', 'tools'])
   }
 })
 
@@ -140,6 +141,16 @@ test('real selection narrows API inventory and uses the same model in UI, preser
     assert.deepEqual(select(...flags), [`real.reasoning_levels.${def.idSuffix}`, 'real.stop_partial_continue', `real.text_cache.${def.idSuffix}`])
   }
   assert.deepEqual(select('--with-tools', '--with-storage'), [])
+  assert.deepEqual(
+    select('--real', '--with-storage'),
+    [
+      ...REAL_MODEL_DEFINITIONS.flatMap((def) => [
+        `real.reasoning_levels.${def.idSuffix}`,
+        `real.text_cache.${def.idSuffix}`,
+      ]),
+      'real.stop_partial_continue',
+    ].sort(),
+  )
   assert.equal(parseUiArgs([]).real, false)
   assert.equal(parseUiArgs(['--real']).realModel, MINIMAX_ANTHROPIC_M3)
   assert.deepEqual(select('--real', ...optIns), [...REAL_MODEL_DEFINITIONS.flatMap(expectedModelIds), ...sharedRealIds].sort())
@@ -182,8 +193,128 @@ test('every real case sends all required Agent fields', async () => {
         assert.deepEqual(body.launchArgs, [])
       }
       if (id === 'real.task_delegation') assert.deepEqual(created[1].subagentIds, [childId])
+      if (id.startsWith('real.image_input.')) assert.deepEqual(created[0].tools, ['read'])
     }
   }
+})
+
+test('real.image_input reads RED_PNG via read tool, approves WAITING_APPROVAL, and requires a succeeded image tool_result', async (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'e2e-real-image-'))
+  const previousRoot = process.env.DAEMON_ENV_ROOT
+  process.env.DAEMON_ENV_ROOT = directory
+  t.after(() => {
+    if (previousRoot === undefined) delete process.env.DAEMON_ENV_ROOT
+    else process.env.DAEMON_ENV_ROOT = previousRoot
+    rmSync(directory, { recursive: true, force: true })
+  })
+
+  const runWithToolResult = async (toolResult) => {
+    const modelId = '00000000-0000-4000-8000-00000000a001'
+    const envId = '00000000-0000-4000-8000-000000001001'
+    const agentId = '00000000-0000-4000-8000-000000002001'
+    const spaceId = '00000000-0000-4000-8000-000000003001'
+    const sessionId = '00000000-0000-4000-8000-000000004001'
+    const threadId = '00000000-0000-4000-8000-000000005001'
+    const entryId = '00000000-0000-4000-8000-000000006001'
+    const commandId = '00000000-0000-4000-8000-000000007001'
+    const turnId = '00000000-0000-4000-8000-000000008001'
+    const invId = '00000000-0000-4000-8000-000000009001'
+    let approved = false
+    let sessionBody = null
+    let writtenPngSize = 0
+    const usage = {
+      inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0,
+      cacheWriteByTtl: null, reasoningTokens: null, providerTotalTokens: null,
+    }
+    const handle = async (method, route, body) => {
+      if (route === '/api/platform/providers') {
+        return { status: 200, json: [{ name: 'minimax-anthropic', providerType: 'anthropic', baseUrl: 'https://provider.invalid', credential: { configured: true } }] }
+      }
+      if (route === '/api/platform/models') {
+        return { status: 200, json: [{ id: modelId, name: 'MiniMax-M3', config: { abilities: { inputModalities: ['TEXT', 'IMAGE'] }, variants: [{ id: 'off' }, { id: 'minimal' }, { id: 'low' }, { id: 'medium' }, { id: 'high' }] } }] }
+      }
+      if (method === 'POST' && route === '/api/platform/agents') {
+        assert.deepEqual(body.tools, ['read'])
+        return { status: 201, json: { id: agentId, name: body.name, version: '0' } }
+      }
+      if (route === '/api/platform/agents') return { status: 200, json: [] }
+      if (route === '/api/platform/environments') {
+        return { status: 200, json: [{ id: envId, name: 'tool-e2e', status: 'READY', statusExpiresAt: null }] }
+      }
+      if (method === 'PUT' && route.startsWith(`/api/chat-spaces/${spaceId}/`)) return { status: 204, json: null }
+      if (method === 'POST' && route === `/api/chat-spaces/${spaceId}/sessions`) {
+        sessionBody = body
+        const pngs = readdirSync(directory).filter((name) => name.endsWith('.png'))
+        assert.equal(pngs.length, 1)
+        writtenPngSize = readFileSync(path.join(directory, pngs[0])).length
+        return { status: 200, json: { sessionId, threadId, initialCommandId: commandId, treeVersion: '1' } }
+      }
+      if (route === `/api/chat-spaces/${spaceId}/tree`) return { status: 200, json: { treeVersion: '1', groups: [], sessions: [] } }
+      if (route === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
+      if (method === 'DELETE') return { status: 204, json: null }
+      if (method === 'PUT' && route === `/api/harness/threads/${threadId}/tool-invocations/${invId}/approval`) {
+        assert.equal(body.turnId, turnId)
+        assert.equal(body.decision, 'ALLOW')
+        approved = true
+        return { status: 200, json: { id: invId, status: 'READY' } }
+      }
+      if (route === `/api/harness/threads/${threadId}`) {
+        if (!approved) {
+          return {
+            status: 200,
+            json: {
+              thread: { threadId, sessionId, headEntryId: entryId, parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, name: 'img', version: '0', executionControl: 'RUNNABLE', status: 'RUNNING' },
+              activeTurnId: turnId, activeAssistantOutput: null, queuedCommands: [],
+              toolInvocations: [{ id: invId, toolName: 'read', status: 'WAITING_APPROVAL' }],
+              entries: [],
+            },
+          }
+        }
+        return {
+          status: 200,
+          json: {
+            thread: { threadId, sessionId, headEntryId: entryId, parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, name: 'img', version: '1', executionControl: 'RUNNABLE', status: 'IDLE' },
+            activeTurnId: null, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [],
+            entries: [
+              ...(toolResult ? [{ entryId, entryType: 'MESSAGE', payload: { message: { role: 'TOOL', contents: [toolResult] } } }] : []),
+              { entryId, entryType: 'MESSAGE', payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'red' }] }, assistantMetadata: { usage } } },
+            ],
+          },
+        }
+      }
+      throw new Error(`unexpected ${method} ${route}`)
+    }
+    await getCase('real.image_input.minimax_anthropic').run({
+      daemonEnv: 'tool-e2e',
+      call: handle,
+      request: (route, { method = 'GET', body } = {}) => handle(method, route, body),
+      createSpace: async () => spaceId,
+      writeArtifact() {},
+    })
+    return { approved, sessionBody, writtenPngSize }
+  }
+
+  const validImageToolResult = {
+    type: 'tool_result', toolCallId: 'call_1', toolName: 'read', rendererKey: 'read',
+    error: false, detailsJson: '{}',
+    contents: [{ type: 'resource', blobId: '00000000-0000-4000-8000-00000000b001', name: 'red.png', totalBytes: null, totalLines: null, preview: null, imageTier: '720P' }],
+  }
+  const ok = await runWithToolResult(validImageToolResult)
+  assert.equal(ok.approved, true)
+  assert.ok(ok.writtenPngSize > 0)
+  assert.equal(ok.sessionBody.cwd, directory)
+  assert.equal(ok.sessionBody.contents.length, 1)
+  assert.equal(ok.sessionBody.contents[0].type, 'TEXT')
+  assert.equal(readdirSync(directory).length, 0)
+
+  await assert.rejects(
+    runWithToolResult({ ...validImageToolResult, error: true }),
+    /read tool_result/,
+  )
+  await assert.rejects(
+    runWithToolResult({ ...validImageToolResult, contents: [{ type: 'text', text: 'not an image' }] }),
+    /image resource/,
+  )
 })
 
 test('shared branch, stop and task use the UI-selected model when creating their first Agent', async () => {

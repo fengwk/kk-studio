@@ -2,21 +2,18 @@
 /**
  * Container API smoke against a running application, with an optional daemon-backed Chat Space Session check.
  *
- * Driven by `offline-workspace.sh --with-app` (or `--with-session`); reads `OFFLINE_TEST_APP_URL` and
- * `OFFLINE_TEST_IMAGE_FIXTURE`. The Session check is opt-in because it requires a READY daemon Environment.
+ * Driven by `offline-workspace.sh --with-app` (or `--with-session`); reads `OFFLINE_TEST_APP_URL`.
+ * The Session check is opt-in because it requires a READY daemon Environment.
  */
 
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { buildOfflineSessionRequest } from './offline-workspace-payload.mjs'
 import { createHttpClient } from '../e2e/lib/http.mjs'
 import { canonicalUuid } from '../e2e/lib/harness.mjs'
-
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 const sleep = (millis) => new Promise((resolve) => setTimeout(resolve, millis))
 
@@ -38,15 +35,6 @@ export function createClient(baseUrl) {
     },
   }
 }
-
-function header(headers, name) {
-  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase())
-  assert.ok(key !== undefined, `missing header ${name}`)
-  return headers[key]
-}
-
-/** Fetch a presigned or signed URL with the given init; resolves to the raw response. */
-const rawFetch = (url, init = {}) => fetch(url, { signal: AbortSignal.timeout(30_000), ...init })
 
 /**
  * Offline seed/smoke: initialize the opencli plugin through the unified plugin configuration and
@@ -84,51 +72,6 @@ export async function initializeOpencliPlugin(client) {
     await wait(100)
   }
   assert.fail('opencli plugin configuration did not converge to applied CONNECTED state')
-}
-
-/** Upload a Blob through a presigned PUT and verify the create-only guarantees. */
-export async function uploadBlob(client, image, fetchImpl = rawFetch) {
-  const sha256 = createHash('sha256').update(image).digest('hex')
-  const width = image.readUInt32BE(16)
-  const height = image.readUInt32BE(20)
-  const reservation = await client.jsonCall('POST', '/api/platform/storage/uploads', {
-    filename: 'tiny.png',
-    mediaType: 'image/png',
-    originalWidth: width,
-    originalHeight: height,
-    storedWidth: width,
-    storedHeight: height,
-    sizeBytes: String(image.length),
-    sha256,
-  })
-  assert.ok(!('bucket' in reservation) && !('key' in reservation))
-  assert.equal(reservation.type, 'PENDING')
-  assert.ok(!('blobId' in reservation))
-  assert.equal(typeof reservation.expiresAt, 'number')
-  assert.match(reservation.id, UUID_V4)
-  const put = reservation.presignedPut
-  assert.equal(header(put.headers, 'if-none-match'), '*')
-  assert.equal(header(put.headers, 'x-amz-checksum-sha256'), Buffer.from(sha256, 'hex').toString('base64'))
-  const upload = (body) => fetchImpl(put.url, { method: put.method, headers: put.headers ?? {}, body })
-  assert.equal((await upload(image)).status, 200)
-
-  // 同内容重放验证 create-only；不同内容重放同时受 create-only 与 checksum 保护。
-  const duplicate = await upload(image)
-  assert.ok([409, 412].includes(duplicate.status), `create-only presigned PUT unexpectedly accepted a duplicate: ${duplicate.status}`)
-  const replacement = Buffer.concat([Buffer.from([image[0] ^ 0xff]), image.subarray(1)])
-  const overwrite = await upload(replacement)
-  assert.ok(
-    [400, 409, 412].includes(overwrite.status),
-    `create-only presigned PUT unexpectedly overwrote original: ${overwrite.status}`,
-  )
-
-  const completed = await client.jsonCall('POST', `/api/platform/storage/uploads/${reservation.id}/complete`)
-  assert.equal(completed.id, reservation.id)
-  assert.equal(completed.type, 'READY')
-  assert.ok(!('presignedPut' in completed))
-  assert.equal(typeof completed.expiresAt, 'number')
-  assert.match(completed.blobId, UUID_V4)
-  return completed
 }
 
 /** The stack starts with an empty catalog, so the smoke creates a stub provider/model/agent. */
@@ -272,11 +215,10 @@ export async function createChatSpace({ jsonCall }) {
   return space
 }
 
-export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
+export async function runSmoke({ baseUrl, withSession = false }) {
   const client = createClient(baseUrl)
   const { jsonCall } = client
   await client.login('kkstudio', 'kkstudio')
-  const image = readFileSync(imageFixture)
   const identity = await jsonCall('GET', '/api/auth/me')
   assert.equal(identity?.username, 'kkstudio')
   assert.equal(identity.role, 'ADMIN')
@@ -287,7 +229,6 @@ export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
   const space = await createChatSpace(client)
   const tree = await jsonCall('GET', `/api/chat-spaces/${space.id}/tree`)
   assert.ok(Array.isArray(tree.groups) && Array.isArray(tree.sessions), JSON.stringify(tree))
-  await uploadBlob(client, image)
   await initializeOpencliPlugin(client)
 
   await runChatSpaceSessionSmoke(client, {
@@ -301,7 +242,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     await runSmoke({
       baseUrl: process.env.OFFLINE_TEST_APP_URL,
-      imageFixture: process.env.OFFLINE_TEST_IMAGE_FIXTURE,
       withSession: process.argv.includes('--with-session'),
     })
   } catch (error) {

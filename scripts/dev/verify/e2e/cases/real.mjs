@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import {
   assert,
@@ -18,14 +18,15 @@ import {
   getThread,
   getThreadSnapshot,
   listEnvironments,
+  requireReadImageResource,
   snapshotEntries,
   stopThread,
   threadParentIdOf,
   submitTurn,
   waitForModelContentDeltaAfterEventSubscribed,
+  waitForQuiescentAllowingTool,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
-import { uploadPng } from '../lib/image-attachment.mjs'
 import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import { createCaseAdder, findCase } from '../lib/registry.mjs'
 import {
@@ -896,8 +897,8 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
     modelIdSuffix: def.idSuffix,
     level: 'L2',
     title: `${def.title} 真实图片输入`,
-    requires: ['real', 'storage'],
-    docs: `向 ${def.modelName}（${def.variant}）发送纯红 PNG 的 USER_MESSAGE 附件，要求用一个英文单词回答颜色；断言无 ASSISTANT_ERROR、回复含 red、七字段用量完整，并记录脱敏结果`,
+    requires: ['real', 'tools', 'storage'],
+    docs: `把纯红 PNG 写入 DAEMON_ENV_ROOT，创建开启 read 工具的临时 Agent，让 ${def.modelName}（${def.variant}）调用 read 读图并用一个英文单词回答颜色；断言 read 成功且结果含图片、无 ASSISTANT_ERROR、回复含 red、七字段用量完整，并记录脱敏结果`,
     async run(ctx) {
       const { modelName, variant, model } = await resolveRealModel(ctx, def)
       assert(model.config?.abilities?.inputModalities?.includes('IMAGE'), `${modelName} must declare IMAGE input`)
@@ -905,41 +906,56 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
       let agent = null
       let space = null
       let sessionId = null
+      let fixturePath = null
       try {
         agent = (await ctx.call('POST', '/api/platform/agents', {
           name,
           description: `Temporary image input agent for ${def.title}.`,
-          systemPrompt: 'Answer the user directly without calling tools.',
+          systemPrompt: 'Call the read tool on the requested image path, then reply with exactly one English word naming its color.',
           driver: 'builtin',
           defaultModelId: model.id,
           variant,
-          tools: [],
+          tools: ['read'],
           skillIds: [],
           useProjectSkills: false,
           subagentIds: [],
           launchArgs: [],
         })).json
+        const envRoot = process.env.DAEMON_ENV_ROOT
+        assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
+        const resolvedEnvRoot = path.resolve(envRoot)
+        fixturePath = path.resolve(resolvedEnvRoot, `${name}.png`)
+        assert(path.isAbsolute(fixturePath), `fixture path must be absolute: ${fixturePath}`)
+        writeFileSync(fixturePath, RED_PNG)
         space = { id: await ctx.createSpace(name) }
-        const message = [{ type: 'TEXT', text: 'What color is the image? Reply with exactly one English word.' }]
-        const upload = await uploadPng(ctx, RED_PNG, 'red.png')
-        message.push({ type: 'ATTACHMENT', uploadId: upload.id })
+        const message = [{
+          type: 'TEXT',
+          text: `Use the read tool with ${JSON.stringify({ path: fixturePath })} to inspect the image. What color is the image? Reply with exactly one English word.`,
+        }]
         const environments = await listEnvironments(ctx)
-        const environment = environments.find((candidate) => candidate.status === 'READY')
+        const environment = environments.find(
+          (candidate) =>
+            candidate.status === 'READY' && (!ctx.daemonEnv || candidate.name === ctx.daemonEnv),
+        )
         assert(environment, 'ChatSpace image session requires a READY Environment')
         const created = await createChatSpaceSession(ctx, space.id, {
           idempotencyKey: cid(),
           title: name,
           environmentId: environment.id,
-          cwd: '/',
+          cwd: resolvedEnvRoot,
           agentId: agent.id,
           contents: message,
         })
         sessionId = created.sessionId
         const threadId = String(created.threadId)
-        const thread = await waitForQuiescentThread(ctx, threadId, { timeoutMs: 180_000, intervalMs: 500 })
+        const thread = await waitForQuiescentAllowingTool(ctx, threadId, 'read', {
+          timeoutMs: 180_000,
+          intervalMs: 500,
+        })
         assert(thread.status === 'IDLE', `image input thread not IDLE: ${thread.status}`)
         const { entries } = await getThreadSnapshot(ctx, threadId)
         assert(!entries.some((entry) => entryType(entry) === 'ASSISTANT_ERROR'), 'unexpected ASSISTANT_ERROR for image input')
+        requireReadImageResource(entries)
         const assistant = normalAssistantEntries(entries).at(-1)
         assert(assistant && /\bred\b/i.test(messageText(assistant)), 'expected assistant reply to contain red')
         const usage = parseEntryPayload(assistant).assistantMetadata?.usage
@@ -952,6 +968,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           usage: { inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, cacheWriteByTtl, providerTotalTokens },
         }, 2))
       } finally {
+        if (fixturePath) rmSync(fixturePath, { force: true })
         await cleanupChatSpaceSession(ctx, space?.id, sessionId)
         await cleanupAgent(ctx, agent)
       }
