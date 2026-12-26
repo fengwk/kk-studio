@@ -2,7 +2,7 @@
 
 一条命令在本机拉起可用的 Studio：[compose.yaml](compose.yaml) 里的 `app` 由
 [Dockerfile](Dockerfile) 构建成 Spring Boot Fat JAR 镜像，同时服务 UI、API 和 SPA
-fallback；`postgres` 保存全部 durable 数据；`minio` 提供 S3 兼容对象存储，`minio-init`
+fallback；`postgres` 保存关系数据；`minio` 提供 S3 兼容对象存储，`minio-init`
 创建私有 bucket；Environment Daemon 独立安装。
 
 创建会话需要可用的 Agent、已就绪的执行环境和该机器上已有的工作目录。如果没有可用的共享环境，先在目标机器上安装 [Environment Daemon](../../docs/operations/environment-daemon.md)。Daemon 以启动账号的权限操作真实文件，工作目录不是沙箱。
@@ -20,7 +20,7 @@ MinIO 镜像的平台限制与源码许可见
 
 ## 启动并验证
 
-以下命令均在仓库根目录执行。
+以下命令均在仓库根目录执行，宿主侧示例使用默认地址和端口；改过映射时同步调整浏览器地址、`curl` 和监听检查。
 
 ```bash
 docker compose -f deploy/local/compose.yaml up -d --build --wait
@@ -39,7 +39,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 curl -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-浏览器访问 <http://localhost:8080/>。新库没有 Provider、模型或 Agent。登录后按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境，再进入协作空间新建会话。
+浏览器访问 <http://127.0.0.1:8080/>。主站和 IDE 使用 HTTP 时必须同主机、不同端口，`localhost` 与 `127.0.0.1` 不能混用。新库没有 Provider、模型或 Agent。登录后按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境，再进入协作空间新建会话。
 
 查看状态与日志：
 
@@ -54,10 +54,10 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 
 | 资源 | 地址 |
 | --- | --- |
-| Web UI | <http://localhost:8080/> |
+| Web UI | <http://127.0.0.1:8080/> |
 | 独立 IDE Origin | <http://127.0.0.1:8081/>（映射到容器内 `8080`） |
-| Catalog API | <http://localhost:8080/api/platform/providers> 等 |
-| Health | <http://localhost:8080/actuator/health> |
+| Catalog API | <http://127.0.0.1:8080/api/platform/providers> 等 |
+| Health | <http://127.0.0.1:8080/actuator/health> |
 | PostgreSQL | `jdbc:postgresql://localhost:5432/kk_studio`（用户 / 密码 `kk_studio`） |
 | MinIO S3 API | <http://localhost:9000> |
 
@@ -70,10 +70,10 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
-| `KK_STUDIO_APP_HOST` | `127.0.0.1` | app 宿主绑定地址 |
+| `KK_STUDIO_APP_HOST` | `127.0.0.1` | 主站与 IDE 共用的宿主绑定地址 |
 | `KK_STUDIO_APP_PORT` | `8080` | app 主站宿主端口（映射到容器内 `8080`；改它不会影响镜像 HEALTHCHECK） |
 | `KK_STUDIO_IDE_PORT` | `8081` | 独立 IDE 宿主端口（同样映射到容器内 `8080`） |
-| `KK_STUDIO_IDE_ORIGIN` | `http://127.0.0.1:8081` | 广告给浏览器的独立 IDE Origin（局域网访问时改为宿主局域网 IP + IDE 端口） |
+| `KK_STUDIO_IDE_ORIGIN` | `http://127.0.0.1:8081` | 浏览器使用的 IDE Origin；未显式设置时端口跟随 `KK_STUDIO_IDE_PORT`，主机固定为 `127.0.0.1` |
 | `KK_STUDIO_PG_HOST` / `KK_STUDIO_PG_PORT` | `127.0.0.1` / `5432` | PostgreSQL 宿主绑定地址与端口 |
 | `KK_STUDIO_PG_DATABASE` / `KK_STUDIO_PG_USER` / `KK_STUDIO_PG_PASSWORD` | `kk_studio` | 初始数据库名、用户名与密码；disposable 本地值 |
 | `KK_STUDIO_S3_HOST` / `KK_STUDIO_S3_PORT` | `127.0.0.1` / `9000` | MinIO 宿主绑定地址与端口 |
@@ -87,7 +87,7 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 
 把宿主绑定改成 `0.0.0.0` 等非 loopback 地址时，必须同时覆盖上面所有 PostgreSQL 与 MinIO
 凭据，并把 `KK_STUDIO_S3_PUBLIC_HOST` 设为浏览器实际可访问的主机名或 IP：预签名 URL 不会
-使用不可路由的绑定地址。`dev` 会加载公开测试账号，只能用于隔离的开发环境；面向局域网或公网部署时，请使用 `prod`、独立的新库和 TLS，见[部署与运行](../../docs/operations/deployment.md)。
+使用不可路由的绑定地址。`dev` 会加载公开测试账号，只能用于隔离的开发环境；面向局域网或公网部署时，请使用 `prod`、独立的新库和 TLS。本地 Compose 不传入首次管理员密码，仅切换 profile 不能完成生产初始化，见[部署与运行](../../docs/operations/deployment.md)。
 
 ## 数据与 Flyway
 
@@ -103,7 +103,7 @@ PostgreSQL 是唯一 durable 数据库。空库由 `app` 在 `dev` profile 下�
 
 ## 更新与数据保护
 
-更新前保存数据库、对象存储和运行配置，确认待运行镜像与 schema 兼容。
+更新前先停止写入，备份数据库、对象存储、退出确认卷和运行配置，确认待运行镜像与 schema 兼容。
 使用同一 Compose project 重新构建并启动 App：
 
 ```bash
@@ -127,11 +127,11 @@ docker compose -f deploy/local/compose.yaml down -v
 
 `down -v` 没有额外确认提示，会同时删除数据库与对象存储数据；没有独立备份就无法恢复。
 它不是升级或连接排错的默认步骤。下次启动从空数据重新执行 Flyway 与 bucket 初始化。
-确认没有残留监听（按当前配置的宿主端口核对，默认 8080/5432/9000）：
+确认没有残留监听（按当前配置的宿主端口核对，Linux 默认 8080/8081/5432/9000）：
 
 ```bash
 docker compose -f deploy/local/compose.yaml ps -a
-ss -ltnp | grep -E ':8080|:5432|:9000' || true
+ss -ltnp '( sport = :8080 or sport = :8081 or sport = :5432 or sport = :9000 )'
 ```
 
 ## 常见问题
@@ -139,9 +139,9 @@ ss -ltnp | grep -E ':8080|:5432|:9000' || true
 | 现象 | 处理 |
 | --- | --- |
 | `--wait` 超时，`app` 一直 unhealthy | 先看 `docker compose -f deploy/local/compose.yaml logs app postgres`；确认 PostgreSQL health 通过后再看 `/actuator/health` |
-| 宿主端口被占用 | 用 `KK_STUDIO_APP_PORT` / `KK_STUDIO_PG_PORT` / `KK_STUDIO_S3_PORT` 改映射，避免影响其它栈 |
+| 宿主端口被占用 | 用 `KK_STUDIO_APP_PORT` / `KK_STUDIO_IDE_PORT` / `KK_STUDIO_PG_PORT` / `KK_STUDIO_S3_PORT` 改映射，避免影响其它栈 |
 | 浏览器里图片或附件加载失败 | 检查 `KK_STUDIO_S3_PUBLIC_HOST` 是否可从浏览器访问，预签名 URL 使用该主机名 |
 | 改过 PostgreSQL 配置后连接失败 | 先看 `ps` 与 `logs postgres app`。`KK_STUDIO_PG_HOST/PORT` 仅改宿主映射；`DATABASE/USER/PASSWORD` 是空卷初始化值，不会修改已有数据库。先恢复匹配旧卷的连接配置；确需改库名、角色或密码时，由数据所有者按 PostgreSQL 管理流程处理，不用 `down -v` 排错 |
 | 需要真实 Provider 的 E2E | 不在本栈执行；从宿主运行 `./scripts/dev/verify/e2e/run.sh --real`，见[测试、E2E 与 CI](../../docs/dev/testing-and-ci.md) |
 
-隔离的 存储与会话 测试栈见 [deploy/test](../test/README.md)。
+隔离的存储与会话测试栈见 [deploy/test](../test/README.md)。

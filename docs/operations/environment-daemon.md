@@ -61,15 +61,16 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
 ### 安装器安全契约
 
 - 通过 HTTPS 或回环 HTTP 访问 Studio 时，命令使用页面 origin；通过非回环 HTTP 访问时弹窗仅生成本机 `http://localhost:<port>` 命令，直接以非回环 HTTP 请求安装脚本会返回拒装提示。
-- 绑定码仅经进程环境变量 `KK_STUDIO_BIND_CODE` 传入官方安装器，再由安装器经 stdin 交给 `kk-cli daemon bind`，不进入 URL、命令行参数或脚本正文。若网关另有登录拦截，须放行安装/卸载脚本 `GET` 与 `POST /api/daemon/bind`。
+- **复制的命令含有绑定码**，不要转发、录屏或写入共享终端历史。命令通过环境变量 `KK_STUDIO_BIND_CODE` 传给安装器，再经 stdin 交给 `kk-cli daemon bind`，不进入下载 URL、`kk-cli` 参数或下载的脚本正文。网关须放行 `GET /api/platform/environments/{environmentId}/install-script`、同目录的 `uninstall-script` 和 `POST /api/daemon/bind`。
 - 新卡目录不存在时，`daemon bind` 自行取得外层锁并创建卡片目录。已有卡片由安装器先取得外层锁、停服，再传 `--install-lock-held` 给绑定命令复用锁。
-- 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）提供以下常用子命令；Windows 还接受 `recover`，用于恢复中断的升级事务（Unix 安装与更新展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
+- 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）提供以下常用子命令（Unix 安装与更新展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
 
 | 子命令 | Unix / Windows 关键参数（Windows 用 `-Env`、`-Version`、`-Studio`、`-DeleteCardData`） | 说明 |
 | --- | --- | --- |
 | `install` | `--env <UUID> --version <ver> --studio <origin>`（另传 `KK_STUDIO_BIND_CODE`） | 绑定卡片、安装或重装发行版并启动常驻服务 |
-| `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，失败自动回滚；拒绝与当前版本相同的目标版本 |
-| `status` | `--env <UUID>` | 退出码：`0` 表示服务管理器报告运行（Linux systemd active、macOS launchd 已加载、Windows 计划任务 Running），`1` 未安装或非受管，`3` 已安装但未运行或未加载 |
+| `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，验证失败时尝试回滚；拒绝与当前版本相同的目标版本 |
+| `status` | `--env <UUID>` | 退出码：`0` 表示服务管理器报告运行（Linux systemd active、macOS launchd 已加载、Windows 计划任务 Running），`1` 未安装或非受管，`3` 已安装但未运行或未加载。`0` 不表示已连接 Studio，另查卡片是否 `READY` |
+| `recover` | 仅 Windows：`.\install.ps1 recover -Env <UUID>` | 恢复中断的更新事务 |
 | `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务、程序和本卡片的 `skills/`；默认保留该卡片的配置、凭据与用户数据，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
 | `help` | 无 | 打印精确用法 |
 
@@ -91,7 +92,7 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
     ├── managed-launcher.sh        # Unix 受管启动包装器（恢复未完成更新事务）
     ├── lib/kk-cli(.exe)           # 受管发行目录（含 runtime/code-server、ide-extension、localagent）
     ├── ide/                       # code-server 运行态与 recovery/ 草稿恢复目录
-    ├── temp-manifest/          # 受管 Temp 清单（每卡 2 GiB 配额、72h 保留、30min 清理）
+    ├── temp-manifest/             # 受管临时文件清单（每卡 2 GiB 配额、72h 保留、30min 清理）
     └── .work/                     # 暂存与更新回滚工作区
 ```
 
@@ -114,7 +115,7 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
 
 ### 手动更新
 
-需要离线排障或跨协议手动升级时，下载与 Studio 版本一致的官方安装脚本并执行：
+Daemon 无法连接或需要跨协议升级时，先确认主机能访问发行归档，再下载与 Studio 版本一致的官方安装脚本。将下列占位符替换为卡片 UUID 和目标版本后执行：
 
 ```bash
 # Unix
@@ -128,16 +129,18 @@ bash install.sh update --env <UUID> --version <version>
 环境所有者可在 Studio 卡片或能力升级提示处触发一键在线更新（`POST /api/platform/environments/{id}/update-daemon`，状态为 `CURRENT` / `IN_PROGRESS` / `SENT_UNCONFIRMED`）：
 
 - Daemon 从 `control` 流收到目标版本后拉起 OS 独立瞬时任务（`systemd-run` / `launchctl submit` / 一次性计划任务）执行备份、校验与替换；在途工具调用或活跃 IDE 视图会阻止更新并显示原因。
-- 成功标准为 **120 秒内以目标版本 `READY` 且之后 60 秒持续同进程在线**；超时或异常时安装器自动恢复旧版程序与受管状态，并将失败原因写入 `last-operation.json` 在重连后上报 Studio。
+- 成功标准为 **120 秒内以目标版本 `READY` 且之后 60 秒持续同进程在线**；验证失败时安装器尝试恢复原程序及备份范围内的配置缓存和调用记录，不回退绑定凭据或工作区文件。失败原因写入 `last-operation.json` 在重连后上报 Studio。
 
 ## 可选 LSP
 
 LSP 客户端已内嵌在 `kk-cli` 中，启动时采样非交互登录 Bash 环境以发现语言服务器。除使用主机已安装的语言服务器外，可用受管 CLI 安装内置 TypeScript Profile（Linux/amd64，需 `npm` 与 Node.js 18+）：
 
 ```bash
-~/.kk-studio/environments/<UUID>/lib/kk-cli --lsp-profiles
-~/.kk-studio/environments/<UUID>/lib/kk-cli --install-lsp typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
-~/.kk-studio/environments/<UUID>/lib/kk-cli --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
+# 先设置 ENV_ID 为卡片 UUID，并将 /abs/path/to/lsp-lib 替换为实际绝对路径
+CLI="$HOME/.kk-studio/environments/${ENV_ID:?}/lib/kk-cli"
+"$CLI" --lsp-profiles
+"$CLI" --install-lsp typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
+"$CLI" --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
 ```
 
 把 `--lsp-config` 输出的 JSON 填入环境卡片的 LSP 设置并保存，检查 `lsp` 能力是否已启用及配置是否成功应用。安装只准备语言服务器文件，不会自动更新卡片。管理命令从主机终端直接运行，不需要 Agent 执行句柄；查询用的 [`kk-cli lsp`](../environment/kk-cli.md#15-lsp--定义工作区符号与-java-类) 只在该 Daemon 的活跃 Builtin 或 Local 执行内可用。
@@ -147,12 +150,16 @@ LSP 客户端已内嵌在 `kk-cli` 中，启动时采样非交互登录 Bash 环
 托管 IDE 视图在到期回收或撤权时若已持久化未保存草稿（规则见 [IDE 回收与撤权](../server/ide/spec.md#回收与撤权)），备份保存在 `<卡片数据目录>/ide/recovery/<viewId>.json`（含上一代 `.<viewId>.prior`）。运维人员可在宿主机使用不读取配置与凭据的专用子命令取回：
 
 ```bash
-CLI=~/.kk-studio/environments/<UUID>/lib/kk-cli
-DATA=~/.kk-studio/environments/<UUID>
+# 先设置 ENV_ID 为卡片 UUID；从 list 结果选择 VIEW_ID，取上一代时追加 .prior
+DATA="$HOME/.kk-studio/environments/${ENV_ID:?}"
+CLI="$DATA/lib/kk-cli"
 "$CLI" ide-recovery list --data-dir "$DATA"
-"$CLI" ide-recovery export <viewId>[.prior] /abs/out/draft.json --data-dir "$DATA"   # 仅 Linux/macOS，独占 0600
-"$CLI" ide-recovery archive <viewId>[.prior] /abs/out/draft.json --data-dir "$DATA"  # 仅 Linux/macOS，须先停 Daemon
+# 以下二选一，仅 Linux/macOS
+"$CLI" ide-recovery export "${VIEW_ID:?}" /abs/out/draft.json --data-dir "$DATA"
+"$CLI" ide-recovery archive "${VIEW_ID:?}" /abs/out/archive.json --data-dir "$DATA"
 ```
+
+输出必须是恢复目录外的新文件，使用绝对路径，独占创建为 `0600`。`export` 保留源记录；**`archive` 须先停 Daemon**，取得运行锁并持久化副本后会删除所选源记录。若删除失败，保留已写出的副本，先检查两处文件再处理。
 
 Windows 因不提供同等级属主私有文件权限，仅支持 `list`，未保存草稿的视图会延后清理而非强制丢弃。
 
@@ -165,11 +172,12 @@ Windows 因不提供同等级属主私有文件权限，仅支持 `list`，未�
 
 ### 前台诊断与常见错误
 
-排错时可先校验卡片或前台启动 Daemon：
+先设置 `ENV_ID` 为卡片 UUID 并校验卡片。需要前台启动时，先停止受管服务，避免争用运行锁：
 
 ```bash
-~/.kk-studio/environments/<UUID>/lib/kk-cli daemon check '<UUID>'
-~/.kk-studio/environments/<UUID>/lib/kk-cli daemon start '<UUID>'
+CLI="$HOME/.kk-studio/environments/${ENV_ID:?}/lib/kk-cli"
+"$CLI" daemon check "$ENV_ID"
+"$CLI" daemon start "$ENV_ID"
 ```
 
 | 现象 / 报错 | 根因与处理 |
