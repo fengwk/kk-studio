@@ -14,7 +14,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
@@ -149,7 +148,7 @@ class StorageUploadPresignExpiryTest {
         objectCleanupService,
         operationLock,
         mock(ObjectProvider.class),
-        new SystemSettingsSnapshot(settings),
+        SystemSettingsTestFixture.snapshot(settings),
         new StorageMaintenanceProperties(),
         Clock.fixed(clockNow, ZoneOffset.UTC),
         transactionManager);

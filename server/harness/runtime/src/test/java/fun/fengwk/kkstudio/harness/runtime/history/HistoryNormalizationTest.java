@@ -153,8 +153,7 @@ class HistoryNormalizationTest {
                 OWNER_THREAD_ID,
                 CompactionStart.nativeRequest(),
                 null));
-    path.append(
-        turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L, null, null, null));
+    path.append(turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L));
     EntryPath entryPath = path.build();
 
     assertEquals(

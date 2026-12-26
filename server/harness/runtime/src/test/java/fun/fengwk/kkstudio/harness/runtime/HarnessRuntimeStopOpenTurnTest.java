@@ -85,8 +85,7 @@ class HarnessRuntimeStopOpenTurnTest {
                           nativeId,
                           baseline.sessionId(),
                           startId,
-                          new NativeCompactionPayload(
-                              "manual", 100L, 50L, null, 5L, null, null, null),
+                          new NativeCompactionPayload("manual", 100L, 50L, null, 5L),
                           HarnessRuntimeTestSupport.T5));
               tx.threads().update(thread.advanceHead(nativeId, HarnessRuntimeTestSupport.T5));
               return startId;
