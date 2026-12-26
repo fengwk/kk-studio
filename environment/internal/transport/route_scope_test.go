@@ -73,6 +73,34 @@ func TestRelayOnlyLeaseDrainsDirectAndPinsMixedOperations(t *testing.T) {
 	})
 }
 
+// Relay admission may beat the previous direct route's GOAWAY to the target.
+func TestRelayOnlyIncomingRelayBeforeDirectRetirement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pair := newRetirePair(t)
+		local, remote := pair.initiator.localKey, pair.target.localKey
+		direct, first := grantTestMuxPair(t, t.Context(), local, remote)
+		defer direct.Close()
+		pair.target.registerPeer(first, local.Public, peerP2P, false)
+		running := pair.open(t, direct)
+
+		relay, second := grantTestMuxPair(t, t.Context(), local, remote)
+		defer relay.Close()
+		pair.target.registerPeer(second, local.Public, peerRelay, false)
+		synctest.Wait()
+		if current, _ := pair.target.currentPeer(local.Public); current != first {
+			t.Fatal("incoming relay replaced the direct route before retirement")
+		}
+		requireEnd(t, pair.open(t, relay))
+		if err := direct.Retire(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		requireEnd(t, pair.open(t, relay))
+		requireEcho(t, running, "still running")
+		requireEnd(t, running)
+	})
+}
+
 func TestRelayOnlyInvalidatesLateUpgrade(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		pair := newRetirePair(t)
