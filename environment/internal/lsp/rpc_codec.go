@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -74,7 +73,7 @@ func (c *lspCodec) ReadObject(r *bufio.Reader, value any) error {
 				break
 			}
 			if readBytes-prefixSuffixLength(window, marker) > maxBannerBytes {
-				return errors.New("LSP server produced more than 8192 bytes of non-protocol output before the first message")
+				return &LspError{Message: "LSP server produced more than 8192 bytes of non-protocol output before the first message"}
 			}
 		}
 		c.first = false
@@ -86,7 +85,7 @@ func (c *lspCodec) ReadObject(r *bufio.Reader, value any) error {
 		}
 		header = append(header, b)
 		if len(header) > 64*1024 {
-			return errors.New("invalid LSP message header")
+			return &LspError{Message: "invalid LSP message header"}
 		}
 		if bytes.HasSuffix(header, []byte("\r\n\r\n")) || bytes.HasSuffix(header, []byte("\n\n")) {
 			break
@@ -98,16 +97,16 @@ func (c *lspCodec) ReadObject(r *bufio.Reader, value any) error {
 		if ok && strings.EqualFold(strings.TrimSpace(string(key)), "Content-Length") {
 			n, err := strconv.Atoi(strings.TrimSpace(string(val)))
 			if err != nil || n < 0 {
-				return errors.New("invalid LSP Content-Length")
+				return &LspError{Message: "invalid LSP Content-Length"}
 			}
 			length = n
 		}
 	}
 	if length < 0 {
-		return errors.New("missing LSP Content-Length")
+		return &LspError{Message: "missing LSP Content-Length"}
 	}
 	if length > maxMessageBytes {
-		return fmt.Errorf("LSP message of %d bytes exceeds the 64 MiB limit", length)
+		return &LspError{Message: fmt.Sprintf("LSP message of %d bytes exceeds the 64 MiB limit", length)}
 	}
 	body := make([]byte, length)
 	if _, err := io.ReadFull(r, body); err != nil {

@@ -12,7 +12,7 @@ func TestPool_RetirementFailureIsIsolated(t *testing.T) {
 	cleanupErr := errors.New("retirement termination failed")
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: 10 * time.Millisecond, ShutdownGrace: 10 * time.Millisecond})
 	supervisor.terminateErr = cleanupErr
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +45,11 @@ func TestPool_RetirementFailureIsIsolated(t *testing.T) {
 	if pool.ActiveClientCount() != 0 || supervisor.process.terminates.Load() != 1 {
 		t.Fatalf("active clients=%d terminations=%d", pool.ActiveClientCount(), supervisor.process.terminates.Load())
 	}
-	var confirmations int
-	_, firstErr := pool.LeaseWithExit(context.Background(), file, func() { confirmations++ })
-	_, secondErr := pool.LeaseWithExit(context.Background(), file, func() { confirmations++ })
-	if firstErr == nil || firstErr != secondErr || !errors.Is(firstErr, cleanupErr) || confirmations != 2 || supervisor.starts != 1 {
-		t.Fatalf("retirement errors first=%v second=%v confirmations=%d starts=%d", firstErr, secondErr, confirmations, supervisor.starts)
+
+	_, firstErr := pool.Lease(context.Background(), file)
+	_, secondErr := pool.Lease(context.Background(), file)
+	if firstErr == nil || firstErr != secondErr || !errors.Is(firstErr, cleanupErr) || supervisor.starts != 1 {
+		t.Fatalf("retirement errors first=%v second=%v starts=%d", firstErr, secondErr, supervisor.starts)
 	}
 	closeErr := pool.Close()
 	var cleanup *LspCleanupError
@@ -64,7 +64,7 @@ func TestPool_RetirementFailureIsIsolated(t *testing.T) {
 // Starts a new client after the underlying process is terminated without LSP shutdown.
 func TestPool_RestartDeadClient(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour, ShutdownGrace: 5 * time.Millisecond})
-	first, err := pool.LeaseWithExit(context.Background(), file, nil)
+	first, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestPool_RestartDeadClient(t *testing.T) {
 	if oldClient.IsAlive() {
 		t.Fatal("terminated client still reports alive")
 	}
-	second, err := pool.LeaseWithExit(context.Background(), file, nil)
+	second, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestPool_RetirementWaiterAbort(t *testing.T) {
 			gate := make(chan struct{})
 			pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: 10 * time.Millisecond, ShutdownGrace: 5 * time.Millisecond})
 			supervisor.terminateGate = gate
-			lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+			lease, err := pool.Lease(context.Background(), file)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +127,7 @@ func TestPool_RetirementWaiterAbort(t *testing.T) {
 				case <-time.After(time.Millisecond):
 				}
 			}
-			confirmed := 0
+
 			ctx, cancel := context.WithCancel(context.Background())
 			if tc.timeout {
 				ctx, cancel = context.WithTimeout(context.Background(), time.Millisecond)
@@ -139,7 +139,7 @@ func TestPool_RetirementWaiterAbort(t *testing.T) {
 			result := make(chan leaseResult, 1)
 			go func() {
 				start := time.Now()
-				_, leaseErr := pool.LeaseWithExit(ctx, file, func() { confirmed++ })
+				_, leaseErr := pool.Lease(ctx, file)
 				result <- leaseResult{err: leaseErr, elapsed: time.Since(start)}
 			}()
 			if tc.timeout {
@@ -153,8 +153,8 @@ func TestPool_RetirementWaiterAbort(t *testing.T) {
 			}
 			outcome := <-result
 			cancel()
-			if outcome.err == nil || outcome.err.Error() != tc.wantError || outcome.elapsed > 500*time.Millisecond || confirmed != 1 || supervisor.starts != 1 {
-				t.Fatalf("lease error=%v elapsed=%s confirms=%d starts=%d", outcome.err, outcome.elapsed, confirmed, supervisor.starts)
+			if outcome.err == nil || outcome.err.Error() != tc.wantError || outcome.elapsed > 500*time.Millisecond || supervisor.starts != 1 {
+				t.Fatalf("lease error=%v elapsed=%s starts=%d", outcome.err, outcome.elapsed, supervisor.starts)
 			}
 			close(gate)
 			if err := pool.Close(); err != nil {

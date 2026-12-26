@@ -2,7 +2,6 @@ package lsp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,8 +12,8 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
-	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
 func fakeNPM(t *testing.T, fail bool) string {
@@ -536,21 +535,11 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 	if err := prepared.Publish(); err != nil {
 		t.Fatal(err)
 	}
-	confirmed := 0
-	call := daemonruntime.CapabilityCall{
-		InvocationID:  "real-typescript-definition-query",
-		Arguments:     json.RawMessage(`{"path":"` + filepath.ToSlash(filepath.Join(root, "index.ts")) + `","line":2,"character":5}`),
-		TimeoutMillis: 60000,
-	}
-	result, err := facade.Capabilities()["lsp.goto-definition"](ctx, call, daemonruntime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Error || len(result.Contents) != 1 || !strings.Contains(result.Contents[0].Text, "index.ts:1:") {
-		t.Fatalf("real TypeScript definition query result = %#v", result)
-	}
-	if confirmed != 1 {
-		t.Fatalf("execution exit confirmations = %d, want 1", confirmed)
+	queryCtx, cancelQuery := context.WithTimeout(ctx, time.Minute)
+	result, err := facade.Query(queryCtx, executionipc.LSPGotoDefinition, []string{filepath.Join(root, "index.ts"), "2", "5"})
+	cancelQuery()
+	if err != nil || !strings.Contains(result, "index.ts:1:") {
+		t.Fatalf("real TypeScript definition query = %q, error = %v", result, err)
 	}
 
 	// Use another file in the same workspace to query the open overlay before and
@@ -560,25 +549,20 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	// TypeScript needs a remaining open file to keep the project queryable.
-	anchorDefinition := call
-	anchorDefinition.InvocationID = "real-typescript-anchor-definition"
-	anchorDefinition.Arguments = json.RawMessage(`{"path":"` + filepath.ToSlash(anchor) + `","line":2,"character":1}`)
-	if result, err := facade.Capabilities()["lsp.goto-definition"](ctx, anchorDefinition, daemonruntime.CapabilityContext{}); err != nil || result.Error {
-		t.Fatalf("anchor definition = %#v, err = %v", result, err)
+	if result, err := facade.Query(ctx, executionipc.LSPGotoDefinition, []string{anchor, "2", "1"}); err != nil {
+		t.Fatalf("anchor definition = %q, error = %v", result, err)
 	}
 	symbols := func() string {
 		t.Helper()
-		call := daemonruntime.CapabilityCall{
-			InvocationID:  "real-typescript-symbol-query",
-			Arguments:     json.RawMessage(`{"path":"` + filepath.ToSlash(anchor) + `","query":"kkStudioVerifiedSymbol"}`),
-			TimeoutMillis: 60000,
+		queryCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		result, err := facade.Query(queryCtx, executionipc.LSPWorkspaceSymbols, []string{anchor, "kkStudioVerifiedSymbol"})
+		if err != nil {
+			t.Fatal(err)
 		}
-		result, err := facade.Capabilities()["lsp.workspace-symbols"](ctx, call, daemonruntime.CapabilityContext{})
-		if err != nil || result.Error || len(result.Contents) != 1 {
-			t.Fatalf("real TypeScript symbol query = %#v, err = %v", result, err)
-		}
-		return result.Contents[0].Text
+		return result
 	}
+
 	if got := symbols(); !strings.Contains(got, pathURI(filepath.Join(root, "index.ts"))) {
 		t.Fatalf("symbol before deletion = %q", got)
 	}

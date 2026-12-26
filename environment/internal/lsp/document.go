@@ -303,13 +303,12 @@ func documentPosition(document string, line, character int, encoding string) (Po
 	}
 	return Position{Line: line - 1, Character: offset}, nil
 }
-func (c *Client) Definition(ctx context.Context, path string, line, character int, tracking ...func()) ([]string, error) {
+func (c *Client) Definition(ctx context.Context, path string, line, character int) ([]string, error) {
 	if !c.Supports("textDocument/definition") {
 		return nil, &LspError{Message: fmt.Sprintf("LSP server '%s' does not advertise go-to-definition support.", c.server.ID)}
 	}
 	var result DefinitionResult
-	onSent, onFinished := trackingCallbacks(tracking)
-	err := c.callPrepared(ctx, "textDocument/definition", nil, &result, onSent, onFinished, func() (any, error) {
+	err := c.callPrepared(ctx, "textDocument/definition", nil, &result, func() (any, error) {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return nil, &LspError{Message: "LSP request failed: the source file could not be read", Cause: err}
@@ -335,13 +334,12 @@ func (c *Client) Definition(ctx context.Context, path string, line, character in
 	}
 	return c.formatDefinitionLocations(result), nil
 }
-func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int, tracking ...func()) ([]string, error) {
+func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int) ([]string, error) {
 	if !c.Supports("workspace/symbol") {
 		return nil, &LspError{Message: fmt.Sprintf("LSP server '%s' does not advertise workspace symbol support.", c.server.ID)}
 	}
 	var result WorkspaceSymbolsResult
-	onSent, onFinished := trackingCallbacks(tracking)
-	err := c.callPrepared(ctx, "workspace/symbol", nil, &result, onSent, onFinished, func() (any, error) {
+	err := c.callPrepared(ctx, "workspace/symbol", nil, &result, func() (any, error) {
 		if err := c.syncOpenDocumentsLocked(ctx, ""); err != nil {
 			return nil, err
 		}
@@ -352,53 +350,68 @@ func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int, 
 	}
 	return formatSymbols(result, limit)
 }
-func trackingCallbacks(callbacks []func()) (func(), func()) {
-	if len(callbacks) == 0 {
-		return nil, nil
-	}
-	var finished func()
-	if len(callbacks) > 1 {
-		finished = callbacks[1]
-	}
-	return callbacks[0], finished
+
+var (
+	jdtURI         = regexp.MustCompile(`jdt://\S+`)
+	locationSuffix = regexp.MustCompile(`:[0-9]+:[0-9]+$`)
+)
+
+type classTarget struct {
+	uri string
+	jdt bool
 }
 
-var jdtURI = regexp.MustCompile(`jdt://\S+`)
+func parseClassTarget(target string) (classTarget, error) {
+	if strings.TrimSpace(target) == "" {
+		return classTarget{}, errors.New("target must not be blank")
+	}
+	// An absolute filename may itself contain the text jdt://.
+	if !filepath.IsAbs(target) && !strings.HasPrefix(target, "file:") {
+		if match := jdtURI.FindString(target); match != "" {
+			uri := locationSuffix.ReplaceAllString(match, "")
+			parsed, err := url.Parse(uri)
+			if err != nil || parsed.User != nil {
+				return classTarget{}, errors.New("target must contain a valid jdt:// URI")
+			}
+			return classTarget{uri: uri, jdt: true}, nil
+		}
+	}
+	localPath := target
+	if strings.HasPrefix(target, "file:") {
+		parsed, err := url.Parse(target)
+		if err != nil || !strings.HasPrefix(target, "file://") || (parsed.Host != "" && !strings.EqualFold(parsed.Host, "localhost")) || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+			return classTarget{}, errors.New("target must be a valid local file:// URI")
+		}
+		localPath = localFilePath(parsed.Path)
+		if !filepath.IsAbs(localPath) {
+			return classTarget{}, errors.New("target must be a valid local file:// URI")
+		}
+	} else if !filepath.IsAbs(localPath) {
+		return classTarget{}, errors.New("target must be an absolute class path, a file:// URI, or a jdt:// URI")
+	}
+	info, err := os.Stat(localPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return classTarget{}, errors.New("target is not a readable class file")
+	}
+	return classTarget{uri: pathURI(localPath)}, nil
+}
 
-func (c *Client) JavaDecompile(ctx context.Context, target string, tracking ...func()) (string, error) {
-	onSent, onFinished := trackingCallbacks(tracking)
+func (c *Client) JavaDecompile(ctx context.Context, target classTarget) (string, error) {
 	var result string
 	var err error
-	if match := jdtURI.FindString(target); match != "" {
+	if target.jdt {
 		if !c.jdtls {
-			return "", &LspError{Message: "lsp_java_decompile is only supported by jdtls."}
+			return "", &LspError{Message: "Decompiling a jdt:// target requires jdtls"}
 		}
-		err = c.call(ctx, "java/classFileContents", TextDocumentIdentifier{URI: match}, &result, onSent, onFinished)
+		err = c.Call(ctx, "java/classFileContents", TextDocumentIdentifier{URI: target.uri}, &result)
 	} else {
-		localPath := strings.TrimSpace(target)
-		if strings.HasPrefix(localPath, "file:") {
-			parsed, e := url.Parse(localPath)
-			if e != nil || parsed.Scheme != "file" || parsed.Path == "" {
-				return "", &LspError{Message: "invalid class target URI: " + target}
-			}
-			localPath, e = fileURIPath(parsed)
-			if e != nil {
-				return "", &LspError{Message: "invalid class target URI: " + target}
-			}
-		} else if !filepath.IsAbs(localPath) {
-			return "", &LspError{Message: "target must be an absolute class path, a file: URI, or a jdt:// URI: " + target}
-		}
-		info, e := os.Stat(localPath)
-		if e != nil || !info.Mode().IsRegular() {
-			return "", &LspError{Message: "target is not a readable class file: " + localPath}
-		}
-		err = c.call(ctx, "workspace/executeCommand", ExecuteCommandParams{Command: "java.decompile", Arguments: []string{pathURI(localPath)}}, &result, onSent, onFinished)
+		err = c.Call(ctx, "workspace/executeCommand", ExecuteCommandParams{Command: "java.decompile", Arguments: []string{target.uri}}, &result)
 	}
 	if err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(result) == "" {
-		return "", &LspError{Message: "Could not load or decompile class for target: " + target}
+		return "", &LspError{Message: "Could not load or decompile the class target"}
 	}
 	return result, nil
 }
@@ -522,10 +535,14 @@ func fileURIPath(uri *url.URL) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return localFilePath(path), nil
+}
+
+func localFilePath(path string) string {
 	if runtime.GOOS == "windows" && len(path) >= 3 && path[0] == '/' && path[2] == ':' {
 		path = path[1:]
 	}
-	return filepath.FromSlash(path), nil
+	return filepath.FromSlash(path)
 }
 func formatSymbols(result WorkspaceSymbolsResult, limit int) ([]string, error) {
 	if limit <= 0 || len(result) == 0 {

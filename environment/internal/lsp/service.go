@@ -2,7 +2,7 @@ package lsp
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
@@ -26,69 +26,31 @@ func (s *Service) FileChanged(path string) {
 }
 func (s *Service) Close() error { return s.Pool.Close() }
 
-func (s *Service) GotoDefinition(ctx context.Context, path string, line, character int, onExit ...func()) (string, error) {
-	callback := firstCallback(onExit)
-	lease, err := s.Pool.LeaseWithExit(ctx, path, callback)
+func (s *Service) GotoDefinition(ctx context.Context, path string, line, character int) (string, error) {
+	lease, err := s.Pool.Lease(ctx, path)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Release()
-	sent := false
-	items, err := lease.Client.Definition(ctx, path, line, character, func() { sent = true }, callback)
-	if err != nil && !sent && callback != nil {
-		callback()
-		return "", err
-	}
-	return joinItems(items), err
+	items, err := lease.Client.Definition(ctx, path, line, character)
+	return strings.Join(items, "\n"), err
 }
-func (s *Service) WorkspaceSymbols(ctx context.Context, path, query string, limit int, onExit ...func()) (string, error) {
-	callback := firstCallback(onExit)
-	lease, err := s.Pool.LeaseWithExit(ctx, path, callback)
+
+func (s *Service) WorkspaceSymbols(ctx context.Context, path, query string, limit int) (string, error) {
+	lease, err := s.Pool.Lease(ctx, path)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Release()
-	sent := false
-	items, err := lease.Client.WorkspaceSymbols(ctx, query, limit, func() { sent = true }, callback)
-	if err != nil && !sent && callback != nil {
-		callback()
-		return "", err
-	}
-	return joinItems(items), err
+	items, err := lease.Client.WorkspaceSymbols(ctx, query, limit)
+	return strings.Join(items, "\n"), err
 }
-func (s *Service) JavaDecompile(ctx context.Context, path, target string, onExit ...func()) (string, error) {
-	callback := firstCallback(onExit)
-	lease, err := s.Pool.LeaseWithExit(ctx, path, callback)
+
+func (s *Service) JavaDecompile(ctx context.Context, path string, target classTarget) (string, error) {
+	lease, err := s.Pool.Lease(ctx, path)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Release()
-	sent := false
-	result, err := lease.Client.JavaDecompile(ctx, target, func() { sent = true }, callback)
-	if err != nil && !sent && callback != nil {
-		callback()
-	}
-	return result, err
-}
-func firstCallback(callbacks []func()) func() {
-	if len(callbacks) == 0 {
-		return nil
-	}
-	return callbacks[0]
-}
-func joinItems(items []string) string {
-	result := ""
-	for i, item := range items {
-		if i > 0 {
-			result += "\n"
-		}
-		result += item
-	}
-	return result
-}
-func requestContext(ctx context.Context, timeout int64) (context.Context, context.CancelFunc) {
-	if timeout <= 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, time.Duration(timeout)*time.Millisecond)
+	return lease.Client.JavaDecompile(ctx, target)
 }

@@ -71,42 +71,35 @@ func poolKey(root string, server ServerConfig) string {
 	return string(b)
 }
 
-// leaseTarget resolves the server, executable and workspace root, confirming the exit on failure.
-func (p *Pool) leaseTarget(path string, onExit func()) (ServerConfig, string, string, string, error) {
-	fail := func(err error) (ServerConfig, string, string, string, error) {
-		if onExit != nil {
-			onExit()
-		}
-		return ServerConfig{}, "", "", "", err
-	}
+func (p *Pool) leaseTarget(path string) (ServerConfig, string, string, string, error) {
 	server, err := p.discovery.RequireServer(path)
 	if err != nil {
-		return fail(err)
+		return ServerConfig{}, "", "", "", err
 	}
 	executable, err := p.discovery.RequireExecutable(server)
 	if err != nil {
-		return fail(err)
+		return ServerConfig{}, "", "", "", err
 	}
 	root, err := p.discovery.WorkspaceRoot(server, path)
 	if err != nil {
-		return fail(err)
+		return ServerConfig{}, "", "", "", err
 	}
 	return server, root, executable, poolKey(root, server), nil
 }
 
-func (p *Pool) LeaseWithExit(ctx context.Context, path string, onExit func()) (*Lease, error) {
+func (p *Pool) Lease(ctx context.Context, path string) (*Lease, error) {
 	if ctx.Err() != nil {
-		if onExit != nil {
-			onExit()
-		}
 		return nil, contextFailure(ctx)
 	}
-	server, root, executable, key, err := p.leaseTarget(path, onExit)
+	server, root, executable, key, err := p.leaseTarget(path)
 	if err != nil {
 		return nil, err
 	}
 	for {
-		lease, retry, err := p.awaitLease(ctx, key, server, root, executable, onExit)
+		if ctx.Err() != nil {
+			return nil, contextFailure(ctx)
+		}
+		lease, retry, err := p.awaitLease(ctx, key, server, root, executable)
 		if retry {
 			continue
 		}
@@ -115,35 +108,21 @@ func (p *Pool) LeaseWithExit(ctx context.Context, path string, onExit func()) (*
 }
 
 // awaitLease runs one lease attempt; retry asks the caller to re-enter the loop.
-func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, root, executable string, onExit func()) (*Lease, bool, error) {
-	rejectedBySettledBoot := false
+func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, root, executable string) (*Lease, bool, error) {
 	p.mu.Lock()
 	if p.closing {
 		done := p.closeDone
 		p.mu.Unlock()
-		<-done
-		if onExit != nil && p.closeErr == nil {
-			onExit()
+		select {
+		case <-ctx.Done():
+			return nil, false, contextFailure(ctx)
+		case <-done:
+			return nil, false, &LspError{Message: "LSP service is closed"}
 		}
-		return nil, false, &LspError{Message: "LSP service is closed"}
 	}
 	if old, ok := p.retiring[key]; ok {
 		p.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			if onExit != nil {
-				onExit()
-			}
-			return nil, false, contextFailure(ctx)
-		case <-old.done:
-			if old.err != nil {
-				if onExit != nil {
-					onExit()
-				}
-				return nil, false, old.err
-			}
-			return nil, true, nil
-		}
+		return p.awaitRetirement(ctx, old)
 	}
 	if entry := p.entries[key]; entry != nil {
 		if entry.client.IsAlive() {
@@ -156,7 +135,11 @@ func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, 
 			p.mu.Unlock()
 			return &Lease{Client: entry.client, pool: p, entry: entry}, false, nil
 		}
-		delete(p.entries, key)
+		// Do not replace an exited server until its managed scope is cleaned up.
+		r := p.beginRetirement(entry)
+		p.mu.Unlock()
+		go p.finishRetirement(entry, r)
+		return p.awaitRetirement(ctx, r)
 	}
 	b := p.boots[key]
 	if b == nil {
@@ -164,20 +147,26 @@ func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, 
 		b = &boot{done: make(chan struct{}), cancel: cancel}
 		p.boots[key] = b
 		go p.start(bootCtx, key, server, root, executable, b)
-	} else {
-		select {
-		case <-b.done:
-			rejectedBySettledBoot = true
-		default:
-		}
 	}
 	b.waiters++
 	p.mu.Unlock()
-	return p.awaitBoot(ctx, key, b, rejectedBySettledBoot, onExit)
+	return p.awaitBoot(ctx, key, b)
+}
+
+func (p *Pool) awaitRetirement(ctx context.Context, r *retirement) (*Lease, bool, error) {
+	select {
+	case <-ctx.Done():
+		return nil, false, contextFailure(ctx)
+	case <-r.done:
+		if r.err != nil {
+			return nil, false, r.err
+		}
+		return nil, true, nil
+	}
 }
 
 // awaitBoot waits for the shared launch; retry asks the caller to re-enter the lease loop.
-func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot, rejectedBySettledBoot bool, onExit func()) (*Lease, bool, error) {
+func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot) (*Lease, bool, error) {
 	select {
 	case <-ctx.Done():
 		p.mu.Lock()
@@ -186,28 +175,23 @@ func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot, rejectedBySet
 			b.cancel()
 		}
 		p.mu.Unlock()
-		p.confirmAfterAbandonedBoot(b, onExit)
 		return nil, false, contextFailure(ctx)
 	case <-b.done:
 		p.mu.Lock()
 		b.waiters--
 		if b.err != nil {
-			var bootstrap *LspBootstrapError
-			converged := (errors.As(b.err, &bootstrap) && bootstrap.Converged) || b.retryable
 			p.mu.Unlock()
-			if onExit != nil && (converged || rejectedBySettledBoot) {
-				onExit()
-			}
 			return nil, false, b.err
 		}
 		if p.closing {
 			done := p.closeDone
 			p.mu.Unlock()
-			<-done
-			if onExit != nil && p.closeErr == nil {
-				onExit()
+			select {
+			case <-ctx.Done():
+				return nil, false, contextFailure(ctx)
+			case <-done:
+				return nil, false, &LspError{Message: "LSP service is closed"}
 			}
-			return nil, false, &LspError{Message: "LSP service is closed"}
 		}
 		entry := p.entries[key]
 		if entry == nil || !entry.client.IsAlive() {
@@ -225,26 +209,6 @@ func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot, rejectedBySet
 	}
 }
 
-// confirmAfterAbandonedBoot verifies the shared launch without blocking the cancelled caller.
-func (p *Pool) confirmAfterAbandonedBoot(b *boot, onExit func()) {
-	if onExit == nil {
-		return
-	}
-	go func() {
-		<-b.done
-		p.mu.Lock()
-		converged := b.err == nil && !p.closing || b.retryable
-		var bootstrap *LspBootstrapError
-		if errors.As(b.err, &bootstrap) && bootstrap.Converged {
-			converged = true
-		}
-		p.mu.Unlock()
-		if converged {
-			onExit()
-		}
-	}()
-}
-
 func (p *Pool) start(ctx context.Context, key string, server ServerConfig, root, executable string, b *boot) {
 	environment := append([]string(nil), p.discovery.environment...)
 	environmentKeys := make([]string, 0, len(server.Env))
@@ -257,7 +221,6 @@ func (p *Pool) start(ctx context.Context, key string, server ServerConfig, root,
 	}
 	client, err := Launch(ctx, server, root, executable, p.processes, environment)
 	if err == nil {
-		client.shutdownGrace = p.options.ShutdownGrace
 		b.client = client
 		err = client.Initialize(ctx, p.options.InitializeTimeout)
 	}
@@ -284,6 +247,7 @@ func (p *Pool) start(ctx context.Context, key string, server ServerConfig, root,
 	if err == nil && !p.closing {
 		entry := &poolEntry{key: key, client: client}
 		p.entries[key] = entry
+		go p.retireOnExit(entry)
 		b.client = client
 		if p.boots[key] == b {
 			delete(p.boots, key)
@@ -305,7 +269,7 @@ func (l *Lease) Release() {
 		if e.inFlight > 0 {
 			e.inFlight--
 		}
-		if e.inFlight == 0 && !p.closing {
+		if e.inFlight == 0 && !p.closing && p.entries[e.key] == e {
 			if e.timer != nil {
 				e.timer.Stop()
 			}
@@ -322,10 +286,35 @@ func (p *Pool) retire(e *poolEntry, generation uint64) {
 		p.mu.Unlock()
 		return
 	}
+	r := p.beginRetirement(e)
+	p.mu.Unlock()
+	p.finishRetirement(e, r)
+}
+
+func (p *Pool) retireOnExit(e *poolEntry) {
+	<-e.client.exitSignal
+	p.mu.Lock()
+	if p.closing || p.entries[e.key] != e {
+		p.mu.Unlock()
+		return
+	}
+	r := p.beginRetirement(e)
+	p.mu.Unlock()
+	p.finishRetirement(e, r)
+}
+
+// beginRetirement records cleanup under the pool lock so Close and Lease share its result.
+func (p *Pool) beginRetirement(e *poolEntry) *retirement {
+	if e.timer != nil {
+		e.timer.Stop()
+	}
 	delete(p.entries, e.key)
 	r := &retirement{done: make(chan struct{})}
 	p.retiring[e.key] = r
-	p.mu.Unlock()
+	return r
+}
+
+func (p *Pool) finishRetirement(e *poolEntry, r *retirement) {
 	r.err = e.client.Stop(p.options.ShutdownGrace)
 	p.mu.Lock()
 	if r.err == nil {

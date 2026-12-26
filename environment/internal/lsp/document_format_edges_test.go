@@ -37,8 +37,12 @@ func TestDocument_FormattingEdges(t *testing.T) {
 
 // Rejects JDT targets on other servers and maps an empty decompile response.
 func TestDocument_JavaDecompileFailures(t *testing.T) {
+	target, err := parseClassTarget("jdt://contents/java.base/java/lang/String.class")
+	if err != nil {
+		t.Fatal(err)
+	}
 	plain := &Client{server: ServerConfig{ID: "plain"}}
-	if _, err := plain.JavaDecompile(context.Background(), "jdt://contents/java.base/java/lang/String.class"); err == nil || err.Error() != "lsp_java_decompile is only supported by jdtls." {
+	if _, err := plain.JavaDecompile(context.Background(), target); err == nil || err.Error() != "Decompiling a jdt:// target requires jdtls" {
 		t.Fatalf("non-JDT decompile error = %v", err)
 	}
 
@@ -50,8 +54,7 @@ func TestDocument_JavaDecompileFailures(t *testing.T) {
 	if err = client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	const target = "jdt://contents/java.base/java/lang/String.class"
-	if _, err = client.JavaDecompile(context.Background(), target); err == nil || err.Error() != "Could not load or decompile class for target: "+target {
+	if _, err = client.JavaDecompile(context.Background(), target); err == nil || err.Error() != "Could not load or decompile the class target" {
 		t.Fatalf("empty decompile error = %v", err)
 	}
 	if err = client.Stop(time.Millisecond); err != nil {

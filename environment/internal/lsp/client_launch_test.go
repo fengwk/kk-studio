@@ -57,7 +57,7 @@ func TestProtocol_InitializeTimeout(t *testing.T) {
 	}
 }
 
-// Reports a server crash only after its managed stop converges.
+// Reports a server crash without exposing stderr.
 func TestProtocol_Crash(t *testing.T) {
 	supervisor := &fakeSupervisor{blockMethod: "slow/request"}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
@@ -68,9 +68,8 @@ func TestProtocol_Crash(t *testing.T) {
 		t.Fatal(err)
 	}
 	requestResult := make(chan error, 1)
-	finished := make(chan struct{}, 1)
 	go func() {
-		requestResult <- client.call(context.Background(), "slow/request", map[string]any{}, nil, func() {}, func() { finished <- struct{}{} })
+		requestResult <- client.Call(context.Background(), "slow/request", map[string]any{}, nil)
 	}()
 	waitForFakeRequest(t, supervisor.process, "slow/request")
 	if _, err = supervisor.process.stderrW.Write([]byte("private server stderr")); err != nil {
@@ -93,17 +92,12 @@ func TestProtocol_Crash(t *testing.T) {
 	if err == nil || err.Error() != "LSP server 'fake' exited (exit code 11)" {
 		t.Fatalf("crash error = %v", err)
 	}
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("confirmed exit did not wait for managed stop")
-	}
 	if err := client.Stop(time.Millisecond); err != nil {
 		t.Fatalf("repeated stop = %v", err)
 	}
 }
 
-// Cancels a sent request without confirming process exit.
+// Cancels a sent request via the protocol without stopping the server.
 func TestProtocol_RequestCancellation(t *testing.T) {
 	supervisor := &fakeSupervisor{blockMethod: "slow/request"}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
@@ -116,9 +110,8 @@ func TestProtocol_RequestCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	requestResult := make(chan error, 1)
-	finished := make(chan struct{}, 1)
 	go func() {
-		requestResult <- client.call(ctx, "slow/request", map[string]any{}, nil, func() {}, func() { finished <- struct{}{} })
+		requestResult <- client.Call(ctx, "slow/request", map[string]any{}, nil)
 	}()
 	waitForFakeRequest(t, supervisor.process, "slow/request")
 	cancel()
@@ -129,11 +122,6 @@ func TestProtocol_RequestCancellation(t *testing.T) {
 	}
 	if err == nil || err.Error() != "Operation cancelled" {
 		t.Fatalf("cancelled request error = %v", err)
-	}
-	select {
-	case <-finished:
-		t.Fatal("local cancellation confirmed server exit")
-	case <-time.After(10 * time.Millisecond):
 	}
 	select {
 	case <-supervisor.process.cancelled:
@@ -160,8 +148,8 @@ func waitForFakeRequest(t *testing.T, process *fakeProcess, want string) {
 	}
 }
 
-// Redact server details but mark a response as completed.
-func TestProtocol_ServerErrorCompletesRequest(t *testing.T) {
+// Redacts the server error payload.
+func TestProtocol_ServerErrorRedaction(t *testing.T) {
 	supervisor := &fakeSupervisor{errorMethod: "test/error"}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
 	if err != nil {
@@ -170,10 +158,9 @@ func TestProtocol_ServerErrorCompletesRequest(t *testing.T) {
 	if err = client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	sent, finished := false, false
-	err = client.call(context.Background(), "test/error", map[string]any{}, nil, func() { sent = true }, func() { finished = true })
-	if err == nil || err.Error() != "LSP request failed (test/error)" || strings.Contains(err.Error(), "secret server details") || !sent || !finished {
-		t.Fatalf("server error=%v sent=%v finished=%v", err, sent, finished)
+	err = client.Call(context.Background(), "test/error", map[string]any{}, nil)
+	if err == nil || err.Error() != "LSP request failed (test/error)" || strings.Contains(err.Error(), "secret server details") {
+		t.Fatalf("server error=%v", err)
 	}
 	if err = client.Stop(time.Millisecond); err != nil {
 		t.Fatal(err)
@@ -208,7 +195,8 @@ func TestProtocol_LaunchCleanupFailure(t *testing.T) {
 
 // Rejects already-cancelled and already-expired requests before sending JSON-RPC.
 func TestProtocol_PreAbortedRequest(t *testing.T) {
-	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", &fakeSupervisor{}, nil)
+	supervisor := &fakeSupervisor{events: make(chan fakeRequest, 16)}
+	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,21 +205,26 @@ func TestProtocol_PreAbortedRequest(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	sent := false
-	if err = client.call(ctx, "textDocument/definition", map[string]any{}, nil, func() { sent = true }, nil); err == nil || err.Error() != "Operation cancelled" || sent {
-		t.Fatalf("cancelled request error=%v sent=%v", err, sent)
+	if err = client.Call(ctx, "textDocument/definition", map[string]any{}, nil); err == nil || err.Error() != "Operation cancelled" {
+		t.Fatalf("cancelled request error=%v", err)
 	}
 	deadline, expire := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer expire()
-	if err = client.call(deadline, "textDocument/definition", map[string]any{}, nil, func() { sent = true }, nil); err == nil || err.Error() != "Operation timed out" || sent {
-		t.Fatalf("expired request error=%v sent=%v", err, sent)
+	if err = client.Call(deadline, "textDocument/definition", map[string]any{}, nil); err == nil || err.Error() != "Operation timed out" {
+		t.Fatalf("expired request error=%v", err)
 	}
 	if err = client.Stop(time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if err = client.call(context.Background(), "textDocument/definition", map[string]any{}, nil, nil, nil); err == nil || err.Error() != "LSP client stopped" {
+	if err = client.Call(context.Background(), "textDocument/definition", map[string]any{}, nil); err == nil || err.Error() != "LSP client stopped" {
 		t.Fatalf("request after stop error=%v", err)
 	}
+	for len(supervisor.events) > 0 {
+		if event := <-supervisor.events; event.Method == "textDocument/definition" {
+			t.Fatal("aborted request was sent")
+		}
+	}
+
 }
 
 // Verifies definition and workspace-symbol requests require advertised capabilities.

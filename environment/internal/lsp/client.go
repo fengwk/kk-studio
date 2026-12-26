@@ -30,9 +30,10 @@ type Client struct {
 	exitErr              chan error
 	closed               atomic.Bool
 	exitReported         atomic.Bool
-	parkedConfirmations  atomic.Int64
 	requestID            atomic.Uint64
 	stopOnce             sync.Once
+	terminateOnce        sync.Once
+	terminateErr         error
 	stopDone             chan struct{}
 	stopStarted          chan struct{}
 	stopErr              error
@@ -42,7 +43,6 @@ type Client struct {
 	transportDone        chan struct{}
 	transportMu          sync.Mutex
 	transportErr         error
-	shutdownGrace        time.Duration
 	sendGateOnce         sync.Once
 	sendGate             chan struct{}
 	mu                   sync.RWMutex
@@ -84,7 +84,7 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 	if err != nil {
 		return nil, &LspBootstrapError{Message: fmt.Sprintf("LSP server '%s' cannot be started: %s", server.ID, executable), Converged: !errors.Is(err, native.ErrScopeNotConverged), Cause: err}
 	}
-	c := &Client{server: server, root: root, process: process, exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1), stopDone: make(chan struct{}), stopStarted: make(chan struct{}), exitSignal: make(chan struct{}), transportDone: make(chan struct{}), shutdownGrace: time.Second, positionEncoding: "utf-16", documents: map[string]document{}, jdtls: isJDTLS(server.Command)}
+	c := &Client{server: server, root: root, process: process, exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1), stopDone: make(chan struct{}), stopStarted: make(chan struct{}), exitSignal: make(chan struct{}), transportDone: make(chan struct{}), positionEncoding: "utf-16", documents: map[string]document{}, jdtls: isJDTLS(server.Command)}
 	go func() {
 		defer close(c.exitSignal)
 		result, e := process.Wait(context.Background())
@@ -174,7 +174,12 @@ func (c *Client) recordTransportFailure(err error) {
 	c.transportMu.Lock()
 	defer c.transportMu.Unlock()
 	if c.transportErr == nil {
-		c.transportErr = &LspError{Message: err.Error(), Cause: err}
+		message := "LSP transport failure"
+		var safe *LspError
+		if errors.As(err, &safe) || err == io.EOF || err == io.ErrUnexpectedEOF {
+			message = err.Error()
+		}
+		c.transportErr = &LspError{Message: message, Cause: err}
 	}
 }
 
@@ -197,10 +202,10 @@ func (c *Client) watchTransport() {
 	c.transportTerminating.Store(true)
 	recorded := c.getTransportFailure()
 	if recorded == nil {
-		recorded = &LspError{Message: "LSP transport failure"}
+		recorded = errors.New("LSP transport failure")
 		c.recordTransportFailure(recorded)
 	}
-	if err := c.process.Terminate(context.Background(), 0); err != nil {
+	if err := c.terminate(0); err != nil {
 		c.transportMu.Lock()
 		c.transportErr = &LspError{
 			Message: recorded.Error(),
@@ -251,17 +256,13 @@ func (c *Client) Initialize(ctx context.Context, timeout time.Duration) error {
 
 // Call sends one request and redacts server-provided error details.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
-	return c.call(ctx, method, params, result, nil, nil)
-}
-
-func (c *Client) call(ctx context.Context, method string, params, result any, onSent, onFinished func()) error {
-	return c.callPrepared(ctx, method, params, result, onSent, onFinished, nil)
+	return c.callPrepared(ctx, method, params, result, nil)
 }
 
 // callPrepared observes the request deadline independently from the synchronous
 // JSON-RPC write. The send worker owns the gate through preparation and dispatch,
 // then waits for the response without holding it.
-func (c *Client) callPrepared(ctx context.Context, method string, params, result any, onSent, onFinished func(), prepare func() (any, error)) error {
+func (c *Client) callPrepared(ctx context.Context, method string, params, result any, prepare func() (any, error)) error {
 	if ctx.Err() != nil {
 		return contextFailure(ctx)
 	}
@@ -274,15 +275,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 	startedAt := time.Now()
 	deadline, hasDeadline := ctx.Deadline()
 	var stateMu sync.Mutex
-	abandoned, attempted := false, false
-	var finishOnce sync.Once
-	var settled atomic.Bool
-	finish := func() {
-		settled.Store(true)
-		if onFinished != nil {
-			finishOnce.Do(onFinished)
-		}
-	}
+	abandoned := false
 	done := make(chan error, 1)
 	go func() {
 		if err := c.acquireSend(requestCtx); err != nil {
@@ -322,10 +315,6 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 			}
 			return
 		}
-		attempted = true
-		if onSent != nil {
-			onSent()
-		}
 		stateMu.Unlock()
 
 		waiter, err := c.conn.DispatchCall(requestCtx, method, requestParams, jsonrpc2.PickID(jsonrpc2.ID{Num: id}))
@@ -342,14 +331,6 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				go c.sendCancel(id)
 			}
-			if err == nil {
-				finish()
-			} else {
-				var rpcErr *jsonrpc2.Error
-				if errors.As(err, &rpcErr) {
-					finish()
-				}
-			}
 		case <-c.stopStarted:
 			err = &LspError{Message: "LSP client stopped"}
 		}
@@ -359,15 +340,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 	defer func() {
 		stateMu.Lock()
 		abandoned = true
-		sent := attempted
 		stateMu.Unlock()
-		if sent && onFinished != nil && c.exitSignal != nil && !settled.Load() {
-			c.parkedConfirmations.Add(1)
-			go func() {
-				defer c.parkedConfirmations.Add(-1)
-				c.confirmWhenProcessStops(finish)
-			}()
-		}
 	}()
 	select {
 	case err := <-done:
@@ -377,14 +350,14 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			return timedOutFailure(ctx, method, startedAt, deadline, hasDeadline)
 		}
-		return c.responseFailure(err, method, finish)
+		return c.responseFailure(ctx, err, method)
 	case <-ctx.Done():
 		return timedOutFailure(ctx, method, startedAt, deadline, hasDeadline)
 	case <-c.stopStarted:
-		return &LspError{Message: "LSP client stopped"}
+		return c.exitFailure(ctx)
 	case exit := <-c.exited:
 		c.exited <- exit
-		return c.exitFailure()
+		return c.exitFailure(ctx)
 	case exitErr := <-c.exitErr:
 		c.exitErr <- exitErr
 		return &LspError{Message: "LSP client stopped", Cause: exitErr}
@@ -468,18 +441,19 @@ func timedOutFailure(ctx context.Context, method string, started time.Time, dead
 }
 
 // responseFailure prefers the recorded transport or exit cause over the JSON-RPC error.
-func (c *Client) responseFailure(err error, method string, finish func()) error {
+func (c *Client) responseFailure(ctx context.Context, err error, method string) error {
 	if c.stopping.Load() {
-		if c.exitReported.Load() {
-			return c.exitError()
-		}
-		return &LspError{Message: "LSP client stopped"}
+		return c.exitFailure(ctx)
 	}
 	if c.processExitedWithTransportEOF() {
 		return c.exitError()
 	}
 	if c.getTransportFailure() != nil {
-		<-c.transportDone
+		select {
+		case <-c.transportDone:
+		case <-ctx.Done():
+			return contextFailure(ctx)
+		}
 		if c.processExitedWithTransportEOF() {
 			return c.exitError()
 		}
@@ -488,7 +462,11 @@ func (c *Client) responseFailure(err error, method string, finish func()) error 
 		}
 	}
 	if errors.Is(err, jsonrpc2.ErrClosed) {
-		<-c.transportDone
+		select {
+		case <-c.transportDone:
+		case <-ctx.Done():
+			return contextFailure(ctx)
+		}
 		if transportErr := c.getTransportFailure(); transportErr != nil {
 			return transportErr
 		}
@@ -500,20 +478,17 @@ func (c *Client) responseFailure(err error, method string, finish func()) error 
 			}
 		}
 	}
-	var rpcErr *jsonrpc2.Error
-	if errors.As(err, &rpcErr) {
-		finish()
-	}
 	return &LspError{Message: "LSP request failed (" + method + ")", Cause: err}
 }
 
 // exitFailure maps a process exit observed while the request was in flight.
-func (c *Client) exitFailure() error {
-	if c.stopping.Load() && !c.exitReported.Load() {
-		return &LspError{Message: "LSP client stopped"}
-	}
+func (c *Client) exitFailure(ctx context.Context) error {
 	if c.transportTerminating.Load() {
-		<-c.transportDone
+		select {
+		case <-c.transportDone:
+		case <-ctx.Done():
+			return contextFailure(ctx)
+		}
 		if !c.processExitedWithTransportEOF() {
 			if transportErr := c.getTransportFailure(); transportErr != nil {
 				return transportErr
@@ -555,13 +530,6 @@ func (c *Client) exitError() error {
 		return &LspError{Message: "LSP client stopped"}
 	}
 }
-func (c *Client) confirmWhenProcessStops(onFinished func()) {
-	<-c.exitSignal
-	if c.Stop(c.shutdownGrace) == nil {
-		onFinished()
-	}
-}
-
 func (c *Client) IsAlive() bool {
 	if c.closed.Load() {
 		return false
@@ -612,6 +580,13 @@ func (c *Client) Stop(grace time.Duration) error {
 	<-c.stopDone
 	return c.stopErr
 }
+func (c *Client) terminate(grace time.Duration) error {
+	c.terminateOnce.Do(func() {
+		c.terminateErr = c.process.Terminate(context.Background(), grace)
+	})
+	return c.terminateErr
+}
+
 func (c *Client) finishStop(grace time.Duration) {
 	defer close(c.stopDone)
 	ctx := context.Background()
@@ -656,7 +631,7 @@ func (c *Client) finishStop(grace time.Duration) {
 	c.mu.Unlock()
 	disposeDone := make(chan error, 1)
 	go func() { disposeDone <- c.conn.Close() }()
-	terminateErr := c.process.Terminate(context.Background(), grace)
+	terminateErr := c.terminate(grace)
 	disposeErr := <-disposeDone
 	if protocolDone != nil {
 		<-protocolDone

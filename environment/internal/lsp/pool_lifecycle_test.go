@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,7 +66,7 @@ func TestPool_CoalescesBoot(t *testing.T) {
 	results := make(chan result, callers)
 	for i := 0; i < callers; i++ {
 		go func() {
-			lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+			lease, err := pool.Lease(context.Background(), file)
 			results <- result{lease: lease, err: err}
 		}()
 	}
@@ -135,14 +134,14 @@ func TestPool_StaleIdleCallback(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	first, err := pool.LeaseWithExit(context.Background(), file, nil)
+	first, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first.Release()
 	staleGeneration := first.entry.idleGeneration
 
-	second, err := pool.LeaseWithExit(context.Background(), file, nil)
+	second, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +160,7 @@ func TestPool_StaleIdleCallback(t *testing.T) {
 // Evicts only an idle client and terminates its managed process.
 func TestPool_IdleEviction(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: 10 * time.Millisecond, ShutdownGrace: 10 * time.Millisecond})
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +180,7 @@ func TestPool_IdleEviction(t *testing.T) {
 // Report cleanup errors with an aggregate cause.
 func TestPool_CloseReportsCleanupFailure(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,15 +205,11 @@ func TestPool_IndependentWaiters(t *testing.T) {
 	supervisor.startGate = make(chan struct{})
 	firstCtx, cancelFirst := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancelFirst()
-	var confirmed atomic.Int32
-	confirmation := make(chan struct{}, 1)
+
 	firstResult := make(chan error, 1)
 	secondResult := make(chan *Lease, 1)
 	go func() {
-		_, err := pool.LeaseWithExit(firstCtx, file, func() {
-			confirmed.Add(1)
-			confirmation <- struct{}{}
-		})
+		_, err := pool.Lease(firstCtx, file)
 		firstResult <- err
 	}()
 	select {
@@ -222,7 +217,7 @@ func TestPool_IndependentWaiters(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("startup did not reach supervisor")
 	}
-	go func() { lease, _ := pool.LeaseWithExit(context.Background(), file, nil); secondResult <- lease }()
+	go func() { lease, _ := pool.Lease(context.Background(), file); secondResult <- lease }()
 	server, _ := pool.discovery.RequireServer(file)
 	root, _ := pool.discovery.WorkspaceRoot(server, file)
 	key := poolKey(root, server)
@@ -245,9 +240,6 @@ func TestPool_IndependentWaiters(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiter waited for startup")
 	}
-	if confirmed.Load() != 0 {
-		t.Fatal("cancelled waiter was confirmed before startup converged")
-	}
 	close(supervisor.startGate)
 	var lease *Lease
 	select {
@@ -259,33 +251,24 @@ func TestPool_IndependentWaiters(t *testing.T) {
 		t.Fatal("remaining waiter received no lease")
 	}
 	lease.Release()
-	select {
-	case <-confirmation:
-	case <-time.After(time.Second):
-		t.Fatal("cancelled waiter was not confirmed after boot convergence")
-	}
-	if confirmed.Load() != 1 || supervisor.starts != 1 {
-		t.Fatalf("confirmations=%d starts=%d", confirmed.Load(), supervisor.starts)
+	if supervisor.starts != 1 {
+		t.Fatalf("starts=%d", supervisor.starts)
 	}
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Cancels a shared boot after its last waiter exits and confirms only after cleanup.
+// Cancels a shared boot after its last waiter exits and waits for its cleanup result.
 func TestPool_LastWaiterCancelsBoot(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{InitializeTimeout: time.Second, ShutdownGrace: time.Second})
 	supervisor.startEntered = make(chan struct{}, 1)
 	supervisor.startGate = make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
-	var confirmed atomic.Int32
-	confirmation := make(chan struct{}, 1)
+
 	result := make(chan error, 1)
 	go func() {
-		_, err := pool.LeaseWithExit(ctx, file, func() {
-			confirmed.Add(1)
-			confirmation <- struct{}{}
-		})
+		_, err := pool.Lease(ctx, file)
 		result <- err
 	}()
 	select {
@@ -293,6 +276,11 @@ func TestPool_LastWaiterCancelsBoot(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("startup did not reach supervisor")
 	}
+	server, _ := pool.discovery.RequireServer(file)
+	root, _ := pool.discovery.WorkspaceRoot(server, file)
+	pool.mu.Lock()
+	attempt := pool.boots[poolKey(root, server)]
+	pool.mu.Unlock()
 	cancel()
 	select {
 	case err := <-result:
@@ -302,17 +290,17 @@ func TestPool_LastWaiterCancelsBoot(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("last waiter did not return promptly")
 	}
-	if confirmed.Load() != 0 {
-		t.Fatal("last waiter confirmed before boot cleanup")
-	}
 	close(supervisor.startGate)
 	select {
-	case <-confirmation:
+	case <-attempt.done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("cancelled waiter was not confirmed after boot cleanup")
+		t.Fatal("abandoned boot did not settle")
 	}
-	if confirmed.Load() != 1 || supervisor.process.terminates.Load() != 1 {
-		t.Fatalf("confirmations=%d terminations=%d", confirmed.Load(), supervisor.process.terminates.Load())
+	if !errors.Is(attempt.err, context.Canceled) {
+		t.Fatalf("boot error=%v", attempt.err)
+	}
+	if supervisor.process.terminates.Load() != 1 {
+		t.Fatalf("terminations=%d", supervisor.process.terminates.Load())
 	}
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
@@ -324,10 +312,10 @@ func TestPool_CloseDuringBoot(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{InitializeTimeout: 20 * time.Millisecond, ShutdownGrace: time.Second})
 	supervisor.startEntered = make(chan struct{}, 1)
 	supervisor.startGate = make(chan struct{})
-	confirmed := 0
+
 	leaseResult := make(chan error, 1)
 	go func() {
-		_, err := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
+		_, err := pool.Lease(context.Background(), file)
 		leaseResult <- err
 	}()
 	select {
@@ -359,8 +347,8 @@ func TestPool_CloseDuringBoot(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pool close did not wait for startup cleanup")
 	}
-	if confirmed != 1 || supervisor.process.terminates.Load() != 1 {
-		t.Fatalf("confirmations=%d terminations=%d", confirmed, supervisor.process.terminates.Load())
+	if supervisor.process.terminates.Load() != 1 {
+		t.Fatalf("terminations=%d", supervisor.process.terminates.Load())
 	}
 }
 
@@ -368,11 +356,11 @@ func TestPool_CloseDuringBoot(t *testing.T) {
 func TestPool_InitializeFailureCleanup(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{InitializeTimeout: 20 * time.Millisecond, ShutdownGrace: time.Second})
 	supervisor.blockMethod = "initialize"
-	confirmed := 0
-	_, err := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
+
+	_, err := pool.Lease(context.Background(), file)
 	var bootstrap *LspBootstrapError
-	if !errors.As(err, &bootstrap) || !bootstrap.Converged || confirmed != 1 || supervisor.process.terminates.Load() != 1 {
-		t.Fatalf("lease error=%v confirmed=%d terminations=%d", err, confirmed, supervisor.process.terminates.Load())
+	if !errors.As(err, &bootstrap) || !bootstrap.Converged || supervisor.process.terminates.Load() != 1 {
+		t.Fatalf("lease error=%v terminations=%d", err, supervisor.process.terminates.Load())
 	}
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
@@ -385,16 +373,16 @@ func TestPool_InitializeCleanupFailure(t *testing.T) {
 	cleanupErr := errors.New("managed process cleanup failed")
 	supervisor.blockMethod = "initialize"
 	supervisor.terminateErr = cleanupErr
-	confirmed := 0
-	_, firstErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
+
+	_, firstErr := pool.Lease(context.Background(), file)
 	var bootstrap *LspBootstrapError
 	var aggregate *LspAggregateError
-	if !errors.As(firstErr, &bootstrap) || bootstrap.Converged || bootstrap.Error() != "LSP client startup failed and cleanup failed" || !errors.As(firstErr, &aggregate) || aggregate.Error() != "LSP client startup failed and cleanup failed" || len(aggregate.Errors) != 2 || !errors.Is(firstErr, cleanupErr) || confirmed != 0 {
-		t.Fatalf("initialize cleanup error=%v confirmed=%d", firstErr, confirmed)
+	if !errors.As(firstErr, &bootstrap) || bootstrap.Converged || bootstrap.Error() != "LSP client startup failed and cleanup failed" || !errors.As(firstErr, &aggregate) || aggregate.Error() != "LSP client startup failed and cleanup failed" || len(aggregate.Errors) != 2 || !errors.Is(firstErr, cleanupErr) {
+		t.Fatalf("initialize cleanup error=%v ", firstErr)
 	}
-	_, secondErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
-	if secondErr != firstErr || supervisor.starts != 1 || confirmed != 1 {
-		t.Fatalf("second error=%v starts=%d confirmed=%d", secondErr, supervisor.starts, confirmed)
+	_, secondErr := pool.Lease(context.Background(), file)
+	if secondErr != firstErr || supervisor.starts != 1 {
+		t.Fatalf("second error=%v starts=%d ", secondErr, supervisor.starts)
 	}
 	closeErr := pool.Close()
 	var cleanup *LspCleanupError
@@ -408,14 +396,14 @@ func TestPool_ConvergedRetry(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
 	spawnErr := errors.New("spawn rejected")
 	supervisor.startErr = spawnErr
-	confirmed := 0
-	_, firstErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
+
+	_, firstErr := pool.Lease(context.Background(), file)
 	var bootstrap *LspBootstrapError
-	if !errors.As(firstErr, &bootstrap) || !bootstrap.Converged || !errors.Is(firstErr, spawnErr) || confirmed != 1 {
-		t.Fatalf("first lease error=%v confirmed=%d", firstErr, confirmed)
+	if !errors.As(firstErr, &bootstrap) || !bootstrap.Converged || !errors.Is(firstErr, spawnErr) {
+		t.Fatalf("first lease error=%v ", firstErr)
 	}
 	supervisor.startErr = nil
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,19 +416,19 @@ func TestPool_ConvergedRetry(t *testing.T) {
 	}
 }
 
-// Retains an unconverged failure and does not confirm its owner.
+// Retains an unconverged failure without starting a replacement.
 func TestPool_UnconvergedIsolation(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
 	supervisor.startErr = native.ErrScopeNotConverged
-	confirmed := 0
-	_, firstErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
+
+	_, firstErr := pool.Lease(context.Background(), file)
 	var bootstrap *LspBootstrapError
-	if !errors.As(firstErr, &bootstrap) || bootstrap.Converged || confirmed != 0 {
-		t.Fatalf("first lease error=%v confirmed=%d", firstErr, confirmed)
+	if !errors.As(firstErr, &bootstrap) || bootstrap.Converged {
+		t.Fatalf("first lease error=%v ", firstErr)
 	}
-	_, secondErr := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ })
-	if secondErr != firstErr || supervisor.starts != 1 || confirmed != 1 {
-		t.Fatalf("second error=%v starts=%d confirmed=%d", secondErr, supervisor.starts, confirmed)
+	_, secondErr := pool.Lease(context.Background(), file)
+	if secondErr != firstErr || supervisor.starts != 1 {
+		t.Fatalf("second error=%v starts=%d ", secondErr, supervisor.starts)
 	}
 	if err := pool.Close(); err == nil {
 		t.Fatal("close hid the unresolved start failure")
@@ -450,19 +438,16 @@ func TestPool_UnconvergedIsolation(t *testing.T) {
 // Rejects an already-cancelled lease without increasing its in-flight count.
 func TestPool_PreAbortedWarmLease(t *testing.T) {
 	pool, _, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lease.Release()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	confirmed := 0
-	if _, err = pool.LeaseWithExit(ctx, file, func() { confirmed++ }); err == nil || err.Error() != "Operation cancelled" {
+
+	if _, err = pool.Lease(ctx, file); err == nil || err.Error() != "Operation cancelled" {
 		t.Fatalf("cancelled lease error = %v", err)
-	}
-	if confirmed != 1 {
-		t.Fatalf("confirmed %d exits, want 1", confirmed)
 	}
 	pool.mu.Lock()
 	for _, entry := range pool.entries {
@@ -486,7 +471,7 @@ func TestPool_ClientLookupAndClosedLease(t *testing.T) {
 	if pool.Client(file) != nil {
 		t.Fatal("unstarted file returned a client")
 	}
-	lease, err := pool.LeaseWithExit(context.Background(), file, nil)
+	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,8 +482,8 @@ func TestPool_ClientLookupAndClosedLease(t *testing.T) {
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
 	}
-	confirmed := 0
-	if _, err := pool.LeaseWithExit(context.Background(), file, func() { confirmed++ }); err == nil || err.Error() != "LSP service is closed" || confirmed != 1 {
-		t.Fatalf("closed lease error=%v confirmations=%d", err, confirmed)
+
+	if _, err := pool.Lease(context.Background(), file); err == nil || err.Error() != "LSP service is closed" {
+		t.Fatalf("closed lease error=%v ", err)
 	}
 }

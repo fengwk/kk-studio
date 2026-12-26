@@ -117,13 +117,17 @@ func TestProtocol_JavaDecompile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"See jdt://contents/java.base/java/lang/String.class in output", classFile, pathURI(classFile)} {
-		got, err := client.JavaDecompile(context.Background(), target)
+		parsed, err := parseClassTarget(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := client.JavaDecompile(context.Background(), parsed)
 		if err != nil || got != "class contents" {
 			t.Errorf("JavaDecompile(%q) = %q, %v", target, got, err)
 		}
 	}
 	for _, target := range []string{"relative.class", "file://", filepath.Join(root, "missing.class"), root} {
-		if _, err := client.JavaDecompile(context.Background(), target); err == nil {
+		if _, err := parseClassTarget(target); err == nil {
 			t.Errorf("JavaDecompile(%q) unexpectedly succeeded", target)
 		}
 	}
