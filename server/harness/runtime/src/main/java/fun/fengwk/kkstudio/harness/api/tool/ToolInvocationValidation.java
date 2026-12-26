@@ -314,7 +314,7 @@ final class ToolInvocationValidation {
       return;
     }
     if (storedApproval.isUndecided()) {
-      if (requireDecisionRules(stored, next, storedApproval, nextApproval)) {
+      if (requireDecisionRules(next, storedApproval, nextApproval)) {
         return;
       }
       if (!storedApproval.equals(nextApproval)) {
@@ -362,10 +362,7 @@ final class ToolInvocationValidation {
    * <p>携带新决策时要求 required、decision 非 null、request time 与 editReview 不变，且 target status 与决策匹配。
    */
   private static boolean requireDecisionRules(
-      ToolInvocation stored,
-      ToolInvocation next,
-      ToolApproval storedApproval,
-      ToolApproval nextApproval) {
+      ToolInvocation next, ToolApproval storedApproval, ToolApproval nextApproval) {
     if (nextApproval == null
         || !nextApproval.required()
         || nextApproval.decision() == null

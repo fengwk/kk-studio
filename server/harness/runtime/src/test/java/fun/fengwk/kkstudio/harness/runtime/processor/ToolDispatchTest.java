@@ -78,7 +78,6 @@ class ToolDispatchTest {
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final EnvironmentId ENV =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final int CONTEXT_WINDOW = 100_000;
 
   /** 测试意图：同键 sibling 只有 callIndex 最小的 live 调用派发，后者必须等前序结束。 */
   @Test

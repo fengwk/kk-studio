@@ -279,7 +279,7 @@ class AnthropicThinkingTest {
             List.of(tool),
             ProviderCacheControl.none());
 
-    AnthropicEncodedRequest encodedTurn1 = encoder.encode(turn1Request, descriptor);
+    encoder.encode(turn1Request, descriptor);
 
     RecordingStreamHandler handler = new RecordingStreamHandler();
     ProviderStreamBridge bridge = new ProviderStreamBridge(handler);
@@ -703,15 +703,6 @@ class AnthropicThinkingTest {
     ModelVariant variant = new ModelVariant("default", "high", PromptCacheRetention.NONE, null);
     ProviderMessage userMsg =
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")));
-    ProviderRequest req =
-        new ProviderRequest(
-            modelDesc,
-            variant,
-            1024,
-            "Test system instruction.",
-            List.of(userMsg),
-            List.of(),
-            ProviderCacheControl.none());
 
     ProviderReplayAffinity affinity = descriptor.affinity("claude-sonnet-4-6");
     ProviderThinkingBlock thinking =

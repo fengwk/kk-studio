@@ -32,7 +32,6 @@ class ToolInvocationTransitionTest {
   private static final Instant DECIDED = CREATED.plusSeconds(1);
   private static final Instant T1 = CREATED.plusSeconds(1);
   private static final Instant T2 = CREATED.plusSeconds(2);
-  private static final Instant T3 = CREATED.plusSeconds(3);
 
   private static ToolInvocation ready(int attempt, ToolApproval approval) {
     return invocation(ToolInvocationStatus.READY, attempt, approval, null, null);

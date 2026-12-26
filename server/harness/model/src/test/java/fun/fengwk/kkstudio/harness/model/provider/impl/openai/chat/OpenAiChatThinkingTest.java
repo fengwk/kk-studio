@@ -106,7 +106,7 @@ class OpenAiChatThinkingTest {
             List.of(),
             ProviderCacheControl.none());
 
-    OpenAiChatEncodedRequest encoded1 = encoder.encode(turn1Request, descriptor);
+    encoder.encode(turn1Request, descriptor);
 
     // 2. 模拟收到包含 reasoning_content 与 reasoning_details 的 SSE 流
     OpenAiChatStreamAccumulator accumulator =

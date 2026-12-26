@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -123,8 +122,8 @@ final class ToolInputControl {
           if (tool.status() != ToolInvocationStatus.WAITING_INPUT) {
             throw notApplicable("tool invocation " + tool.id() + " is not waiting for user input");
           }
-          return acceptInput(
-              tx, thread, tx.entries().loadPath(thread.headEntryId()), active, tool, command);
+          tx.entries().loadPath(thread.headEntryId());
+          return acceptInput(tx, thread, tool, command);
         });
   }
 
@@ -296,8 +295,6 @@ final class ToolInputControl {
   private ToolInputAcceptance acceptInput(
       HarnessStore.Transaction tx,
       ThreadState thread,
-      EntryPath path,
-      ThreadContext.ToolActive active,
       ToolInvocation tool,
       ToolInputSubmissionCommand command) {
     Instant now = tx.now();

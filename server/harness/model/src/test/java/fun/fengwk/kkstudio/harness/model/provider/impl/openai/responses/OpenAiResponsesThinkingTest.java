@@ -37,8 +37,6 @@ import java.util.Set;
 class OpenAiResponsesThinkingTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
-  private static final String VALID_PREFIX_HASH =
-      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final ModelVariant DEFAULT_VARIANT =
       new ModelVariant("default", null, PromptCacheRetention.NONE, null);
 
@@ -144,7 +142,7 @@ class OpenAiResponsesThinkingTest {
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("call tool")))));
 
     OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
-    OpenAiResponsesEncodedRequest encReq1 = encoder.encode(req1, desc);
+    encoder.encode(req1, desc);
 
     OpenAiResponsesStreamAccumulator acc =
         new OpenAiResponsesStreamAccumulator(
@@ -234,7 +232,7 @@ class OpenAiResponsesThinkingTest {
             List.of(
                 new ProviderMessage(
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("parallel calls")))));
-    OpenAiResponsesEncodedRequest encReq1 = encoder.encode(req1, desc);
+    encoder.encode(req1, desc);
 
     OpenAiResponsesStreamAccumulator acc =
         new OpenAiResponsesStreamAccumulator(
@@ -299,7 +297,7 @@ class OpenAiResponsesThinkingTest {
             List.of(
                 new ProviderMessage(
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("asymmetric test")))));
-    OpenAiResponsesEncodedRequest encReq1 = encoder.encode(req1, desc);
+    encoder.encode(req1, desc);
 
     OpenAiResponsesStreamAccumulator acc =
         new OpenAiResponsesStreamAccumulator(

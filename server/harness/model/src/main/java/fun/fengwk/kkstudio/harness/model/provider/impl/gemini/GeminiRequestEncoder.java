@@ -80,7 +80,7 @@ final class GeminiRequestEncoder {
     root.set("generationConfig", mergeGenerationConfig(root, request));
 
     // 4. tools：原生 hosted tool objects无损保留，仅追加一个 runtime functionDeclarations tool
-    ArrayNode toolsArray = mergeTools(root, request.tools());
+    mergeTools(root, request.tools());
 
     // 5. contents 映射与 prefix hash 维护（严格按当前实际构建的、已合并相邻同 role 的 wire contents 计算）
     ArrayNode contentsArray = root.putArray("contents");

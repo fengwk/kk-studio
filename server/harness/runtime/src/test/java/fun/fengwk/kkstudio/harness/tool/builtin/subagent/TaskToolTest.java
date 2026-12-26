@@ -40,7 +40,6 @@ class TaskToolTest {
   private static final UUID PARENT_THREAD_ID = id(2);
   private static final UUID CHILD_THREAD_ID = id(4);
   private static final UUID PARENT_SESSION_ID = id(5);
-  private static final UUID ROOT_THREAD_ID = id(6);
 
   @Test
   void descriptorKeepsCanonicalTaskArgumentSchema() {

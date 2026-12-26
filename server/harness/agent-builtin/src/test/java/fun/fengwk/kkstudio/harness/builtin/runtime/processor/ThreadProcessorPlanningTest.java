@@ -91,7 +91,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** ThreadProcessor continuation / input planning 与同事务 resolve 提交、reschedule：每个 claim 恰执行一个动作。 */
 class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
-  private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
 
   @Test
   void entryMutationsLockSessionBeforeThread() {

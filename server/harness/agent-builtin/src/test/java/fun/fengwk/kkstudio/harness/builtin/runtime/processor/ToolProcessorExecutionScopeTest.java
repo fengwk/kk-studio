@@ -148,7 +148,7 @@ class ToolProcessorExecutionScopeTest {
       scheduler.shutdownNow();
     }
 
-    ToolGateway.ReattachExecution reattach = fixture.gateway.reattachExecutions.getFirst();
+    fixture.gateway.reattachExecutions.getFirst();
     assertEquals(1, fixture.gateway.reattachCalls, "must reattach once");
     assertEquals(0, fixture.gateway.admitCalls, "must never admit/invoke again");
     assertEquals(

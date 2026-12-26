@@ -99,8 +99,7 @@ class ModelInvocationTest {
     assertEquals(1, running.attempt());
     assertEquals(1, running.streamCheckpoint().attempt());
 
-    ModelInvocation runningWithoutCheckpoint =
-        invocation(ModelInvocationStatus.RUNNING, 2, null, null, null, null);
+    invocation(ModelInvocationStatus.RUNNING, 2, null, null, null, null);
 
     ModelInvocation succeeded =
         invocation(ModelInvocationStatus.SUCCEEDED, 1, null, response(), null, id(99L));
@@ -322,17 +321,16 @@ class ModelInvocationTest {
         IllegalArgumentException.class,
         () -> invocation(ModelInvocationStatus.READY, 2, null, null, null, null, List.of(skipped)));
 
-    ModelAttemptFailure tooEarly =
-        new ModelAttemptFailure(
-            2,
-            2,
-            "partial-2",
-            "",
-            ModelSelection.model("model", "v1"),
-            null,
-            new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-2"),
-            first.retryAt().minusMillis(1),
-            first.retryAt());
+    new ModelAttemptFailure(
+        2,
+        2,
+        "partial-2",
+        "",
+        ModelSelection.model("model", "v1"),
+        null,
+        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-2"),
+        first.retryAt().minusMillis(1),
+        first.retryAt());
   }
 
   private static ModelInvocation invocation(

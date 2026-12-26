@@ -72,8 +72,6 @@ class OwnerTurnSettlementTest {
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final String SUMMARY = "summary of the compacted history";
-  private static final int CONTEXT_WINDOW = 100_000;
-  private static final int MAX_OUTPUT_TOKENS = 16_384;
   private static final long OUTPUT_BUDGET = 4_096L;
 
   /** 测试意图：自动压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
@@ -452,7 +450,7 @@ class OwnerTurnSettlementTest {
     ThreadCommand source = queuedSource(childThreadId, payload);
     tx.commands().insert(List.of(source));
     tx.commands().update(List.of(source.markApplied(turnStartId)));
-    ThreadJoin join = ownerJoin(payload, joinId, ownerThreadId, childThreadId);
+    ThreadJoin join = ownerJoin(joinId, ownerThreadId, childThreadId);
     tx.joins().insert(join);
     tx.joins().update(join.match(turnEndId, finalAnswerEntryId, NOW));
   }
@@ -486,7 +484,7 @@ class OwnerTurnSettlementTest {
             NOW);
     tx.threads().insert(idle);
     tx.commands().insert(List.of(queuedSource(childThreadId, payload)));
-    tx.joins().insert(ownerJoin(payload, joinId, ownerThreadId, childThreadId));
+    tx.joins().insert(ownerJoin(joinId, ownerThreadId, childThreadId));
   }
 
   private static ThreadCommand queuedSource(UUID childThreadId, UserMessageCommandPayload payload) {
@@ -502,8 +500,7 @@ class OwnerTurnSettlementTest {
         NOW);
   }
 
-  private static ThreadJoin ownerJoin(
-      UserMessageCommandPayload payload, UUID joinId, UUID ownerThreadId, UUID childThreadId) {
+  private static ThreadJoin ownerJoin(UUID joinId, UUID ownerThreadId, UUID childThreadId) {
     return new ThreadJoin(
         joinId,
         ownerThreadId,

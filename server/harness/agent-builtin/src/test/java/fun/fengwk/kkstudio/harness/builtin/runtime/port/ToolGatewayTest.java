@@ -220,8 +220,6 @@ class ToolGatewayTest {
     assertNotNull(run.execute(partial -> {}));
     run.close();
 
-    UUID invocationId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
     EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
     ToolGateway.ReattachExecution reattachExecution =
         new ToolGateway.ReattachExecution(

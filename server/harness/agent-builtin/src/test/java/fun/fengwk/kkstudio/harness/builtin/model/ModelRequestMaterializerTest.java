@@ -1183,17 +1183,6 @@ class ModelRequestMaterializerTest {
         List.of());
   }
 
-  /** AgentMessage 的纯文本拼接，用于与投影后的 ProviderMessage 文本比较。 */
-  private static String agentText(AgentMessage message) {
-    StringBuilder text = new StringBuilder();
-    for (var content : message.contents()) {
-      if (content instanceof TextMessageContent value) {
-        text.append(value.text());
-      }
-    }
-    return text.toString();
-  }
-
   private static TurnStartPayload start(
       TurnStartReason reason,
       BranchSettings settings,

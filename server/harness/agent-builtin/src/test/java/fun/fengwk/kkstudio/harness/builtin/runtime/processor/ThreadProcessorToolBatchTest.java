@@ -716,7 +716,6 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     var seeded = seedSucceededToolPhase(fixture.store, baseline, List.of("call-1", "call-2"));
-    UUID modelId = seeded.modelInvocationId();
     UUID assistantId = seeded.assistantEntryId();
     UUID toolId =
         seedToolInvocation(
@@ -741,7 +740,6 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     var seeded = seedSucceededToolPhase(fixture.store, baseline, List.of("call-1", "call-2"));
-    UUID modelId = seeded.modelInvocationId();
     UUID assistantId = seeded.assistantEntryId();
     UUID toolId =
         seedToolInvocation(

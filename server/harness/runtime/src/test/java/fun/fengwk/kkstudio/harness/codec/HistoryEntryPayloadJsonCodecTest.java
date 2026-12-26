@@ -81,7 +81,6 @@ class HistoryEntryPayloadJsonCodecTest {
 
   private static final String UUID_2 = "00000000-0000-0000-0000-000000000002";
   private static final String UUID_7 = "00000000-0000-0000-0000-000000000007";
-  private static final String UUID_0 = "00000000-0000-0000-0000-000000000000";
   private static final HistoryEntryPayloadJsonCodec CODEC = new HistoryEntryPayloadJsonCodec();
 
   /** 毫秒精度错误指向实际无效的时间字段。 */

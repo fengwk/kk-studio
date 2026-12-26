@@ -399,8 +399,7 @@ class ToolProcessorPreflightTest {
         fixture.store,
         fixture.toolInvocationId,
         tool -> tool.markApprovalNotRequired(ToolProcessorTestSupport.NOW));
-    ToolProcessorTestSupport.FakeRun run =
-        fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.blockUntilInterrupted());
+    fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.blockUntilInterrupted());
 
     assertEquals(
         ProcessResult.STARTED,

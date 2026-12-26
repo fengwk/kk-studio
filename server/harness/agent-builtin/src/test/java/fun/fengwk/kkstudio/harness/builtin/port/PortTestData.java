@@ -5,7 +5,6 @@ import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.sp
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -28,9 +27,6 @@ import java.util.Set;
 
 /** port 契约测试使用的最小化 frozen request fixture。 */
 public final class PortTestData {
-
-  private static final EnvironmentId ENV_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
 
   private PortTestData() {}
 

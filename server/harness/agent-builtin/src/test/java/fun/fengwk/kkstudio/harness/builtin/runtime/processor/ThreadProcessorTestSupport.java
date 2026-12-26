@@ -62,13 +62,10 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
-import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -1230,47 +1227,42 @@ public final class ThreadProcessorTestSupport {
             firstAccepted,
             firstText,
             threadId -> resolvedInputTurnStart(threadId));
-    UUID firstTurnEnd =
-        store.transaction(
-            tx -> {
-              tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
-              ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID assistantId = tx.nextId();
-              UUID endId = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          assistantId,
-                          baseline.sessionId(),
-                          first.userEntryId(),
-                          new MessagePayload(
-                              new AgentMessage(
-                                  AgentMessageRole.ASSISTANT,
-                                  List.of(
-                                      new TextMessageContent(
-                                          "historical assistant " + "a".repeat(50_000)))),
-                              new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage()),
-                              null),
-                          NOW));
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          endId,
-                          baseline.sessionId(),
-                          assistantId,
-                          new TurnEndPayload(
-                              first.turnStartEntryId(),
-                              TurnEndOutcome.COMPLETED,
-                              false,
-                              null,
-                              null),
-                          NOW));
-              tx.threads()
-                  .update(
-                      thread.advanceHeadAndInputThroughSequence(
-                          endId, thread.inputThroughSequence(), NOW));
-              return endId;
-            });
+    store.transaction(
+        tx -> {
+          tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
+          ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID assistantId = tx.nextId();
+          UUID endId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistantId,
+                      baseline.sessionId(),
+                      first.userEntryId(),
+                      new MessagePayload(
+                          new AgentMessage(
+                              AgentMessageRole.ASSISTANT,
+                              List.of(
+                                  new TextMessageContent(
+                                      "historical assistant " + "a".repeat(50_000)))),
+                          new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage()),
+                          null),
+                      NOW));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      baseline.sessionId(),
+                      assistantId,
+                      new TurnEndPayload(
+                          first.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      NOW));
+          tx.threads()
+              .update(
+                  thread.advanceHeadAndInputThroughSequence(
+                      endId, thread.inputThroughSequence(), NOW));
+          return endId;
+        });
 
     String secondText = compactionUserText();
     AcceptedTestInput secondAccepted = submitTestInput(store, baseline.threadId(), secondText);
@@ -1383,17 +1375,6 @@ public final class ThreadProcessorTestSupport {
         BigDecimal.ZERO);
   }
 
-  private static ProviderRequest providerRequest(List<ProviderToolDefinition> tools) {
-    return new ProviderRequest(
-        modelDescriptor(),
-        new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
-        1024,
-        "Test system instruction.",
-        List.of(),
-        tools,
-        ProviderCacheControl.none());
-  }
-
   private static ModelDescriptor modelDescriptor() {
     return modelDescriptor("provider", "model");
   }
@@ -1483,9 +1464,6 @@ public final class ThreadProcessorTestSupport {
       if (autoConsistent) {
         // 按 candidate path 的最终 branch 事实自动构造一致 spec；压缩 turn 按冻结 preparation 构造 CompactionResolved。
         if (preparation != null) {
-          ExecutionSelection compactorExecution =
-              BuiltinExecution.of(
-                  UUID.nameUUIDFromBytes("compactor-model".getBytes(StandardCharsets.UTF_8)), "v1");
           return new TurnResolver.CompactionResolved(4096L);
         }
         return new TurnResolver.Resolved(requestFor(path));

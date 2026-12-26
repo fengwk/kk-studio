@@ -50,9 +50,6 @@ import java.util.UUID;
 /** ThreadJoin 契约记录与执行树事务锁原语约束测试。 */
 public abstract class HarnessStoreJoinContract {
 
-  private static final String REQUEST_HASH =
-      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
   private HarnessStore store;
   private Baseline baseline;
 

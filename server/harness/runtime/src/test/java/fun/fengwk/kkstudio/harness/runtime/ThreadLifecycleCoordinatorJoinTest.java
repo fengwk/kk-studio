@@ -597,7 +597,6 @@ class ThreadLifecycleCoordinatorJoinTest {
           tx.threads().lock(childId);
           ThreadState child = tx.threads().find(childId).orElseThrow();
           UUID notificationId = UUID.randomUUID();
-          AgentMessage receipt = AgentMessage.user("receipt");
           NotificationCommandPayload payload =
               new NotificationCommandPayload(
                   new NotificationPayload(

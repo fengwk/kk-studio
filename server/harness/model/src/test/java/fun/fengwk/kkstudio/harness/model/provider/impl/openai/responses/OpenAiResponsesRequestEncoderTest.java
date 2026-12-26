@@ -81,19 +81,6 @@ class OpenAiResponsesRequestEncoderTest {
         false);
   }
 
-  /** 非推理模型：验证顶层 instructions 编码与推理能力无关。 */
-  private ModelDescriptor nonReasoningModel() {
-    return new ModelDescriptor(
-        "openai_test",
-        "gpt-4.1",
-        "gpt-4.1",
-        Set.of(ModelInputModality.TEXT),
-        true,
-        false,
-        false,
-        false);
-  }
-
   private ProviderRequest request(
       ModelVariant variant,
       List<ProviderMessage> messages,

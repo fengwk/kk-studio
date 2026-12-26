@@ -93,7 +93,6 @@ class OpenAiResponsesModelProviderTest {
 
     ProviderCompletion completion;
     ProviderException error;
-    int errorCount;
 
     @Override
     public void onEvent(ProviderStreamEvent event) {
@@ -115,7 +114,6 @@ class OpenAiResponsesModelProviderTest {
     @Override
     public void onError(ProviderException error) {
       this.error = error;
-      errorCount++;
       callbackOrder.add("error");
     }
   }

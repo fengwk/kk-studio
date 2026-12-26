@@ -195,7 +195,7 @@ public final class LocalStepProjector {
         }
         if (frame instanceof LocalStepFrame.Input input) {
           state.inputs.add(input.requestId());
-        } else if (frame instanceof LocalStepFrame.Waiting waiting) {
+        } else if (frame instanceof LocalStepFrame.Waiting) {
           if (state.lastContinues && !state.gap) {
             throw protocol("Waiting after continuing step");
           }

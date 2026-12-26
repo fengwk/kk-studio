@@ -243,7 +243,7 @@ public final class ThreadProcessor {
     if (openTurn.isEmpty()
         && !thread.executionControl().isStopped()
         && !ThreadInputDemand.hasInputDemand(tx, thread)
-        && applyPassiveNotifications(tx, claim, thread, path, now)) {
+        && applyPassiveNotifications(tx, claim, thread, now)) {
       return;
     }
     // STOPPED 是持久的执行控制：停止后只固化通知，绝不自动启动模型；只有显式新人工/可信输入在 accept 阶段恢复
@@ -329,11 +329,7 @@ public final class ThreadProcessor {
 
   /** Record non-waking receipts only at a closed-step boundary, without starting a model. */
   private boolean applyPassiveNotifications(
-      HarnessStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
-      EntryPath path,
-      Instant now) {
+      HarnessStore.Transaction tx, ClaimedWork claim, ThreadState thread, Instant now) {
     List<ThreadCommand> receipts =
         tx.commands().loadQueued(thread.id()).stream()
             .filter(
@@ -503,9 +499,6 @@ public final class ThreadProcessor {
                   "COMPACTION threads cannot start " + reason + " turns");
             }
             : reason;
-    boolean continuation =
-        reason == TurnStartReason.CONTINUATION
-            || reason == TurnStartReason.COMPACTION_BRANCH_CONTINUATION;
     List<ThreadCommand> pendingAppliedNotifications =
         reason == TurnStartReason.INPUT
             ? tx.commands()

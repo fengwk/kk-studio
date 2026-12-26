@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
-import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -39,7 +38,6 @@ import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -54,15 +52,6 @@ class ManualCompactionLifecycleRegressionTest {
   private static final int MAX_OUTPUT_TOKENS = 16_384;
   private static final ModelUsage USAGE =
       new ModelUsage(50_000L, 2L, 0L, 0L, Map.of(), 0L, 50_002L);
-  private static final ModelCost COST =
-      new ModelCost(
-          "USD",
-          BigDecimal.ZERO,
-          BigDecimal.ZERO,
-          BigDecimal.ZERO,
-          BigDecimal.ZERO,
-          BigDecimal.ZERO,
-          BigDecimal.ZERO);
 
   /** 存储夹具测试：两级执行树（Root -> Child）中 Child 的手动压缩写入不改写 Root；fake resolver 不证明真实模型压缩。 */
   @Test

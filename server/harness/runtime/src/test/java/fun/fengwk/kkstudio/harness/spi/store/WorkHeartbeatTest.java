@@ -537,47 +537,45 @@ class WorkHeartbeatTest {
     final ClaimedWork claimed;
 
     Fixture() {
-      UUID threadId =
-          store.transaction(
-              tx -> {
-                UUID sessionId = tx.nextId();
-                UUID rootEntryId = tx.nextId();
-                UUID threadIdValue = tx.nextId();
-                tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-                tx.entries()
-                    .insert(
-                        new Entry(
-                            rootEntryId,
-                            sessionId,
-                            null,
-                            new RootPayload(
-                                new BranchSettings(
-                                    UUID.nameUUIDFromBytes(
-                                        "agent".getBytes(StandardCharsets.UTF_8)),
-                                    new ExecutionSelection("fake", "{}"))),
-                            NOW));
-                tx.threads()
-                    .insert(
-                        new ThreadState(
-                            threadIdValue,
-                            sessionId,
-                            null,
-                            rootEntryId,
-                            HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
-                            "main",
-                            threadIdValue,
-                            null,
-                            ThreadKind.USER,
-                            null,
-                            ThreadExecutionControl.RUNNABLE,
-                            0L,
-                            1,
-                            0,
-                            NOW,
-                            NOW));
-                tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadIdValue));
-                return threadIdValue;
-              });
+      store.transaction(
+          tx -> {
+            UUID sessionId = tx.nextId();
+            UUID rootEntryId = tx.nextId();
+            UUID threadIdValue = tx.nextId();
+            tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
+            tx.entries()
+                .insert(
+                    new Entry(
+                        rootEntryId,
+                        sessionId,
+                        null,
+                        new RootPayload(
+                            new BranchSettings(
+                                UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+                                new ExecutionSelection("fake", "{}"))),
+                        NOW));
+            tx.threads()
+                .insert(
+                    new ThreadState(
+                        threadIdValue,
+                        sessionId,
+                        null,
+                        rootEntryId,
+                        HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
+                        "main",
+                        threadIdValue,
+                        null,
+                        ThreadKind.USER,
+                        null,
+                        ThreadExecutionControl.RUNNABLE,
+                        0L,
+                        1,
+                        0,
+                        NOW,
+                        NOW));
+            tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadIdValue));
+            return threadIdValue;
+          });
       // claim lease 剩余（60s - 15s = 15s）必须小于 leaseDuration（30s），beat 的 renew 才能真实成功
       // （renew 要求 lease 活跃 + 严格延展）；clock 与 claim 同一时刻，避免真实时钟导致 renew 恒失败。
       this.claimed =
