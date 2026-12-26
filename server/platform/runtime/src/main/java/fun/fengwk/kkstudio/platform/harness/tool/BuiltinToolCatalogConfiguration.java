@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -48,9 +49,11 @@ public class BuiltinToolCatalogConfiguration {
   public SubagentRunner subagentRunner(
       ObjectProvider<HarnessRuntime> runtimeProvider,
       SubagentTurnAdmission admission,
+      TurnPreparation turnPreparation,
       SubagentConfigProvider subagentConfigProvider) {
     // HarnessRuntime 依赖工具目录，task 工具在接受委派时解析 Runtime。
-    return new SubagentTaskRunner(runtimeProvider::getObject, admission, subagentConfigProvider);
+    return new SubagentTaskRunner(
+        runtimeProvider::getObject, admission, turnPreparation, subagentConfigProvider);
   }
 
   @Bean

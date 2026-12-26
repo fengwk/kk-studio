@@ -28,7 +28,7 @@ import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 import fun.fengwk.kkstudio.platform.harness.task.SystemSection;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -76,7 +76,6 @@ public final class DatabaseAgentTurnContextResolver {
     Agent agent = runtime.agent();
     TurnIdentity.Placement placement = identity.placement();
     List<SubagentBinding> subagentBindings = subagents(runtime, placement);
-    List<String> subagents = subagentBindings.stream().map(SubagentBinding::name).toList();
     BuiltinPreparation prepared = builtinPreparation(preparationJson);
     CurrentEnvironmentContext environment = environment(placement, prepared);
     if (placement != null
@@ -90,7 +89,8 @@ public final class DatabaseAgentTurnContextResolver {
             ? CollaborationContext.internal(rootSessionId, threadId)
             : forPlanThread(prepared.collaboration(), threadId, environment, placement.cwd());
     HostAgentContext hostContext = prepared == null ? HostAgentContext.EMPTY : prepared.host();
-    List<ToolBinding> toolBindings = planTools(agent.tools(), subagents, environment, placement);
+    List<ToolBinding> toolBindings =
+        planTools(agent.tools(), !subagentBindings.isEmpty(), environment, placement);
     Map<String, String> systemSections =
         composeSections(
             agent,
@@ -238,8 +238,7 @@ public final class DatabaseAgentTurnContextResolver {
       AgentRuntime runtime, TurnIdentity.Placement placement) {
     List<SubagentBinding> result = new ArrayList<>();
     for (var subagent : runtime.subagents()) {
-      if (subagent.environmentId() == null
-          || (placement != null && subagent.environmentId().equals(placement.environmentId()))) {
+      if (AgentTools.eligibleSubagent(subagent, placement)) {
         result.add(
             new SubagentBinding(
                 subagent.name(), subagent.description() == null ? "" : subagent.description()));
@@ -250,50 +249,28 @@ public final class DatabaseAgentTurnContextResolver {
 
   private List<ToolBinding> planTools(
       List<String> tools,
-      List<String> subagents,
+      boolean hasSubagents,
       CurrentEnvironmentContext environment,
       TurnIdentity.Placement placement) {
-    if (tools.isEmpty()) {
-      return List.of();
-    }
-    return resolveTools(
-        harnessCatalog, environment, placement, resolveToolNames(harnessCatalog, tools, subagents));
-  }
-
-  private List<String> resolveToolNames(
-      HarnessCatalog catalog, List<String> tools, List<String> subagents) {
-    boolean hasSubagents = !subagents.isEmpty();
-    LinkedHashSet<String> validated = new LinkedHashSet<>();
-    for (String toolName : AgentTools.configured(tools, hasSubagents)) {
+    List<String> names = AgentTools.withDerived(tools, hasSubagents);
+    var seen = new HashSet<String>();
+    List<ToolBinding> bindings = new ArrayList<>(names.size());
+    EnvironmentId environmentId = environment.environmentId();
+    String environmentName = environment.environmentName();
+    for (String toolName : names) {
       if (toolName == null || toolName.isBlank()) {
         throw rejection("invalid agent tool name: " + toolName);
       }
-      ToolContribution contribution = catalog.findTool(toolName).orElse(null);
+      ToolContribution contribution = harnessCatalog.findTool(toolName).orElse(null);
       if (contribution == null) {
         throw rejection("tool not found: " + toolName);
       }
-      if (contribution.definition().visibility() != ToolVisibility.SELECTABLE) {
+      if (contribution.definition().visibility() != ToolVisibility.SELECTABLE
+          && tools.contains(toolName)) {
         throw rejection("internal tool cannot be selected by an Agent: " + toolName);
       }
-      if (!validated.add(toolName)) {
+      if (!seen.add(toolName)) {
         throw rejection("duplicate agent tool name: " + toolName);
-      }
-    }
-    return AgentTools.withDerived(List.copyOf(validated), hasSubagents);
-  }
-
-  private List<ToolBinding> resolveTools(
-      HarnessCatalog catalog,
-      CurrentEnvironmentContext environment,
-      TurnIdentity.Placement placement,
-      List<String> toolNames) {
-    List<ToolBinding> bindings = new ArrayList<>(toolNames.size());
-    EnvironmentId environmentId = environment.environmentId();
-    String environmentName = environment.environmentName();
-    for (String toolName : toolNames) {
-      ToolContribution contribution = catalog.findTool(toolName).orElse(null);
-      if (contribution == null) {
-        throw rejection("tool not found: " + toolName);
       }
       EnvironmentSupport environmentSupport =
           contribution.tool().requirements().environmentSupport();

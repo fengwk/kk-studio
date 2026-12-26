@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
@@ -191,13 +193,14 @@ class TurnPreparationTest {
           .thenReturn(Optional.of(new PluginConfigurationRow(id, 1, "{}")));
     }
     var plugins =
-        new PluginCatalogRuntime(
-            registry,
-            configurations,
-            (owner, plugin, pluginConfig) -> context(),
-            8,
-            Duration.ofMinutes(5),
-            Clock.systemUTC());
+        spy(
+            new PluginCatalogRuntime(
+                registry,
+                configurations,
+                (owner, plugin, pluginConfig) -> context(),
+                8,
+                Duration.ofMinutes(5),
+                Clock.systemUTC()));
     var hostQueries = mock(EnvironmentHostQueries.class);
     var stamp =
         new HostStamp(environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
@@ -251,6 +254,9 @@ class TurnPreparationTest {
     assertEquals("LOCAL_SKILLS_UNSUPPORTED", unsupported.reason());
 
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
+    // Local prompts do not use the Builtin CLI catalog.
+    assertEquals(List.of(), prepared.collaboration().mcpServers());
+    assertEquals(List.of(), prepared.collaboration().pluginNames());
     assertEquals(stamp, prepared.hostStamp());
     verify(skills).sync(stamp, List.of(SKILL), false);
     verify(hostQueries, times(1))
@@ -310,6 +316,7 @@ class TurnPreparationTest {
                 new HostAgentContext.Skill(
                     "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),
         replacedLocal.required("skillsPrompt").asString());
+    verifyNoInteractions(plugins, configurations, credentials);
     plugins.close();
   }
 

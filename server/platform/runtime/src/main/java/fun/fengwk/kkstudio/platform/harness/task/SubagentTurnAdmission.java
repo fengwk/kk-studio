@@ -12,9 +12,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
-import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /** Revalidates delegated authority before the kernel's parent head and Join CAS. */
 @Component
@@ -37,57 +37,48 @@ public class SubagentTurnAdmission {
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  public record Selection(
-      TurnPreparation.Selection candidate, AgentRuntime snapshot, TurnPreparation.Target target) {}
-
-  public record Prepared(Selection selection, TurnPreparation.Prepared preparation) {}
-
-  public void validate(
-      UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
-    transactions.executeWithoutResult(status -> select(root, parent, agent, target));
-  }
-
-  public Prepared prepare(
-      UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
-    var selection =
-        Objects.requireNonNull(transactions.execute(status -> select(root, parent, agent, target)));
-    return new Prepared(selection, turnPreparation.prepare(selection.candidate()));
+  /** An append can use the same locked delegation as the initial selection. */
+  public <T> T withSelection(
+      UUID root,
+      TurnIdentity parent,
+      UUID agent,
+      TurnPreparation.Target target,
+      Function<TurnPreparation.Selection, T> action) {
+    return transactions.execute(status -> action.apply(select(root, parent, agent, target)));
   }
 
   public <T> T commit(
       UUID root,
       TurnIdentity parent,
-      Prepared prepared,
+      TurnPreparation.Prepared prepared,
       BiFunction<AgentRuntime, String, T> accept) {
     var expected = prepared.selection();
     return transactions.execute(
         status -> {
-          var actual = select(root, parent, expected.snapshot().agentId(), expected.target());
+          var actual = select(root, parent, expected.agent().agentId(), expected.target());
           if (!expected.equals(actual)) {
             throw new SubagentTaskRejectedException(
                 "Subagent selection or authorization changed while preparing the task");
           }
-          String preparation = turnPreparation.freeze(prepared.preparation(), actual.candidate());
-          return accept.apply(actual.snapshot(), preparation);
+          String preparation = turnPreparation.freeze(prepared, actual);
+          return accept.apply(actual.agent(), preparation);
         });
   }
 
-  private Selection select(UUID root, TurnIdentity parent, UUID id, TurnPreparation.Target target) {
+  private TurnPreparation.Selection select(
+      UUID root, TurnIdentity parent, UUID id, TurnPreparation.Target target) {
     authorization.lockDelegation(root, parent, id);
     AgentRuntime agent = agents.getObject().resolve(id, null);
     if (!agent.ownerId().equals(parent.agent().ownerId())) {
       throw new SubagentTaskRejectedException("Subagent owner changed");
     }
-    TurnPreparation.requireBoundEnvironment(agent, parent.placement());
-    var candidate =
-        turnPreparation.select(
-            TurnPreparation.Purpose.MESSAGE,
-            parent.actorId(),
-            target,
-            parent.spaceId(),
-            parent.placement(),
-            agent);
-    return new Selection(candidate, agent, target);
+    return turnPreparation.select(
+        TurnPreparation.Purpose.MESSAGE,
+        parent.actorId(),
+        target,
+        parent.spaceId(),
+        parent.placement(),
+        agent);
   }
 
   AgentRuntime currentAgent(UUID agentId, UUID ownerId) {

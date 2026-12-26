@@ -73,13 +73,22 @@ class CatalogToolExecutionAuthorizationTest {
     assertEquals(
         "TOOL_NOT_ALLOWED", authorization.check(IDENTITY, request("task")).orElseThrow().kind());
 
+    UUID worker = UUID.randomUUID();
     when(reader.readCurrentAgent(AGENT_ID, OWNER_ID))
         .thenReturn(
             runtime(
                 List.of("task"),
                 List.of(
+                    new AgentRuntime.SubagentRuntime(worker, "worker", "worker", ENVIRONMENT_ID))),
+            runtime(
+                List.of("task"),
+                List.of(
                     new AgentRuntime.SubagentRuntime(
-                        UUID.randomUUID(), "worker", "worker", OTHER_ENVIRONMENT_ID))));
+                        worker, "worker", "worker", OTHER_ENVIRONMENT_ID))));
+    assertEquals(Optional.empty(), authorization.check(IDENTITY, request("job_list")));
+    assertEquals(
+        "TOOL_NOT_ALLOWED",
+        authorization.check(IDENTITY, request("job_list")).orElseThrow().kind());
     assertEquals(
         "TOOL_NOT_ALLOWED", authorization.check(IDENTITY, request("task")).orElseThrow().kind());
 
