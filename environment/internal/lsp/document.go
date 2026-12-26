@@ -348,7 +348,7 @@ func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int) 
 	if err != nil {
 		return nil, err
 	}
-	return formatSymbols(result, limit)
+	return formatSymbols(result, limit), nil
 }
 
 var (
@@ -544,9 +544,9 @@ func localFilePath(path string) string {
 	}
 	return filepath.FromSlash(path)
 }
-func formatSymbols(result WorkspaceSymbolsResult, limit int) ([]string, error) {
+func formatSymbols(result WorkspaceSymbolsResult, limit int) []string {
 	if limit <= 0 || len(result) == 0 {
-		return []string{"No symbols found"}, nil
+		return []string{"No symbols found"}
 	}
 	kinds := []string{"File", "Module", "Namespace", "Package", "Class", "Method", "Property", "Field", "Constructor", "Enum", "Interface", "Function", "Variable", "Constant", "String", "Number", "Boolean", "Array", "Object", "Key", "Null", "EnumMember", "Struct", "Event", "Operator", "TypeParameter"}
 	out := make([]string, 0, min(len(result), limit))
@@ -573,7 +573,7 @@ func formatSymbols(result WorkspaceSymbolsResult, limit int) ([]string, error) {
 		}
 	}
 	if len(out) == 0 {
-		return []string{"No symbols found"}, nil
+		return []string{"No symbols found"}
 	}
-	return out, nil
+	return out
 }

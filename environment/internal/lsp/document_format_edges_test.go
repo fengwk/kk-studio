@@ -21,10 +21,7 @@ func TestDocument_FormattingEdges(t *testing.T) {
 		t.Fatal("malformed location list unexpectedly succeeded")
 	}
 
-	symbols, err := formatSymbols(mustWorkspaceSymbolsResult(t, `[{"kind":99,"location":{"uri":"file:///tmp/Type.java"}},null,{"name":"Named","kind":1}]`), 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	symbols := formatSymbols(mustWorkspaceSymbolsResult(t, `[{"kind":99,"location":{"uri":"file:///tmp/Type.java"}},null,{"name":"Named","kind":1}]`), 10)
 	wantSymbols := []string{"unknown (unknown) - file:///tmp/Type.java", "Named (File) - unknown"}
 	if !reflect.DeepEqual(symbols, wantSymbols) {
 		t.Fatalf("symbols = %v, want %v", symbols, wantSymbols)

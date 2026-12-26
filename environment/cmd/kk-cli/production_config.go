@@ -126,10 +126,7 @@ func configureLSP(ctx context.Context, version int64, payload []byte, applier *c
 		if err != nil {
 			return "VALIDATION_FAILED", "lsp"
 		}
-		if err := prepared.Publish(); err != nil {
-			_ = prepared.Retire()
-			return "CONFIGURATION_FAILED", "lsp"
-		}
+		prepared.Publish()
 		state.servers = cloneLSPServers(servers)
 		loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
 		return "", ""

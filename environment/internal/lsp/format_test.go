@@ -24,25 +24,18 @@ func TestFormatLocations(t *testing.T) {
 // Cover symbol kinds, unknown metadata and output limits.
 func TestFormatSymbols(t *testing.T) {
 	result := mustWorkspaceSymbolsResult(t, `[{"name":"A","kind":5,"location":{"uri":"file:///tmp/a.java"}},{"name":"B","kind":"custom"}]`)
-	got, err := formatSymbols(result, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := formatSymbols(result, 1)
 	want := []string{"A (Class) - file:///tmp/a.java"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("symbols = %v, want %v", got, want)
 	}
-	all, err := formatSymbols(result, 50)
-	if err != nil {
-		t.Fatal(err)
-	}
+	all := formatSymbols(result, 50)
 	want = []string{"A (Class) - file:///tmp/a.java", "B (custom) - unknown"}
 	if !reflect.DeepEqual(all, want) {
 		t.Fatalf("symbols = %v, want %v", all, want)
 	}
-	zero, err := formatSymbols(result, 0)
-	if err != nil || !reflect.DeepEqual(zero, []string{"No symbols found"}) {
-		t.Fatalf("zero = %v, %v", zero, err)
+	if zero := formatSymbols(result, 0); !reflect.DeepEqual(zero, []string{"No symbols found"}) {
+		t.Fatalf("zero = %v", zero)
 	}
 }
 

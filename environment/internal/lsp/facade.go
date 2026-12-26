@@ -101,7 +101,6 @@ func (f *Facade) FileChanged(path string) {
 type PreparedGeneration struct {
 	facade     *Facade
 	generation *generation
-	once       sync.Once
 }
 
 func (f *Facade) Prepare(servers []config.LSPServerConfig, environment []string) (*PreparedGeneration, error) {
@@ -116,25 +115,18 @@ func (f *Facade) Prepare(servers []config.LSPServerConfig, environment []string)
 	}
 	return &PreparedGeneration{facade: f, generation: newGeneration(service)}, nil
 }
-func (p *PreparedGeneration) Publish() error {
-	if p == nil || p.facade == nil {
-		return errors.New("invalid LSP generation")
-	}
-	var err error
-	p.once.Do(func() {
-		f := p.facade
-		f.mu.Lock()
-		old := f.current
-		f.current = p.generation
-		f.mu.Unlock()
-		old.retire()
-	})
-	return err
+
+// Publish serves new queries from this generation and retires the previous one.
+func (p *PreparedGeneration) Publish() {
+	p.facade.mu.Lock()
+	old := p.facade.current
+	p.facade.current = p.generation
+	p.facade.mu.Unlock()
+	old.retire()
 }
+
+// Retire closes a generation that was not published.
 func (p *PreparedGeneration) Retire() error {
-	if p == nil || p.generation == nil {
-		return nil
-	}
 	p.generation.retire()
 	<-p.generation.done
 	return p.generation.closeErr

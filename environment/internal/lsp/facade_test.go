@@ -22,7 +22,8 @@ func publishServers(t *testing.T, facade *Facade, servers []config.LSPServerConf
 	if err != nil {
 		return err
 	}
-	return prepared.Publish()
+	prepared.Publish()
+	return nil
 }
 
 // The pool overlays its generation's immutable environment on each server launch.
@@ -45,9 +46,7 @@ func TestFacadeLaunchUsesLoginEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	environment[0] = "KK_LOGIN_GENERATION=two"
-	if err := prepared.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	prepared.Publish()
 	service, release := facade.currentService()
 	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

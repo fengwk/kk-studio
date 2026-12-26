@@ -19,18 +19,14 @@ func TestFacade_GenerationSwap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = prepared.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	prepared.Publish()
 	old := facade.current
 	_, release := old.acquire()
 	disabled, err := facade.Prepare(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = disabled.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	disabled.Publish()
 	if old.service.Pool.closing {
 		t.Fatal("old generation closed while a call was still acquired")
 	}
@@ -62,9 +58,7 @@ func TestFacade_PublishRoutesGenerations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	first.Publish()
 	old := facade.current
 	oldLease, releaseOld := old.acquire()
 	if oldLease != old.service || oldLease == nil {
@@ -74,9 +68,7 @@ func TestFacade_PublishRoutesGenerations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := second.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	second.Publish()
 	if facade.current == old || facade.current.service == old.service {
 		t.Fatal("publish did not install a new service generation")
 	}
@@ -157,14 +149,6 @@ func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
 
 // Validates prepared-generation retirement and rejects duplicate configurations.
 func TestFacade_PreparedGenerationLifecycle(t *testing.T) {
-	var nilGeneration *PreparedGeneration
-	if err := nilGeneration.Publish(); err == nil || err.Error() != "invalid LSP generation" {
-		t.Fatalf("nil generation publish error = %v", err)
-	}
-	if err := nilGeneration.Retire(); err != nil {
-		t.Fatalf("nil generation retire error = %v", err)
-	}
-
 	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
 	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "same", Command: []string{"a"}}, {ID: "same", Command: []string{"b"}}}); err == nil || err.Error() != "duplicate lsp server id: same" {
 		t.Fatalf("duplicate configuration error = %v", err)

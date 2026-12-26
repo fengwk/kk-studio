@@ -446,9 +446,7 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := prepared.Publish(); err != nil {
-			t.Fatal(err)
-		}
+		prepared.Publish()
 	}
 	firstService, releaseFirst := firstEnvironment.currentService()
 	defer releaseFirst()
@@ -532,9 +530,7 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := prepared.Publish(); err != nil {
-		t.Fatal(err)
-	}
+	prepared.Publish()
 	queryCtx, cancelQuery := context.WithTimeout(ctx, time.Minute)
 	result, err := facade.Query(queryCtx, executionipc.LSPGotoDefinition, []string{filepath.Join(root, "index.ts"), "2", "5"})
 	cancelQuery()

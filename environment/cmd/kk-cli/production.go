@@ -214,9 +214,7 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 	if err != nil {
 		return nil, nil, productionFailure("initial language-server configuration is invalid", err)
 	}
-	if err := initialLSP.Publish(); err != nil {
-		return nil, nil, productionFailure("initial language-server configuration could not be published", err)
-	}
+	initialLSP.Publish()
 	loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
 	if mcpManager != nil && loginEnvironmentSampled {
 		mcpManager.SetLoginEnvironment(environment)
@@ -418,17 +416,15 @@ type preparedEnvironment struct {
 func (p *preparedEnvironment) Config() config.DaemonConfig { return p.config }
 func (p *preparedEnvironment) Publish() (func() error, error) {
 	var cleanup func() error
-	var err error
 	if p.network != nil {
+		var err error
 		cleanup, err = p.networks.publish(p.network)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if p.lsp != nil {
-		if err := p.lsp.Publish(); err != nil {
-			return nil, errors.Join(err, cleanupCandidate(cleanup))
-		}
+		p.lsp.Publish()
 	}
 	if p.publishLoginPath != nil {
 		p.publishLoginPath()
@@ -444,13 +440,6 @@ func (p *preparedEnvironment) Retire() error {
 		errs = append(errs, p.networks.retireCandidate(p.network))
 	}
 	return errors.Join(errs...)
-}
-
-func cleanupCandidate(cleanup func() error) error {
-	if cleanup == nil {
-		return nil
-	}
-	return cleanup()
 }
 
 type runtimeResourceControl struct {
