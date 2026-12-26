@@ -113,15 +113,15 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 - **显式能力开关**：默认不调用付费模型；真实模型、工具、分支、双节点与 UI 均须显式开启：
   - 模型与工具：`--rebuild`、`--real`、`--real-model <google_gemini|openai_responses|minimax_anthropic|deepseek_chat>`、`--with-tools`、`--with-branch`；
-  - 产品与分布式：`--with-canvas-storage`、`--with-canvas-function`、`--distributed`（双节点零直连网络栈，脚本 [`distributed.sh`](../../scripts/dev/verify/e2e/distributed.sh)）、`--ui`、`--level L1..L5`、`--results-only`。
+  - 产品与分布式：`--with-storage`、`--distributed`（双节点零直连网络栈，脚本 [`distributed.sh`](../../scripts/dev/verify/e2e/distributed.sh)）、`--ui`、`--level L1..L5`、`--results-only`。
 - **端口、报告与凭据**：默认端口 `18081` / `5173`，工作目录 `runtime/e2e`，最新报告写入 `reports/e2e/latest/report.md`；真实模型凭据经 `TEST_*` 环境变量传入（查看清单：`node scripts/dev/verify/e2e/sync-provider-credentials.mjs --list-env`）。
-- **其他专项烟测**：离线隔离栈见 [`offline-workspace.sh`](../../scripts/dev/verify/smoke/offline-workspace.sh)。Anthropic 缓存真机探针跑 `AnthropicHistoryCacheLiveProbeTest`（需 `KK_STUDIO_REAL_CACHE_PROBE=true`），Seedance prepare-only 入口见 [`deploy/test/README.md`](../../deploy/test/README.md#真实-seedance-prepare-only-边界)。
+- **其他专项烟测**：离线隔离栈见 [`offline-workspace.sh`](../../scripts/dev/verify/smoke/offline-workspace.sh)。Anthropic 缓存真机探针跑 `AnthropicHistoryCacheLiveProbeTest`（需 `KK_STUDIO_REAL_CACHE_PROBE=true`）。
 
 ## 可靠性、性能与供应链验证
 
 - **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（默认 3，覆盖 4 模块 17 个核心测试类，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
 - **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`）评估真实 Agent 可靠性；[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace。
-- **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（默认 10 秒，自动清理栈），三项门槛：`health`（c=16, p95 ≤ 250ms, ≥ 50 RPS）、`catalog`（c=16, p95 ≤ 500ms, ≥ 25 RPS）、`canvas`（c=4, p95 ≤ 1500ms, ≥ 5 RPS）。
+- **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（默认 10 秒，自动清理栈），两项门槛：`health`（c=16, p95 ≤ 250ms, ≥ 50 RPS）、`catalog`（c=16, p95 ≤ 500ms, ≥ 25 RPS）。
 - **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
 
 ## CI 流水线与报告目录

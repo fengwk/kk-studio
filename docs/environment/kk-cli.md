@@ -10,7 +10,7 @@
 kk-cli
 ├── 1. Agent 执行期命令簇（仅活跃回合内有效，经本机 Execution IPC 鉴权）
 │   ├── space
-│   │   └── inspect [--cursor <cursor>]                  # 分页查看当前空间的分组、会话、画布与公开分支
+│   │   └── inspect [--cursor <cursor>]                  # 分页查看当前空间的分组、会话与公开分支
 │   ├── session
 │   │   ├── history [--thread <id>] [--cursor <cursor>]  # 分页读取当前或同空间可见 Thread 的消息历史（JSON）
 │   │   └── export [<session-id>]                        # 将会话全部可见用户分支导出为 Markdown 到受管 Temp
@@ -98,9 +98,8 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 - **返回结构**：JSON 包含 `space`（`{id, title}`）、当前冻结的 `environmentId` 与 `cwd`、`parentId`、`entries` 与 `nextCursor`。
 - **资源排序与钻取**：
-  - 目录视图按 `GROUP → SESSION → CANVAS` 顺序返回（各 `Entry` 含 `kind`、`id`、`title`、`position` 与可选 `childrenCursor`）。
-  - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "BRANCH"`）。
-  - `CANVAS` 为叶子项（`childrenCursor = null`），且拒绝将 `CANVAS` 作为游标 `scope` 传入。
+  - 目录视图按 `GROUP → SESSION` 顺序返回（各 `Entry` 含 `kind`、`id`、`title`、`position` 与 `childrenCursor`）。
+  - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "BRANCH"`）。分支条目的 `position` 与 `childrenCursor` 均为 `null`。
 - **游标与防越权**：游标格式为 `<spaceId>:<scope>:<parentId>:<afterKind>:<afterId>`（空位用 `-`），长度不超过 128 字符。游标只是分页偏移，不能访问当前空间之外的资源。
 
 ### 1.2 `session` — 读取与导出会话历史
