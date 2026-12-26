@@ -33,7 +33,22 @@ flowchart TD
 
 通知载荷为精确的 `target_kind` 字符串，用来低延迟唤醒对应类型的调度器。如果数据库 `LISTEN` 连接断开重连，框架会统一唤醒全部已装配调度器，同时每个调度器仍保留周期轮询补漏。
 
-Platform 在 claim 的同一物理事务内、候选查询之前，读取本节点持有的 READY 环境路由集合，要求租约有效、环境未删除、所有者启用且授权代次匹配。Work 不读取 Platform 表，仅按该集合过滤 `required_environment_id`；无亲和性的任务照常认领。
+## 认领与写回
+
+`request` 的延迟和 `reschedule` 的延迟必须是非负整毫秒，认领和续租时长至少 1 毫秒且为整毫秒。首次插入时固定 `required_environment_id`，包括空值。合并请求传空表示不变，传非空值必须与原值相同，否则抛出 `IllegalArgumentException`。插入冲突后锁行合并；若竞争事务已删行，重新尝试插入。
+
+Platform 在认领事务内先查本节点可服务的环境集合，Work 只按集合过滤，不读 Platform 表。`claimNext` 不提供集合时只能认领不要求环境的任务。同类任务中按 `available_at`、`target_id` 升序选一条到期且无有效租约的记录，跳过已锁行。无候选返回空；成功返回目标 ID、认领时的唤醒版本、租约令牌、截止时刻与所需环境 ID。
+
+`renew`、`complete`、`reschedule`、`finishUnchangedClaim` 在任务不存在时抛出 `IllegalStateException`，令牌不符或租约过期时抛出 `IllegalArgumentException`。调用方不能提交依赖该租约的业务变更。
+
+| 操作 | 写回规则 |
+| --- | --- |
+| `renew` | 新截止点必须晚于原截止点才更新并返回 `true`，否则返回 `false` |
+| `complete` | 删除后返回空；若有并发唤醒，返回清除租约后的记录 |
+| `release` | 立即归还，不增加唤醒版本；失权返回 `false` |
+| `releasePreservingDue` | 仅清除租约；失权或唤醒版本已变返回 `false` |
+| `finishUnchangedClaim` | 要求唤醒版本未变，否则抛出 `IllegalArgumentException`。`following` 为空则删除，否则按指定的毫秒精度绝对时刻重排并释放租约 |
+| `delete` | 按目标直接删除，不检查租约，返回是否删到记录，不用于持有者确认完成 |
 
 `JOB` 的目标 ID 是 `harness_shell_job.id`，登记任务与请求带目标环境亲和性的 Work 在同一事务内提交。处理器复用内核的领取准入与心跳续租；任务结果和 Work 完成在同一事务内提交。节点移交时停止本地心跳并释放领取，不取消远端命令；接管节点只重新挂接原 invocation。READY 取消在原事务内立即结束并清除 Work；RUNNING 取消等待真实终态。环境无关的定时清扫处理长时间离线任务，跳过有效租约。模型以 `background=true` 调用 `shell` 时登记该任务，并立即返回启动结果。
 
@@ -41,10 +56,10 @@ Platform 在 claim 的同一物理事务内、候选查询之前，读取本节�
 
 | 机制 | 核心契约与保护边界 |
 | --- | --- |
-| **持久化与分发骨架** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与有界并发分发骨架（ChatSpace 与 Harness 调度器共用）。停机时，ChatSpace 先停止领取，再限时等待已领取的任务结束或移交；Harness 启停由 Web 排空生命周期协调 |
+| **持久化与分发** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与限制并发数的分发器（ChatSpace 与 Harness 调度器共用）。停机时，ChatSpace 先停止领取，再限时等待已领取的任务结束或移交；Harness 启停由 Web 排空生命周期协调 |
 | **事务内锁行（`lockClaimed`）** | 仅允许在活动数据库事务内调用；调用方必须**先锁业务行、再锁 `durable_work` 行**，避免与业务写事务产生逆序死锁。任务行不存在或令牌不匹配时返回空，不锁任务行。令牌匹配但在拿到锁后判定租约已过期时也返回空，包括等待行锁期间到期的情况；此时行锁仍保留到事务结束 |
 | **环境亲和性过滤** | 声明了 `required_environment_id` 的任务，仅当目标环境未删除、归属账号启用、租约记录的归属账号授权代次仍匹配，且**当前 Server 节点**持有未过期的 `READY` 连接租约时才会被认领，确保任务只落到连着目标宿主机的节点上 |
-| **定时排期（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；停机时用 `releasePreservingDue` 归还尚未开工的任务，须租约仍有效且唤醒版本未变。成功时仅清除租约字段，保留 `available_at` 与 `wake_version` |
+| **定时排期（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；停机时用 `releasePreservingDue` 归还尚未开工的任务，避免改变原定触发时刻 |
 
 ## 持久化表字段结构
 
@@ -67,10 +82,6 @@ Platform 在 claim 的同一物理事务内、候选查询之前，读取本节�
 ## 验证入口
 
 真实 PostgreSQL 集成测试位于 [`DurableWorkStoreIntegrationTest`](../../server/work/src/test/java/fun/fengwk/kkstudio/work/DurableWorkStoreIntegrationTest.java)，覆盖唤醒合并、到期认领、租约过期接管、版本校验、环境亲和性与事务回滚撤销通知。
-
-## 参考文档
-
-- [Common](common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
 
 ---
 

@@ -1,6 +1,6 @@
 # Schema
 
-[`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线不会更新已初始化的库**。已有部署要先备份，按部署计划迁移或重建，仅修改 Flyway 校验和不会改变表结构。
+[`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线或 Flyway 校验和不会更新已初始化的表结构。** 重建数据库前须确认操作范围并保留备份。
 
 48 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
@@ -57,7 +57,7 @@ block-beta
 
 `harness_execution_exit.kind = JOB` 表示后台 shell 的 Daemon 退出事实：必须绑定环境且没有父执行，允许保存 `process.exec` 能力标识以便重新挂接。它与 `LOCAL_TURN` 一样不能用 Studio 或本地所有者退出代替远端退出证据；放弃等待与撤权标记均保留在后续真实确认的记录上。
 
-`harness_entry` 与 `harness_thread_command` 各自只保留一个回合身份部分 GIN 索引（`idx_harness_entry_revocation_identity`、`idx_harness_command_revocation_identity`），表达式为 `payload -> 'identity'` 并使用 `jsonb_path_ops`，分别覆盖非空身份的 TURN_START 与未应用且未取消的 Command；撤权查询以 `@>` 匹配字段短名单，再按完整身份字段精筛。
+`harness_entry` 与 `harness_thread_command` 各有一个回合身份部分 GIN 索引（`idx_harness_entry_revocation_identity`、`idx_harness_command_revocation_identity`），表达式为 `payload -> 'identity'` 并使用 `jsonb_path_ops`，分别覆盖非空身份的 TURN_START 与未应用且未取消的 Command；撤权查询以 `@>` 筛选候选记录，再核对完整身份字段。
 
 ## 建表约定
 
@@ -84,7 +84,7 @@ block-beta
 | 空间分组 | `group_id`、`parent_group_id` |
 | Blob、临时上传 | `blob_id`、`<角色>_blob_id`；`temp_upload_id` |
 | 模型、Provider、Agent | `<角色>_model_id`、`provider_id`、`agent_id`、`subagent_id`；上游模型标识 `upstream_model_id` |
-| 账号授权代次快照 | `<角色>_authorization_epoch` |
+| 授权序号 | `authorization_epoch`、`<角色>_authorization_epoch` |
 | 任务目标 | `target_kind`、`target_id` |
 | 变体、生命周期、最终结果 | `kind`；`status`（一行有两套状态时用 `<阶段>_status`）；`outcome` |
 | 原因码、失败详情、成功结果 | `reason`；`error`；`result` |
@@ -106,6 +106,13 @@ block-beta
 3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。`durable_work.required_environment_id` 不建外键，仍有 Work 要求该环境时直接软删。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
 4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。`chat_space_session` 以 `session_id` 为主键，每个会话只能放在一个空间的一个位置。
 5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
+
+### 授权关系与保留期限
+
+- `chat_space.default_for_user_id` 唯一，非空时 `archived_at` 必须为空。`version` 与 `tree_version` 分别记录空间配置和目录结构变更。
+- `chat_space_agent` 和 `chat_space_environment` 用两组复合外键同时验证共享者是空间成员且拥有该资产。物理删除成员关系或资产时，数据库级联删除对应共享。
+- `studio_authorization_epoch` 为账号停用、加入空间、建立共享和配置子代理关系分配序号。`studio_user.authorization_epoch` 初始为 0，只在启用转停用时更新。修改成员角色不改变加入序号；移除后重新加入、取消后重新共享都取得新序号。`environment_connection.owner_authorization_epoch` 与所有者当前值不符时，连接租约失效。
+- `temp_upload_archive` 以 `(session_id, temp_upload_id)` 为主键，不引用有期限的 `temp_upload` 行。存档通过 `(session_id, blob_id)` 引用 `session_blob_ref`，随会话的 Blob 引用级联删除。
 
 ## 命令与历史约束
 
@@ -129,7 +136,7 @@ block-beta
 | `e2e` | [`R__e2e_seed.sql`](../../server/schema/src/main/resources/db/seed/e2e/R__e2e_seed.sql)：预置测试账号的 Provider、Model、BuiltinAgent、测试 Environment 与工具审批覆盖（可与 `disposable` 联用） |
 | `fixture` | [`R__fixture_seed.sql`](../../server/schema/src/main/resources/db/seed/fixture/R__fixture_seed.sql)：供集成测试加载离线 stub Provider、Model 与 Agent |
 
-这些初始化脚本不预置协作空间。账号和目录数据用稳定 UUID 重复写入。[`FreshInstallSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/FreshInstallSchemaContractTest.java) 在隔离 PostgreSQL 17 中校验 `V1__schema.sql` 的完整表清单、注释、约束与关键部分索引；[`PricingSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/PricingSchemaContractTest.java) 在各自空库中验证三类 Seed 的执行。
+这些初始化脚本不预置协作空间。账号和目录数据用稳定 UUID 重复写入。[`FreshInstallSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/FreshInstallSchemaContractTest.java) 在隔离 PostgreSQL 17 中校验 `V1__schema.sql` 的完整表清单、表注释、指定约束与关键部分索引；[`PricingSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/PricingSchemaContractTest.java) 在各自空库中验证三类 Seed 的执行。
 
 ---
 

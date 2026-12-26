@@ -2,7 +2,7 @@
 
 KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览器里一起查看对话，让 Agent 在指定机器上读写文件、运行命令，并在托管 IDE 里核对改动。
 
-想先试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。想了解一次请求如何执行、断线后如何恢复，从[系统设计](docs/system-design.md)开始。
+第一次了解 Studio，先读[系统设计](docs/system-design.md)，跟着一条修复测试的消息，看三端如何协作、文件改在哪里、断线后如何恢复。想直接试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
 
 > Studio 使用内置用户登录与资源授权。默认本地栈只监听 `127.0.0.1`；部署到局域网或公网前，必须配置 TLS 和访问控制。
 
@@ -30,7 +30,7 @@ Messages 和 Google Gemini。
 
 ## 快速开始
 
-准备 Git、Docker Engine 和 Docker Compose v2 后，在仓库根目录运行：
+准备 Git、Docker Engine 和 Docker Compose v2 后，在准备存放项目的目录运行：
 
 ```bash
 git clone https://github.com/fengwk/kk-studio.git
@@ -42,7 +42,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ## 完成第一次对话
 
-登录后进入默认空间，或选择团队邀请你加入的空间。已有可用的共享 Agent 和在线环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
+登录后进入默认空间，或选择团队邀请你加入的空间。Studio 管理员身份不代替空间成员资格。已有可用的共享 Agent 和就绪环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
 
 ### 准备 Agent
 
@@ -59,11 +59,11 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
    - 选择 Model，填写系统提示词。
    - 第一次对话可以先不配置 Tools、Agent Skills 或 Subagents。
 
-如果使用本地 Agent（Local），在 Agent 设置里选择宿主机上的原生运行时，如 Codex。模型由原生程序调用，无需先在 Studio 创建 Provider 和 Model。
+如果使用本地 Agent（Local），先[接入执行环境](#接入执行环境)，在 Agent 设置里绑定该环境并选择宿主机上的原生运行时，如 Codex。创建会话时要选择同一环境。模型由原生程序调用，无需先在 Studio 创建 Provider 和 Model。
 
 ### 接入执行环境
 
-先确认服务账号的权限。**Daemon 以启动账号的权限访问主机，不提供文件系统沙箱。** 同机试用可用本机地址。连接另一台电脑时，请通过目标机可访问的 HTTPS 地址打开 Studio。
+先确认服务账号的权限。**Daemon 以启动账号的权限访问主机，不提供文件系统沙箱。** 工作目录不限制访问范围，只向可信成员共享环境。同机试用可用本机地址。连接另一台电脑时，请通过目标机可访问的 HTTPS 地址打开 Studio。
 
 1. 在设置的[环境页面](http://localhost:8080/settings/environments)创建卡片，按需填写备注、Bash、LSP 和代理配置。在线 Daemon 会尝试应用新配置，无需重装。保存后请核对卡片上的配置状态。
 2. 打开卡片的安装弹窗，选择目标操作系统，点击**“复制安装命令”**。
@@ -74,11 +74,11 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ### 创建会话
 
-1. 回到协作空间，选择「新建会话」，填写标题，选择 Agent 和在线环境。
+1. 回到协作空间，选择「新建会话」，填写标题，选择 Agent 和已就绪的环境。
 2. 在该环境中选择一个现有目录，或填写它的绝对路径。确认后点击「创建会话」。环境与目录绑定在会话上，同一会话的对话分支共用它们。
 3. 在对话框发送第一条消息。若调用失败，分支中会保留错误；调试视图可查看请求预览、活动调用的请求和执行事件。
 
-如果找不到环境，先确认卡片在线、当前空间有权使用该环境。浏览器所在电脑的目录不一定存在于执行环境中。
+如果找不到环境，先确认卡片已就绪、环境所有者账号已启用。借用他人的 Agent 或环境时，还要确认所有者已将它共享给当前空间。浏览器所在电脑的目录不一定存在于执行环境中。
 
 ## 停止与清理
 
@@ -97,8 +97,9 @@ Backend 与 Vite：
 ```
 
 脚本默认启动 Vite `http://127.0.0.1:5173`、Backend
-`http://127.0.0.1:18080`，并使用 `e2e` profile；它与上文监听 `8080` 的本地 Compose
-栈是两条独立运行路径。要把本机 preview 指向远端部署已有的 PostgreSQL/S3，改用
+`http://127.0.0.1:18080`，与上文监听 `8080` 的本地 Compose 栈独立。默认使用 `e2e` profile，后端就绪后会把配置完整的 Provider 凭据写入对应的预置记录，请使用隔离数据库。
+
+要把本机预览指向远端部署已有的 PostgreSQL/S3，改用
 [`scripts/dev/shared-preview.sh`](scripts/dev/shared-preview.sh)：它读一份 owner-only 配置文件里的
 endpoint 与凭据，设置 `prod` profile 并关闭本机 Flyway 与 Harness worker。直接运行 `app.sh` 并指定
 `SHARED_PREVIEW_ENV_FILE` 时也必须满足这三项要求，否则不会执行子命令。**这不是只读模式**，操作会影响共享数据，请先获得授权。配置文件模板见

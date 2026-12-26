@@ -8,48 +8,54 @@
 
 | 包 | 用途 | 核心契约 |
 | --- | --- | --- |
-| `id` | 统一 UUID 文本规范 | 强制规范小写 UUID 往返解析，杜绝大小写或格式混用 |
+| `id` | 统一 UUID 文本规范 | 只接受规范小写 UUID；`UuidOrder` 按大端无符号字节序比较，与 PostgreSQL 的锁定顺序一致 |
 | `number` | 避免前端 64 位整数精度丢失 | 规范无符号、无前导零的十进制 `long` 字符串解析与校验 |
-| `hash` | 统一内容指纹口径 | SHA-256 摘要必须是 64 个小写十六进制字符 |
+| `hash` | 校验内容摘要 | SHA-256 摘要必须是 64 个小写十六进制字符 |
 | `time` | 统一全仓时间精度 | 强制毫秒精度时钟与时间戳截断，与数据库 `timestamptz(3)` 一致 |
 | `uri` | 防止 URL 编码歧义 | 按 RFC 3986 unreserved 规则编码（空格编为 `%20`），同时安全用于路径段与查询参数 |
 | `text` | 外部只读文本与 JSON 树的 NUL 替换边界 | `NullCharacters.replace` 把 U+0000 替换为 U+FFFD，无 NUL 时返回原实例并保留 JSON 原文；`firstNullPath` 返回首个含 NUL 的字段路径 |
 
 ## 领域错误模型（`error`）
 
-业务代码与 HTTP 协议解耦，通过 `error` 包统一抛出领域异常，携带稳定错误分类码、大写 `reason` 与版本冲突坐标，由 Web 入口统一映射为 RFC 9457 `application/problem+json` 响应。
+[`DomainException`](../../server/common/src/main/java/fun/fengwk/kkstudio/common/error/DomainException.java) 必须带 `DomainErrorCode`。`resource` 是内部资源标识；`reason` 是模块原因码，提供时须匹配 `^[A-Z0-9]+(_[A-Z0-9]+)*$`，否则抛出 `IllegalArgumentException`。业务冲突必须指定原因码；版本冲突提供 `expectedVersion` 与 `actualVersion`，调用方须刷新后再操作。字段校验失败可附 `errors`。Web 入口将领域异常映射为 `application/problem+json`。
 
 ## 严格 JSON 与有界输出（`json`）
 
-- **拒绝歧义 JSON**：全局严格编解码器显式开启重复键拒绝、尾随内容拒绝与 `BigDecimal` 精确浮点解析（不经 `double` 退化精度）。对象规范化入口把空白或 `null` 归一为 `"{}"`，普通 JSON 校验保留原文本不变。
+- **拒绝歧义 JSON**：全局严格编解码器显式开启重复键拒绝、尾随内容拒绝与 `BigDecimal` 精确浮点解析（不经 `double` 退化精度）。`requireJsonObject` 把空白或 Java `null` 归一为 `{}`，拒绝 JSON 字面量 `null` 和其他非对象。普通 JSON 校验拒绝空白，成功时保留原文本。
 - **流式字节上限保护**：提供带 UTF-8 字节计数的流式输出流（`BoundedOutputStream` 超限时立即原子中止并抛出 `LimitExceededException`）与有界 JSON 写出器（`BoundedJsonWriter` 超限时捕获中止并返回 `null`），防止大结果先在内存中展开撑爆堆内存。
 - **中性只读参数读取**：供历史记录渲染读取工具调用参数，遇畸形或缺失字段返回空值而不抛异常，绝不改写已持久化历史事实。
 
 ## 资源引用与 URI 校验（`resource`）
 
-所有文件、上传与媒体引用统一使用 `ResourceRef`（含 `uri`、`mediaType` 及可选 `name`、`size`、`sha256`）。构造与反序列化共享同一套严格校验：URI 必须为 ≤ **128 KiB** 的规范 ASCII（拒绝相对路径、大写 scheme、控制字符与非规范百分号转义），仅放行 5 类 scheme：
+[`ResourceRef`](../../server/common/src/main/java/fun/fengwk/kkstudio/common/resource/ResourceRef.java) 构造与反序列化使用相同规则。字段不合法时构造器抛出 `IllegalArgumentException`。
+
+- `mediaType` 必填，限 255 个 ASCII 字节，必须是无参数的小写 `type/subtype`，两部分均匹配 `[a-z0-9!#$&^_.+-]+`。
+- `name` 可省略；提供时不得为空白或含 ISO 控制字符，最多 512 个 UTF-8 字节。`size` 为非负 `long`，`sha256` 为 64 个小写十六进制字符，是否必填见下表。
+- `uri` 必填，限 128 KiB 的规范 ASCII，拒绝相对路径、大写 scheme、控制字符和反斜杠。百分号转义必须使用大写十六进制，不得编码 NUL、斜杠、反斜杠或 RFC 3986 非保留字符。文件与上传 ID 均为规范小写 UUID。
 
 | Scheme | 必填校验 | 语义与权限边界 |
 | --- | --- | --- |
 | `resource://files/<uuid>` | `size` + `sha256` | 对象存储中的正式持久 Blob；仅作定位标识，读取前须校验会话持有权限 |
 | `blob-upload:<uploadId>` | `size` + `sha256` | Daemon 直传对象存储后的瞬时上传引用，须经上传确认契约转为会话持有 |
-| `data` | `size` + `sha256`（解码 ≤ **64 KiB**） | 内联小数据；前缀须精确匹配 `<mediaType>,` 或 `<mediaType>;base64,` 并核对解码摘要 |
-| `http` / `https` | `size` 与 `sha256` 可空 | 要求小写 host，禁止 userinfo、query、fragment、默认端口与 `.` / `..` 路径段 |
+| `data` | `size` + `sha256`（解码 ≤ **64 KiB**） | 内联小数据；须以 `data:<mediaType>,` 或 `data:<mediaType>;base64,` 开头，解码后核对长度和摘要。非 Base64 正文仅允许非保留字符和 `/` 原样出现，其余字节须规范转义 |
+| `http` / `https` | `size` 与 `sha256` 可空 | host 非空且小写；显式端口限 1–65535 且不能是默认端口。禁止 userinfo、query、fragment 与 `.` / `..` 路径段。格式校验不提供 SSRF 防护 |
 
 ## 封闭结果载荷（`result`）
 
-统一工具与函数返回值的四类封闭载荷：
+[`ResultContent`](../../server/common/src/main/java/fun/fengwk/kkstudio/common/result/ResultContent.java) 只允许三类结果：
 
 - 文本结果（可为空字符串，不可为 null）；
 - JSON 结果（解析前限制 ≤ **1 MiB** UTF-8）；
-- 二进制结果（防御性字节拷贝，可附带文本产物元信息）；
-- 资源引用结果（引用 `ResourceRef`，预览文本 ≤ **16 KiB**）。
+- 资源引用结果（`resource` 必填；可选 `preview` 限 16 KiB UTF-8；可选 `textMetadata` 中的 UTF-8 字节数 `totalBytes` 与物理行数 `totalLines` 均非负）。
+
+工具输出超过配置限额时，`ToolOutputLimit` 提示模型：工具已经运行，只丢弃了输出，副作用可能已经发生。不能据此假定操作未执行。
 
 ## 统一输入 Schema（`schema`）
 
-- 节点模型限定 7 种基本类型（`String`、`Integer`、`Number`、`Boolean`、`Enum`、`Array`、`Object`），按字典序确定性编解码；
-- 校验前先做输入归一化（把合法数字字符串转为整数或 `BigDecimal`，剔除可选字段的显式 `null`）；
-- 校验失败固定输出 `argumentsJson does not match inputSchema: $.path <reason>`，便于工具调用方与前端定位字段。
+- 节点模型限定 7 种基本类型（`String`、`Integer`、`Number`、`Boolean`、`Enum`、`Array`、`Object`），编码时 `properties` 和 `required` 按字典序排列，枚举值保留声明顺序。
+- 根节点必须是对象。对象 Schema 显式声明 `properties`、`required` 和 `additionalProperties`。校验时先检查必填字段，再在 `additionalProperties=false` 时拒绝未声明字段，最后逐项检查已声明字段。
+- `InputNormalizer` 递归处理对象与数组，只移除已声明的可选字段的显式 `null`。整数文本匹配 `-?\d+` 且能转为 `long` 才转换；数值文本匹配 `-?\d+(\.\d+)?([eE][+-]?\d+)?` 且能转为 `BigDecimal` 才转换。不能转换的字符串保留给类型校验。
+- `InputValidator` 按 Unicode 码点检查字符串与字符串枚举的 `minLength`，枚举值还须在候选集中。数组先检查 `maxItems`，再逐项校验。参数不匹配时抛出 `IllegalArgumentException`，消息格式为 `argumentsJson does not match inputSchema: <路径> <原因>`，例如路径 `$.files[0]`。
 
 ## 纯调度状态机（`work`）
 
@@ -60,6 +66,7 @@
 `NotificationBus` 定义事务感知的发布订阅接口（`publish` / `publishAll` / `subscribe(topic, onMessage, onResync)`）：
 
 - **与事务绑定**：发布动作登记在调用方当前数据库事务中，事务提交后投递、回滚则自动丢弃。
+- **批量与订阅**：`publishAll` 按给定顺序登记，调用方限制批量大小。订阅持续到总线生命周期结束。
 - **通知可能丢失**：建立连接、重连或发现投递缺口时调用 `onResync`。订阅方重新读取业务状态或唤醒调度器检查待办，通知总线不重放消息。
 
 ## 测试入口

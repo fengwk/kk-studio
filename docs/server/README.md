@@ -52,13 +52,13 @@ block-beta
 
 ## L5 · Web 接入与装配
 
-**Web**（[`server/web`](../../server/web/pom.xml) · [网络入口与生命周期](web/README.md)）：启动时组装应用和插件。运行时区分主站和独立 IDE 站点，校验请求来源、登录身份和输入格式，处理错误响应。浏览器、Daemon 和其他 Server 节点各有长连接入口。
+**Web**（[`server/web`](../../server/web/pom.xml) · [网络入口与生命周期](web/README.md)）：启动时组装应用和插件。运行时区分主站和独立 IDE 站点，校验请求来源、登录身份和输入格式，处理错误响应。浏览器通过 `/ws/client` 订阅进度，Daemon 通过 `/ws/daemon` 建立控制连接。
 
 发行包包含预先构建的前端与 IDE 静态资源，普通 Maven 构建不启动 Node。停机时先停止接收新任务，再等待已有执行结束或移交。
 
 ## L4 · 产品应用与插件
 
-- **ChatSpace**（[`server/apps/chat-space`](../../server/apps/chat-space/pom.xml) · [成员、共享与目录](chat-space/README.md)）：管理会话目录，决定哪些成员能借用个人资产，也负责按排期发起回合。
+- **ChatSpace**（[`server/apps/chat-space`](../../server/apps/chat-space/pom.xml) · [成员、共享与目录](chat-space/README.md)）：管理成员角色、资产共享和会话目录，按排期发起回合。成员离开时撤销其共享，并停用依赖该成员资格或共享的排期。
 - **IDE**（[`server/apps/ide`](../../server/apps/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
 - **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具。发行包包含哪些插件由 Web 模块的运行时依赖决定。
 
@@ -66,7 +66,7 @@ block-beta
 
 ## L3 · Platform 平台服务
 
-- **Platform Runtime**（[`server/platform/runtime`](../../server/platform/runtime/pom.xml) · [账号、资产与执行协调](platform/README.md)）：检查权限，保存执行进度，分发后台任务，定位连接目标机器的节点。它还负责数据通道授权、直连协商和中继。
+- **Platform Runtime**（[`server/platform/runtime`](../../server/platform/runtime/pom.xml) · [账号、资产与执行协调](platform/README.md)）：管理账号、个人配置导入导出、模型与 Agent 目录、插件凭据、执行环境和附件存储。执行时检查权限，保存进度，分发后台任务，定位连接目标机器的节点，负责数据通道授权、直连协商和中继。
 - **Daemon Server**（[`server/platform/daemon-server`](../../server/platform/daemon-server/pom.xml)）：处理 Daemon 注册、能力版本协商和控制消息收发。是否签发授权由 Platform Runtime 决定。
 - **Plugin API**（[`server/platform/plugin-api`](../../server/platform/plugin-api/pom.xml) · [插件接口](platform-plugin-api.md)）：定义插件如何注册、取得用户配置、访问凭据和处理资源。
 
