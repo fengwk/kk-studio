@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.ide.cluster;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -13,7 +12,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 public class ClusterEnvironmentIdeConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public IdeClusterClient ideClusterClient(NodeRpc rpc) {
     return new IdeClusterClient(rpc);
   }

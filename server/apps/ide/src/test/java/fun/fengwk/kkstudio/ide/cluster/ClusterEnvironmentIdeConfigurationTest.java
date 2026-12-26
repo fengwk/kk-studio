@@ -7,6 +7,8 @@ import static org.mockito.Mockito.mock;
 
 import io.micrometer.context.ContextSnapshotFactory;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.ssl.DefaultSslBundleRegistry;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -17,7 +19,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.ide.EnvironmentIdeConfiguration;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
-import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeDataGrantService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -28,6 +29,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterPresenceConfiguration;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentConfiguration;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -41,7 +43,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import javax.sql.DataSource;
 
 import java.time.Clock;
-import java.util.UUID;
 
 /** IDE 路由与独立平台 cluster 配置组合后按显式类型装配，不使用 Primary 服务别名。 */
 class ClusterEnvironmentIdeConfigurationTest {
@@ -53,7 +54,8 @@ class ClusterEnvironmentIdeConfigurationTest {
       context.registerBean(
           PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
       context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(mock(DataSource.class)));
-      context.registerBean(IdeCommandTransport.class, () -> mock(IdeCommandTransport.class));
+      context.registerBean(
+          EnvironmentDaemonServer.class, () -> mock(EnvironmentDaemonServer.class));
       context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
       context.registerBean(SpaceAccess.class, () -> mock(SpaceAccess.class));
       context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
@@ -65,7 +67,7 @@ class ClusterEnvironmentIdeConfigurationTest {
       context.registerBean(IdeDataGrantService.class, () -> mock(IdeDataGrantService.class));
       context.registerBean(Clock.class, Clock::systemUTC);
       context.registerBean(NodeRpc.class, () -> mock(NodeRpc.class));
-      context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
+      context.registerBean(SslBundles.class, DefaultSslBundleRegistry::new);
       context.registerBean(ObjectMapper.class, () -> JsonMapper.builder().build());
       context.registerBean(
           ContextSnapshotFactory.class,

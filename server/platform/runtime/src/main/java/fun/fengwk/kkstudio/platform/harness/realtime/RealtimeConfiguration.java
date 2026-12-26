@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -15,7 +14,6 @@ import java.util.UUID;
 public class RealtimeConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public RealtimeSubscriptionService realtimeSubscriptionService(
       JdbcClient jdbcClient,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,

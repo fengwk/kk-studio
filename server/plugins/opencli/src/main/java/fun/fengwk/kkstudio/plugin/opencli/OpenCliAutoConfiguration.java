@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -16,7 +15,6 @@ import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 public class OpenCliAutoConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public OpenCliPlugin openCliPlugin(PluginHttpClient httpClient) {
 
     return new OpenCliPlugin(httpClient);

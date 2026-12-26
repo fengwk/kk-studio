@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
@@ -19,31 +18,26 @@ import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 public class MiniMaxMavisAutoConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public MavisHttpTransport mavisHttpTransport(PluginHttpClient pluginHttpClient) {
     return new MavisHttpTransport(pluginHttpClient);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public MavisClient mavisClient(MavisHttpTransport mavisHttpTransport) {
     return new MavisClient(mavisHttpTransport);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public MiniMaxMavisAuthHandler mavisAuthHandler(MavisClient mavisClient) {
     return new MiniMaxMavisAuthHandler(mavisClient);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public MiniMaxMavisCredentialRefresher mavisCredentialRefresher(MavisClient mavisClient) {
     return new MiniMaxMavisCredentialRefresher(mavisClient);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public MiniMaxMavisPlugin mavisPlugin(
       MavisClient mavisClient,
       MiniMaxMavisAuthHandler mavisAuthHandler,

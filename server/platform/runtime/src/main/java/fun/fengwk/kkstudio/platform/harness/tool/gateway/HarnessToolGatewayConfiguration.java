@@ -1,13 +1,11 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
-import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
@@ -26,7 +24,6 @@ import java.util.function.IntSupplier;
 public class HarnessToolGatewayConfiguration {
 
   @Bean(name = "toolExecutionAdmission")
-  @ConditionalOnMissingBean(name = "toolExecutionAdmission")
   public ConcurrencyAdmission toolExecutionAdmission(
       HarnessExecutionAdmissionProperties properties) {
     return new ConcurrencyAdmission(properties.getTool());
@@ -35,10 +32,9 @@ public class HarnessToolGatewayConfiguration {
   /**
    * 生产 {@link ToolExecutionGateway}：本方法从 SystemSettings 解析输出硬上限与 Gateway 过载重试间隔，各以一个 live supplier
    * 传入，每次都从 {@link SystemSettingsSnapshot} 现读（{@code tool.maxOutputMib} 与 {@code
-   * tool.toolGatewayOverloadRetryMillis}）。任何自定义 {@link ToolGateway} bean 都会抑制该默认实现。
+   * tool.toolGatewayOverloadRetryMillis}）。
    */
   @Bean
-  @ConditionalOnMissingBean(ToolGateway.class)
   public ToolExecutionGateway toolExecutionGateway(
       HarnessCatalog harnessCatalog,
       EnvironmentCapabilityTransport capabilityTransport,

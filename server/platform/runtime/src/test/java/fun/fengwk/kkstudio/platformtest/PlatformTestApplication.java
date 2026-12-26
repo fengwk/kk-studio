@@ -25,12 +25,18 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
 
+import java.time.Clock;
 import java.time.Duration;
 
 /**
@@ -46,6 +52,35 @@ import java.time.Duration;
 @SpringBootApplication(scanBasePackages = "fun.fengwk.kkstudio.platform")
 @Import(PlatformHarnessTestConfiguration.class)
 public class PlatformTestApplication {
+  @Bean
+  TempArchiveStager tempArchiveStager() {
+    return mock(TempArchiveStager.class);
+  }
+
+  @Bean
+  ExecutionTempPublisher executionTempPublisher() {
+    return mock(ExecutionTempPublisher.class);
+  }
+
+  @Bean
+  Clock clock() {
+    return Clock.systemUTC();
+  }
+
+  @Bean
+  PluginFunctionNamesProjection pluginFunctionNamesProjection() {
+    return mock(PluginFunctionNamesProjection.class);
+  }
+
+  @Bean
+  PluginPromptTaskOriginAccess pluginPromptTaskOriginAccess() {
+    return mock(PluginPromptTaskOriginAccess.class);
+  }
+
+  @Bean
+  PluginResourceGateway pluginResourceGateway() {
+    return mock(PluginResourceGateway.class);
+  }
 
   /** 测试宿主注入的 JSON mapper：禁用字母序（保持声明序）、省略 null、按毫秒时间戳写时间、Long 写为字符串。 */
   @Bean

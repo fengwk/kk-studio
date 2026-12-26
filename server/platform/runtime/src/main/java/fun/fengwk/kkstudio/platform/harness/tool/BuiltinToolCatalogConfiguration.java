@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
@@ -33,7 +32,6 @@ public class BuiltinToolCatalogConfiguration {
    * task/subagent 的并发与预算现读通道：每次决策点从 {@link SystemSettingsSnapshot} 映射 {@code aiRuntime.subagent*}。
    */
   @Bean
-  @ConditionalOnMissingBean
   public SubagentConfigProvider subagentConfigProvider(
       SystemSettingsSnapshot systemSettingsSnapshot) {
     return () -> {
@@ -47,7 +45,6 @@ public class BuiltinToolCatalogConfiguration {
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public SubagentRunner subagentRunner(
       ObjectProvider<HarnessRuntime> runtimeProvider,
       SubagentTurnAdmission admission,
@@ -57,7 +54,6 @@ public class BuiltinToolCatalogConfiguration {
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public TaskTool taskTool(SubagentRunner subagentRunner, ObjectMapper objectMapper) {
     return new TaskTool(subagentRunner, objectMapper);
   }

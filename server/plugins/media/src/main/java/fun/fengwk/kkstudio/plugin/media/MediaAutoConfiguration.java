@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.plugin.media;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -15,7 +14,6 @@ import fun.fengwk.kkstudio.platform.plugin.Plugin;
 public class MediaAutoConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public MediaPlugin mediaPlugin() {
     return new MediaPlugin();
   }

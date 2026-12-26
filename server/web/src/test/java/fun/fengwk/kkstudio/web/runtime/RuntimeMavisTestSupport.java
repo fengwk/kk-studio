@@ -3,12 +3,15 @@ package fun.fengwk.kkstudio.web.runtime;
 import static org.mockito.Mockito.mock;
 
 import org.mockito.Answers;
-import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisHttpTransport;
+import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration;
+import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisPlugin;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** 从运行期 JAR 装配 Mavis，并以禁止出网的传输验证启动和恢复，不建立编译期插件依赖。 */
+/** 通过生产工厂装配 Mavis，以禁止出网的传输验证启动和恢复。 */
 final class RuntimeMavisTestSupport {
 
   private RuntimeMavisTestSupport() {}
@@ -23,28 +26,23 @@ final class RuntimeMavisTestSupport {
         });
   }
 
-  /** 仅替换传输边界；请求和响应都保持运行期类型，不引入可选插件的编译期依赖。 */
   static ApplicationContextRunner withMavis(
       ApplicationContextRunner runner, RequestHandler handler) {
-    String prefix = "fun.fengwk.kkstudio.plugin.";
-    try {
-      Class<?> configuration = Class.forName(prefix + "minimaxmavis.MiniMaxMavisAutoConfiguration");
-      Class<?> transportType = Class.forName(prefix + "minimaxmavis.MavisHttpTransport");
-      Object transport =
-          mock(
-              transportType,
-              invocation ->
-                  invocation.getMethod().getName().equals("send")
-                      ? handler.send(invocation.getArgument(0))
-                      : Answers.RETURNS_DEFAULTS.answer(invocation));
-      return runner
-          .withInitializer(
-              context ->
-                  context.getBeanFactory().registerSingleton("mavisHttpTransport", transport))
-          .withConfiguration(AutoConfigurations.of(configuration));
-    } catch (ClassNotFoundException error) {
-      throw new AssertionError("the Mavis plugin must be on the web test runtime classpath", error);
-    }
+    var configuration = new MiniMaxMavisAutoConfiguration();
+    var transport =
+        mock(
+            MavisHttpTransport.class,
+            invocation ->
+                invocation.getMethod().getName().equals("send")
+                    ? handler.send(invocation.getArgument(0))
+                    : Answers.RETURNS_DEFAULTS.answer(invocation));
+    var client = configuration.mavisClient(transport);
+    var plugin =
+        configuration.mavisPlugin(
+            client,
+            configuration.mavisAuthHandler(client),
+            configuration.mavisCredentialRefresher(client));
+    return runner.withBean("mavisPlugin", MiniMaxMavisPlugin.class, () -> plugin);
   }
 
   @FunctionalInterface
