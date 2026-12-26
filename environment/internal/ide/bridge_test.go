@@ -371,18 +371,11 @@ func TestBridgeStreamFirstLineIsCommandWithoutRegisteredFrame(t *testing.T) {
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
 	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	bridge.Assign(viewID, 1, "/managed")
+	directory := t.TempDir()
+	bridge.Assign(viewID, 1, directory)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge.URL+"/bridge/stream?viewId="+viewID+"&bindingEpoch=1&hostId="+hostID+"&folder=%2Fmanaged", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+bridge.Secret)
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal("stream headers were not flushed before a frame:", err)
-	}
+	response, reader := openManualBridgeStream(t, ctx, bridge, viewID, hostID, directory)
 	defer response.Body.Close()
 
 	commandSent := make(chan struct{})
@@ -390,7 +383,7 @@ func TestBridgeStreamFirstLineIsCommandWithoutRegisteredFrame(t *testing.T) {
 		_, _ = bridge.Request(ctx, viewID, BridgeCommand{Op: "snapshot"}, BridgeRequestOptions{})
 		close(commandSent)
 	}()
-	line, err := bufio.NewReader(response.Body).ReadString('\n')
+	line, err := reader.ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +652,6 @@ func TestBridgeHandlerBoundaryResponses(t *testing.T) {
 		t.Fatal(err)
 	}
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	const workspace = "/managed/view.code-workspace"
 	bridge.Assign(viewID, 1, "/managed")
 	request := func(remote, path, authorization string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
