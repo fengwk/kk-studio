@@ -21,10 +21,10 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
  */
 const WORKFLOW_SCHEMA = {
   type: 'object',
-  description: 'generic workflow configuration',
+  description: 'generic nested configuration',
   properties: {
     title: { type: 'string', description: 'optional label' },
-    graphJson: { type: 'string', description: 'API workflow document' },
+    settingsJson: { type: 'string', description: 'Nested settings document' },
     entries: {
       type: 'array',
       description: 'frozen entries',
@@ -62,11 +62,11 @@ const WORKFLOW_SCHEMA = {
 }
 
 const WORKFLOW_VALUES_JSON =
-  '{"title":"root","graphJson":"{\\"1\\":{\\"seed\\":9007199254740993123456789}}","entries":[{"id":"a","slot":{"index":0,"kind":"ALPHA"},"outputs":[{"index":0}]},{"id":"b","slot":{"index":1,"kind":"BETA"},"outputs":[{"index":1}]}]}'
+  '{"title":"root","settingsJson":"{\\"1\\":{\\"quota\\":9007199254740993123456789}}","entries":[{"id":"a","slot":{"index":0,"kind":"ALPHA"},"outputs":[{"index":0}]},{"id":"b","slot":{"index":1,"kind":"BETA"},"outputs":[{"index":1}]}]}'
 
-const workflowPlugin: PluginDTO = {
-  pluginId: 'generic-workflow',
-  name: 'Generic Workflow',
+const nestedPlugin: PluginDTO = {
+  pluginId: 'generic-nested',
+  name: 'Generic Nested',
   pluginVersion: '1.0.0',
   authKind: { type: 'STATIC_KEY', secretField: 'apiKey' },
   status: 'CONNECTED',
@@ -80,17 +80,16 @@ const workflowPlugin: PluginDTO = {
     valuesJson: WORKFLOW_VALUES_JSON,
     valuesSchema: WORKFLOW_SCHEMA,
     defaults: { entries: [] },
-    secrets: { apiKey: { description: 'workflow credential', configured: true } },
+    secrets: { apiKey: { description: 'nested credential', configured: true } },
     credentialContextFields: [],
   },
   appliedVersion: '4',
   connectionCheckSupported: false,
   pluginToolNames: [],
-  canvasFunctionNames: [],
   applicationError: null,
 }
 
-describe('PluginConfigModal workflow editing', () => {
+describe('PluginConfigModal nested editing', () => {
   let queryClient: QueryClient
   const onClose = vi.fn()
   const onSuccess = vi.fn()
@@ -100,7 +99,7 @@ describe('PluginConfigModal workflow editing', () => {
     queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   })
 
-  function renderModal(plugin: PluginDTO = workflowPlugin) {
+  function renderModal(plugin: PluginDTO = nestedPlugin) {
     return render(
       <QueryClientProvider client={queryClient}>
         <PluginConfigModal plugin={plugin} onClose={onClose} onSuccess={onSuccess} />
@@ -165,7 +164,7 @@ describe('PluginConfigModal workflow editing', () => {
   })
 
   it('appends only schema placeholders, omits optional properties and preserves untouched bytes', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
 
     await userEvent.setup().click(screen.getByRole('button', { name: '添加 entries 条目' }))
@@ -184,7 +183,7 @@ describe('PluginConfigModal workflow editing', () => {
   })
 
   it('removes an item only through its indexed control and keeps the rest byte-identical', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
 
     await userEvent.setup().click(
@@ -197,12 +196,12 @@ describe('PluginConfigModal workflow editing', () => {
     const values = await save()
     expect(values.entries).toEqual([{ id: 'a', slot: { index: 0, kind: 'ALPHA' }, outputs: [{ index: 0 }] }])
     expect(JSON.stringify(values)).toContain(
-      '"graphJson":"{\\"1\\":{\\"seed\\":9007199254740993123456789}}"',
+      '"settingsJson":"{\\"1\\":{\\"quota\\":9007199254740993123456789}}"',
     )
   })
 
   it('keeps a single anonymous output unnamed until the user names it, and can unset it again', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
 
     const outputs = within(screen.getByRole('group', { name: 'entries[0]' })).getByRole('group', {
@@ -223,7 +222,7 @@ describe('PluginConfigModal workflow editing', () => {
   })
 
   it('treats clearing an optional text field as an explicit empty string, never a silent delete', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
 
     const user = userEvent.setup()
@@ -236,16 +235,16 @@ describe('PluginConfigModal workflow editing', () => {
   })
 
   it('edits an embedded JSON string through the multiline editor with strict JSON validation', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
 
     const user = userEvent.setup()
     await user.click(
-      screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }),
+      screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }),
     )
-    const editor = screen.getByRole('textbox', { name: 'graphJson' })
+    const editor = screen.getByRole('textbox', { name: 'settingsJson' })
     // 打开后直接看到未转义的文档原文，不需要手工 JSON 转义。
-    expect(editor).toHaveValue('{"1":{"seed":9007199254740993123456789}}')
+    expect(editor).toHaveValue('{"1":{"quota":9007199254740993123456789}}')
 
     await user.click(screen.getByRole('checkbox', { name: '按 JSON 校验' }))
     fireEvent.change(editor, { target: { value: '{"1":' } })
@@ -254,37 +253,37 @@ describe('PluginConfigModal workflow editing', () => {
     expect(request).not.toHaveBeenCalled()
 
     // 非法草稿可以显式丢弃，恢复为已提交内容且不再阻止保存。
-    await user.click(screen.getByRole('button', { name: '丢弃 graphJson 的草稿' }))
-    expect(editor).toHaveValue('{"1":{"seed":9007199254740993123456789}}')
+    await user.click(screen.getByRole('button', { name: '丢弃 settingsJson 的草稿' }))
+    expect(editor).toHaveValue('{"1":{"quota":9007199254740993123456789}}')
     expect(screen.queryByText(/JSON 内容无效/)).not.toBeInTheDocument()
 
     fireEvent.change(editor, {
-      target: { value: '{\n  "1": {"seed": 9007199254740993123456789},\n  "2": {"ratio": 1.230000}\n}' },
+      target: { value: '{\n  "1": {"quota": 9007199254740993123456789},\n  "2": {"ratio": 1.230000}\n}' },
     })
     const values = await save()
-    expect(values.graphJson).toBe(
-      '{\n  "1": {"seed": 9007199254740993123456789},\n  "2": {"ratio": 1.230000}\n}',
+    expect(values.settingsJson).toBe(
+      '{\n  "1": {"quota": 9007199254740993123456789},\n  "2": {"ratio": 1.230000}\n}',
     )
-    // 换行以 \\n 转义进入 graphJson 字符串，长整数与精确小数逐字符保留。
+    // 换行以 \\n 转义进入 settingsJson 字符串，长整数与精确小数逐字符保留。
     expect(JSON.stringify(values)).toContain('9007199254740993123456789')
     expect(JSON.stringify(values)).toContain('1.230000')
   })
 
   it('imports a strict UTF-8 JSON file and rejects oversized, invalid-UTF-8 and invalid files', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     const input = fileInputOf()
-    const editor = screen.getByRole('textbox', { name: 'graphJson' })
+    const editor = screen.getByRole('textbox', { name: 'settingsJson' })
 
     fireEvent.change(input, {
       target: {
-        files: [new File(['{"3":{"seed":9007199254740993}}'], 'graph.json', { type: 'application/json' })],
+        files: [new File(['{"3":{"quota":9007199254740993}}'], 'settings.json', { type: 'application/json' })],
       },
     })
     await waitFor(() => {
-      expect(editor).toHaveValue('{"3":{"seed":9007199254740993}}')
+      expect(editor).toHaveValue('{"3":{"quota":9007199254740993}}')
     })
 
     // 非严格 UTF-8：拒绝且不覆盖旧值。
@@ -294,14 +293,14 @@ describe('PluginConfigModal workflow editing', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('严格 UTF-8')
     })
-    expect(editor).toHaveValue('{"3":{"seed":9007199254740993}}')
+    expect(editor).toHaveValue('{"3":{"quota":9007199254740993}}')
 
     // 语法非法：拒绝且不覆盖旧值。
     fireEvent.change(input, { target: { files: [new File(['{"a":1,}'], 'trailing.json')] } })
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('JSON 文件语法无效')
     })
-    expect(editor).toHaveValue('{"3":{"seed":9007199254740993}}')
+    expect(editor).toHaveValue('{"3":{"quota":9007199254740993}}')
 
     // 超过预算：在读取前拒绝。
     fireEvent.change(input, {
@@ -316,23 +315,23 @@ describe('PluginConfigModal workflow editing', () => {
         `JSON 文件不得超过 ${MAX_PLUGIN_VALUES_UTF8_BYTES} 字节`,
       )
     })
-    expect(editor).toHaveValue('{"3":{"seed":9007199254740993}}')
+    expect(editor).toHaveValue('{"3":{"quota":9007199254740993}}')
 
     // 取消（没有选择文件）不写值。
     fireEvent.change(input, { target: { files: [] } })
-    expect(editor).toHaveValue('{"3":{"seed":9007199254740993}}')
+    expect(editor).toHaveValue('{"3":{"quota":9007199254740993}}')
 
     const values = await save()
-    expect(values.graphJson).toBe('{"3":{"seed":9007199254740993}}')
+    expect(values.settingsJson).toBe('{"3":{"quota":9007199254740993}}')
   })
 
   it('never lets a late file read overwrite newer manual edits', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     const input = fileInputOf()
-    const editor = screen.getByRole('textbox', { name: 'graphJson' })
+    const editor = screen.getByRole('textbox', { name: 'settingsJson' })
 
     let releaseRead: (bytes: ArrayBuffer) => void = () => {
       throw new Error('read not pending')
@@ -350,7 +349,7 @@ describe('PluginConfigModal workflow editing', () => {
 
     expect(editor).toHaveValue('{"manual":1}')
     const values = await save()
-    expect(values.graphJson).toBe('{"manual":1}')
+    expect(values.settingsJson).toBe('{"manual":1}')
   })
 
   it('drops only the drafts whose array item was removed or shifted', async () => {
@@ -387,11 +386,11 @@ describe('PluginConfigModal workflow editing', () => {
     expect(slotIndex(0)).toHaveValue('5')
   })
 
-  it('imports through the visible button, validates the imported graph and reports an unreadable file', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+  it('imports through the visible button, validates the imported settings and reports an unreadable file', async () => {
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     const input = fileInputOf()
 
     // 可见按钮必须真的触发隐藏文件输入，而不是只在浏览器里靠 setInputFiles 绕过。
@@ -401,12 +400,12 @@ describe('PluginConfigModal workflow editing', () => {
 
     // 校验模式下导入：文件内容既落进本地草稿，也按严格 JSON 写入提交值。
     await user.click(screen.getByRole('checkbox', { name: '按 JSON 校验' }))
-    const graphArea = screen.getByRole('textbox', { name: 'graphJson' })
+    const settingsArea = screen.getByRole('textbox', { name: 'settingsJson' })
     fireEvent.change(input, {
-      target: { files: [new File(['{"9":{"seed":9007199254740993}}'], 'graph.json')] },
+      target: { files: [new File(['{"9":{"quota":9007199254740993}}'], 'settings.json')] },
     })
     await waitFor(() => {
-      expect(graphArea).toHaveValue('{"9":{"seed":9007199254740993}}')
+      expect(settingsArea).toHaveValue('{"9":{"quota":9007199254740993}}')
     })
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
 
@@ -417,22 +416,22 @@ describe('PluginConfigModal workflow editing', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('读取 JSON 文件失败')
     })
-    expect(graphArea).toHaveValue('{"9":{"seed":9007199254740993}}')
+    expect(settingsArea).toHaveValue('{"9":{"quota":9007199254740993}}')
     expect(screen.getByRole('button', { name: '保存配置' })).toBeEnabled()
 
     // 关闭校验：草稿文本按普通字符串落值并清掉不再成立的校验错误。
     await user.click(screen.getByRole('checkbox', { name: '按 JSON 校验' }))
     const values = await save()
-    expect(values.graphJson).toBe('{"9":{"seed":9007199254740993}}')
+    expect(values.settingsJson).toBe('{"9":{"quota":9007199254740993}}')
   })
 
   it('gates saving on in-flight file reads and keeps late results out of newer state', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     const input = fileInputOf()
-    const editor = screen.getByRole('textbox', { name: 'graphJson' })
+    const editor = screen.getByRole('textbox', { name: 'settingsJson' })
     const saveButton = screen.getByRole('button', { name: '保存配置' })
 
     // 读取中：保存被阻止，且明确提示原因；此时文本仍可继续编辑。
@@ -459,32 +458,32 @@ describe('PluginConfigModal workflow editing', () => {
     await waitFor(() => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
-    expect(screen.getByRole('textbox', { name: 'graphJson' })).toHaveValue('{"manual":1}')
+    expect(screen.getByRole('textbox', { name: 'settingsJson' })).toHaveValue('{"manual":1}')
 
     // 折叠编辑器（卸载视图）后晚到结果同样不能让它复活。
     const third = deferredRead('{"from-file":3}')
     fireEvent.change(input, { target: { files: [third.file] } })
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     third.release()
     await waitFor(() => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
-    expect(screen.getByRole('textbox', { name: 'graphJson' })).toHaveValue('{"manual":1}')
+    expect(screen.getByRole('textbox', { name: 'settingsJson' })).toHaveValue('{"manual":1}')
 
     const values = await save()
-    expect(values.graphJson).toBe('{"manual":1}')
+    expect(values.settingsJson).toBe('{"manual":1}')
   })
 
   it('keeps edits made in other fields while a file read is still pending', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     const input = fileInputOf()
 
     // 读取挂起期间修改另一个标量字段，并往另一个数组追加条目：
     // 文件返回时必须调用当前渲染的 editor，而不是发起读取那一刻捕获的旧闭包（旧闭包会以旧 values 覆盖这两处编辑）。
-    const read = deferredRead('{"from-file":{"seed":9007199254740993}}')
+    const read = deferredRead('{"from-file":{"quota":9007199254740993}}')
     fireEvent.change(input, { target: { files: [read.file] } })
     fireEvent.change(screen.getByRole('textbox', { name: 'title' }), {
       target: { value: 'edited-during-read' },
@@ -495,13 +494,13 @@ describe('PluginConfigModal workflow editing', () => {
     await waitFor(() => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
-    expect(screen.getByRole('textbox', { name: 'graphJson' })).toHaveValue(
-      '{"from-file":{"seed":9007199254740993}}',
+    expect(screen.getByRole('textbox', { name: 'settingsJson' })).toHaveValue(
+      '{"from-file":{"quota":9007199254740993}}',
     )
 
     const values = await save()
     // 文件内容、另一字段的新值与新追加的条目必须同时存在。
-    expect(values.graphJson).toBe('{"from-file":{"seed":9007199254740993}}')
+    expect(values.settingsJson).toBe('{"from-file":{"quota":9007199254740993}}')
     expect(values.title).toBe('edited-during-read')
     expect(values.entries).toHaveLength(3)
     expect((values.entries as Record<string, unknown>[])[2]).toMatchObject({ id: '', slot: { index: 0 } })
@@ -512,9 +511,9 @@ describe('PluginConfigModal workflow editing', () => {
     const user = userEvent.setup()
 
     // 内嵌 JSON 草稿无效时，不能提交上次的合法值。
-    await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
+    await user.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
     await user.click(screen.getByRole('checkbox', { name: '按 JSON 校验' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'graphJson' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'settingsJson' }), {
       target: { value: '{"1":' },
     })
     const saveButton = screen.getByRole('button', { name: '保存配置' })
@@ -523,7 +522,7 @@ describe('PluginConfigModal workflow editing', () => {
     expect(request).not.toHaveBeenCalled()
 
     // 显式丢弃草稿后恢复保存。
-    await user.click(screen.getByRole('button', { name: '丢弃 graphJson 的草稿' }))
+    await user.click(screen.getByRole('button', { name: '丢弃 settingsJson 的草稿' }))
     expect(screen.queryByText(/JSON 内容无效/)).not.toBeInTheDocument()
     expect(saveButton).toBeEnabled()
   })
@@ -555,14 +554,14 @@ describe('PluginConfigModal workflow editing', () => {
     await user.click(screen.getByRole('button', { name: toggleName }))
     expect(screen.getByRole('group', { name: 'entries[0]' })).toBeInTheDocument()
 
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     const values = await save()
     expect((values.entries as Record<string, unknown>[])[0]).toMatchObject({ id: 'c' })
   })
 
   it('blocks removal while a draft error is unsaved and keeps the draft visible', async () => {
     renderModal()
-    fireEvent.change(screen.getByRole('textbox', { name: 'graphJson' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'settingsJson' }), {
       target: { value: '{"1":' },
     })
     const removeButton = within(screen.getByRole('group', { name: 'entries[0]' })).getByRole(
@@ -586,7 +585,7 @@ describe('PluginConfigModal workflow editing', () => {
 
   it('blocks POST when the values byte budget is exceeded, including escape overhead', async () => {
     renderModal()
-    const editor = screen.getByRole('textbox', { name: 'graphJson' })
+    const editor = screen.getByRole('textbox', { name: 'settingsJson' })
     // 逻辑字符数远小于上限，但每个引号都要写成 \"，转义开销让最终 values 超过 64KiB。
     fireEvent.change(editor, { target: { value: '"'.repeat(40000) } })
 
@@ -598,8 +597,8 @@ describe('PluginConfigModal workflow editing', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it('keeps the secret patch and ordinary values separate while editing workflows', async () => {
-    vi.mocked(request).mockResolvedValue(workflowPlugin)
+  it('keeps the secret patch and ordinary values separate while editing nested fields', async () => {
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()
 
     await userEvent.setup().click(

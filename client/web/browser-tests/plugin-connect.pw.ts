@@ -36,7 +36,6 @@ const deepLinkPlugin: PluginDTO = {
   appliedVersion: '1',
   connectionCheckSupported: false,
   pluginToolNames: ['search_tool'],
-  canvasFunctionNames: ['draw_func'],
   applicationError: null,
 }
 
@@ -74,7 +73,6 @@ const staticKeyPlugin: PluginDTO = {
   appliedVersion: '2',
   connectionCheckSupported: false,
   pluginToolNames: ['static_tool'],
-  canvasFunctionNames: [],
   applicationError: null,
 }
 
@@ -107,7 +105,6 @@ const noAuthPlugin: PluginDTO = {
   appliedVersion: null,
   connectionCheckSupported: false,
   pluginToolNames: [],
-  canvasFunctionNames: [],
   applicationError: 'configuration is saved but this node has not applied it yet',
 }
 
@@ -145,7 +142,6 @@ const checkPlugin: PluginDTO = {
   appliedVersion: '3',
   connectionCheckSupported: true,
   pluginToolNames: [],
-  canvasFunctionNames: [],
   applicationError: null,
 }
 
@@ -335,7 +331,7 @@ test('renders three plugin shapes (None, StaticKey, DeepLink) and opens configur
   await expect(page.getByText('Offline NoAuth Plugin')).toBeVisible()
 
   // Capabilities rendered
-  await expect(page.getByText('search_tool, draw_func')).toBeVisible()
+  await expect(page.getByText('search_tool')).toBeVisible()
   await expect(page.getByText('static_tool')).toBeVisible()
 
   // Application pending status on NoAuth plugin

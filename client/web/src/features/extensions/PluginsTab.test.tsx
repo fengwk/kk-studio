@@ -85,8 +85,7 @@ function samplePlugin(overrides: Partial<PluginDTO> = {}): PluginDTO {
     },
     appliedVersion: '1',
     connectionCheckSupported: false,
-    pluginToolNames: ['search'],
-    canvasFunctionNames: ['draw'],
+    pluginToolNames: ['mavis_web_search', 'mavis_extract_web'],
     applicationError: null,
     ...overrides,
   }
@@ -136,7 +135,7 @@ describe('PluginsTab', () => {
       expect(screen.getByText('v1.0.0')).toBeInTheDocument()
       expect(screen.getByText('CN')).toBeInTheDocument()
       // Active capabilities rendered
-      expect(screen.getByText('search, draw')).toBeInTheDocument()
+      expect(screen.getByText('mavis_web_search, mavis_extract_web')).toBeInTheDocument()
       // Epoch & revision coordinates rendered (desired and applied)
       expect(screen.queryByText('v1')).not.toBeInTheDocument()
     })
@@ -175,7 +174,6 @@ describe('PluginsTab', () => {
       status: null,
       region: null,
       pluginToolNames: ['util'],
-      canvasFunctionNames: [],
     })
 
     const staticKeyPlugin = samplePlugin({

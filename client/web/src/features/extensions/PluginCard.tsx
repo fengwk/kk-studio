@@ -69,11 +69,6 @@ export function PluginCard({
   // 能力来自实例 metadata；未应用或坐标缺失时不提供可提交的检查坐标。
   const connectionCheckAvailable = pluginConnectionCheckExpected(plugin) !== null
 
-  const activeCapabilities = [
-    ...plugin.pluginToolNames,
-    ...plugin.canvasFunctionNames,
-  ]
-
   const rows: ResourceCardMetaRow[] = [
     ...(isPendingApplication ? [
       [t('plugins.configurationVersion'), `v${plugin.configuration.version}`] as ResourceCardMetaRow,
@@ -81,7 +76,7 @@ export function PluginCard({
     ] : []),
     [
       t('plugins.capabilities'),
-      activeCapabilities.length > 0 ? activeCapabilities.join(', ') : t('plugins.capabilities.none'),
+      plugin.pluginToolNames.length > 0 ? plugin.pluginToolNames.join(', ') : t('plugins.capabilities.none'),
     ],
   ]
 
