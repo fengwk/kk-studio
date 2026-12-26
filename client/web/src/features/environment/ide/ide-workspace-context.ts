@@ -16,8 +16,6 @@ type IdeWorkspace = {
   recoveryError: boolean
   resolveTarget: (environmentId: string, directory?: string) => VsCodeTarget | null
   ensureTarget: (target: VsCodeTarget) => void
-  canOpenAttachment: (environmentId: string) => boolean
-  openAttachment: (environmentId: string, sessionId: string, resourceId: string) => Promise<void>
   viewsRef?: ReturnType<typeof useIdeClaimReconciliation>['viewsRef']
 } & Pick<ReturnType<typeof useIdeClaimReconciliation>, 'views' | 'ensureView' | 'releaseFrame' | 'closeEnvironment' | 'changeDirectory' | 'handleIframeLoaded' | 'handleIframeError' | 'handleWorkbenchReady' | 'reprobeSession' | 'retryClaim' | 'dismissCloseError'>
 

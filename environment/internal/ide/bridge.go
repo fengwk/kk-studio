@@ -33,12 +33,10 @@ type BridgeDocument struct {
 
 // BridgeCommand is one operation sent over the view's NDJSON control stream.
 type BridgeCommand struct {
-	Op             string  `json:"op"`
-	Directory      string  `json:"directory,omitempty"`
-	Discard        bool    `json:"discard,omitempty"`
-	MaxBytes       int64   `json:"maxBytes,omitempty"`
-	AttachmentID   *string `json:"attachmentId,omitempty"`
-	AttachmentText *string `json:"attachmentText,omitempty"`
+	Op        string `json:"op"`
+	Directory string `json:"directory,omitempty"`
+	Discard   bool   `json:"discard,omitempty"`
+	MaxBytes  int64  `json:"maxBytes,omitempty"`
 }
 
 // BridgeRequestOptions fences directory transitions and commands to the expected binding.

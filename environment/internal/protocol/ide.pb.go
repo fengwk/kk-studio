@@ -30,7 +30,6 @@ const (
 	IdeAction_CLOSE_VIEW             IdeAction = 4
 	IdeAction_LIST_VIEWS             IdeAction = 6
 	IdeAction_COLLAPSE_MOBILE        IdeAction = 8
-	IdeAction_OPEN_ATTACHMENT        IdeAction = 9
 	IdeAction_RELEASE_CONNECTION     IdeAction = 10
 	IdeAction_REVOKE_VIEW_ACCESS     IdeAction = 11
 )
@@ -44,7 +43,6 @@ var (
 		4:  "CLOSE_VIEW",
 		6:  "LIST_VIEWS",
 		8:  "COLLAPSE_MOBILE",
-		9:  "OPEN_ATTACHMENT",
 		10: "RELEASE_CONNECTION",
 		11: "REVOKE_VIEW_ACCESS",
 	}
@@ -55,7 +53,6 @@ var (
 		"CLOSE_VIEW":             4,
 		"LIST_VIEWS":             6,
 		"COLLAPSE_MOBILE":        8,
-		"OPEN_ATTACHMENT":        9,
 		"RELEASE_CONNECTION":     10,
 		"REVOKE_VIEW_ACCESS":     11,
 	}
@@ -255,8 +252,6 @@ type IdeCommand struct {
 	ExpectedBindingEpoch *int64 `protobuf:"varint,11,opt,name=expected_binding_epoch,json=expectedBindingEpoch,proto3,oneof" json:"expected_binding_epoch,omitempty"`
 	// OPEN_VIEW 及绑定操作必须核对的 Daemon 进程代次。
 	ExpectedDaemonInstanceId *string `protobuf:"bytes,12,opt,name=expected_daemon_instance_id,json=expectedDaemonInstanceId,proto3,oneof" json:"expected_daemon_instance_id,omitempty"`
-	AttachmentId             *string `protobuf:"bytes,13,opt,name=attachment_id,json=attachmentId,proto3,oneof" json:"attachment_id,omitempty"`
-	AttachmentText           *string `protobuf:"bytes,14,opt,name=attachment_text,json=attachmentText,proto3,oneof" json:"attachment_text,omitempty"`
 	// Studio-authorized scope of OPEN_VIEW; absent means personal use.
 	ChatSpaceId   *string `protobuf:"bytes,15,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -373,20 +368,6 @@ func (x *IdeCommand) GetExpectedBindingEpoch() int64 {
 func (x *IdeCommand) GetExpectedDaemonInstanceId() string {
 	if x != nil && x.ExpectedDaemonInstanceId != nil {
 		return *x.ExpectedDaemonInstanceId
-	}
-	return ""
-}
-
-func (x *IdeCommand) GetAttachmentId() string {
-	if x != nil && x.AttachmentId != nil {
-		return *x.AttachmentId
-	}
-	return ""
-}
-
-func (x *IdeCommand) GetAttachmentText() string {
-	if x != nil && x.AttachmentText != nil {
-		return *x.AttachmentText
 	}
 	return ""
 }
@@ -888,7 +869,7 @@ const file_ide_proto_rawDesc = "" +
 	"\tide.proto\x12\x1ckkstudio.environment.control\"Z\n" +
 	"\vIdeDataOpen\x12-\n" +
 	"\x12reconnection_token\x18\x01 \x01(\tR\x11reconnectionToken\x12\x1c\n" +
-	"\treconnect\x18\x02 \x01(\bR\treconnect\"\xaf\a\n" +
+	"\treconnect\x18\x02 \x01(\bR\treconnect\"\xbd\x06\n" +
 	"\n" +
 	"IdeCommand\x12?\n" +
 	"\x06action\x18\x01 \x01(\x0e2'.kkstudio.environment.control.IdeActionR\x06action\x12\x1c\n" +
@@ -903,11 +884,9 @@ const file_ide_proto_rawDesc = "" +
 	"\adiscard\x18\n" +
 	" \x01(\bH\aR\adiscard\x88\x01\x01\x129\n" +
 	"\x16expected_binding_epoch\x18\v \x01(\x03H\bR\x14expectedBindingEpoch\x88\x01\x01\x12B\n" +
-	"\x1bexpected_daemon_instance_id\x18\f \x01(\tH\tR\x18expectedDaemonInstanceId\x88\x01\x01\x12(\n" +
-	"\rattachment_id\x18\r \x01(\tH\n" +
-	"R\fattachmentId\x88\x01\x01\x12,\n" +
-	"\x0fattachment_text\x18\x0e \x01(\tH\vR\x0eattachmentText\x88\x01\x01\x12'\n" +
-	"\rchat_space_id\x18\x0f \x01(\tH\fR\vchatSpaceId\x88\x01\x01B\n" +
+	"\x1bexpected_daemon_instance_id\x18\f \x01(\tH\tR\x18expectedDaemonInstanceId\x88\x01\x01\x12'\n" +
+	"\rchat_space_id\x18\x0f \x01(\tH\n" +
+	"R\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -921,9 +900,7 @@ const file_ide_proto_rawDesc = "" +
 	"\b_discardB\x19\n" +
 	"\x17_expected_binding_epochB\x1e\n" +
 	"\x1c_expected_daemon_instance_idB\x10\n" +
-	"\x0e_attachment_idB\x12\n" +
-	"\x10_attachment_textB\x10\n" +
-	"\x0e_chat_space_id\"\xc3\x05\n" +
+	"\x0e_chat_space_idJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0f\"\xc3\x05\n" +
 	"\tIdeResult\x12\x13\n" +
 	"\x02ok\x18\x01 \x01(\bH\x00R\x02ok\x88\x01\x01\x12\x17\n" +
 	"\x04code\x18\x02 \x01(\tH\x01R\x04code\x88\x01\x01\x12\x1d\n" +
@@ -1001,7 +978,7 @@ const file_ide_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\tR\x06values\"\x8e\x01\n" +
 	"\x11IdeStreamResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x12G\n" +
-	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted*\x87\x02\n" +
+	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted*\xf8\x01\n" +
 	"\tIdeAction\x12\x1a\n" +
 	"\x16IDE_ACTION_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tOPEN_VIEW\x10\x01\x12\x14\n" +
@@ -1010,11 +987,10 @@ const file_ide_proto_rawDesc = "" +
 	"CLOSE_VIEW\x10\x04\x12\x0e\n" +
 	"\n" +
 	"LIST_VIEWS\x10\x06\x12\x13\n" +
-	"\x0fCOLLAPSE_MOBILE\x10\b\x12\x13\n" +
-	"\x0fOPEN_ATTACHMENT\x10\t\x12\x16\n" +
+	"\x0fCOLLAPSE_MOBILE\x10\b\x12\x16\n" +
 	"\x12RELEASE_CONNECTION\x10\n" +
 	"\x12\x16\n" +
-	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x03\x10\x03\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\x0eFOCUS_TERMINAL*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
+	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x03\x10\x03\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a\"\x04\b\t\x10\t*\x0eFOCUS_TERMINAL*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
 	"\vIdeOpenMode\x12\x1d\n" +
 	"\x19IDE_OPEN_MODE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +

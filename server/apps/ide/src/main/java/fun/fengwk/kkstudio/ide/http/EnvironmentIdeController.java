@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
-import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -85,20 +84,6 @@ public class EnvironmentIdeController {
       @RequestBody EnvironmentIdeChangeDirectoryDTO request) {
     return ideOwnerRouter.changeDirectory(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
-  }
-
-  @PostMapping("/views/{viewId}/attachments/{sessionId}/{resourceId}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void openAttachment(
-      @PathVariable String environmentId,
-      @PathVariable String viewId,
-      @PathVariable String sessionId,
-      @PathVariable String resourceId,
-      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
-      @RequestBody EnvironmentIdeViewBindingDTO request) {
-    UUID parsedEnvironmentId = IdeUuids.requireInput(environmentId, "environmentId");
-    ideOwnerRouter.openAttachment(
-        EnvironmentId.of(parsedEnvironmentId), viewId, sessionId, resourceId, principal, request);
   }
 
   @PostMapping("/views/{viewId}/apply-mobile-layout")

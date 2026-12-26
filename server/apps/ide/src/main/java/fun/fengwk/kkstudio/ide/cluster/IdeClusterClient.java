@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.ide.cluster;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.AttachmentCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.BindingCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ChangeDirectory;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.CloseView;
@@ -88,22 +87,6 @@ public class IdeClusterClient {
           "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid window list");
     }
     return List.copyOf(result.windows());
-  }
-
-  public void openAttachment(
-      EnvironmentId environmentId,
-      ClusterOwnerRoute owner,
-      String viewId,
-      String sessionId,
-      String resourceId,
-      EnvironmentIdeViewBindingDTO request,
-      StudioPrincipal principal) {
-    call(
-        owner,
-        IdeNodeRpc.OPEN_ATTACHMENT,
-        new AttachmentCommand(
-            environmentId.value(), viewId, sessionId, resourceId, request, principal),
-        true);
   }
 
   public void collapseMobile(

@@ -131,7 +131,6 @@ const dynamicKeys = new Set([
   ...["preparing", "queued", "running", "succeeded", "failed", "cancelled", "unknown"].map(value => `ai.runtime.tool.${value}`),
   ...["one", "other"].map(value => `ai.runtime.mutation.lossyDecode.write.${value}`),
   ...["one", "other"].map(value => `ai.runtime.mutation.lossyDecode.edit.${value}`),
-  ...["failed", "tooLarge", "unsupported"].map(value => `ai.resource.openInIde.${value}`),
 ])
 
 const sourceRoot = resolve(process.cwd(), 'src')

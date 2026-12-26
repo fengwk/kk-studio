@@ -35,10 +35,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import javax.sql.DataSource;
 
@@ -58,10 +54,6 @@ class ClusterEnvironmentIdeConfigurationTest {
           EnvironmentDaemonServer.class, () -> mock(EnvironmentDaemonServer.class));
       context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
       context.registerBean(SpaceAccess.class, () -> mock(SpaceAccess.class));
-      context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
-      context.registerBean(StorageBlobRepository.class, () -> mock(StorageBlobRepository.class));
-      context.registerBean(
-          StorageBlobContentService.class, () -> mock(StorageBlobContentService.class));
       context.registerBean(IdeBrowserUseAccess.class, () -> mock(IdeBrowserUseAccess.class));
       context.registerBean(StudioAccountService.class, () -> mock(StudioAccountService.class));
       context.registerBean(IdeDataGrantService.class, () -> mock(IdeDataGrantService.class));
@@ -73,7 +65,6 @@ class ClusterEnvironmentIdeConfigurationTest {
           ContextSnapshotFactory.class,
           () -> ContextSnapshotFactory.builder().clearMissing(true).build());
       context.register(
-          SessionBlobAccess.class,
           EnvironmentIdeConfiguration.class,
           ClusterEnvironmentIdeConfiguration.class,
           ClusterConfiguration.class,

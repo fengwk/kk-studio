@@ -18,7 +18,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -53,16 +52,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -96,9 +86,6 @@ class IdeViewServiceTest {
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
   private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
-  private static final UUID ATTACHMENT_ID = UUID.fromString("abcdefab-cdef-4abc-8def-abcdefabcdef");
-  private static final UUID ATTACHMENT_SESSION_ID =
-      UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   private static final String DAEMON_INSTANCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String REPLACEMENT_INSTANCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   private static final String OLD_INSTANCE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -109,10 +96,6 @@ class IdeViewServiceTest {
   private IdeBootstrapTicketService tickets;
   private IdeViewSnapshotStore snapshots;
   private SpaceAccess chatSpaceAccess;
-  private SessionBlobRefManager sessionBlobRefManager;
-  private StorageBlobRepository blobRepository;
-  private SessionBlobAccess sessionBlobAccess;
-  private StorageBlobContentService blobContentService;
   private IdeDataGrantService ideDataGrants;
   private IdeViewService service;
 
@@ -124,13 +107,6 @@ class IdeViewServiceTest {
     snapshots = new IdeViewSnapshotStore(transport);
     chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
-    when(chatSpaceAccess.visiblePlacement(any(), any()))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV.value(), "/workspace")));
-    sessionBlobRefManager = mock(SessionBlobRefManager.class);
-    blobRepository = mock(StorageBlobRepository.class);
-    sessionBlobAccess =
-        new SessionBlobAccess(chatSpaceAccess, sessionBlobRefManager, blobRepository);
-    blobContentService = mock(StorageBlobContentService.class);
     ideDataGrants = mock(IdeDataGrantService.class);
     when(ideDataGrants.issue(any(), any(), any(), any(), anyLong(), anyString()))
         .thenReturn(new IdeDataGrantService.Target("daemon-public-key", null));
@@ -142,8 +118,6 @@ class IdeViewServiceTest {
             snapshots,
             Duration.ofMillis(150),
             chatSpaceAccess,
-            sessionBlobAccess,
-            blobContentService,
             ideDataGrants);
   }
 
@@ -159,8 +133,6 @@ class IdeViewServiceTest {
                 snapshots,
                 Duration.ofSeconds(1),
                 chatSpaceAccess,
-                sessionBlobAccess,
-                blobContentService,
                 null));
   }
 
@@ -781,204 +753,6 @@ class IdeViewServiceTest {
   }
 
   @Test
-  void openAttachmentRejectsSessionOutsideCurrentChatSpacePlacement() {
-    transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    when(chatSpaceAccess.visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID))
-        .thenReturn(Optional.empty());
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    verifyNoInteractions(sessionBlobRefManager);
-    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-  }
-
-  @Test
-  void openAttachmentSendsBoundTextWithResourceIdentity() {
-    prepareAttachment("hello attachment".getBytes(StandardCharsets.UTF_8), "text/plain");
-
-    service.openAttachment(
-        ENV,
-        VIEW.toString(),
-        ATTACHMENT_SESSION_ID.toString(),
-        ATTACHMENT_ID.toString(),
-        PRINCIPAL,
-        binding(7L));
-
-    IdeCommand command =
-        transport.commands.stream()
-            .filter(candidate -> candidate.getAction() == IdeAction.OPEN_ATTACHMENT)
-            .findFirst()
-            .orElseThrow();
-    assertEquals(IdeAction.OPEN_ATTACHMENT, command.getAction());
-    assertEquals(ATTACHMENT_ID.toString(), command.getAttachmentId());
-    assertEquals("hello attachment", command.getAttachmentText());
-    assertFalse(command.hasDirectory());
-    assertFalse(command.hasDiscard());
-    verify(chatSpaceAccess, times(2)).visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);
-  }
-
-  @Test
-  void openAttachmentRechecksMembershipAfterReadingBeforeCommandDelivery() {
-    prepareAttachment("hello attachment".getBytes(StandardCharsets.UTF_8), "text/plain");
-    AtomicInteger authorizationChecks = new AtomicInteger();
-    doAnswer(
-            invocation -> {
-              if (authorizationChecks.incrementAndGet() == 2) {
-                return Optional.empty();
-              }
-              return Optional.of(new Placement(UUID.randomUUID(), ENV.value(), "/workspace"));
-            })
-        .when(chatSpaceAccess)
-        .visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    assertEquals(2, authorizationChecks.get());
-    assertFalse(actions().contains(IdeAction.OPEN_ATTACHMENT));
-  }
-
-  @Test
-  void openAttachmentRejectsBlobThatBecomesInactiveAfterReading() {
-    prepareAttachment("hello attachment".getBytes(StandardCharsets.UTF_8), "text/plain");
-    StorageBlob active = new StorageBlob();
-    active.setId(ATTACHMENT_ID);
-    active.setMediaType("text/plain");
-    active.setRefCount(1);
-    StorageBlob inactive = new StorageBlob();
-    inactive.setId(ATTACHMENT_ID);
-    inactive.setMediaType("text/plain");
-    inactive.setRefCount(0);
-    when(blobRepository.getById(ATTACHMENT_ID)).thenReturn(active, inactive);
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    verify(chatSpaceAccess, times(2)).visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);
-    verify(blobContentService).withBlobStream(eq(ATTACHMENT_ID), any(), any());
-    assertFalse(actions().contains(IdeAction.OPEN_ATTACHMENT));
-  }
-
-  @Test
-  void openAttachmentRejectsOversizeBeforeCommandDelivery() {
-    prepareAttachment(new byte[64 * 1024 + 1], "text/plain");
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-  }
-
-  @Test
-  void openAttachmentRequiresOwnedSessionAndSessionResourceReference() {
-    transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    when(chatSpaceAccess.visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID))
-        .thenReturn(Optional.empty());
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    verify(sessionBlobRefManager, never()).contains(ATTACHMENT_SESSION_ID, ATTACHMENT_ID);
-    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-  }
-
-  @Test
-  void openAttachmentRejectsUnsupportedMediaBeforeContentRead() {
-    prepareAttachment(new byte[] {'x'}, "application/octet-stream");
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    verifyNoInteractions(blobContentService);
-    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-  }
-
-  @Test
-  void openAttachmentRejectsInvalidUtf8BeforeCommandDelivery() {
-    prepareAttachment(new byte[] {(byte) 0xc3, (byte) 0x28}, "text/plain");
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString(),
-                PRINCIPAL,
-                binding(7L)));
-
-    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-  }
-
-  @Test
-  void openAttachmentRejectsNonCanonicalResourceBeforeAnyLookup() {
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW.toString(),
-                ATTACHMENT_SESSION_ID.toString(),
-                ATTACHMENT_ID.toString().toUpperCase(),
-                PRINCIPAL,
-                binding(7L)));
-
-    assertTrue(transport.commands.isEmpty());
-  }
-
-  @Test
   void boundCommandsCarryBrowserSessionAndEpochAndCloseRevokesTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
     EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
@@ -1395,8 +1169,6 @@ class IdeViewServiceTest {
             snapshots,
             Duration.ofMillis(150),
             chatSpaceAccess,
-            sessionBlobAccess,
-            blobContentService,
             ideDataGrants);
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
 
@@ -1606,26 +1378,6 @@ class IdeViewServiceTest {
         new StudioSessionDigest("a".repeat(64)),
         "https://studio.example.com",
         "https://ide.example.com");
-  }
-
-  private void prepareAttachment(byte[] bytes, String mediaType) {
-    transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    when(sessionBlobRefManager.contains(ATTACHMENT_SESSION_ID, ATTACHMENT_ID)).thenReturn(true);
-    StorageBlob blob = new StorageBlob();
-    blob.setId(ATTACHMENT_ID);
-    blob.setMediaType(mediaType);
-    blob.setRefCount(1);
-    when(blobRepository.getById(ATTACHMENT_ID)).thenReturn(blob);
-    doAnswer(
-            invocation -> {
-              Function<InputStream, Object> reader = invocation.getArgument(2);
-              return reader.apply(new ByteArrayInputStream(bytes));
-            })
-        .when(blobContentService)
-        .withBlobStream(eq(ATTACHMENT_ID), any(), any());
-    transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
-    transport.replies.add(snapshot(7L, summary(7L, CLAIM)));
   }
 
   private void assertNoTicketIssued() {

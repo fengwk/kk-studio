@@ -1,8 +1,5 @@
 package fun.fengwk.kkstudio.ide.view;
 
-import org.springframework.http.InvalidMediaTypeException;
-import org.springframework.http.MediaType;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -30,22 +27,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
-import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.Charset;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
@@ -63,9 +47,6 @@ public class IdeViewService {
   /** 除普通关闭外，单条 IDE 命令的默认等待上限。 */
   public static final Duration DEFAULT_COMMAND_TIMEOUT = Duration.ofSeconds(30);
 
-  private static final int MAX_ATTACHMENT_BYTES = 64 * 1024;
-  private static final Duration ATTACHMENT_READ_TIMEOUT = Duration.ofSeconds(5);
-
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
   private final IdeBootstrapTicketService bootstrapTickets;
@@ -76,8 +57,6 @@ public class IdeViewService {
       IntStream.range(0, 64).mapToObj(i -> new ReentrantLock()).toList();
   private final IdeBindings bindings;
   private final SpaceAccess chatSpaceAccess;
-  private final SessionBlobAccess sessionBlobAccess;
-  private final StorageBlobContentService blobContentService;
   private final IdeDataGrantService ideDataGrants;
 
   public IdeViewService(
@@ -87,8 +66,6 @@ public class IdeViewService {
       IdeViewSnapshotStore snapshots,
       Duration commandTimeout,
       SpaceAccess chatSpaceAccess,
-      SessionBlobAccess sessionBlobAccess,
-      StorageBlobContentService blobContentService,
       IdeDataGrantService ideDataGrants) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
@@ -99,8 +76,6 @@ public class IdeViewService {
         new IdeSnapshots(caller, transport, requiredSnapshots, bootstrapTickets);
     this.bindings = new IdeBindings(transport, browserUse, snapshotBoundary);
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
-    this.sessionBlobAccess = Objects.requireNonNull(sessionBlobAccess, "sessionBlobAccess");
-    this.blobContentService = Objects.requireNonNull(blobContentService, "blobContentService");
     this.ideDataGrants = Objects.requireNonNull(ideDataGrants, "ideDataGrants");
   }
 
@@ -495,72 +470,6 @@ public class IdeViewService {
     return IdeProtocol.toDto(binding.identity(), current);
   }
 
-  public void openAttachment(
-      EnvironmentId environmentId,
-      String viewId,
-      String sessionId,
-      String resourceId,
-      StudioPrincipal principal,
-      EnvironmentIdeViewBindingDTO request) {
-    Objects.requireNonNull(environmentId, "environmentId");
-    Objects.requireNonNull(request, "request");
-    UUID parsedViewId = IdeInputs.requireViewId(viewId);
-    UUID parsedSessionId = IdeUuids.requireInput(sessionId, "sessionId");
-    UUID parsedResourceId = IdeUuids.requireInput(resourceId, "resourceId");
-    UUID browserSessionId =
-        IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
-    long bindingEpoch = IdeInputs.requireEpoch(request.getBindingEpoch());
-    StudioPrincipal requiredPrincipal = Objects.requireNonNull(principal, "principal");
-    Binding binding =
-        requireAuthorizedBinding(
-            environmentId,
-            parsedViewId,
-            browserSessionId,
-            bindingEpoch,
-            request.getExpectedDaemonInstanceId(),
-            requiredPrincipal.userId());
-    StorageBlob blob =
-        sessionBlobAccess.requireSpaceActiveBlob(
-            requiredPrincipal.userId(), parsedSessionId, parsedResourceId);
-    requireSupportedAttachmentType(blob.getMediaType());
-    byte[] bytes =
-        blobContentService.withBlobStream(
-            parsedResourceId,
-            ReadDeadline.after(ATTACHMENT_READ_TIMEOUT),
-            IdeViewService::readAttachmentBytes);
-    String text = decodeAttachment(bytes);
-    IdeViewSnapshotStore.Snapshot currentSnapshot =
-        snapshotBoundary.refresh(environmentId, binding.identity());
-    requireCurrentView(currentSnapshot, binding.view(), parsedViewId, browserSessionId);
-    Binding currentBinding =
-        requireAuthorizedBinding(
-            environmentId,
-            parsedViewId,
-            browserSessionId,
-            bindingEpoch,
-            request.getExpectedDaemonInstanceId(),
-            requiredPrincipal.userId());
-    sessionBlobAccess.requireSpaceActiveBlob(
-        requiredPrincipal.userId(), parsedSessionId, parsedResourceId);
-    IdeCommand command =
-        bindingCommand(
-                IdeAction.OPEN_ATTACHMENT,
-                parsedViewId,
-                browserSessionId,
-                bindingEpoch,
-                currentBinding)
-            .toBuilder()
-            .setAttachmentId(parsedResourceId.toString())
-            .setAttachmentText(text)
-            .build();
-    IdeCall result = caller.callConfirmed(environmentId, command);
-    if (!result.reply().getOk()) {
-      snapshotBoundary.acceptFailureSnapshot(result);
-      throw IdeProtocol.rejection(result.reply());
-    }
-    snapshotBoundary.acceptOptionalSnapshot(result, binding.view());
-  }
-
   public void collapseMobile(
       EnvironmentId environmentId,
       String viewId,
@@ -788,70 +697,6 @@ public class IdeViewService {
   IdeViewSnapshotStore.View confirmProvenUser(
       DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view, UUID userId) {
     return bindings.confirmUser(identity, view, userId, OwnerEvidence.VERIFIED);
-  }
-
-  private static void requireSupportedAttachmentType(String value) {
-    if (value == null || value.isBlank()) {
-      throw DomainException.validation("attachment", "attachment media type is unsupported");
-    }
-    MediaType mediaType;
-    try {
-      mediaType = MediaType.parseMediaType(value);
-    } catch (InvalidMediaTypeException error) {
-      throw DomainException.validation("attachment", "attachment media type is unsupported");
-    }
-    String type = mediaType.getType().toLowerCase(Locale.ROOT);
-    String subtype = mediaType.getSubtype().toLowerCase(Locale.ROOT);
-    boolean supported =
-        type.equals("text")
-            || type.equals("application")
-                && (subtype.equals("json") || subtype.equals("xml") || subtype.equals("yaml"));
-    Charset charset;
-    try {
-      charset = mediaType.getCharset();
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation("attachment", "attachment media type is unsupported");
-    }
-    if (!supported || charset != null && !StandardCharsets.UTF_8.equals(charset)) {
-      throw DomainException.validation("attachment", "attachment media type is unsupported");
-    }
-  }
-
-  private static byte[] readAttachmentBytes(InputStream input) {
-    try {
-      byte[] bytes = input.readNBytes(MAX_ATTACHMENT_BYTES + 1);
-      if (bytes.length > MAX_ATTACHMENT_BYTES) {
-        throw DomainException.validation("attachment", "attachment exceeds 64 KiB");
-      }
-      return bytes;
-    } catch (IOException error) {
-      throw new UncheckedIOException(error);
-    }
-  }
-
-  private static String decodeAttachment(byte[] bytes) {
-    final String text;
-    try {
-      text =
-          StandardCharsets.UTF_8
-              .newDecoder()
-              .onMalformedInput(CodingErrorAction.REPORT)
-              .onUnmappableCharacter(CodingErrorAction.REPORT)
-              .decode(ByteBuffer.wrap(bytes))
-              .toString();
-    } catch (CharacterCodingException error) {
-      throw DomainException.validation("attachment", "attachment must be valid UTF-8 text");
-    }
-    if (text.codePoints()
-        .anyMatch(
-            codePoint ->
-                Character.isISOControl(codePoint)
-                    && codePoint != '\t'
-                    && codePoint != '\n'
-                    && codePoint != '\r')) {
-      throw DomainException.validation("attachment", "attachment must be text, not binary data");
-    }
-    return text;
   }
 
   private static IdeCommand bindingCommand(

@@ -38,13 +38,6 @@ public final class IdeNodeRpc {
           WindowList.class,
           METADATA_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
-  public static final NodeRpc.Procedure<AttachmentCommand, Empty> OPEN_ATTACHMENT =
-      new NodeRpc.Procedure<>(
-          "ide.open-attachment",
-          AttachmentCommand.class,
-          Empty.class,
-          METADATA_REQUEST_BYTES,
-          METADATA_RESPONSE_BYTES);
   public static final NodeRpc.Procedure<BindingCommand, Empty> COLLAPSE_MOBILE =
       new NodeRpc.Procedure<>(
           "ide.collapse-mobile",
@@ -78,14 +71,6 @@ public final class IdeNodeRpc {
   public record BindingCommand(
       UUID environmentId,
       String viewId,
-      EnvironmentIdeViewBindingDTO command,
-      StudioPrincipal principal) {}
-
-  public record AttachmentCommand(
-      UUID environmentId,
-      String viewId,
-      String sessionId,
-      String resourceId,
       EnvironmentIdeViewBindingDTO command,
       StudioPrincipal principal) {}
 

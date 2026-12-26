@@ -49,8 +49,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -96,8 +94,6 @@ class IdeOwnerRouterTest {
             new IdeViewSnapshotStore(localTransport),
             Duration.ofSeconds(1),
             allowedChatSpaceAccess(),
-            mock(SessionBlobAccess.class),
-            mock(StorageBlobContentService.class),
             grants);
     service = new IdeOwnerRouter(registry, client, local);
   }
@@ -140,25 +136,10 @@ class IdeOwnerRouterTest {
     EnvironmentIdeCloseViewDTO close = new EnvironmentIdeCloseViewDTO();
 
     service.changeDirectory(ENV, VIEW, directory, PRINCIPAL);
-    service.openAttachment(
-        ENV,
-        VIEW,
-        "33333333-3333-4333-8333-333333333333",
-        "55555555-5555-4555-8555-555555555555",
-        PRINCIPAL,
-        binding);
     service.collapseMobile(ENV, VIEW, binding, PRINCIPAL);
     service.closeView(ENV, VIEW, close, PRINCIPAL);
 
     verify(delegate).changeDirectory(ENV, VIEW, directory, PRINCIPAL);
-    verify(delegate)
-        .openAttachment(
-            ENV,
-            VIEW,
-            "33333333-3333-4333-8333-333333333333",
-            "55555555-5555-4555-8555-555555555555",
-            PRINCIPAL,
-            binding);
     verify(delegate).collapseMobile(ENV, VIEW, binding, PRINCIPAL);
     verify(delegate).closeView(ENV, VIEW, close, PRINCIPAL);
     verifyNoInteractions(remote);
@@ -186,33 +167,6 @@ class IdeOwnerRouterTest {
     assertEquals("https://ide.example.com", client.ideOrigin);
     assertEquals(List.of("openView"), client.calls);
     assertTrue(localTransport.commands.isEmpty());
-  }
-
-  @Test
-  void attachmentRoutingValidatesCanonicalIdsBeforeRemoteForwarding() {
-    registry.current = Optional.of(ClusterOwnerRoute.remote(NODE_B));
-    EnvironmentIdeViewBindingDTO binding = new EnvironmentIdeViewBindingDTO();
-
-    service.openAttachment(
-        ENV,
-        VIEW,
-        "33333333-3333-4333-8333-333333333333",
-        "55555555-5555-4555-8555-555555555555",
-        PRINCIPAL,
-        binding);
-
-    assertEquals(List.of("openAttachment"), client.calls);
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.openAttachment(
-                ENV,
-                VIEW,
-                "not-a-uuid",
-                "55555555-5555-4555-8555-555555555555",
-                PRINCIPAL,
-                binding));
-    assertEquals(1, registry.calls);
   }
 
   @Test
@@ -343,18 +297,6 @@ class IdeOwnerRouterTest {
         StudioPrincipal principal) {
       calls.add("changeDirectory");
       return view;
-    }
-
-    @Override
-    public void openAttachment(
-        EnvironmentId environmentId,
-        ClusterOwnerRoute owner,
-        String viewId,
-        String sessionId,
-        String resourceId,
-        EnvironmentIdeViewBindingDTO request,
-        StudioPrincipal principal) {
-      calls.add("openAttachment");
     }
 
     @Override

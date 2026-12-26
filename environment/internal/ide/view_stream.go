@@ -2,31 +2,10 @@ package ide
 
 import (
 	"context"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
-
-const maxAttachmentTextBytes = 64 * 1024
-
-func (s *Service) openAttachment(ctx context.Context, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
-	if command.AttachmentId == nil || !uuid.Canonical(command.GetAttachmentId()) {
-		return nil, NewError("attachmentId must be a canonical lowercase UUID", "UNAVAILABLE")
-	}
-	if command.AttachmentText == nil {
-		return nil, NewError("attachmentText is required", "UNAVAILABLE")
-	}
-	text := command.GetAttachmentText()
-	if len(text) > maxAttachmentTextBytes || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
-		return nil, NewError("attachment text is not previewable", "UNAVAILABLE")
-	}
-	return s.requestViewAck(ctx, command, BridgeCommand{
-		Op: "openAttachment", AttachmentID: command.AttachmentId, AttachmentText: command.AttachmentText,
-	}, "attachment could not be opened")
-}
 
 func (s *Service) collapseMobile(ctx context.Context, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
 	return s.requestViewAck(ctx, command, BridgeCommand{Op: "collapseMobile"}, "mobile layout could not be applied")

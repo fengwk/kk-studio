@@ -90,8 +90,6 @@ function mockWorkspace(
     retryClaim: vi.fn(),
     dismissCloseError: vi.fn(),
     resolveTarget: vi.fn(() => ({ kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_B })),
-    canOpenAttachment: vi.fn(() => false),
-    openAttachment: vi.fn(async () => {}),
     ...overrides,
   }
   vi.mocked(useIdeWorkspace).mockReturnValue(value)

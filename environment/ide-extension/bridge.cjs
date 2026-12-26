@@ -199,7 +199,6 @@ function createBridgeHost(vscode, options) {
     clearReconnectTimer()
     destroyStreamRequest()
     destroyPendingPosts()
-    actions.disposeAttachments()
   }
 
   const actions = createHostActions({ vscode, reply, retire, isInactive, folderPaths })
@@ -329,7 +328,6 @@ function createBridgeHost(vscode, options) {
         folderSubscription.dispose()
       }
       releaseDocuments()
-      actions.disposeAttachments()
       clearReconnectTimer()
       destroyStreamRequest()
       destroyPendingPosts()

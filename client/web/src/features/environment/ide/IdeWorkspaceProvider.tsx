@@ -2,14 +2,12 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
-import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
+import { createUuid } from '@/shared/lib/uuid'
 import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
 import { IdeBrowserContext, IdeWorkspaceContext, type VsCodeTarget } from './ide-workspace-context'
 import { loadIdeSession } from './ide-session-state'
 import { useIdeClaimReconciliation } from './useIdeClaimReconciliation'
-import { isBoundToConnection } from './ide-view-state'
-import { openIdeAttachment } from './environment-ide-service'
 
 type WorkspaceProps = PropsWithChildren<{ userId: string; chatSpaceId: string; verifyingAccess?: boolean }>
 
@@ -92,31 +90,9 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
     claim.ensureView(target.environmentId, target.viewId, newView)
   }
 
-  function attachmentView(environmentId: string) {
-    const environment = currentEnvironments.current.get(environmentId)
-    const identity = claim.identity
-    if (initial.recoveryError || identity == null || environment?.status !== 'READY') return undefined
-    return Object.values(claim.viewsRef.current).find((view) => (
-      view.environmentId === environmentId && !view.closeInFlight && view.bindingEpoch != null
-      && view.daemonInstanceId != null && isBoundToConnection(view, identity.eventNodeId, identity.connectionId)
-    ))
-  }
-
-  async function openAttachment(environmentId: string, sessionId: string, resourceId: string) {
-    const view = attachmentView(environmentId)
-    if (view == null || !isCanonicalUuid(sessionId) || !isCanonicalUuid(resourceId)) {
-      throw new Error('IDE view is not ready for this attachment')
-    }
-    await openIdeAttachment(environmentId, view.viewId, sessionId, resourceId, {
-      browserSessionId: session.browserSessionId,
-      bindingEpoch: view.bindingEpoch!,
-      expectedDaemonInstanceId: view.daemonInstanceId!,
-    })
-  }
-
   return (
     <IdeWorkspaceContext.Provider value={{
-      ...claim, environments, resolveTarget, ensureTarget, openAttachment, canOpenAttachment: (id) => attachmentView(id) != null,
+      ...claim, environments, resolveTarget, ensureTarget,
       connectionState, sessionStatus: session.status, recoveryError: initial.recoveryError,
       storageUnavailable: storageUnavailable || (!session.sessionSaved && !initial.recoveryError),
     }}>

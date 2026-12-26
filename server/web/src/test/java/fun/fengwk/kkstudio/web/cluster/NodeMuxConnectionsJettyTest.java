@@ -83,9 +83,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.orchestration.relay.NodeRelayWssAssertions;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.web.events.RealtimePayloadRpcHandler;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -1340,8 +1338,6 @@ class NodeMuxConnectionsJettyTest {
           new IdeViewSnapshotStore(transport),
           Duration.ofSeconds(2),
           allowedChatSpaceAccess(),
-          mock(SessionBlobAccess.class),
-          mock(StorageBlobContentService.class),
           allowedGrants());
     }
 

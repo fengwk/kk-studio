@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc.ProofQuery;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc.ProofReply;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.AttachmentCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.BindingCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ChangeDirectory;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.CloseView;
@@ -53,7 +52,6 @@ public class IdeNodeRpcHandlers {
     rpc.register(IdeNodeRpc.OPEN_VIEW, this::openView);
     rpc.register(IdeNodeRpc.CHANGE_DIRECTORY, this::changeDirectory);
     rpc.register(IdeNodeRpc.LIST_WINDOWS, this::listWindows);
-    rpc.register(IdeNodeRpc.OPEN_ATTACHMENT, this::openAttachment);
     rpc.register(IdeNodeRpc.COLLAPSE_MOBILE, this::collapseMobile);
     rpc.register(IdeNodeRpc.CLOSE_VIEW, this::closeView);
     rpc.register(IdeBrowserUseRpc.CLAIM_OPEN_INTENT, this::claimOpenIntent);
@@ -93,21 +91,6 @@ public class IdeNodeRpcHandlers {
           EnvironmentId environment = requireLocalOwner(request.environmentId());
           return new WindowList(
               ideViewService.listManagedWindows(environment, request.principalUserId()));
-        });
-  }
-
-  private Empty openAttachment(UUID peer, AttachmentCommand request) throws IOException {
-    return execute(
-        () -> {
-          EnvironmentId environment = requireLocalOwner(request.environmentId());
-          ideViewService.openAttachment(
-              environment,
-              request.viewId(),
-              request.sessionId(),
-              request.resourceId(),
-              request.principal(),
-              request.command());
-          return new Empty();
         });
   }
 

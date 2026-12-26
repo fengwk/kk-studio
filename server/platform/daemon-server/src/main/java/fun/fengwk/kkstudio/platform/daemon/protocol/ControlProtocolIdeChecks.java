@@ -8,7 +8,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositive;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePresent;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
-import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
 import java.util.HashSet;
@@ -26,8 +25,6 @@ final class ControlProtocolIdeChecks {
 
   /** IDE 列表视图上限。 */
   private static final int MAX_LISTED_IDE_VIEWS = 64;
-
-  private static final int MAX_ATTACHMENT_BYTES = 64 * 1024;
 
   private static final Pattern IDE_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
 
@@ -48,10 +45,6 @@ final class ControlProtocolIdeChecks {
   }
 
   static void validateIdeCommand(IdeCommand command) {
-    if (command.getAction() != IdeAction.OPEN_ATTACHMENT
-        && (command.hasAttachmentId() || command.hasAttachmentText())) {
-      throw new ControlProtocolException("attachment fields are only valid for OPEN_ATTACHMENT");
-    }
     if (command.hasChatSpaceId()) {
       if (command.getAction() != IdeAction.OPEN_VIEW) {
         throw new ControlProtocolException("chatSpaceId is only valid for OPEN_VIEW");
@@ -117,33 +110,6 @@ final class ControlProtocolIdeChecks {
         }
         requireIdePath(command.getDirectory(), "ideCommand.directory");
         rejectOpenFields(command);
-      }
-      case OPEN_ATTACHMENT -> {
-        requireBoundView(command, false);
-        requireExpectedDaemonInstance(command);
-        if (command.hasDirectory()) {
-          throw new ControlProtocolException("OPEN_ATTACHMENT must not declare directory");
-        }
-        rejectOpenFields(command);
-        requireUuid(
-            command.hasAttachmentId(), command.getAttachmentId(), "ideCommand.attachmentId");
-        String text =
-            requireUtf8Text(
-                command.hasAttachmentText(),
-                command.getAttachmentText(),
-                "ideCommand.attachmentText",
-                MAX_ATTACHMENT_BYTES,
-                false);
-        if (text.codePoints()
-            .anyMatch(
-                codePoint ->
-                    Character.isISOControl(codePoint)
-                        && codePoint != '\t'
-                        && codePoint != '\n'
-                        && codePoint != '\r')) {
-          throw new ControlProtocolException(
-              "ideCommand.attachmentText must be text, not binary data");
-        }
       }
       case COLLAPSE_MOBILE, REVOKE_VIEW_ACCESS -> {
         requireBoundView(command, false);

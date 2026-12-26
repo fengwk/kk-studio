@@ -47,15 +47,11 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
-import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
-import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
-import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import javax.crypto.KeyAgreement;
 
@@ -117,27 +113,14 @@ import java.util.concurrent.TimeoutException;
  *       进程收敛。
  *   <li><b>真实 Chromium 用例</b>：页面不拦截网络，经 Studio
  *       网关加载真实工作台；在工作台中打开终端，执行一条命令并看到输出；修改文件并保存，在宿主机上断言文件内容已落盘；工作台在真实 code-server 中应用随包扩展的 {@code
- *       configurationDefaults}，显式用户值优先，Git 自动发现仓库不变；已归属 Session 的 HTTP 附件以只读虚拟文档显示，且不改变 Explorer
- *       项目。
+ *       configurationDefaults}，显式用户值优先，Git 自动发现仓库不变。
  * </ul>
  */
 @EnabledIfSystemProperty(
     named = IdeProductionChainAcceptanceTest.CODE_SERVER_RELEASE_PROPERTY,
     matches = ".*")
-@Import({
-  WebStorageS3TestConfiguration.class,
-  IdeProductionChainAcceptanceTest.IdeOriginConnectorConfiguration.class
-})
-@TestPropertySource(
-    properties = {
-      "server.address=127.0.0.1",
-      "kk-studio.storage.s3.endpoint=http://minio.example.local:9000",
-      "kk-studio.storage.s3.public-endpoint=https://cdn.example.com",
-      "kk-studio.storage.s3.region=us-east-1",
-      "kk-studio.storage.s3.bucket=test-bucket",
-      "kk-studio.storage.s3.access-key=local-test-access-key",
-      "kk-studio.storage.s3.secret-key=local-test-secret-key"
-    })
+@Import(IdeProductionChainAcceptanceTest.IdeOriginConnectorConfiguration.class)
+@TestPropertySource(properties = "server.address=127.0.0.1")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
@@ -169,10 +152,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   @Autowired private EnvironmentDaemonServer daemonServer;
 
   @Autowired private IdeBootstrapTicketService bootstrapTickets;
-
-  @Autowired private StorageUploadService storageUploadService;
-
-  @Autowired private InMemoryS3StorageService s3Storage;
 
   @Autowired private JdbcTemplate jdbc;
 
@@ -220,7 +199,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   @BeforeEach
   void clearTestStorage() {
     assertTrue(port != IDE_ORIGIN_PORT, "Studio and IDE origins must use distinct ports");
-    s3Storage.clear();
   }
 
   @AfterEach
@@ -429,157 +407,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       assertTrue(
           Files.notExists(Path.of(workspacePath)),
           "closing a zero-root view must remove its workspace file");
-    }
-  }
-
-  /**
-   * Session-owned attachment requests must open ordinary UTF-8 as immutable virtual content without
-   * a workspace file.
-   *
-   * <p>The HTTP request is authorized against an actually owned Harness Session and traverses the
-   * real daemon and workbench.
-   */
-  @Test
-  @Order(12)
-  void opensSessionAttachmentAsReadOnlyVirtualWorkbenchContent() throws Exception {
-    byte[] attachment = "Résumé — 東京 🚀 — café".getBytes(StandardCharsets.UTF_8);
-    StorageUploadTestSupport uploads =
-        new StorageUploadTestSupport(storageUploadService, s3Storage, jdbc);
-    String uploadPath = "/api/platform/storage/uploads";
-    String uploadId =
-        postJson(
-                uploadPath,
-                """
-                {"filename":"source.txt","mediaType":"text/plain","sizeBytes":"%d","sha256":"%s"}
-                """
-                    .formatted(attachment.length, uploads.sha256Hex(attachment)),
-                201)
-            .get("id")
-            .asText();
-    uploads.putUploadContent(uploadId, attachment, "text/plain");
-    postJson(uploadPath + "/" + uploadId + "/complete", "", 200);
-    Path playwright = explicitPlaywrightModule();
-    Path node = nodeBinary();
-    browserTempDir = Files.createTempDirectory("kk-ide-br-");
-    Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
-    String environmentId = startEnvironmentAndDaemon();
-    String cwd = daemon.workspaceDirectory().toString();
-    UUID agentId = defaultAgentId();
-    String chatSpaceId = createChatSpace("IDE attachment", environmentId, agentId);
-    UUID sessionId =
-        UUID.fromString(
-            postJson(
-                    "/api/chat-spaces/" + chatSpaceId + "/sessions",
-                    JsonMapper.builder()
-                        .build()
-                        .writeValueAsString(
-                            Map.of(
-                                "title",
-                                "IDE attachment",
-                                "environmentId",
-                                environmentId,
-                                "cwd",
-                                cwd,
-                                "agentId",
-                                agentId,
-                                "contents",
-                                List.of(Map.of("type", "ATTACHMENT", "uploadId", uploadId)))),
-                    200)
-                .path("sessionId")
-                .asText());
-    UUID resourceId =
-        jdbc.queryForObject(
-            "select blob_id from session_blob_ref where session_id = ?", UUID.class, sessionId);
-
-    UUID browserSessionId = UUID.randomUUID();
-    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
-    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
-      EventIdentity identity = events.awaitConnected();
-      UUID viewId = UUID.randomUUID();
-      UUID claimId = UUID.randomUUID();
-      events.registerUsage(
-          browserSessionId,
-          1L,
-          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())),
-          relayIdentity.publicKey());
-      JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
-      long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
-      Path workspace = daemon.workspaceDirectory();
-
-      browserDriver = BrowserDriver.start(node, recordsDir());
-      browserDriver.send(
-          browserConfiguration(
-              playwright,
-              environmentId,
-              browserSessionId,
-              workspace,
-              opened,
-              viewId,
-              claimId,
-              relayIdentity,
-              Map.of(
-                  "scenario",
-                  "attachment",
-                  "attachmentText",
-                  new String(attachment, StandardCharsets.UTF_8))));
-      browserDriver.await("workbench-ready");
-
-      Request request =
-          new Request.Builder()
-              .url(
-                  baseUrl()
-                      + "/api/ide/environments/"
-                      + environmentId
-                      + "/views/"
-                      + viewId
-                      + "/attachments/"
-                      + sessionId
-                      + "/"
-                      + resourceId)
-              .post(
-                  RequestBody.create(
-                      "{\"browserSessionId\":\""
-                          + browserSessionId
-                          + "\",\"bindingEpoch\":\""
-                          + bindingEpoch
-                          + "\",\"expectedDaemonInstanceId\":\""
-                          + expectedDaemonInstance(viewId)
-                          + "\"}",
-                      JSON))
-              .build();
-      try (Response response =
-          browser
-              .newBuilder()
-              .readTimeout(30, TimeUnit.SECONDS)
-              .build()
-              .newCall(request)
-              .execute()) {
-        if (response.code() != 204) {
-          JsonNode problem = JsonMapper.builder().build().readTree(response.body().string());
-          String reason = problem.path("reason").asText();
-          assertEquals(
-              204,
-              response.code(),
-              "an owned Session attachment must open via HTTP ("
-                  + (reason.matches("[A-Z_]{1,60}") ? reason : "no structured reason")
-                  + ")");
-        }
-      }
-      browserDriver.await("attachment-ready");
-      browserDriver.send(Map.of("continue", true));
-      browserDriver.await("done");
-      browserDriver.finish();
-      browserDriver = null;
-
-      assertFalse(
-          Files.exists(workspace.resolve("attachment-" + resourceId + ".txt")),
-          "the virtual attachment must not create a workspace file");
-      assertFalse(
-          Files.exists(workspace.resolve("source.txt")),
-          "the uploaded attachment filename must not be created in the workspace");
-      assertFalse(
-          Files.exists(workspace.resolve(resourceId.toString())),
-          "the resource identity must not be materialized in the workspace");
     }
   }
 

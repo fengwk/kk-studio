@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   closeIdeView,
-  openIdeAttachment,
   openIdeView,
   probeIdeViewSession,
   renewIdeViewSession,
@@ -56,29 +55,6 @@ describe('environmentIdeService', () => {
       'POST /api/ide/environments/{environmentId}/views/{viewId}/close',
       { path: { environmentId: 'env-1', viewId: 'view-1' }, body: expect.objectContaining({ discard: true }) },
       undefined,
-    )
-  })
-
-  it('posts only the existing view binding and resource identity to the attachment route', async () => {
-    const binding = {
-      browserSessionId: 'browser-session',
-      bindingEpoch: '7',
-      expectedDaemonInstanceId: 'daemon-instance',
-    }
-    await openIdeAttachment(
-      'environment/id',
-      'view id',
-      'session-id',
-      'resource-id',
-      binding,
-    )
-
-    expect(requestMock).toHaveBeenCalledWith(
-      'POST /api/ide/environments/{environmentId}/views/{viewId}/attachments/{sessionId}/{resourceId}',
-      {
-        path: { environmentId: 'environment/id', viewId: 'view id', sessionId: 'session-id', resourceId: 'resource-id' },
-        body: binding,
-      },
     )
   })
 

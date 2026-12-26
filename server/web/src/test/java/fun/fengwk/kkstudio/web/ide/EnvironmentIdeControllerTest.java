@@ -58,8 +58,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
@@ -506,8 +504,6 @@ class EnvironmentIdeControllerTest {
             new IdeViewSnapshotStore(environmentId -> Optional.empty()),
             Duration.ofSeconds(5),
             allowedChatSpaceAccess(),
-            mock(SessionBlobAccess.class),
-            mock(StorageBlobContentService.class),
             mock(IdeDataGrantService.class));
     IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
     return MockMvcBuilders.standaloneSetup(

@@ -73,20 +73,6 @@ export function applyIdeMobileLayout(
   })
 }
 
-/** Open a server-resolved, read-only attachment copy in an existing bound IDE view. */
-export function openIdeAttachment(
-  environmentId: string,
-  viewId: string,
-  sessionId: string,
-  resourceId: string,
-  body: EnvironmentIdeViewBindingDTO,
-): Promise<void> {
-  return request('POST /api/ide/environments/{environmentId}/views/{viewId}/attachments/{sessionId}/{resourceId}', {
-    path: { environmentId, viewId, sessionId, resourceId },
-    body,
-  })
-}
-
 /** 普通关闭等待 IDE 内用户操作；仅在状态未知并经用户确认时强制关闭。 */
 export function closeIdeView(
   environmentId: string,

@@ -89,33 +89,6 @@ public final class IdeOwnerRouter {
         owner -> client.changeDirectory(environmentId, owner, parsedViewId, request, principal));
   }
 
-  public void openAttachment(
-      EnvironmentId environmentId,
-      String viewId,
-      String sessionId,
-      String resourceId,
-      StudioPrincipal principal,
-      EnvironmentIdeViewBindingDTO request) {
-    Objects.requireNonNull(request, "request");
-    String parsedViewId = parseViewId(viewId);
-    String parsedSessionId = IdeUuids.requireInput(sessionId, "sessionId").toString();
-    String parsedResourceId = IdeUuids.requireInput(resourceId, "resourceId").toString();
-    routeAction(
-        environmentId,
-        () ->
-            local.openAttachment(
-                environmentId, parsedViewId, parsedSessionId, parsedResourceId, principal, request),
-        owner ->
-            client.openAttachment(
-                environmentId,
-                owner,
-                parsedViewId,
-                parsedSessionId,
-                parsedResourceId,
-                request,
-                principal));
-  }
-
   public void collapseMobile(
       EnvironmentId environmentId,
       String viewId,

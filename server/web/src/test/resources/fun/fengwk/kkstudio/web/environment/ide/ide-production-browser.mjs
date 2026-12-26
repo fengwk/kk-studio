@@ -132,7 +132,6 @@ function parseConfig(raw) {
     nativeReady: config.nativeReady,
     scenario: config.scenario,
     expectedTheme: config.expectedTheme,
-    attachmentText: config.attachmentText,
     terminalMarker: config.terminalMarker,
   }
 }
@@ -814,44 +813,6 @@ async function run(config, lines) {
         }
         await active.waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
         emit({ event: 'active-editor-restored', iteration })
-      }
-      await browser.close()
-      browser = null
-      emit({ event: 'done' })
-      return
-    }
-
-    if (config.scenario === 'attachment') {
-      stage('attachment-editor')
-      if (typeof config.attachmentText !== 'string' || config.attachmentText.length === 0) {
-        throw namedError('ConfigurationError')
-      }
-      const explorerRows = async () =>
-        page.locator('.explorer-folders-view .monaco-list-row').evaluateAll((rows) =>
-          rows.map((row) => ({
-            text: row.textContent?.trim() ?? '',
-            label: row.getAttribute('aria-label'),
-            selected: row.getAttribute('aria-selected'),
-          })),
-        )
-      const rowsBefore = await explorerRows()
-      await waitForEditorText(page, config.attachmentText)
-      const editor = page.locator('.monaco-editor .view-lines').first()
-      await focusEditor(page, editor)
-      await page.keyboard.press('Control+a')
-      await page.keyboard.type('attempted attachment edit')
-      await page.waitForTimeout(500)
-      await waitForEditorText(page, config.attachmentText)
-      if ((await editor.innerText()).includes('attempted attachment edit')) {
-        throw namedError('AttachmentWasEditable')
-      }
-      if (JSON.stringify(await explorerRows()) !== JSON.stringify(rowsBefore)) {
-        throw namedError('AttachmentRevealedExplorer')
-      }
-      emit({ event: 'attachment-ready' })
-      const acknowledge = await lines.next()
-      if (acknowledge.done || JSON.parse(acknowledge.value).continue !== true) {
-        throw namedError('ProtocolError')
       }
       await browser.close()
       browser = null
