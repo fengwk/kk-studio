@@ -118,7 +118,7 @@ public class ChatSpaceRevocations {
     if (!environments.isEmpty()) {
       sql.append(
           " or s.environment_id in (:environments)"
-              + " or exists (select 1 from chat_space_item i where i.space_id=s.space_id"
+              + " or exists (select 1 from chat_space_session i where i.space_id=s.space_id"
               + " and i.session_id=s.session_id"
               + " and i.environment_id in (:environments))");
     }
@@ -180,7 +180,7 @@ public class ChatSpaceRevocations {
                 + "=:asset"
                 + " union select space_id from chat_space_member where user_id=:owner"
                 + (environment
-                    ? " union select space_id from chat_space_item where environment_id=:asset"
+                    ? " union select space_id from chat_space_session where environment_id=:asset"
                     : "")
                 + " union select s.space_id as space_id from chat_space_schedule s where s.enabled and ("
                 + dependency
@@ -193,7 +193,7 @@ public class ChatSpaceRevocations {
 
   private static String assetDependency(boolean environment) {
     return environment
-        ? "(s.environment_id=:asset or exists (select 1 from chat_space_item i"
+        ? "(s.environment_id=:asset or exists (select 1 from chat_space_session i"
             + " where i.space_id=s.space_id and i.session_id=s.session_id"
             + " and i.environment_id=:asset))"
         : "s.agent_id=:asset";
@@ -218,7 +218,7 @@ public class ChatSpaceRevocations {
                 "select space_id from chat_space_member where user_id=:user"
                     + (environments.isEmpty()
                         ? ""
-                        : " union select space_id from chat_space_item where environment_id in (:environments)")
+                        : " union select space_id from chat_space_session where environment_id in (:environments)")
                     + " order by space_id")
             .param("user", userId);
     if (!environments.isEmpty()) {

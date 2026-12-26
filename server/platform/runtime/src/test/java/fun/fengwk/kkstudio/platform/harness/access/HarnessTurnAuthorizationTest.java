@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Delegation;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
@@ -60,9 +59,8 @@ class HarnessTurnAuthorizationTest {
   void setUp() {
     when(harness.threadRoots(List.of(ROOT)))
         .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.USER)));
-    when(relations.placement(ItemKind.SESSION, SESSION)).thenReturn(Optional.of(PLACEMENT));
-    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION))
-        .thenReturn(Optional.of(PLACEMENT));
+    when(relations.placement(SESSION)).thenReturn(Optional.of(PLACEMENT));
+    when(relations.lockPlacement(SPACE, SESSION)).thenReturn(Optional.of(PLACEMENT));
     when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false))
         .thenReturn(
             List.of(
@@ -75,9 +73,9 @@ class HarnessTurnAuthorizationTest {
   void locksAssetsBeforePlacement() {
     var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
     var order = inOrder(relations, access);
-    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(relations).placement(SESSION);
     order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false);
-    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+    order.verify(relations).lockPlacement(SPACE, SESSION);
     assertEquals(AGENT_OWNER, grant.agentOwnerId());
     assertEquals(SPACE, grant.spaceId());
     assertEquals(new TurnIdentity.Placement(ENVIRONMENT, ACTOR, "/test"), grant.placement());
@@ -91,7 +89,7 @@ class HarnessTurnAuthorizationTest {
     assertEquals(
         denied, assertThrows(DomainException.class, () -> authorization.lockStart(ACTOR, ROOT)));
     var order = inOrder(relations, access);
-    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(relations).placement(SESSION);
     order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET), false);
     order.verifyNoMoreInteractions();
   }
@@ -108,9 +106,9 @@ class HarnessTurnAuthorizationTest {
     authorization.lockBranchStart(ACTOR, ROOT, AGENT, SPACE);
 
     var order = inOrder(relations, access);
-    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(relations).placement(SESSION);
     order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), true);
-    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+    order.verify(relations).lockPlacement(SPACE, SESSION);
   }
 
   /**
@@ -119,14 +117,14 @@ class HarnessTurnAuthorizationTest {
   @Test
   void locksOnlyAgentWhenPlacementHasNoEnvironment() {
     var placement = Optional.of(new Placement(SPACE, null, null));
-    when(relations.placement(ItemKind.SESSION, SESSION)).thenReturn(placement);
-    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION)).thenReturn(placement);
+    when(relations.placement(SESSION)).thenReturn(placement);
+    when(relations.lockPlacement(SPACE, SESSION)).thenReturn(placement);
     when(access.lockUse(ACTOR, SPACE, List.of(AGENT_ASSET), false))
         .thenReturn(List.of(new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
     var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
     var order = inOrder(access, relations);
     order.verify(access).lockUse(ACTOR, SPACE, List.of(AGENT_ASSET), false);
-    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+    order.verify(relations).lockPlacement(SPACE, SESSION);
     assertEquals(AGENT_OWNER, grant.agentOwnerId());
     assertNull(grant.placement());
   }
@@ -159,7 +157,7 @@ class HarnessTurnAuthorizationTest {
   /** A changed placement cannot be accepted using the old set of asset locks. */
   @Test
   void rejectsPlacementChangeWithoutTakingAdditionalAssetLocks() {
-    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION))
+    when(relations.lockPlacement(SPACE, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, new UUID(0, 12), "/test")));
     var error =
         assertThrows(DomainException.class, () -> authorization.lockStart(ACTOR, ROOT, AGENT));
@@ -257,11 +255,11 @@ class HarnessTurnAuthorizationTest {
     stubDelegationGrants(ACTOR, AGENT_OWNER);
 
     var otherDirectory = Optional.of(new Placement(SPACE, ENVIRONMENT, "/other"));
-    when(relations.placement(ItemKind.SESSION, SESSION)).thenReturn(otherDirectory);
-    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION)).thenReturn(otherDirectory);
+    when(relations.placement(SESSION)).thenReturn(otherDirectory);
+    when(relations.lockPlacement(SPACE, SESSION)).thenReturn(otherDirectory);
     assertDelegationConflict("TURN_AUTHORIZATION_CHANGED");
 
-    when(relations.placement(ItemKind.SESSION, SESSION))
+    when(relations.placement(SESSION))
         .thenReturn(Optional.of(new Placement(new UUID(0, 13), ENVIRONMENT, "/test")));
     assertDelegationConflict("RESOURCE_NOT_FOUND");
   }

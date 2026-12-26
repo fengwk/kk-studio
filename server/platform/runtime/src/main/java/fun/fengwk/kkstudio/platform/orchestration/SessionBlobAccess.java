@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
@@ -33,7 +32,7 @@ public class SessionBlobAccess {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public StorageBlob requireSpaceActiveBlob(UUID actor, UUID sessionId, UUID blobId) {
-    if (spaceAccess.visiblePlacement(actor, SpaceRelations.ItemKind.SESSION, sessionId).isEmpty()) {
+    if (spaceAccess.visiblePlacement(actor, sessionId).isEmpty()) {
       throw DomainException.notFound("resource");
     }
     return requireRetainedActiveBlob(sessionId, blobId);

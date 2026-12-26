@@ -38,24 +38,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.canvas.infra.function.CanvasAccessRevocationListener;
-import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasBlobReleaser;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandDedupJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocumentJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocuments;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionResourcePinJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunStateCodec;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasGroupJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasNodeJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasChangeNotifier;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
@@ -111,7 +93,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -199,22 +180,7 @@ class ChatSpacePostgresIntegrationTest {
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
         HarnessTurnAuthorization.class,
-        SessionDeletionOrchestrator.class,
-        CanvasDocuments.class,
-        CanvasAccessRevocationListener.class,
-        CanvasDocumentJdbcStore.class,
-        CanvasNodeJdbcStore.class,
-        CanvasGroupJdbcStore.class,
-        CanvasCommandDedupJdbcStore.class,
-        PostgresqlCanvasChangeNotifier.class,
-        PostgresqlCanvasStore.class,
-        CanvasResourceJdbcStore.class,
-        PostgresqlCanvasResourceRepository.class,
-        CanvasFunctionRunJdbcStore.class,
-        CanvasFunctionResourcePinJdbcStore.class,
-        PostgresqlCanvasFunctionResourcePinRepository.class,
-        PostgresqlCanvasFunctionRunRepository.class,
-        CanvasResourceLifecycle.class);
+        SessionDeletionOrchestrator.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
@@ -246,15 +212,9 @@ class ChatSpacePostgresIntegrationTest {
             () -> new CompactionConfig(20_000));
     context.registerBean(HarnessRuntime.class, () -> harnessRuntime);
     context.registerBean(HarnessStore.class, () -> harnessStore);
-    context.registerBean(
-        CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
     context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
-    context.registerBean(
-        CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
-    context.registerBean(
-        CanvasBlobReleaser.class, () -> new CanvasBlobReleaser(mock(StorageBlobManager.class)));
     context.refresh();
     jdbc = context.getBean(JdbcClient.class);
     when(agentRuntimes.resolve(any(), isNull()))
@@ -397,15 +357,13 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(
         1L,
-        jdbc.sql(
-                "select count(*) from chat_space_item "
-                    + "where space_id=:space and session_id is not null")
+        jdbc.sql("select count(*) from chat_space_session where space_id=:space")
             .param("space", space)
             .query(Long.class)
             .single());
     assertEquals(
         group.group().id(),
-        jdbc.sql("select group_id from chat_space_item where session_id=:session")
+        jdbc.sql("select group_id from chat_space_session where session_id=:session")
             .param("session", created.sessionId())
             .query(UUID.class)
             .single());
@@ -430,9 +388,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(
         1L,
-        jdbc.sql(
-                "select count(*) from chat_space_item "
-                    + "where space_id=:space and session_id is not null")
+        jdbc.sql("select count(*) from chat_space_session where space_id=:space")
             .param("space", space)
             .query(Long.class)
             .single());
@@ -1085,89 +1041,6 @@ class ChatSpacePostgresIntegrationTest {
             .single());
   }
 
-  @Test
-  void canvasPlacementsReplayAcrossTreeAdvanceAndDeleteAtomicallyWithCompactedOrder() {
-    UUID owner = user("canvas-placement-owner", false);
-    UUID space = spaces.create(owner, "Canvas placements").id();
-    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
-    UUID firstKey = UUID.randomUUID();
-    var firstRequest = new ChatSpaceCanvases.CreateRequest(null, "First canvas", 0);
-
-    var first = canvases.create(owner, space, firstKey, firstRequest);
-    var second =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(null, "Second canvas", first.treeVersion()));
-
-    assertEquals(first, canvases.create(owner, space, firstKey, firstRequest));
-    DomainException reusedKey =
-        assertThrows(
-            DomainException.class,
-            () ->
-                canvases.create(
-                    owner,
-                    space,
-                    firstKey,
-                    new ChatSpaceCanvases.CreateRequest(null, "Different title", 0)));
-    assertEquals("IDEMPOTENCY_KEY_REUSED", reusedKey.reason());
-
-    var third =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(null, "Third canvas", second.treeVersion()));
-    assertEquals(3, third.treeVersion());
-    assertEquals(
-        "First canvas",
-        jdbc.sql("select title from canvas_document where id=:canvas")
-            .param("canvas", first.canvasId())
-            .query(String.class)
-            .single());
-
-    DomainException staleRevision =
-        assertThrows(
-            DomainException.class,
-            () -> canvases.delete(owner, space, second.canvasId(), third.treeVersion(), 1));
-    assertEquals("version_conflict", staleRevision.code().code());
-    assertEquals(3, spaces.requireMember(owner, space).treeVersion());
-    assertEquals(
-        1,
-        jdbc.sql("select position from chat_space_item where space_id=:space and canvas_id=:canvas")
-            .param("space", space)
-            .param("canvas", second.canvasId())
-            .query(Integer.class)
-            .single());
-    assertEquals(
-        1,
-        jdbc.sql("select count(*) from canvas_document where id=:canvas")
-            .param("canvas", second.canvasId())
-            .query(Long.class)
-            .single());
-
-    assertEquals(4, canvases.delete(owner, space, second.canvasId(), third.treeVersion(), 0));
-    assertEquals(
-        List.of(first.canvasId(), third.canvasId()),
-        jdbc.sql("select canvas_id from chat_space_item where space_id=:space order by position")
-            .param("space", space)
-            .query(UUID.class)
-            .list());
-    assertEquals(
-        List.of(0, 1),
-        jdbc.sql("select position from chat_space_item where space_id=:space order by position")
-            .param("space", space)
-            .query(Integer.class)
-            .list());
-    assertEquals(
-        0,
-        jdbc.sql("select count(*) from canvas_document where id=:canvas")
-            .param("canvas", second.canvasId())
-            .query(Long.class)
-            .single());
-  }
-
   /** Session metadata CAS and rejected deep deletion must leave the placement intact. */
   @Test
   void sessionMutationsUseTreeCasAndRejectUnsettledExecution() {
@@ -1182,7 +1055,7 @@ class ChatSpacePostgresIntegrationTest {
     seedHarnessRoot(session, head, thread, settings);
     jdbc.sql(
             """
-        insert into chat_space_item (space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        insert into chat_space_session (space_id, position, session_id, environment_id, cwd, created_by_user_id)
         values (:space, 0, :session, :environment, '/pinned', :actor)
         """)
         .param("space", space)
@@ -1220,7 +1093,7 @@ class ChatSpacePostgresIntegrationTest {
     var busy = assertThrows(DomainException.class, () -> sessions.delete(actor, space, session, 1));
     assertEquals("EXECUTION_NOT_SETTLED", busy.reason());
     assertEquals(1, directory.list(actor, space).treeVersion());
-    assertEquals("/pinned", directory.list(actor, space).items().getFirst().cwd());
+    assertEquals("/pinned", directory.list(actor, space).sessions().getFirst().cwd());
   }
 
   /** Deep Session deletion removes placements for its closure, including an unplaced child. */
@@ -1253,14 +1126,15 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(hasSession(siblingSession));
     assertEquals(
         List.of(siblingSession),
-        jdbc.sql("select session_id from chat_space_item where space_id=:space order by position")
+        jdbc.sql(
+                "select session_id from chat_space_session where space_id=:space order by position")
             .param("space", space)
             .query(UUID.class)
             .list());
     assertEquals(
         0,
         jdbc.sql(
-                "select position from chat_space_item where space_id=:space and session_id=:session")
+                "select position from chat_space_session where space_id=:space and session_id=:session")
             .param("space", space)
             .param("session", siblingSession)
             .query(Integer.class)
@@ -1289,7 +1163,7 @@ class ChatSpacePostgresIntegrationTest {
     seedHarnessRoot(sessionId, rootEntryId, rootThreadId, settings);
     jdbc.sql(
             """
-            insert into chat_space_item
+            insert into chat_space_session
               (space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
             values (:space, null, 0, :session, :environment, '/immutable-placement', :creator)
             """)
@@ -1403,7 +1277,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void directoryOrdersSiblingsRejectsCyclesAndStaleVersionsAndPreservesItemBindings() {
+  void directoryOrdersSiblingsRejectsCyclesAndStaleVersionsAndPreservesSessionBindings() {
     UUID owner = user("directory-owner", false);
     UUID member = user("directory-member", false);
     UUID space = spaces.create(owner, "Directory").id();
@@ -1460,7 +1334,7 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
+        insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
         values (:space,:group,0,:session,:env,'/preserved',:owner)
         """)
         .param("space", space)
@@ -1469,14 +1343,14 @@ class ChatSpacePostgresIntegrationTest {
         .param("env", env)
         .param("owner", owner)
         .update();
-    var original = access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow();
+    var original = access.visiblePlacement(member, session).orElseThrow();
     assertEquals(env, original.environmentId());
     assertEquals("/preserved", original.cwd());
     assertFalse(access.canUseEnv(member, env, space));
-    long moved = directory.moveItem(owner, space, session, second.group().id(), 0, reordered);
-    assertEquals(second.group().id(), directory.list(member, space).items().getFirst().groupId());
+    long moved = directory.moveSession(owner, space, session, second.group().id(), 0, reordered);
     assertEquals(
-        original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
+        second.group().id(), directory.list(member, space).sessions().getFirst().groupId());
+    assertEquals(original, access.visiblePlacement(member, session).orElseThrow());
     assertEquals(moved, directory.list(member, space).treeVersion());
 
     directory.moveGroup(owner, space, second.group().id(), first.group().id(), 1, moved);
@@ -1490,74 +1364,50 @@ class ChatSpacePostgresIntegrationTest {
 
   /** Dragging to either end or across groups rewrites complete, zero-based sibling sequences. */
   @Test
-  void directoryMovesItemsToEitherEndAndCompactsBothGroups() {
-    UUID owner = user("item-order-owner", false);
-    UUID space = spaces.create(owner, "Item order").id();
+  void directoryMovesSessionsToEitherEndAndCompactsBothGroups() {
+    UUID owner = user("session-order-owner", false);
+    UUID space = spaces.create(owner, "Session order").id();
     var group =
         directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Group", 0));
     UUID groupId = group.group().id();
-    var canvases = context.getBean(ChatSpaceCanvases.class);
-    var first =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(null, "First", group.treeVersion()));
-    var second =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(null, "Second", first.treeVersion()));
-    var third =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(null, "Third", second.treeVersion()));
-    var destination =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(groupId, "Destination", third.treeVersion()));
-    UUID a = first.canvasId();
-    UUID b = second.canvasId();
-    UUID c = third.canvasId();
-    UUID d = destination.canvasId();
+    UUID env = environment(owner, "order-env");
+    UUID a = placeSession(space, owner, env, null, 0);
+    UUID b = placeSession(space, owner, env, null, 1);
+    UUID c = placeSession(space, owner, env, null, 2);
+    UUID d = placeSession(space, owner, env, groupId, 0);
 
-    long head = directory.moveItem(owner, space, c, null, 0, destination.treeVersion());
+    long head = directory.moveSession(owner, space, c, null, 0, group.treeVersion());
     assertEquals(
         List.of(Map.entry(c, 0), Map.entry(a, 1), Map.entry(b, 2)),
-        itemPositions(directory.list(owner, space), null));
-    long tail = directory.moveItem(owner, space, c, null, 2, head);
+        sessionPositions(directory.list(owner, space), null));
+    long tail = directory.moveSession(owner, space, c, null, 2, head);
     assertEquals(
         List.of(Map.entry(a, 0), Map.entry(b, 1), Map.entry(c, 2)),
-        itemPositions(directory.list(owner, space), null));
+        sessionPositions(directory.list(owner, space), null));
 
-    long moved = directory.moveItem(owner, space, a, groupId, 1, tail);
+    long moved = directory.moveSession(owner, space, a, groupId, 1, tail);
     var tree = directory.list(owner, space);
     assertEquals(tail + 1, moved);
     assertEquals(moved, tree.treeVersion());
-    assertEquals(List.of(Map.entry(b, 0), Map.entry(c, 1)), itemPositions(tree, null));
-    assertEquals(List.of(Map.entry(d, 0), Map.entry(a, 1)), itemPositions(tree, groupId));
+    assertEquals(List.of(Map.entry(b, 0), Map.entry(c, 1)), sessionPositions(tree, null));
+    assertEquals(List.of(Map.entry(d, 0), Map.entry(a, 1)), sessionPositions(tree, groupId));
 
     var stale =
         assertThrows(
-            DomainException.class, () -> directory.moveItem(owner, space, a, null, 0, tail));
+            DomainException.class, () -> directory.moveSession(owner, space, a, null, 0, tail));
     assertEquals(DomainErrorCode.VERSION_CONFLICT, stale.code());
     assertEquals(tree, directory.list(owner, space));
   }
 
-  private static List<Map.Entry<UUID, Integer>> itemPositions(
+  private static List<Map.Entry<UUID, Integer>> sessionPositions(
       ChatSpaceDirectory.Directory tree, @Nullable UUID groupId) {
-    return tree.items().stream()
-        .filter(item -> Objects.equals(item.groupId(), groupId))
-        .map(item -> Map.entry(item.id(), item.position()))
+    return tree.sessions().stream()
+        .filter(session -> Objects.equals(session.groupId(), groupId))
+        .map(session -> Map.entry(session.id(), session.position()))
         .toList();
   }
 
-  /** Rejected directory writes must preserve versions, paths, and existing Canvas placement. */
+  /** Rejected directory writes must preserve versions, paths, and existing session placement. */
   @Test
   void directoryRejectsInvalidNamesAndCrossSpaceTargetsWithoutMutation() {
     UUID owner = user("directory-scope-owner", false);
@@ -1644,164 +1494,29 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals("GROUP_NOT_EMPTY", parentNotEmpty.reason());
     assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
 
-    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
-    var canvas =
-        canvases.create(
-            member,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(child.group().id(), "Placed", treeVersion));
+    UUID placed =
+        placeSession(space, owner, environment(owner, "scope-env"), child.group().id(), 0);
     DomainException childNotEmpty =
         assertDomainFailure(
             DomainErrorCode.CONFLICT,
             null,
-            () -> directory.deleteGroup(owner, space, child.group().id(), canvas.treeVersion()));
+            () -> directory.deleteGroup(owner, space, child.group().id(), treeVersion));
     assertEquals("GROUP_NOT_EMPTY", childNotEmpty.reason());
-    assertEquals(canvas.treeVersion(), spaces.requireMember(owner, space).treeVersion());
+    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
         "chat-space-group",
-        () ->
-            directory.moveItem(
-                owner, space, canvas.canvasId(), foreign.group().id(), 0, canvas.treeVersion()));
+        () -> directory.moveSession(owner, space, placed, foreign.group().id(), 0, treeVersion));
     assertDomainFailure(
         DomainErrorCode.VALIDATION,
         "position",
-        () ->
-            directory.moveItem(
-                owner, space, canvas.canvasId(), root.group().id(), 2, canvas.treeVersion()));
-    assertEquals(canvas.treeVersion(), spaces.requireMember(owner, space).treeVersion());
-    assertEquals(child.group().id(), directory.list(owner, space).items().getFirst().groupId());
+        () -> directory.moveSession(owner, space, placed, root.group().id(), 2, treeVersion));
+    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
+    assertEquals(child.group().id(), directory.list(owner, space).sessions().getFirst().groupId());
 
-    long moved =
-        directory.moveItem(
-            owner, space, canvas.canvasId(), root.group().id(), 0, canvas.treeVersion());
+    long moved = directory.moveSession(owner, space, placed, root.group().id(), 0, treeVersion);
     assertEquals(moved + 1, directory.deleteGroup(owner, space, child.group().id(), moved));
     assertEquals(root.group().id(), directory.list(member, space).groups().getFirst().id());
-  }
-
-  /** Canvas validation and scope failures leave both the directory CAS and document untouched. */
-  @Test
-  void canvasRejectsInvalidScopeAndVersionsWithoutMutation() {
-    UUID owner = user("canvas-scope-owner", false);
-    UUID space = spaces.create(owner, "Canvas scope").id();
-    UUID foreignSpace = spaces.create(owner, "Foreign canvas scope").id();
-    var group =
-        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Group", 0));
-    var foreignGroup =
-        directory.createGroup(
-            owner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
-    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
-
-    for (Executable invalidRequest :
-        List.<Executable>of(
-            () ->
-                canvases.create(
-                    owner,
-                    space,
-                    null,
-                    new ChatSpaceCanvases.CreateRequest(null, "Canvas", group.treeVersion())),
-            () -> canvases.create(owner, space, UUID.randomUUID(), null))) {
-      assertEquals(
-          "INVALID_ARGUMENT",
-          assertDomainFailure(DomainErrorCode.VALIDATION, null, invalidRequest).reason());
-    }
-    for (String invalidTitle : new String[] {null, " ", "bad\tTitle", "x".repeat(257)}) {
-      assertDomainFailure(
-          DomainErrorCode.VALIDATION,
-          "title",
-          () ->
-              canvases.create(
-                  owner,
-                  space,
-                  UUID.randomUUID(),
-                  new ChatSpaceCanvases.CreateRequest(null, invalidTitle, group.treeVersion())));
-    }
-    assertDomainFailure(
-        DomainErrorCode.NOT_FOUND,
-        "chat-space-group",
-        () ->
-            canvases.create(
-                owner,
-                space,
-                UUID.randomUUID(),
-                new ChatSpaceCanvases.CreateRequest(
-                    foreignGroup.group().id(), "Wrong space", group.treeVersion())));
-    DomainException staleCreate =
-        assertDomainFailure(
-            DomainErrorCode.VERSION_CONFLICT,
-            "chat-space-tree",
-            () ->
-                canvases.create(
-                    owner,
-                    space,
-                    UUID.randomUUID(),
-                    new ChatSpaceCanvases.CreateRequest(null, "Stale", 0)));
-    assertEquals(0L, staleCreate.expectedVersion());
-    assertEquals(group.treeVersion(), staleCreate.actualVersion());
-    assertEquals(group.treeVersion(), spaces.requireMember(owner, space).treeVersion());
-    assertEquals(
-        0L,
-        jdbc.sql(
-                "select count(*) from chat_space_item "
-                    + "where space_id=:space and canvas_id is not null")
-            .param("space", space)
-            .query(Long.class)
-            .single());
-
-    var created =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(
-                group.group().id(), "Original", group.treeVersion()));
-    long version = created.treeVersion();
-    assertDomainFailure(
-        DomainErrorCode.VERSION_CONFLICT,
-        "chat-space-tree",
-        () -> canvases.rename(owner, space, created.canvasId(), "Stale", group.treeVersion(), 0));
-    assertEquals(
-        "RESOURCE_NOT_FOUND",
-        assertDomainFailure(
-                DomainErrorCode.NOT_FOUND,
-                "chat-space-item",
-                () ->
-                    canvases.rename(
-                        owner,
-                        foreignSpace,
-                        created.canvasId(),
-                        "Wrong space",
-                        foreignGroup.treeVersion(),
-                        0))
-            .reason());
-    assertDomainFailure(
-        DomainErrorCode.VALIDATION,
-        "title",
-        () -> canvases.rename(owner, space, created.canvasId(), " ", version, 0));
-    DomainException staleRevision =
-        assertDomainFailure(
-            DomainErrorCode.VERSION_CONFLICT,
-            "canvas",
-            () -> canvases.rename(owner, space, created.canvasId(), "Changed", version, 1));
-    assertEquals(1L, staleRevision.expectedVersion());
-    assertEquals(0L, staleRevision.actualVersion());
-    assertEquals(version, spaces.requireMember(owner, space).treeVersion());
-    assertEquals(
-        "Original:0",
-        jdbc.sql("select title || ':' || version from canvas_document where id=:canvas")
-            .param("canvas", created.canvasId())
-            .query(String.class)
-            .single());
-
-    assertEquals(
-        version + 1, canvases.rename(owner, space, created.canvasId(), "Renamed", version, 0));
-    assertEquals(
-        "Renamed:1",
-        jdbc.sql("select title || ':' || version from canvas_document where id=:canvas")
-            .param("canvas", created.canvasId())
-            .query(String.class)
-            .single());
   }
 
   private static DomainException assertDomainFailure(
@@ -1847,15 +1562,29 @@ class ChatSpacePostgresIntegrationTest {
             });
   }
 
+  private UUID placeSession(
+      UUID space, UUID owner, UUID environment, @Nullable UUID group, int position) {
+    UUID session = UUID.randomUUID();
+    seedHarnessRoot(session, UUID.randomUUID(), UUID.randomUUID(), branchSettings("directory"));
+    insertSessionPlacement(space, owner, environment, session, position, group);
+    return session;
+  }
+
   private void insertSessionPlacement(
       UUID space, UUID actor, UUID environment, UUID session, int position) {
+    insertSessionPlacement(space, actor, environment, session, position, null);
+  }
+
+  private void insertSessionPlacement(
+      UUID space, UUID actor, UUID environment, UUID session, int position, @Nullable UUID group) {
     jdbc.sql(
             """
-        insert into chat_space_item
-          (space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values (:space, :position, :session, :environment, '/pinned', :actor)
+        insert into chat_space_session
+          (space_id, position, session_id, environment_id, cwd, created_by_user_id, group_id)
+        values (:space, :position, :session, :environment, '/pinned', :actor, :group)
         """)
         .param("space", space)
+        .param("group", group)
         .param("position", position)
         .param("session", session)
         .param("environment", environment)
@@ -1924,7 +1653,6 @@ class ChatSpacePostgresIntegrationTest {
     UUID head = UUID.randomUUID();
     UUID root = UUID.randomUUID();
     UUID group = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
-    UUID privateThread = UUID.randomUUID();
     // Seed a second root page with the group that contains the Session.
     jdbc.sql(
             """
@@ -1941,7 +1669,7 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
+        insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
         values (:space,:group,0,:session,:environment,'/workspace/project',:owner)
         """)
         .param("space", space)
@@ -1950,21 +1678,7 @@ class ChatSpacePostgresIntegrationTest {
         .param("environment", environment)
         .param("owner", owner)
         .update();
-    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
-    var createdCanvas =
-        canvases.create(
-            owner,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceCanvases.CreateRequest(group, "Canvas Note", 0));
-    jdbc.sql(
-            """
-insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at) values (:private, :session, :head, null, 'Private', :private, 'PLUGIN_TASK', null, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)
-""")
-        .param("private", privateThread)
-        .param("session", session)
-        .param("head", head)
-        .update();
+    seedHarnessSubagent(UUID.randomUUID(), root, branchSettings("inspect"));
     var inspect =
         context.getBeansOfType(Operation.class).values().stream()
             .filter(operation -> operation.name().equals("space.inspect"))
@@ -1994,16 +1708,11 @@ insert into harness_thread(id, session_id, head_entry_id, request_hash, name, ro
                 .execute(execution, List.of("--cursor", groupEntry.path("childrenCursor").asText()))
                 .getResultJson());
     assertEquals(group.toString(), groupPage.path("parentId").asText());
-    assertEquals(2, groupPage.path("entries").size());
+    assertEquals(1, groupPage.path("entries").size());
     var sessionEntry = groupPage.path("entries").get(0);
     assertEquals("SESSION", sessionEntry.path("kind").asText());
     assertEquals(session.toString(), sessionEntry.path("id").asText());
     assertEquals("Session", sessionEntry.path("title").asText());
-    var canvasEntry = groupPage.path("entries").get(1);
-    assertEquals("CANVAS", canvasEntry.path("kind").asText());
-    assertEquals(createdCanvas.canvasId().toString(), canvasEntry.path("id").asText());
-    assertEquals("Canvas Note", canvasEntry.path("title").asText());
-    assertTrue(canvasEntry.path("childrenCursor").isNull());
     var expandBranches = List.of("--cursor", sessionEntry.path("childrenCursor").asText());
     var branches = json.readTree(inspect.execute(execution, expandBranches).getResultJson());
     assertEquals(session.toString(), branches.path("parentId").asText());

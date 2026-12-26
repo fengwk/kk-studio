@@ -194,28 +194,26 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
-  public Optional<Placement> placement(ItemKind kind, UUID itemId) {
-    return placementQuery(kind, itemId).query(Placement.class).optional();
+  public Optional<Placement> placement(UUID sessionId) {
+    return jdbc.sql(PLACEMENT).param("session", sessionId).query(Placement.class).optional();
   }
 
   @Override
-  public Map<UUID, Placement> visiblePlacements(
-      UUID actor, ItemKind kind, Collection<UUID> itemIds) {
+  public Map<UUID, Placement> visiblePlacements(UUID actor, Collection<UUID> sessionIds) {
     return jdbc
         .sql(
             """
-            select i.%1$s as item_id, i.space_id, i.environment_id, i.cwd
-            from chat_space_item i
+            select i.session_id, i.space_id, i.environment_id, i.cwd
+            from chat_space_session i
             join chat_space_member m on m.space_id = i.space_id and m.user_id = :actor
-            where i.%1$s = any(:items)
-            """
-                .formatted(itemColumn(kind)))
+            where i.session_id = any(:sessions)
+            """)
         .param("actor", actor)
-        .param("items", new SqlArrayValue("uuid", itemIds.toArray(UUID[]::new)))
+        .param("sessions", new SqlArrayValue("uuid", sessionIds.toArray(UUID[]::new)))
         .query(
             (rs, row) ->
                 Map.entry(
-                    rs.getObject("item_id", UUID.class),
+                    rs.getObject("session_id", UUID.class),
                     new Placement(
                         rs.getObject("space_id", UUID.class),
                         rs.getObject("environment_id", UUID.class),
@@ -227,27 +225,16 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public Optional<Placement> lockPlacement(UUID spaceId, ItemKind kind, UUID itemId) {
-    return jdbc.sql(selection(kind) + " and space_id = :space for share")
-        .param("item", itemId)
+  public Optional<Placement> lockPlacement(UUID spaceId, UUID sessionId) {
+    return jdbc.sql(PLACEMENT + " and space_id = :space for share")
+        .param("session", sessionId)
         .param("space", spaceId)
         .query(Placement.class)
         .optional();
   }
 
-  private JdbcClient.StatementSpec placementQuery(ItemKind kind, UUID itemId) {
-    return jdbc.sql(selection(kind)).param("item", itemId);
-  }
-
-  private static String selection(ItemKind kind) {
-    return "select space_id as space_id, environment_id, cwd from chat_space_item where "
-        + itemColumn(kind)
-        + " = :item";
-  }
-
-  private static String itemColumn(ItemKind kind) {
-    return kind == ItemKind.SESSION ? "session_id" : "canvas_id";
-  }
+  private static final String PLACEMENT =
+      "select space_id, environment_id, cwd from chat_space_session where session_id = :session";
 
   static String shareTable(AssetKind kind) {
     return switch (kind) {

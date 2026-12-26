@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Delegation;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
@@ -65,7 +64,7 @@ class HarnessExecutionLookupTest {
     when(placements.threadRoots(List.of(ROOT_THREAD)))
         .thenReturn(
             List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, ROOT_SESSION, ThreadKind.SUBAGENT)));
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, ROOT_SESSION))
+    when(access.visiblePlacement(ACTOR, ROOT_SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, "/work")));
     when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
     when(access.canUseDelegations(chain)).thenReturn(true);
@@ -100,7 +99,7 @@ class HarnessExecutionLookupTest {
     when(placements.threadRoots(List.of(ROOT_THREAD)))
         .thenReturn(
             List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, ROOT_SESSION, ThreadKind.SUBAGENT)));
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, ROOT_SESSION))
+    when(access.visiblePlacement(ACTOR, ROOT_SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, "/work")));
     when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
     when(access.canUseDelegations(chain)).thenReturn(false);
@@ -109,7 +108,7 @@ class HarnessExecutionLookupTest {
     assertTrue(lookup.authorize(active).isEmpty());
 
     when(access.canUseDelegations(chain)).thenReturn(true);
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, ROOT_SESSION))
+    when(access.visiblePlacement(ACTOR, ROOT_SESSION))
         .thenReturn(Optional.of(new Placement(new UUID(0, 14), ENVIRONMENT, "/work")));
     assertTrue(lookup.authorize(active).isEmpty());
   }

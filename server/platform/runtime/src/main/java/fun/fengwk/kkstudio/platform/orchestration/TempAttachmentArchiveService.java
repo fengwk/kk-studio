@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -106,8 +105,7 @@ public final class TempAttachmentArchiveService {
         spaceId,
         List.of(new Asset(AssetKind.ENVIRONMENT, placement.environmentId())),
         false);
-    if (!placement.equals(
-        relations.lockPlacement(spaceId, ItemKind.SESSION, sessionId).orElse(null))) {
+    if (!placement.equals(relations.lockPlacement(spaceId, sessionId).orElse(null))) {
       throw notFound();
     }
     // Placement locks are shared; the receipt lock serializes writers before the archive lookup.
@@ -133,7 +131,7 @@ public final class TempAttachmentArchiveService {
 
   private Placement requirePlacement(UUID actor, UUID spaceId, UUID sessionId) {
     return access
-        .visiblePlacement(actor, ItemKind.SESSION, sessionId)
+        .visiblePlacement(actor, sessionId)
         .filter(placement -> spaceId.equals(placement.spaceId()))
         .orElseThrow(TempAttachmentArchiveService::notFound);
   }

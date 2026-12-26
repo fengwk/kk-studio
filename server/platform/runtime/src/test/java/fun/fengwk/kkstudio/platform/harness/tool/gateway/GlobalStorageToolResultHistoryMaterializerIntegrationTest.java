@@ -297,7 +297,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondSpace,
         secondUser);
     jdbc.update(
-        "insert into chat_space_item"
+        "insert into chat_space_session"
             + " (space_id, position, session_id, created_by_user_id, environment_id, cwd)"
             + " values (?, 0, ?, ?, ?, '/workspace'), (?, 0, ?, ?, ?, '/workspace')",
         firstSpace,
@@ -315,7 +315,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
 
   private UUID spaceOwner(UUID sessionId) {
     return jdbc.queryForObject(
-        "select m.user_id from chat_space_item i"
+        "select m.user_id from chat_space_session i"
             + " join chat_space_member m on m.space_id = i.space_id"
             + " where i.session_id = ? and m.role = 'OWNER'",
         UUID.class,

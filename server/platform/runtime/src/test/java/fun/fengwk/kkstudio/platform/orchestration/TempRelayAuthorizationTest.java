@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
@@ -54,12 +53,12 @@ class TempRelayAuthorizationTest {
   @Test
   void rejectsSendsOutsideAuthorizedPlacement() {
     when(access.canUseEnv(user, environment, space)).thenReturn(true);
-    when(access.visiblePlacement(user, ItemKind.SESSION, session))
+    when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), environment, CWD)));
     assertThrows(
         DomainException.class,
         () -> authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation));
-    when(access.visiblePlacement(user, ItemKind.SESSION, session))
+    when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, "/different")));
     assertThrows(
         DomainException.class,
@@ -77,7 +76,7 @@ class TempRelayAuthorizationTest {
   @Test
   void registersOnlyVerifiedPublicationForTheGrantedRouteAndOperation() {
     when(access.canUseEnv(user, environment, space)).thenReturn(true);
-    when(access.visiblePlacement(user, ItemKind.SESSION, session))
+    when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
     var reconnected =
@@ -133,7 +132,7 @@ class TempRelayAuthorizationTest {
   @Test
   void resolvesPublicationByCurrentDaemonRouteAndOperationIdWithoutTicketReference() {
     when(access.canUseEnv(user, environment, space)).thenReturn(true);
-    when(access.visiblePlacement(user, ItemKind.SESSION, session))
+    when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
     authorization.trackUpload(grant);

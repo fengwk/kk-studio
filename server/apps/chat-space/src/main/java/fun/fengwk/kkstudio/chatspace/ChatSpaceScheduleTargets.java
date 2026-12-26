@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
 import java.util.List;
@@ -86,9 +85,7 @@ class ChatSpaceScheduleTargets {
             ? authorization.lockBranchStart(actor, threadId, agentId, spaceId)
             : authorization.lockStart(actor, threadId, agentId, spaceId);
     var locked =
-        relations
-            .lockPlacement(spaceId, ItemKind.SESSION, sessionId)
-            .orElseThrow(ChatSpaceScheduleRules::notFound);
+        relations.lockPlacement(spaceId, sessionId).orElseThrow(ChatSpaceScheduleRules::notFound);
     if (!spaceId.equals(locked.spaceId())
         || !Objects.equals(
             locked.environmentId(),

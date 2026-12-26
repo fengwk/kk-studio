@@ -22,11 +22,6 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
     AGENT
   }
 
-  enum ItemKind {
-    SESSION,
-    CANVAS
-  }
-
   record Membership(Role role, boolean archived) {}
 
   record Placement(UUID spaceId, @Nullable UUID environmentId, @Nullable String cwd) {}
@@ -68,10 +63,10 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 
   /** An actorless placement describes scope, not permission. */
-  Optional<Placement> placement(ItemKind kind, UUID itemId);
+  Optional<Placement> placement(UUID sessionId);
 
   /** Placements in spaces where the actor is a member, including archived spaces. */
-  Map<UUID, Placement> visiblePlacements(UUID actor, ItemKind kind, Collection<UUID> itemIds);
+  Map<UUID, Placement> visiblePlacements(UUID actor, Collection<UUID> sessionIds);
 
-  Optional<Placement> lockPlacement(UUID spaceId, ItemKind kind, UUID itemId);
+  Optional<Placement> lockPlacement(UUID spaceId, UUID sessionId);
 }

@@ -34,23 +34,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasBlobReleaser;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandDedupJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocumentJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocuments;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionResourcePinJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunStateCodec;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasGroupJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasNodeJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceJdbcStore;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasChangeNotifier;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
@@ -112,7 +95,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -124,7 +106,6 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.nio.charset.StandardCharsets;
@@ -191,21 +172,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         LocalActiveRoots.class,
         LiveJobThreads.class,
         HarnessRevocationQuery.class,
-        HarnessTurnAuthorization.class,
-        CanvasDocuments.class,
-        CanvasDocumentJdbcStore.class,
-        CanvasNodeJdbcStore.class,
-        CanvasGroupJdbcStore.class,
-        CanvasCommandDedupJdbcStore.class,
-        PostgresqlCanvasChangeNotifier.class,
-        PostgresqlCanvasStore.class,
-        CanvasResourceJdbcStore.class,
-        PostgresqlCanvasResourceRepository.class,
-        CanvasFunctionRunJdbcStore.class,
-        CanvasFunctionResourcePinJdbcStore.class,
-        PostgresqlCanvasFunctionResourcePinRepository.class,
-        PostgresqlCanvasFunctionRunRepository.class,
-        CanvasResourceLifecycle.class);
+        HarnessTurnAuthorization.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
@@ -225,15 +192,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(
         SessionDeletionOrchestrator.class, () -> mock(SessionDeletionOrchestrator.class));
     context.registerBean(HarnessStore.class, () -> harnessStore);
-    context.registerBean(
-        CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
     context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
-    context.registerBean(
-        CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
-    context.registerBean(
-        CanvasBlobReleaser.class, () -> new CanvasBlobReleaser(mock(StorageBlobManager.class)));
     context.registerBean(
         SessionCwdProbe.class,
         () -> {
@@ -279,7 +240,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
-            "insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
+            "insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
                 + " values(:space,null,0,:session,:environment,'/schedule-work',:actor)")
         .param("space", space)
         .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
@@ -535,10 +496,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                             "Different", null, environment, "/different", agent, null)))
             .reason());
     var placement =
-        context
-            .getBean(SpaceRelations.class)
-            .placement(ItemKind.SESSION, created.sessionId())
-            .orElseThrow();
+        context.getBean(SpaceRelations.class).placement(created.sessionId()).orElseThrow();
     assertEquals(environment, placement.environmentId());
     assertEquals("/schedule-work", placement.cwd());
     assertEquals(
@@ -582,10 +540,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(List.of(run), schedules.runs(actor, space, schedule.id(), null).items());
     var state = harness.findThreadState(run.outputThreadId()).orElseThrow();
     var placement =
-        context
-            .getBean(SpaceRelations.class)
-            .placement(ItemKind.SESSION, state.sessionId())
-            .orElseThrow();
+        context.getBean(SpaceRelations.class).placement(state.sessionId()).orElseThrow();
     assertEquals(environment, placement.environmentId());
     assertEquals(actor, run.actorUserId());
   }
@@ -1416,7 +1371,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
           .param("owner", assetOwner)
           .update();
       jdbc.sql(
-              "update chat_space_item set updated_at = current_timestamp, environment_id=:asset where space_id=:space")
+              "update chat_space_session set updated_at = current_timestamp, environment_id=:asset where space_id=:space")
           .param("space", space)
           .param("asset", environment)
           .update();

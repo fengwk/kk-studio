@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
@@ -74,7 +73,7 @@ class ExecutionOperationsTest {
             lookup,
             List.of(new ExecutionEnvironmentList(directory, spaces, environmentService, json)));
     when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.of(activeExecution()));
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
+    when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)));
     when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
     when(agents.find(AGENT))
@@ -201,7 +200,7 @@ class ExecutionOperationsTest {
 
   @Test
   void actorLosingVisibilityOnTheNextLookupIsDenied() {
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
+    when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)), Optional.empty());
     ExecutionCall request = call(TURN, ENVIRONMENT.toString(), "env.list");
     when(directory.environmentCandidates()).thenReturn(List.of());

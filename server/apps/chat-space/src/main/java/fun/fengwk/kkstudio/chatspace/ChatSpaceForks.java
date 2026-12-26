@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 
@@ -79,7 +78,7 @@ public class ChatSpaceForks {
     }
     UUID sourceSpace =
         access
-            .visiblePlacement(actor, ItemKind.SESSION, request.sourceSessionId())
+            .visiblePlacement(actor, request.sourceSessionId())
             .orElseThrow(() -> DomainException.notFound("session"))
             .spaceId();
     if (spaces.requireMember(actor, target).archivedAt() != null) {
@@ -145,11 +144,11 @@ public class ChatSpaceForks {
                   id ->
                       jdbc.sql(
                               """
-              insert into chat_space_item (space_id, group_id, position, session_id,
+              insert into chat_space_session (space_id, group_id, position, session_id,
                   environment_id, cwd, created_by_user_id, request_hash, created_tree_version)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
                   :cwd, :actor, :hash, :version
-              from chat_space_item where space_id = :space and group_id is not distinct from :group
+              from chat_space_session where space_id = :space and group_id is not distinct from :group
               """)
                           .param("space", target)
                           .param("group", request.groupId())
@@ -181,7 +180,7 @@ public class ChatSpaceForks {
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select request_hash, created_tree_version from chat_space_item
+        select request_hash, created_tree_version from chat_space_session
         where space_id = :space and session_id = :session
         """)
         .param("space", space)

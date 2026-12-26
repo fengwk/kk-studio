@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
@@ -25,9 +24,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreatedDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceEnvironmentDTO;
@@ -35,13 +31,13 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceItemPositionDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberRequestDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -66,7 +62,6 @@ public class ChatSpaceController {
   private final ChatSpaceService spaces;
   private final ChatSpaceDirectory directory;
   private final ChatSpaceShares shares;
-  private final ChatSpaceCanvases canvases;
   private final SpaceDirectoryInputs directoryInputs;
   private final EnvironmentService environmentService;
   private final AgentService agentService;
@@ -78,7 +73,6 @@ public class ChatSpaceController {
       ChatSpaceService spaces,
       ChatSpaceDirectory directory,
       ChatSpaceShares shares,
-      ChatSpaceCanvases canvases,
       SpaceDirectoryInputs directoryInputs,
       EnvironmentService environmentService,
       AgentService agentService,
@@ -88,7 +82,6 @@ public class ChatSpaceController {
     this.spaces = spaces;
     this.directory = directory;
     this.shares = shares;
-    this.canvases = canvases;
     this.directoryInputs = directoryInputs;
     this.environmentService = environmentService;
     this.agentService = agentService;
@@ -312,14 +305,14 @@ public class ChatSpaceController {
             ChatSpaceInput.version(request.expectedTreeVersion())));
   }
 
-  @PutMapping("/{spaceId}/items/{id}/position")
-  public ChatSpaceTreeVersionDTO moveItem(
+  @PutMapping("/{spaceId}/sessions/{id}/position")
+  public ChatSpaceTreeVersionDTO moveSession(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID id,
-      @RequestBody ChatSpaceItemPositionDTO request) {
+      @RequestBody ChatSpaceSessionPositionDTO request) {
     return ChatSpaceTreeVersionDTO.of(
-        directory.moveItem(
+        directory.moveSession(
             actor.userId(),
             spaceId,
             id,
@@ -377,56 +370,6 @@ public class ChatSpaceController {
       @RequestParam String expectedTreeVersion) {
     return ChatSpaceTreeVersionDTO.of(
         sessions.delete(actor.userId(), spaceId, id, ChatSpaceInput.version(expectedTreeVersion)));
-  }
-
-  @PostMapping("/{spaceId}/canvases")
-  public ChatSpaceCanvasCreatedDTO createCanvas(
-      StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @RequestHeader("Idempotency-Key") String key,
-      @RequestBody ChatSpaceCanvasCreateDTO request) {
-    var created =
-        canvases.create(
-            actor.userId(),
-            spaceId,
-            ChatSpaceInput.uuid(key),
-            new ChatSpaceCanvases.CreateRequest(
-                request.groupId(),
-                request.title(),
-                ChatSpaceInput.version(request.expectedTreeVersion())));
-    return new ChatSpaceCanvasCreatedDTO(created.canvasId(), Long.toString(created.treeVersion()));
-  }
-
-  @PatchMapping("/{spaceId}/canvases/{id}")
-  public ChatSpaceTreeVersionDTO renameCanvas(
-      StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
-      @RequestBody ChatSpaceCanvasPatchDTO request) {
-    return ChatSpaceTreeVersionDTO.of(
-        canvases.rename(
-            actor.userId(),
-            spaceId,
-            id,
-            request.title(),
-            ChatSpaceInput.version(request.expectedTreeVersion()),
-            ChatSpaceInput.version(request.expectedRevision())));
-  }
-
-  @DeleteMapping("/{spaceId}/canvases/{id}")
-  public ChatSpaceTreeVersionDTO deleteCanvas(
-      StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
-      @RequestParam String expectedTreeVersion,
-      @RequestParam String expectedRevision) {
-    return ChatSpaceTreeVersionDTO.of(
-        canvases.delete(
-            actor.userId(),
-            spaceId,
-            id,
-            ChatSpaceInput.version(expectedTreeVersion),
-            ChatSpaceInput.version(expectedRevision)));
   }
 
   private static ChatSpaceDTO toDto(ChatSpaceService.Space space) {
