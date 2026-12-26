@@ -10,10 +10,18 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+
+import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** 只能在内存 Store 时钟下确定性推进截止时间的用例；不进入 PostgreSQL 继承变体。 */
 class InMemoryShellJobProcessorTest extends ShellJobProcessorTest {
@@ -89,5 +97,118 @@ class InMemoryShellJobProcessorTest extends ShellJobProcessorTest {
     assertEquals(
         started ? "The command started, but its outcome is unknown." : "The command did not start.",
         receipt.error());
+  }
+
+  @Test
+  void unavailableBeyondExitGraceConfirmsNotStartedInsteadOfUnknown() {
+    Instant overdue = job().deadlineAt().plus(ShellJobProcessor.EXIT_GRACE);
+    remote.duringInvoke =
+        () -> {
+          memoryStore().setNow(overdue);
+          throw new EnvironmentCapabilityUnavailableException("not sent");
+        };
+
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    assertEquals("The command did not start.", deletedJobReceipt(JobStatus.TIMED_OUT).error());
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
+  }
+
+  @Test
+  void unavailableAtDeadlineConfirmsNotStartedImmediately() {
+    Instant deadline = job().deadlineAt();
+    remote.duringInvoke =
+        () -> {
+          memoryStore().setNow(deadline);
+          throw new EnvironmentCapabilityUnavailableException("not sent");
+        };
+
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    assertEquals("The command did not start.", deletedJobReceipt(JobStatus.TIMED_OUT).error());
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void attachBodyFailureAfterDeadlineConfirmsNotStartedImmediately() {
+    Instant deadline = job().deadlineAt();
+    afterPrepareBeforeAttach = () -> memoryStore().setNow(deadline);
+    failNextAttachBody.set(true);
+
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    assertEquals(0, remote.invokes);
+    assertEquals("The command did not start.", deletedJobReceipt(JobStatus.TIMED_OUT).error());
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
+  }
+
+  @Test
+  void sendUncertainBeyondExitGraceRemainsUnknownAndUnconfirmed() {
+    Instant overdue = job().deadlineAt().plus(ShellJobProcessor.EXIT_GRACE);
+    remote.duringInvoke =
+        () -> {
+          memoryStore().setNow(overdue);
+          throw new EnvironmentCapabilitySendUncertainException("uncertain");
+        };
+
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    deliveredJob(ShellJobStatus.UNKNOWN);
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void attachUnavailableBeyondExitGraceNeverFabricatesNotStarted() {
+    assertEquals(ProcessResult.STARTED, processor.process(claim()));
+    processor.close();
+    processor = newProcessor();
+    Instant overdue = job().deadlineAt().plus(ShellJobProcessor.EXIT_GRACE);
+    memoryStore().setNow(overdue);
+    remote.attachFailure = new EnvironmentCapabilityUnavailableException("offline");
+
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    deliveredJob(ShellJobStatus.UNKNOWN);
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void overdueHeartbeatAndCompletionRaceDeliversOnce() throws Exception {
+    assertEquals(ProcessResult.STARTED, processor.process(claim()));
+    memoryStore().setNow(job().deadlineAt().plus(ShellJobProcessor.EXIT_GRACE));
+    var start = new CountDownLatch(1);
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var overdue =
+          workers.submit(
+              () -> {
+                start.await();
+                heartbeatTick.run();
+                return null;
+              });
+      var complete =
+          workers.submit(
+              () -> {
+                start.await();
+                remote.result(0, "EXITED");
+                return null;
+              });
+      start.countDown();
+      overdue.get(10, TimeUnit.SECONDS);
+      complete.get(10, TimeUnit.SECONDS);
+    }
+    ShellJobStatus status = job().status();
+    assertTrue(status == ShellJobStatus.SUCCEEDED || status == ShellJobStatus.UNKNOWN);
+    deliveredJob(status);
   }
 }
