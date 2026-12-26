@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
@@ -53,15 +54,27 @@ func (c *ControlConnection) rejectBusiness(ctx context.Context, envelope *p.Enve
 		InvocationId: envelope.InvocationId, Payload: &p.Envelope_Error{Error: &p.Error{Message: proto.String(capability.ErrUnavailable.Error())}}})
 }
 
-func writeEnvelopeFrame(ctx context.Context, stream *mux.Stream, body []byte) error {
-	if err := ctx.Err(); err != nil {
+// writeSharedStreamFrame writes a complete length-prefixed frame to a shared
+// stream bound only to its connection/stream lifetime and connection-level
+// timeout. Local caller cancellation must be checked before entering this call
+// and never resets the shared stream.
+func writeSharedStreamFrame(lifeCtx context.Context, stream *mux.Stream, body []byte, timeout time.Duration) error {
+	if lifeCtx == nil {
+		lifeCtx = stream.Context()
+	}
+	if err := lifeCtx.Err(); err != nil {
 		return err
 	}
-	stop := cancelMuxStreamOnContext(ctx, stream)
+	if err := stream.Context().Err(); err != nil {
+		return err
+	}
+	writeCtx, cancel := context.WithTimeout(lifeCtx, timeout)
+	defer cancel()
+	stop := cancelMuxStreamOnContext(writeCtx, stream)
 	defer stop()
 	err := p.WriteFrame(stream, body)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if writeCtx.Err() != nil {
+		return writeCtx.Err()
 	}
 	return err
 }

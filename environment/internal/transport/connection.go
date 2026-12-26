@@ -187,30 +187,130 @@ type ControlConnection struct {
 	grantState
 	peerDialState
 	p2pState
-	session         *mux.Session
-	control         *mux.Stream
-	client          *http.Client
-	observer        runtimeapi.ControlObserver
-	ready           chan struct{}
-	done            chan struct{}
-	ctx             context.Context
-	cancel          context.CancelFunc
-	controlWrite    sync.Mutex
-	controlRead     sync.Once
-	controlEvents   chan controlEvent
-	business        chan *protocol.Envelope
-	host            *capability.Host
-	ideLeaseMu      sync.RWMutex
-	ideLeaseHandler func(view string, epoch uint64)
-	closeOnce       sync.Once
-	environmentID   string
-	instanceID      string
-	generation      string
-	localKey        noise.DHKey
+	session             *mux.Session
+	control             *mux.Stream
+	client              *http.Client
+	observer            runtimeapi.ControlObserver
+	ready               chan struct{}
+	done                chan struct{}
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	controlWrite        contextMutex
+	writeTimeout        time.Duration
+	receiptReplyTimeout time.Duration
+	controlRead         sync.Once
+	controlEvents       chan controlEvent
+	business            chan *protocol.Envelope
+	host                *capability.Host
+	ideLeaseMu          sync.RWMutex
+	ideLeaseHandler     func(view string, epoch uint64)
+	closeOnce           sync.Once
+	environmentID       string
+	instanceID          string
+	generation          string
+	localKey            noise.DHKey
 	localTurnDispatch
 	temporary    *temp.Manager
 	skills       *skillstore.Store
 	publications sync.Map // request ID -> chan string, scoped to this control connection
+}
+
+type contextMutex struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (m *contextMutex) init() {
+	m.once.Do(func() {
+		m.ch = make(chan struct{}, 1)
+		m.ch <- struct{}{}
+	})
+}
+
+func (m *contextMutex) lock() {
+	m.init()
+	<-m.ch
+}
+
+func (m *contextMutex) lockContext(ctx, connCtx, streamCtx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if connCtx != nil {
+		if err := connCtx.Err(); err != nil {
+			return err
+		}
+	}
+	if streamCtx != nil {
+		if err := streamCtx.Err(); err != nil {
+			return err
+		}
+	}
+	m.init()
+	var connDone, streamDone <-chan struct{}
+	if connCtx != nil {
+		connDone = connCtx.Done()
+	}
+	if streamCtx != nil {
+		streamDone = streamCtx.Done()
+	}
+	select {
+	case <-m.ch:
+		if err := ctx.Err(); err != nil {
+			m.ch <- struct{}{}
+			return err
+		}
+		if connCtx != nil {
+			if err := connCtx.Err(); err != nil {
+				m.ch <- struct{}{}
+				return err
+			}
+		}
+		if streamCtx != nil {
+			if err := streamCtx.Err(); err != nil {
+				m.ch <- struct{}{}
+				return err
+			}
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-connDone:
+		return connCtx.Err()
+	case <-streamDone:
+		return streamCtx.Err()
+	}
+}
+
+func (m *contextMutex) unlock() {
+	m.ch <- struct{}{}
+}
+
+func (c *ControlConnection) streamWriteTimeout() time.Duration {
+	if c.writeTimeout > 0 {
+		return c.writeTimeout
+	}
+	return controlStreamTimeout
+}
+
+func (c *ControlConnection) controlLifeCtx() context.Context {
+	if c.ctx != nil {
+		return c.ctx
+	}
+	return c.control.Context()
+}
+
+func linkCancel(parent context.Context, cancel context.CancelFunc) func() {
+	finished := make(chan struct{})
+	stop := context.AfterFunc(parent, func() {
+		defer close(finished)
+		cancel()
+	})
+	return sync.OnceFunc(func() {
+		if !stop() {
+			<-finished
+		}
+	})
 }
 
 func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
@@ -219,11 +319,11 @@ func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
 		defer close(finished)
 		_ = stream.Reset(mux.Cancel)
 	})
-	return func() {
+	return sync.OnceFunc(func() {
 		if !stop() {
 			<-finished
 		}
-	}
+	})
 }
 
 type controlEvent struct {
@@ -369,21 +469,44 @@ func (c *ControlConnection) SendManagement(ctx context.Context, envelope *protoc
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, controlStreamTimeout)
-	defer cancel()
-	c.controlWrite.Lock()
-	defer c.controlWrite.Unlock()
-	if err := writeEnvelopeFrame(ctx, c.control, binary); err != nil {
+	// Stage 1: wait for write ownership under caller ctx without touching c.control.
+	waitCtx, waitCancel := context.WithTimeout(ctx, c.streamWriteTimeout())
+	defer waitCancel()
+	if err := c.controlWrite.lockContext(waitCtx, c.ctx, c.control.Context()); err != nil {
 		return err
 	}
-	if envelope.GetMessageType() == protocol.MessageType_READY {
-		select {
-		case <-c.ready:
-		default:
-			close(c.ready)
-		}
+	lifeCtx := c.controlLifeCtx()
+	if err := lifeCtx.Err(); err != nil {
+		c.controlWrite.unlock()
+		return err
 	}
-	return nil
+	if err := c.control.Context().Err(); err != nil {
+		c.controlWrite.unlock()
+		return err
+	}
+	// Stage 2: write complete frame under connection lifetime + connection write timeout.
+	// The writer retains c.controlWrite until the frame completes (preserving frame
+	// integrity), while local caller cancellation returns promptly without resetting c.control.
+	isReady := envelope.GetMessageType() == protocol.MessageType_READY
+	done := make(chan error, 1)
+	go func() {
+		defer c.controlWrite.unlock()
+		err := writeSharedStreamFrame(lifeCtx, c.control, binary, c.streamWriteTimeout())
+		if err == nil && isReady {
+			select {
+			case <-c.ready:
+			default:
+				close(c.ready)
+			}
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // SendBusiness writes one business-lane envelope after capability admission.
@@ -404,6 +527,11 @@ func (c *ControlConnection) Close() error {
 		c.closePeers()
 		c.closeP2P()
 		err = c.session.Close()
+		c.controlWrite.lock()
+		c.controlWrite.unlock()
+		if c.host != nil {
+			c.host.WaitWriters()
+		}
 		if c.client != nil {
 			c.client.CloseIdleConnections()
 		}
@@ -424,8 +552,8 @@ func (c *ControlConnection) acceptPeerStreams() {
 		case <-c.ready:
 		default:
 			// READY may already be on the wire while its writer is still returning.
-			c.controlWrite.Lock()
-			c.controlWrite.Unlock()
+			c.controlWrite.lock()
+			c.controlWrite.unlock()
 		}
 		select {
 		case <-c.ready:

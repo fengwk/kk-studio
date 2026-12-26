@@ -69,7 +69,7 @@ type Manager struct {
 	uploads               map[string]*entry
 	used                  int64
 	copyOutcomes          map[string]copyReceipt
-	copyAdmissions        map[string]struct{}
+	copyAdmissions        map[string]int
 	copyHistory           map[string]struct{}
 	copyHistoryOrder      []string
 	copyHistoryNext       int
@@ -83,7 +83,7 @@ func Open(dataDir, environment string) (*Manager, error) {
 		return nil, errors.New("temp: absolute data directory and canonical Environment ID are required")
 	}
 	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
-		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry), copyOutcomes: make(map[string]copyReceipt), copyAdmissions: make(map[string]struct{}), copyHistory: make(map[string]struct{})}
+		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry), copyOutcomes: make(map[string]copyReceipt), copyAdmissions: make(map[string]int), copyHistory: make(map[string]struct{})}
 	if err := m.load(); err != nil {
 		return nil, err
 	}

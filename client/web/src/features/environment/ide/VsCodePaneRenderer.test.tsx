@@ -796,4 +796,109 @@ describe('VsCodePaneRenderer', () => {
     expect(open).toHaveBeenCalledWith({ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_B })
     expect(openBeside).not.toHaveBeenCalled()
   })
+
+  // 意图：隐藏态 Activity 下 useLayoutEffect 不执行，entryUrl/bindingEpoch 经 viewsRef 更新后收到的 workbench-ready 仍须按最新绑定校验并在恢复显示时回调。
+  it('applies workbench-ready received while hidden after entryUrl and bindingEpoch update in viewsRef', async () => {
+    const initialView = makeView({ bindingEpoch: '7', iframeLoaded: true, workbenchReady: false })
+    const viewsRef = { current: { [VIEW_A]: initialView } as Record<string, IdeViewState> }
+    const handleWorkbenchReady = vi.fn()
+    mockWorkspace({ [VIEW_A]: initialView }, { viewsRef, handleWorkbenchReady })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    const { rerender } = render(<Activity mode="visible"><VsCodePaneRenderer {...props} /></Activity>)
+    rerender(<Activity mode="hidden"><VsCodePaneRenderer {...props} /></Activity>)
+
+    const updatedUrl = `${IDE_ORIGIN}/ide/${ENV_ID}/${VIEW_A}/__ide/bootstrap?token=t-2`
+    const updatedView = makeView({
+      entryUrl: updatedUrl,
+      bindingEpoch: '8',
+      iframeLoaded: true,
+      workbenchReady: false,
+    })
+    viewsRef.current = { [VIEW_A]: updatedView }
+    mockWorkspace({ [VIEW_A]: updatedView }, { viewsRef, handleWorkbenchReady })
+    rerender(<Activity mode="hidden"><VsCodePaneRenderer {...props} /></Activity>)
+
+    const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
+    expect(iframe).toHaveAttribute('src', updatedUrl)
+    const fakeSource = {} as Window
+    Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: fakeSource })
+
+    await act(async () => {
+      // Wrong origin must be ignored
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '8' },
+      }))
+      // Valid signal matching latest viewsRef while hidden
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: IDE_ORIGIN,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '8' },
+      }))
+      // A subsequent stale-epoch signal must not overwrite the queued deferred ready callback
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: IDE_ORIGIN,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
+      }))
+    })
+    // Still hidden: deferred until Activity becomes visible again
+    expect(handleWorkbenchReady).not.toHaveBeenCalled()
+
+    rerender(<Activity mode="visible"><VsCodePaneRenderer {...props} /></Activity>)
+    expect(handleWorkbenchReady).toHaveBeenCalledExactlyOnceWith(VIEW_A, updatedUrl, '8')
+  })
+
+  // 意图：隐藏态排队的 workbench-ready 在恢复显示前若视图已进入 closeInFlight 或 reconciling，恢复显示后不得再误触发就绪回调。
+  it('drops deferred hidden workbench-ready when binding becomes invalid before reveal', async () => {
+    const initialView = makeView({ bindingEpoch: '7', iframeLoaded: true, workbenchReady: false })
+    const viewsRef = { current: { [VIEW_A]: initialView } as Record<string, IdeViewState> }
+    const handleWorkbenchReady = vi.fn()
+    mockWorkspace({ [VIEW_A]: initialView }, { viewsRef, handleWorkbenchReady })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    const { rerender } = render(<Activity mode="visible"><VsCodePaneRenderer {...props} /></Activity>)
+    rerender(<Activity mode="hidden"><VsCodePaneRenderer {...props} /></Activity>)
+
+    const updatedUrl = `${IDE_ORIGIN}/ide/${ENV_ID}/${VIEW_A}/__ide/bootstrap?token=t-3`
+    const updatedView = makeView({ entryUrl: updatedUrl, bindingEpoch: '9', iframeLoaded: true, workbenchReady: false })
+    viewsRef.current = { [VIEW_A]: updatedView }
+    mockWorkspace({ [VIEW_A]: updatedView }, { viewsRef, handleWorkbenchReady })
+    rerender(<Activity mode="hidden"><VsCodePaneRenderer {...props} /></Activity>)
+
+    const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
+    const fakeSource = {} as Window
+    Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: fakeSource })
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: IDE_ORIGIN,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '9' },
+      }))
+    })
+
+    const closingView = { ...updatedView, closeInFlight: true }
+    viewsRef.current = { [VIEW_A]: closingView }
+    mockWorkspace({ [VIEW_A]: closingView }, { viewsRef, handleWorkbenchReady })
+    rerender(<Activity mode="visible"><VsCodePaneRenderer {...props} /></Activity>)
+    expect(handleWorkbenchReady).not.toHaveBeenCalled()
+  })
 })

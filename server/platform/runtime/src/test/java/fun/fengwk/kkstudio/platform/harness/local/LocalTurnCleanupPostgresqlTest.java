@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -76,6 +77,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
@@ -395,8 +397,20 @@ class LocalTurnCleanupPostgresqlTest {
     var connection = mock(LocalTurnGateway.Connection.class);
     when(connection.route()).thenReturn(fixture.route);
     LocalTurnGateway gateway = ignored -> Optional.of(connection);
-    LocalTurnWorker worker = new LocalTurnWorker(gateway, fixture.journal);
-    worker.accept(fixture.claim);
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    try {
+      LocalTurnWorker worker =
+          new LocalTurnWorker(
+              fixture.store,
+              gateway,
+              fixture.journal,
+              () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+              scheduler,
+              Runnable::run);
+      worker.accept(fixture.claim);
+    } finally {
+      scheduler.shutdownNow();
+    }
     verify(connection, never()).exchange(any(), any(), any(), any());
     verify(connection, never()).subscribe(any(), any(), any(), anyLong());
     assertFalse(localRowPresent(fixture));

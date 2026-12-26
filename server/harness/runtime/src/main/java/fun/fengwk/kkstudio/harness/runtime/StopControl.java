@@ -622,24 +622,32 @@ final class StopControl {
   private static void lockAndDeleteWork(
       HarnessStore.Transaction tx, List<ThreadStopContext> contexts) {
     List<WorkTarget> allWorkTargets = new ArrayList<>();
+    Set<WorkTarget> retainedWorkTargets = new LinkedHashSet<>();
     for (ThreadStopContext ctx : contexts) {
       allWorkTargets.add(new WorkTarget(WorkTargetType.THREAD, ctx.thread().id()));
       for (var job : tx.shellJobs().loadUnfinished(ctx.thread().id())) {
-        allWorkTargets.add(new WorkTarget(WorkTargetType.JOB, job.id()));
+        WorkTarget jobTarget = new WorkTarget(WorkTargetType.JOB, job.id());
+        allWorkTargets.add(jobTarget);
+        retainedWorkTargets.add(jobTarget);
       }
       if (ctx.driverState().workTarget() != null) {
         allWorkTargets.add(ctx.driverState().workTarget());
+      }
+      for (WorkTarget retained : ctx.driverState().retainedWorkTargets()) {
+        allWorkTargets.add(retained);
+        retainedWorkTargets.add(retained);
       }
       for (ToolInvocation sibling : ctx.toolSiblings()) {
         allWorkTargets.add(new WorkTarget(WorkTargetType.TOOL, sibling.id()));
       }
     }
-    allWorkTargets.sort(WORK_TARGET_ORDER);
-    for (WorkTarget target : allWorkTargets) {
+    List<WorkTarget> orderedTargets =
+        allWorkTargets.stream().distinct().sorted(WORK_TARGET_ORDER).toList();
+    for (WorkTarget target : orderedTargets) {
       tx.work().lock(target);
     }
-    for (WorkTarget target : allWorkTargets) {
-      if (!target.type().equals(WorkTargetType.JOB)) {
+    for (WorkTarget target : orderedTargets) {
+      if (!retainedWorkTargets.contains(target)) {
         tx.work().delete(target);
       }
     }

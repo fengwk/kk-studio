@@ -1,6 +1,13 @@
 package temp
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -147,4 +154,147 @@ func TestCopyReceiptRejectsInvalidScopeAndBoundsPendingOperations(t *testing.T) 
 	if status, started := manager.BeginCopy(uuid.New(), uuid.New(), uuid.New()); status != CopyUnknown || started {
 		t.Fatalf("over-capacity claim = %q, %t", status, started)
 	}
+}
+
+func TestPublishCopySucceedsWithStalePartAndConcurrentDestinations(t *testing.T) {
+	t.Run("stale legacy and suffixed part files do not block publication", func(t *testing.T) {
+		dir := t.TempDir()
+		dst := filepath.Join(dir, "artifact.bin")
+		// Simulate crash remnants from both fixed .part and a prior suffixed .part.<uuid>.
+		if err := os.WriteFile(dst+".part", []byte("stale legacy part"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".artifact.bin.part."+uuid.New()), []byte("stale unique part"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		content := []byte("fresh verified payload")
+		sum := sha256.Sum256(content)
+		status := PublishCopy(dst, bytes.NewReader(content), int64(len(content)), hex.EncodeToString(sum[:]), func() bool { return true })
+		if status != CopyComplete {
+			t.Fatalf("PublishCopy with stale .part = %q; want COMPLETE", status)
+		}
+		got, err := os.ReadFile(dst)
+		if err != nil || !bytes.Equal(got, content) {
+			t.Fatalf("published bytes = %q, %v; want %q", got, err, content)
+		}
+		// Second publish to existing destination must still refuse overwrite.
+		other := []byte("must not overwrite")
+		otherSum := sha256.Sum256(other)
+		if status := PublishCopy(dst, bytes.NewReader(other), int64(len(other)), hex.EncodeToString(otherSum[:]), func() bool { return true }); status != CopyDestinationExists {
+			t.Fatalf("PublishCopy overwrite attempt = %q; want DESTINATION_EXISTS", status)
+		}
+		got, err = os.ReadFile(dst)
+		if err != nil || !bytes.Equal(got, content) {
+			t.Fatalf("destination was modified: %q, %v", got, err)
+		}
+	})
+
+	t.Run("concurrent publishers race safely without part collision or overwrite", func(t *testing.T) {
+		dir := t.TempDir()
+		dst := filepath.Join(dir, "concurrent.bin")
+		const workers = 8
+		payloads := make([][]byte, workers)
+		digests := make([]string, workers)
+		for i := range workers {
+			payloads[i] = []byte(strings.Repeat(string(rune('A'+i)), 4096))
+			sum := sha256.Sum256(payloads[i])
+			digests[i] = hex.EncodeToString(sum[:])
+		}
+
+		start := make(chan struct{})
+		results := make([]string, workers)
+		var wg sync.WaitGroup
+		for i := range workers {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				results[idx] = PublishCopy(dst, bytes.NewReader(payloads[idx]), int64(len(payloads[idx])), digests[idx], func() bool { return true })
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+
+		completed := 0
+		exists := 0
+		winner := -1
+		for i, res := range results {
+			switch res {
+			case CopyComplete:
+				completed++
+				winner = i
+			case CopyDestinationExists:
+				exists++
+			default:
+				t.Fatalf("worker %d returned unexpected status %q (all=%v)", i, res, results)
+			}
+		}
+		if completed != 1 || exists != workers-1 {
+			t.Fatalf("concurrent publish counts: complete=%d exists=%d (all=%v)", completed, exists, results)
+		}
+		got, err := os.ReadFile(dst)
+		if err != nil || !bytes.Equal(got, payloads[winner]) {
+			t.Fatalf("destination bytes mismatch winner %d: err=%v len=%d", winner, err, len(got))
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 || entries[0].Name() != "concurrent.bin" {
+			t.Fatalf("unexpected leftover files after concurrent publish: %v, %v", entries, err)
+		}
+	})
+
+	t.Run("preserves digest size and permit checks with clean temp removal", func(t *testing.T) {
+		content := []byte("checked payload")
+		sum := sha256.Sum256(content)
+		goodDigest := hex.EncodeToString(sum[:])
+		badSum := sha256.Sum256([]byte("wrong"))
+		badDigest := hex.EncodeToString(badSum[:])
+
+		for _, tc := range []struct {
+			name   string
+			size   int64
+			digest string
+			permit bool
+			want   string
+		}{
+			{"digest mismatch", int64(len(content)), badDigest, true, CopyDigestMismatch},
+			{"size mismatch", int64(len(content) + 1), goodDigest, true, CopySizeMismatch},
+			{"permit denied", int64(len(content)), goodDigest, false, CopyFailed},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				dst := filepath.Join(dir, "checked.bin")
+				got := PublishCopy(dst, bytes.NewReader(content), tc.size, tc.digest, func() bool { return tc.permit })
+				if got != tc.want {
+					t.Fatalf("PublishCopy = %q; want %q", got, tc.want)
+				}
+				entries, err := os.ReadDir(dir)
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("expected empty dir after failed publish, got %v, %v", entries, err)
+				}
+			})
+		}
+	})
+
+	t.Run("supports dotfiles and near-NAME_MAX filenames", func(t *testing.T) {
+		content := []byte("edge filename payload")
+		sum := sha256.Sum256(content)
+		digest := hex.EncodeToString(sum[:])
+
+		for _, name := range []string{".env", strings.Repeat("a", 240)} {
+			dir := t.TempDir()
+			dst := filepath.Join(dir, name)
+			if got := PublishCopy(dst, bytes.NewReader(content), int64(len(content)), digest, func() bool { return true }); got != CopyComplete {
+				t.Fatalf("PublishCopy(%q) = %q; want COMPLETE", name, got)
+			}
+			actual, err := os.ReadFile(dst)
+			if err != nil || !bytes.Equal(actual, content) {
+				t.Fatalf("ReadFile(%q) = %q, %v", name, actual, err)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != 1 || entries[0].Name() != name {
+				t.Fatalf("leftover files for %q: %v, %v", name, entries, err)
+			}
+		}
+	})
 }

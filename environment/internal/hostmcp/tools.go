@@ -72,16 +72,13 @@ func (g *generation) list(ctx context.Context, args []string) (json.RawMessage, 
 	for _, id := range ids {
 		server := g.servers[id]
 		serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
-		session, err := server.connect(serverCtx)
+		session, discovered, err := server.discoverTools(serverCtx)
 		if err != nil {
 			cancel()
 			return nil, executionipc.ErrUnavailable
 		}
-		for tool, err := range session.Tools(serverCtx, nil) {
-			if err != nil {
-				cancel()
-				return nil, executionipc.ErrUnavailable
-			}
+		_ = session
+		for _, tool := range discovered {
 			if allowedTool(server.config, tool.Name) {
 				tools = append(tools, toolEntry{id, tool.Name, tool.Description, tool.InputSchema})
 			}
@@ -91,6 +88,38 @@ func (g *generation) list(ctx context.Context, args []string) (json.RawMessage, 
 	return json.Marshal(struct {
 		Tools []toolEntry `json:"tools"`
 	}{tools})
+}
+
+func (s *server) discoverTools(ctx context.Context) (*mcp.ClientSession, []*mcp.Tool, error) {
+	session, reused, err := s.connect(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	tools, err := collectTools(ctx, session)
+	if err != nil && reused && errors.Is(err, mcp.ErrConnectionClosed) {
+		// Reconnect once when a cached session died (for example after Suspend/Resume)
+		// before any side-effecting tool invocation occurs.
+		session, err = s.reconnect(ctx, session)
+		if err != nil {
+			return nil, nil, err
+		}
+		tools, err = collectTools(ctx, session)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return session, tools, nil
+}
+
+func collectTools(ctx context.Context, session *mcp.ClientSession) ([]*mcp.Tool, error) {
+	var tools []*mcp.Tool
+	for tool, err := range session.Tools(ctx, nil) {
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, tool)
+	}
+	return tools, nil
 }
 
 func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, error) {
@@ -114,14 +143,11 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 	}
 	serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
 	defer cancel()
-	session, err := server.connect(serverCtx)
+	session, tools, err := server.discoverTools(serverCtx)
 	if err != nil {
 		return nil, executionipc.ErrUnavailable
 	}
-	for tool, err := range session.Tools(serverCtx, nil) {
-		if err != nil {
-			return nil, executionipc.ErrUnavailable
-		}
+	for _, tool := range tools {
 		if tool.Name != name {
 			continue
 		}

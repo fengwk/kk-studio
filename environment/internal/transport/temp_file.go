@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
@@ -35,12 +36,36 @@ func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Strea
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	c.serveFileGrant(ctx, stream, reference, params, &grant)
+	releaseCopy := func() {}
+	if c.temporary != nil && len(grant.ProtoReflect().GetUnknown()) == 0 {
+		if copyGrant := grant.GetCopy(); copyGrant != nil && copyGrant.GetWritePath() != "" {
+			execID, turnID := copyGrant.GetExecutionId(), copyGrant.GetTurnId()
+			var once sync.Once
+			releaseCopy = func() {
+				once.Do(func() {
+					c.temporary.ReleaseCopyAdmitted(execID, turnID, reference)
+				})
+			}
+		}
+	}
+	consumedCopy := false
+	defer func() {
+		if !consumedCopy {
+			releaseCopy()
+		}
+	}()
+	c.serveFileGrantWithCopyHooks(ctx, stream, reference, params, &grant, func() {
+		consumedCopy = true
+	}, releaseCopy)
 }
 
 // serveFileGrant executes a file stream using the already-admitted grant as its authority.
 // OPEN params describe only the requested file operation; they never supply a path or key.
 func (c *ControlConnection) serveFileGrant(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant) {
+	c.serveFileGrantWithCopyHooks(ctx, stream, reference, params, grant, nil, nil)
+}
+
+func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant, onBeginCopy, onReleaseCopy func()) {
 	if !uuid.Canonical(reference) || len(params) == 0 || len(params) > 2048 {
 		_ = stream.Reset(mux.Unauthorized)
 		return
@@ -103,7 +128,7 @@ func (c *ControlConnection) serveFileGrant(ctx context.Context, stream *mux.Stre
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		serveCopyFileGrant(ctx, stream, reference, open, copyGrant, c.temporary)
+		serveCopyFileGrant(ctx, stream, reference, open, copyGrant, c.temporary, onBeginCopy, onReleaseCopy)
 		return
 	}
 	_ = stream.Reset(mux.Unauthorized)

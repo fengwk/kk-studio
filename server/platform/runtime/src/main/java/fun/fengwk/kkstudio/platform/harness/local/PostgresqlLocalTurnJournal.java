@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
@@ -37,6 +38,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -93,11 +96,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       RealtimeEventSink realtime,
       LocalTurnGateway gateway,
       Preparation preparation,
-      Supplier<DriverRegistry> drivers) {
+      Supplier<DriverRegistry> drivers,
+      Supplier<ProcessorLeaseConfig> leaseConfig,
+      ScheduledExecutorService scheduler,
+      Executor heartbeatWorker) {
     return new LocalAgentDriver(
         new LocalTurnWorker(
+            store,
             gateway,
-            new PostgresqlLocalTurnJournal(store, nodeId, realtime, preparation, drivers)));
+            new PostgresqlLocalTurnJournal(store, nodeId, realtime, preparation, drivers),
+            leaseConfig,
+            scheduler,
+            heartbeatWorker));
   }
 
   @Override

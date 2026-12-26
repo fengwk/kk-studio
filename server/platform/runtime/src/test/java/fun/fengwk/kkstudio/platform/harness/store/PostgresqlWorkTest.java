@@ -2,22 +2,32 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.HarnessStoreWorkContract;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -25,7 +35,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 class PostgresqlWorkTest extends HarnessStoreWorkContract {
 
@@ -605,6 +619,294 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     assertEquals(target, reClaim.target());
     assertEquals(leaseToken2, reClaim.leaseToken());
     assertEquals(env, reClaim.requiredEnvironmentId());
+  }
+
+  @Test
+  void claimNextDeletesOrphanJobWorkAndClaimsFollowingLiveJobWork() {
+    UUID node = UUID.randomUUID();
+    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    seedEnvironmentConnection(jdbc, env, node, "READY");
+
+    TurnBaseline baseline = seedTurnBaseline(store);
+    UUID liveJobId =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(baseline.threadId()).orElseThrow();
+              UUID id = tx.nextId();
+              Instant now = tx.now();
+              assertEquals(
+                  ShellJobLimits.Admission.ACCEPTED,
+                  StoreTestSupport.registerShellJob(
+                      tx,
+                      new ShellJob(
+                          id,
+                          baseline.threadId(),
+                          baseline.turnStartEntryId(),
+                          env,
+                          "call-live",
+                          "Live Job",
+                          "{\"command\":\"echo ok\",\"workdir\":\"/tmp\"}",
+                          ShellJobStatus.READY,
+                          null,
+                          null,
+                          null,
+                          now,
+                          now,
+                          null,
+                          null,
+                          now.plusSeconds(60))));
+              return id;
+            });
+
+    // 插入两条早于 liveJob 的孤立 JOB Work（含大于 liveJobId 的 UUID，验证不污染锁高水位）。
+    UUID orphanHighId = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
+    UUID orphanMidId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    insertOrphanWork("JOB", orphanHighId, env.value(), "30 seconds");
+    insertOrphanWork("JOB", orphanMidId, env.value(), "20 seconds");
+
+    ClaimedWork claimed =
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.JOB, UUID.randomUUID(), LEASE_30S, node))
+            .orElseThrow();
+
+    assertEquals(new WorkTarget(WorkTargetType.JOB, liveJobId), claimed.target());
+    assertEquals(env, claimed.requiredEnvironmentId());
+    assertEquals(0, countDurableWork("JOB", orphanHighId));
+    assertEquals(0, countDurableWork("JOB", orphanMidId));
+    assertEquals(1, countDurableWork("JOB", liveJobId));
+  }
+
+  @Test
+  void claimNextDeletesOrphanThreadToolAndModelWorkWithoutPoisoningQueues() {
+    UUID node = UUID.randomUUID();
+    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    seedEnvironmentConnection(jdbc, env, node, "READY");
+
+    Baseline baseline = seedThreadBaseline(store);
+    WorkTarget liveThread = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.work().request(liveThread);
+        });
+    UUID orphanThreadId = UUID.randomUUID();
+    insertOrphanWork("THREAD", orphanThreadId, null, "30 seconds");
+
+    ClaimedWork claimedThread =
+        store
+            .transaction(
+                tx ->
+                    tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), LEASE_30S, null))
+            .orElseThrow();
+    assertEquals(liveThread, claimedThread.target());
+    assertEquals(0, countDurableWork("THREAD", orphanThreadId));
+
+    SeededTool seededTool = seedTool(store);
+    WorkTarget liveTool = new WorkTarget(WorkTargetType.TOOL, seededTool.toolId());
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(seededTool.threadId()).orElseThrow();
+          tx.work().request(liveTool, env);
+        });
+    UUID orphanToolId = UUID.randomUUID();
+    insertOrphanWork("TOOL", orphanToolId, env.value(), "30 seconds");
+
+    ClaimedWork claimedTool =
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node))
+            .orElseThrow();
+    assertEquals(liveTool, claimedTool.target());
+    assertEquals(0, countDurableWork("TOOL", orphanToolId));
+
+    // 全孤立队列：清理孤立 MODEL Work 并提交删除，返回 empty。
+    UUID orphanModelId = UUID.randomUUID();
+    insertOrphanWork(BuiltinWorkType.MODEL.value(), orphanModelId, null, "30 seconds");
+    assertTrue(
+        store
+            .transaction(
+                tx ->
+                    tx.work().claimNext(BuiltinWorkType.MODEL, UUID.randomUUID(), LEASE_30S, null))
+            .isEmpty());
+    assertEquals(0, countDurableWork(BuiltinWorkType.MODEL.value(), orphanModelId));
+  }
+
+  @Test
+  void claimNextBoundsOrphanCleanupPerTransactionAndClaimsFollowingLiveWork() {
+    Baseline baseline = seedThreadBaseline(store);
+    WorkTarget liveThread = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.work().request(liveThread);
+        });
+    for (int i = 0; i < 70; i++) {
+      insertOrphanWork("THREAD", UUID.randomUUID(), null, (100 - i) + " seconds");
+    }
+
+    // 首轮按上限清理一批孤立行并提交，避免单事务无界锁行。
+    assertTrue(
+        store
+            .transaction(
+                tx ->
+                    tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), LEASE_30S, null))
+            .isEmpty());
+    // 下一轮清理剩余孤立行并立即认领合法 Work。
+    ClaimedWork claimed =
+        store
+            .transaction(
+                tx ->
+                    tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), LEASE_30S, null))
+            .orElseThrow();
+    assertEquals(liveThread, claimed.target());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_kind = 'THREAD'", Integer.class));
+  }
+
+  @Test
+  void claimNextNeverDeletesUnroutableWork() {
+    UUID node1 = UUID.randomUUID();
+    UUID node2 = UUID.randomUUID();
+    EnvironmentId envOffline = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+    EnvironmentId envOtherNode = EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+    seedEnvironmentConnection(jdbc, envOtherNode, node2, "READY");
+
+    UUID offlineJobId = UUID.randomUUID();
+    UUID otherNodeJobId = UUID.randomUUID();
+    insertOrphanWork("JOB", offlineJobId, envOffline.value(), "30 seconds");
+    insertOrphanWork("JOB", otherNodeJobId, envOtherNode.value(), "20 seconds");
+
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.JOB, UUID.randomUUID(), LEASE_30S, node1))
+            .isEmpty());
+    // 路由不可用或归属其他节点的工作绝不可被误判或清理。
+    assertEquals(1, countDurableWork("JOB", offlineJobId));
+    assertEquals(1, countDurableWork("JOB", otherNodeJobId));
+  }
+
+  @Test
+  void claimNextPreservesWorkRowWhenDatabaseTargetCheckFails() {
+    WorkTargetType failingType = WorkTargetType.driver("FAILING_CHECK", false, 4);
+    var dataSource = PostgresqlHarnessStoreFixture.dataSource();
+    PostgresqlDriverStorageFactory failingFactory =
+        new PostgresqlDriverStorageFactory(
+            "failing-driver",
+            Set.of(failingType),
+            tx ->
+                new PostgresqlDriverWorkStorage() {
+                  @Override
+                  public Optional<UUID> workOwner(UUID targetId) {
+                    return Optional.empty();
+                  }
+
+                  @Override
+                  public boolean workTargetExists(UUID targetId) {
+                    throw new DataAccessResourceFailureException("simulated database outage");
+                  }
+                });
+    HarnessStore failingStore =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource,
+            new DataSourceTransactionManager(dataSource),
+            PostgresqlHarnessStoreFixture.idGenerator(),
+            PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+            List.of(failingFactory));
+
+    UUID workTargetId = UUID.randomUUID();
+    insertOrphanWork(failingType.value(), workTargetId, null, "30 seconds");
+
+    assertThrows(
+        DataAccessResourceFailureException.class,
+        () ->
+            failingStore.transaction(
+                tx -> tx.work().claimNext(failingType, UUID.randomUUID(), LEASE_30S, null)));
+    // 数据库故障必须回滚事务并保留 durable_work 行，绝不可误判为孤立行删除。
+    assertEquals(1, countDurableWork(failingType.value(), workTargetId));
+  }
+
+  @Test
+  void concurrentClaimNextCleansOrphansAndClaimsLiveWorkExactlyOnce() throws Exception {
+    Baseline baseline = seedThreadBaseline(store);
+    WorkTarget liveThread = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.work().request(liveThread);
+        });
+    UUID orphan1 = UUID.randomUUID();
+    UUID orphan2 = UUID.randomUUID();
+    insertOrphanWork("THREAD", orphan1, null, "40 seconds");
+    insertOrphanWork("THREAD", orphan2, null, "30 seconds");
+
+    var start = new CountDownLatch(1);
+    Optional<ClaimedWork> first;
+    Optional<ClaimedWork> second;
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var task1 =
+          workers.submit(
+              () -> {
+                start.await();
+                return store.transaction(
+                    tx ->
+                        tx.work()
+                            .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), LEASE_30S, null));
+              });
+      var task2 =
+          workers.submit(
+              () -> {
+                start.await();
+                return store.transaction(
+                    tx ->
+                        tx.work()
+                            .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), LEASE_30S, null));
+              });
+      start.countDown();
+      first = task1.get(10, TimeUnit.SECONDS);
+      second = task2.get(10, TimeUnit.SECONDS);
+    }
+
+    int claimedCount = (first.isPresent() ? 1 : 0) + (second.isPresent() ? 1 : 0);
+    assertEquals(1, claimedCount);
+    ClaimedWork winner = first.orElseGet(second::orElseThrow);
+    assertEquals(liveThread, winner.target());
+    assertEquals(0, countDurableWork("THREAD", orphan1));
+    assertEquals(0, countDurableWork("THREAD", orphan2));
+  }
+
+  private void insertOrphanWork(
+      String targetKind, UUID targetId, UUID requiredEnvironmentId, String ageInterval) {
+    jdbc.update(
+        """
+        insert into durable_work (
+            target_kind, target_id, available_at, wake_version, lease_token, lease_until,
+            required_environment_id
+        ) values (
+            ?, ?, statement_timestamp() - ?::interval, 1, null, null, ?
+        )
+        """,
+        targetKind,
+        targetId,
+        ageInterval,
+        requiredEnvironmentId);
+  }
+
+  private int countDurableWork(String targetKind, UUID targetId) {
+    Integer count =
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_kind = ? and target_id = ?",
+            Integer.class,
+            targetKind,
+            targetId);
+    return count == null ? 0 : count;
   }
 
   private static void seedEnvironment(JdbcTemplate jdbc, EnvironmentId env) {

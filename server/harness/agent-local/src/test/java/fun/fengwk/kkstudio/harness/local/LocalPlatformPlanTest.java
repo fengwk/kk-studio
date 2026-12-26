@@ -22,12 +22,16 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 
 class LocalPlatformPlanTest {
@@ -109,7 +113,14 @@ class LocalPlatformPlanTest {
             Instant.EPOCH);
     var gateway = proxy(LocalTurnGateway.class);
     var driver =
-        new LocalAgentDriver(new LocalTurnWorker(gateway, proxy(LocalTurnWorker.Journal.class)));
+        new LocalAgentDriver(
+            new LocalTurnWorker(
+                proxy(HarnessStore.class),
+                gateway,
+                proxy(LocalTurnWorker.Journal.class),
+                () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+                proxy(ScheduledExecutorService.class),
+                Runnable::run));
     var accepted =
         (TurnResolution.Accepted)
             driver.resolveTurn(

@@ -202,7 +202,7 @@ func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, tur
 	return status
 }
 
-func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference string, open *protocol.FileOpen, grant *protocol.FileCopyGrant, outcomes *temp.Manager) {
+func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference string, open *protocol.FileOpen, grant *protocol.FileCopyGrant, outcomes *temp.Manager, onBeginCopy, onReleaseCopy func()) {
 	if grant == nil || outcomes == nil || !uuid.Canonical(reference) || !uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
@@ -218,6 +218,9 @@ func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference strin
 	defer stop()
 	switch open.GetMode() {
 	case "read":
+		if onReleaseCopy != nil {
+			onReleaseCopy()
+		}
 		if grant.GetReadPath() == "" || open.Size != nil || open.GetSha256() != "" || open.GetName() != "" || open.GetMediaType() != "" {
 			_ = stream.Reset(mux.Unauthorized)
 			return
@@ -244,7 +247,14 @@ func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference strin
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
+		if ctx.Err() != nil {
+			_ = stream.Reset(mux.Cancel)
+			return
+		}
 		status, started := outcomes.BeginCopy(grant.GetExecutionId(), grant.GetTurnId(), reference)
+		if onBeginCopy != nil {
+			onBeginCopy()
+		}
 		if !started {
 			replyStoredCopyResult(stream, status)
 			return

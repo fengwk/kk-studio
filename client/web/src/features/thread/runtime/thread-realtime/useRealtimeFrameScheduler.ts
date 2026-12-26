@@ -49,7 +49,7 @@ export function useRealtimeFrameScheduler(
         }
       }
       if (toolDirty) {
-        setToolStreams(new Map(toolStreamsRef.current))
+        setToolStreams(toolStreamsRef.current)
       }
     })
   }, [
