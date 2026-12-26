@@ -270,7 +270,6 @@ function RootPane({
   // Permission writes use the active turn owner when active, or starter authorization while idle.
   const showPermission = driver === 'builtin'
   const canChangePermission = canAppend || canStart
-  const canChooseImageTier = driver === 'builtin'
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
     : undefined
@@ -469,7 +468,7 @@ function RootPane({
                       onChange: settings.selectAgent,
                     },
                     showModel: canPickModel || localAgent != null,
-                    showImageTiers: canChooseImageTier,
+                    showImageCountWarning: driver === 'builtin',
                     onModelChange: selectModel,
                   },
                 }} />}

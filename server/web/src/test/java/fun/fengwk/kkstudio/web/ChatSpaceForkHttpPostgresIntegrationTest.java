@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -48,6 +50,9 @@ import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** Cross-space Fork HTTP contract against the real PostgreSQL-backed runtime and storage refs. */
 class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
@@ -76,6 +81,82 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void concurrentIdenticalForksCreateOneSessionAndRetainBlobOnce() throws Exception {
+    UUID targetSpace = createSpace("Fork target");
+    UUID targetEnvironment = environment(actorId, "target-env");
+    UUID sourceSession = UUID.randomUUID();
+    UUID sourceThread = UUID.randomUUID();
+    UUID blob = UUID.randomUUID();
+    UUID turnEnd =
+        seedSource(
+            createSpace("Fork source"),
+            environment(actorId, "source-env"),
+            sourceSession,
+            sourceThread,
+            blob,
+            UUID.randomUUID());
+    UUID key = UUID.randomUUID();
+    String body = forkBody(sourceSession, sourceThread, turnEnd, targetEnvironment);
+
+    // Both requests must miss the receipt before either can start the write transaction.
+    var probes = new CyclicBarrier(2);
+    var stamp = new HostStamp(EnvironmentId.of(targetEnvironment), UUID.randomUUID());
+    when(directoryProbe.requireDirectory(targetEnvironment, CWD))
+        .thenAnswer(
+            invocation -> {
+              probes.await(10, TimeUnit.SECONDS);
+              return stamp;
+            });
+    JsonNode created;
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = executor.submit(() -> fork(targetSpace, key, body));
+      var second = executor.submit(() -> fork(targetSpace, key, body));
+      created = first.get(20, TimeUnit.SECONDS);
+      assertEquals(created, second.get(20, TimeUnit.SECONDS));
+    }
+    verify(directoryProbe, times(2)).requireDirectory(targetEnvironment, CWD);
+    verify(directoryProbe).requireCurrent(stamp);
+    requestFork(targetSpace, key, body.replace("Forked history", "Different title"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("IDEMPOTENCY_KEY_REUSED"));
+
+    UUID session = UUID.fromString(created.get("sessionId").asText());
+    UUID thread = UUID.fromString(created.get("threadId").asText());
+    assertEquals("1", created.get("treeVersion").asText());
+    assertEquals(
+        1L,
+        jdbc.queryForObject(
+            "select tree_version from chat_space where id = ?", Long.class, targetSpace));
+    assertEquals(
+        List.of(session),
+        jdbc.queryForList(
+            "select session_id from chat_space_session where space_id = ?",
+            UUID.class,
+            targetSpace));
+    assertEquals(
+        List.of(thread),
+        jdbc.queryForList(
+            "select id from harness_thread where session_id = ?", UUID.class, session));
+    assertEquals(
+        List.of(session),
+        jdbc.queryForList(
+            "select session_id from session_blob_ref where blob_id = ? and session_id <> ?",
+            UUID.class,
+            blob,
+            sourceSession));
+    assertEquals(2L, blobAccess.requireSpaceActiveBlob(actorId, sourceSession, blob).getRefCount());
+  }
+
+  private static String forkBody(
+      UUID sourceSession, UUID sourceThread, UUID turnEnd, UUID targetEnvironment) {
+    return """
+        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
+         "title":"Forked history","environmentId":"%s","cwd":"%s"}
+        """
+        .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD);
+  }
+
+  @Test
   void forksClosedHistoryAcrossSpacesAndReplaysAtomically() throws Exception {
     UUID sourceSpace = createSpace("Fork source");
     UUID targetSpace = createSpace("Fork target");
@@ -96,11 +177,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     UUID key = UUID.randomUUID();
     var cwdStamp = new HostStamp(EnvironmentId.of(targetEnvironment), UUID.randomUUID());
     when(directoryProbe.requireDirectory(targetEnvironment, CWD)).thenReturn(cwdStamp);
-    String body =
-        "{\"sourceSessionId\":\"%s\",\"sourceThreadId\":\"%s\",\"turnEndEntryId\":\"%s\","
-                .formatted(sourceSession, sourceThread, turnEnd)
-            + "\"title\":\"Forked history\",\"environmentId\":\"%s\",\"cwd\":\"%s\"}"
-                .formatted(targetEnvironment, CWD);
+    String body = forkBody(sourceSession, sourceThread, turnEnd, targetEnvironment);
     // Source Environment access is not required for reading or copying the product history.
     requestFork(
             targetSpace,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -14,6 +14,34 @@ const release = readFileSync(`${root}/.github/workflows/daemon-release.yml`, 'ut
 const docker = readFileSync(`${root}/.github/workflows/docker-publish.yml`, 'utf8')
 const dockerJob = (id) => docker.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
 const daemonJob = (id) => daemonCi.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
+
+test('repository script tests include launchers and every script and mock test, but daemon CI stays scoped', () => {
+  const action = readFileSync(`${root}/.github/actions/repository-script-tests/action.yml`, 'utf8')
+  const local = 'bash scripts/dev/ci/test-scripts.sh'
+  const command = `${local} "$TEST_GLOBS"`
+  assert.match(action, /globs:\n[^\n]+\n    required: false/)
+  assert.match(action, /TEST_GLOBS: \$\{\{ inputs\.globs \}\}/)
+  assert.ok(action.includes(`run: ${command}\n`))
+  assert.doesNotMatch(dockerJob('repository_tests'), /globs:/)
+  const selected = (entry, globs = '') => {
+    // Capture the actual Node arguments without recursively running this test.
+    const result = spawnSync('bash', ['-c', `node() { printf '%s\\n' "$@"; }; export -f node; ${entry}`], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, TEST_GLOBS: globs },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const [flag, ...files] = result.stdout.trim().split('\n')
+    assert.equal(flag, '--test')
+    return files.sort()
+  }
+  const all = selected(local)
+  assert.deepEqual(selected(command), all)
+  assert.ok(all.includes('scripts/dev/tests/app-contracts.test.mjs'))
+  assert.deepEqual(all, globSync(['scripts/**/*.test.mjs', 'deploy/test/mock/**/*.test.mjs'], {
+    cwd: root, exclude: ['**/node_modules/**'],
+  }).sort())
+  const subset = daemonJob('quality').match(/globs: (.+)/)[1]
+  assert.deepEqual(selected(command, subset), globSync(subset.split(' '), { cwd: root }).sort())
+})
 
 test('Java jobs fall back to the newest Maven repository cache when any pom.xml changes', () => {
   // setup-java's own cache only hits the exact hash of every pom.xml, so each version bump started all Java jobs

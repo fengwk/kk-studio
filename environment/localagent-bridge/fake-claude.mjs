@@ -114,6 +114,15 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
   if (production) {
     assert.match(process.env.KK_IPC_ADDR, /^127\.0\.0\.1:\d+$/u);
     assert.match(sessionId ?? '', /^[0-9a-f-]{36}$/u);
+    if (existsSync('fixture-hold-exit')) {
+      const crash = setInterval(() => {
+        if (existsSync('fixture-crash')) {
+          unlinkSync('fixture-crash');
+          process.exit(73);
+        }
+      }, 20);
+      crash.unref();
+    }
     const authorizationFile = `fixture-cli-auth-${sessionId}.json`;
     writePrivateFile(
       authorizationFile,

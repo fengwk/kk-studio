@@ -69,6 +69,6 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 ## 目录与维护边界
 
 - `dev/`、`daemon/`、`ops/` 分别持有开发验证、Daemon 安装发布与数据库维护入口。
-- `dev/verify/<capability>/tests` 放对应脚本测试和资源；CI 发现 `scripts/*/tests` 与 `scripts/dev/verify/*/tests`。测试目录不是公开操作入口。
+- `dev/verify/<capability>/tests` 放对应脚本测试和资源；从仓库根目录运行 `bash scripts/dev/ci/test-scripts.sh`，与 CI 的 `repository_tests` 一样执行脚本和部署 mock 测试。测试目录不是公开操作入口。
 - [dev/lib](dev/lib/) 共享开发自动化实现；[ops/lib](ops/lib/) 共享数据库维护实现。同目录的 `cases`、`ui`、`fixtures`、`lib` 属于实现细节，不把它们单独承诺为用户命令。
 - 新增入口时维护这里的用途、前置条件与副作用；参数细节放入口帮助和对应操作文档，不在索引重复源码流程。

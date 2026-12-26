@@ -34,6 +34,7 @@ Daemon quality job 运行 `node scripts/dev/verify/repository/deadcode.mjs`，�
 | Client Web 检查 | `npm --prefix client/web run test` / `lint` / `lint:css` / `typecheck` / `typecheck:test` / `build` / `coverage` / `test:browser` |
 | 生成契约与能力门禁 | [`scripts/dev/verify/generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh)（刷新执行 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh)） |
 | 文档内容与离线导航 | `node scripts/dev/verify/repository/check.mjs`、`node scripts/dev/docs/build-html.mjs` |
+| 仓库脚本与部署 mock 测试 | `bash scripts/dev/ci/test-scripts.sh`（与 `repository_tests` 共用入口；本地需准备 Node 24、Go、JDK 21、Maven 和 PostgreSQL 17+ 客户端） |
 | HTML 生成脚本 | `node --test scripts/dev/verify/repository/tests/build-html.test.mjs` |
 | 敏感数据与版本 | `node scripts/dev/verify/repository/check-sensitive-data.mjs`、`node scripts/dev/verify/repository/check-version-alignment.mjs` |
 
@@ -145,7 +146,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 `main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、npm 依赖审计、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。`native-coverage` 在平台测试成功后合并 Go `internal/native` 覆盖率。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。`main` 发布只使用同一次运行、同一提交的已验证 JAR，`dev` 从源码构建；两者均发布 `linux/amd64` 镜像。
 
-[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时不构建发行归档。`quality` 任务在非 `main` 分支推送时运行仓库脚本测试，其中检查各 Action 是否固定到完整提交 SHA 并运行工作流验证测试。
+[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时不构建发行归档。`quality` 任务在非 `main` 分支推送时只运行 `globs` 指定的仓库脚本测试子集，其中检查各 Action 是否固定到完整提交 SHA 并运行工作流验证测试。
 
 本地验证脚本的报告写入被 gitignore 的 `reports/`（含 `reports/e2e/`、`reports/reliability/`、`reports/performance/`、`reports/supply-chain/` 与离线文档 `reports/docs/`）。
 

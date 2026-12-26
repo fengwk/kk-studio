@@ -17,8 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -70,14 +71,18 @@ public class SkillSourceReader implements SkillSource {
       throw DomainException.unavailable(
           "SKILL_SOURCE_BUSY", "too many skill repositories are being read at the same time");
     }
+    CompletableFuture<InetAddress[]> lookup = null;
     try {
       SkillSourceAddress address = SkillSourceAddress.parse(repository);
       String wantedBranch =
           branch == null || branch.isEmpty() ? null : SkillSourceAddress.requireBranch(branch);
       String accessToken = token == null || token.isEmpty() ? null : requireToken(token);
       long deadline = System.nanoTime() + timeout.toNanos();
+      lookup =
+          CompletableFuture.supplyAsync(
+              () -> resolve(address), Thread.ofVirtual().name("skill-source-dns")::start);
       SkillSourceGit.Remote remote =
-          new SkillSourceGit.Remote(address, resolve(address, deadline), accessToken);
+          new SkillSourceGit.Remote(address, awaitLookup(lookup, deadline), accessToken);
 
       Path workspace;
       try {
@@ -103,7 +108,12 @@ public class SkillSourceReader implements SkillSource {
       }
       return snapshot;
     } finally {
-      permits.release();
+      if (lookup == null) {
+        permits.release();
+      } else {
+        // 调用方超时或被中断时，系统 DNS 查询可能仍在运行。
+        lookup.whenComplete((addresses, error) -> permits.release());
+      }
     }
   }
 
@@ -125,11 +135,15 @@ public class SkillSourceReader implements SkillSource {
     return new Snapshot(repository, branch, commit, skills);
   }
 
-  private InetAddress[] resolve(SkillSourceAddress address, long deadline) {
-    // 系统 DNS 查询不可中断，放到虚拟线程以便调用方遵守期限与取消。
-    FutureTask<InetAddress[]> lookup =
-        new FutureTask<>(() -> destinations.resolve(URI.create(address.url())));
-    Thread.ofVirtual().name("skill-source-dns").start(lookup);
+  private InetAddress[] resolve(SkillSourceAddress address) {
+    try {
+      return destinations.resolve(URI.create(address.url()));
+    } catch (DestinationException | CompletionException error) {
+      throw new CompletionException(error);
+    }
+  }
+
+  private static InetAddress[] awaitLookup(CompletableFuture<InetAddress[]> lookup, long deadline) {
     try {
       return lookup.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
     } catch (InterruptedException error) {
