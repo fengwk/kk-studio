@@ -444,7 +444,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   })
 
-  test('catalog rows preview without writing draft; fill applies limits/abilities/pricing/variants only', async ({
+  test('catalog rows preview without writing draft; fill applies limits/abilities/pricing only', async ({
     page,
   }) => {
     const { calls, previewBodies } = await installFakeCatalogServer(page)
@@ -521,10 +521,10 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
       await expect(dialog.getByRole('checkbox', { name: 'IMAGE', exact: true })).toBeChecked()
       await readModelIdentity(dialog).then((current) => expect(current).toEqual(identity))
       await expect(dialog.getByRole('button', { name: '默认预设', exact: true })).toContainText(
-        'turbo',
+        'standard',
       )
-      await expect(dialog.getByLabel('预设 ID 1', { exact: true })).toHaveValue('turbo')
-      await expect(dialog.getByLabel('预设 ID 2', { exact: true })).toHaveValue('thinking')
+      await expect(dialog.getByLabel('预设 ID 1', { exact: true })).toHaveValue('standard')
+      await expect(dialog.getByLabel('预设 ID 2', { exact: true })).toHaveValue('fast')
       // 基础价格四项费率标签可见，零价/未定价仅在值上区分。
       await expect(baseRateInput(pricing, 'input')).toHaveValue('3')
       await expect(baseRateInput(pricing, 'output')).toHaveValue('15')

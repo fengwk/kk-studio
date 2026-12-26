@@ -143,7 +143,7 @@ export function PluginsTab() {
   if (pluginsQuery.isError) {
     return (
       <StateBlock
-        title={toUserFacingErrorMessage(pluginsQuery.error)}
+        title={toUserFacingErrorMessage(pluginsQuery.error, 'ai.common.resourceLoadFailed')}
         tone="danger"
         action={
           <Button

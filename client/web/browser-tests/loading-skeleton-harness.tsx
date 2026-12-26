@@ -11,6 +11,9 @@ import { CreateCard } from '@/shared/ui/feedback/CreateCard'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { ResourcePageLayout } from '@/shared/ui/cards/ResourcePageLayout'
+import { setLocale } from '@/shared/i18n'
+
+setLocale('zh-CN')
 
 /** 与骨架同宽的真实栅格：浏览器断言用它的首行列数作为期望值，而不是写死 6 或某个像素宽度。 */
 function RealGridProbe() {

@@ -63,7 +63,7 @@ export function ModelCatalogPicker({
       accept(page, epoch, append)
     } catch (cause) {
       if (epoch === requestEpoch.current) {
-        setError(toUserFacingErrorMessage(cause))
+        setError(toUserFacingErrorMessage(cause, 'ai.common.resourceLoadFailed'))
       }
     } finally {
       if (epoch === requestEpoch.current) {
@@ -93,7 +93,7 @@ export function ModelCatalogPicker({
       await agentService.refreshModelCatalog()
     } catch (cause) {
       if (epoch === requestEpoch.current) {
-        setError(toUserFacingErrorMessage(cause))
+        setError(toUserFacingErrorMessage(cause, 'ai.common.resourceLoadFailed'))
         setLoading(false)
       }
       return

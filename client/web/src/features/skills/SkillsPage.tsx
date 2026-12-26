@@ -50,7 +50,7 @@ export function SkillsPage() {
       const latest = requiredSkillRemovals(failure)
       setRemoval(latest && { repository, items: latest, changed: confirmed !== null })
       if (latest) return
-      setError(new Error(skillErrorMessage(failure)))
+      setError(new Error(skillErrorMessage(failure, 'ai.common.operationFailed')))
     } finally {
       setDeleting(null)
     }

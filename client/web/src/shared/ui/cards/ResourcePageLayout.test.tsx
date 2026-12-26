@@ -43,6 +43,25 @@ describe('ResourcePageLayout', () => {
     expect(screen.queryByTestId('resource-list')).not.toBeInTheDocument()
   })
 
+  it('falls back to the resource-load failure message for opaque read errors', () => {
+    setLocale('zh-CN')
+    const { rerender } = renderFrame({ error: new Error('opaque list failure') })
+    expect(screen.getByRole('alert')).toHaveTextContent('资源加载失败')
+
+    act(() => setLocale('en-US'))
+    rerender(
+      <ResourcePageLayout title="Models" total={1} matched={1}
+        search=""
+        onSearchChange={() => {}}
+        busy={false}
+        error={new Error('opaque list failure')}
+        mutationError={null}
+        content={<div data-testid="resource-list">resources</div>}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to load resources')
+  })
+
   it('offers a retry action for the page-level failure', async () => {
     const user = userEvent.setup()
     const onRetry = vi.fn()

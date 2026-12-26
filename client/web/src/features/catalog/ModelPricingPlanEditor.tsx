@@ -443,7 +443,7 @@ function PricingPreview({ value }: { value: ModelPricingDraft }) {
     let pricing
     try { pricing = normalizePricingDraft(value) }
     catch (cause) {
-      setError(cause instanceof DraftError ? cause.message : toUserFacingErrorMessage(cause))
+      setError(cause instanceof DraftError ? cause.message : toUserFacingErrorMessage(cause, 'ai.catalog.validation.saveForm'))
       return
     }
     controllerRef.current?.abort()
@@ -456,7 +456,7 @@ function PricingPreview({ value }: { value: ModelPricingDraft }) {
       }, controller.signal)
       if (!controller.signal.aborted) setResult(response)
     } catch (cause) {
-      if (!controller.signal.aborted) setError(toUserFacingErrorMessage(cause))
+      if (!controller.signal.aborted) setError(toUserFacingErrorMessage(cause, 'ai.common.operationFailed'))
     } finally {
       if (!controller.signal.aborted) setBusy(false)
     }

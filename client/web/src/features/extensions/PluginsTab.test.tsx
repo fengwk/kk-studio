@@ -363,6 +363,13 @@ describe('PluginsTab', () => {
     expect(await screen.findByText('MiniMax Mavis')).toBeInTheDocument()
   })
 
+  it('uses the resource-load fallback for opaque list read errors', async () => {
+    vi.mocked(client.listPlugins).mockRejectedValueOnce(new Error('opaque list error'))
+    renderTab()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('资源加载失败')
+  })
+
   it('shows warnings and error details for REFRESH_FAILED and REFRESH_UNCERTAIN', async () => {
     vi.mocked(client.listPlugins).mockResolvedValue([
       samplePlugin({

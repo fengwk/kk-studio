@@ -201,7 +201,7 @@ test.describe('Theme Loading Polish & ResourceCardSkeleton Browser Verification'
     await page.click('#toggle-console-error')
     await expect(container.locator('.resource-card-skeleton')).toHaveCount(0)
     await expect(container.locator('.state-block.danger')).toBeVisible()
-    await expect(container).toContainText('模拟资源加载错误')
+    await expect(container).toContainText('资源加载失败')
 
     await page.screenshot({ path: '../../reports/loading-skeleton/console-frame-states.png' })
   })

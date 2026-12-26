@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@/styles.css'
 import { ResourceEditorModal } from '@/features/catalog/AiConsoleResourceEditorModal'
 import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
@@ -200,5 +201,9 @@ export function CatalogEditorHarness() {
 
 const rootEl = document.getElementById('root')
 if (rootEl) {
-  createRoot(rootEl).render(<CatalogEditorHarness />)
+  createRoot(rootEl).render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CatalogEditorHarness />
+    </QueryClientProvider>,
+  )
 }

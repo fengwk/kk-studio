@@ -29,7 +29,7 @@ function mapError(error: unknown): ResourceFormValidationResult {
   if (error instanceof DraftError) {
     return { ok: false, message: error.message, fields: { [error.field]: error.message } }
   }
-  const message = toUserFacingErrorMessage(error)
+  const message = toUserFacingErrorMessage(error, 'ai.catalog.validation.saveForm')
   return { ok: false, message, fields: { general: message } }
 }
 

@@ -479,13 +479,13 @@ describe('ai-resource-form-validation', () => {
       // 标题伪装成别的分类也不影响判断：状态码才是事实。
       [new ApiError('Conflict', 500), /服务暂时异常/],
     ])('classifies api error %# by status/code', (error, expected) => {
-      expect(toUserFacingErrorMessage(error)).toMatch(expected)
+      expect(toUserFacingErrorMessage(error, 'ai.catalog.validation.saveForm')).toMatch(expected)
     })
 
-    // 测试意图：没有 status 的普通 Error 或字符串一律走统一兜底，不按文本冒充 HTTP 分类。
+    // 测试意图：没有 status 的普通 Error 或字符串一律走调用方指定的兜底，不按文本冒充 HTTP 分类。
     it('falls back to saveForm for non-ApiError values and plain status-like text', () => {
       for (const value of [new Error('401 Unauthorized'), new Error('409 Conflict'), undefined, 'opaque failure']) {
-        expect(toUserFacingErrorMessage(value)).toBe('保存失败，请检查表单后重试')
+        expect(toUserFacingErrorMessage(value, 'ai.catalog.validation.saveForm')).toBe('保存失败，请检查表单后重试')
       }
     })
 
@@ -552,6 +552,26 @@ describe('ai-resource-form-validation', () => {
         { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
         { modelDraft: model() },
       ).ok).toBe(true)
+    })
+
+    it('maps duplicate variant IDs to the variants field', () => {
+      const result = validate(
+        { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+        {
+          modelDraft: model({
+            defaultVariant: 'dup',
+            variants: [
+              { ...model().variants[0]!, draftId: 'v-1', id: 'dup' },
+              { ...model().variants[0]!, draftId: 'v-2', id: 'dup' },
+            ],
+          }),
+        },
+      )
+      expect(result).toEqual({
+        ok: false,
+        message: '预设 ID 不能重复',
+        fields: { variants: '预设 ID 不能重复' },
+      })
     })
 
     // 每个出错字段都用一次真实草稿输入触发，直接核对字段归属而非逐条复述文案。
@@ -736,7 +756,7 @@ describe('draft field validation regressions', () => {
 
   it('localizes structured duplicate conflicts and falls back for opaque local errors', () => {
     setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(new Error('config.limit.context must be a positive integer')))
+    expect(toUserFacingErrorMessage(new Error('config.limit.context must be a positive integer'), 'ai.catalog.validation.saveForm'))
       .toBe('保存失败，请检查表单后重试')
   })
 })

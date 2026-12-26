@@ -69,7 +69,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
   const mutationError = useMemo(
     () => {
       void locale
-      return rawMutationError ? new Error(toUserFacingErrorMessage(rawMutationError)) : null
+      return rawMutationError ? new Error(toUserFacingErrorMessage(rawMutationError, 'ai.catalog.validation.saveForm')) : null
     },
     [locale, rawMutationError],
   )

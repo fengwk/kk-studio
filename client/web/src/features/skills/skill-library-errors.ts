@@ -21,9 +21,9 @@ function skillErrorKey(error: unknown): string {
   return error instanceof ApiError ? (error.reason ?? error.code ?? '').toUpperCase() : ''
 }
 
-export function skillErrorMessage(error: unknown): string {
+export function skillErrorMessage(error: unknown, fallbackKey: TranslationKey): string {
   const key = REASON_KEYS[skillErrorKey(error)]
-  return key ? translate(key) : apiErrorDetail(error) ?? toUserFacingErrorMessage(error)
+  return key ? translate(key) : apiErrorDetail(error) ?? toUserFacingErrorMessage(error, fallbackKey)
 }
 
 /** 预览所依据的提交或仓库版本已经过期。 */

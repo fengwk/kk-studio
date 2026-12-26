@@ -104,12 +104,6 @@ async function serverTab(name: string) {
   return await screen.findByRole('link', { name })
 }
 
-// 服务端 environment 页签按 labelKey 显示「环境」，与个人「环境」入口同名，按目标路由区分。
-async function environmentServerTab() {
-  await waitFor(() => expect(document.querySelector('a[href="/settings/environment"]')).not.toBeNull())
-  return document.querySelector('a[href="/settings/environment"]') as HTMLElement
-}
-
 describe('SettingsRoute server editor', () => {
   // 完整 CAS mock 验证全局代理保存和清空不丢失其他设置。
   it('edits and clears the global proxy while preserving every other section', async () => {
@@ -578,7 +572,7 @@ describe('SettingsRoute server editor', () => {
     mocks.get.mockImplementation(backend.get)
     const { queryClient } = renderSettings()
 
-    await userEvent.click(await environmentServerTab())
+    await userEvent.click(await serverTab('环境默认值'))
     const field = await screen.findByLabelText('心跳超时（毫秒）')
     await userEvent.clear(field)
     await userEvent.type(field, '99999999')
@@ -603,7 +597,7 @@ describe('SettingsRoute server editor', () => {
     mocks.get.mockImplementation(backend.get)
     renderSettings()
 
-    await userEvent.click(await environmentServerTab())
+    await userEvent.click(await serverTab('环境默认值'))
     const field = await screen.findByLabelText('心跳超时（毫秒）')
     await userEvent.clear(field)
 

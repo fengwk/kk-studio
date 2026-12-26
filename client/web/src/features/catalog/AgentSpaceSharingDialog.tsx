@@ -74,7 +74,7 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
       {retry && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button variant="secondary" size="compact" onClick={retry}>{t('shared.retry')}</Button>} />}
       {write.isError && <FieldError role="alert">{isConflictReason(write.error, 'ASSET_UNAVAILABLE')
-        ? t('chatSpace.unavailable') : toUserFacingErrorMessage(write.error)}</FieldError>}
+        ? t('chatSpace.unavailable') : toUserFacingErrorMessage(write.error, 'ai.common.operationFailed')}</FieldError>}
     </div>
     <div className="modal-footer">
       <Button variant="secondary" data-autofocus onClick={onClose} disabled={write.isPending}>{t('shared.cancel')}</Button>

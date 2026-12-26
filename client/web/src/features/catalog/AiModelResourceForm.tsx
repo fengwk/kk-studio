@@ -71,7 +71,7 @@ export function ModelForm({
     void getModelCapabilities(providerName, modelId, controller.signal).then((capabilities) => {
       if (!controller.signal.aborted) setResult({ key: requestKey, capabilities })
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setResult({ key: requestKey, error: toUserFacingErrorMessage(error) })
+      if (!controller.signal.aborted) setResult({ key: requestKey, error: toUserFacingErrorMessage(error, 'ai.common.resourceLoadFailed') })
     })
     return () => controller.abort()
   }, [requestKey, providerName, modelId])

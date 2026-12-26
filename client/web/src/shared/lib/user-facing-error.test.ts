@@ -52,9 +52,9 @@ describe('toUserFacingErrorMessage', () => {
     ],
   ])('classifies %# by status in zh-CN and en-US', (error, zh, en) => {
     setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(error)).toBe(zh)
+    expect(toUserFacingErrorMessage(error, 'ai.catalog.validation.saveForm')).toBe(zh)
     setLocale('en-US')
-    expect(toUserFacingErrorMessage(error)).toBe(en)
+    expect(toUserFacingErrorMessage(error, 'ai.catalog.validation.saveForm')).toBe(en)
   })
 
   // 测试意图：重名冲突按 code='duplicate' 与后端真实 detail 前缀区分资源种类。
@@ -64,38 +64,48 @@ describe('toUserFacingErrorMessage', () => {
     ['Agent name already exists', 'Agent 名称已存在，请换一个名称'],
   ])('localizes duplicate detail %s', (detail, zh) => {
     setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(new ApiError('Conflict', 409, 'duplicate', undefined, undefined, detail))).toBe(zh)
+    expect(toUserFacingErrorMessage(new ApiError('Conflict', 409, 'duplicate', undefined, undefined, detail), 'ai.catalog.validation.saveForm')).toBe(zh)
   })
 
   // 测试意图：后端真实存在的工具重名 detail（无 reason）命中冲突文案；同样文本的普通 Error 不冒充后端。
   it('localizes the real backend tools-duplicate detail only for ApiError', () => {
     setLocale('zh-CN')
     const detail = 'agent config tools must not contain duplicates: search'
-    expect(toUserFacingErrorMessage(new ApiError('Bad Request', 400, 'validation', undefined, undefined, detail)))
+    const apiError = new ApiError('Bad Request', 400, 'validation', undefined, undefined, detail)
+    expect(toUserFacingErrorMessage(apiError, 'ai.catalog.validation.saveForm'))
       .toBe('工具名称冲突，请检查勾选项')
-    expect(toUserFacingErrorMessage(new Error(detail))).toBe('保存失败，请检查表单后重试')
-    expect(toUserFacingErrorMessage(new Error('skills are unavailable'))).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage(new Error(detail), 'ai.catalog.validation.saveForm')).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage(new Error('skills are unavailable'), 'ai.catalog.validation.saveForm')).toBe('保存失败，请检查表单后重试')
+
+    setLocale('en-US')
+    expect(toUserFacingErrorMessage(apiError, 'ai.catalog.validation.saveForm'))
+      .toBe('Tool names conflict. Check the selected items.')
+    expect(toUserFacingErrorMessage(new Error(detail), 'ai.catalog.validation.saveForm'))
+      .toBe('Save failed. Check the form and try again.')
   })
 
-  // 测试意图：未单独分类的 4xx 直接展示后端去敏 detail，无 detail 时用统一兜底文案。
-  it('shows backend detail verbatim for unmapped 4xx and falls back when there is no detail', () => {
+  // 测试意图：未单独分类的 4xx 直接展示后端去敏 detail，无 detail 时使用调用方指定的兜底文案。
+  it('shows backend detail verbatim for unmapped 4xx and uses the caller fallback when there is no detail', () => {
     setLocale('zh-CN')
     const validation = new ApiError(
       'Bad Request', 400, 'validation', undefined, undefined,
       'invalid agent model: config.limit.context must be a positive integer',
     )
-    expect(toUserFacingErrorMessage(validation)).toBe('invalid agent model: config.limit.context must be a positive integer')
-    expect(toUserFacingErrorMessage(new ApiError('Bad Request', 400, 'validation'))).toBe('保存失败，请检查表单后重试')
-    expect(toUserFacingErrorMessage(undefined)).toBe('保存失败，请检查表单后重试')
-    expect(toUserFacingErrorMessage('plain string')).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage(validation, 'ai.catalog.validation.saveForm')).toBe('invalid agent model: config.limit.context must be a positive integer')
+    expect(toUserFacingErrorMessage(new ApiError('Bad Request', 400, 'validation'), 'ai.catalog.validation.saveForm')).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage(undefined, 'ai.catalog.validation.saveForm')).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage('plain string', 'ai.common.resourceLoadFailed')).toBe('资源加载失败')
+    setLocale('en-US')
+    expect(toUserFacingErrorMessage(new Error('opaque'), 'ai.common.resourceLoadFailed')).toBe('Failed to load resources')
   })
 
   // 测试意图：传输层没有 status，用 client 生成的稳定 code 识别，标题文本不参与。
   it('classifies transport failures by code', () => {
+    setLocale('zh-CN')
     expect(
-      toUserFacingErrorMessage(new ApiError('Failed to fetch', undefined, 'network_error')),
+      toUserFacingErrorMessage(new ApiError('Failed to fetch', undefined, 'network_error'), 'ai.common.resourceLoadFailed'),
     ).toBe('网络异常，请稍后重试')
-    expect(toUserFacingErrorMessage(new ApiError('Request timeout', undefined, 'timeout'))).toBe(
+    expect(toUserFacingErrorMessage(new ApiError('Request timeout', undefined, 'timeout'), 'ai.common.resourceLoadFailed')).toBe(
       '网络异常，请稍后重试',
     )
   })

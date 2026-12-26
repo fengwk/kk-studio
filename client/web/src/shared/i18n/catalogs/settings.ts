@@ -535,8 +535,8 @@ export const settingsCatalog = {
     'zh-CN': '工具与权限',
   },
   'settings.tabs.environment': {
-    'en-US': 'Environment',
-    'zh-CN': '环境',
+    'en-US': 'Environment defaults',
+    'zh-CN': '环境默认值',
   },
   'settings.tabs.backendNetwork': {
     'en-US': 'Backend Network',

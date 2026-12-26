@@ -49,7 +49,7 @@ export function ResourcePageLayout({
         {busy && <ResourceCardSkeleton label={t('ai.common.loadingResources')} />}
         {Boolean(error) && (
           <StateBlock
-            title={toUserFacingErrorMessage(error)}
+            title={toUserFacingErrorMessage(error, 'ai.common.resourceLoadFailed')}
             tone="danger"
             action={
               onRetry ? (

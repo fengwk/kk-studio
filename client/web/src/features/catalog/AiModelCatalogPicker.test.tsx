@@ -258,7 +258,7 @@ describe('ModelCatalogPicker request fencing', () => {
 
     // 首页失败时错误可见，但 alpha 的游标必须已经作废：不会再被拼到 beta 上。
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'beta' } })
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('资源加载失败')
     expect(screen.queryByRole('button', { name: '加载更多' })).not.toBeInTheDocument()
     expect(agentService.listModelCatalog).toHaveBeenCalledTimes(3)
     expect(agentService.listModelCatalog).not.toHaveBeenCalledWith('beta', 'cursor-alpha', 20)

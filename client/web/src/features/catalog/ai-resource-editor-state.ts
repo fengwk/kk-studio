@@ -121,7 +121,7 @@ export function useResourceDeleteConfirm() {
 
   /** 失败只属于当前弹窗：重试或关闭后不再保留。 */
   function failDelete(error: unknown) {
-    const message = (isConflictError(error) ? apiErrorDetail(error) : null) ?? toUserFacingErrorMessage(error)
+    const message = (isConflictError(error) ? apiErrorDetail(error) : null) ?? toUserFacingErrorMessage(error, 'ai.common.operationFailed')
     setDeleteConfirm((modal) => modal ? { ...modal, error: message } : null)
   }
 

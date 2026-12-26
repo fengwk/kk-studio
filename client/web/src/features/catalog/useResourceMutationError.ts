@@ -19,6 +19,6 @@ export function useResourceMutationError(options: {
     if (!modal || !mutationError) {
       return
     }
-    showFailure(toUserFacingErrorMessage(mutationError))
+    showFailure(toUserFacingErrorMessage(mutationError, 'ai.catalog.validation.saveForm'))
   }, [modal, mutationError, locale, showFailure])
 }

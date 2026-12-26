@@ -118,7 +118,7 @@ describe('SettingsRoute general tab', () => {
     await tabByName('后端网络')
     expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.textContent)).toEqual([
       '偏好', 'Agent', '模型', '提供商', '技能', '环境', '插件', '同步',
-      '常规', '用户', 'AI 运行时', '工具与权限', '环境', '后端网络', '存储与媒体', '网络穿透', '高级',
+      '常规', '用户', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级',
     ])
   })
 

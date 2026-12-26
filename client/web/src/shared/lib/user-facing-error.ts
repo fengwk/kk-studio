@@ -52,10 +52,10 @@ export function apiErrorCategoryKey(error: unknown): TranslationKey | null {
 }
 
 /**
- * 将失败转成用户可读文案：HTTP 分类优先，其次后端 detail，最后兜底文案。
+ * 将失败转成用户可读文案：HTTP 分类优先，其次后端 detail，最后使用调用方提供的兜底文案。
  * 本地表单校验错误（DraftError）自带最终文案，由表单直接读取，不经此函数推断。
  */
-export function toUserFacingErrorMessage(error: unknown): string {
+export function toUserFacingErrorMessage(error: unknown, fallbackKey: TranslationKey): string {
   if (error instanceof ApiError) {
     // DomainException.duplicate 的 code 恒为 'duplicate'、reason 为空，资源种类只在 detail 中区分：
     // ModelService "model name already exists: ..."，ProviderService "provider name already exists: ..."，
@@ -83,5 +83,5 @@ export function toUserFacingErrorMessage(error: unknown): string {
     return translate(categoryKey)
   }
   const detail = apiErrorDetail(error)?.trim()
-  return detail || translate('ai.catalog.validation.saveForm')
+  return detail || translate(fallbackKey)
 }

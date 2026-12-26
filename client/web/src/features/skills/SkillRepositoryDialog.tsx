@@ -110,7 +110,7 @@ export function SkillRepositoryDialog({ repository, title, autoPreview = false, 
         .map(skill => skill.path)))
     } catch (failure) {
       if (controller.signal.aborted) return
-      setError(skillErrorMessage(failure))
+      setError(skillErrorMessage(failure, 'ai.common.resourceLoadFailed'))
     }
     setPending(null)
   }
@@ -139,7 +139,7 @@ export function SkillRepositoryDialog({ repository, title, autoPreview = false, 
       const latest = requiredSkillRemovals(failure)
       setRemoval(latest && { items: latest, changed: true })
       if (!latest) {
-        setError(skillErrorMessage(failure))
+        setError(skillErrorMessage(failure, 'ai.catalog.validation.saveForm'))
         if (isStalePreviewError(failure)) setPreview(null)
       }
       setPending(null)
