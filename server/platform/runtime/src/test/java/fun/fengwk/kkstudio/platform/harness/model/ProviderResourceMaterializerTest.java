@@ -52,7 +52,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Provider attempt 的 Resource 物化契约：只有用户普通内容与 TOOL 结果内容中的、model 与协议 同时支持的媒体才内联为
+ * Provider attempt 的 Resource 物化契约：只有用户普通内容与 TOOL 结果内容中的、model 与协议同时支持的媒体才内联为
  * Base64；其余一律确定性文本回退，且任何路径都不产生 URL、不读取未授权内容。
  *
  * <p>测试意图涵盖：四类媒体块与模态/能力交集、DOCUMENT 仅 PDF、SYSTEM/ASSISTANT 与非支持媒体类型的免读取回退、缺失或转 DELETING 的 Blob

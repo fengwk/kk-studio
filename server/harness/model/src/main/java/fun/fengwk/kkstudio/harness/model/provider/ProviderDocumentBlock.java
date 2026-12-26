@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.harness.model.provider;
 
-/** 文档内容；source 保存 URI（包括合法 data URI），由 Provider adapter 按 URI 解释。 */
+/** 文档内容；source 保存 URI（包括合法 data URI），由协议编码器按 URI 解释。 */
 public record ProviderDocumentBlock(String mediaType, String source)
     implements ProviderContentBlock {
 

@@ -37,7 +37,6 @@ final class TurnModelSelectionResolver {
       AgentAccessQuery access) {
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
     this.groupConfigCodec = Objects.requireNonNull(groupConfigCodec, "groupConfigCodec");
-
     this.access = Objects.requireNonNull(access, "access");
   }
 
@@ -143,7 +142,6 @@ final class TurnModelSelectionResolver {
 
   private MemberRuntime member(UUID ownerUserId, GroupMemberReference reference) {
     ProviderType providerType = providerType(reference.providerType());
-
     ParsedAgentModelConfig parsed = parseModel(reference.config());
     String variantName = reference.variant();
     ModelVariant variant = findVariant(parsed, variantName);
@@ -190,13 +188,6 @@ final class TurnModelSelectionResolver {
         .filter(variant -> variant.id().equals(name))
         .findFirst()
         .orElse(null);
-  }
-
-  private static <T> T require(T value, String message) {
-    if (value == null) {
-      throw TurnRejection.of(message);
-    }
-    return value;
   }
 
   private static String messageOrClass(RuntimeException error) {

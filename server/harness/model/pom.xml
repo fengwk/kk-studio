@@ -85,7 +85,7 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicStreamAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicErrorMapper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicModelProvider</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.SseModelProviderFactory</include>
+                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicWireBlock</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicUsageAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicContentBlocks</include>

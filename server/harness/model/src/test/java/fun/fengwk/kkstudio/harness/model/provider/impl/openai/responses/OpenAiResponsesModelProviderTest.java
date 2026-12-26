@@ -71,7 +71,7 @@ class OpenAiResponsesModelProviderTest {
     void execute(HttpRequest request, Frames frames) throws Exception;
   }
 
-  /** 在调用线程上逐帧驱动适配器：onEvent 交付一帧，onFailure 以传输失败结束，onComplete 无动作（返回即流结束）。 */
+  /** 在调用线程上逐帧驱动协议实现：onEvent 交付一帧，onFailure 以传输失败结束，onComplete 无动作（返回即流结束）。 */
   private record Frames(Predicate<ServerSentEvent> sink) {
     void onEvent(ServerSentEvent event) {
       sink.test(event);

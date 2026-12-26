@@ -252,7 +252,7 @@ class DatabaseProviderResolutionServiceTest {
     assertInstanceOf(ProviderTextBlock.class, effectiveResult.contents().get(1));
     assertTrue(
         effectiveResult.contents().stream().noneMatch(ProviderResourceBlock.class::isInstance),
-        "effectiveRequest must not expose nested ProviderResourceBlock to the factory");
+        "effectiveRequest must not expose nested ProviderResourceBlock to the provider");
   }
 
   /** Resource conversion preserves assistant block metadata unchanged for every provider format. */
@@ -419,7 +419,7 @@ class DatabaseProviderResolutionServiceTest {
 
   // ---------- 协议内联媒体能力 ----------
 
-  /** 意图：resolve 必须把当前协议 声明的内联媒体能力传入物化边界，让模型模态与位置能力共同决定是否内联；否则资源 只能在文本回退与媒体块之间做出与协议无关的错误选择。 */
+  /** 意图：resolve 必须把当前协议声明的内联媒体能力传入物化边界，让模型模态与位置能力共同决定是否内联；否则资源 只能在文本回退与媒体块之间做出与协议无关的错误选择。 */
   @Test
   void resolveMaterializesUserResourceUsingProtocolMediaCapabilities() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
@@ -530,7 +530,7 @@ class DatabaseProviderResolutionServiceTest {
   }
 
   /**
-   * 意图：media 投影只由冻结请求的模型模态决定；冻结模型未声明 IMAGE 时，即使当前协议 声明了 USER IMAGE 能力也不得内联，
+   * 意图：media 投影只由冻结请求的模型模态决定；冻结模型未声明 IMAGE 时，即使当前协议声明了 USER IMAGE 能力也不得内联，
    * 必须在读取任何存储内容之前显式失败（不使用任何实时模型能力）。
    */
   @Test

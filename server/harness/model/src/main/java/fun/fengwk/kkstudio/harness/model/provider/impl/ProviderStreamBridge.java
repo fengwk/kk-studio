@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  * 各协议 ModelProvider 共用的流式生命周期桥接器。
  *
  * <p>一次调用的所有回调都在同一个调用线程上顺序发生，因此本类不需要任何锁：它只收口 terminal-once（complete / error 至多一次且之后不派发任何回调）以及
- * handler 失败封口。它位于 provider 根包而非某个协议子包，因此对子包中的适配器与累积器可见 ——这是仅供模块内部复用的协议适配基础组件，不是对外扩展点，协议差异不得写进本类。
+ * handler 失败封口。它位于 provider 根包而非某个协议子包，因此对子包中的协议实现与累积器可见 ——这是仅供模块内部复用的协议适配基础组件，不是对外扩展点，协议差异不得写进本类。
  */
 public final class ProviderStreamBridge {
 

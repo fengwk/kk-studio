@@ -21,7 +21,7 @@ import java.util.Objects;
  * found。Provider 与 Model owner 不一致时拒绝解析。
  *
  * <p>持久 request 中已有的 cache control（retention 与 session key）在规划期冻结，执行期原样沿用，不按当前 {@code provider}
- * 行重新规范化；具体到各协议的 cache 参数映射由协议编码器 完成。
+ * 行重新规范化；具体到各协议的 cache 参数映射由协议编码器完成。
  */
 @Component
 public final class DatabaseProviderResolutionService implements ProviderResolutionService {

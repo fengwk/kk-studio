@@ -200,7 +200,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     return modelId;
   }
 
-  /** 记录每次 factory.create / adapter.create 收到的连接事实，证明解析使用当前行与当前 factory。 */
+  /** 记录工厂收到的连接配置，验证每次解析使用当前行。 */
   private static final class CapturingFactory implements ModelProviderFactory {
 
     private String credential;

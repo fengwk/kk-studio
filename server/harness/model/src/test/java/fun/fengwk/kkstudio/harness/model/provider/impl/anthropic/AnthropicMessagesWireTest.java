@@ -204,7 +204,7 @@ class AnthropicMessagesWireTest {
     assertEquals(GenerationStopReason.COMPLETE, handler.completion.get().response().stopReason());
   }
 
-  /** 验证当没有提供 API Key 时适配器发送请求时不包含认证请求头，且服务端鉴权失败时正确映射为 AUTHENTICATION 错误。 */
+  /** 验证当没有提供 API Key 时协议实现发送请求时不包含认证请求头，且服务端鉴权失败时正确映射为 AUTHENTICATION 错误。 */
   @Test
   void should_omit_auth_headers_and_map_server_authentication_failure_when_credential_absent()
       throws Exception {

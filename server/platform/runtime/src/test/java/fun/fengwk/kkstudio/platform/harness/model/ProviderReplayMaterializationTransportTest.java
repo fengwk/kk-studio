@@ -165,7 +165,7 @@ class ProviderReplayMaterializationTransportTest {
   void secondTurnWireRequestKeepsReasoningContentAfterResourceMaterialization() throws Exception {
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(activeTextBlob());
-    // 该回归只使用文本 Resource：内联能力保持 NONE，wire 上仍是确定性文本回退，与内联媒体能力无关。
+    // 该回归只使用文本 Resource：内联能力为空，wire 上仍是确定性文本回退，与内联媒体能力无关。
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(
             blobManager,
