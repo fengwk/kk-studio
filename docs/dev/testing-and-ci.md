@@ -59,11 +59,11 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   -DforkCount=2 -Dsurefire.runOrder=alphabetical -Dkk-studio.it.ide.lease-expiry=true \
   -Dkk-studio.it.ide.node=<abs-node-24> \
   -Dkk-studio.it.ide.code-server-release=<abs-code-server-dir> \
-  [-Dkk-studio.it.ide.playwright-module=<abs-playwright>] \
+  -Dkk-studio.it.ide.playwright-module=<abs-playwright> \
   [-Dkk-studio.it.ide.studio-ui=true] [-Dkk-studio.it.ide.studio-ui.lan-ipv4=<lan-ip>]
 ```
 
-[`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 还要求 `lease-expiry=true`，实际等待 10 分钟租约到期，检查本机草稿备份、旧 Cookie 失效和旧视图恢复被拒。生产互操作脚本仅在 IDE 验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每条测试会重建数据库 Schema，同一 JVM 内不得并发执行测试方法。
+[`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 需要 Playwright 和 `kk-studio.it.ide.lease-expiry=true`。它等待 10 分钟租约实际到期，再检查草稿备份、旧 Cookie 失效和旧视图恢复被拒。生产互操作脚本仅在 IDE 验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每个 JVM 使用独立的 PostgreSQL 容器；同一 JVM 内的用例会重建共享 Schema，因此按顺序运行。
 
 启用 `studio-ui=true` 前须先运行 `scripts/dev/package-distribution.sh` 构建前端并将 `server/web/target/classes/static/` 复制到 `server/web/target/test-classes/static/`。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
 
