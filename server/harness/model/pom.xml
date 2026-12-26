@@ -85,7 +85,7 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicStreamAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicErrorMapper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicModelProvider</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter</include>
+                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.SseModelProviderFactory</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicWireBlock</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicUsageAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicContentBlocks</include>
@@ -104,7 +104,6 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiStreamAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiErrorMapper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiModelProvider</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiContentEncoder</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiAssistantReplay</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiAssistantReplay.ReplayPayloadSummary</include>
@@ -122,7 +121,6 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatStreamAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatErrorMapper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatModelProvider</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatUserMessageEncoder</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatAssistantMessageEncoder</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatAssistantReplayEncoder</include>
@@ -137,7 +135,6 @@
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesStreamAccumulator</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesErrorMapper</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesModelProvider</include>
-                                        <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesInputEncoder</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesReplayEncoder</include>
                                         <include>fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesReplayValidator</include>

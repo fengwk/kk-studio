@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -37,6 +38,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -157,8 +159,7 @@ class AnthropicModelProviderIntegrationTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "sk-ant-test-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "sk-ant-test-key");
 
     ProviderRequest request =
         new ProviderRequest(
@@ -224,8 +225,7 @@ class AnthropicModelProviderIntegrationTest {
             ProviderType.ANTHROPIC,
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
-    AnthropicModelProvider provider =
-        (AnthropicModelProvider) new AnthropicProviderAdapter(transport, null).create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, null);
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
@@ -282,8 +282,7 @@ class AnthropicModelProviderIntegrationTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "invalid-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "invalid-key");
 
     ProviderRequest request =
         new ProviderRequest(
@@ -360,8 +359,7 @@ class AnthropicModelProviderIntegrationTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "test-key");
 
     ProviderRequest request =
         new ProviderRequest(
@@ -416,8 +414,7 @@ class AnthropicModelProviderIntegrationTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "test-key");
     assertTrue(modelProvider.toString().contains("AnthropicModelProvider"));
 
     // 传入非法工具 schema 触发 encode 阶段失败
@@ -484,8 +481,7 @@ class AnthropicModelProviderIntegrationTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicModelProvider modelProvider =
-        (AnthropicModelProvider) new AnthropicProviderAdapter(transport, null).create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, null);
 
     ProviderRequest request =
         new ProviderRequest(
@@ -545,8 +541,7 @@ class AnthropicModelProviderIntegrationTest {
             ProviderType.ANTHROPIC,
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
-    AnthropicModelProvider provider =
-        (AnthropicModelProvider) new AnthropicProviderAdapter(transport, null).create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, null);
     ModelDescriptor model =
         new ModelDescriptor(
             "anthropic-cache",
@@ -631,8 +626,8 @@ class AnthropicModelProviderIntegrationTest {
     assertEquals(roundTwo.get(1).path("content"), roundThree.get(1).path("content"));
   }
 
-  private static ProviderCompletion complete(
-      AnthropicModelProvider provider, ProviderRequest request) throws InterruptedException {
+  private static ProviderCompletion complete(ModelProvider provider, ProviderRequest request)
+      throws InterruptedException {
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
     provider.stream(request, recordingHandler);
     assertTrue(recordingHandler.errors().isEmpty());
@@ -646,5 +641,10 @@ class AnthropicModelProviderIntegrationTest {
       count += markerCount(child);
     }
     return count;
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

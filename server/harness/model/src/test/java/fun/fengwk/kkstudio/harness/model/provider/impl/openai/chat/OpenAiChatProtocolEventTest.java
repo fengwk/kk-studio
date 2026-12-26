@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -336,7 +337,7 @@ class OpenAiChatProtocolEventTest {
   }
 
   private ModelProvider provider() {
-    return new OpenAiChatProviderAdapter(transport, "test-key").create(descriptor);
+    return new SseModelProviderFactory(transport).create(descriptor, "test-key");
   }
 
   private ProviderRequest request() {

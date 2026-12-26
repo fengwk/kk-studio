@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -135,8 +136,7 @@ class OpenAiChatStreamingDecoderTest {
           }
         });
 
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "test-key");
-    ModelProvider provider = adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "test-key");
 
     ProviderRequest request =
         new ProviderRequest(
@@ -192,8 +192,7 @@ class OpenAiChatStreamingDecoderTest {
           }
         });
 
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "test-key");
-    ModelProvider provider = adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "test-key");
 
     ProviderRequest request =
         new ProviderRequest(
@@ -243,8 +242,7 @@ class OpenAiChatStreamingDecoderTest {
           }
         });
 
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "test-api-key");
-    ModelProvider provider = adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "test-api-key");
 
     ProviderRequest request =
         new ProviderRequest(
@@ -266,5 +264,10 @@ class OpenAiChatStreamingDecoderTest {
         GenerationStopReason.COMPLETE,
         recordingHandler.completions().get(0).response().stopReason());
     assertEquals(2, recordingHandler.events().size());
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

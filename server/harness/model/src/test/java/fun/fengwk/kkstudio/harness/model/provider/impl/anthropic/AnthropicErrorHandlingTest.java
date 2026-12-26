@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -213,8 +215,7 @@ class AnthropicErrorHandlingTest {
             "http://127.0.0.1:" + port + "/v1",
             timeoutPolicy);
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "dummy-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "dummy-key");
 
     ProviderRequest request = createTestRequest("anthropic-timeout-test", "claude-3-5-sonnet");
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
@@ -282,8 +283,7 @@ class AnthropicErrorHandlingTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "test-key");
 
     ProviderRequest request = createTestRequest("anthropic-stream-err", "claude-3-5-sonnet");
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
@@ -338,8 +338,7 @@ class AnthropicErrorHandlingTest {
             "http://127.0.0.1:" + port + "/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-key");
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, "test-key");
 
     ProviderRequest request = createTestRequest("anthropic-http-err", "claude-3-5-sonnet");
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
@@ -419,5 +418,10 @@ class AnthropicErrorHandlingTest {
                 ProviderMessageRole.USER, List.of(new ProviderTextBlock("Test ping")))),
         List.of(),
         ProviderCacheControl.none());
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

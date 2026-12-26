@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -44,6 +45,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -543,8 +545,9 @@ class AnthropicStreamingDecoderTest {
     // 2. 正常端到端请求校验
     String cleanBaseUrl = "http://127.0.0.1:" + port + "/custom/v1";
     ProviderDescriptor descriptor = sampleDescriptor(cleanBaseUrl);
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-api-key");
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+
+    ModelProvider provider =
+        new SseModelProviderFactory(transport).create(descriptor, "test-api-key");
 
     ProviderRequest request = sampleRequest();
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();

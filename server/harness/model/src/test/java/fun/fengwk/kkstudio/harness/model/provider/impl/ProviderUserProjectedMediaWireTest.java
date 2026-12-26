@@ -72,8 +72,8 @@ class ProviderUserProjectedMediaWireTest {
   /**
    * 可被平台投影为追加 USER 消息的 (协议, 模态) 组合：TOOL 位置不支持、USER 位置支持，且模型声明该模态。
    *
-   * <p>与各 adapter 的 {@code ProviderMediaCapabilities} 矩阵一致：OpenAI Chat 的用户位置支持
-   * IMAGE/AUDIO/DOCUMENT， Gemini 的用户位置支持 AUDIO/VIDEO（其 IMAGE/DOCUMENT 走原生 TOOL 位置，不在本表）。
+   * <p>与各协议的 {@code ProviderMediaCapabilities} 矩阵一致：OpenAI Chat 的用户位置支持 IMAGE/AUDIO/DOCUMENT，
+   * Gemini 的用户位置支持 AUDIO/VIDEO（其 IMAGE/DOCUMENT 走原生 TOOL 位置，不在本表）。
    */
   private static Stream<Arguments> projectedCases() {
     return Stream.of(

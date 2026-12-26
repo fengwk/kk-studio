@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
@@ -38,7 +39,6 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -56,8 +56,6 @@ import java.util.concurrent.atomic.AtomicReference;
  * normalized 可观测面。
  */
 class AnthropicProtocolEventTest {
-
-  private static final String MESSAGES_URI = "https://api.anthropic.com/v1/messages";
 
   private HttpClient client;
   private ExecutorService exec;
@@ -246,8 +244,9 @@ class AnthropicProtocolEventTest {
               new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
       RecordingHandler handler = new RecordingHandler();
       HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
-      AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "key");
-      adapter.create(localDescriptor).stream(request, handler);
+
+      new SseModelProviderFactory(transport)
+          .create(localDescriptor, "key").stream(request, handler);
 
       assertEquals(
           List.of(
@@ -347,8 +346,7 @@ class AnthropicProtocolEventTest {
 
   /** 以脚本化 transport 按序交付 {@code frames} 后结束流。 */
   private void stream(RecordingHandler handler, ServerSentEvent... frames) {
-    new AnthropicModelProvider(
-            ScriptedSseTransport.events(frames), descriptor, "key", URI.create(MESSAGES_URI))
+    new AnthropicModelProvider(ScriptedSseTransport.events(frames), descriptor, "key")
         .stream(request, handler);
   }
 

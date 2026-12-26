@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -155,9 +156,7 @@ class OpenAiResponsesStreamingDecoderTest {
           }
         });
 
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(transport, "sk-test");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "sk-test");
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
     provider.stream(createRequest(), recordingHandler);
 
@@ -254,8 +253,7 @@ class OpenAiResponsesStreamingDecoderTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor();
-    ModelProvider provider =
-        new OpenAiResponsesProviderAdapter(transport, "sk-test").create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "sk-test");
 
     String sessionKey = "33333333-3333-3333-3333-333333333333";
     ProviderCacheControl cacheControl =
@@ -394,5 +392,10 @@ class OpenAiResponsesStreamingDecoderTest {
     assertEquals("reasoning", input3.get(6).path("type").asString(""));
     assertEquals("function_call", input3.get(7).path("type").asString(""));
     assertToolResultItem(input3.get(8), "call_round2_1", t3Text);
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

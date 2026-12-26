@@ -20,9 +20,9 @@
  *   <li>{@link fun.fengwk.kkstudio.harness.model.cache}: prompt-cache 的 policy、capability、
  *       mode、retention 与 provider control 值对象。Policy/capability 由调用方显式传入且永不持久化； 只有最终派生的 {@code
  *       ProviderCacheControl} 随请求保存。
- *   <li>{@link fun.fengwk.kkstudio.harness.model.provider}：所有 SDK adapter 必须使用的 Provider
- *       request、response、message、content-block、stream 与 exception 契约。具体 Provider SDK adapter 实现位于
- *       同模块的 {@code fun.fengwk.kkstudio.harness.model.provider.impl}，绝不能把 SDK 类型泄漏回本边界。
+ *   <li>{@link fun.fengwk.kkstudio.harness.model.provider}：所有协议实现必须使用的 Provider
+ *       request、response、message、content-block、stream 与 exception 契约。具体 Provider 协议实现位于同模块的 {@code
+ *       fun.fengwk.kkstudio.harness.model.provider.impl}，绝不能把 SDK 类型泄漏回本边界。
  *   <li>{@link fun.fengwk.kkstudio.harness.model.codec} 与 {@link
  *       fun.fengwk.kkstudio.harness.model.provider.codec}：在 Model/Provider wire 边界使用的严格
  *       deterministic JSON codec。{@link

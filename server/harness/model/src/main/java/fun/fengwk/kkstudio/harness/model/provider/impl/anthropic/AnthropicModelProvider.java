@@ -26,7 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** Anthropic 消息流式模型提供商实现。 */
-final class AnthropicModelProvider implements ModelProvider {
+public final class AnthropicModelProvider implements ModelProvider {
 
   private static final String ANTHROPIC_VERSION_HEADER = "anthropic-version";
   private static final String ANTHROPIC_VERSION_VALUE = "2023-06-01";
@@ -46,12 +46,12 @@ final class AnthropicModelProvider implements ModelProvider {
   private final URI messagesUri;
   private final AnthropicRequestEncoder encoder;
 
-  AnthropicModelProvider(
-      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey, URI messagesUri) {
+  public AnthropicModelProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;
-    this.messagesUri = Objects.requireNonNull(messagesUri, "messagesUri");
+    this.messagesUri = AnthropicEndpoints.resolveMessagesUri(descriptor.endpoint());
     this.encoder = new AnthropicRequestEncoder();
   }
 
@@ -165,10 +165,5 @@ final class AnthropicModelProvider implements ModelProvider {
           new ProviderException(ProviderErrorKind.INVALID_REQUEST, "invalid request header value"));
       return null;
     }
-  }
-
-  @Override
-  public String toString() {
-    return "AnthropicModelProvider[]";
   }
 }

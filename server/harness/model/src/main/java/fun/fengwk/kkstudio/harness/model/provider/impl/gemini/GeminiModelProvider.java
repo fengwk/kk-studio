@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** Google AI Gemini GenerateContent 流式模型提供商实现。 */
-final class GeminiModelProvider implements ModelProvider {
+public final class GeminiModelProvider implements ModelProvider {
 
   private static final String API_KEY_HEADER = "x-goog-api-key";
 
@@ -37,10 +37,13 @@ final class GeminiModelProvider implements ModelProvider {
   private final String apiKey;
   private final GeminiRequestEncoder encoder;
 
-  GeminiModelProvider(HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
+  public GeminiModelProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;
+    // 此处仅校验端点；请求 URL 由 resolveStreamUri 根据模型标识在请求时解析。
+    GeminiEndpoints.resolveBaseUri(descriptor.endpoint());
     this.encoder = new GeminiRequestEncoder();
   }
 
@@ -131,11 +134,6 @@ final class GeminiModelProvider implements ModelProvider {
           new ProviderException(ProviderErrorKind.INVALID_REQUEST, "invalid request header value"));
       return null;
     }
-  }
-
-  @Override
-  public String toString() {
-    return "GeminiModelProvider[]";
   }
 
   /**

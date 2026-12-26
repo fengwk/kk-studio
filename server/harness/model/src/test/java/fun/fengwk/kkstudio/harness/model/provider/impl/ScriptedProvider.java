@@ -1,16 +1,10 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl;
 
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.net.http.HttpRequest;
@@ -32,7 +26,7 @@ public final class ScriptedProvider {
       ProviderDescriptor descriptor, ProviderRequest request, ServerSentEvent... events) {
     ScriptedSseTransport transport = ScriptedSseTransport.events(events);
     RecordingStreamHandler handler = new RecordingStreamHandler();
-    adapter(descriptor.type(), transport).create(descriptor).stream(request, handler);
+    new SseModelProviderFactory(transport).create(descriptor, API_KEY).stream(request, handler);
     return handler;
   }
 
@@ -53,7 +47,7 @@ public final class ScriptedProvider {
   public static byte[] requestBody(ProviderDescriptor descriptor, ProviderRequest request) {
     ScriptedSseTransport transport = ScriptedSseTransport.events();
     RecordingStreamHandler handler = new RecordingStreamHandler();
-    adapter(descriptor.type(), transport).create(descriptor).stream(request, handler);
+    new SseModelProviderFactory(transport).create(descriptor, API_KEY).stream(request, handler);
     if (transport.requests().isEmpty()) {
       if (!handler.errors().isEmpty()) {
         throw handler.errors().get(0);
@@ -99,14 +93,5 @@ public final class ScriptedProvider {
     } catch (Exception error) {
       throw new AssertionError("failed to read request body", error);
     }
-  }
-
-  private static ProviderAdapter adapter(ProviderType type, HttpSseTransport transport) {
-    return switch (type) {
-      case OPENAI -> new OpenAiChatProviderAdapter(transport, API_KEY);
-      case OPENAI_RESPONSES -> new OpenAiResponsesProviderAdapter(transport, API_KEY);
-      case ANTHROPIC -> new AnthropicProviderAdapter(transport, API_KEY);
-      case GOOGLE -> new GeminiProviderAdapter(transport, API_KEY);
-    };
   }
 }

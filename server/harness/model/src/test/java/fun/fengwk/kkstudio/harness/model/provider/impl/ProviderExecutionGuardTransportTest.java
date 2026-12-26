@@ -24,10 +24,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -70,40 +67,37 @@ class ProviderExecutionGuardTransportTest {
     try {
       check(
           ProviderType.OPENAI,
-          new OpenAiChatProviderAdapter(transport, "test").create(descriptor(ProviderType.OPENAI)),
+          createProvider(transport, descriptor(ProviderType.OPENAI), "test"),
           "{\"n\":2}",
           calls);
       check(
           ProviderType.OPENAI,
-          new OpenAiChatProviderAdapter(transport, "test").create(descriptor(ProviderType.OPENAI)),
+          createProvider(transport, descriptor(ProviderType.OPENAI), "test"),
           "{\"tools\":[{\"type\":\"function\"}]}",
           calls);
       check(
           ProviderType.OPENAI_RESPONSES,
-          new OpenAiResponsesProviderAdapter(transport, "test")
-              .create(descriptor(ProviderType.OPENAI_RESPONSES)),
+          createProvider(transport, descriptor(ProviderType.OPENAI_RESPONSES), "test"),
           "{\"tools\":[{\"type\":\"local_shell\"}]}",
           calls);
       check(
           ProviderType.OPENAI_RESPONSES,
-          new OpenAiResponsesProviderAdapter(transport, "test")
-              .create(descriptor(ProviderType.OPENAI_RESPONSES)),
+          createProvider(transport, descriptor(ProviderType.OPENAI_RESPONSES), "test"),
           "{\"background\":true}",
           calls);
       check(
           ProviderType.ANTHROPIC,
-          new AnthropicProviderAdapter(transport, "test")
-              .create(descriptor(ProviderType.ANTHROPIC)),
+          createProvider(transport, descriptor(ProviderType.ANTHROPIC), "test"),
           "{\"tools\":[{\"type\":\"bash_20250124\",\"name\":\"run\"}]}",
           calls);
       check(
           ProviderType.GOOGLE,
-          new GeminiProviderAdapter(transport, "test").create(descriptor(ProviderType.GOOGLE)),
+          createProvider(transport, descriptor(ProviderType.GOOGLE), "test"),
           "{\"tools\":[{\"functionDeclarations\":[]}]}",
           calls);
       check(
           ProviderType.GOOGLE,
-          new GeminiProviderAdapter(transport, "test").create(descriptor(ProviderType.GOOGLE)),
+          createProvider(transport, descriptor(ProviderType.GOOGLE), "test"),
           "{\"generationConfig\":{\"candidateCount\":2}}",
           calls);
     } finally {
@@ -156,5 +150,10 @@ class ProviderExecutionGuardTransportTest {
     assertNotNull(error.get(), type.toString());
     assertEquals(ProviderErrorKind.INVALID_REQUEST, error.get().kind());
     assertEquals(0, calls.get(), type.toString());
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }
