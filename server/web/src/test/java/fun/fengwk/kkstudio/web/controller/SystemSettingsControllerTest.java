@@ -162,9 +162,10 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
             jsonPath("$.sections[4].groups[*].key")
                 .value(
                     contains(
-                        "storageMedia.upload",
-                        "storageMedia.imageInput",
-                        "storageMedia.canvasMedia")))
+                        "storageMedia.upload", "storageMedia.imageInput", "storageMedia.media")))
+        .andExpect(
+            jsonPath("$.sections[4].groups[2].fields[0].path")
+                .value("storageMedia.mediaProcessTimeoutMillis"))
         .andExpect(jsonPath("$.sections[5].groups[0].key").value("stun"))
         .andExpect(jsonPath("$.sections[5].groups[0].fields[0].path").value("mux.stunUrls"))
         .andExpect(jsonPath("$.sections[5].groups[0].fields[0].type").value("TEXT_LIST"))

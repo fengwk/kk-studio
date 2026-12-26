@@ -104,7 +104,6 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -335,7 +334,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var viewer = accounts.login("interaction-viewer", "workspace-interaction-test");
     var own = seedStandaloneRoot(false, "{}", true, true, false);
     var other = seedStandaloneRoot(false, "{}", true, true, false);
-    var plugin = seedStandaloneRoot(false, "{}", true, true, false, null, ThreadKind.PLUGIN_TASK);
+    var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
     UUID archived = bindChatSpace(own.sessionId());
     var viewerPrincipal = accounts.authenticate(viewer.token()).orElseThrow();
     UUID visible = bindChatSpace(viewerPrincipal, other.sessionId());
@@ -359,8 +358,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
               .get("items")
               .valueStream()
               .noneMatch(
-                  item -> plugin.threadId().toString().equals(item.get("rootThreadId").asText())));
-      getInteractionPage(client, admin.token(), "?rootThreadId=" + plugin.threadId(), 404);
+                  item ->
+                      unplaced.threadId().toString().equals(item.get("rootThreadId").asText())));
+      getInteractionPage(client, admin.token(), "?rootThreadId=" + unplaced.threadId(), 404);
       var viewerPage = getInteractionPage(client, viewer.token(), "", 200);
       assertEquals(1, viewerPage.get("total").asInt());
       assertEquals(1, viewerPage.get("items").size());
@@ -377,7 +377,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         // The listener preserves emission order. A visible marker after the two foreign hints
         // proves those hints were filtered without a negative assertion based on sleep.
         notifyInteractions(own.threadId());
-        notifyInteractions(plugin.threadId());
+        notifyInteractions(unplaced.threadId());
         notifyInteractions(other.threadId());
         assertEquals(
             other.threadId().toString(),
@@ -425,23 +425,23 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       candidates.add(seed);
       jdbc.update(
           """
-          insert into chat_space_item (
+          insert into chat_space_session (
               space_id, session_id, position, environment_id, cwd, created_by_user_id
           ) select space_id, ?, ?, environment_id, cwd, created_by_user_id
-            from chat_space_item where session_id = ?
+            from chat_space_session where session_id = ?
           """,
           seed.sessionId(),
           position,
           member.sessionId());
     }
 
-    // Reconstruct the old placement + membership rule independently of the batched join.
+    // Reconstruct the placement + membership rule independently of the batched join.
     var expected =
         candidates.stream()
             .filter(
                 seed ->
                     chatSpaceRelations
-                        .placement(ItemKind.SESSION, seed.sessionId())
+                        .placement(seed.sessionId())
                         .filter(
                             placement ->
                                 chatSpaceRelations
@@ -1454,7 +1454,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     UUID environmentId = bindEnvironment("space-env-" + UUID.randomUUID());
     jdbc.update(
         """
-        insert into chat_space_item (
+        insert into chat_space_session (
             space_id, session_id, position, environment_id, cwd, created_by_user_id
         ) values (?, ?, 0, ?, '/work', ?)
         """,
@@ -1519,24 +1519,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       boolean yoloEnabled,
       boolean requestToolWork,
       EnvironmentId requiredEnvironmentId) {
-    return seedStandaloneRoot(
-        humanInput,
-        argumentsJson,
-        freeze,
-        yoloEnabled,
-        requestToolWork,
-        requiredEnvironmentId,
-        ThreadKind.USER);
-  }
-
-  private Seed seedStandaloneRoot(
-      boolean humanInput,
-      String argumentsJson,
-      boolean freeze,
-      boolean yoloEnabled,
-      boolean requestToolWork,
-      EnvironmentId requiredEnvironmentId,
-      ThreadKind kind) {
     return store.transaction(
         tx -> {
           Instant now = nextTime();
@@ -1552,12 +1534,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   sessionId,
                   null,
                   rootEntryId,
-                  (kind == ThreadKind.USER ? HASH : null),
+                  HASH,
                   "standalone",
                   threadId,
                   yoloEnabled ? PRINCIPAL.userId() : null,
-                  kind,
-                  (kind == ThreadKind.COMPACTION ? 100 : null),
+                  ThreadKind.USER,
+                  null,
                   ThreadExecutionControl.RUNNABLE,
                   0L,
                   1L,

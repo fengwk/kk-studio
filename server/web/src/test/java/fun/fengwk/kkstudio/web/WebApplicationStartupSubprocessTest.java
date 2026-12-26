@@ -86,7 +86,7 @@ class WebApplicationStartupSubprocessTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"dev", "e2e", "dev,canvas-test"})
+  @ValueSource(strings = {"dev", "e2e"})
   void disposableProfilesKeepTheirExplicitLoginFixture(String profiles) throws Exception {
     try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
         StartupMinioFixture minio = StartupMinioFixture.start()) {

@@ -275,7 +275,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       // Mutable display names never change frozen platform sections or the reuse fingerprint.
       spaces.rename(actor, space, 0, "Renamed fixture");
       jdbc.update(
-          "insert into plugin_configuration(owner_user_id,plugin_id,config,version) values (?,'opencli','{}'::jsonb,1)",
+          "insert into plugin_configuration(owner_user_id,plugin_id,config,version) values (?,'minimax-mavis','{}'::jsonb,1)",
           actor);
       jdbc.update(
           "update environment set config=jsonb_set(config,'{mcpServers}','{\"fixture-mcp\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"}}'::jsonb) where id=?",

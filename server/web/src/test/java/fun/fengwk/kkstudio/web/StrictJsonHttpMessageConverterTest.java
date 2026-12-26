@@ -37,8 +37,8 @@ import tools.jackson.core.io.IOContext;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.canvas.dto.ApplyCanvasCommandsRequestDTO;
-import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationUpdateRequestDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
 import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
@@ -495,97 +495,45 @@ class StrictJsonHttpMessageConverterTest {
 
   @Test
   void polymorphicRecordWithNestedPrimitiveReportsTheFullPath() throws Exception {
-    // Canvas 的命令子类型和几何 record 在反序列化前必须保留精确路径。
-    String body =
-        "{\"idempotencyKey\":\"id\",\"commands\":[{\"type\":\"CREATE_NODE\","
-            + "\"nodeId\":\"node\",\"name\":\"n\",\"resources\":[],"
-            + "\"transform\":{\"x\":0,\"y\":0,\"width\":10}}]}";
+    String body = "[{\"type\":\"SEND\",\"options\":{\"id\":\"a\"},\"contents\":[]}]";
     MvcResult result =
         mockMvc
-            .perform(post("/test/canvas").contentType(MediaType.APPLICATION_JSON).content(body))
+            .perform(post("/test/messages").contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isBadRequest())
             .andReturn();
-    assertBadRequestDetail(result, "commands[0].transform.height is required");
+    assertBadRequestDetail(result, "[0].options.level is required");
   }
 
   @Test
-  void nestedResourceDiscriminatorUsesItsOwnSubtypeAndPath() throws Exception {
-    // 资源槽位与命令各自是独立的 NAME union，两级都用 type 判别。
-    String prefix =
-        "{\"idempotencyKey\":\"00000000-0000-0000-0000-000000000001\",\"commands\":[{\"type\":\"CREATE_NODE\","
-            + "\"nodeId\":\"00000000-0000-0000-0000-000000000002\",\"name\":\"n\","
-            + "\"transform\":{\"x\":0,\"y\":0,\"width\":10,\"height\":10},\"resources\":[";
-    String suffix = "]}]}";
+  void nestedMessageContentDiscriminatorUsesItsOwnSubtypeAndPath() throws Exception {
+    String prefix = "[{\"type\":\"SEND\",\"options\":{\"id\":\"a\",\"level\":1},\"contents\":[";
+    String suffix = "]}]";
     for (var entry :
         Map.of(
-                "{\"type\":\"KEEP\"}", "resourceId",
-                "{\"type\":\"TEXT\",\"name\":\"n\"}", "textContent",
-                "{\"type\":\"BLOB\",\"name\":\"n\"}", "uploadId")
+                "{\"type\":\"TEXT\"}", "text",
+                "{\"type\":\"ATTACHMENT\"}", "uploadId",
+                "{\"type\":\"TEMP_ATTACHMENT\"}", "receiptId",
+                "{\"type\":\"RESOURCE\",\"name\":\"file\"}", "blobId")
             .entrySet()) {
       MvcResult result =
           mockMvc
               .perform(
-                  post("/test/canvas")
+                  post("/test/messages")
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(prefix + entry.getKey() + suffix))
               .andExpect(status().isBadRequest())
               .andReturn();
-      assertBadRequestDetail(
-          result, "commands[0].resources[0]." + entry.getValue() + " is required");
+      assertBadRequestDetail(result, "[0].contents[0]." + entry.getValue() + " is required");
     }
-    mockMvc
-        .perform(
-            post("/test/canvas")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    prefix
-                        + "{\"type\":\"TEXT\",\"name\":\"n\",\"textContent\":\"body\"}"
-                        + suffix))
-        .andExpect(status().isOk());
-  }
-
-  @Test
-  void everyCanvasCommandSubtypeValidatesItsOwnRequiredField() throws Exception {
-    // type 的 11 个命令均须在构造 record 前产生各自路径。
-    for (String type :
+    for (String content :
         List.of(
-            "CREATE_NODE",
-            "RENAME_NODE",
-            "SET_NODE_RESOURCES",
-            "SET_NODE_FUNCTION",
-            "SET_NODE_GROUP",
-            "DELETE_NODE",
-            "UPDATE_NODE_TRANSFORM",
-            "CREATE_GROUP",
-            "RENAME_GROUP",
-            "UPDATE_GROUP_TRANSFORM",
-            "DELETE_GROUP")) {
-      String field =
-          type.contains("GROUP") && !type.equals("SET_NODE_GROUP") ? "groupId" : "nodeId";
-      MvcResult result =
-          mockMvc
-              .perform(
-                  post("/test/canvas")
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(
-                          "{\"idempotencyKey\":\"id\",\"commands\":[{\"type\":\"" + type + "\"}]}"))
-              .andExpect(status().isBadRequest())
-              .andReturn();
-      assertBadRequestDetail(result, "commands[0]." + field + " is required");
-    }
-    // 可空子类型字段允许缺失及显式 null。
-    for (String command :
-        List.of(
-            "{\"type\":\"SET_NODE_FUNCTION\",\"nodeId\":\"00000000-0000-0000-0000-000000000002\"}",
-            "{\"type\":\"SET_NODE_FUNCTION\",\"nodeId\":\"00000000-0000-0000-0000-000000000002\",\"function\":null}")) {
+            "{\"type\":\"ATTACHMENT\",\"uploadId\":\"id\"}",
+            "{\"type\":\"ATTACHMENT\",\"uploadId\":\"id\",\"imageTier\":null}")) {
       mockMvc
           .perform(
-              post("/test/canvas")
+              post("/test/messages")
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      "{\"idempotencyKey\":\"00000000-0000-0000-0000-000000000001\",\"commands\":["
-                          + command
-                          + "]}"))
+                  .content(prefix + content + suffix))
           .andExpect(status().isOk());
     }
   }
@@ -694,12 +642,9 @@ class StrictJsonHttpMessageConverterTest {
         List.of("{\"operation\":\"KEEP\"}", "{\"operation\":\"SET\",\"value\":\"token\"}")) {
       mockMvc
           .perform(
-              post("/test/plugin")
+              post("/test/mcp")
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      "{\"expectedVersion\":\"0\",\"valuesJson\":\"{}\",\"secretPatch\":{\"key\":"
-                          + patch
-                          + "}}"))
+                  .content("{\"env\":{\"key\":" + patch + "}}"))
           .andExpect(status().isOk());
     }
   }
@@ -968,11 +913,11 @@ class StrictJsonHttpMessageConverterTest {
     @PostMapping("/test/record")
     public void record(@RequestBody SampleRecord body) {}
 
-    @PostMapping("/test/plugin")
-    public void plugin(@RequestBody PluginConfigurationUpdateRequestDTO body) {}
+    @PostMapping("/test/mcp")
+    public void mcp(@RequestBody McpSecretUpdateDTO body) {}
 
-    @PostMapping("/test/canvas")
-    public void canvas(@RequestBody ApplyCanvasCommandsRequestDTO body) {}
+    @PostMapping("/test/messages")
+    public void messages(@RequestBody List<MessageAction> body) {}
 
     @PostMapping("/test/array")
     public void array(@RequestBody ArrayDTO body) {}
@@ -1224,6 +1169,13 @@ class StrictJsonHttpMessageConverterTest {
       this.subProperty = subProperty;
     }
   }
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+  @JsonSubTypes(@JsonSubTypes.Type(value = Send.class, name = "SEND"))
+  interface MessageAction {}
+
+  record Send(SampleRecord options, List<HarnessUserMessageContentDTO> contents)
+      implements MessageAction {}
 
   record SampleRecord(String id, @Nullable String note, int level) {}
 }

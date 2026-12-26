@@ -53,15 +53,15 @@ class ProblemAdviceTest {
         .andExpect(jsonPath("$.data").doesNotExist());
   }
 
-  /** Canvas 冲突保留领域 reason 和结构化详情。 */
+  /** 会话冲突保留领域 reason 和结构化详情。 */
   @Test
   void conflictRetainsStructuredDetails() throws Exception {
     mvc.perform(get("/problem/conflict"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("conflict"))
-        .andExpect(jsonPath("$.reason").value("CANVAS_CONFLICT"))
-        .andExpect(jsonPath("$.detail").value("stale canvas"))
-        .andExpect(jsonPath("$.errors.conflicts[0]").value("node"));
+        .andExpect(jsonPath("$.reason").value("SESSION_CONFLICT"))
+        .andExpect(jsonPath("$.detail").value("stale session"))
+        .andExpect(jsonPath("$.errors.conflicts[0]").value("title"));
   }
 
   /** ResponseStatusException 的 detail 支持请求边界指出具体属性路径。 */
@@ -188,13 +188,13 @@ class ProblemAdviceTest {
   static class Probe {
     @GetMapping("/problem/version")
     void version() {
-      throw DomainException.versionConflict("canvas", 3L, 4L);
+      throw DomainException.versionConflict("session", 3L, 4L);
     }
 
     @GetMapping("/problem/conflict")
     void conflict() {
       throw DomainException.conflict(
-          "CANVAS_CONFLICT", "stale canvas", Map.of("conflicts", List.of("node")));
+          "SESSION_CONFLICT", "stale session", Map.of("conflicts", List.of("title")));
     }
 
     @GetMapping("/problem/required")

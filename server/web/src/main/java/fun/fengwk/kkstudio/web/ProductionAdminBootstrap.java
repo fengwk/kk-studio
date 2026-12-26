@@ -24,9 +24,8 @@ class ProductionAdminBootstrap implements InitializingBean {
   @Bean
   static BeanFactoryPostProcessor rejectDisposableProfiles(Environment environment) {
     return factory -> {
-      if (environment.matchesProfiles("dev", "e2e", "canvas-test")) {
-        throw new IllegalStateException(
-            "The prod profile cannot be combined with dev, e2e or canvas-test");
+      if (environment.matchesProfiles("dev", "e2e")) {
+        throw new IllegalStateException("The prod profile cannot be combined with dev or e2e");
       }
     };
   }

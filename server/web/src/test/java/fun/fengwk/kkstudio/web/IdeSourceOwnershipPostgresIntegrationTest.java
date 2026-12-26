@@ -35,7 +35,6 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 
 import java.io.IOException;
@@ -131,7 +130,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into chat_space_item (space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        insert into chat_space_session (space_id, session_id, position, environment_id, cwd, created_by_user_id)
         values (?, ?, 0, ?, '/work', ?)
         """,
         space.id(),
@@ -139,13 +138,10 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         environmentId,
         first.userId());
 
-    assertTrue(
-        chatSpaceAccess.visiblePlacement(first.userId(), ItemKind.SESSION, sessionId).isPresent());
-    assertFalse(
-        chatSpaceAccess.visiblePlacement(second.userId(), ItemKind.SESSION, sessionId).isPresent());
+    assertTrue(chatSpaceAccess.visiblePlacement(first.userId(), sessionId).isPresent());
+    assertFalse(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
     spaces.putMember(first.userId(), space.id(), second.userId(), Role.MEMBER);
-    assertTrue(
-        chatSpaceAccess.visiblePlacement(second.userId(), ItemKind.SESSION, sessionId).isPresent());
+    assertTrue(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
     assertFalse(chatSpaceAccess.canUseEnv(second.userId(), environmentId, space.id()));
   }
 

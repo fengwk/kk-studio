@@ -32,7 +32,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
  *   <li>不存在的 {@code /api/**}、{@code /actuator/**}、{@code /ws/**}、{@code /ide/**} 与 {@code
  *       /internal/**} 返回 404；
  *   <li>不存在且带文件扩展名的资源返回 404 而不是 {@code index.html}；
- *   <li>不存在且无扩展名的前端 GET（如 {@code /chats/123}、{@code /canvas}）返回 {@code index.html}；
+ *   <li>不存在且无扩展名的前端 GET（如 {@code /chats/123}、{@code /settings}）返回 {@code index.html}；
  *   <li>非 GET 请求不会触发 fallback。
  *   <li>SPA 外壳每次回源验证，带 hash 的构建产物长期缓存且 immutable，其它静态文件与缺失资源不带缓存策略。
  * </ul>
@@ -114,7 +114,7 @@ public class SpaFallbackTest extends WebPostgresTestSupport {
   @Test
   public void shouldServeIndexHtmlForUnknownRootSpaRoute() throws Exception {
     mockMvc
-        .perform(get("/canvas"))
+        .perform(get("/settings"))
         .andExpect(status().isOk())
         .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
         .andExpect(content().string(containsString(INDEX_BODY_FRAGMENT)));
@@ -152,7 +152,7 @@ public class SpaFallbackTest extends WebPostgresTestSupport {
   /** 外壳必须每次回源验证：否则升级后浏览器可能继续加载引用已删除 hash 资源的旧 index.html。 */
   @Test
   public void shouldRevalidateTheSpaShell() throws Exception {
-    for (String path : new String[] {"/index.html", "/chats/123", "/canvas"}) {
+    for (String path : new String[] {"/index.html", "/chats/123", "/settings"}) {
       mockMvc
           .perform(get(path))
           .andExpect(status().isOk())

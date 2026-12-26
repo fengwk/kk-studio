@@ -21,7 +21,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
@@ -75,7 +74,6 @@ class ChatSpaceControllerTest {
   private ChatSpaceService spaces;
   private ChatSpaceDirectory directory;
   private ChatSpaceShares shares;
-  private ChatSpaceCanvases canvases;
   private SpaceDirectoryInputs directoryInputs;
   private EnvironmentService environmentService;
   private AgentService agentService;
@@ -88,7 +86,6 @@ class ChatSpaceControllerTest {
     spaces = mock(ChatSpaceService.class);
     directory = mock(ChatSpaceDirectory.class);
     shares = mock(ChatSpaceShares.class);
-    canvases = mock(ChatSpaceCanvases.class);
     directoryInputs = mock(SpaceDirectoryInputs.class);
     environmentService = mock(EnvironmentService.class);
     agentService = mock(AgentService.class);
@@ -101,7 +98,6 @@ class ChatSpaceControllerTest {
             spaces,
             directory,
             shares,
-            canvases,
             directoryInputs,
             environmentService,
             agentService,
@@ -169,9 +165,6 @@ class ChatSpaceControllerTest {
             eq(KEY),
             any(ChatSpaceBranchCreateDTO.class)))
         .thenReturn(new TurnReceipt(TARGET_ID, SPACE_ID, 2L, KEY));
-    when(canvases.create(
-            ACTOR_ID, SPACE_ID, KEY, new ChatSpaceCanvases.CreateRequest(null, "Canvas", 7L)))
-        .thenReturn(new ChatSpaceCanvases.CreatedCanvas(TARGET_ID, 8L));
   }
 
   /** Intent: exercise the space and membership routes with their version and role values. */
@@ -292,7 +285,7 @@ class ChatSpaceControllerTest {
                 .content("{\"position\":0,\"expectedTreeVersion\":\"7\"}"))
         .andExpect(status().isOk());
     mvc.perform(
-            put(BASE + "/" + SPACE_ID + "/items/" + TARGET_ID + "/position")
+            put(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID + "/position")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"position\":0,\"expectedTreeVersion\":\"7\"}"))
         .andExpect(status().isOk());
@@ -303,7 +296,7 @@ class ChatSpaceControllerTest {
     verify(directory).renameGroup(ACTOR_ID, SPACE_ID, TARGET_ID, "Renamed group", 7L);
     verify(directory).deleteGroup(ACTOR_ID, SPACE_ID, TARGET_ID, 7L);
     verify(directory).moveGroup(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
-    verify(directory).moveItem(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
+    verify(directory).moveSession(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
   }
 
   /**
@@ -311,7 +304,7 @@ class ChatSpaceControllerTest {
    * DTOs.
    */
   @Test
-  void sessionAndCanvasRoutesBindCompleteRequests() throws Exception {
+  void sessionRoutesBindCompleteRequests() throws Exception {
     ChatSpaceSessionCreateDTO sessionRequest =
         new ChatSpaceSessionCreateDTO(
             "First session",
@@ -362,33 +355,11 @@ class ChatSpaceControllerTest {
             delete(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID)
                 .param("expectedTreeVersion", "7"))
         .andExpect(status().isOk());
-    mvc.perform(
-            post(BASE + "/" + SPACE_ID + "/canvases")
-                .header("Idempotency-Key", KEY.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Canvas\",\"expectedTreeVersion\":\"7\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.treeVersion").value("8"));
-    mvc.perform(
-            patch(BASE + "/" + SPACE_ID + "/canvases/" + TARGET_ID)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    "{\"title\":\"Renamed canvas\",\"expectedTreeVersion\":\"7\",\"expectedRevision\":\"2\"}"))
-        .andExpect(status().isOk());
-    mvc.perform(
-            delete(BASE + "/" + SPACE_ID + "/canvases/" + TARGET_ID)
-                .param("expectedTreeVersion", "7")
-                .param("expectedRevision", "2"))
-        .andExpect(status().isOk());
 
     verify(sessionCreation).create(ACTOR_ID, SPACE_ID, KEY, sessionRequest);
     verify(sessionCreation).branch(ACTOR_ID, SPACE_ID, TARGET_ID, KEY, branchRequest);
     verify(sessions).rename(ACTOR_ID, SPACE_ID, TARGET_ID, "Session renamed", 7L);
     verify(sessions).delete(ACTOR_ID, SPACE_ID, TARGET_ID, 7L);
-    verify(canvases)
-        .create(ACTOR_ID, SPACE_ID, KEY, new ChatSpaceCanvases.CreateRequest(null, "Canvas", 7L));
-    verify(canvases).rename(ACTOR_ID, SPACE_ID, TARGET_ID, "Renamed canvas", 7L, 2L);
-    verify(canvases).delete(ACTOR_ID, SPACE_ID, TARGET_ID, 7L, 2L);
   }
 
   /**
@@ -398,10 +369,15 @@ class ChatSpaceControllerTest {
   @Test
   void invalidKeyAndMissingQueryParameterReturnProblemJson() throws Exception {
     mvc.perform(
-            post(BASE + "/" + SPACE_ID + "/canvases")
+            post(BASE + "/" + SPACE_ID + "/sessions")
                 .header("Idempotency-Key", "not-a-uuid")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Canvas\",\"expectedTreeVersion\":\"7\"}"))
+                .content(
+                    "{\"title\":\"First session\",\"groupId\":null,\"environmentId\":\""
+                        + ENVIRONMENT_ID
+                        + "\",\"cwd\":\"/workspace\",\"agentId\":\""
+                        + AGENT_ID
+                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Please inspect this project.\"}]}"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value(DomainErrorCode.VALIDATION.code()));
