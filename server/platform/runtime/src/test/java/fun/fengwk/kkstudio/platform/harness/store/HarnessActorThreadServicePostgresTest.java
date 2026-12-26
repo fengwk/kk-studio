@@ -59,7 +59,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessActorThreadService;
@@ -248,7 +247,7 @@ class HarnessActorThreadServicePostgresTest {
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
         jdbc.sql(
-                "update chat_space_item set updated_at = current_timestamp, space_id = :space where session_id = :session")
+                "update chat_space_session set updated_at = current_timestamp, space_id = :space where session_id = :session")
             .param("space", hiddenSpace)
             .param("session", root.sessionId())
             .update();
@@ -347,7 +346,7 @@ class HarnessActorThreadServicePostgresTest {
             });
     jdbc.sql(
             """
-        insert into chat_space_item
+        insert into chat_space_session
           (space_id, position, session_id, environment_id, cwd, created_by_user_id)
         values (:space, :position, :session, :environment, '/', :actor)
         """)
@@ -399,24 +398,24 @@ class HarnessActorThreadServicePostgresTest {
                     .param("id", invocation.<UUID>getArgument(0))
                     .query(String.class)
                     .optional());
-    when(relations.visiblePlacements(eq(actor), eq(ItemKind.SESSION), anyCollection()))
+    when(relations.visiblePlacements(eq(actor), anyCollection()))
         .thenAnswer(
             invocation -> {
-              Collection<UUID> sessionIds = invocation.getArgument(2);
+              Collection<UUID> sessionIds = invocation.getArgument(1);
               return jdbc
                   .sql(
                       """
-                  select i.session_id as item_id, i.space_id, i.environment_id, i.cwd
-                  from chat_space_item i
+                  select i.session_id, i.space_id, i.environment_id, i.cwd
+                  from chat_space_session i
                   join chat_space_member m on m.space_id = i.space_id and m.user_id = :actor
-                  where i.session_id in (:items)
+                  where i.session_id in (:sessions)
                   """)
                   .param("actor", actor)
-                  .param("items", sessionIds)
+                  .param("sessions", sessionIds)
                   .query(
                       (rs, row) ->
                           Map.entry(
-                              rs.getObject("item_id", UUID.class),
+                              rs.getObject("session_id", UUID.class),
                               new Placement(
                                   rs.getObject("space_id", UUID.class),
                                   rs.getObject("environment_id", UUID.class),

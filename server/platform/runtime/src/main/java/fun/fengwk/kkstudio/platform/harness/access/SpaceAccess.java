@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 
@@ -143,9 +142,7 @@ public class SpaceAccess implements TempScopeAccessChecker {
         List.of(),
         sourceSpace,
         false);
-    relations
-        .lockPlacement(sourceSpace, ItemKind.SESSION, sourceSession)
-        .orElseThrow(SpaceAccess::notFound);
+    relations.lockPlacement(sourceSpace, sourceSession).orElseThrow(SpaceAccess::notFound);
   }
 
   private List<Qualification> lockUse(
@@ -238,43 +235,27 @@ public class SpaceAccess implements TempScopeAccessChecker {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<Placement> visiblePlacement(UUID actor, ItemKind kind, UUID item) {
-    return Optional.ofNullable(visiblePlacements(actor, kind, List.of(item)).get(item));
+  public Optional<Placement> visiblePlacement(UUID actor, UUID session) {
+    return Optional.ofNullable(visiblePlacements(actor, List.of(session)).get(session));
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Map<UUID, Placement> visiblePlacements(UUID actor, ItemKind kind, Collection<UUID> items) {
-    if (items.isEmpty() || !enabled(actor)) {
+  public Map<UUID, Placement> visiblePlacements(UUID actor, Collection<UUID> sessions) {
+    if (sessions.isEmpty() || !enabled(actor)) {
       return Map.of();
     }
-    return relations.visiblePlacements(actor, kind, items);
+    return relations.visiblePlacements(actor, sessions);
   }
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Placement lockVisiblePlacement(UUID actor, ItemKind kind, UUID item) {
-    return lockPlacement(actor, kind, item, false);
-  }
-
-  /** Locks the visible placement and rejects mutations against archived spaces. */
-  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Placement lockWritablePlacement(UUID actor, ItemKind kind, UUID item) {
-    return lockPlacement(actor, kind, item, true);
-  }
-
-  private Placement lockPlacement(UUID actor, ItemKind kind, UUID item, boolean requireActive) {
+  public Placement lockVisiblePlacement(UUID actor, UUID session) {
     if (!users.shareEnabled(actor)) {
       throw notFound();
     }
-    var discovered = relations.placement(kind, item).orElseThrow(SpaceAccess::notFound);
-    var membership =
-        relations
-            .lockMembership(discovered.spaceId(), actor, false)
-            .orElseThrow(SpaceAccess::notFound);
-    if (requireActive && membership.archived()) {
-      throw spaceArchived();
-    }
+    var discovered = relations.placement(session).orElseThrow(SpaceAccess::notFound);
+    relations.lockMembership(discovered.spaceId(), actor, false).orElseThrow(SpaceAccess::notFound);
     return relations
-        .lockPlacement(discovered.spaceId(), kind, item)
+        .lockPlacement(discovered.spaceId(), session)
         .orElseThrow(SpaceAccess::notFound);
   }
 

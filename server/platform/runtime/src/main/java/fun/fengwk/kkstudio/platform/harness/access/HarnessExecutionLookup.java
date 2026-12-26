@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Optional;
@@ -52,8 +51,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
       }
       authorizationSession = roots.getFirst().sessionId();
     }
-    var current =
-        access.visiblePlacement(actor, ItemKind.SESSION, authorizationSession).orElse(null);
+    var current = access.visiblePlacement(actor, authorizationSession).orElse(null);
     var frozen = turn.placement();
     UUID environment = active.environmentId().value();
     if (current == null

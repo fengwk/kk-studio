@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.UUID;
 
-public record ChatSpaceItemPositionDTO(
+public record ChatSpaceSessionPositionDTO(
     @Nullable UUID groupId,
     @JsonProperty(required = true) int position,
     String expectedTreeVersion) {}

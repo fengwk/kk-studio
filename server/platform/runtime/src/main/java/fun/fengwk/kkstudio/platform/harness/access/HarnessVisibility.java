@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.Collection;
@@ -31,7 +30,7 @@ public class HarnessVisibility {
   }
 
   public void requireSession(StudioPrincipal principal, UUID sessionId) {
-    if (access.visiblePlacement(principal.userId(), ItemKind.SESSION, sessionId).isEmpty()) {
+    if (access.visiblePlacement(principal.userId(), sessionId).isEmpty()) {
       throw notFound();
     }
   }
@@ -42,7 +41,7 @@ public class HarnessVisibility {
 
   /** Locks the visible root placement before a read that acquires Harness row locks. */
   public void lockThread(StudioPrincipal principal, UUID threadId) {
-    access.lockVisiblePlacement(principal.userId(), ItemKind.SESSION, root(threadId).sessionId());
+    access.lockVisiblePlacement(principal.userId(), root(threadId).sessionId());
   }
 
   private ThreadRoot root(UUID threadId) {
@@ -59,9 +58,7 @@ public class HarnessVisibility {
     var roots = harness.threadRoots(threadIds);
     var placements =
         access.visiblePlacements(
-            principal.userId(),
-            ItemKind.SESSION,
-            roots.stream().map(ThreadRoot::sessionId).distinct().toList());
+            principal.userId(), roots.stream().map(ThreadRoot::sessionId).distinct().toList());
     Map<UUID, VisibleThread> visible = new HashMap<>();
     for (ThreadRoot root : roots) {
       var placement = placements.get(root.sessionId());

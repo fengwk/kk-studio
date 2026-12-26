@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Delegation;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,10 +45,7 @@ public class HarnessTurnAuthorization {
             .filter(thread -> thread.threadId().equals(thread.rootId()))
             .findFirst()
             .orElseThrow(HarnessVisibility::notFound);
-    var placement =
-        relations
-            .placement(ItemKind.SESSION, root.sessionId())
-            .orElseThrow(HarnessVisibility::notFound);
+    var placement = relations.placement(root.sessionId()).orElseThrow(HarnessVisibility::notFound);
     UUID space = placement.spaceId();
     UUID environmentId = placement.environmentId();
     Asset agent = new Asset(AssetKind.AGENT, agentId);
@@ -161,10 +157,7 @@ public class HarnessTurnAuthorization {
             .filter(thread -> thread.threadId().equals(thread.rootId()))
             .findFirst()
             .orElseThrow(HarnessVisibility::notFound);
-    var discovered =
-        relations
-            .placement(ItemKind.SESSION, root.sessionId())
-            .orElseThrow(HarnessVisibility::notFound);
+    var discovered = relations.placement(root.sessionId()).orElseThrow(HarnessVisibility::notFound);
     UUID space = discovered.spaceId();
     if (expectedSpace != null && !expectedSpace.equals(space)) {
       throw HarnessVisibility.notFound();
@@ -184,9 +177,7 @@ public class HarnessTurnAuthorization {
                 ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
                 : access.lockUse(actorId, space, directAssets, exclusiveSpace, edges);
     var placement =
-        relations
-            .lockPlacement(space, ItemKind.SESSION, root.sessionId())
-            .orElseThrow(HarnessVisibility::notFound);
+        relations.lockPlacement(space, root.sessionId()).orElseThrow(HarnessVisibility::notFound);
     if (!discovered.equals(placement)) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
     }

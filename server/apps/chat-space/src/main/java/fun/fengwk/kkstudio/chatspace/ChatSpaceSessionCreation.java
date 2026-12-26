@@ -309,7 +309,7 @@ public class ChatSpaceSessionCreation {
     int position =
         jdbc.sql(
                 """
-        select coalesce(max(position) + 1, 0) from chat_space_item
+        select coalesce(max(position) + 1, 0) from chat_space_session
         where space_id = :space and group_id is not distinct from :group
         """)
             .param("space", space)
@@ -327,7 +327,7 @@ public class ChatSpaceSessionCreation {
         id ->
             jdbc.sql(
                     """
-            insert into chat_space_item (space_id, group_id, position, session_id,
+            insert into chat_space_session (space_id, group_id, position, session_id,
               environment_id, cwd, created_by_user_id, request_hash,
               created_tree_version)
             values (:space,:group,:position,:session,:environment,:cwd,:actor,:hash,:version)
@@ -377,7 +377,7 @@ public class ChatSpaceSessionCreation {
     return jdbc.sql(
             """
         select request_hash, created_tree_version
-        from chat_space_item where space_id = :space and session_id = :session
+        from chat_space_session where space_id = :space and session_id = :session
         """)
         .param("space", space)
         .param("session", session)

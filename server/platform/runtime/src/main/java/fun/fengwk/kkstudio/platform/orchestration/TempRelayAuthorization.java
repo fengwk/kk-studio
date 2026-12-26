@@ -6,7 +6,6 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -136,7 +135,7 @@ public final class TempRelayAuthorization {
     return access.canUseEnv(binding.userId(), binding.environmentId(), binding.spaceId())
         && (binding.sessionId() == null
             || access
-                .visiblePlacement(binding.userId(), ItemKind.SESSION, binding.sessionId())
+                .visiblePlacement(binding.userId(), binding.sessionId())
                 .filter(
                     placement ->
                         binding.spaceId().equals(placement.spaceId())

@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,8 +34,7 @@ class ExecutionSessionHistory {
     if (thread == null || thread.kind() != ThreadKind.USER) {
       return null;
     }
-    var placement =
-        access.visiblePlacement(execution.actor(), ItemKind.SESSION, thread.sessionId());
+    var placement = access.visiblePlacement(execution.actor(), thread.sessionId());
     if (placement.isEmpty() || !placement.get().spaceId().equals(execution.space())) {
       return null;
     }
@@ -58,7 +56,7 @@ class ExecutionSessionHistory {
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   List<FixedThreadHistory> fixedSessionHistories(Execution execution, UUID sessionId) {
-    var placement = access.visiblePlacement(execution.actor(), ItemKind.SESSION, sessionId);
+    var placement = access.visiblePlacement(execution.actor(), sessionId);
     if (placement.isEmpty() || !placement.get().spaceId().equals(execution.space())) {
       return null;
     }

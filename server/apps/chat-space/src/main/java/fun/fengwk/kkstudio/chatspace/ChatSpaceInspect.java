@@ -13,12 +13,10 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,7 +29,6 @@ class ChatSpaceInspect implements Operation {
   private enum Kind {
     GROUP,
     SESSION,
-    CANVAS,
     BRANCH
   }
 
@@ -72,17 +69,11 @@ class ChatSpaceInspect implements Operation {
   private final JdbcClient jdbc;
   private final SpaceAccess access;
   private final HarnessPlacementQuery harness;
-  private final ChatSpaceCanvases canvases;
 
-  ChatSpaceInspect(
-      JdbcClient jdbc,
-      SpaceAccess access,
-      HarnessPlacementQuery harness,
-      ChatSpaceCanvases canvases) {
+  ChatSpaceInspect(JdbcClient jdbc, SpaceAccess access, HarnessPlacementQuery harness) {
     this.jdbc = jdbc;
     this.access = access;
     this.harness = harness;
-    this.canvases = canvases;
   }
 
   @Override
@@ -100,7 +91,7 @@ class ChatSpaceInspect implements Operation {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
     if (access
-        .visiblePlacement(execution.actor(), ItemKind.SESSION, execution.session())
+        .visiblePlacement(execution.actor(), execution.session())
         .filter(
             placement ->
                 execution.space().equals(placement.spaceId())
@@ -114,7 +105,7 @@ class ChatSpaceInspect implements Operation {
     if (cursor.scope() == Kind.SESSION) {
       // A cursor is an offset, not authority to open a Session outside the execution's space.
       if (access
-          .visiblePlacement(execution.actor(), ItemKind.SESSION, cursor.parentId())
+          .visiblePlacement(execution.actor(), cursor.parentId())
           .filter(placement -> execution.space().equals(placement.spaceId()))
           .isEmpty()) {
         return forbidden();
@@ -158,13 +149,8 @@ class ChatSpaceInspect implements Operation {
           select 0 as rank, id, name as title, position from chat_space_group
           where space_id = :space and parent_group_id is not distinct from cast(:parent as uuid)
           union all
-          select 1, session_id, null, position from chat_space_item
+          select 1, session_id, null, position from chat_space_session
           where space_id = :space and group_id is not distinct from cast(:parent as uuid)
-            and session_id is not null
-          union all
-          select 2, canvas_id, null, position from chat_space_item
-          where space_id = :space and group_id is not distinct from cast(:parent as uuid)
-            and canvas_id is not null
         ) as children
         where cast(:after as uuid) is null or (rank, id) > (:rank, :after)
         order by rank, id limit :limit
@@ -181,16 +167,9 @@ class ChatSpaceInspect implements Operation {
             .sessions(rows.stream().filter(row -> row.rank() == 1).map(Row::id).toList())
             .stream()
             .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
-    var canvasIds = rows.stream().filter(row -> row.rank() == 2).map(Row::id).toList();
-    Map<UUID, String> canvasTitles =
-        canvasIds.isEmpty() ? Map.of() : canvases.findTitles(canvasIds);
     return rows.stream()
         .map(
             row -> {
-              if (row.rank() == 2) {
-                return new Entry(
-                    Kind.CANVAS, row.id(), canvasTitles.get(row.id()), row.position(), null);
-              }
               Kind kind = row.rank() == 0 ? Kind.GROUP : Kind.SESSION;
               var children =
                   new Cursor(
@@ -213,7 +192,6 @@ class ChatSpaceInspect implements Operation {
     return switch (kind) {
       case GROUP -> 0;
       case SESSION -> 1;
-      case CANVAS -> 2;
       case BRANCH -> throw new IllegalArgumentException("branch is not a directory rank");
     };
   }
@@ -234,7 +212,6 @@ class ChatSpaceInspect implements Operation {
     Kind afterKind = Kind.valueOf(fields[3]);
     var cursor = new Cursor(space, scope, cursorId(fields[2]), afterKind, cursorId(fields[4]));
     if (scope == Kind.BRANCH
-        || scope == Kind.CANVAS
         || (scope == Kind.SESSION) != (afterKind == Kind.BRANCH)
         || (scope == Kind.SESSION && cursor.parentId() == null)
         || !cursor.encode().equals(input)) {

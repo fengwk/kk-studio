@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
@@ -124,7 +123,7 @@ class IdeViewServiceTest {
     snapshots = new IdeViewSnapshotStore(transport);
     chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
-    when(chatSpaceAccess.visiblePlacement(any(), eq(ItemKind.SESSION), any()))
+    when(chatSpaceAccess.visiblePlacement(any(), any()))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV.value(), null)));
     sessionBlobRefManager = mock(SessionBlobRefManager.class);
     blobRepository = mock(StorageBlobRepository.class);
@@ -786,7 +785,7 @@ class IdeViewServiceTest {
   void openAttachmentRejectsSessionOutsideCurrentChatSpacePlacement() {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    when(chatSpaceAccess.visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID))
+    when(chatSpaceAccess.visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID))
         .thenReturn(Optional.empty());
 
     assertThrows(
@@ -826,8 +825,7 @@ class IdeViewServiceTest {
     assertEquals("hello attachment", command.getAttachmentText());
     assertFalse(command.hasDirectory());
     assertFalse(command.hasDiscard());
-    verify(chatSpaceAccess, times(2))
-        .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
+    verify(chatSpaceAccess, times(2)).visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);
   }
 
   @Test
@@ -842,7 +840,7 @@ class IdeViewServiceTest {
               return Optional.of(new Placement(UUID.randomUUID(), ENV.value(), null));
             })
         .when(chatSpaceAccess)
-        .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
+        .visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);
 
     assertThrows(
         DomainException.class,
@@ -883,8 +881,7 @@ class IdeViewServiceTest {
                 PRINCIPAL,
                 binding(7L)));
 
-    verify(chatSpaceAccess, times(2))
-        .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
+    verify(chatSpaceAccess, times(2)).visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);
     verify(blobContentService).withBlobStream(eq(ATTACHMENT_ID), any(), any());
     assertFalse(actions().contains(IdeAction.OPEN_ATTACHMENT));
   }
@@ -911,7 +908,7 @@ class IdeViewServiceTest {
   void openAttachmentRequiresOwnedSessionAndSessionResourceReference() {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    when(chatSpaceAccess.visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID))
+    when(chatSpaceAccess.visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID))
         .thenReturn(Optional.empty());
 
     assertThrows(

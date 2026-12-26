@@ -29,8 +29,7 @@ class ChatSpaceInspectTest {
   private final JdbcClient jdbc = mock(JdbcClient.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
-  private final ChatSpaceCanvases canvases = mock(ChatSpaceCanvases.class);
-  private final ChatSpaceInspect inspect = new ChatSpaceInspect(jdbc, access, harness, canvases);
+  private final ChatSpaceInspect inspect = new ChatSpaceInspect(jdbc, access, harness);
 
   /** Invalid and cross-space cursors must fail before any directory query can run. */
   @Test
@@ -40,8 +39,8 @@ class ChatSpaceInspectTest {
     assertInvalid(List.of("--cursor", "not-a-cursor"));
     assertInvalid(List.of("--cursor", UUID.randomUUID() + ":GROUP:-:GROUP:-"));
     assertInvalid(List.of("--cursor", SPACE + ":SESSION:-:BRANCH:-"));
-    assertInvalid(List.of("--cursor", SPACE + ":CANVAS:" + UUID.randomUUID() + ":GROUP:-"));
-    verifyNoInteractions(jdbc, access, harness, canvases);
+    assertInvalid(List.of("--cursor", SPACE + ":UNKNOWN:" + UUID.randomUUID() + ":GROUP:-"));
+    verifyNoInteractions(jdbc, access, harness);
   }
 
   private void assertInvalid(List<String> args) {

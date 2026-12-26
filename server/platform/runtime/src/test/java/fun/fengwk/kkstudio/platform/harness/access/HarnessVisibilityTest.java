@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
@@ -52,12 +51,11 @@ class HarnessVisibilityTest {
     when(harness.threadRoots(List.of(CHILD)))
         .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.USER)));
     Placement placement = new Placement(SPACE, null, null);
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
-        .thenReturn(Optional.of(placement));
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
 
     visibility.requireThread(PRINCIPAL, CHILD);
 
-    verify(access).visiblePlacement(ACTOR, ItemKind.SESSION, SESSION);
+    verify(access).visiblePlacement(ACTOR, SESSION);
   }
 
   @ParameterizedTest
@@ -78,7 +76,7 @@ class HarnessVisibilityTest {
     var sessions = roots.stream().map(ThreadRoot::sessionId).toList();
     when(harness.threadRoots(threads)).thenReturn(roots);
     Placement placement = new Placement(SPACE, null, null);
-    when(relations.visiblePlacements(ACTOR, ItemKind.SESSION, sessions))
+    when(relations.visiblePlacements(ACTOR, sessions))
         .thenReturn(Map.of(sessions.getFirst(), placement));
 
     // A full scan page with distinct sessions costs the same as a singleton page.
@@ -89,7 +87,7 @@ class HarnessVisibilityTest {
         visibility.visibleThreads(PRINCIPAL, threads));
     verify(harness).threadRoots(threads);
     verify(jdbc).sql(anyString());
-    verify(relations).visiblePlacements(ACTOR, ItemKind.SESSION, sessions);
+    verify(relations).visiblePlacements(ACTOR, sessions);
     verifyNoMoreInteractions(relations);
   }
 
@@ -97,7 +95,7 @@ class HarnessVisibilityTest {
   void hiddenAndMissingThreadsAreIndistinguishable() {
     when(harness.threadRoots(List.of(CHILD)))
         .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.USER)));
-    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION)).thenReturn(Optional.empty());
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.empty());
 
     DomainException hidden =
         assertThrows(DomainException.class, () -> visibility.requireThread(PRINCIPAL, CHILD));
