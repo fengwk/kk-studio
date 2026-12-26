@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -46,6 +47,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 class LocalStepChainPostgresqlTest {
   @Test
@@ -99,12 +102,17 @@ class LocalStepChainPostgresqlTest {
       var journal =
           new PostgresqlLocalTurnJournal(store, node, ignored -> {}, preparation, () -> registry);
       LocalTurnGateway gateway = ignored -> Optional.of(connection);
-      var worker = new LocalTurnWorker(gateway, journal);
+      ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+      var lease = new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10));
+      var worker =
+          new LocalTurnWorker(store, gateway, journal, () -> lease, scheduler, Runnable::run);
       UUID replacementNode = UUID.randomUUID();
       var replacementJournal =
           new PostgresqlLocalTurnJournal(
               store, replacementNode, ignored -> {}, preparation, () -> registry);
-      var replacementWorker = new LocalTurnWorker(gateway, replacementJournal);
+      var replacementWorker =
+          new LocalTurnWorker(
+              store, gateway, replacementJournal, () -> lease, scheduler, Runnable::run);
       var driver = new LocalAgentDriver(worker);
       var runtime =
           new HarnessRuntime(
@@ -290,6 +298,7 @@ class LocalStepChainPostgresqlTest {
             return null;
           });
       assertEquals((long) connection.events.size(), connection.acked);
+      scheduler.shutdownNow();
     }
     assertTrue(tested > 0);
   }
@@ -372,6 +381,7 @@ class LocalStepChainPostgresqlTest {
         assertTrue(journal.prepare(claim, route).abort());
         var connection = mock(Connection.class);
         when(connection.route()).thenReturn(route);
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         try {
           when(connection.exchange(any(), any(), any(), any()))
               .thenReturn(
@@ -387,10 +397,19 @@ class LocalStepChainPostgresqlTest {
                       null,
                       false,
                       NoStart.UNSPECIFIED));
-          new LocalTurnWorker(ignored -> Optional.of(connection), journal).accept(claim);
+          new LocalTurnWorker(
+                  store,
+                  ignored -> Optional.of(connection),
+                  journal,
+                  () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+                  scheduler,
+                  Runnable::run)
+              .accept(claim);
           verify(connection).exchange(any(), any(), any(), isA(Abort.class));
         } catch (IOException | InterruptedException exception) {
           throw new AssertionError(exception);
+        } finally {
+          scheduler.shutdownNow();
         }
       }
     }
