@@ -70,7 +70,7 @@ Daemon 的启动等待为 60 秒，只持续到首个 `session`；启动请求�
 
 控制协议版本为 1，`local-agent` 能力版本为 4。协议中的 `run_id` 标识一次本地进程运行，不是 relay 执行身份中的 `turn_id`。
 
-bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`、`input`、`waiting`、`resumed`、`compaction`、`question` 和 `ended`。`session` 必须是第一帧且不能重复；原生程序未能打开会话时没有 `session`，首帧直接是结果为失败或中止的 `ended`（启动失败的错误码为 `session_open_failed`）；Daemon 无法启动桥接进程时自行上报同样格式的首帧，错误码为 `launch_failed`；两种启动失败的原因写在 `ended` 帧的 `outcome.message` 中，桥接 stderr 被丢弃；同一流的 epoch 固定，序号从 1 连续递增。控制请求的应答帧 `result{id,outcome}` 不带 epoch 与 seq。未知类型被拒绝。Daemon 验证帧封装后将完整 JSON 写入日志并交付订阅者，不重建业务字段。
+bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`、`input`、`waiting`、`resumed`、`compaction`、`question` 和 `ended`。`session` 必须是第一帧且不能重复；原生程序未能打开会话时没有 `session`，首帧直接是结果为失败或中止的 `ended`（启动失败的错误码为 `session_open_failed`）；Daemon 无法启动桥接进程时自行上报同样格式的首帧，错误码为 `launch_failed`；两种启动失败的原因写在 `ended` 帧的 `outcome.message` 中，桥接 stderr 被丢弃；同一流的 epoch 固定，序号从 1 连续递增。控制请求的应答帧 `result{id,outcome}` 不带 epoch 与 seq。未知类型被拒绝。Daemon 验证帧封装后将完整 JSON 写入日志并交付订阅者，不重建业务字段；但 `ended` 帧的 `outcome` 不可解析或 `kind` 为空时，Daemon 记录警告，改用 `code` 为 `local_protocol_error` 的失败 `ended` 帧同时写入终止事实与事件流。
 
 `ended` 是唯一终止帧。Daemon 自身的启动或监管失败也用 `ended` 和 `outcome{kind: "failed", code, message}` 表示。终止事实与退出证据分别保留。
 

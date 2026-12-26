@@ -28,7 +28,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 | --- | --- |
 | `aiRuntime` | 模型 HTTP 重试状态码（默认 `[408,429,500,502,503,504]`）、重试退避、压缩保留 token 与子代理并发限额 |
 | `tool` | `maxOutputMib`（默认 **16**，范围 `1–100`）、模型网关忙载重试间隔与部署级默认工具权限规则 |
-| `environment` | Daemon 心跳超时（默认 **60000 ms**）等运行时阈值 |
+| `environment` | Daemon 心跳超时 `heartbeatTimeoutMillis`（默认 **60000 ms**，最小 **30000 ms**），决定连接租约时长与调用终态交付恢复窗口 |
 | `backendNetwork` | 私网白名单 `allowedPrivateDestinations`（必填，空串表示无白名单；精确主机名或 CIDR）、无认证代理 `proxyUrl` 与 `noProxyHosts`（默认 `localhost,127.*,::1`） |
 | `storageMedia` | 上传过期秒数、S3 预签名有效期、图片输入档位（默认 `1080P`）、单请求最多图片数（默认 **20**）与媒体处理超时（`mediaProcessTimeoutMillis`，正整数毫秒，默认 **30000**） |
 | `mux` | `stunUrls`（最多 16 个，默认 `stun:stun.cloudflare.com:3478`，空数组禁用公网 STUN）；服务端 X25519 私钥仅内部持有 |
@@ -37,7 +37,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 - **提交与跨节点刷新**：写入节点仅在事务提交成功后采用事务内已读回的权威记录。`system_settings_changed` 通知随事务提交投递；收到通知或监听连接重连时，节点回读权威行。快照按版本替换，较旧的记录不能覆盖较新的设置。
 - **漏通知恢复**：每个节点复用 PostgreSQL 控制通知监听循环，约每分钟查询一次版本；仅数据库版本较新时读取完整配置。查询失败时保留当前快照，下次检查仍可恢复。运行时使用点读取本地快照。
 - **出站私网拦截与 DNS Pinning**：服务端主动请求外部地址前校验 DNS 解析出的全部 IP，默认拦截私网、回环与 link-local 地址（除非命中白名单），并将实际连接固定到本次获准的 IP 防止 DNS 重绑定。保存或导入插件配置前，宿主在事务外解析并检查插件声明的目标，不建立连接；实际发送时重新解析并检查，固定到本次获准的地址。禁用自动重定向。Provider、OpenCLI 与 Mavis API 仅允许直连固定 IP，命中代理时提示加入 `noProxyHosts`。
-- **部署级进程启动参数**：除在线设置外，后台任务分发（`kk-studio.harness.dispatcher`）、本机并发准入（`execution-admission`）、Worker 开关（`runtime`）、S3/清理/媒体探针（`storage.*`）、插件缓存与刷新（`plugins`）及集群地址与 TLS（`cluster`）通过进程启动配置文件管理。
+- **部署级进程启动参数**：除在线设置外，后台任务分发（`kk-studio.harness.dispatcher`）、本机并发准入（`execution-admission`）、Worker 开关（`runtime`）、S3/清理/媒体探针（`storage.*`）、插件刷新与资源端口（`plugins`）及集群地址与 TLS（`cluster`）通过进程启动配置文件管理。
 
 ## 配置同步（`configsync`）
 

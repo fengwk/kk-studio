@@ -40,7 +40,7 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 [`scripts/dev/app.sh`](../../scripts/dev/app.sh) 统一管理 Backend 与 Vite 开发进程（`start | stop | restart | status | logs | tail`，默认 `127.0.0.1:18080` 与 `127.0.0.1:5173`，`SPRING_PROFILES_ACTIVE=e2e`）：
 
 ```bash
-./scripts/dev/app.sh start     # 停旧端口 → 按需构建 server/web/target/kk-studio-web-<version>.jar → 启动 Backend & Vite
+./scripts/dev/app.sh start     # 停旧端口 → 构建 server/web/target/kk-studio-web-<version>.jar → 启动 Backend & Vite
 ./scripts/dev/app.sh status
 ./scripts/dev/app.sh logs all  # 支持 backend | frontend | all
 ./scripts/dev/app.sh stop
@@ -52,7 +52,7 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 | --- | --- | --- |
 | `DEV_WORK_DIR` | `runtime/dev` | 进程 PID 文件与日志目录 |
 | `DEV_KILL_PORTS` | `true` | 启动前是否自动停止占用开发端口的旧进程 |
-| `DEV_SKIP_PACKAGE` | `false` | 跳过按需重新打包后端 JAR |
+| `DEV_SKIP_PACKAGE` | `false` | 已有产物匹配当前修订时跳过重新打包后端 JAR |
 | `DEV_SKIP_NPM_INSTALL` | `false` | 跳过按需安装前端依赖 |
 | `DEV_READY_TIMEOUT_SECONDS` | `90` | 等待服务就绪的超时秒数 |
 | `LOG_LINES` | `120` | `logs` 命令默认输出行数 |
