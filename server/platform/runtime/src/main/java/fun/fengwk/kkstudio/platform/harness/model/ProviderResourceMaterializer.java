@@ -207,8 +207,7 @@ public final class ProviderResourceMaterializer {
     }
     if (!inputModalities.contains(modality) || !mediaCapabilities.supports(modality, false)) {
       if (modality == ModelInputModality.IMAGE) {
-        throw new IllegalArgumentException(
-            imageRejectedMessage(resource, blob, inputModalities, false));
+        throw new IllegalArgumentException(imageRejectedMessage(resource, blob, inputModalities));
       }
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, blob)));
     }
@@ -370,17 +369,13 @@ public final class ProviderResourceMaterializer {
     return ProviderResourceTextFormat.imageLabel(blobId, image.dimensions(), toolCallId);
   }
 
-  /** 图片无法送达用户位置时的显式失败信息：只包含资源名、MIME 与位置，不包含任何内容。 */
+  /** 图片无法送达用户位置时的显式失败信息：只包含资源名、MIME 与原因，不包含任何内容。 */
   private static String imageRejectedMessage(
-      ProviderResourceBlock resource,
-      StorageBlob blob,
-      Set<ModelInputModality> inputModalities,
-      boolean toolResult) {
+      ProviderResourceBlock resource, StorageBlob blob, Set<ModelInputModality> inputModalities) {
     String reason =
         !inputModalities.contains(ModelInputModality.IMAGE)
             ? "the selected model does not declare IMAGE input"
-            : "the current adapter does not accept IMAGE in "
-                + (toolResult ? "tool results" : "user messages");
+            : "the current adapter does not accept IMAGE in user messages";
     return "image resource "
         + resource.name()
         + " ("

@@ -324,6 +324,38 @@ class LocalTurnCleanupPostgresqlTest {
     assertEquals(ExecutionExitState.NOT_STARTED, exitFact(fixture).state());
   }
 
+  /** Daemon 对超大计划返回 INVALID_PLAN 与确定未启动凭据时，服务端按确定拒绝结束并确认本地未启动退出。 */
+  @Test
+  void daemonInvalidPlanNoStartRejectsTurnWithNotStartedExit() {
+    Fixture fixture = prepareTurn(false);
+
+    assertTrue(
+        fixture.journal.observe(
+            fixture.claim,
+            fixture.route,
+            new Snapshot(
+                State.NOT_STARTED,
+                History.UNAVAILABLE,
+                "",
+                0,
+                0,
+                "INVALID_PLAN",
+                "",
+                "",
+                null,
+                false,
+                NoStart.DEFINITIVE_REJECTION)));
+    assertEquals(ExecutionExitState.NOT_STARTED, exitState(fixture));
+    assertEquals("FAILED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
+    assertEquals(TurnEndOutcome.FAILED, lastTurnEndOutcome(fixture));
+    assertEquals(
+        "INVALID_PLAN",
+        jdbc()
+            .queryForObject(
+                "select payload #>> '{error,code}' from harness_entry where kind = 'ASSISTANT_ERROR'",
+                String.class));
+  }
+
   @Test
   void completedTurnDeletionRejectsLateAnswerAndIgnoresLateDaemonEvent() throws Exception {
     Fixture fixture = prepareTurn(true);

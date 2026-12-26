@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.tool.builtin.JobTool;
-import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier;
 import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
@@ -137,15 +136,6 @@ public final class ToolExecutionGateway implements ToolGateway {
 
   /** 返回文件变更工具对应的只读预览能力；其它工具不需要 mutation review。 */
   private static EnvironmentCapabilityId reviewCapability(Tool tool) {
-    if (tool instanceof EnvironmentCapabilityTool environmentTool) {
-      EnvironmentCapabilityId capabilityId = environmentTool.capability().id();
-      if (EnvironmentCapabilityIds.FS_EDIT.equals(capabilityId)) {
-        return EnvironmentCapabilityIds.FS_EDIT_PREVIEW;
-      }
-      if (EnvironmentCapabilityIds.FS_WRITE.equals(capabilityId)) {
-        return EnvironmentCapabilityIds.FS_WRITE_PREVIEW;
-      }
-    }
     if (tool instanceof FileTool fileTool) {
       if (fileTool.operation() == FileTool.Operation.EDIT) {
         return EnvironmentCapabilityIds.FS_EDIT_PREVIEW;

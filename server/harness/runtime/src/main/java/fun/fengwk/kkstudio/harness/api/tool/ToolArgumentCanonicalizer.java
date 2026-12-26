@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputNormalizer;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
+import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
@@ -49,6 +50,16 @@ public final class ToolArgumentCanonicalizer {
           new BooleanSchema("Start a managed background command; defaults to false."));
       properties.put(
           "title", new StringSchema("Optional background job title, at most 200 characters."));
+      properties.put(
+          "timeout_seconds",
+          new IntegerSchema(
+              "Positive timeout in seconds. Defaults to "
+                  + ShellTimeouts.FOREGROUND_DEFAULT.toSeconds()
+                  + ", or "
+                  + ShellTimeouts.BACKGROUND_DEFAULT.toSeconds()
+                  + " with background. Maximum "
+                  + ShellTimeouts.MAX.toSeconds()
+                  + ". At the limit, termination of the command and its process tree is requested."));
     }
     var required = new LinkedHashSet<>(schema.required());
     required.remove("workdir");

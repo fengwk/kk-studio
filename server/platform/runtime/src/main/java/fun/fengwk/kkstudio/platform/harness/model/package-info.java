@@ -1,17 +1,12 @@
 /**
- * 把 Runtime Model 端口绑定到 PostgreSQL provider 资源与注入的 {@link java.util.concurrent.ExecutorService}
- * 的生产适配器。
+ * 把 Runtime Model 端口绑定到 Provider 解析、并发准入与媒体物化的生产适配层。
  *
- * <p>{@link fun.fengwk.kkstudio.platform.harness.model.PlatformModelGateway} 是 {@link
- * fun.fengwk.kkstudio.harness.builtin.port.ModelGateway} 的生产适配器：它通过 {@link
- * fun.fengwk.kkstudio.platform.harness.model.ProviderResolutionService} 解析冻结 {@link
- * fun.fengwk.kkstudio.harness.model.provider.ProviderType} 与内存 {@link
- * fun.fengwk.kkstudio.harness.model.provider.ProviderRequest}，按配置的 timeout 策略打开一个 {@link
- * fun.fengwk.kkstudio.harness.model.provider.ModelProvider}，并以 terminal-once 语义把 SDK 流桥接到 Runtime
- * listener。gateway 绝不读写 HarnessStore，且不会在 {@code start} 返回前投递任何 listener 回调。
+ * <p>{@link fun.fengwk.kkstudio.platform.harness.model.PlatformModelGateway} 在 {@code admit} 阶段经
+ * {@code ProviderResolutionService} 解析冻结请求并尝试获取并发名额（不发送请求；容量耗尽返回携带现读延迟的 {@code Busy}），在 {@code run}
+ * 的调用线程上同步执行 {@code ModelProvider.stream} 并把同线程回调收敛为增量 sink 与唯一终态；名额在 {@code run} 返回或 {@code close}
+ * 时释放，本类不拥有线程池或回调桥。
  *
- * <p>{@link fun.fengwk.kkstudio.platform.harness.model.ModelExecutionConfiguration} 拥有共享虚拟线程
- * executor；busy 重试延迟由 {@link fun.fengwk.kkstudio.platform.harness.model.PlatformModelGateway} 在每次
- * start 从 SystemSettingsSnapshot 现读。两个适配器的 Provider I/O 都运行在该 executor 上。
+ * <p>{@link fun.fengwk.kkstudio.platform.harness.model.ModelExecutionConfiguration} 装配并发准入、Provider
+ * 流式传输的巡检调度器、 Provider 工厂与模型发现；Busy 重试延迟每次判定从 {@code SystemSettingsSnapshot} 现读。图片与媒体物化由本包其余组件承担。
  */
 package fun.fengwk.kkstudio.platform.harness.model;

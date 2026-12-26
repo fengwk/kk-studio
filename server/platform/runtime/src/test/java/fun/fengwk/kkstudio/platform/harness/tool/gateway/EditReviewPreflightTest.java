@@ -407,6 +407,88 @@ class EditReviewPreflightTest {
     assertInstanceOf(ToolGateway.Deny.class, multipleResult);
   }
 
+  /** 写文件预览：路径进入真实成功正文与 writeReview 后超过 1 MiB 时必须拒绝，即使旧 edit 模板不超限。 */
+  @Test
+  void writePreviewLongPathExceedingRealWriteResultLimitReturnsDeny() {
+    int limit = ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES;
+    String longPath = "/" + "a".repeat(4096);
+    ToolEditReview base = new ToolEditReview(new ExpectedFile(longPath, null), "+1|x", null);
+    ToolResult baseProjected =
+        new ToolResult(
+            "call-1",
+            List.of(new TextResultContent("Edited successfully.\nReplacements: " + Long.MAX_VALUE)),
+            false,
+            JsonValues.write(
+                JsonNodeFactory.instance
+                    .objectNode()
+                    .set("editReview", new ToolEditReviewJsonCodec().encodeNode(base))));
+    int baseEncoded =
+        ToolResultJsonCodec.encode(baseProjected).getBytes(StandardCharsets.UTF_8).length;
+    int diffLength = 1 + (limit - 512 - baseEncoded);
+    String diff = "+1|" + "x".repeat(diffLength);
+    assertTrue(baseEncoded + (diffLength - 1) <= limit);
+
+    ToolEditReview review = new ToolEditReview(new ExpectedFile(longPath, null), diff, null);
+    ToolResult realWriteProjected =
+        new ToolResult(
+            "call-1",
+            List.of(new TextResultContent(EditReviewPreflight.projectedWriteResultText(review))),
+            false,
+            JsonValues.write(
+                JsonNodeFactory.instance
+                    .objectNode()
+                    .set("writeReview", new ToolEditReviewJsonCodec().encodeNode(review))));
+    assertTrue(
+        ToolResultJsonCodec.exceedsEncodedUtf8Bytes(realWriteProjected, limit),
+        "real write text body and writeReview key push canonical result over 1 MiB");
+
+    String reviewJson = JsonValues.write(new ToolEditReviewJsonCodec().encodeNode(review));
+    EnvironmentCapabilityTransport transport =
+        transport(
+            (envId, request, listener) -> {
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(
+                      request.call().id(),
+                      List.of(new JsonResultContent(reviewJson)),
+                      false,
+                      "{}"));
+              return new FakeHandle();
+            });
+
+    ToolGateway.PreflightResult result =
+        EditReviewPreflight.prepare(
+            transport,
+            createWriteRequest(),
+            "Permission rules require approval",
+            EnvironmentCapabilityIds.FS_WRITE_PREVIEW,
+            "1080P");
+
+    ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
+    assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
+    assertTrue(deny.error().message().contains("exceeds the result limit"));
+  }
+
+  /** 写文件投影正文使用 Created/Overwrote 真实模板与路径，不带替换计数行。 */
+  @Test
+  void projectedWriteResultTextMatchesWriteSuccessBody() {
+    assertEquals(
+        "Created /srv/repo/new.txt successfully.",
+        EditReviewPreflight.projectedWriteResultText(
+            new ToolEditReview(new ExpectedFile("/srv/repo/new.txt", null), "+1|new", null)));
+    assertEquals(
+        "Overwrote " + VALID_PATH + " successfully.",
+        EditReviewPreflight.projectedWriteResultText(reviewOf(1, null)));
+    ToolEditReview lossy =
+        new ToolEditReview(
+            new ExpectedFile("/srv/repo/new.txt", null),
+            "+1|new",
+            new ToolEditReview.LossyDecode("GB18030", 1));
+    assertTrue(
+        EditReviewPreflight.projectedWriteResultText(lossy)
+            .startsWith(
+                "Created /srv/repo/new.txt successfully.\nNote: the original file contains "));
+  }
+
   @Test
   void previewResultExceedingSizeLimitReturnsDeny() {
     String hugeDiff = "x".repeat(ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES - 200);
@@ -506,6 +588,16 @@ class EditReviewPreflightTest {
             ENV_ID,
             "env-1",
             (ENV_ID) == null ? null : "/workspace"));
+  }
+
+  private static ToolInvocationRequest createWriteRequest() {
+    ToolContribution contribution =
+        ToolGatewayTestSupport.defaultCatalog().findTool("write").orElseThrow();
+    String args = "{\"path\":\"" + VALID_PATH + "\",\"content\":\"new\"}";
+    return new ToolInvocationRequest(
+        new ToolCall("call-1", "write", args),
+        new ToolBinding(
+            contribution.definition(), EnvironmentSupport.REQUIRED, ENV_ID, "env-1", "/workspace"));
   }
 
   @Test

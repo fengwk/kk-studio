@@ -44,7 +44,9 @@ class EnvironmentCapabilityToolTest {
   private static final EnvironmentCapabilityDescriptor PROCESS_EXEC =
       EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC);
 
-  /** 构造时必须保证 descriptor 的 schema 与 defaultTimeout 与 capability descriptor 完全一致。 */
+  /**
+   * 构造时校验 descriptor 的 schema（capability 原始或模型 Schema）与 defaultTimeout 与 capability descriptor 匹配。
+   */
   @Test
   void constructorRejectsMismatchedSchemaOrDefaultTimeout() {
     ToolDescriptor validDescriptor =
@@ -141,7 +143,7 @@ class EnvironmentCapabilityToolTest {
                 "{\"command\":\"true\",\"workdir\":\"/srv/repo\",\"timeout_seconds\":7200}")));
   }
 
-  /** pi-base docs/tools/shell.zh-CN.md：前台默认 120 秒；KK 上限为 24 小时。 */
+  /** shell 的 timeout_seconds 上限为 24 小时（86400 秒），超过上限的显式值被拒绝。 */
   @Test
   void shellTimeoutAcceptsMaximumAndRejectsLargerValue() {
     EnvironmentCapabilityTool shell = bashTool();
@@ -162,7 +164,7 @@ class EnvironmentCapabilityToolTest {
     assertEquals("timeout_seconds must not exceed 86400", error.getMessage());
   }
 
-  /** schema 声明 timeout_seconds 必须是正数：0 与负数都不是合法覆盖，也不是「无 deadline」，必须 fail closed。 */
+  /** 正数约束由 timeout 解析逻辑强制（schema 仅声明 integer）：0 与负数都不是合法覆盖，也不是「无 deadline」。 */
   @Test
   void resolveTimeoutRejectsNonPositiveExplicitValue() {
     EnvironmentCapabilityTool bash = bashTool();
@@ -188,9 +190,9 @@ class EnvironmentCapabilityToolTest {
     assertTrue(negative.getMessage().contains("must be positive"), negative.getMessage());
   }
 
-  /** 未声明 timeout 契约的能力（fs.read）忽略任意同名 arguments，只返回 definition 默认值。 */
+  /** 未显式传 timeout_seconds 时返回 capability 默认超时（fs.read 为 1 分钟）。 */
   @Test
-  void resolveTimeoutIgnoresUnknownArgumentsForCapabilitiesWithoutTimeoutContract() {
+  void resolveTimeoutWithoutExplicitArgumentUsesCapabilityDefault() {
     EnvironmentCapabilityTool read =
         new EnvironmentCapabilityTool(
             new ToolDescriptor(

@@ -750,6 +750,7 @@ public final class LocalAgentDriver implements AgentDriver {
     threadIds.forEach(storage.privateStorage(LocalTurnStore.class)::deleteThread);
   }
 
+  /** 接受时按文本字节预估大小以给出可读错误；最终计划大小上限由 Daemon 按序列化大小判定。 */
   private static long inputAndContextSize(LocalTurnPlan plan) {
     long size = utf8Size(plan.freshSessionPrefix()) + utf8Size(plan.appendSystemPrompt());
     for (LocalTurnPlan.Input input : plan.inputs()) {

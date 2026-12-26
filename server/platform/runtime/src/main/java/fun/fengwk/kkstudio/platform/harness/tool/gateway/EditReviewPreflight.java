@@ -104,14 +104,17 @@ final class EditReviewPreflight {
         throw new IllegalArgumentException(
             "Edit preview must return a SHA-256 for an existing file");
       }
-      // Use the real model call ID and a maximal replacement count to reserve the
-      // complete canonical result before approval, including its structured review.
+      // Project the write/edit success body and details key so the canonical result is sized before
+      // approval.
+      boolean writePreview = EnvironmentCapabilityIds.FS_WRITE_PREVIEW.equals(previewCapabilityId);
       ObjectNode details = JsonNodeFactory.instance.objectNode();
-      details.set("editReview", JSON.encodeNode(review));
+      details.set(writePreview ? "writeReview" : "editReview", JSON.encodeNode(review));
+      String resultText =
+          writePreview ? projectedWriteResultText(review) : projectedResultText(review);
       ToolResult projected =
           new ToolResult(
               request.call().id(),
-              List.of(new TextResultContent(projectedResultText(review))),
+              List.of(new TextResultContent(resultText)),
               false,
               JsonValues.write(details));
       if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(
@@ -138,17 +141,25 @@ final class EditReviewPreflight {
   }
 
   /**
-   * 预览阶段的结果正文保守投影：真实替换数未知时同时预留最长数字与复数文案。
+   * 编辑预览的结果正文保守投影：真实替换数未知时同时预留最长数字与复数文案。
    *
-   * <p>{@code lossyDecode} 存在时 Daemon 会在成功正文后追加有损保存说明，因此该行也必须进入结果尺寸预算。
+   * <p>{@code lossyDecode} 存在时 Daemon 会在成功正文后追加有损说明，因此该行也必须进入结果尺寸预算。
    */
   static String projectedResultText(ToolEditReview review) {
-    String text = "Edited successfully.\nReplacements: " + MAX_REPLACEMENTS;
+    return "Edited successfully.\nReplacements: " + MAX_REPLACEMENTS + lossyNoteSuffix(review);
+  }
+
+  /** 对照 Daemon writeCapability 的成功正文：Created/Overwrote + path + successfully.，可选有损保存说明。 */
+  static String projectedWriteResultText(ToolEditReview review) {
+    String action = review.expectedFile().sha256() == null ? "Created " : "Overwrote ";
+    return action + review.expectedFile().path() + " successfully." + lossyNoteSuffix(review);
+  }
+
+  private static String lossyNoteSuffix(ToolEditReview review) {
     if (review.lossyDecode() == null) {
-      return text;
+      return "";
     }
-    return text
-        + "\nNote: the original file contains "
+    return "\nNote: the original file contains "
         + MAX_REPLACEMENTS
         + " byte sequences that are not valid "
         + review.lossyDecode().encoding()

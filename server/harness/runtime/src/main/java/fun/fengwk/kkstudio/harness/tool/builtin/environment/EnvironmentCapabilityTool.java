@@ -59,12 +59,12 @@ public final class EnvironmentCapabilityTool implements Tool {
   }
 
   /**
-   * 只有本工具声明了 arguments 级超时契约：归一化 arguments 携带显式 {@code timeout_seconds} 时严格使用该值，缺省时使用 capability
-   * 的默认超时。显式值可以比默认值更短或更长，两者不取最小值，也不存在产品上限。
+   * 显式 {@code timeout_seconds} 严格覆盖默认超时，不取最小值。process.exec 的前台默认、后台默认与上限来自 {@code ShellTimeouts}；其它
+   * capability 缺省时取自己的默认超时。
    *
-   * <p>{@code timeout_seconds} 的 schema 只声明 {@code integer}；正数约束由 {@link
-   * EnvironmentCapabilityTimeouts#resolve} 在执行前强制。非正数既不是合法覆盖，也不表示「无 deadline」，而是 fail closed
-   * 的非法请求，由 Gateway 收敛为确定性的 {@code INVALID_REQUEST} 失败。
+   * <p>capability schema 只声明 {@code integer}；正数与 process.exec 上限由 {@link
+   * EnvironmentCapabilityTimeouts#resolve} 在准入执行前强制，非正数或超限值由 Gateway 收敛为确定性的 {@code
+   * INVALID_REQUEST} 拒绝。
    */
   @Override
   public Duration resolveTimeout(ToolCall call) {

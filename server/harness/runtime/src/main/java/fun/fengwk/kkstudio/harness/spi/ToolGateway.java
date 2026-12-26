@@ -207,7 +207,7 @@ public interface ToolGateway {
     /** 阻塞执行并返回唯一决议；{@code progress} 接收已校验的非 terminal partial。 */
     Completion execute(Consumer<ToolResult> progress);
 
-    /** 释放本次执行持有的本地资源（并发配额与目录租用）；幂等。释放失败必须传播，不能据此确认退出。 */
+    /** 释放本次执行持有的本地资源（并发配额与目录租用，或挂接句柄的本地在途与传输资源）；幂等。本地释放失败必须传播，且关闭本身不能确认远端退出。 */
     @Override
     void close();
   }

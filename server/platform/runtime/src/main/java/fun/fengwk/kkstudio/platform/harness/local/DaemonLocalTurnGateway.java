@@ -52,7 +52,6 @@ import java.util.concurrent.TimeoutException;
 /** Adapts the owner-node Daemon local-turn protocol to the harness worker gateway. */
 public final class DaemonLocalTurnGateway implements LocalTurnGateway {
   private static final Duration CONTROL_TIMEOUT = Duration.ofSeconds(12);
-  private static final int MAX_PLAN_BYTES = 256 * 1024;
 
   private final EnvironmentLocalTurnClients clients;
 
@@ -181,9 +180,6 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
               .setSealIfUnstarted(attach.seal()));
     } else if (action instanceof Start start) {
       LocalTurnPlan plan = plan(start.plan());
-      if (plan.getSerializedSize() > MAX_PLAN_BYTES) {
-        return null;
-      }
       var launch =
           LocalTurnStart.newBuilder()
               .setAuthorization(authorization(start.authorization()))
@@ -221,21 +217,6 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       throw new IllegalArgumentException("Unsupported Local turn control: " + action);
     }
     return builder.build();
-  }
-
-  private static Snapshot rejectedPlan() {
-    return new Snapshot(
-        State.NOT_STARTED,
-        History.UNAVAILABLE,
-        "",
-        0,
-        0,
-        "INVALID_PLAN",
-        "",
-        "",
-        null,
-        false,
-        NoStart.DEFINITIVE_REJECTION);
   }
 
   private static State state(LocalTurnState state) {
@@ -289,9 +270,6 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
     public Snapshot exchange(UUID runId, String requestId, UUID executionId, Control action)
         throws IOException, InterruptedException {
       LocalTurnControl request = control(runId, requestId, executionId, action);
-      if (request == null) {
-        return rejectedPlan();
-      }
       Envelope envelope =
           Envelope.newBuilder()
               .setEnvironmentId(route.environmentId().toString())

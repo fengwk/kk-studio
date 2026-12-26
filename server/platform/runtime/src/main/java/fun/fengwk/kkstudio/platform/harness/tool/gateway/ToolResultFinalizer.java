@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
-import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolResultSanitizer;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
@@ -62,10 +61,6 @@ public final class ToolResultFinalizer {
 
   /** 大输出 raw preview 的物理行数上限（20 行）。 */
   public static final int TRUNCATED_PREVIEW_MAX_LINES = 20;
-
-  /** 外部化后的 canonical ToolResult JSON 上限（1 MiB）。 */
-  public static final int MAX_TERMINAL_RESULT_UTF8_BYTES =
-      ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES;
 
   public static final String INVALID_RESULT_KIND = "INVALID_RESULT";
   public static final String OUTPUT_TOO_LARGE_KIND = "OUTPUT_TOO_LARGE";

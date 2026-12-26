@@ -61,21 +61,7 @@ public final class HarnessWorkDispatcher implements AutoCloseable {
   private final BoundedWorkDispatcher<ClaimedWork> dispatcher;
   private int roundRobinCursor;
 
-  /**
-   * 生产 wiring 构造：按 {@link WorkTargetType} 把 claim 路由给注册的 Processor 处理器；返回值 被有意忽略（dispatcher 绝不解释
-   * typed 结果）。自动分配随机 nodeInstanceId。
-   */
-  public HarnessWorkDispatcher(
-      HarnessStore store,
-      HarnessWorkDispatcherConfig config,
-      Executor drainExecutor,
-      Executor workerExecutor,
-      ScheduledExecutorService pollScheduler,
-      Map<WorkTargetType, Consumer<ClaimedWork>> handlers) {
-    this(UUID.randomUUID(), store, config, drainExecutor, workerExecutor, pollScheduler, handlers);
-  }
-
-  /** 显式指定 nodeInstanceId 的生产 wiring 构造，用于绑定节点特定的 Environment route 路由围栏。 */
+  /** 按显式 {@code nodeInstanceId} 把 claim 路由给注册的处理器，并绑定 Environment route 亲和性路由围栏。 */
   public HarnessWorkDispatcher(
       UUID nodeInstanceId,
       HarnessStore store,

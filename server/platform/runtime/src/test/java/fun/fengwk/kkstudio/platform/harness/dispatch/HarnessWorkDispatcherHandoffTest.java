@@ -132,7 +132,7 @@ class HarnessWorkDispatcherHandoffTest {
       handlers.put(WorkTargetType.TOOL, toolHandler);
     }
     return new HarnessWorkDispatcher(
-        store, config(maxDispatchTasks), drain, worker, poll, handlers);
+        UUID.randomUUID(), store, config(maxDispatchTasks), drain, worker, poll, handlers);
   }
 
   @Test
@@ -218,6 +218,7 @@ class HarnessWorkDispatcherHandoffTest {
     CopyOnWriteArrayList<ClaimedWork> claims = new CopyOnWriteArrayList<>();
     HarnessWorkDispatcher dispatcher =
         new HarnessWorkDispatcher(
+            UUID.randomUUID(),
             store,
             config(4),
             singleThread(),
@@ -490,6 +491,7 @@ class HarnessWorkDispatcherHandoffTest {
             (identity, request) -> Optional.empty());
     HarnessWorkDispatcher dispatcher =
         new HarnessWorkDispatcher(
+            UUID.randomUUID(),
             store,
             config(3),
             singleThread(),
@@ -725,11 +727,18 @@ class HarnessWorkDispatcherHandoffTest {
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
-                null, config, singleThread(), singleThread(), new RecordingScheduler(), handlers));
+                UUID.randomUUID(),
+                null,
+                config,
+                singleThread(),
+                singleThread(),
+                new RecordingScheduler(),
+                handlers));
     assertThrows(
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 null,
                 singleThread(),
@@ -740,21 +749,40 @@ class HarnessWorkDispatcherHandoffTest {
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
-                newStore(), config, null, singleThread(), new RecordingScheduler(), handlers));
+                UUID.randomUUID(),
+                newStore(),
+                config,
+                null,
+                singleThread(),
+                new RecordingScheduler(),
+                handlers));
     assertThrows(
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
-                newStore(), config, singleThread(), null, new RecordingScheduler(), handlers));
+                UUID.randomUUID(),
+                newStore(),
+                config,
+                singleThread(),
+                null,
+                new RecordingScheduler(),
+                handlers));
     assertThrows(
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
-                newStore(), config, singleThread(), singleThread(), null, handlers));
+                UUID.randomUUID(),
+                newStore(),
+                config,
+                singleThread(),
+                singleThread(),
+                null,
+                handlers));
     assertThrows(
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 config,
                 singleThread(),
@@ -765,6 +793,7 @@ class HarnessWorkDispatcherHandoffTest {
         IllegalArgumentException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 config,
                 singleThread(),
@@ -775,6 +804,7 @@ class HarnessWorkDispatcherHandoffTest {
         IllegalArgumentException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 config,
                 singleThread(),
@@ -785,6 +815,7 @@ class HarnessWorkDispatcherHandoffTest {
         NullPointerException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 config,
                 singleThread(),
@@ -836,6 +867,7 @@ class HarnessWorkDispatcherHandoffTest {
         IllegalArgumentException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 config(1),
                 callerRuns,
@@ -846,11 +878,18 @@ class HarnessWorkDispatcherHandoffTest {
         IllegalArgumentException.class,
         () ->
             new HarnessWorkDispatcher(
-                newStore(), config(1), discard, Runnable::run, new RecordingScheduler(), handlers));
+                UUID.randomUUID(),
+                newStore(),
+                config(1),
+                discard,
+                Runnable::run,
+                new RecordingScheduler(),
+                handlers));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new HarnessWorkDispatcher(
+                UUID.randomUUID(),
                 newStore(),
                 config(1),
                 Runnable::run,

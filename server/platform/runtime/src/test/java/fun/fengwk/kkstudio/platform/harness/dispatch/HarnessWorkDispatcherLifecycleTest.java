@@ -90,7 +90,8 @@ class HarnessWorkDispatcherLifecycleTest {
     if (toolHandler != null) {
       handlers.put(WorkTargetType.TOOL, toolHandler);
     }
-    return new HarnessWorkDispatcher(store, config(), drain, worker, poll, handlers);
+    return new HarnessWorkDispatcher(
+        UUID.randomUUID(), store, config(), drain, worker, poll, handlers);
   }
 
   @Test

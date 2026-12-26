@@ -22,18 +22,18 @@ import java.util.Iterator;
 import java.util.Objects;
 
 /**
- * 图片输入档位的 attempt-only 缩放：把超出档位框的图片按显示方向等比缩小，命中档位框的图片保留原字节。
+ * 图片输入档位缩放：把超出档位框的图片按显示方向等比缩小，命中档位框的图片保留原字节。
  *
- * <p>本类只处理已经是权威 ACTIVE Blob 的内容，产物只用于当前 attempt 的瞬时 data URI，绝不写回任何存储（无派生 Blob）。失败一律显式，绝不静默降级：
+ * <p>本类无状态地转换图片字节并返回 {@link Scaled}，自身不读写存储（缩放产物由调用方决定是否登记为持久 model view Blob）。失败一律显式，绝不静默降级：
  *
  * <ul>
  *   <li>所有档位（含 {@link ImageInputTier#ORIGINAL} 与命中档位框的图片）先经同一套头校验：声明 MIME
  *       必须有可用解码器、字节必须可解析为图片、宽高为正且像素数不超过 {@link #MAX_DECODED_PIXELS}（解压炸弹在解码像素前显式失败）；
  *   <li>动画或多帧图片（如多帧 GIF）在需要缩放时失败，绝不只取第一帧；
- *   <li>JPEG 按 EXIF orientation 归一化显示方向；EXIF 段存在但不可解析时失败，绝不静默按未旋转处理。
+ *   <li>像素只在缩放重编码时按 EXIF orientation 归一（保留原字节时只计算方向归一后的显示宽高）；EXIF 段存在但不可解析时失败，绝不静默按未旋转处理。
  * </ul>
  *
- * <p>方向归一后按档位框等比缩小：横向使用档位的最长边、纵向交换长短边、正方形由短边界定；只缩小不放大，也不裁剪或拉伸。含非全不透明像素的产物 无损编码为 PNG，不含 alpha 的 JPEG
+ * <p>方向归一后按档位框等比缩小：横向使用档位的最长边、纵向交换长短边、正方形由短边界定；只缩小不放大，也不裁剪或拉伸。含非全不透明像素的产物无损编码为 PNG，不含 alpha 的 JPEG
  * 源按高质量 JPEG 重编码，其余不含 alpha 的源编码为 PNG（截屏与文本类图片无损）。
  */
 final class ProviderImageScaler {
@@ -49,7 +49,9 @@ final class ProviderImageScaler {
 
   private ProviderImageScaler() {}
 
-  /** 缩放产物：{@code mediaType} 与编码格式严格一致，用于 data URI header。 */
+  /**
+   * 缩放产物：{@code mediaType} 与编码格式严格一致；{@code originalWidth}/{@code originalHeight} 为源图方向归一后的显示尺寸。
+   */
   record Scaled(
       String mediaType,
       byte[] bytes,

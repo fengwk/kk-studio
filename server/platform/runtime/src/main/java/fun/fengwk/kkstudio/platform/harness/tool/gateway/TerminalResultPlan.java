@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.result.ToolOutputLimit;
+import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
@@ -150,10 +151,10 @@ final class TerminalResultPlan {
     ToolResult projectedResult =
         new ToolResult(result.toolCallId(), projected, result.error(), result.detailsJson());
     if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(
-        projectedResult, ToolResultFinalizer.MAX_TERMINAL_RESULT_UTF8_BYTES)) {
+        projectedResult, ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES)) {
       throw new IllegalArgumentException(
           "result must not exceed "
-              + ToolResultFinalizer.MAX_TERMINAL_RESULT_UTF8_BYTES
+              + ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES
               + " bytes of canonical tool result JSON");
     }
   }

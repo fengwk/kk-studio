@@ -74,6 +74,7 @@ final class ReattachRun extends AbstractToolRun {
     }
   }
 
+  /** 释放挂接句柄的本地在途与传输资源并 best-effort 请求远端取消；远端退出仍由独立 ACK 确认。 */
   @Override
   protected void release() {
     RemoteToolExecution.terminate(

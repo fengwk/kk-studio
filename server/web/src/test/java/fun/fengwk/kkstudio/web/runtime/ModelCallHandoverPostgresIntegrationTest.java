@@ -249,6 +249,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
     Duration poll = Duration.ofMillis(20);
     HarnessWorkDispatcher dispatcher =
         new HarnessWorkDispatcher(
+            UUID.randomUUID(),
             store,
             new HarnessWorkDispatcherConfig(Duration.ofSeconds(30), poll, poll, 16),
             track(Executors.newSingleThreadExecutor()),

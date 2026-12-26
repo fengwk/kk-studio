@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
@@ -25,6 +28,8 @@ import java.util.function.Consumer;
  * <p>挂接只把本地执行体接到该次远端执行上：不重新准入、不需要执行上下文事实，也不读取分支视图、会话或媒体能力。
  */
 final class RemoteToolExecution {
+
+  private static final Logger log = LoggerFactory.getLogger(RemoteToolExecution.class);
 
   private final EnvironmentCapabilityTransport capabilityTransport;
   private final ToolResultFinalizer finalizer;
@@ -137,7 +142,7 @@ final class RemoteToolExecution {
     terminate(transportHandle, cause, failure);
   }
 
-  /** 终止远端；清理失败不替换原始异常。 */
+  /** 终止并清理句柄；清理失败在有原始异常时附加为 suppressed，否则只记录异常类型警告。 */
   static void terminate(
       EnvironmentCapabilityExecutionHandle transportHandle,
       EnvironmentCapabilityTerminationCause cause,
@@ -145,8 +150,14 @@ final class RemoteToolExecution {
     try {
       transportHandle.terminate(cause);
     } catch (RuntimeException | Error cleanup) {
-      if (cleanup != failure && failure != null) {
-        failure.addSuppressed(cleanup);
+      if (failure != null) {
+        if (cleanup != failure) {
+          failure.addSuppressed(cleanup);
+        }
+      } else {
+        log.warn(
+            "remote capability handle termination failed: exception={}",
+            cleanup.getClass().getSimpleName());
       }
     }
   }

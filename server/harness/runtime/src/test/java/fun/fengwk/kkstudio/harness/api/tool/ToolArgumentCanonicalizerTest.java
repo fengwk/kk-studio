@@ -12,6 +12,8 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -122,6 +124,24 @@ class ToolArgumentCanonicalizerTest {
     ToolCall shell = canonicalize("shell", "{\"workdir\":\"..\"}");
     assertEquals("/repo", JsonValues.readTree(shell.argumentsJson()).path("workdir").asText());
     assertEquals(shell, ToolArgumentCanonicalizer.canonicalize(shell, binding("shell")));
+  }
+
+  @Test
+  void shellModelSchemaTimeoutDescriptionStatesAllDefaultsAndMaximum() {
+    var processSchema =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC).inputSchema();
+    InputSchema modelSchema = ToolArgumentCanonicalizer.modelSchema("shell", processSchema);
+    assertEquals(
+        "Positive timeout in seconds. Defaults to 120, or 1800 with background. Maximum 86400. At"
+            + " the limit, termination of the command and its process tree is requested.",
+        modelSchema.properties().get("timeout_seconds").description());
+    // Capability 自身的 schema 不被模型层改写。
+    assertTrue(
+        processSchema
+            .properties()
+            .get("timeout_seconds")
+            .description()
+            .contains("Defaults to 120 seconds"));
   }
 
   @Test

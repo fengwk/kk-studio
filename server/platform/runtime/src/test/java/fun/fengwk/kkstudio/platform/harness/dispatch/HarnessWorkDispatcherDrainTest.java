@@ -86,6 +86,7 @@ class HarnessWorkDispatcherDrainTest {
       memory.setClock(clock);
     }
     return new HarnessWorkDispatcher(
+        UUID.randomUUID(),
         store,
         config(maxDispatchTasks),
         drain,

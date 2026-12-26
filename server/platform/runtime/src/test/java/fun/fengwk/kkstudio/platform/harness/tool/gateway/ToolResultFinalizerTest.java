@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
+import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
@@ -684,7 +685,7 @@ class ToolResultFinalizerTest {
             <= ToolResultFinalizer.READ_INLINE_MAX_UTF8_BYTES);
     assertTrue(
         ToolResultJsonCodec.exceedsEncodedUtf8Bytes(
-            result, ToolResultFinalizer.MAX_TERMINAL_RESULT_UTF8_BYTES));
+            result, ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES));
 
     ToolResultFinalizer.Outcome.Failed failed =
         assertInstanceOf(
