@@ -13,9 +13,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.http.CanvasHttpAutoConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
 import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasBlobReleaser;
@@ -28,6 +30,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.time.Clock;
@@ -129,7 +132,21 @@ public class CanvasInfraTestApplication {
     return mock(HarnessRevocationQuery.class);
   }
 
-  /** Canvas 装配依赖宿主提供的时间来源；测试在此显式声明，不依赖测试类被组件扫描的隐式结果。 */
+  @Bean
+  CanvasUploadOwnership canvasUploadOwnership() {
+    return mock(CanvasUploadOwnership.class);
+  }
+
+  @Bean
+  PluginPromptTasks pluginPromptTasks() {
+    return mock(PluginPromptTasks.class);
+  }
+
+  @Bean
+  CanvasBlobResourceMaterializer canvasBlobResourceMaterializer() {
+    return mock(CanvasBlobResourceMaterializer.class);
+  }
+
   @Bean
   Clock canvasTestClock() {
     return Clock.systemUTC();

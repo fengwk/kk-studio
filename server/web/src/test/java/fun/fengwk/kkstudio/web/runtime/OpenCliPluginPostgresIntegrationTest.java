@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionUnknownResolution;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionVersion;
 import fun.fengwk.kkstudio.canvas.CanvasTransform;
+import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
@@ -1216,6 +1217,16 @@ class OpenCliPluginPostgresIntegrationTest {
       when(access.lockVisiblePlacement(eq(OWNER_USER_ID), any(), any())).thenReturn(placement);
       when(access.lockWritablePlacement(eq(OWNER_USER_ID), any(), any())).thenReturn(placement);
       return access;
+    }
+
+    @Bean
+    CanvasUploadOwnership canvasUploadOwnership() {
+      return mock(CanvasUploadOwnership.class);
+    }
+
+    @Bean
+    PluginPromptTasks pluginPromptTasks() {
+      return mock(PluginPromptTasks.class);
     }
 
     @Bean
