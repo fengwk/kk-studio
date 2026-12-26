@@ -1,15 +1,17 @@
 # Platform 数据模型
 
-Platform 独占 PostgreSQL 中的 **39 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
+按写入职责查找 Platform 管理的 39 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
 ```mermaid
 ---
-title: Platform L2 与 L1 持久化表（25 表）
+title: 管理表
 ---
 block-beta
   columns 1
+
+  Clus["L1 · 集群节点租约（1 表）：cluster_node"]:::ok
 
   block:acct["L2 · 账号认证（2 表）"]
     columns 2
@@ -31,6 +33,15 @@ block-beta
     C8["skill"]
     C9["agent_skill"]
   end
+
+```
+
+```mermaid
+---
+title: 资源表
+---
+block-beta
+  columns 1
 
   block:env["L2 · 受管环境（2 表）"]
     columns 2
@@ -59,8 +70,6 @@ block-beta
     T1["temp_upload"]
     T2["temp_upload_archive"]
   end
-
-  Clus["L1 · 集群节点租约（1 表）：cluster_node"]:::ok
 ```
 
 ```mermaid
@@ -112,6 +121,8 @@ block-beta
 ## 逐表字段结构（39 表）
 
 ### L2 账号认证（2 表）
+
+登录名必须唯一且匹配 `^[a-z0-9][a-z0-9._-]{0,31}$`。会话有效期 30 天由应用在登录时计算并写入 `expires_at`，数据库没有为该列设置默认值。
 
 #### `studio_user`
 
@@ -188,6 +199,8 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
 
 #### `model_group_member`
+
+`position` 非负且在组内唯一。同一成员模型可使用不同变体入组，组内的模型与变体组合不可重复。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -278,6 +291,8 @@ block-beta
 
 #### `agent_skill`
 
+`position` 非负且在同一 Agent 内唯一。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `agent_id` | `uuid` | 复合 PK，复合 FK `agent` | 勾选技能的 Agent ID |
@@ -347,6 +362,12 @@ block-beta
 
 #### `storage_upload`
 
+`candidate_blob_id` 唯一，但去重后实际绑定的 `blob_id` 可以不同。未进入清理且未过期时，`blob_id` 为空表示 `PENDING`，非空表示 `READY`。过期按 `created_at` 和现行上传有效期判断，与 PUT 签名到期时间分开。主动取消也会设置 `cleanup_requested_at`。清理租约的令牌与截止时间必须同时为空或同时有值。
+
+四个图片尺寸字段必须全为空或全为正整数。
+
+用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 上传预约唯一标识 |
@@ -357,10 +378,10 @@ block-beta
 | `declared_media_type` | `varchar(256)` | `NOT NULL` | 声明的 MIME 类型 |
 | `declared_size_bytes` | `bigint` | `NOT NULL` | 声明的字节数 |
 | `declared_sha256` | `char(64)` | `NOT NULL` | 声明的内容 SHA-256 |
-| `original_width` | `integer` | 可空 | 原始宽（图片探针回填） |
-| `original_height` | `integer` | 可空 | 原始高 |
-| `stored_width` | `integer` | 可空 | 标准化落盘宽 |
-| `stored_height` | `integer` | 可空 | 标准化落盘高 |
+| `original_width` | `integer` | 可空 | 预约时声明的缩放前图片宽度（像素） |
+| `original_height` | `integer` | 可空 | 预约时声明的缩放前图片高度（像素） |
+| `stored_width` | `integer` | 可空 | 预约时声明的上传图片宽度（像素） |
+| `stored_height` | `integer` | 可空 | 预约时声明的上传图片高度（像素） |
 | `presigned_put_expires_at` | `timestamptz(3)` | 可空 | 预签名 PUT 过期时刻 |
 | `cleanup_requested_at` | `timestamptz(3)` | 可空 | 触发过期上传清理时间 |
 | `cleanup_lease_token` | `uuid` | 可空 | 后台清理认领令牌 |
@@ -370,7 +391,7 @@ block-beta
 
 #### `storage_image_model_view`
 
-尺寸为图片解码器生成视图时的快照；原始 Blob 的探针尺寸可为空，因此不从 Blob 尺寸推导。原图引用归零后由后台回收在短事务内删除视图关系并释放派生图引用，归零的派生图在后续回收轮次删除。派生图 Blob 索引用于外键检查是否仍被视图关系引用。
+只有 `720P` 和 `1080P` 可登记视图，派生图与源图必须是不同的 Blob。尺寸为图片解码器生成视图时的快照；原始 Blob 的探针尺寸可为空，因此不从 Blob 尺寸推导。原图引用归零后由后台回收在短事务内删除视图关系并释放派生图引用，归零的派生图在后续回收轮次删除。派生图 Blob 索引用于外键检查是否仍被视图关系引用。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -699,6 +720,8 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
 #### `local_turn_execution`
+
+`event_cursor` 与 `stream_epoch` 必须同时为空或同时有值，游标非负。
 
 步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_TURN` 工作。
 
