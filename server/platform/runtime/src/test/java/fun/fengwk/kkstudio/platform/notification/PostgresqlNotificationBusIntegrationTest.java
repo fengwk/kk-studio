@@ -44,17 +44,7 @@ class PostgresqlNotificationBusIntegrationTest {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
   private static final Map<String, String> WORK_ROUTES =
-      Map.of(
-          "THREAD",
-          "harness",
-          "TOOL",
-          "harness",
-          "MODEL",
-          "harness",
-          "CANVAS_RUN",
-          "canvas",
-          "SCHEDULE",
-          "workspace");
+      Map.of("THREAD", "harness", "TOOL", "harness", "MODEL", "harness", "SCHEDULE", "workspace");
   private static final String CONTROL_PROBE = "commit_probe";
 
   @SuppressWarnings("resource")
@@ -199,18 +189,17 @@ class PostgresqlNotificationBusIntegrationTest {
   private void registerDispatchers(BlockingQueue<String> events) {
     WorkNotifications.subscribe(
         bus, List.of("THREAD", "TOOL", "MODEL"), () -> events.add("harness"));
-    WorkNotifications.subscribe(bus, List.of("CANVAS_RUN"), () -> events.add("canvas"));
     WorkNotifications.subscribe(bus, List.of("SCHEDULE"), () -> events.add("workspace"));
   }
 
   private static void assertAllDispatchersWoke(BlockingQueue<String> events)
       throws InterruptedException {
-    assertEvents(Set.of("harness", "canvas", "workspace"), events);
+    assertEvents(Set.of("harness", "workspace"), events);
   }
 
   private static void assertControlResyncs(BlockingQueue<String> events)
       throws InterruptedException {
-    assertEvents(Set.of("harness", "canvas", "workspace", "control"), events);
+    assertEvents(Set.of("harness", "workspace", "control"), events);
   }
 
   private static void assertEvents(Set<String> expected, BlockingQueue<String> events)

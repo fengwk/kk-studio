@@ -37,9 +37,8 @@ import java.util.UUID;
 class EventFrameCodecTest {
 
   private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID CANVAS = new UUID(0L, 2L);
+  private static final UUID CONNECTION_ID = new UUID(0L, 2L);
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
-  private static final ResourceKey CANVAS_KEY = new ResourceKey(ResourceKind.CANVAS, CANVAS);
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
   private static final String TREE_CURSOR =
@@ -121,9 +120,9 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
             + CHAT_SPACE
-            + "\"},\"name\":\"delta\",\"cursor\":\"18\",\"data\":{\"fromCursor\":\"17\",\"groups\":[],\"items\":[],\"removedGroupIds\":[\""
+            + "\"},\"name\":\"delta\",\"cursor\":\"18\",\"data\":{\"fromCursor\":\"17\",\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
             + CHAT_GROUP
-            + "\"],\"removedItemIds\":[]}}",
+            + "\"],\"removedSessionIds\":[]}}",
         CODEC.event(
             CHAT_SPACE_TREE_KEY,
             new Signal.ChatSpaceTreeDelta(
@@ -153,10 +152,10 @@ class EventFrameCodecTest {
                 + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000007\"}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.UNSUBSCRIBE, CANVAS_KEY),
+            EventFrameCodec.SubscriptionType.UNSUBSCRIBE, CHAT_SPACE_KEY),
         CODEC.decode(
-            "{\"type\":\"unsubscribe\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-                + CANVAS
+            "{\"type\":\"unsubscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+                + CHAT_SPACE
                 + "\"}}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
@@ -325,29 +324,19 @@ class EventFrameCodecTest {
         IllegalArgumentException.class, () -> CODEC.p2pAnswer(signal, "answer", "failure"));
   }
 
-  /** 测试意图：游标与前进坐标在 wire 上是 canonical 十进制字符串；极值（long 上限、超过 double 精确整数范围的值）逐字符保留， 不经任何浮点往返。 */
+  /** 测试意图：游标在 wire 上是 canonical 十进制字符串；极值（long 上限、超过 double 精确整数范围的值）逐字符保留， 不经任何浮点往返。 */
   @Test
-  void canvasRevisionRetainsExactExtremeCoordinateStrings() {
+  void chatSpaceTreeRetainsExactExtremeCursorStrings() {
     String expectedMaxCursor =
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-            + CANVAS
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
+            + CHAT_SPACE
             + "\"},\"cursor\":\"9223372036854775807\"}";
-    assertEquals(expectedMaxCursor, CODEC.subscribed(CANVAS_KEY, Long.MAX_VALUE));
+    assertEquals(expectedMaxCursor, CODEC.subscribed(CHAT_SPACE_TREE_KEY, Long.MAX_VALUE));
     assertEquals(
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-            + CANVAS
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
+            + CHAT_SPACE
             + "\"},\"cursor\":\"9007199254740993\"}",
-        CODEC.subscribed(CANVAS_KEY, 9007199254740993L));
-
-    // 前进坐标是 canonical 十进制字符串（runtime 侧不变量），codec 原样放入 cursor 与 data。
-    assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-            + CANVAS
-            + "\"},\"name\":\"revision\",\"cursor\":\"9007199254740993\",\"data\":{\"revision\":\"9007199254740993\"}}",
-        CODEC.event(CANVAS_KEY, new Signal.Version("9007199254740993")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.event(THREAD_KEY, new Signal.Version("9007199254740993")));
+        CODEC.subscribed(CHAT_SPACE_TREE_KEY, 9007199254740993L));
   }
 
   @Test
@@ -363,8 +352,8 @@ class EventFrameCodecTest {
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
-                "{\"type\":\"UNSUBSCRIBE\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-                    + CANVAS
+                "{\"type\":\"UNSUBSCRIBE\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+                    + CHAT_SPACE
                     + "\"}}"));
   }
 
@@ -387,8 +376,8 @@ class EventFrameCodecTest {
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-                    + CANVAS
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+                    + CHAT_SPACE
                     + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000007\"}"));
     assertThrows(
         IllegalArgumentException.class,
@@ -486,19 +475,12 @@ class EventFrameCodecTest {
 
   @Test
   void encodesEventFramesWithUnifiedNameAndDataShape() {
-    assertThrows(
-        IllegalArgumentException.class, () -> CODEC.event(THREAD_KEY, new Signal.Version("8")));
     HarnessThreadSnapshotDTO threadSnapshot = new HarnessThreadSnapshotDTO();
     String threadEvent = CODEC.event(THREAD_KEY, new Signal.ThreadSnapshot(threadSnapshot));
     assertTrue(threadEvent.contains("\"name\":\"snapshot\""));
     assertTrue(threadEvent.contains("\"data\":{"));
     assertTrue(threadEvent.contains("\"entries\""));
     assertFalse(threadEvent.contains("\"cursor\""));
-    assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-            + CANVAS
-            + "\"},\"name\":\"revision\",\"cursor\":\"3\",\"data\":{\"revision\":\"3\"}}",
-        CODEC.event(CANVAS_KEY, new Signal.Version("3")));
 
     RealtimeEvent.ModelDelta delta =
         new RealtimeEvent.ModelDelta(
@@ -635,15 +617,17 @@ class EventFrameCodecTest {
     assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, null));
     assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, -1L));
     assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_TREE_KEY, 1L));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(CANVAS_KEY, 1L));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(CHAT_SPACE_KEY, 1L));
     assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(ENVIRONMENTS_KEY, null));
   }
 
   @Test
   void encodesResyncHeartbeatAndErrorFrames() {
     assertEquals(
-        "{\"type\":\"resync\",\"resource\":{\"kind\":\"canvas\",\"id\":\"" + CANVAS + "\"}}",
-        CODEC.resync(CANVAS_KEY));
+        "{\"type\":\"resync\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+            + CHAT_SPACE
+            + "\"}}",
+        CODEC.resync(CHAT_SPACE_KEY));
     assertEquals("{\"type\":\"heartbeat\"}", CODEC.heartbeat());
     assertEquals(
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"boom\"}",
@@ -661,11 +645,11 @@ class EventFrameCodecTest {
         "{\"type\":\"connected\",\"eventNodeId\":\""
             + THREAD
             + "\",\"connectionId\":\""
-            + CANVAS
+            + CONNECTION_ID
             + "\",\"heartbeatIntervalMillis\":\"20000\"}",
-        CODEC.connected(THREAD, CANVAS, 20_000L));
+        CODEC.connected(THREAD, CONNECTION_ID, 20_000L));
     // heartbeat 间隔声明的是服务端实际配置，非正数直接拒绝，防止客户端推导出无效失联预算。
-    assertThrows(IllegalArgumentException.class, () -> CODEC.connected(THREAD, CANVAS, 0));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.connected(THREAD, CONNECTION_ID, 0));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"9223372036854775807\",\"intents\":[]}",
         CODEC.ideUseAccepted(Long.MAX_VALUE, List.of()));
@@ -681,7 +665,8 @@ class EventFrameCodecTest {
           {"environmentId":"%s","viewId":"%s","claimId":"%s","bindingEpoch":"9223372036854775807"}
         ]}
         """
-            .formatted(DOCUMENT, PUBLIC_KEY, ENVIRONMENT, VIEW, CLAIM, ENVIRONMENT, THREAD, CANVAS);
+            .formatted(
+                DOCUMENT, PUBLIC_KEY, ENVIRONMENT, VIEW, CLAIM, ENVIRONMENT, THREAD, CONNECTION_ID);
     EventFrameCodec.IdeUseFrame frame = (EventFrameCodec.IdeUseFrame) CODEC.decode(json);
     assertEquals(
         new IdeBrowserUse(
@@ -689,7 +674,7 @@ class EventFrameCodecTest {
             3,
             List.of(
                 new IdeBrowserUseView(
-                    EnvironmentId.of(ENVIRONMENT), THREAD, CANVAS, Long.MAX_VALUE),
+                    EnvironmentId.of(ENVIRONMENT), THREAD, CONNECTION_ID, Long.MAX_VALUE),
                 new IdeBrowserUseView(
                     EnvironmentId.of(ENVIRONMENT),
                     VIEW,
@@ -717,13 +702,13 @@ class EventFrameCodecTest {
             + "\",\"originalEventNodeId\":\""
             + THREAD
             + "\",\"originalConnectionId\":\""
-            + CANVAS
+            + CONNECTION_ID
             + "\"";
     String resume = ",\"action\":\"resume\",";
     String recover = ",\"action\":\"recover\"," + original;
     assertEquals(
         new IdeOpenIntent.Resume(THREAD, Long.MAX_VALUE), decodeOpenIntent(resume + expected));
-    var originalConnection = new ConnectionIdentity(THREAD, CANVAS);
+    var originalConnection = new ConnectionIdentity(THREAD, CONNECTION_ID);
     assertEquals(
         new IdeOpenIntent.Recover(CLAIM, originalConnection, null, null),
         decodeOpenIntent(recover));

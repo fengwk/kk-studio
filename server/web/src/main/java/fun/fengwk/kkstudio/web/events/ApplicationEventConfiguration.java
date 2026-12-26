@@ -7,8 +7,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasVersionNotifications;
-import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifications;
@@ -94,7 +92,6 @@ public class ApplicationEventConfiguration {
   public SmartInitializingSingleton applicationNotificationSubscriptions(
       NotificationBus bus,
       HarnessChangeNotifications harnessNotifications,
-      CanvasVersionNotifications canvasVersionNotifications,
       EnvironmentChangeNotifications environmentChangeNotifications,
       PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher,
       RealtimeBus realtimeBus,
@@ -109,10 +106,6 @@ public class ApplicationEventConfiguration {
       bus.subscribe(
           executionTree.channel(), executionTree.onNotification(), executionTree.onResync());
       bus.subscribe(interactions.channel(), interactions.onNotification(), interactions.onResync());
-      bus.subscribe(
-          CanvasVersionNotifications.CHANNEL,
-          canvasVersionNotifications::onNotification,
-          canvasVersionNotifications::broadcastResync);
       // 环境 id 不能定位执行根，所以环境变更需要全量对账待处理交互。
       bus.subscribe(
           EnvironmentChangeNotifications.CHANNEL,
@@ -145,7 +138,6 @@ public class ApplicationEventConfiguration {
       HarnessChangeNotifications harnessChanges,
       RealtimeEventSource realtimeSource,
       RealtimeSubscriptionService realtimeSubscriptions,
-      CanvasVersionEventSource canvasVersionSource,
       EnvironmentChangeNotifications environmentChangeNotifications,
       Supplier<ApplicationEventSettings> settingsProvider,
       ThreadSnapshotPublisher threadSnapshotPublisher,
@@ -156,7 +148,6 @@ public class ApplicationEventConfiguration {
         harnessChanges,
         realtimeSource,
         realtimeSubscriptions,
-        canvasVersionSource,
         environmentChangeNotifications,
         () -> settingsProvider.get().queueCapacity(),
         threadSnapshotPublisher,

@@ -24,9 +24,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.canvas.http.CanvasHttpAutoConfiguration;
-import fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration;
-import fun.fengwk.kkstudio.canvas.infra.CanvasPlatformAutoConfiguration;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.ide.IdeAutoConfiguration;
@@ -105,7 +102,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
       throws Exception {
     AtomicReference<ApplicationEventHub.Sink> sink = new AtomicReference<>();
     ApplicationEventHub.Subscription subscription = mock(ApplicationEventHub.Subscription.class);
-    when(subscription.cursor()).thenReturn(0L);
     doAnswer(
             invocation -> {
               sink.set(invocation.getArgument(1));
@@ -144,7 +140,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     var releaseSubscribe = new CountDownLatch(1);
     var unsubscribed = new CountDownLatch(1);
     var subscription = mock(ApplicationEventHub.Subscription.class);
-    when(subscription.cursor()).thenReturn(0L);
     doAnswer(
             call -> {
               unsubscribed.countDown();
@@ -285,9 +280,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
         FlywayAutoConfiguration.class,
         PlatformAutoConfiguration.class,
         IdeAutoConfiguration.class,
-        CanvasHttpAutoConfiguration.class,
-        CanvasInfraAutoConfiguration.class,
-        CanvasPlatformAutoConfiguration.class,
         ComfyuiAutoConfiguration.class,
         MediaAutoConfiguration.class,
         MiniMaxMavisAutoConfiguration.class,

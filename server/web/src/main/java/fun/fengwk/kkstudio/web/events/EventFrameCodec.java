@@ -37,7 +37,7 @@ import java.util.UUID;
  *
  * <p>客户端 subscribe 可为 Thread 提供 {@code afterEntryId}、ChatSpace tree 提供 canonical 十进制 {@code
  * afterTreeVersion}、thread-tree 提供 lowercase SHA-256 hex {@code afterTreeCursor}。refresh 只允许已订阅的
- * thread 或 thread-tree 资源。所有帧字段集精确。服务端 event cursor 对 Canvas/ChatSpace tree 是 canonical 非负十进制，对
+ * thread 或 thread-tree 资源。所有帧字段集精确。服务端 event cursor 对 ChatSpace tree 是 canonical 非负十进制，对
  * thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
  *
  * <p>Thread-tree snapshot event 使用顶层 opaque cursor 且 data 为 {@code {nodes:[...]}}；delta event 使用顶层
@@ -80,7 +80,6 @@ final class EventFrameCodec {
   private static final Set<String> GLOBAL_RESOURCE_FIELDS = orderedSet("kind");
 
   private static final String THREAD = ResourceKind.THREAD.name().toLowerCase();
-  private static final String CANVAS = ResourceKind.CANVAS.name().toLowerCase();
   private static final String ACTOR_THREADS = "actor-threads";
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
@@ -419,19 +418,14 @@ final class EventFrameCodec {
    * 编码 {@code event} 帧：统一 {@code {type,resource,name,data}}；前进事件额外携带 canonical {@code
    * cursor}（本次前进到的值），realtime 事件的 {@code data} 为 realtime codec JSON 对象。
    *
-   * <p>Canvas 的前进事件携带 {@code revision} cursor；Thread snapshot 和 realtime event 不带 cursor。
+   * <p>Thread snapshot 和 realtime event 不带 cursor。
    */
   String event(ResourceKey resource, Signal signal) {
     Objects.requireNonNull(signal, "signal");
     ObjectNode node = NODES.objectNode();
     node.put("type", "event");
     node.set("resource", resourceNode(resource));
-    if (signal instanceof Signal.Version version) {
-      String coordinate = coordinateName(resource);
-      node.put("name", coordinate);
-      node.put("cursor", version.version());
-      node.set("data", dataNode(coordinate, version.version()));
-    } else if (signal instanceof Signal.ThreadSnapshot snapshot) {
+    if (signal instanceof Signal.ThreadSnapshot snapshot) {
       if (resource.kind() != ResourceKind.THREAD) {
         throw new IllegalArgumentException("thread snapshot signal requires a thread resource");
       }
@@ -459,9 +453,9 @@ final class EventFrameCodec {
       ObjectNode data = NODES.objectNode();
       data.put("fromCursor", delta.delta().fromCursor());
       data.set("groups", snapshotMapper.valueToTree(delta.delta().groups()));
-      data.set("items", snapshotMapper.valueToTree(delta.delta().items()));
+      data.set("sessions", snapshotMapper.valueToTree(delta.delta().sessions()));
       data.set("removedGroupIds", snapshotMapper.valueToTree(delta.delta().removedGroupIds()));
-      data.set("removedItemIds", snapshotMapper.valueToTree(delta.delta().removedItemIds()));
+      data.set("removedSessionIds", snapshotMapper.valueToTree(delta.delta().removedSessionIds()));
       node.set("data", data);
     } else if (signal instanceof Signal.ThreadTreeSnapshot snapshot) {
       if (resource.kind() != ResourceKind.THREAD_TREE) {
@@ -529,15 +523,6 @@ final class EventFrameCodec {
     return write(node);
   }
 
-  /** 前进事件在 wire 上的坐标名：Thread 用 {@code version}，Canvas 用 {@code revision}。 */
-  private static String coordinateName(ResourceKey resource) {
-    return switch (resource.kind()) {
-      case THREAD -> throw new IllegalArgumentException("thread has no version event");
-      case CANVAS -> "revision";
-      default -> throw new IllegalArgumentException("version signal requires a versioned resource");
-    };
-  }
-
   /**
    * 编码 {@code snapshot-ref} 帧：单帧放不下的权威快照按资源逻辑交付，正文由客户端回读 HTTP 权威事实。
    *
@@ -601,12 +586,6 @@ final class EventFrameCodec {
     node.put("message", message);
     node.set("resource", resourceNode(resource));
     return write(node);
-  }
-
-  private static ObjectNode dataNode(String field, String canonicalValue) {
-    ObjectNode node = NODES.objectNode();
-    node.put(field, canonicalValue);
-    return node;
   }
 
   /** 解析 canonical UUID，并去掉共同解析器回显的原始值。 */
@@ -679,9 +658,6 @@ final class EventFrameCodec {
     if (THREAD.equals(kindName)) {
       return new ResourceKey(ResourceKind.THREAD, resourceId(node));
     }
-    if (CANVAS.equals(kindName)) {
-      return new ResourceKey(ResourceKind.CANVAS, resourceId(node));
-    }
     if (THREAD_TREE.equals(kindName)) {
       return new ResourceKey(ResourceKind.THREAD_TREE, resourceId(node));
     }
@@ -720,7 +696,6 @@ final class EventFrameCodec {
     ObjectNode node = NODES.objectNode();
     switch (resource.kind()) {
       case THREAD -> node.put("kind", THREAD);
-      case CANVAS -> node.put("kind", CANVAS);
       case THREAD_TREE -> node.put("kind", THREAD_TREE);
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
       case CHAT_SPACE_TREE -> node.put("kind", CHAT_SPACE_TREE);

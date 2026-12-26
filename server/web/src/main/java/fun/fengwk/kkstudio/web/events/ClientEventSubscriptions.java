@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -200,7 +199,7 @@ final class ClientEventSubscriptions {
       }
       String ack =
           treeCursor == null
-              ? codec.subscribed(resource, subscription.handle.cursor())
+              ? codec.subscribed(resource, 0L)
               : codec.subscribed(resource, treeCursor);
       if (!sender.enqueue(ack, admission(subscription, null))) {
         connection.failBackpressure();
@@ -551,7 +550,7 @@ final class ClientEventSubscriptions {
 
   private BooleanSupplier admission(ActiveSubscription subscription, Signal signal) {
     return switch (subscription.resource.kind()) {
-      case THREAD, THREAD_TREE, CANVAS, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
+      case THREAD, THREAD_TREE, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
           subscription, null);
       case ACTOR_THREADS -> new FrameAdmission(
           subscription,
@@ -616,9 +615,6 @@ final class ClientEventSubscriptions {
       case THREAD, THREAD_TREE -> harnessVisibility
           .visibleThreads(actor, List.of(resource.id()))
           .containsKey(resource.id());
-      case CANVAS -> chatSpaces
-          .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
-          .isPresent();
       case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
       case CHAT_SPACES, ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
     };

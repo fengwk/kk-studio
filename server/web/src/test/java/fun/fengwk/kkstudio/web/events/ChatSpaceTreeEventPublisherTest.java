@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
 
 import java.util.List;
 import java.util.UUID;
@@ -45,8 +46,30 @@ class ChatSpaceTreeEventPublisherTest {
     assertEquals("10", resumed.delta().fromCursor());
     assertEquals(
         List.of(group(GROUP, "After"), group(ADDED_GROUP, "Added")), resumed.delta().groups());
-    assertTrue(resumed.delta().items().isEmpty());
+    assertTrue(resumed.delta().sessions().isEmpty());
     assertEquals(List.of(REMOVED_GROUP), resumed.delta().removedGroupIds());
+  }
+
+  @Test
+  void deltaIdentifiesChangedAndRemovedSessionsBySessionId() {
+    UUID environment = new UUID(0, 1);
+    Session before =
+        new Session(new UUID(0, 2), null, 0, "Before", List.of(), environment, "/work", ACTOR);
+    Session changed =
+        new Session(before.id(), null, 0, "After", List.of(), environment, "/work", ACTOR);
+    Session removed =
+        new Session(new UUID(0, 3), null, 1, "Removed", List.of(), environment, "/work", ACTOR);
+    ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);
+    when(projection.project(ACTOR, SPACE))
+        .thenReturn(new ChatSpaceTreeDTO("10", List.of(), List.of(before, removed)))
+        .thenReturn(new ChatSpaceTreeDTO("11", List.of(), List.of(changed)));
+    ChatSpaceTreeEventPublisher publisher =
+        new ChatSpaceTreeEventPublisher(projection, mock(ChatSpaceService.class));
+
+    publisher.initialize(ACTOR, SPACE, null);
+    var delta = publisher.initialize(ACTOR, SPACE, "10").delta();
+    assertEquals(List.of(changed), delta.sessions());
+    assertEquals(List.of(removed.id()), delta.removedSessionIds());
   }
 
   @Test

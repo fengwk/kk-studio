@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.web.events;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
-import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
@@ -27,11 +25,10 @@ import java.util.function.IntSupplier;
 /**
  * 传输无关的事件通道 Hub：按资源维护本地订阅与上游生命周期，供 WebSocket 等传输层使用。
  *
- * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Canvas 使用 version source，Chat Space
- * 使用按空间失效源，Chat Spaces 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
- * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。Hub 游标为 Canvas 与 Thread 等共享上游提供建立瞬间的 durable cursor；
- * actor-scoped thread-tree / ChatSpace tree 的 cursor 由 WebSocket 层在 hint 注册后读取权威投影并返回。全局与普通提示型资源的
- * ACK cursor 固定为 0。
+ * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Chat Space 使用按空间失效源，Chat Spaces
+ * 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
+ * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。 actor-scoped thread-tree / ChatSpace tree 的 cursor 由
+ * WebSocket 层在 hint 注册后读取权威投影并返回。全局与普通提示型资源的 ACK cursor 固定为 0。
  *
  * <p>同一资源的状态（上游句柄、订阅者集合、early 缓冲）由 {@link ApplicationEventResourceState} 的监视器串行化；map
  * 只做「生命周期围栏内创建/获取」与「状态锁内的 identity 条件删除」。{@link #lifecycleFence} 只把「{@link #closed} 边界」与「向 map
@@ -48,7 +45,6 @@ final class ApplicationEventHub implements AutoCloseable {
 
   enum ResourceKind {
     THREAD,
-    CANVAS,
     THREAD_TREE,
     CHAT_SPACE,
     CHAT_SPACE_TREE,
@@ -71,7 +67,6 @@ final class ApplicationEventHub implements AutoCloseable {
 
     private static boolean requiresId(ResourceKind kind) {
       return kind == ResourceKind.THREAD
-          || kind == ResourceKind.CANVAS
           || kind == ResourceKind.THREAD_TREE
           || kind == ResourceKind.CHAT_SPACE
           || kind == ResourceKind.CHAT_SPACE_TREE;
@@ -80,8 +75,7 @@ final class ApplicationEventHub implements AutoCloseable {
 
   /** 投递给传输层的资源信号。 */
   sealed interface Signal
-      permits Signal.Version,
-          Signal.ThreadSnapshot,
+      permits Signal.ThreadSnapshot,
           Signal.ThreadSnapshotFailed,
           Signal.Realtime,
           Signal.ThreadTreeSnapshot,
@@ -99,8 +93,6 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.ChatSpaceTreeChanged,
           Signal.ChatSpacesChanged,
           Signal.Resync {
-    record Version(String version) implements Signal {}
-
     record ThreadSnapshot(HarnessThreadSnapshotDTO snapshot) implements Signal {}
 
     record ThreadSnapshotFailed() implements Signal {}
@@ -165,9 +157,6 @@ final class ApplicationEventHub implements AutoCloseable {
   interface Subscription extends AutoCloseable {
     ResourceKey resource();
 
-    /** subscribed ACK cursor; Thread snapshot subscriptions use zero. */
-    long cursor();
-
     /**
      * 传输层在 ack 帧入队后、仍持有连接 closeLock 时调用：按顺序取出激活前缓冲并开始实时投递。 调用方必须用同一把连接锁串行化本方法与实时 sink
      * 入队，保证缓冲批次先于实时信号。
@@ -185,7 +174,6 @@ final class ApplicationEventHub implements AutoCloseable {
   private final RealtimeEventSource realtimeSource;
   private final RealtimeSubscriptionService realtimeSubscriptions;
   private final Consumer<UUID> releaseRealtimeLease;
-  private final CanvasVersionEventSource canvasVersionSource;
   private final NotificationInvalidationSource environmentChangeSource;
   private final IntSupplier maxBufferedSignals;
   private final ThreadSnapshotPublisher threadSnapshotPublisher;
@@ -212,7 +200,6 @@ final class ApplicationEventHub implements AutoCloseable {
       HarnessChangeNotifications harnessChanges,
       RealtimeEventSource realtimeSource,
       RealtimeSubscriptionService realtimeSubscriptions,
-      CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
       IntSupplier maxBufferedSignals,
       ThreadSnapshotPublisher threadSnapshotPublisher,
@@ -226,7 +213,6 @@ final class ApplicationEventHub implements AutoCloseable {
     this.realtimeSource = Objects.requireNonNull(realtimeSource, "realtimeSource");
     this.realtimeSubscriptions =
         Objects.requireNonNull(realtimeSubscriptions, "realtimeSubscriptions");
-    this.canvasVersionSource = Objects.requireNonNull(canvasVersionSource, "canvasVersionSource");
     this.environmentChangeSource =
         Objects.requireNonNull(environmentChangeSource, "environmentChangeSource");
     this.maxBufferedSignals = Objects.requireNonNull(maxBufferedSignals, "maxBufferedSignals");
@@ -302,7 +288,6 @@ final class ApplicationEventHub implements AutoCloseable {
           subscription =
               new ApplicationEventLocalSubscription(
                   resource,
-                  state.cursor,
                   sink,
                   maxSignals,
                   this::release,
@@ -321,7 +306,7 @@ final class ApplicationEventHub implements AutoCloseable {
                     () -> subscription.deliver(new Signal.ThreadSnapshotFailed()));
             state.threadSnapshotHandles.put(subscription, threadHandle[0]);
           }
-          // 回放建立上游期间暂存的信号（establish 回调早于第一个订阅者加入）；deliver 按 cursor 过滤并缓冲到激活。
+          // 回放建立上游期间暂存的信号（establish 回调早于第一个订阅者加入）；deliver 缓冲到激活。
           for (Signal signal : state.early) {
             subscription.deliver(signal);
           }
@@ -435,13 +420,6 @@ final class ApplicationEventHub implements AutoCloseable {
                 event -> fanout(state, new Signal.Realtime(event)),
                 () -> fanout(state, new Signal.Resync()));
         registerRealtimeSubscription(state);
-        state.cursor = 0;
-      }
-      case CANVAS -> {
-        SourceSubscribed version =
-            canvasVersionSource.subscribe(state.key.id(), event -> fanoutVersion(state, event));
-        state.canvasVersionHandle = version.handle();
-        state.cursor = version.cursor();
       }
       case THREAD_TREE -> {
         state.invalidationRelease =
@@ -554,18 +532,9 @@ final class ApplicationEventHub implements AutoCloseable {
     }
   }
 
-  private void fanoutVersion(
-      ApplicationEventResourceState state, CanvasVersionEventSource.Event event) {
-    if (event.resync()) {
-      fanout(state, new Signal.Resync());
-    } else {
-      fanout(state, new Signal.Version(Long.toString(event.revision())));
-    }
-  }
-
   /**
    * 在资源锁内捕获订阅集合，锁外投递；关闭与投递由各订阅及传输层围栏裁决。没有订阅者时（establish 上游期间的回调可能先于第一个 LocalSubscription 加入）信号暂存到
-   * {@link ApplicationEventResourceState#early}，由随后加入的订阅者按 cursor 过滤回放；early 超过缓冲上限时清空并折叠为单个 {@link
+   * {@link ApplicationEventResourceState#early}，由随后加入的订阅者回放；early 超过缓冲上限时清空并折叠为单个 {@link
    * Signal.Resync}，之后不累积（首订阅前内存有界且可恢复）。 retired 状态（最后释放/建立失败/hub close 淘汰）的迟到回调直接丢弃，不向 detached
    * state 累积。
    */
@@ -675,7 +644,6 @@ final class ApplicationEventHub implements AutoCloseable {
     }
     state.threadSnapshotHandles.clear();
     closeQuietly(state.realtimeHandle);
-    closeQuietly(state.canvasVersionHandle);
     closeQuietly(state.invalidationRelease);
   }
 

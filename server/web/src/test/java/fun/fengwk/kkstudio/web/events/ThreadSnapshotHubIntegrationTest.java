@@ -12,8 +12,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
-import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
@@ -52,7 +50,6 @@ class ThreadSnapshotHubIntegrationTest {
   private NotificationInvalidationSource threadSnapshots;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
-  private CanvasVersionEventSource canvasVersions;
   private NotificationInvalidationSource environments;
   private ScheduledExecutorService scheduler;
   private AtomicReference<Consumer<NotificationInvalidationSource.Event>> threadInvalidation;
@@ -65,7 +62,6 @@ class ThreadSnapshotHubIntegrationTest {
     threadSnapshots = mock(NotificationInvalidationSource.class);
     realtimeSource = mock(RealtimeEventSource.class);
     realtimeSubscriptions = mock(RealtimeSubscriptionService.class);
-    canvasVersions = mock(CanvasVersionEventSource.class);
     environments = mock(NotificationInvalidationSource.class);
     scheduler = Executors.newSingleThreadScheduledExecutor();
     threadInvalidation = new AtomicReference<>();
@@ -78,7 +74,6 @@ class ThreadSnapshotHubIntegrationTest {
               return subscribed(() -> {});
             });
     when(realtimeSource.subscribe(eq(THREAD), any(), any())).thenReturn(() -> {});
-    when(canvasVersions.subscribe(any(), any())).thenReturn(new SourceSubscribed(6L, () -> {}));
     when(environments.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
@@ -136,8 +131,7 @@ class ThreadSnapshotHubIntegrationTest {
   }
 
   @Test
-  void ackCursorIsZeroAndClosingLastSubscriberReleasesSnapshotAndRealtimeUpstreams()
-      throws Exception {
+  void closingLastSubscriberReleasesSnapshotAndRealtimeUpstreams() throws Exception {
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
     when(realtimeSource.subscribe(eq(THREAD), any(), any())).thenReturn(realtimeHandle);
     AtomicReference<AutoCloseable> snapshotHandle = new AtomicReference<>();
@@ -155,7 +149,6 @@ class ThreadSnapshotHubIntegrationTest {
             () -> 8);
 
     Subscription subscription = hub.subscribe(THREAD_KEY, ignored -> {}, null);
-    assertEquals(0, subscription.cursor());
     subscription.close();
 
     verify(snapshotHandle.get()).close();
@@ -288,7 +281,6 @@ class ThreadSnapshotHubIntegrationTest {
         changes,
         realtimeSource,
         realtimeSubscriptions,
-        canvasVersions,
         environments,
         capacity,
         publisher,
