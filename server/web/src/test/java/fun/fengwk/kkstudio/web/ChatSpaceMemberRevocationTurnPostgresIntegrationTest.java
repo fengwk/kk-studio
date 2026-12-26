@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.web;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -14,6 +16,8 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -34,6 +38,7 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
@@ -46,6 +51,8 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -71,6 +78,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ObjectMapper mapper;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private SkillRelay skills;
@@ -243,6 +251,84 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     }
   }
 
+  private enum ScopeRevocation {
+    MEMBER,
+    ENVIRONMENT_SHARE
+  }
+
+  // A delayed revocation stops only work admitted before the access was restored.
+  @ParameterizedTest
+  @EnumSource(ScopeRevocation.class)
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void delayedScopeRevocationDoesNotStopTurnAcceptedAfterRestoration(ScopeRevocation revocation)
+      throws Exception {
+    Scenario oldTurn = createScenario();
+    ThreadState oldBefore = threadState(oldTurn.threadId());
+    assertTrue(oldBefore.threadWakeVersion() > 0);
+    assertEquals(1, pendingUserMessages(oldTurn.threadId()));
+
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch drained = new CountDownLatch(1);
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    postCommitDispatcher.submit(
+        "hold-member-revocation",
+        () -> {
+          entered.countDown();
+          release.join();
+        });
+    Scenario newTurn;
+    ThreadState newBefore;
+    try {
+      assertTrue(entered.await(10, TimeUnit.SECONDS), "Dispatcher barrier did not start");
+      UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+      switch (revocation) {
+        case MEMBER -> {
+          mvc.perform(
+                  delete(memberPath(oldTurn.spaceId(), oldTurn.memberId()))
+                      .cookie(adminCookie)
+                      .header("Origin", ORIGIN))
+              .andExpect(status().isOk());
+          assertMembershipRemoved(oldTurn);
+          chatSpaces.putMember(owner, oldTurn.spaceId(), oldTurn.memberId(), Role.MEMBER);
+        }
+        case ENVIRONMENT_SHARE -> {
+          chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+          chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+        }
+      }
+      newTurn =
+          acceptSessionTurn(
+              oldTurn.spaceId(), oldTurn.memberId(), oldTurn.memberCookie(), oldTurn.agentId());
+      assertNotEquals(oldTurn.threadId(), newTurn.threadId());
+      newBefore = threadState(newTurn.threadId());
+      assertTrue(newBefore.threadWakeVersion() > 0);
+      assertEquals(1, pendingUserMessages(newTurn.threadId()));
+    } finally {
+      postCommitDispatcher.submit("member-revocation-drained", drained::countDown);
+      release.complete(null);
+    }
+    assertTrue(drained.await(10, TimeUnit.SECONDS), "Dispatcher did not drain member revocation");
+
+    assertRevocationStoppedTurn(oldBefore, threadState(oldTurn.threadId()));
+    assertEquals(0, pendingUserMessages(oldTurn.threadId()), "Old command must not remain pending");
+    assertAll(
+        () -> assertEquals(newBefore, threadState(newTurn.threadId()), "New thread must not stop"),
+        () ->
+            assertEquals(
+                1, pendingUserMessages(newTurn.threadId()), "New command must remain pending"));
+  }
+
+  private int pendingUserMessages(UUID threadId) {
+    return jdbc.queryForObject(
+        """
+        select count(*) from harness_thread_command
+        where thread_id = ? and kind = 'USER_MESSAGE'
+          and applied_entry_id is null and cancelled_at is null
+        """,
+        Integer.class,
+        threadId);
+  }
+
   /**
    * Keep the existing-session contract covered at the production boundary: an actual accepted turn
    * opened by a different actor is stopped when its owner unshares the environment.
@@ -355,6 +441,11 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
         .thenReturn(new HostStamp(EnvironmentId.of(ENVIRONMENT_ID), UUID.randomUUID()));
 
+    return acceptSessionTurn(space.id(), member.id(), memberCookie, agentId);
+  }
+
+  private Scenario acceptSessionTurn(UUID spaceId, UUID memberId, Cookie memberCookie, UUID agentId)
+      throws Exception {
     String sessionBody =
         mapper.writeValueAsString(
             Map.of(
@@ -365,7 +456,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     JsonNode session =
         json(
             mvc.perform(
-                    post("/api/chat-spaces/" + space.id() + "/sessions")
+                    post("/api/chat-spaces/" + spaceId + "/sessions")
                         .cookie(memberCookie)
                         .header("Origin", ORIGIN)
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -394,7 +485,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     UUID turnId = UUID.fromString(turn.path("turnId").asText());
     // The revocation key must be the space through which the HTTP turn was actually accepted.
     assertEquals(
-        space.id(),
+        spaceId,
         jdbc.queryForObject(
             """
             select (payload #>> '{identity,spaceId}')::uuid
@@ -402,7 +493,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             """,
             UUID.class,
             threadId));
-    return new Scenario(space.id(), member.id(), memberCookie, threadId, turnId);
+    return new Scenario(spaceId, memberId, memberCookie, threadId, turnId, agentId);
   }
 
   private void assertAcceptedCommand(UUID threadId, ThreadState before, UUID idempotencyKey) {
@@ -588,7 +679,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   }
 
   private record Scenario(
-      UUID spaceId, UUID memberId, Cookie memberCookie, UUID threadId, UUID turnId) {}
+      UUID spaceId, UUID memberId, Cookie memberCookie, UUID threadId, UUID turnId, UUID agentId) {}
 
   private record ThreadRow(long nextCommandSequence, long version, UUID headEntryId) {}
 

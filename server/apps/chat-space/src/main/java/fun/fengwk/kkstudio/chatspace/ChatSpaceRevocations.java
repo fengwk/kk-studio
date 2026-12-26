@@ -138,7 +138,12 @@ public class ChatSpaceRevocations {
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
     events.publishEvent(
         new PlatformAccessRevokedEvent.ScopeAccessChanged(
-            spaceId, memberId, memberId, agents, environments));
+            spaceId,
+            memberId,
+            memberId,
+            agents,
+            environments,
+            PlatformAccessRevokedEvent.nextAuthorizationEpoch(jdbc)));
   }
 
   /** Caller holds the single space lock and has deleted the selected sharing row. */
@@ -165,7 +170,8 @@ public class ChatSpaceRevocations {
             null,
             ownerId,
             environment ? List.of() : List.of(assetId),
-            environment ? List.of(assetId) : List.of()));
+            environment ? List.of(assetId) : List.of(),
+            PlatformAccessRevokedEvent.nextAuthorizationEpoch(jdbc)));
   }
 
   private List<UUID> discoverAssetSpaces(UUID ownerId, boolean environment, UUID assetId) {

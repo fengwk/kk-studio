@@ -145,7 +145,6 @@ class ChatSpacePostgresIntegrationTest {
   private ChatSpaceShares shares;
   private ChatSpaceDirectory directory;
   private SpaceAccess access;
-  private ChatSpaceRevocations revocations;
   private ChatSpaceSessionCreation sessionCreation;
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private EnvironmentHostQueries cwdQueries;
@@ -223,7 +222,6 @@ class ChatSpacePostgresIntegrationTest {
     shares = context.getBean(ChatSpaceShares.class);
     directory = context.getBean(ChatSpaceDirectory.class);
     access = context.getBean(SpaceAccess.class);
-    revocations = context.getBean(ChatSpaceRevocations.class);
     sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
   }
 
@@ -916,7 +914,7 @@ class ChatSpacePostgresIntegrationTest {
     transactions.executeWithoutResult(
         status ->
             context.publishEvent(
-                new AgentDelegationRemoved(assetOwner, agent, List.of(UUID.randomUUID()))));
+                new AgentDelegationRemoved(assetOwner, agent, List.of(UUID.randomUUID()), 1L)));
     awaitPostCommit();
     verify(notifications).publish("chat_space_access", "agent-delegation:" + agent);
     verify(notifications).publish(ChatSpaceService.CHANGED_TOPIC, space.toString());
