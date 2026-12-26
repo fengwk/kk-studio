@@ -355,7 +355,7 @@ block-beta
 
 `candidate_blob_id` 唯一，但去重后实际绑定的 `blob_id` 可以不同。未进入清理且未过期时，`blob_id` 为空表示 `PENDING`，非空表示 `READY`。过期按 `created_at` 和现行上传有效期判断，与 PUT 签名到期时间分开。主动取消也会设置 `cleanup_requested_at`。清理租约的令牌与截止时间必须同时为空或同时有值。
 
-字段表的说明沿用 SQL 列注释。实际写入时，`original_width`、`original_height` 来自预约方声明的缩放前尺寸，`stored_width`、`stored_height` 来自其声明的上传尺寸，四列必须全空或全为正整数。
+四个图片尺寸字段必须全为空或全为正整数。
 
 用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
 
@@ -369,10 +369,10 @@ block-beta
 | `declared_media_type` | `varchar(256)` | `NOT NULL` | 声明的 MIME 类型 |
 | `declared_size_bytes` | `bigint` | `NOT NULL` | 声明的字节数 |
 | `declared_sha256` | `char(64)` | `NOT NULL` | 声明的内容 SHA-256 |
-| `original_width` | `integer` | 可空 | 原始宽（图片探针回填） |
-| `original_height` | `integer` | 可空 | 原始高 |
-| `stored_width` | `integer` | 可空 | 标准化落盘宽 |
-| `stored_height` | `integer` | 可空 | 标准化落盘高 |
+| `original_width` | `integer` | 可空 | 预约时声明的缩放前图片宽度（像素） |
+| `original_height` | `integer` | 可空 | 预约时声明的缩放前图片高度（像素） |
+| `stored_width` | `integer` | 可空 | 预约时声明的上传图片宽度（像素） |
+| `stored_height` | `integer` | 可空 | 预约时声明的上传图片高度（像素） |
 | `presigned_put_expires_at` | `timestamptz(3)` | 可空 | 预签名 PUT 过期时刻 |
 | `cleanup_requested_at` | `timestamptz(3)` | 可空 | 触发过期上传清理时间 |
 | `cleanup_lease_token` | `uuid` | 可空 | 后台清理认领令牌 |
