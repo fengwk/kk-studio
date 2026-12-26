@@ -119,7 +119,7 @@ export function ThreadComposer({
     retryUpload,
     markDetached,
   } = useAttachmentUploads({ tempUpload, scope, onError: handleUploadError })
-  const imageCount = settings?.showImageTiers === false ? 0 : countKnownImages(parts)
+  const imageCount = settings?.showImageCountWarning === false ? 0 : countKnownImages(parts)
   const [imageLimit, setImageLimit] = useState<number>()
 
   useEffect(() => {

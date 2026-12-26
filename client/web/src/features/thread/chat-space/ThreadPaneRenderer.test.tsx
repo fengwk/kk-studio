@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as tempAttachments from '@/platform/app-events/temp-attachments'
 import { fakeTempUpload, fileOf } from '@/test-support/composer-fixtures'
 import { AccountContext } from '@/features/account/account-context'
-import { createTextPart } from '@/features/thread/composer/composer-parts'
+import { createResourcePart, createTextPart } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
 import { clearBoundPendingMessage, loadBoundPendingMessage, saveBoundPendingMessage } from '../runtime/state/pending-request-store'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
@@ -719,7 +719,7 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByText(/Environment 所有者升级/)).toBeNull()
   })
 
-  it('uses the selected Builtin Agent controls although the latest turn ran on Local', async () => {
+  it('enables Builtin controls and the image count warning when switching from Local', async () => {
     const user = userEvent.setup()
     const base = idleThreadWithSentMessage()
     const idleLocal: HarnessThreadSnapshotDTO = {
@@ -740,7 +740,14 @@ describe('ThreadPaneRenderer', () => {
       { ...common, id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'claude' },
       { ...common, id: 'personal-builtin', name: 'Personal', driver: 'builtin' },
     ])
-    vi.spyOn(apiClient, 'request').mockResolvedValue([])
+    await saveThreadDraftParts('u-test', THREAD, [
+      createResourcePart('00000000-0000-0000-0000-000000000001', 'first.png', undefined, 'ORIGINAL'),
+      createResourcePart('00000000-0000-0000-0000-000000000002', 'second.png', undefined, '720P'),
+    ], [])
+    const imageSettings = 'GET /api/platform/settings/image-input'
+    const request = vi.spyOn(apiClient, 'request').mockImplementation(async endpoint =>
+      endpoint === imageSettings ? { maxImagesPerRequest: 1 } : [],
+    )
     const compactAvailability = vi.spyOn(harnessService, 'getCompactionAvailability')
       .mockResolvedValue({ available: true, disabledReason: null })
 
@@ -749,8 +756,11 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Personal Local' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('second.png'))
+    expect(request).not.toHaveBeenCalledWith(imageSettings, {})
     await user.click(screen.getByRole('button', { name: 'Personal Local' }))
     await user.click(await screen.findByRole('option', { name: 'Personal' }))
+    expect(await screen.findByText('这条消息最多可包含 1 张图片。发送时将省略超出的图片。')).toHaveAttribute('role', 'status')
     expect(await screen.findByRole('button', { name: '权限模式' })).toBeEnabled()
     // Compaction still targets the thread's Local session, not the unsent Agent choice.
     await user.click(screen.getByRole('button', { name: '打开命令表' }))
