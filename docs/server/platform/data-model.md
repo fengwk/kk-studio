@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-Platform 独占 PostgreSQL 中的 **39 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
+按写入职责查找 Platform 管理的 39 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
@@ -113,6 +113,8 @@ block-beta
 
 ### L2 账号认证（2 表）
 
+登录名必须唯一且匹配 `^[a-z0-9][a-z0-9._-]{0,31}$`。会话有效期 30 天由应用在登录时计算并写入 `expires_at`，数据库没有为该列设置默认值。
+
 #### `studio_user`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
@@ -188,6 +190,8 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
 
 #### `model_group_member`
+
+`position` 非负且在组内唯一。同一成员模型可使用不同变体入组，组内的模型与变体组合不可重复。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -278,6 +282,8 @@ block-beta
 
 #### `agent_skill`
 
+`position` 非负且在同一 Agent 内唯一。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `agent_id` | `uuid` | 复合 PK，复合 FK `agent` | 勾选技能的 Agent ID |
@@ -347,6 +353,12 @@ block-beta
 
 #### `storage_upload`
 
+`candidate_blob_id` 唯一，但去重后实际绑定的 `blob_id` 可以不同。未进入清理且未过期时，`blob_id` 为空表示 `PENDING`，非空表示 `READY`。过期按 `created_at` 和现行上传有效期判断，与 PUT 签名到期时间分开。主动取消也会设置 `cleanup_requested_at`。清理租约的令牌与截止时间必须同时为空或同时有值。
+
+字段表的说明沿用 SQL 列注释。实际写入时，`original_width`、`original_height` 来自预约方声明的缩放前尺寸，`stored_width`、`stored_height` 来自其声明的上传尺寸，四列必须全空或全为正整数。
+
+用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 上传预约唯一标识 |
@@ -370,7 +382,7 @@ block-beta
 
 #### `storage_image_model_view`
 
-尺寸为图片解码器生成视图时的快照；原始 Blob 的探针尺寸可为空，因此不从 Blob 尺寸推导。原图引用归零后由后台回收在短事务内删除视图关系并释放派生图引用，归零的派生图在后续回收轮次删除。派生图 Blob 索引用于外键检查是否仍被视图关系引用。
+只有 `720P` 和 `1080P` 可登记视图，派生图与源图必须是不同的 Blob。尺寸为图片解码器生成视图时的快照；原始 Blob 的探针尺寸可为空，因此不从 Blob 尺寸推导。原图引用归零后由后台回收在短事务内删除视图关系并释放派生图引用，归零的派生图在后续回收轮次删除。派生图 Blob 索引用于外键检查是否仍被视图关系引用。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -699,6 +711,8 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
 #### `local_turn_execution`
+
+`event_cursor` 与 `stream_epoch` 必须同时为空或同时有值，游标非负。
 
 步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_TURN` 工作。
 
