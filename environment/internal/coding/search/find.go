@@ -4,98 +4,91 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sort"
+	"slices"
 	"strings"
-	"sync"
 
 	ignorealt "github.com/Sriram-PR/go-ignore"
 	"github.com/bmatcuk/doublestar/v4"
-	"github.com/charlievieth/fastwalk"
 )
 
-// maxHintPaths caps the ignored paths a scan reports back to the caller.
-const maxHintPaths = 10
+const (
+	// maxHintPaths caps sample paths returned in Not searched and ignore hints.
+	maxHintPaths = 10
+	// dirReadBatchSize bounds one ReadDir batch so cancellation and discovery budgets
+	// are checked incrementally on large directories.
+	dirReadBatchSize = 256
+	// maxGitIgnoreFileBytes bounds one .gitignore or .git/info/exclude read.
+	maxGitIgnoreFileBytes int64 = 1 << 20
+	// maxTotalIgnoreBytes bounds combined ignore-rule bytes loaded for one directory scope.
+	maxTotalIgnoreBytes int64 = 4 << 20
+	// maxGitPointerFileBytes bounds .git gitdir pointer and commondir metadata reads.
+	maxGitPointerFileBytes int64 = 64 << 10
+)
 
-// findResult is one discovery pass: the sorted files plus the paths the pass had to leave out.
-type findResult struct {
-	files        []string
+// Discovery budgets are package variables so tests can verify exhaustion without creating
+// hundreds of thousands of files. Defaults are sized for up to 64 concurrent daemon calls
+// and the 15s default search timeout while keeping per-call discovery memory bounded.
+var (
+	maxDiscoveryDirEntries   = 200_000
+	maxDiscoveryTotalEntries = 2_000_000
+	maxDiscoveryPendingBytes = int64(32 << 20)
+	maxDiscoveryDepth        = 1024
+)
+
+var errMetadataTooLarge = errors.New("git metadata file exceeds size limit")
+
+type budgetExceededError struct {
+	reason string
+}
+
+func (e *budgetExceededError) Error() string { return e.reason }
+
+// walkResult summarizes the discovery metadata collected during one ordered traversal.
+type walkResult struct {
 	skipped      []string
+	skippedCount int
 	ignored      []string
 	ignoredCount int
 	timedOut     bool
-	limitReached bool
+	budgetReason string
 }
 
-type searchWalker func(*fastwalk.Config, string, fs.WalkDirFunc) error
-
-// searchWorkers bounds how many directories fastwalk visits at once.
-func searchWorkers() int { return min(runtime.NumCPU(), 8) }
-
-func findWithContext(ctx context.Context, root, glob string, limit int) (findResult, error) {
-	return findWithWalker(ctx, root, glob, limit, searchWorkers(), fastwalk.Walk)
+type dirEntryLite struct {
+	name string
+	mode fs.FileMode
 }
 
-func findWithWalker(ctx context.Context, root, glob string, limit, workers int, walk searchWalker) (findResult, error) {
-	if limit < 0 {
-		return findResult{}, errors.New("limit cannot be negative")
-	}
-	if err := ctx.Err(); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return findResult{timedOut: true}, nil
-		}
-		return findResult{}, err
-	}
-	resolved, err := resolveSearchRoot(root)
+// dirBatchReader streams one directory's immediate entries in bounded batches, invoking onBatch
+// until EOF or an early stop error.
+type dirBatchReader func(ctx context.Context, dirPath string, onBatch func([]fs.DirEntry) error) error
+
+func defaultDirReader(ctx context.Context, dirPath string, onBatch func([]fs.DirEntry) error) error {
+	f, err := os.Open(dirPath)
 	if err != nil {
-		return findResult{}, err
+		return err
 	}
-	if resolved.isGitMetadata {
-		return findResult{}, nil
-	}
-	if !resolved.isDir {
-		return findResult{files: []string{filepath.ToSlash(resolved.path)}}, nil
-	}
-	if glob, err = normalizeFileGlob(glob); err != nil {
-		return findResult{}, err
-	}
-	if glob != "" {
-		if _, err = doublestar.Match(glob, "probe"); err != nil {
-			return findResult{}, &PatternError{Kind: "glob", Err: err}
+	defer f.Close()
+	for {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		entries, readErr := f.ReadDir(dirReadBatchSize)
+		if len(entries) > 0 {
+			if err := onBatch(entries); err != nil {
+				return err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
 		}
 	}
-	state := newWalkState(resolved.path, glob)
-	walkErr := walk(&fastwalk.Config{NumWorkers: workers, ToSlash: true}, resolved.path, state.visit(ctx))
-	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return findResult{}, context.Canceled
-	}
-	if walkErr != nil && !timedOut {
-		return findResult{}, walkErr
-	}
-	result := state.finish(limit)
-	result.timedOut = timedOut
-	return result, nil
-}
-
-// resolveGrepRoot returns the physical search root and reports whether it names a file rather
-// than a directory.
-func resolveGrepRoot(root string) (string, bool, error) {
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return "", false, err
-	}
-	if absolute, err = filepath.EvalSymlinks(absolute); err != nil {
-		return "", false, err
-	}
-	info, err := os.Stat(absolute)
-	if err != nil {
-		return "", false, err
-	}
-	return absolute, !info.IsDir(), nil
 }
 
 // resolvedRoot is the physical search root after symlink resolution.
@@ -120,172 +113,256 @@ func resolveSearchRoot(root string) (resolvedRoot, error) {
 	return resolvedRoot{path: abs, isDir: info.IsDir(), isGitMetadata: isGitMetadataPath(abs)}, nil
 }
 
-// directoryScope is the ignore state one directory hands down to its entries, plus the files the
-// walk found directly in it.
-type directoryScope struct {
-	root    string
-	matcher *ignoreMatcher
-	files   []string
+// walkOrdered visits matching files in exact pathLess order using bounded O(depth) directory
+// frames and stops immediately when onFile returns stop=true, ctx ends, or a budget is exceeded.
+func walkOrdered(ctx context.Context, root, glob string, readDir dirBatchReader, onFile func(rel string) (bool, error)) (walkResult, error) {
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return walkResult{timedOut: true}, nil
+		}
+		return walkResult{}, err
+	}
+	resolved, err := resolveSearchRoot(root)
+	if err != nil {
+		return walkResult{}, err
+	}
+	if resolved.isGitMetadata {
+		return walkResult{}, nil
+	}
+	if !resolved.isDir {
+		_, err := onFile(filepath.ToSlash(resolved.path))
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return walkResult{timedOut: true}, nil
+			}
+			return walkResult{}, err
+		}
+		return walkResult{}, nil
+	}
+	if glob, err = normalizeFileGlob(glob); err != nil {
+		return walkResult{}, err
+	}
+	if glob != "" {
+		if _, err = doublestar.Match(glob, "probe"); err != nil {
+			return walkResult{}, &PatternError{Kind: "glob", Err: err}
+		}
+	}
+
+	w := &orderedWalker{
+		ctx:     ctx,
+		root:    resolved.path,
+		glob:    glob,
+		readDir: readDir,
+		onFile:  onFile,
+	}
+	scope, matcher, err := initialIgnoreScope(resolved.path)
+	if err != nil {
+		var budgetErr *budgetExceededError
+		if errors.As(err, &budgetErr) {
+			w.result.budgetReason = budgetErr.reason
+			return w.result, nil
+		}
+		return walkResult{}, err
+	}
+	if err := w.walkDir(resolved.path, "", scope, matcher, 0); err != nil {
+		if errors.Is(err, errWalkStop) {
+			return w.result, nil
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			w.result.timedOut = true
+			return w.result, nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			return walkResult{}, context.Canceled
+		}
+		var budgetErr *budgetExceededError
+		if errors.As(err, &budgetErr) {
+			w.result.budgetReason = budgetErr.reason
+			return w.result, nil
+		}
+		return walkResult{}, err
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return walkResult{}, context.Canceled
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		w.result.timedOut = true
+	}
+	return w.result, nil
 }
 
-// walkState carries what the walk callback needs across directories and collects the outcome.
-//
-// fastwalk calls each directory callback before reading its entries, so a file always finds the
-// scope of its parent. Every scope owns its file slice, and the immutable matchers are shared
-// between directories whenever no local ignore file narrows them.
-type walkState struct {
-	glob string
-	// rootPath is the slashed search root and rootPrefix the same string plus a trailing
-	// separator for trimming. rootNative is the root spelling the walk reports, which differs on
-	// a platform whose separator is not a slash; both spellings identify the root entry itself.
-	rootPath   string
-	rootPrefix string
-	rootNative string
-	scopes     sync.Map
-	mu         sync.Mutex
-	skipped    []string
-	ignored    []string
-	ignoredN   int
+var errWalkStop = errors.New("walk stopped")
+
+type orderedWalker struct {
+	ctx          context.Context
+	root         string
+	glob         string
+	readDir      dirBatchReader
+	onFile       func(rel string) (bool, error)
+	totalEntries int
+	pendingBytes int64
+	result       walkResult
 }
 
-func newWalkState(root, glob string) *walkState {
+func initialIgnoreScope(root string) (string, *ignoreMatcher, error) {
 	scope := nearestGitRoot(root)
 	if scope == "" {
 		scope = root
 	}
-	matcher := newIgnoreMatcherAt(scope, root)
+	matcher, err := newIgnoreMatcherAtChecked(scope, root)
+	if err != nil {
+		return "", nil, err
+	}
 	// An explicitly selected ignored directory is the search boundary, not an ignored descendant.
 	if matcher.Ignored(root, true) {
 		scope = root
-		matcher = newIgnoreMatcherAt(scope, root)
+		matcher, err = newIgnoreMatcherAtChecked(scope, root)
+		if err != nil {
+			return "", nil, err
+		}
 	}
-	rootPath := filepath.ToSlash(root)
-	state := &walkState{glob: glob, rootPath: rootPath, rootPrefix: rootPath, rootNative: root}
-	if !strings.HasSuffix(state.rootPrefix, "/") {
-		state.rootPrefix += "/"
-	}
-	state.scopes.Store(rootPath, &directoryScope{root: scope, matcher: matcher})
-	return state
+	return scope, matcher, nil
 }
 
-// visit is the fastwalk callback: it sorts every entry into a scope, an ignore hit or a skip.
-func (w *walkState) visit(ctx context.Context) fs.WalkDirFunc {
-	return func(path string, d fs.DirEntry, walkErr error) error {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		if walkErr != nil {
-			w.addSkipped(path)
-			return nil
-		}
-		if d == nil || path == w.rootPath || path == w.rootNative {
-			return nil
-		}
-		rel := strings.TrimPrefix(path, w.rootPrefix)
-		if rel == path {
-			return fmt.Errorf("walk path %q is outside search root %q", path, w.rootPath)
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if filepath.Base(rel) == ".git" {
-			if d.IsDir() {
-				return filepath.SkipDir
+func (w *orderedWalker) walkDir(dirFullPath, dirRel, scope string, matcher *ignoreMatcher, depth int) error {
+	if ctxErr := w.ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if depth > maxDiscoveryDepth {
+		return &budgetExceededError{reason: fmt.Sprintf("directory depth exceeded the %d-level discovery budget", maxDiscoveryDepth)}
+	}
+	var items []dirEntryLite
+	var dirBytes int64
+	defer func() {
+		w.pendingBytes -= dirBytes
+	}()
+
+	readErr := w.readDir(w.ctx, dirFullPath, func(batch []fs.DirEntry) error {
+		for _, entry := range batch {
+			w.totalEntries++
+			if w.totalEntries > maxDiscoveryTotalEntries {
+				return &budgetExceededError{reason: fmt.Sprintf("visited entries exceeded the %d-entry discovery budget", maxDiscoveryTotalEntries)}
 			}
-			return nil
+			if len(items) >= maxDiscoveryDirEntries {
+				return &budgetExceededError{reason: fmt.Sprintf("directory entry count exceeded the %d-entry discovery budget", maxDiscoveryDirEntries)}
+			}
+			name := entry.Name()
+			nameBytes := int64(len(name))
+			if w.pendingBytes+nameBytes > maxDiscoveryPendingBytes {
+				return &budgetExceededError{reason: fmt.Sprintf("buffered directory names exceeded the %d MiB discovery memory budget", maxDiscoveryPendingBytes/(1<<20))}
+			}
+			w.pendingBytes += nameBytes
+			dirBytes += nameBytes
+			items = append(items, dirEntryLite{name: name, mode: entry.Type()})
 		}
-		parent, err := w.parentScope(path)
-		if err != nil {
-			return err
+		return nil
+	})
+	if readErr != nil {
+		var budgetErr *budgetExceededError
+		if errors.As(readErr, &budgetErr) || errors.Is(readErr, context.Canceled) || errors.Is(readErr, context.DeadlineExceeded) {
+			return readErr
 		}
-		if d.IsDir() {
-			return w.enterDir(path, parent)
+		skippedPath := dirRel
+		if skippedPath == "" {
+			skippedPath = filepath.ToSlash(dirFullPath)
 		}
-		w.addFile(path, rel, parent)
+		addBoundedPath(&w.result.skipped, &w.result.skippedCount, skippedPath, pathLess)
 		return nil
 	}
-}
 
-// parentScope returns the scope of the directory that holds path.
-func (w *walkState) parentScope(path string) (*directoryScope, error) {
-	parent := "/"
-	if end := strings.LastIndexByte(path, '/'); end > 0 {
-		parent = path[:end]
-	}
-	value, ok := w.scopes.Load(parent)
-	if !ok {
-		return nil, fmt.Errorf("search scope for parent directory %q is unavailable", parent)
-	}
-	return value.(*directoryScope), nil
-}
+	// Sorting immediate entry names by strings.Compare visits the entire subtree in exact
+	// segment-by-segment pathLess order without holding the full tree in memory.
+	slices.SortFunc(items, func(a, b dirEntryLite) int {
+		return strings.Compare(a.name, b.name)
+	})
 
-// enterDir registers the ignore scope a directory hands down to its entries.
-func (w *walkState) enterDir(path string, parent *directoryScope) error {
-	fullPath := filepath.FromSlash(path)
-	isRepository := hasGitMarker(fullPath)
-	if parent.matcher.Ignored(fullPath, true) {
-		w.addIgnored(filepath.ToSlash(fullPath) + "/")
-		return filepath.SkipDir
+	for i := range items {
+		if ctxErr := w.ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		item := items[i]
+		items[i].name = "" // Allow GC of already-visited names while descending deeper.
+		if item.mode&os.ModeSymlink != 0 {
+			continue
+		}
+		if item.name == ".git" {
+			continue
+		}
+		rel := item.name
+		if dirRel != "" {
+			rel = dirRel + "/" + item.name
+		}
+		fullPath := filepath.Join(dirFullPath, item.name)
+		if item.mode.IsDir() {
+			if matcher.Ignored(fullPath, true) {
+				addBoundedPath(&w.result.ignored, &w.result.ignoredCount, filepath.ToSlash(fullPath)+"/", stringLess)
+				continue
+			}
+			childScope, childMatcher, err := w.enterDir(fullPath, scope, matcher)
+			if err != nil {
+				return err
+			}
+			if err := w.walkDir(fullPath, rel, childScope, childMatcher, depth+1); err != nil {
+				return err
+			}
+			continue
+		}
+		if matcher.Ignored(fullPath, false) {
+			if w.glob == "" || globMatch(w.glob, rel) {
+				addBoundedPath(&w.result.ignored, &w.result.ignoredCount, filepath.ToSlash(fullPath), stringLess)
+			}
+			continue
+		}
+		if w.glob == "" || globMatch(w.glob, rel) {
+			stop, err := w.onFile(rel)
+			if err != nil {
+				return err
+			}
+			if stop {
+				return errWalkStop
+			}
+		}
 	}
-	scope, matcher := parent.root, parent.matcher
-	if isRepository {
-		scope = fullPath
-	}
-	localIgnore, readErr := os.ReadFile(filepath.Join(fullPath, ".gitignore"))
-	if isRepository || readErr == nil && len(localIgnore) > 0 {
-		matcher = newIgnoreMatcherAt(scope, fullPath)
-	}
-	w.scopes.Store(path, &directoryScope{root: scope, matcher: matcher})
 	return nil
 }
 
-// addFile records a file that is either searchable or withheld by an ignore rule.
-func (w *walkState) addFile(path, rel string, parent *directoryScope) {
-	fullPath := filepath.FromSlash(path)
-	if parent.matcher.Ignored(fullPath, false) {
-		if w.glob == "" || globMatch(w.glob, rel) {
-			w.addIgnored(filepath.ToSlash(fullPath))
+func (w *orderedWalker) enterDir(fullPath, parentScope string, parentMatcher *ignoreMatcher) (string, *ignoreMatcher, error) {
+	isRepository := hasGitMarker(fullPath)
+	scope, matcher := parentScope, parentMatcher
+	if isRepository {
+		scope = fullPath
+	}
+	localIgnore, readErr := readBoundedFile(filepath.Join(fullPath, ".gitignore"), maxGitIgnoreFileBytes)
+	if errors.Is(readErr, errMetadataTooLarge) {
+		return "", nil, &budgetExceededError{reason: fmt.Sprintf("ignore file %s exceeds the %d MiB size limit", filepath.ToSlash(filepath.Join(fullPath, ".gitignore")), maxGitIgnoreFileBytes/(1<<20))}
+	}
+	if isRepository || (readErr == nil && len(localIgnore) > 0) {
+		next, err := newIgnoreMatcherAtChecked(scope, fullPath)
+		if err != nil {
+			return "", nil, err
 		}
-		return
+		matcher = next
 	}
-	if w.glob == "" || globMatch(w.glob, rel) {
-		parent.files = append(parent.files, rel)
-	}
+	return scope, matcher, nil
 }
 
-// addIgnored counts every ignored path and keeps the first ten sorted as a hint.
-func (w *walkState) addIgnored(path string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ignoredN++
-	w.ignored = append(w.ignored, path)
-	sort.Strings(w.ignored)
-	if len(w.ignored) > maxHintPaths {
-		w.ignored = w.ignored[:maxHintPaths]
+func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-}
-
-// addSkipped records a path the walk could not read, relative to the search root.
-func (w *walkState) addSkipped(path string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.skipped = append(w.skipped, filepath.ToSlash(strings.TrimPrefix(path, w.rootPrefix)))
-	sort.Slice(w.skipped, func(i, j int) bool { return pathLess(w.skipped[i], w.skipped[j]) })
-}
-
-// finish sorts the collected files and applies the limit.
-func (w *walkState) finish(limit int) findResult {
-	var files []string
-	w.scopes.Range(func(_, value any) bool {
-		files = append(files, value.(*directoryScope).files...)
-		return true
-	})
-	sort.Slice(files, func(i, j int) bool { return pathLess(files[i], files[j]) })
-	limitReached := limit > 0 && len(files) > limit
-	if limitReached {
-		files = files[:limit]
+	defer f.Close()
+	if info, statErr := f.Stat(); statErr == nil && info.Size() > maxBytes {
+		return nil, errMetadataTooLarge
 	}
-	return findResult{files: files, skipped: w.skipped, ignored: w.ignored, ignoredCount: w.ignoredN, limitReached: limitReached}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, errMetadataTooLarge
+	}
+	return data, nil
 }
 
 func isGitMetadataPath(path string) bool {
@@ -393,7 +470,7 @@ func findGitDir(root string) string {
 	if !info.Mode().IsRegular() {
 		return ""
 	}
-	b, err := os.ReadFile(marker)
+	b, err := readBoundedFile(marker, maxGitPointerFileBytes)
 	if err != nil {
 		return ""
 	}
@@ -419,7 +496,7 @@ func validGitDir(gitDir string) bool {
 	commonDir := gitDir
 	commonFile := filepath.Join(gitDir, "commondir")
 	if _, err := os.Lstat(commonFile); err == nil {
-		b, err := os.ReadFile(commonFile)
+		b, err := readBoundedFile(commonFile, maxGitPointerFileBytes)
 		if err != nil {
 			return false
 		}
@@ -443,35 +520,70 @@ func validGitDir(gitDir string) bool {
 	return true
 }
 
-// newIgnoreMatcherAt builds a directory-scoped matcher and never mutates it after publication.
+// newIgnoreMatcherAt builds a directory-scoped matcher (retained for unit tests).
 func newIgnoreMatcherAt(baseRoot, directory string) *ignoreMatcher {
+	m, err := newIgnoreMatcherAtChecked(baseRoot, directory)
+	if err != nil {
+		return &ignoreMatcher{root: baseRoot, matcher: ignorealt.New()}
+	}
+	return m
+}
+
+// newIgnoreMatcherAtChecked builds an immutable directory-scoped matcher under bounded ignore-file
+// budgets and returns a budget error if any ignore rule file exceeds its size limit.
+func newIgnoreMatcherAtChecked(baseRoot, directory string) (*ignoreMatcher, error) {
 	m := &ignoreMatcher{root: baseRoot, matcher: ignorealt.New()}
+	var loadedBytes int64
+	addRules := func(rel, sourcePath string, data []byte) error {
+		loadedBytes += int64(len(data))
+		if loadedBytes > maxTotalIgnoreBytes {
+			return &budgetExceededError{reason: fmt.Sprintf("ignore rules for %s exceed the %d MiB budget", filepath.ToSlash(sourcePath), maxTotalIgnoreBytes/(1<<20))}
+		}
+		m.matcher.AddPatterns(rel, data)
+		return nil
+	}
 	if gitDir := findGitDir(baseRoot); gitDir != "" {
 		common := gitDir
-		if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+		if b, err := readBoundedFile(filepath.Join(gitDir, "commondir"), maxGitPointerFileBytes); err == nil {
 			value := strings.TrimSpace(string(b))
-			if !filepath.IsAbs(value) {
-				value = filepath.Join(gitDir, value)
+			if value != "" {
+				if !filepath.IsAbs(value) {
+					value = filepath.Join(gitDir, value)
+				}
+				common = filepath.Clean(value)
 			}
-			common = filepath.Clean(value)
 		}
 		for _, dir := range []string{common, gitDir} {
-			if b, err := os.ReadFile(filepath.Join(dir, "info", "exclude")); err == nil {
-				m.matcher.AddPatterns("", b)
+			excludePath := filepath.Join(dir, "info", "exclude")
+			b, err := readBoundedFile(excludePath, maxGitIgnoreFileBytes)
+			if errors.Is(err, errMetadataTooLarge) {
+				return nil, &budgetExceededError{reason: fmt.Sprintf("ignore file %s exceeds the %d MiB size limit", filepath.ToSlash(excludePath), maxGitIgnoreFileBytes/(1<<20))}
+			}
+			if err == nil {
+				if err := addRules("", excludePath, b); err != nil {
+					return nil, err
+				}
 				break
 			}
 		}
 	}
 	for _, p := range directoryChain(baseRoot, directory) {
-		if b, err := os.ReadFile(filepath.Join(p, ".gitignore")); err == nil {
+		ignorePath := filepath.Join(p, ".gitignore")
+		b, err := readBoundedFile(ignorePath, maxGitIgnoreFileBytes)
+		if errors.Is(err, errMetadataTooLarge) {
+			return nil, &budgetExceededError{reason: fmt.Sprintf("ignore file %s exceeds the %d MiB size limit", filepath.ToSlash(ignorePath), maxGitIgnoreFileBytes/(1<<20))}
+		}
+		if err == nil {
 			rel, _ := filepath.Rel(baseRoot, p)
 			if rel == "." {
 				rel = ""
 			}
-			m.matcher.AddPatterns(filepath.ToSlash(rel), b)
+			if err := addRules(filepath.ToSlash(rel), ignorePath, b); err != nil {
+				return nil, err
+			}
 		}
 	}
-	return m
+	return m, nil
 }
 
 // directoryChain lists directory and its ancestors up to baseRoot, shallowest first, so that the

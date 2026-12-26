@@ -85,7 +85,7 @@ func toCapabilityErrorResult(id string, err error) runtime.CapabilityResult {
 		fact = "UNCERTAIN"
 	}
 	text := guideText(message, fact, next)
-	return runtime.CapabilityResult{CallID: id, Error: true, Details: mustJSON(map[string]string{"code": code}), Contents: []runtime.ResultContent{{Type: "text", Text: text}}}
+	return runtime.CapabilityResult{CallID: id, Error: true, Details: mustJSON(map[string]string{"code": code}), Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}}}
 }
 
 func guideText(whatFailed, fact, next string) string {

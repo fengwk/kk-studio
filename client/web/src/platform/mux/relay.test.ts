@@ -2,7 +2,7 @@ import { fromBinary } from '@bufbuild/protobuf'
 import { x25519 } from '@noble/curves/ed25519.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RelayOpenSchema } from '@/shared/api/generated/control_pb'
-import { DaemonConnections, TargetChangedError } from './daemon-connections'
+import { DaemonConnections, TargetChangedError, type DaemonEvents, type DaemonTarget } from './daemon-connections'
 import { ErrorCode } from './frame'
 import { relayPublicKey } from './relay'
 import { MuxError, MuxSession, type MuxIncomingStream, type MuxSessionOptions } from './session'
@@ -375,4 +375,79 @@ it('answers the end of a relay the Daemon retired with FIN', async () => {
   } finally {
     connection.close()
   }
+})
+
+it('closeAll closes active Relay and P2P sessions, cancels in-flight connects and upgrades, and allows fresh connects afterward', async () => {
+  vi.useFakeTimers()
+  const targetB = { ...target, environmentId: 'env-b', daemonInstanceId: 'instance-b' }
+  const relayA = carrier()
+  const directA = carrier()
+  const lateDirect = carrier()
+  const pendingConnect = deferred<ReturnType<typeof carrier>>()
+  const pendingUpgrade = deferred<ReturnType<typeof carrier>>()
+  let pendingConnectSignal: AbortSignal | undefined
+  let pendingUpgradeSignal: AbortSignal | undefined
+  const replacementA = carrier()
+  const connect = vi.fn((t: DaemonTarget, _events: DaemonEvents, signal: AbortSignal) => {
+    if (t.daemonInstanceId === target.daemonInstanceId) {
+      return connect.mock.calls.filter(([arg]) => arg.daemonInstanceId === target.daemonInstanceId).length === 1
+        ? Promise.resolve(relayA)
+        : Promise.resolve(replacementA)
+    }
+    pendingConnectSignal = signal
+    return pendingConnect.promise
+  })
+  const upgrade = vi.fn((_t: DaemonTarget, _events: DaemonEvents, signal: AbortSignal) => {
+    pendingUpgradeSignal = signal
+    return upgrade.mock.calls.length === 1 ? Promise.resolve(directA) : pendingUpgrade.promise
+  })
+  const connections = new DaemonConnections(connect, upgrade, () => true)
+  const routeNotifications = vi.fn()
+  connections.subscribe(routeNotifications)
+
+  // Establish an active P2P session on target A and start an in-flight connect on target B.
+  await connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(connections.getRoute(target.environmentId)).toBe('P2P')
+
+  // Trigger a second relay + pending upgrade on target C so an in-flight upgrade is also active.
+  const targetC = { ...target, environmentId: 'env-c', daemonInstanceId: 'instance-c' }
+  const relayC = carrier()
+  connect.mockImplementation((t, _events, signal) => {
+    if (t.daemonInstanceId === targetC.daemonInstanceId) return Promise.resolve(relayC)
+    if (t.daemonInstanceId === targetB.daemonInstanceId) {
+      pendingConnectSignal = signal
+      return pendingConnect.promise
+    }
+    return Promise.resolve(replacementA)
+  })
+  await connections.openStream(targetC, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(0)
+  const inflightB = connections.openStream(targetB, 'file', params, 2, undefined, events)
+  inflightB.catch(() => {})
+
+  routeNotifications.mockClear()
+  connections.closeAll()
+
+  expect(directA.close).toHaveBeenCalledOnce()
+  expect(relayC.close).toHaveBeenCalledOnce()
+  expect(pendingConnectSignal?.aborted).toBe(true)
+  expect(pendingUpgradeSignal?.aborted).toBe(true)
+  expect(connections.getRoute(target.environmentId)).toBe('Idle')
+  expect(connections.getRoute(targetB.environmentId)).toBe('Idle')
+  expect(connections.getRoute(targetC.environmentId)).toBe('Idle')
+  expect(routeNotifications).toHaveBeenCalledOnce()
+  await expect(inflightB).rejects.toThrow()
+
+  // A late resolved upgrade carrier must be closed immediately and must not resurrect routes or retry timers.
+  pendingUpgrade.resolve(lateDirect)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(lateDirect.close).toHaveBeenCalledOnce()
+  expect(connections.getRoute(targetC.environmentId)).toBe('Idle')
+  expect(upgrade).toHaveBeenCalledTimes(2)
+
+  // Fresh openStream after closeAll establishes a brand new connection cleanly.
+  const reopened = await connections.openStream({ ...target, p2p: null }, 'file', params, 2, undefined, events)
+  expect(reopened.route).toBe('Relay')
+  expect(connections.getRoute(target.environmentId)).toBe('Relay')
 })

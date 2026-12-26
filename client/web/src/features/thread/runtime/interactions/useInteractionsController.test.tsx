@@ -137,6 +137,39 @@ describe('useInteractionsController', () => {
     expect(listSpy).toHaveBeenCalledTimes(2)
   })
 
+  it('falls back to refetching its scoped list when a changed event carries no recognizable rootThreadId', async () => {
+    // 契约：readInteractionsChangedRoot 返回 null 时，调用方必须退化为回读，绝不静默跳过。
+    const rootThreadId = '11111111-2222-4333-8444-555555555555'
+    let listener: { onEvent?: (name: string, data: unknown) => void } | undefined
+    const appEvents = await import('@/platform/app-events')
+    const manager = {
+      subscribe: vi.fn((_resource: unknown, l: { onEvent?: (name: string, data: unknown) => void }) => {
+        listener = l
+        return () => {}
+      }),
+    }
+    vi.spyOn(appEvents, 'useApplicationEvents').mockReturnValue(manager as never)
+    const listSpy = vi
+      .spyOn(interactionService, 'listInteractions')
+      .mockResolvedValueOnce(mockPage([mockItem1], null))
+      .mockResolvedValueOnce(mockPage([mockItem2], null))
+
+    const { result } = renderHook(() => useInteractionsController(rootThreadId, 10), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(toolInvocationId(result.current.items[0])).toBe('int-1')
+
+    act(() => {
+      listener?.onEvent?.('changed', {})
+    })
+
+    await waitFor(() => expect(toolInvocationId(result.current.items[0])).toBe('int-2'))
+    expect(listSpy).toHaveBeenCalledTimes(2)
+  })
+
   it('handles refresh by resetting cursor and invalidating queries', async () => {
     vi.spyOn(interactionService, 'listInteractions')
       .mockResolvedValueOnce(mockPage([mockItem1], 'cursor-1'))

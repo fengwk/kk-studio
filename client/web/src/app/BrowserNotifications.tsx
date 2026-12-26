@@ -16,13 +16,17 @@ export function BrowserNotifications() {
   const { t } = useI18n()
   useEffect(() => {
     if (!user || expired) return
-    let generation = 0
+    let interactionsGen = 0
+    let interactionsBaselineReady = false
     let since = Infinity
     let seen = new Set<string>()
     let queue = Promise.resolve()
+    let executionsGen = 0
+    let executionsBaselineReady = false
     let executions: ReturnType<typeof newExecutionNotifications>['next'] = new Map()
     let executionQueue = Promise.resolve()
     let pendingThreads: Promise<HarnessActorThreadDTO[]> | null = null
+    let disconnected = false
     const threadsRead = () => {
       if (!pendingThreads) {
         const pending = request('GET /api/harness/actor-threads', {}).finally(() => {
@@ -32,60 +36,116 @@ export function BrowserNotifications() {
       }
       return pendingThreads
     }
+    const invalidateInteractions = () => {
+      interactionsGen++
+      interactionsBaselineReady = false
+      since = Infinity
+      seen = new Set()
+    }
+    const invalidateExecutions = () => {
+      executionsGen++
+      executionsBaselineReady = false
+      executions.clear()
+    }
+    const invalidateAll = () => {
+      pendingThreads = null
+      invalidateInteractions()
+      invalidateExecutions()
+    }
     const readExecutions = (baseline = false) => {
-      const epoch = generation
+      if (!notificationEnabled(user.id)) return
+      const epoch = executionsGen
       executionQueue = executionQueue.then(async () => {
-        if (epoch !== generation || !notificationEnabled(user.id)) return
+        if (epoch !== executionsGen || !notificationEnabled(user.id)) return
+        const isBaseline = baseline || !executionsBaselineReady
         const threads = await threadsRead()
-        if (epoch !== generation) return
-        const result = newExecutionNotifications(baseline ? new Map() : executions, threads, user.id)
+        if (epoch !== executionsGen || !notificationEnabled(user.id)) return
+        const result = newExecutionNotifications(isBaseline ? new Map() : executions, threads, user.id)
         executions = result.next
+        executionsBaselineReady = true
         for (const thread of result.notify) {
+          if (epoch !== executionsGen || !notificationEnabled(user.id)) return
           const last = thread.lastExecution!
           await showBrowserNotification(user.id, `execution:${last.endEntryId}`, thread.name,
             t(last.outcome === 'FAILED' ? 'settings.notifications.failed' : 'settings.notifications.completed'),
             () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) })
         }
-      }).catch(error => { executions.clear(); console.error('Execution notification refresh failed', error) })
+      }).catch(error => {
+        if (epoch === executionsGen) invalidateExecutions()
+        console.error('Execution notification refresh failed', error)
+      })
     }
-    const reset = () => { generation++; pendingThreads = null; since = Infinity; seen = new Set(); read(true); executions.clear(); readExecutions(true) }
-    const read = (baseline = false) => {
-      const epoch = generation
+    const readInteractions = (baseline = false) => {
+      if (!notificationEnabled(user.id)) return
+      const epoch = interactionsGen
       queue = queue.then(async () => {
-        if (epoch !== generation || !notificationEnabled(user.id)) return
+        if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
+        const isBaseline = baseline || !interactionsBaselineReady
         const [page, threads] = await Promise.all([
           interactionService.listInteractions(null, null, 100),
           threadsRead(),
         ])
-        if (epoch !== generation) return
-        const fresh = baseline ? [] : newNotificationInteractions(seen, page.items, threads, user.id, since)
-        if (baseline) since = page.nextCursor ? Infinity : Math.max(0, ...page.items.map(item => item.createdAt))
+        if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
+        const fresh = isBaseline ? [] : newNotificationInteractions(seen, page.items, threads, user.id, since)
+        if (isBaseline) {
+          since = page.nextCursor ? Infinity : Math.max(0, ...page.items.map(item => item.createdAt))
+          interactionsBaselineReady = true
+        }
         page.items.forEach(item => seen.add(interactionIdentity(item)))
         for (const { item, thread } of fresh) {
+          if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
           await showBrowserNotification(user.id, interactionIdentity(item), thread.name,
             item.type === 'APPROVAL' ? `${t('settings.notifications.approval')}: ${item.toolName}` : t('settings.notifications.question'),
             () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) })
         }
-      }).catch(error => { generation++; since = Infinity; seen = new Set(); console.error('Browser notification refresh failed', error) })
+      }).catch(error => {
+        if (epoch === interactionsGen) invalidateInteractions()
+        console.error('Browser notification refresh failed', error)
+      })
     }
-    window.addEventListener('notification-preference-changed', reset)
+    const resetInteractions = () => {
+      invalidateInteractions()
+      pendingThreads = null
+      if (notificationEnabled(user.id)) readInteractions(true)
+    }
+    const resetExecutions = () => {
+      invalidateExecutions()
+      pendingThreads = null
+      if (notificationEnabled(user.id)) readExecutions(true)
+    }
+    const onPreferenceChanged = () => {
+      if (disconnected || !notificationEnabled(user.id)) {
+        invalidateAll()
+        return
+      }
+      resetInteractions()
+      resetExecutions()
+    }
+    window.addEventListener('notification-preference-changed', onPreferenceChanged)
     const storage = (event: StorageEvent) => {
-      if (event.key === notificationStorageKey(user.id) || event.key === null) reset()
+      if (event.key === notificationStorageKey(user.id) || event.key === null) onPreferenceChanged()
     }
     window.addEventListener('storage', storage)
-    const connection = events.subscribeConnectionState(state => { if (state.status !== 'ready') reset() })
+    const connection = events.subscribeConnectionState(state => {
+      disconnected = state.status !== 'ready'
+      if (disconnected) invalidateAll()
+    })
     const dispose = events.subscribe({ kind: 'interactions' }, {
-      onSubscribed: reset, onResync: reset, onError: reset,
-      onEvent: name => { if (name === 'changed') read() },
+      onSubscribed: () => { disconnected = false; resetInteractions() },
+      onResync: resetInteractions,
+      onError: invalidateInteractions,
+      onEvent: name => { if (name === 'changed') readInteractions() },
     })
     const disposeExecutions = events.subscribe({ kind: 'actor-threads' }, {
-      onSubscribed: reset,
-      onResync: reset, onError: reset,
+      onSubscribed: () => { disconnected = false; resetExecutions() },
+      onResync: resetExecutions,
+      onError: invalidateExecutions,
       onEvent: name => { if (name === 'changed') readExecutions() },
     })
     return () => {
-      generation++; connection(); dispose(); disposeExecutions()
-      window.removeEventListener('notification-preference-changed', reset)
+      invalidateAll()
+      connection(); dispose(); disposeExecutions()
+      window.removeEventListener('notification-preference-changed', onPreferenceChanged)
       window.removeEventListener('storage', storage)
     }
   }, [user, expired, events, navigate, t])

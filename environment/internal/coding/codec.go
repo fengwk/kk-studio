@@ -110,9 +110,11 @@ func splitBOMRequest(content string) (string, bool) {
 	return text, len(text) != len(content)
 }
 
+const declarationProbeBytes = 8000
+
 // writeEncoding reports the encoding a rewritten file must keep or adopt.
 func writeEncoding(path string, existing *textcodec.Encoding, request bool, text string) (textcodec.Encoding, error) {
-	declared, hasDeclaration, err := textcodec.Declared(path, []byte(text))
+	declared, hasDeclaration, err := textcodec.Declared(path, []byte(text[:min(len(text), declarationProbeBytes)]))
 	if err != nil {
 		return textcodec.Encoding{}, codecError(path, err, codecWrite)
 	}
@@ -176,7 +178,7 @@ func validateEditContent(path string, existing textcodec.Encoding, content strin
 	if !existing.BOM && strings.HasPrefix(content, bomRequest) {
 		return failCodec(fmt.Sprintf("A leading U+FEFF cannot be written to %s without changing how the file is read: it would act as a byte order mark or precede the encoding declaration. Remove the leading U+FEFF; edit keeps the file's encoding.", filepath.ToSlash(path)))
 	}
-	declared, hasDeclaration, err := textcodec.Declared(path, []byte(content))
+	declared, hasDeclaration, err := textcodec.Declared(path, []byte(content[:min(len(content), declarationProbeBytes)]))
 	if err != nil {
 		return codecError(path, err, codecEdit)
 	}

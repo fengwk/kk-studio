@@ -29,6 +29,7 @@ import {
 } from '@/features/thread/runtime/thread-realtime/model-recovery'
 import {
   sameModelStreamNullable,
+  sameToolStream,
   sameToolStreamMap,
 } from '@/features/thread/runtime/thread-realtime/stream-equality'
 import type {
@@ -47,6 +48,8 @@ export interface RealtimeStreamContext {
   threadId: string
   scheduler: RealtimeFrameScheduler
   modelStreamRef: Ref<RealtimeModelStream | null>
+  /** 最近一次已发布给 React 渲染态的 model overlay，供对账察觉未决帧而无需依赖 state。 */
+  publishedModelStreamRef: Ref<RealtimeModelStream | null>
   /**
    * 已发布的 tool overlay 快照，按 ToolInvocation id 索引。
    *
@@ -56,6 +59,8 @@ export interface RealtimeStreamContext {
    * 下游 timeline/events 的 useMemo 也会因引用不变而跳过重算。
    */
   toolStreamsRef: Ref<Map<string, RealtimeToolStream>>
+  /** 最近一次已发布给 React 渲染态的 tool overlay，供对账察觉未决帧而无需依赖 state。 */
+  publishedToolStreamsRef: Ref<ReadonlyMap<string, RealtimeToolStream>>
   snapshotModelStreamRef: Ref<RealtimeModelStream | null>
   activeOutputRef: Ref<HarnessActiveAssistantOutputDTO | null>
   toolInvocationsRef: Ref<ToolInvocationDTO[]>
@@ -79,20 +84,19 @@ export function reconcileSnapshotStreams(
     activeAssistantOutput: HarnessActiveAssistantOutputDTO | null
     toolInvocations: ToolInvocationDTO[]
     generationFailures: readonly HarnessGenerationFailureDTO[]
-    modelStream: RealtimeModelStream | null
-    toolStreams: ReadonlyMap<string, RealtimeToolStream>
-    setModelStream: (stream: RealtimeModelStream | null) => void
-    setToolStreams: (streams: ReadonlyMap<string, RealtimeToolStream>) => void
+    publishModelStream: (stream: RealtimeModelStream | null) => void
+    publishToolStreams: (streams: ReadonlyMap<string, RealtimeToolStream>) => void
   },
 ): void {
   const {
-    threadId, scheduler, modelStreamRef, toolStreamsRef, snapshotModelStreamRef, activeOutputRef,
+    threadId, scheduler, modelStreamRef, publishedModelStreamRef, toolStreamsRef,
+    publishedToolStreamsRef, snapshotModelStreamRef, activeOutputRef,
     toolInvocationsRef, generationFailuresRef, modelRecoveryRef, toolPartialSeenEventIdsRef,
     clearModelRecovery,
   } = ctx
   const {
-    activeAssistantOutput, toolInvocations, generationFailures, modelStream, toolStreams,
-    setModelStream, setToolStreams,
+    activeAssistantOutput, toolInvocations, generationFailures,
+    publishModelStream, publishToolStreams,
   } = input
   activeOutputRef.current = activeAssistantOutput
   toolInvocationsRef.current = toolInvocations
@@ -196,59 +200,79 @@ export function reconcileSnapshotStreams(
     }
   }
   const modelStreamDirty =
-    !sameModelStreamNullable(modelStream, next)
+    !sameModelStreamNullable(publishedModelStreamRef.current, next)
     || !sameModelStreamNullable(modelStreamRef.current, next)
   if (modelStreamDirty) {
     modelStreamRef.current = next
-    setModelStream(next)
+    publishModelStream(next)
     scheduler.cancelModel()
   }
 
   // 用持久化 snapshot 对账 tool overlay。ToolResult Entry 写入与 invocation 删除
   // 在同一事务原子提交：invocation 仍存在时，终态 result/error 以完整形式
   // 投影并取代部分片段；invocation 从 snapshot 消失时才删除流。RUNNING 的
-  // invocation 保留同 attempt 的部分内容。
-  const streams = new Map(toolStreamsRef.current)
+  // invocation 保留同 attempt 的部分内容。仅在确实发生增删改时才克隆新 Map。
+  const currentStreams = toolStreamsRef.current
+  let nextStreams: Map<string, RealtimeToolStream> | null = null
+  const ensureMutableStreams = () => {
+    if (nextStreams == null) {
+      nextStreams = new Map(currentStreams)
+    }
+    return nextStreams
+  }
   const activeIds = new Set<string>()
   for (const invocation of toolInvocations) {
     activeIds.add(invocation.id)
-    const existing = streams.get(invocation.id)
-    const seeded = snapshotToolStream(invocation, threadId)!
+    const existing = (nextStreams ?? currentStreams).get(invocation.id)
     if (invocation.result != null || invocation.error != null) {
       // 持久化终态投影优先于部分片段。
-      streams.set(invocation.id, seeded)
+      const seeded = snapshotToolStream(invocation, threadId)!
+      if (existing == null || !sameToolStream(existing, seeded)) {
+        ensureMutableStreams().set(invocation.id, seeded)
+      }
     } else if (existing == null) {
-      streams.set(invocation.id, seeded)
+      ensureMutableStreams().set(invocation.id, snapshotToolStream(invocation, threadId)!)
     } else if (!isRealtimeToolStreamActive(existing, invocation)) {
-      streams.delete(invocation.id)
+      ensureMutableStreams().delete(invocation.id)
     }
   }
-  for (const key of [...streams.keys()]) {
+  for (const key of currentStreams.keys()) {
     if (!activeIds.has(key)) {
-      streams.delete(key)
+      ensureMutableStreams().delete(key)
     }
   }
+  const streams = nextStreams ?? currentStreams
   // 已见 eventId 只作用于活跃的同 attempt invocation：attempt
   // 变化、终态 snapshot 和消失的 invocation 都会淘汰它们。
-  const seenEventIds = new Map<string, Set<string>>()
-  for (const invocation of toolInvocations) {
-    if (invocation.result == null && invocation.error == null) {
-      const key = `${threadId}:${invocation.id}:${invocation.attempt}`
-      const existing = toolPartialSeenEventIdsRef.current.get(key)
-      if (existing != null) {
-        seenEventIds.set(key, existing)
+  const currentSeen = toolPartialSeenEventIdsRef.current
+  if (currentSeen.size > 0) {
+    const activeSeenKeys = new Set<string>()
+    for (const invocation of toolInvocations) {
+      if (invocation.result == null && invocation.error == null) {
+        activeSeenKeys.add(`${threadId}:${invocation.id}:${invocation.attempt}`)
       }
     }
+    let nextSeen: Map<string, Set<string>> | null = null
+    for (const key of currentSeen.keys()) {
+      if (!activeSeenKeys.has(key)) {
+        if (nextSeen == null) {
+          nextSeen = new Map(currentSeen)
+        }
+        nextSeen.delete(key)
+      }
+    }
+    if (nextSeen != null) {
+      toolPartialSeenEventIdsRef.current = nextSeen
+    }
   }
-  toolPartialSeenEventIdsRef.current = seenEventIds
-  // 检查 React state 或 ref 是否需要对账更新。若有更新则立即同步发布并解除 tool 脏标记，
+  // 检查已发布渲染态或 ref 是否需要对账更新。若有更新则立即同步发布并解除 tool 脏标记，
   // 避免 snapshot 对账与未决帧之间丢失 partial。
   const toolStreamsDirty =
-    !sameToolStreamMap(toolStreams, streams)
-    || !sameToolStreamMap(toolStreamsRef.current, streams)
+    !sameToolStreamMap(publishedToolStreamsRef.current, streams)
+    || !sameToolStreamMap(currentStreams, streams)
   if (toolStreamsDirty) {
     toolStreamsRef.current = streams
-    setToolStreams(streams)
+    publishToolStreams(streams)
     scheduler.cancelTool()
   }
 }

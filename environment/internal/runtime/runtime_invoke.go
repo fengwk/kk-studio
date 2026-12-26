@@ -182,6 +182,9 @@ func (r *Runtime) execute(ctx context.Context, id string, call CapabilityCall, e
 		return
 	}
 	if message, failed := failedCapabilityResultMessage(result); failed {
+		if budget > 0 && int64(len(message)) > budget && !isToolOutputExceededMessage(message) {
+			message = toolOutputExceededMessage(int64(len(message)), budget)
+		}
 		_ = r.finish(id, protocol.MessageType_FAILED, &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr(message)}}, InvocationFailed)
 		return
 	}
@@ -237,7 +240,7 @@ func (r *Runtime) encodeResult(ctx context.Context, id string, result Capability
 	if len(result.Contents) > maxResultContents {
 		return nil, errors.New("capability result contains too many content items")
 	}
-	if err := checkResultBudget(result.Contents, budget, progress); err != nil {
+	if err := checkResultBudget(result.Contents, budget, progress, result.Error); err != nil {
 		return nil, err
 	}
 	out := &protocol.CapabilityResult{CallId: stringPtr(result.CallID), Error: boolPtr(result.Error), DetailsJson: stringPtr(string(details))}
@@ -251,26 +254,36 @@ func (r *Runtime) encodeResult(ctx context.Context, id string, result Capability
 	return out, nil
 }
 
-// checkResultBudget rejects results whose payload and already emitted progress exceed the
+// checkResultBudget rejects terminal results whose returned payload exceeds the
 // invocation's declared output budget.
-func checkResultBudget(contents []ResultContent, budget int64, progress bool) error {
+func checkResultBudget(contents []ResultContent, budget int64, progress bool, isError bool) error {
 	var total int64
+	hasNonText := false
 	for _, content := range contents {
 		var size int64
 		switch content.Type {
 		case "binary":
+			hasNonText = true
 			size = int64(len(content.Bytes))
 		case "resource":
+			hasNonText = true
 			size = content.Size
 			if size < 0 {
 				return errors.New("resource size must not be negative")
 			}
-		case "text", "json":
+		case "text":
+			size = int64(len(content.Text))
+		case "json":
+			hasNonText = true
+			size = int64(len(content.JSON))
 		default:
 			return errors.New("capability result content type is invalid")
 		}
-		if progress && content.Type != "text" && content.Type != "json" {
-			return errors.New("progress does not allow binary content")
+		if progress {
+			if content.Type != "text" && content.Type != "json" {
+				return errors.New("progress does not allow binary content")
+			}
+			continue
 		}
 		if size > budget-total {
 			actual := size
@@ -279,7 +292,12 @@ func checkResultBudget(contents []ResultContent, budget int64, progress bool) er
 			} else {
 				actual = maxSignedInt64
 			}
-			return errors.New(toolOutputExceededMessage(actual, budget))
+			message := toolOutputExceededMessage(actual, budget)
+			if isError && !hasNonText && actual <= int64(len(message)) {
+				total = actual
+				continue
+			}
+			return errors.New(message)
 		}
 		total += size
 	}
