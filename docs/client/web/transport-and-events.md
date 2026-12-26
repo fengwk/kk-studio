@@ -18,7 +18,8 @@ flowchart TD
 ## HTTP 请求器、生成契约与服务归属
 
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
-- **前后端契约单一来源**：[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)（HTTP 路由与 DTO）和同目录 9 份 Protobuf 生成模块全部从服务端源码自动生成，并由仓库门禁守护不漂移。
+- **请求失败**：超时会中止浏览器请求并报告 `timeout`，不代表 Server 一定没有提交。共享的拒绝判定把 `401`、`408`、`429` 以外的 4xx 认作明确拒绝。对结果未知的写入，由业务页面决定如何核对或用原幂等键重试，不由请求器自动重发。
+- **生成契约**：[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)（HTTP 路由与 DTO）和同目录的 Protobuf 模块由服务端源码生成，仓库检查会核对生成结果。
 - **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源、技能库、系统上下文、存储与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB、Worker 流式 SHA-256 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
 
 ## 单连接事件通道（`/ws/client`）
@@ -31,7 +32,23 @@ flowchart TD
   - `4000`（`reason = STUDIO_VERSION_CHANGED`）：停止重连并提示刷新页面加载新版本；
   - `4001`：触发锁屏重登；
   - `1002` / `1008`：协议或策略错误，停止自动重连。
-- **8 类资源与单资源故障隔离**：支持 4 类带 UUID 的资源（`thread`、`thread-tree`、`chat-space`、`chat-space-tree`）与 4 类全局提示（`actor-threads`、`interactions`、`environments`、`chat-spaces`）。无法定位资源的坏帧终止连接且不再自动重连；已定位但载荷非法的帧仅报告该资源 `INVALID_EVENT_PAYLOAD`，绝不波及其他窗格或托管 IDE。
+
+### 多窗格如何共享订阅
+
+同一资源只向 Server 订阅一次。第一个使用者先登记监听器再发起订阅，最后一个使用者离开才取消。因此关闭一个分支窗格不会让另一格中的同一分支停止更新。
+
+- **指定资源**：`thread`、`thread-tree`、`chat-space` 和 `chat-space-tree` 按类型与 UUID 区分。
+- **全局提示**：`actor-threads`、`interactions`、`environments` 和 `chat-spaces` 通知列表变化，由使用者重新读取数据。
+
+### 出错时影响哪些窗格
+
+| 收到的消息 | 浏览器处理 |
+| --- | --- |
+| 无法定位资源的坏帧 | 终止连接，不再自动重连 |
+| 能定位资源但载荷非法 | 只向该资源报告 `INVALID_EVENT_PAYLOAD`；对话分支请求恢复快照 |
+| 合法的 `error` 帧未指定资源 | 拒绝等待确认的 IDE 使用请求，由调用方决定下一步 |
+| `RESOURCE_NOT_SUBSCRIBED` | 清除该资源的订阅游标；对话分支重新订阅 |
+| `RESOURCE_NOT_FOUND` | 分支标为不可用，暂停订阅并取消在途读取；空间目录遇此错误则触发成员资格复核 |
 
 ## 首次打开与断线恢复
 
@@ -43,7 +60,9 @@ flowchart TD
 | 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
 | 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
 
-分支快照、执行树或空间目录的快照或增量装不进一帧时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容；快照投影失败时只返回资源级错误 `THREAD_SNAPSHOT_FAILED` 或 `TREE_SNAPSHOT_FAILED`，不终止连接。其他资源的订阅可以继续。
+对话分支的快照、执行树和空间目录的快照或增量超过单帧预算时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容。分支用通知中的 `version` 判断返回的快照是否足够新，两种树不带这个字段。帧格式和游标约束见[客户端事件规格](../../server/web/client-events-spec.md)。
+
+生成快照失败时只返回资源级错误 `THREAD_SNAPSHOT_FAILED` 或 `TREE_SNAPSHOT_FAILED`，不终止连接。其他资源的订阅可以继续。
 
 ## 端到端 Mux 与临时文件传输
 
@@ -51,7 +70,7 @@ flowchart TD
 
 1. **按需申请授权**：浏览器先经 `events` 流发送 `file-grant`，换取绑定标签页内存临时公钥的目标连接授权。
 2. **先中继，再尝试直连**：每对端点复用同一条端到端 Noise IK + Mux 会话，先由 Server 中继。允许直连时，后台交换信令尝试切换到 WebRTC P2P；直连断开后回退中继。切换的只有数据，授权、信令和订阅仍经过 Server。
-3. **分块校验与路线可见**：临时文件上传与读取均做流式增量 SHA-256 分块校验；环境侧栏与 IDE 窗格标题栏实时展示当前路线（`Idle / Connecting / Relay / P2P`）。
+3. **文件校验与传输路线**：上传和读取时分块计算整个文件的 SHA-256 摘要，而不是逐块比较摘要；环境侧栏与 IDE 窗格标题栏实时展示当前路线（`Idle / Connecting / Relay / P2P`）。
 
 ## 测试入口
 
@@ -60,7 +79,12 @@ flowchart TD
 
 ## 系统上下文段落
 
-快照及事件中的 SYSTEM `payload.sections` 只包含 `{name, bytes}`，大小按正文 UTF-8 编码计算，对所有者同样不预取正文；基线标识、段落移除与工具增删仍保留。正文按需请求 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}`，成功返回 `{text}`。403 表示不是该来源所有者，404 表示会话、Entry 或保存段落不可读取；不可用时不通过其他调试接口绕过授权。归属规则见[平台规格](../../server/platform/l3-harness-platform-spec.md#system-段落读取)。
+快照及事件中的 SYSTEM `payload.sections` 只包含 `{name, bytes}`，大小按正文 UTF-8 编码计算，对所有者同样不预取正文；基线标识、段落移除与工具增删仍保留。正文按需请求 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}`，成功返回 `{text}`。
+
+能读会话不等于能读全部段落。Server 按该回合保存的身份核对权限：角色说明看 Agent 所有者，技能和主机规则看环境所有者，协作说明等看发起人。具体分类见[平台规格](../../server/platform/l3-harness-platform-spec.md#system-段落读取)。
+
+- `403`：无权读取或无法确定所有者。界面显示无权查看，不提供重试。
+- `404`：会话、历史记录或保存的段落不可读取。与其他非 `403` 错误一样显示失败，可重试同一接口，不通过调试接口绕过授权。
 
 ## 参考文档
 
