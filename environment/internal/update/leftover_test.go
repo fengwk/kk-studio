@@ -65,7 +65,7 @@ func TestCleanupJobDirectoriesFollowsUnixRunner(t *testing.T) {
 	if err := os.WriteFile(runner, []byte(unixRunner), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := exec.Command("bash", runner, work, filepath.Join(work, "install.sh"), dataDir, installerTestEnvironmentID, "2.0.0")
+	job := exec.Command("bash", runner, work, filepath.Join(work, "install.sh"), dataDir, installerTestEnvironmentID, "2.0.0", "120")
 	if err := job.Start(); err != nil {
 		t.Fatal(err)
 	}

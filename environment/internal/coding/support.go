@@ -123,18 +123,14 @@ func classifySearchError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || isFileSystemError(err) {
 		return err
 	}
-	message := err.Error()
-	lower := strings.ToLower(message)
-	switch {
-	case strings.HasPrefix(lower, "invalid regex:"):
-		diagnostic := strings.TrimSpace(message[len("invalid regex:"):])
-		return rejectInput("Invalid regex: " + diagnostic + ". Use literal=true for exact text, or escape regex metacharacters.")
-	case strings.HasPrefix(lower, "invalid glob:"):
-		diagnostic := strings.TrimSpace(message[len("invalid glob:"):])
-		return rejectInput("Invalid glob: " + diagnostic)
-	default:
+	var pattern *search.PatternError
+	if !errors.As(err, &pattern) {
 		return failRun("search failed; results are incomplete", "FAILED")
 	}
+	if pattern.Kind == "regex" {
+		return rejectInput("Invalid regex: " + pattern.Err.Error() + ". Use literal=true for exact text, or escape regex metacharacters.")
+	}
+	return rejectInput("Invalid glob: " + pattern.Err.Error())
 }
 
 func isFileSystemError(err error) bool {

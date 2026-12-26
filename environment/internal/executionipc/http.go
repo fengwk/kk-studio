@@ -32,6 +32,7 @@ var (
 	ErrForbidden            = errors.New("this operation is not permitted in the current Agent execution")
 	ErrUnavailable          = errors.New("this operation is not available yet")
 	ErrInvalidArguments     = errors.New("invalid execution command arguments")
+	ErrRequestTooLarge      = errors.New("the arguments exceed the local execution request limit")
 	ErrAuthorityUnavailable = errors.New("MCP authorization unavailable: Daemon has not reached READY or the Studio reconnect grace has expired")
 )
 
@@ -261,8 +262,11 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 		return nil, ErrExecutionRequired
 	}
 	body, err := json.Marshal(request)
-	if err != nil || len(body) > maxRequest {
-		return nil, errors.New("invalid local execution request")
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxRequest {
+		return nil, ErrRequestTooLarge
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+callPath, bytes.NewReader(body))
 	if err != nil {
@@ -312,8 +316,11 @@ func CallExec(ctx context.Context, addr, handle string, request ExecRequest, std
 		return ExecResult{}, ErrInvalidArguments
 	}
 	body, err := json.Marshal(request)
-	if err != nil || len(body) > maxRequest {
-		return ExecResult{}, errors.New("invalid local execution request")
+	if err != nil {
+		return ExecResult{}, err
+	}
+	if len(body) > maxRequest {
+		return ExecResult{}, ErrRequestTooLarge
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+execPath, bytes.NewReader(body))
 	if err != nil {

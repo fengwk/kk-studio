@@ -29,6 +29,8 @@ const (
 	maxInstallerBytes = 1 << 20
 	jobReadyTimeout   = 15 * time.Second
 	installerTimeout  = 60 * time.Second
+	// The job starts the installer only after the daemon has queued its PREPARED receipt.
+	permitTimeoutSeconds = 120
 )
 
 var (
@@ -484,21 +486,13 @@ func unixInvocation(work, installer, environmentRoot string, value InstallerConf
 			args = append(args, name+"="+environment[name])
 		}
 	}
-	if timeout := environment["KK_UPDATE_PERMIT_TIMEOUT_SECONDS"]; permitTimeoutPattern.MatchString(timeout) {
-		args = append(args, "KK_UPDATE_PERMIT_TIMEOUT_SECONDS="+timeout)
-	}
-	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, "update", "--env", value.EnvironmentID, "--version", targetVersion)
+	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, strconv.Itoa(permitTimeoutSeconds), "update", "--env", value.EnvironmentID, "--version", targetVersion)
 }
-
-var permitTimeoutPattern = regexp.MustCompile(`^[0-9]{1,4}$`)
 
 const unixRunner = `#!/bin/bash
 set -eu
-work=$1; installer=$2; envRoot=$3; operationId=$4; targetVersion=$5
-shift 5
-timeout=${KK_UPDATE_PERMIT_TIMEOUT_SECONDS:-120}
-case "$timeout" in ''|*[!0-9]*) timeout=120 ;; esac
-if [ "$timeout" -gt 3600 ]; then timeout=120; fi
+work=$1; installer=$2; envRoot=$3; operationId=$4; targetVersion=$5; permitSeconds=$6
+shift 6
 record_failure() {
   [[ "$operationId" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || return 0
   [[ "$targetVersion" =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 0
@@ -527,7 +521,7 @@ trap cleanup EXIT INT TERM
 printf '%s\n' "$$" > "$work/ready"
 i=0
 until [ -f "$work/permit" ]; do
-  if [ "$i" -ge "$timeout" ]; then echo 'update receipt permit timed out' >&2; record_failure || :; exit 1; fi
+  if [ "$i" -ge "$permitSeconds" ]; then echo 'update receipt permit timed out' >&2; record_failure || :; exit 1; fi
   sleep 1
   i=$((i + 1))
 done
@@ -559,12 +553,10 @@ func windowsActionScript(work, installer, environmentRoot string, value Installe
 Get-ChildItem Env: | Where-Object { $_.Name -match '^(http|https|all|no)_proxy$' } | Remove-Item
 $env:HTTP_PROXY = %s; $env:HTTPS_PROXY = %s; $env:NO_PROXY = ''; $env:KK_DAEMON_INSTALL_PROXY_ENV = '1'
 $env:KK_STUDIO_UPDATE_OPERATION_ID = %s
-$permitSeconds = 120
-if ($env:KK_UPDATE_PERMIT_TIMEOUT_SECONDS -match '^[0-9]{1,4}$') { $permitSeconds = [int] $env:KK_UPDATE_PERMIT_TIMEOUT_SECONDS }
 $failed = $true
 try {
   [IO.File]::WriteAllText(%s, [string]$PID)
-  $deadline = (Get-Date).AddSeconds($permitSeconds)
+  $deadline = (Get-Date).AddSeconds(%d)
   while (-not (Test-Path -LiteralPath %s)) { if ((Get-Date) -ge $deadline) { throw 'update receipt permit timed out' }; Start-Sleep -Seconds 1 }
   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %s update -Env %s -Version %s
   if ($LASTEXITCODE -ne 0) { throw 'installer failed; see local last-operation.json' }
@@ -586,7 +578,7 @@ try {
   }
   Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Continue
   Remove-Item -LiteralPath %s -Recurse -Force -ErrorAction Continue
-}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permit, psQuote(installer), psQuote(value.EnvironmentID), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(unit), psQuote(work))
+}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.EnvironmentID), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(unit), psQuote(work))
 }
 
 func windowsRegistrationScript(action, unit string) string {

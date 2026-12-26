@@ -18,6 +18,9 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
+// defaultLocalAgentSessions limits concurrent Local sessions when Studio configures no limit.
+const defaultLocalAgentSessions = 4
+
 // localAgentPath holds the published Bash login PATH, not candidate settings.
 type localAgentPath struct{ path atomic.Pointer[string] }
 
@@ -60,10 +63,7 @@ func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.D
 		}
 	}
 	return localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, temporaryResources, func() int {
-		if limit := sessions.Load(); limit > 0 {
-			return int(limit)
-		}
-		return 4
+		return int(sessions.Load())
 	})
 }
 

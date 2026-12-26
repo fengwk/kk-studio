@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
@@ -117,7 +116,7 @@ func ipcToolError(target, name string, isCall bool, err error) error {
 		}
 	case errors.Is(err, executionipc.ErrUnavailable):
 		issue = "tool operation is unavailable"
-	case strings.Contains(err.Error(), "invalid local execution request"):
+	case errors.Is(err, executionipc.ErrRequestTooLarge):
 		issue = "tool arguments exceed the local execution request limit"
 	default:
 		if isCall {

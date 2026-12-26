@@ -142,7 +142,7 @@ func configureLocalAgent(ctx context.Context, payload []byte, applier *capabilit
 		if len(wire.ProtoReflect().GetUnknown()) != 0 {
 			return "VALIDATION_FAILED", "localAgent"
 		}
-		limit := uint32(4)
+		limit := uint32(defaultLocalAgentSessions)
 		if wire.MaxConcurrentSessions != nil {
 			limit = wire.GetMaxConcurrentSessions()
 		}

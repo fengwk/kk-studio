@@ -96,7 +96,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}
 	var loginPath localAgentPath
 	var localAgentSessions atomic.Int64
-	localAgentSessions.Store(4)
+	localAgentSessions.Store(defaultLocalAgentSessions)
 	lspSettings := &lspConfigurationState{}
 	configurationApplier := &capabilityConfigurationApplier{}
 	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr, mcpServers)

@@ -64,7 +64,7 @@ func findWithWalker(ctx context.Context, root, glob string, limit, workers int, 
 	}
 	if glob != "" {
 		if _, err = doublestar.Match(glob, "probe"); err != nil {
-			return findResult{}, fmt.Errorf("invalid glob: %w", err)
+			return findResult{}, &PatternError{Kind: "glob", Err: err}
 		}
 	}
 	state := newWalkState(resolved.path, glob)
@@ -308,7 +308,7 @@ func normalizeFileGlob(pattern string) (string, error) {
 		body = body[2:]
 	}
 	if body == "" {
-		return "", errors.New("invalid glob: expected a pattern after './'; put the directory in path")
+		return "", &PatternError{Kind: "glob", Err: errors.New("expected a pattern after './'; put the directory in path")}
 	}
 	// ./!name refers to a filename, not a newly introduced negation operator.
 	if strings.HasPrefix(body, "!") {

@@ -5,7 +5,6 @@ package search
 import (
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 )
 
@@ -35,6 +34,17 @@ func (e *RejectedError) Error() string { return e.Err.Error() }
 
 // Unwrap returns the codec failure.
 func (e *RejectedError) Unwrap() error { return e.Err }
+
+// PatternError reports a regex or glob the caller has to correct.
+type PatternError struct {
+	Kind string // "regex" or "glob"
+	Err  error
+}
+
+func (e *PatternError) Error() string { return "invalid " + e.Kind + ": " + e.Err.Error() }
+
+// Unwrap returns the syntax failure.
+func (e *PatternError) Unwrap() error { return e.Err }
 
 // FindContext returns available paths when a deadline expires and a cancellation error when canceled.
 func FindContext(ctx context.Context, root, glob string, limit int) (SearchOutcome, error) {
@@ -144,7 +154,7 @@ func compilePattern(pattern string, literal, ignoreCase bool) (patternSpec, erro
 		}
 		re, err := regexp.Compile(flags + "(?:" + body + ")")
 		if err != nil {
-			return patternSpec{}, fmt.Errorf("invalid regex: %w", err)
+			return patternSpec{}, &PatternError{Kind: "regex", Err: err}
 		}
 		spec.re = re
 		if !literal && !ignoreCase {

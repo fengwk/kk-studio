@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/fengwk/kk-studio/environment/internal/coding/search"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
@@ -128,8 +129,8 @@ func TestClassifySearchErrorMapsMalformedInputAndUnexpectedFailures(t *testing.T
 		code string
 		text string
 	}{
-		{name: "regex", err: fmt.Errorf("invalid regex: missing ]"), code: "INVALID_ARGUMENT", text: "Invalid regex: missing ]. Use literal=true for exact text, or escape regex metacharacters."},
-		{name: "glob", err: fmt.Errorf("invalid glob: malformed range"), code: "INVALID_ARGUMENT", text: "Invalid glob: malformed range"},
+		{name: "regex", err: &search.PatternError{Kind: "regex", Err: errors.New("missing ]")}, code: "INVALID_ARGUMENT", text: "Invalid regex: missing ]. Use literal=true for exact text, or escape regex metacharacters."},
+		{name: "glob", err: &search.PatternError{Kind: "glob", Err: errors.New("malformed range")}, code: "INVALID_ARGUMENT", text: "Invalid glob: malformed range"},
 		{name: "unexpected", err: fmt.Errorf("unexpected scanner failure"), code: "FAILED", text: "search failed; results are incomplete"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

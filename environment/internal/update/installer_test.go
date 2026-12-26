@@ -182,9 +182,9 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	proxy := "http://proxy.example:8080"
 	value := InstallerConfig{EnvironmentID: installerTestEnvironmentID, ProxyURL: &proxy}
 	args := unixInvocation("/tmp/work", "/tmp/work/install.sh", "/home/user/.kk-studio/environments/env", value, "2.0.0", installerTestEnvironmentID, "/home/user", map[string]string{
-		"PATH": "/bin", "XDG_RUNTIME_DIR": "/run/user/1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus", "KK_UPDATE_PERMIT_TIMEOUT_SECONDS": "45", "SECRET": "not forwarded",
+		"PATH": "/bin", "XDG_RUNTIME_DIR": "/run/user/1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus", "SECRET": "not forwarded",
 	})
-	for _, expected := range []string{"env", "-i", "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=", "NO_PROXY=", "XDG_RUNTIME_DIR=/run/user/1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus", "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=45", "update", "--env", installerTestEnvironmentID, "--version", "2.0.0"} {
+	for _, expected := range []string{"env", "-i", "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=", "NO_PROXY=", "XDG_RUNTIME_DIR=/run/user/1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus", "120", "update", "--env", installerTestEnvironmentID, "--version", "2.0.0"} {
 		if !containsArg(args, expected) {
 			t.Errorf("Unix invocation omitted %q: %v", expected, args)
 		}
@@ -199,7 +199,7 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	}
 	unit := "kk-cli-update-" + installerTestEnvironmentID
 	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, unit)
-	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "[string]$PID", "last-operation.json", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
+	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "AddSeconds(120)", "[string]$PID", "last-operation.json", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
 		if !strings.Contains(action, expected) {
 			t.Errorf("Windows updater action omitted %q", expected)
 		}

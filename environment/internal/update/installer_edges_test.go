@@ -231,8 +231,7 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 		t.Fatal(err)
 	}
 	operationID := installerTestEnvironmentID
-	command := exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "update", "--env", operationID, "--version", "2.0.0")
-	command.Env = append(os.Environ(), "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=0")
+	command := exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "0", "update", "--env", operationID, "--version", "2.0.0")
 	if err := command.Run(); err == nil {
 		t.Fatal("failed installer was reported as successful")
 	}
@@ -260,8 +259,7 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	if err := os.WriteFile(filepath.Join(work, "permit"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	command = exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "update", "--env", operationID, "--version", "2.0.0")
-	command.Env = append(os.Environ(), "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=0")
+	command = exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "0", "update", "--env", operationID, "--version", "2.0.0")
 	if err := command.Run(); err == nil {
 		t.Fatal("failed installer was reported as successful with an existing operation record")
 	}
