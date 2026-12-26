@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.platform.settings.dto;
 
 import lombok.Data;
 
-/** storageMedia section：上传/S3 预签名、Canvas 媒体处理与请求时图片档位/数量。 */
+/** storageMedia section：上传/S3 预签名、媒体处理与请求时图片档位/数量。 */
 @Data
 public class SystemSettingsStorageMediaDTO {
 
@@ -12,7 +12,7 @@ public class SystemSettingsStorageMediaDTO {
 
   private Long s3PresignMaxExpiresSeconds;
 
-  private Long canvasMediaProcessTimeoutMillis;
+  private Long mediaProcessTimeoutMillis;
 
   private Integer thumbnailMaxDimension;
 

@@ -40,13 +40,13 @@ class WorkNotificationsTest {
     int[] wakeCount = {0};
 
     WorkNotifications.subscribe(bus, types, () -> wakeCount[0]++);
-    types.add("CANVAS_RUN");
+    types.add("JOB");
 
     assertEquals(DurableWorkStore.CHANNEL, topic.get());
     assertNotNull(message.get());
     assertNotNull(resync.get());
     message.get().accept("UNKNOWN");
-    message.get().accept("CANVAS_RUN");
+    message.get().accept("JOB");
     assertEquals(0, wakeCount[0]);
     message.get().accept("SCHEDULE");
     assertEquals(1, wakeCount[0]);

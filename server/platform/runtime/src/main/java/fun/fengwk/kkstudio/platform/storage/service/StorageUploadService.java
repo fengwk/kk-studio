@@ -488,8 +488,8 @@ public class StorageUploadService {
   /**
    * 事务内锁定 READY 上传（加入调用方已有事务）并返回权威消费事实：blobId 与权威文件名（文件名取自上传行，绝不信任客户端消息内容）。
    *
-   * <p>调用方随后必须先为新 owner retain（Session blob ref 或 Canvas Resource），再调用 {@link #delete} 标记并 release
-   * upload owner；全部在同一事务内完成，上传行保留到后台清理完成。
+   * <p>调用方随后必须先为新 owner retain（Session blob ref），再调用 {@link #delete} 标记并 release upload
+   * owner；全部在同一事务内完成，上传行保留到后台清理完成。
    *
    * @throws DomainException 上传不存在
    * @throws DomainException {@link DomainErrorCode#CONFLICT} reason {@code

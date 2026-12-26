@@ -198,7 +198,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
             uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId));
     UUID blobId = UUID.fromString(ready.getBlobId());
 
-    // 持久 owner（Session 引用/Canvas 资源）：在 upload 引用之外再加一个引用。
+    // 持久 owner（Session 引用）：在 upload 引用之外再加一个引用。
     tx.execute(status -> blobManager.retain(blobId));
     assertEquals(2L, storage.blobRefCount(ready.getBlobId()));
 
@@ -234,7 +234,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
                 ttlSeconds,
                 base.s3PresignDefaultExpiresSeconds(),
                 base.s3PresignMaxExpiresSeconds(),
-                base.canvasMediaProcessTimeoutMillis(),
+                base.mediaProcessTimeoutMillis(),
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),

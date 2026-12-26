@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.persistence.postgresql;
 
-import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.applyCanvasTestDatabase;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -203,33 +202,6 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
     }
   }
 
-  @Test
-  void canvasTestSeedEnablesOnlyTheRequiredNonSecretRuntimeSettings() throws Exception {
-    try (Connection conn = newConnection()) {
-      applyCanvasTestDatabase(conn);
-      SystemSettings settings;
-      try (Statement st = conn.createStatement();
-          ResultSet rs = st.executeQuery("select config from system_setting where id = 1")) {
-        assertTrue(rs.next());
-        settings = new SystemSettingsCodec().decode(rs.getString(1));
-      }
-
-      assertEquals(900L, settings.storageMedia().uploadExpiresSeconds());
-      assertEquals(SystemSettingsTestFixture.BACKEND_NETWORK, settings.backendNetwork());
-      assertRepeatableMigrationRecorded(conn, "canvas test seed");
-
-      // 重新执行 canvas-test 迁移，断言 repeatable migration 二次运行幂等且设置保持正确。
-      applyCanvasTestDatabase(conn);
-      try (Statement st = conn.createStatement();
-          ResultSet rs = st.executeQuery("select config from system_setting where id = 1")) {
-        assertTrue(rs.next());
-        SystemSettings reloaded = new SystemSettingsCodec().decode(rs.getString(1));
-        assertEquals(
-            settings, reloaded, "canvas test settings must remain identical after re-migration");
-      }
-    }
-  }
-
   /** 验证从空库执行 Flyway bootstrap 时，各 profile 应用唯一 baseline 与对应 repeatable seeds。 */
   @Test
   void cleanSlateBootstrapAcrossAllProfiles() throws Exception {
@@ -265,24 +237,6 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
               + " from flyway_schema_history where version is not null",
           VERSIONED_MIGRATIONS);
       assertE2eSeedContent(conn);
-    }
-
-    // 3. 空库 bootstrap canvas-test profile：只有 canvas-test 设置，不预置任何 Catalog
-    try (Connection conn = newConnection()) {
-      resetDatabase(conn);
-      applyCanvasTestDatabase(conn);
-      assertSingleLong(
-          conn,
-          "select count(*) from flyway_schema_history where version = '1' and success = true",
-          1L);
-      assertRepeatableMigrationRecorded(conn, "canvas test seed");
-      assertSingleString(
-          conn,
-          "select string_agg(version, ',' order by installed_rank)"
-              + " from flyway_schema_history where version is not null",
-          VERSIONED_MIGRATIONS);
-      assertSingleLong(conn, "select count(*) from provider", 0L);
-      assertSingleLong(conn, "select count(*) from system_setting where id = 1", 1L);
     }
   }
 

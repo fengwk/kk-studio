@@ -32,7 +32,7 @@ import java.util.Set;
  * 基于 ffprobe 与独立 libheif 子进程的全局 blob 媒体事实探针。
  *
  * <p>下载 S3 原始对象到临时目录并探测，返回权威 mediaType/width/height/durationMs； 探测失败（二进制缺失、内容非媒体、 超时、超限）时回退 HEAD
- * 元数据（mediaType + 空尺寸），保证全局上传契约对非媒体内容依旧可用 —— Canvas 资源 DTO 的媒体事实列可空。
+ * 元数据（mediaType + 空尺寸），保证全局上传契约对非媒体内容依旧可用。
  */
 @Slf4j
 public class FfmpegStorageMediaProbe {
@@ -75,7 +75,7 @@ public class FfmpegStorageMediaProbe {
         throw new IllegalArgumentException("probe size is outside the supported range");
       }
       Files.createDirectories(properties.getTempDir());
-      Path workDir = Files.createTempDirectory(properties.getTempDir(), "canvas-probe-");
+      Path workDir = Files.createTempDirectory(properties.getTempDir(), "media-probe-");
       try {
         Path original = workDir.resolve("original");
         long actualSize = MediaScratchFiles.copyBounded(object, original, MAX_PROBE_SIZE);
@@ -107,7 +107,7 @@ public class FfmpegStorageMediaProbe {
       throw new StorageReadTimeoutException("media probe deadline exceeded before running probe");
     }
     Duration configured =
-        Duration.ofMillis(snapshot.get().storageMedia().canvasMediaProcessTimeoutMillis());
+        Duration.ofMillis(snapshot.get().storageMedia().mediaProcessTimeoutMillis());
     Duration processTimeout = remaining.compareTo(configured) < 0 ? remaining : configured;
     if (heif) {
       return imageBeforeDeadline(

@@ -113,7 +113,7 @@ class MessageServiceTest {
     assertEquals("folder", messageService.resourceDisplayName("chat-space-group"));
     assertEquals("session", messageService.resourceDisplayName("session"));
     assertEquals("thread", messageService.resourceDisplayName("thread"));
-    assertEquals("canvas", messageService.resourceDisplayName("canvas"));
+    assertEquals("attachment", messageService.resourceDisplayName("attachment"));
     assertEquals("schedule", messageService.resourceDisplayName("schedule"));
     assertEquals("user", messageService.resourceDisplayName("user"));
     assertEquals(
@@ -126,7 +126,7 @@ class MessageServiceTest {
     assertEquals("目录", messageService.resourceDisplayName("chat-space-group"));
     assertEquals("会话", messageService.resourceDisplayName("session"));
     assertEquals("Thread", messageService.resourceDisplayName("thread"));
-    assertEquals("Canvas", messageService.resourceDisplayName("canvas"));
+    assertEquals("附件", messageService.resourceDisplayName("attachment"));
     assertEquals("定时任务", messageService.resourceDisplayName("schedule"));
     assertEquals("用户", messageService.resourceDisplayName("user"));
   }

@@ -23,7 +23,7 @@ import java.util.Objects;
  * heartbeat&lt;lease）。permission 规则数组保序；不依赖 JSON 对象键顺序。
  *
  * <p>本聚合只承载可持久化的 非敏感配置。DB/server 连接、filesystem root/workdir/temp/二进制路径、daemon
- * token/identity、access/API key、bearer token、OpenCLI instanceId 等秘密与 bootstrap 输入绝不进入本模型。
+ * token/identity、access/API key、bearer token 等秘密与 bootstrap 输入绝不进入本模型。
  */
 public record SystemSettings(
     Tool tool,
@@ -202,12 +202,12 @@ public record SystemSettings(
     }
   }
 
-  /** storageMedia section：上传/S3 预签名、Canvas 媒体处理与请求时图片档位/数量。 */
+  /** storageMedia section：上传/S3 预签名、媒体处理与请求时图片档位/数量。 */
   public record StorageMedia(
       long uploadExpiresSeconds,
       long s3PresignDefaultExpiresSeconds,
       long s3PresignMaxExpiresSeconds,
-      long canvasMediaProcessTimeoutMillis,
+      long mediaProcessTimeoutMillis,
       int thumbnailMaxDimension,
       int thumbnailQuality,
       ImageInputTier imageTier,
@@ -226,7 +226,7 @@ public record SystemSettings(
                 + " s3PresignMaxExpiresSeconds");
       }
       SystemSettingsValidation.requirePositive(
-          canvasMediaProcessTimeoutMillis, "storageMedia.canvasMediaProcessTimeoutMillis");
+          mediaProcessTimeoutMillis, "storageMedia.mediaProcessTimeoutMillis");
       SystemSettingsValidation.requirePositive(
           thumbnailMaxDimension, "storageMedia.thumbnailMaxDimension");
       SystemSettingsValidation.requireBounded(

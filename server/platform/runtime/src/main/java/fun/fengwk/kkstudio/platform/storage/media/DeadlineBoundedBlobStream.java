@@ -23,8 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 受管 Blob 响应流的绝对截止看门狗。
  *
- * <p>需要自管 Blob 引用、不能按回调方式读取的调用方（如 Canvas Function 只读冻结原件）用 {@link #open} 直接复用本流：{@link
- * #contentLength()} 给出 S3 权威长度以便调用方先校验，{@link #close()} 已内建“未读完即 abort”。
+ * <p>{@link #contentLength()} 给出 S3 权威长度以便调用方先校验，{@link #close()} 已内建“未读完即 abort”。
  *
  * <p>AWS SDK 同步 {@code getObject} 返回的响应流不受调用方截止时间约束：{@code apiCallTimeout} 只覆盖到响应头返回，socket
  * 超时只在空闲时生效，因此这里在冻结的绝对截止点主动 abort 响应流，打断阻塞中的 {@code read}：

@@ -176,7 +176,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   @Test
   void serverStageGeneratesImagePreviewAfterBinding() throws Exception {
-    // Canvas/Tool 的服务端 staging 也必须经过统一预览入口，不能依赖后续业务消费补生成。
+    // Tool 的服务端 staging 也必须经过统一预览入口，不能依赖后续业务消费补生成。
     byte[] content = tinyPng();
 
     StorageUploadService.StagedUpload staged =

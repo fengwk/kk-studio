@@ -30,7 +30,7 @@ public class StorageBlob {
   /** 不可变媒体时长（毫秒）；静止媒体为 null。 */
   private Long durationMs;
 
-  /** 活跃引用计数（READY 上传及后续 Canvas/Harness 消费者）。 */
+  /** 活跃引用计数（READY 上传及后续 Harness 消费者）。 */
   private long refCount;
 
   /** 创建时间（映射 {@code created_at} timestamptz，毫秒精度）。 */
