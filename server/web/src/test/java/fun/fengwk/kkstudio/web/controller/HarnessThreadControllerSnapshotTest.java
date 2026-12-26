@@ -191,7 +191,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
     mockMvc
         .perform(get("/api/harness/threads/" + idText(1)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.version").value("3"))
+        .andExpect(jsonPath("$.thread.version").value("3"))
         .andExpect(jsonPath("$.thread.threadId").value(idText(1)))
         .andExpect(jsonPath("$.baseEntryId").value(nullValue()));
 

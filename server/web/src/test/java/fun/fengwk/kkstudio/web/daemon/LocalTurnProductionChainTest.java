@@ -1807,7 +1807,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 .put("stopRequestId", UUID.randomUUID().toString())
                 .put(
                     "expectedVersion",
-                    request(thread, null, null, 200).required("version").asString())
+                    request(thread, null, null, 200)
+                        .required("thread")
+                        .required("version")
+                        .asString())
                 .toString(),
             null,
             202);

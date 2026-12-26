@@ -47,7 +47,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                 .content("{\"expectedVersion\":\"4\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.thread.threadId").value(idText(7)))
-        .andExpect(jsonPath("$.version").value("3"));
+        .andExpect(jsonPath("$.thread.version").value("3"));
 
     var order = inOrder(turnAuthorization, runtime);
     order.verify(runtime).findExecutionAbandonmentTarget(id(7), id(9));
