@@ -19,9 +19,11 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -111,10 +113,6 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     seedEnvironment(jdbc, EnvironmentId.parse("33333333-3333-3333-3333-333333333333"));
     seedEnvironment(jdbc, EnvironmentId.parse("44444444-4444-4444-4444-444444444444"));
     return store;
-  }
-
-  private static Instant now() {
-    return Instant.ofEpochMilli(System.currentTimeMillis());
   }
 
   /** 生产实现的权威时间是数据库时钟：契约的 authorityNow 只是取数据库「此刻」快照。 */
@@ -365,71 +363,54 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             .isEmpty());
   }
 
-  /**
-   * 测试意图：生产权威时间是数据库时钟——claim 写出的 lease deadline 必须由数据库时间计算（≈ duration），而不是直接采用调用方 JVM 的绝对
-   * Instant；JVM 相对数据库偏移 ±2x lease duration 时不改变 claim 结果、lease fence 判定与 renew 语义。
-   */
+  /** 测试意图：PostgreSQL 租约以数据库时钟为准——claim 写入 lease_until，renew 向后延展 deadline，过期后旧 claim 立即失去所有权。 */
   @Test
-  void leaseAuthorityIsDatabaseTimeUnderJvmClockSkew() {
-    HarnessStore store = createStore();
+  void leaseDeadlinesUseDatabaseClockAcrossClaimRenewAndExpiry() {
     Baseline baseline = seedThreadBaseline(store);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     Duration lease = Duration.ofMinutes(10);
-    Instant jvmNow = now();
-    Instant jvmAhead = jvmNow.plus(lease.multipliedBy(2));
-    Instant jvmBehind = jvmNow.minus(lease.multipliedBy(2));
 
     inTransaction(
         store,
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
-          // accept 是「立即」：available_at 由数据库权威时间写入，JVM 传入的 now 不参与 due。
           tx.work().request(target);
         });
+    assertNull(store.transaction(tx -> tx.work().find(target)).orElseThrow().leaseUntil());
 
-    // JVM 超前 2x：claim 仍成功，deadline 只由数据库时间决定（≈ lease，而不是 lease + 2x skew）
     ClaimedWork claimed =
         store
             .transaction(
                 tx -> tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), lease, null))
             .orElseThrow();
+    assertEquals(claimed.leaseUntil(), persistedLeaseUntil(jdbc, target.id()));
     assertEquals(lease.toMillis(), remainingLeaseMillis(jdbc, target.id()), 5_000L);
-
-    // 两个方向的 JVM 偏差都不参与 fence：数据库时间域内 lease 同时有效
-    assertTrue(store.transaction(tx -> tx.work().lockClaimed(claimed)).isPresent());
     assertTrue(store.transaction(tx -> tx.work().lockClaimed(claimed)).isPresent());
 
-    // JVM 滞后 2x 时 renew 仍按数据库时间延长（而不是缩短或失效）
-    long before = remainingLeaseMillis(jdbc, target.id());
-    boolean extended = store.transaction(tx -> tx.work().renew(claimed, lease.multipliedBy(2)));
+    Instant beforeRenew = persistedLeaseUntil(jdbc, target.id());
+    Duration extendedLease = lease.multipliedBy(2);
+    boolean extended = store.transaction(tx -> tx.work().renew(claimed, extendedLease));
     assertTrue(extended);
-    long after = remainingLeaseMillis(jdbc, target.id());
-    assertTrue(after > before, "renew must extend the database-time lease");
-    assertEquals(lease.multipliedBy(2).toMillis(), after, 5_000L);
+    Instant afterRenew = persistedLeaseUntil(jdbc, target.id());
+    assertTrue(afterRenew.isAfter(beforeRenew));
+    assertEquals(extendedLease.toMillis(), remainingLeaseMillis(jdbc, target.id()), 5_000L);
 
-    // 数据库时间域内过期后，旧 claim 立即失去全部 ownership
     expireLease(target);
+    assertTrue(remainingLeaseMillis(jdbc, target.id()) < 0);
     assertTrue(store.transaction(tx -> tx.work().lockClaimed(claimed)).isEmpty());
     assertThrows(
         IllegalArgumentException.class, () -> store.transaction(tx -> tx.work().complete(claimed)));
   }
 
   /**
-   * 测试意图：accept（requestWork）与 retry（rescheduleWork）的 due 都由数据库权威时间决定——JVM 相对数据库偏移 ±2x delay 时既不延迟
-   * accept 后的立即 claim，也不改变 retry 的真实数据库 due 相对 delay 的差值。
+   * 测试意图：request 与 reschedule 的 due 取自数据库时钟——request 立即可领取，reschedule 后 available_at 为数据库此刻加 delay。
    */
   @Test
-  void acceptAndRescheduleUseDatabaseDueUnderJvmClockSkew() {
-    HarnessStore store = createStore();
+  void requestAndRescheduleSetDueFromDatabaseClock() {
     Baseline baseline = seedThreadBaseline(store);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
-    Duration skew = Duration.ofMinutes(30);
     Duration retryDelay = Duration.ofMinutes(3);
-    Instant jvmNow = now();
-    Instant jvmAhead = jvmNow.plus(skew.multipliedBy(2));
-    Instant jvmBehind = jvmNow.minus(skew.multipliedBy(2));
 
-    // JVM 超前 2x：accept 仍是「立即」，数据库 due 与「此刻」的差约为 0（不因 skew 延后）。
     inTransaction(
         store,
         tx -> {
@@ -445,7 +426,6 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                         .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), CLAIM_LEASE, null))
             .orElseThrow();
 
-    // JVM 滞后 2x：retry 的数据库 due 恰为 delay（而不是 delay ± skew），且此刻尚未到期。
     inTransaction(store, tx -> tx.work().reschedule(claim, retryDelay));
     assertEquals(retryDelay.toMillis(), remainingDueWaitMillis(jdbc, target.id()), 1_000L);
     assertTrue(
@@ -457,7 +437,21 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             .isEmpty());
   }
 
-  /** 数据库时间域中 target 当前 lease 的剩余毫秒数：断言 deadline 由数据库时钟而非 JVM 时钟决定。 */
+  /** 持久化 lease_until 列：无记录抛 EmptyResultDataAccessException，列值为 null 直接失败。 */
+  private static Instant persistedLeaseUntil(JdbcTemplate jdbc, UUID targetId) {
+    Timestamp leaseUntil =
+        jdbc.queryForObject(
+            """
+            select lease_until
+            from durable_work
+            where target_kind = 'THREAD' and target_id = ?
+            """,
+            Timestamp.class,
+            targetId);
+    return Objects.requireNonNull(leaseUntil, "lease_until must not be null").toInstant();
+  }
+
+  /** 数据库时钟下 lease_until 的剩余毫秒数：无记录或 lease_until 为 null 时失败，不当作 0。 */
   private static long remainingLeaseMillis(JdbcTemplate jdbc, UUID targetId) {
     Double milliseconds =
         jdbc.queryForObject(
@@ -468,10 +462,10 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """,
             Double.class,
             targetId);
-    return milliseconds == null ? 0L : Math.round(milliseconds);
+    return Math.round(Objects.requireNonNull(milliseconds, "lease_until must not be null"));
   }
 
-  /** 数据库时间域中 target 当前 available_at 距「此刻」的毫秒数：断言 due 由数据库时钟而非 JVM 时钟决定。 */
+  /** 数据库时钟下 available_at 距「此刻」的毫秒数：无记录或 available_at 为 null 时失败，不当作 0。 */
   private static long remainingDueWaitMillis(JdbcTemplate jdbc, UUID targetId) {
     Double milliseconds =
         jdbc.queryForObject(
@@ -482,7 +476,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """,
             Double.class,
             targetId);
-    return milliseconds == null ? 0L : Math.round(milliseconds);
+    return Math.round(Objects.requireNonNull(milliseconds, "available_at must not be null"));
   }
 
   /** 测试意图：release(ClaimedWork) 释放 Work 租约并使其立即可被重新认领，同时保留 wakeVersion 与环境亲和性。 */
