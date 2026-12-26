@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.settings;
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -16,7 +15,6 @@ import java.net.ProxySelector;
 public class OutboundHttpConfiguration {
 
   @Bean(name = "modelExecutionRequestSender", destroyMethod = "close")
-  @ConditionalOnMissingBean(name = "modelExecutionRequestSender")
   public PolicyHttpRequestSender modelExecutionRequestSender(
       @Qualifier("systemProxySelector") ProxySelector proxySelector,
       OutboundDestinationResolver destinationResolver) {

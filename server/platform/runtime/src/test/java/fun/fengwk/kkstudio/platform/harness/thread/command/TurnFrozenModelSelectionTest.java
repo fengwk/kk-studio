@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.GroupMemberReference;
@@ -25,7 +24,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.Parse
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -43,11 +41,7 @@ class TurnFrozenModelSelectionTest {
   private final ModelRuntimeConfigParser parser = mock(ModelRuntimeConfigParser.class);
   private final AgentAccessQuery access = mock(AgentAccessQuery.class);
   private final TurnModelSelectionResolver resolver =
-      new TurnModelSelectionResolver(
-          parser,
-          new ModelGroupConfigCodec(mapper),
-          Map.of(ProviderType.OPENAI_RESPONSES, mock(ProviderFactory.class)),
-          access);
+      new TurnModelSelectionResolver(parser, new ModelGroupConfigCodec(mapper), access);
 
   @Test
   void resolvesOwnerScopedModelIdentityProtocolAndWireId() {

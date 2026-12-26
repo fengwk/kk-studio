@@ -622,7 +622,6 @@
   "fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionServiceIntegrationTest": 6.127,
   "fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionServiceTest": 0.208,
   "fun.fengwk.kkstudio.platform.harness.model.FrozenModelCachePostgresIntegrationTest": 2.249,
-  "fun.fengwk.kkstudio.platform.harness.model.GatewayConfigurationConditionalTest": 0.091,
   "fun.fengwk.kkstudio.platform.harness.model.JpegExifOrientationTest": 0.563,
   "fun.fengwk.kkstudio.platform.harness.model.ModelExecutionConfigurationTest": 8.874,
   "fun.fengwk.kkstudio.platform.harness.model.PlatformModelGatewayTest": 0.028,

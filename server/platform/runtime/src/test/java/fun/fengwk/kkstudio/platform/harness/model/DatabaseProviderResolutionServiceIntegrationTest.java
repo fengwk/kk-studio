@@ -17,10 +17,8 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
@@ -37,8 +35,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /** 基于 PostgreSQL 的 attempt-time Provider 解析证据：保留 Provider type affinity，并在每次解析时使用当前连接配置。 */
 class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTestSupport {
@@ -63,9 +59,8 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   @Test
   void connectionUpdateTakesEffectOnNextProviderResolution() {
     String name = "latest-provider-" + System.nanoTime();
-    CapturingFactory openAi = new CapturingFactory(ProviderType.OPENAI);
-    CapturingFactory openAiResponses = new CapturingFactory(ProviderType.OPENAI_RESPONSES);
-    DatabaseProviderResolutionService resolution = resolution(openAi, openAiResponses);
+    CapturingFactory openAi = new CapturingFactory();
+    DatabaseProviderResolutionService resolution = resolution(openAi);
 
     ProviderDTO created =
         createProvider(name, "openai", "https://api.openai.com/v1", "original-secret", 12_000L);
@@ -106,7 +101,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   @Test
   void resolveFailsDeterministicallyWhenCurrentRowIsDeleted() {
     String name = "deleted-provider-" + System.nanoTime();
-    CapturingFactory openAi = new CapturingFactory(ProviderType.OPENAI);
+    CapturingFactory openAi = new CapturingFactory();
     DatabaseProviderResolutionService resolution = resolution(openAi);
 
     ProviderDTO created =
@@ -127,7 +122,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   @Test
   void sameNameRecreateDoesNotResolveStaleFrozenProviderIdentity() {
     String name = "recreated-provider-" + System.nanoTime();
-    CapturingFactory openAi = new CapturingFactory(ProviderType.OPENAI);
+    CapturingFactory openAi = new CapturingFactory();
     DatabaseProviderResolutionService resolution = resolution(openAi);
 
     ProviderDTO created =
@@ -148,13 +143,9 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     assertEquals(0L, recreated.getVersion(), "重建行 version 从 0 重新开始");
   }
 
-  private DatabaseProviderResolutionService resolution(ProviderFactory... factories) {
+  private DatabaseProviderResolutionService resolution(ModelProviderFactory factory) {
     return new DatabaseProviderResolutionService(
-        providerRepository,
-        List.of(factories).stream()
-            .collect(
-                Collectors.toUnmodifiableMap(ProviderFactory::providerType, Function.identity())),
-        providerResourceMaterializer);
+        providerRepository, factory, providerResourceMaterializer);
   }
 
   private ProviderDTO createProvider(
@@ -210,48 +201,18 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   }
 
   /** 记录每次 factory.create / adapter.create 收到的连接事实，证明解析使用当前行与当前 factory。 */
-  private static final class CapturingFactory implements ProviderFactory {
+  private static final class CapturingFactory implements ModelProviderFactory {
 
-    private final ProviderType providerType;
     private String credential;
     private ProviderDescriptor descriptor;
     private int openCount;
 
-    private CapturingFactory(ProviderType providerType) {
-      this.providerType = providerType;
-    }
-
     @Override
-    public ProviderType providerType() {
-      return providerType;
-    }
-
-    @Override
-    public ProviderAdapter create(String credential) {
+    public ModelProvider create(ProviderDescriptor descriptor, String credential) {
       this.credential = credential;
-      return new ProviderAdapter() {
-        @Override
-        public ProviderType providerType() {
-          return CapturingFactory.this.providerType;
-        }
-
-        /**
-         * 显式声明测试 adapter 的内联媒体能力：避免依赖 {@link ProviderMediaCapabilities#NONE} 默认值而让 Resource
-         * 物化静默退化为文本，掩盖能力传递的真实行为。
-         */
-        @Override
-        public ProviderMediaCapabilities mediaCapabilities() {
-          return new ProviderMediaCapabilities(
-              Set.of(ModelInputModality.IMAGE), Set.of(ModelInputModality.IMAGE));
-        }
-
-        @Override
-        public ModelProvider create(ProviderDescriptor descriptor) {
-          CapturingFactory.this.descriptor = descriptor;
-          openCount++;
-          return (request, handler) -> {};
-        }
-      };
+      this.descriptor = descriptor;
+      openCount++;
+      return (request, handler) -> {};
     }
   }
 }

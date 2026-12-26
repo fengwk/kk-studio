@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -62,10 +61,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.platform.plugin.resource.SessionResourceUri;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
@@ -97,13 +93,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 四种协议的两轮离线回归：本地 HttpServer 回放合成 SSE，经真实 adapter + 真实 {@link HttpSseTransport} 产生 provider
- * completion 与 block-owned metadata，经 durable message codec 和 {@link ProviderResourceMaterializer}
- * 后发起第二轮请求。
+ * 四种协议的两轮离线回归：本地 HttpServer 回放合成 SSE，经真实工厂 + 真实 {@link HttpSseTransport} 产生 provider completion 与
+ * block-owned metadata，经 durable message codec 和 {@link ProviderResourceMaterializer} 后发起第二轮请求。
  *
  * <p>物化和持久化边界不得丢弃 assistant block metadata；测试不访问真实 Provider，也不使用真实会话内容。
  */
 class ProviderReplayMaterializationTransportTest {
+  private static final ProviderMediaCapabilities NO_MEDIA =
+      new ProviderMediaCapabilities(Set.of(), Set.of());
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
   private static final UUID BLOB_ID = new UUID(0L, 7L);
@@ -176,7 +173,7 @@ class ProviderReplayMaterializationTransportTest {
             () -> ImageInputTier.P720,
             TestImageModelViews.of(mock(StorageBlobContentService.class)));
     ProviderDescriptor descriptor = descriptor();
-    ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
+    ModelProvider provider = createProvider(descriptor, "sk-test");
 
     // 第一轮：durable 用户消息含 Resource，production 路径先物化再发出。
     ProviderCompletion firstCompletion =
@@ -184,9 +181,7 @@ class ProviderReplayMaterializationTransportTest {
             provider,
             request(
                 materializer.materialize(
-                    List.of(userWithResource()),
-                    Set.of(ModelInputModality.TEXT),
-                    ProviderMediaCapabilities.NONE)));
+                    List.of(userWithResource()), Set.of(ModelInputModality.TEXT), NO_MEDIA)));
 
     assertEquals(THINKING, firstCompletion.response().thinking());
     // 第一轮已发生物化：wire 上不再出现 durable blob 引用，且尚无 assistant replay。
@@ -205,7 +200,7 @@ class ProviderReplayMaterializationTransportTest {
                 materializer.materialize(
                     List.of(userWithResource(), assistant),
                     Set.of(ModelInputModality.TEXT),
-                    ProviderMediaCapabilities.NONE))));
+                    NO_MEDIA))));
 
     JsonNode messages = MAPPER.readTree(requestBodies.get(1)).get("messages");
     // systemInstruction 恒由请求级 system 消息承载，不占用会话消息位置。
@@ -226,14 +221,14 @@ class ProviderReplayMaterializationTransportTest {
   @EnumSource(ProviderType.class)
   void blobAndNativeReplaySurviveTwoTurnsAcrossEveryProtocol(ProviderType type) throws Exception {
     responseSse = fixture(type);
-    ProviderAdapter adapter = adapter(type);
+
     ProviderDescriptor descriptor =
         new ProviderDescriptor(
             "test-provider",
             type,
             "http://127.0.0.1:" + port,
             new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(10)));
-    ModelProvider provider = adapter.create(descriptor);
+    ModelProvider provider = createProvider(descriptor, "test-key");
     byte[] bytes = "%PDF-1.4\nsynthetic".getBytes(StandardCharsets.UTF_8);
     String base64 = Base64.getEncoder().encodeToString(bytes);
     StorageBlob blob = activeTextBlob();
@@ -267,7 +262,7 @@ class ProviderReplayMaterializationTransportTest {
             materializer.materialize(
                 projector.projectSources(List.of(ProjectedMessage.of(durableUser))),
                 modalities,
-                adapter.mediaCapabilities()),
+                type.mediaCapabilities()),
             modalities);
     ProviderCompletion completion = stream(provider, firstRequest);
     assertEquals(THINKING, completion.response().thinking());
@@ -286,7 +281,7 @@ class ProviderReplayMaterializationTransportTest {
     stream(
         provider,
         request(
-            materializer.materialize(secondMessages, modalities, adapter.mediaCapabilities()),
+            materializer.materialize(secondMessages, modalities, type.mediaCapabilities()),
             modalities));
 
     assertEquals(2, requestBodies.size());
@@ -335,13 +330,8 @@ class ProviderReplayMaterializationTransportTest {
             eq(BLOB_ID), eq(ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()), any());
   }
 
-  private ProviderAdapter adapter(ProviderType type) {
-    return switch (type) {
-      case OPENAI -> new OpenAiChatProviderAdapter(transport, "test-key");
-      case OPENAI_RESPONSES -> new OpenAiResponsesProviderAdapter(transport, "test-key");
-      case ANTHROPIC -> new AnthropicProviderAdapter(transport, "test-key");
-      case GOOGLE -> new GeminiProviderAdapter(transport, "test-key");
-    };
+  private ModelProvider createProvider(ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 
   private static String fixture(ProviderType type) throws IOException {

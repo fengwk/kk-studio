@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -65,8 +64,6 @@ class DatabaseTurnResolverImageTierTest {
     SystemSettingsSnapshot settings = new SystemSettingsSnapshot(settings(ImageInputTier.P720));
     ModelRuntimeConfigParser modelConfigParser = mock(ModelRuntimeConfigParser.class);
     DatabaseAgentTurnContextResolver contextResolver = mock(DatabaseAgentTurnContextResolver.class);
-    ProviderFactory providerFactory = mock(ProviderFactory.class);
-    when(providerFactory.providerType()).thenReturn(ProviderType.OPENAI);
     ParsedAgentModelConfig parsed =
         new ParsedAgentModelConfig(
             4096,
@@ -116,7 +113,6 @@ class DatabaseTurnResolverImageTierTest {
             mock(ModelRepository.class),
             modelConfigParser,
             mock(ModelGroupConfigCodec.class),
-            Map.of(ProviderType.OPENAI, providerFactory),
             () -> new CompactionConfig(20_000),
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),

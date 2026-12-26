@@ -25,24 +25,24 @@ import java.util.function.Supplier;
 
 /**
  * Provider attempt 的 Resource 物化：把 durable-safe 的 {@link
- * ProviderResourceBlock}（blobId/name/preview）按当前所选 model 的 {@code inputModalities}、当前 adapter 的
- * {@link ProviderMediaCapabilities} 与 {@code storage_blob} 事实转换为本次 attempt 的有效 provider 内容。
+ * ProviderResourceBlock}（blobId/name/preview）按当前所选 model 的 {@code inputModalities}、当前 协议 的 {@link
+ * ProviderMediaCapabilities} 与 {@code storage_blob} 事实转换为本次 attempt 的有效 provider 内容。
  *
  * <p>每次 attempt 调用（provider 解析阶段，PlatformModelGateway 事务外）只把「用户普通内容」与「TOOL provider tool result
  * 的内容」中的支持的媒体读取为 attempt-only {@code data:<mime>;base64,...}。远端 Provider 无法访问本地或私网存储， 因此本边界绝不产生
  * URL，也不调用任何预签名能力；SYSTEM/ASSISTANT 消息中的 Resource 一律退化为确定性文本。
  *
- * <p>模态判定取三个条件的交集：所选 model 的 {@code inputModalities}、当前 adapter 针对该位置的用户/工具结果能力，以及 Blob 权威
- * MIME。支持映射为 IMAGE/AUDIO/VIDEO 三种媒体块，DOCUMENT 只接受 {@code application/pdf}。
+ * <p>模态判定取三个条件的交集：所选 model 的 {@code inputModalities}、当前 协议 针对该位置的用户/工具结果能力，以及 Blob 权威 MIME。支持映射为
+ * IMAGE/AUDIO/VIDEO 三种媒体块，DOCUMENT 只接受 {@code application/pdf}。
  *
- * <p>工具结果中的媒体优先使用协议原生位置：当 adapter 在 TOOL 位置支持该模态时直接投影为 tool result 内的真实 media 块。当 TOOL 位置不支持、但所选
- * model 声明该模态且 adapter 在 USER 位置支持时，保持同批全部 toolCallResult 配对完整，在该批 TOOL 结果之后追加一条 明确标注来源 toolCallId
- * 与 blobId 的 USER 媒体消息；tool result 内保留确定性文本事实。两个位置都不支持时显式失败，绝不把真实媒体静默 降级成文本描述。其余媒体类型、非 ACTIVE/缺失
+ * <p>工具结果中的媒体优先使用协议原生位置：当 协议 在 TOOL 位置支持该模态时直接投影为 tool result 内的真实 media 块。当 TOOL 位置不支持、但所选 model
+ * 声明该模态且 协议 在 USER 位置支持时，保持同批全部 toolCallResult 配对完整，在该批 TOOL 结果之后追加一条 明确标注来源 toolCallId 与 blobId 的
+ * USER 媒体消息；tool result 内保留确定性文本事实。两个位置都不支持时显式失败，绝不把真实媒体静默 降级成文本描述。其余媒体类型、非 ACTIVE/缺失
  * Blob、外部化文本与用户普通内容能力不匹配保持既有确定性文本回退（图片在用户位置不支持时显式失败）。
  *
  * <p>本类只做模态/位置能力判定、消息顺序与 tool 批次编排；内容读取与预算记账在 {@link ProviderInlineMediaReader}，确定性文本在 {@link
  * ProviderResourceTextFormat}。内联受应用安全上限约束（单文件原始字节与单次 request 全部 data URI 字符总量，重复与嵌套引用同样计入），
- * 供应商侧能力与请求体积约束由各 adapter 独立负责。
+ * 供应商侧能力与请求体积约束由各 协议 独立负责。
  *
  * <p>这些瞬时 source 绝不持久化（durable invocation request 只保存 {@link ProviderResourceBlock}）。
  */
@@ -117,7 +117,7 @@ public final class ProviderResourceMaterializer {
    * <p>连续 TOOL 消息组成一个 tool 批次：当其中媒体的协议原生位置不可用而用户位置可用时，在该批次全部 TOOL 结果之后追加一条标注来源的 USER 媒体 消息，因此后续
    * TOOL 结果始终与其 assistant 调用保持原生相邻。
    *
-   * @param mediaCapabilities 当前 adapter 声明的内联媒体能力；未声明时只产生文本回退
+   * @param mediaCapabilities 当前 协议 声明的内联媒体能力；未声明时只产生文本回退
    */
   public List<ProviderMessage> materialize(
       List<ProviderMessage> messages,

@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.GroupMemberReference;
@@ -21,7 +20,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.Parse
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -31,18 +29,15 @@ final class TurnModelSelectionResolver {
 
   private final ModelRuntimeConfigParser modelConfigParser;
   private final ModelGroupConfigCodec groupConfigCodec;
-  private final Map<ProviderType, ProviderFactory> providerFactories;
   private final AgentAccessQuery access;
 
   TurnModelSelectionResolver(
       ModelRuntimeConfigParser modelConfigParser,
       ModelGroupConfigCodec groupConfigCodec,
-      Map<ProviderType, ProviderFactory> providerFactories,
       AgentAccessQuery access) {
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
     this.groupConfigCodec = Objects.requireNonNull(groupConfigCodec, "groupConfigCodec");
-    this.providerFactories =
-        Map.copyOf(Objects.requireNonNull(providerFactories, "providerFactories"));
+
     this.access = Objects.requireNonNull(access, "access");
   }
 
@@ -148,13 +143,7 @@ final class TurnModelSelectionResolver {
 
   private MemberRuntime member(UUID ownerUserId, GroupMemberReference reference) {
     ProviderType providerType = providerType(reference.providerType());
-    require(
-        providerFactories.get(providerType),
-        "provider factory not found for provider "
-            + reference.providerId()
-            + " ("
-            + providerType
-            + ")");
+
     ParsedAgentModelConfig parsed = parseModel(reference.config());
     String variantName = reference.variant();
     ModelVariant variant = findVariant(parsed, variantName);
