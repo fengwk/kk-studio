@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
@@ -107,15 +106,13 @@ class RelayGrantsTest {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
     Daemon target = daemon(TARGET_ENV, GENERATION);
     JdbcClient jdbc = jdbcFor(source, target);
-    SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
     ExecutionLookup lookup = id -> id.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
     RegistryFixture fixture = registryFixture();
-    RelayGrants grants = grants(jdbc, access, lookup, ledger, fixture);
+    RelayGrants grants = grants(jdbc, lookup, ledger, fixture);
 
     RelayGrants.Target result = grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work");
 
@@ -144,20 +141,16 @@ class RelayGrantsTest {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
     Daemon target = daemon(TARGET_ENV, GENERATION);
     JdbcClient jdbc = jdbcFor(source, target);
-    SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
-    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
     ExecutionLookup lookup = id -> id.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
     RegistryFixture fixture = registryFixture();
-    RelayGrants grants = grants(jdbc, access, lookup, ledger, fixture);
+    RelayGrants grants = grants(jdbc, lookup, ledger, fixture);
 
     RelayGrants.Target result =
         grants.issueCopyDaemon(
-            EXECUTION,
             TARGET_ENV,
             new CopyScope(EXECUTION, TURN, OPERATION, "upload", "/to/file", SOURCE_ENV));
 
@@ -187,7 +180,6 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(
             jdbcFor(source, target),
-            accessTo(TARGET_ENV),
             id -> id.equals(EXECUTION) ? Optional.of(execution()) : Optional.empty(),
             ledger,
             fixture);
@@ -207,24 +199,40 @@ class RelayGrantsTest {
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
-    SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
-    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     RelayGrants grants =
         grants(
             jdbcFor(source, target),
-            access,
             id -> id.equals(EXECUTION) ? Optional.of(execution()) : Optional.empty(),
             ledger,
             fixture);
 
     RelayGrants.Target result =
         grants.issueCopyDaemon(
-            EXECUTION,
             TARGET_ENV,
             new CopyScope(EXECUTION, TURN, OPERATION, "upload", "/to/file", SOURCE_ENV));
 
     assertNull(result);
+    verify(fixture.registry, never()).upsert(any(), any(), any(), any());
+  }
+
+  @Test
+  void deniedOperationNeverReachesTheDaemonEvenWithActiveSource() {
+    var fixture = registryFixture();
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION)).thenReturn(Optional.empty());
+    var grants =
+        grants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            ignored -> Optional.of(execution()),
+            ledger,
+            fixture);
+
+    assertNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
+    assertNull(
+        grants.issueCopyDaemon(
+            TARGET_ENV,
+            new CopyScope(EXECUTION, TURN, OPERATION, "upload", "/to/file", SOURCE_ENV)));
+    verify(ledger, times(2)).authorized(OPERATION);
     verify(fixture.registry, never()).upsert(any(), any(), any(), any());
   }
 
@@ -241,7 +249,6 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(
             jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
-            accessTo(TARGET_ENV),
             lookup,
             ledger,
             fixture);
@@ -269,7 +276,6 @@ class RelayGrantsTest {
     var grants =
         grants(
             jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
-            accessTo(TARGET_ENV),
             lookup,
             ledger,
             fixture);
@@ -287,17 +293,55 @@ class RelayGrantsTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
+  void operationRevokedDuringAckIsWithdrawnWithoutEndingTheExecution(boolean copy) {
+    var fixture = registryFixture();
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    var operation = registered(copy ? EnvOperationKey.Kind.COPY : EnvOperationKey.Kind.EXEC);
+    // The source is still active, but the target loses eligibility while applying the grant.
+    when(ledger.authorized(OPERATION))
+        .thenAnswer(ignored -> fixture.grant == null ? Optional.of(operation) : Optional.empty());
+    var active = execution();
+    var grants =
+        grants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            ignored -> Optional.of(active),
+            ledger,
+            fixture);
+
+    var result =
+        copy
+            ? grants.issueCopyDaemon(
+                TARGET_ENV,
+                new CopyScope(EXECUTION, TURN, OPERATION, "upload", "/to/file", SOURCE_ENV))
+            : grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work");
+
+    assertNotNull(fixture.grant);
+    assertNull(result);
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    String type = copy ? "file" : "exec";
+    verify(fixture.registry)
+        .revoke(
+            eq(EnvironmentId.of(TARGET_ENV)),
+            eq(INSTANCE.toString()),
+            argThat(
+                matches ->
+                    matches.test(entry(owner, OPERATION, type, fixture.grant.getParams()))
+                        && !matches.test(
+                            entry(owner, GENERATION, type, fixture.grant.getParams()))));
+    verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   void ownerStopsBothCopyGrantsWhenTheDestinationCannotBeVerified(boolean lookupFails) {
     RegistryFixture fixture = registryFixture();
-    SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
     if (lookupFails) {
-      when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE))
+      when(ledger.authorized(OPERATION))
           .thenThrow(new IllegalStateException("database unavailable"));
+    } else {
+      when(ledger.authorized(OPERATION)).thenReturn(Optional.empty());
     }
-    PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
-    when(ledger.authorized(OPERATION))
-        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
     var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
     var upload =
         entry(
@@ -323,14 +367,13 @@ class RelayGrantsTest {
     when(fixture.registry.reconcileSnapshot())
         .thenReturn(new ReconcileSnapshot(List.of(read, upload), Set.of(ACTOR)));
     RelayGrants grants =
-        grants(mock(JdbcClient.class), access, id -> Optional.of(execution()), ledger, fixture);
+        grants(mock(JdbcClient.class), id -> Optional.of(execution()), ledger, fixture);
 
     grants.reconcileGrants();
 
     verify(fixture.registry).setHoldersPresent(Map.of(owner, false));
     verify(fixture.registry, never()).setHoldersPresent(Map.of(owner, true));
     verify(ledger).authorized(OPERATION);
-    verify(access).canUseEnv(ACTOR, TARGET_ENV, SPACE);
     if (lookupFails) {
       verify(fixture.registry, never()).revoke(any(), any(), any());
     } else {
@@ -452,7 +495,6 @@ class RelayGrantsTest {
   private RelayGrants accountGrants(RegistryFixture fixture) {
     return grants(
         mock(JdbcClient.class),
-        mock(SpaceAccess.class),
         ignored -> Optional.empty(),
         mock(PostgresqlEnvOperationLedger.class),
         fixture);
@@ -492,7 +534,6 @@ class RelayGrantsTest {
             });
     grants(
         mock(JdbcClient.class),
-        mock(SpaceAccess.class),
         ignored -> Optional.empty(),
         mock(PostgresqlEnvOperationLedger.class),
         fixture);
@@ -523,12 +564,7 @@ class RelayGrantsTest {
                 List.of(entry(owner, OPERATION, "file", file.toByteString())), Set.of(ACTOR)));
     ExecutionLookup lookup = mock(ExecutionLookup.class);
     RelayGrants grants =
-        grants(
-            mock(JdbcClient.class),
-            mock(SpaceAccess.class),
-            lookup,
-            mock(PostgresqlEnvOperationLedger.class),
-            fixture);
+        grants(mock(JdbcClient.class), lookup, mock(PostgresqlEnvOperationLedger.class), fixture);
 
     grants.reconcileGrants();
 
@@ -562,8 +598,6 @@ class RelayGrantsTest {
         .thenReturn(new ReconcileSnapshot(List.of(malformed, entry), Set.of(ACTOR)));
     ExecutionLookup lookup = mock(ExecutionLookup.class);
     when(lookup.find(EXECUTION)).thenReturn(Optional.of(execution())).thenReturn(Optional.empty());
-    var access = accessTo(TARGET_ENV);
-    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     var ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(
@@ -572,7 +606,7 @@ class RelayGrantsTest {
                     "exec".equals(entry.grant().getKey().getStreamType())
                         ? EnvOperationKey.Kind.EXEC
                         : EnvOperationKey.Kind.COPY)));
-    RelayGrants grants = grants(mock(JdbcClient.class), access, lookup, ledger, fixture);
+    RelayGrants grants = grants(mock(JdbcClient.class), lookup, ledger, fixture);
 
     grants.reconcileGrants();
     verify(fixture.registry).setHoldersPresent(Map.of(entry.owner(), true));
@@ -656,18 +690,11 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(
             mock(JdbcClient.class),
-            mock(SpaceAccess.class),
             ignored -> Optional.empty(),
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
 
     assertNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
-  }
-
-  private SpaceAccess accessTo(UUID target) {
-    SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(ACTOR, target, SPACE)).thenReturn(true);
-    return access;
   }
 
   private RelayGrants.Target issueWithRelayOnly(
@@ -681,13 +708,11 @@ class RelayGrantsTest {
     RegistryFixture fixture = registryFixture();
     Execution execution = execution();
     ExecutionLookup lookup = ignored -> Optional.of(execution);
-    SpaceAccess access = accessTo(TARGET_ENV);
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
     return grants(
             jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
-            access,
             lookup,
             ledger,
             fixture,
@@ -698,13 +723,11 @@ class RelayGrantsTest {
 
   private RelayGrants grants(
       JdbcClient jdbc,
-      SpaceAccess access,
       ExecutionLookup lookup,
       PostgresqlEnvOperationLedger ledger,
       RegistryFixture fixture) {
     return grants(
         jdbc,
-        access,
         lookup,
         ledger,
         fixture,
@@ -714,7 +737,6 @@ class RelayGrantsTest {
 
   private RelayGrants grants(
       JdbcClient jdbc,
-      SpaceAccess access,
       ExecutionLookup lookup,
       PostgresqlEnvOperationLedger ledger,
       RegistryFixture fixture,
@@ -729,7 +751,6 @@ class RelayGrantsTest {
     RelayGrants grants =
         new RelayGrants(
             jdbc,
-            access,
             lookup,
             ledger,
             fixture.provider,

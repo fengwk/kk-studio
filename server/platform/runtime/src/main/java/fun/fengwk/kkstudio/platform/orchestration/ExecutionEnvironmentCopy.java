@@ -137,15 +137,14 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     RelayGrants.Target read = null;
     RelayGrants.Target write = null;
     if (!from.equals(local)) {
-      read = grants.issueCopyDaemon(source, from, new CopyScope(source, turn, id, "read", src, to));
+      read = grants.issueCopyDaemon(from, new CopyScope(source, turn, id, "read", src, to));
       if (read == null) {
         ledger.notStarted(id, Kind.COPY, source, local, turn);
         return ExecutionOperations.unavailable();
       }
     }
     if (!to.equals(local)) {
-      write =
-          grants.issueCopyDaemon(source, to, new CopyScope(source, turn, id, "upload", dst, from));
+      write = grants.issueCopyDaemon(to, new CopyScope(source, turn, id, "upload", dst, from));
       if (write == null) {
         if (read != null) {
           grants.revokeOperation(read, source, id, "file");
@@ -171,8 +170,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
             .filter(
                 candidate ->
                     candidate.matches(
-                            Kind.COPY, source, execution.environment(), execution.turnId())
-                        && canCopy(execution, candidate.copyFrom(), candidate.host()))
+                        Kind.COPY, source, execution.environment(), execution.turnId()))
             .orElse(null);
     if (op == null) {
       return ExecutionOperations.forbidden();

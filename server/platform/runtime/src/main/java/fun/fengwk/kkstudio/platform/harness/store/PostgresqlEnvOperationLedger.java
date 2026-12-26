@@ -178,10 +178,12 @@ public final class PostgresqlEnvOperationLedger {
         .optional();
   }
 
+  /** Result lookup checks the frozen turn and every operation endpoint, including after exit. */
   public Optional<Operation> visible(UUID id) {
     return permitted(id, false);
   }
 
+  /** Grant issuance and renewal require the same checks and an eligible execution exit state. */
   public Optional<Operation> authorized(UUID id) {
     return permitted(id, true);
   }

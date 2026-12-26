@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger.Operation;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -65,7 +64,6 @@ import java.util.function.Supplier;
 @Slf4j
 public final class RelayGrants implements AutoCloseable {
   private final JdbcClient jdbc;
-  private final SpaceAccess access;
   private final ExecutionLookup executions;
   private final BrowserGrants browserGrants;
   private final StudioAccountService accounts;
@@ -91,8 +89,6 @@ public final class RelayGrants implements AutoCloseable {
 
   private record GrantRoute(EnvironmentId environmentId, String instanceId) {}
 
-  private record EnvironmentUse(UUID actor, UUID environment, UUID space) {}
-
   private static final long LIFECYCLE_CHECK_SECONDS = 15;
   private static final int ACCOUNT_CHECK_BATCH_SIZE = 128;
 
@@ -113,7 +109,6 @@ public final class RelayGrants implements AutoCloseable {
 
   public RelayGrants(
       JdbcClient jdbc,
-      SpaceAccess access,
       ExecutionLookup executions,
       PostgresqlEnvOperationLedger operationLedger,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,
@@ -126,7 +121,6 @@ public final class RelayGrants implements AutoCloseable {
       BrowserGrants browserGrants,
       StudioAccountService accounts) {
     this.jdbc = jdbc;
-    this.access = access;
     this.executions = executions;
     this.browserGrants = browserGrants;
     this.accounts = accounts;
@@ -156,9 +150,7 @@ public final class RelayGrants implements AutoCloseable {
    */
   public Target issueExec(UUID executionId, UUID targetId, UUID operationId, String workdir) {
     var execution = executions.find(executionId).orElse(null);
-    if (execution == null
-        || execution.environment().equals(targetId)
-        || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
+    if (execution == null || execution.environment().equals(targetId)) {
       return null;
     }
     Daemon source = readyDaemon(execution.environment());
@@ -187,13 +179,10 @@ public final class RelayGrants implements AutoCloseable {
     return upsert(executionId, execution, target, grant);
   }
 
-  public Target issueCopyDaemon(UUID executionId, UUID targetId, CopyScope scope) {
+  public Target issueCopyDaemon(UUID targetId, CopyScope scope) {
+    UUID executionId = scope.executionId();
     var execution = executions.find(executionId).orElse(null);
-    if (execution == null
-        || !scope.executionId().equals(executionId)
-        || !scope.turnId().equals(execution.turnId())
-        || !access.canUseEnv(execution.actor(), targetId, execution.space())
-        || !access.canUseEnv(execution.actor(), scope.otherEndpointId(), execution.space())) {
+    if (execution == null || !scope.turnId().equals(execution.turnId())) {
       return null;
     }
     Daemon source = readyDaemon(execution.environment());
@@ -265,6 +254,17 @@ public final class RelayGrants implements AutoCloseable {
     if (executions.find(executionId).isEmpty()) {
       // Execution can end between registration and ACK. Only clean up this route here.
       retireExecutionGrant(executionId, tracked);
+      return null;
+    }
+    // The source can stay active while an extra endpoint loses its grant during the ACK.
+    UUID operationId = UUID.fromString(grantKey.getReference());
+    if (operationLedger.authorized(operationId).isEmpty()) {
+      revokeOperation(
+          target.environmentId(),
+          target.instanceId(),
+          executionId,
+          operationId,
+          grantKey.getStreamType());
       return null;
     }
     return new Target(
@@ -563,7 +563,6 @@ public final class RelayGrants implements AutoCloseable {
       Map<UUID, Optional<Execution>> active) {
     Map<DaemonGrantRegistry.Owner, List<DaemonGrantRegistry.Entry>> holders = new HashMap<>();
     Map<UUID, Optional<Operation>> operations = new HashMap<>();
-    Map<EnvironmentUse, Boolean> allowed = new HashMap<>();
     Map<GrantRoute, Set<DaemonGrantRegistry.Entry>> revoked = new HashMap<>();
     Map<DaemonGrantRegistry.Owner, Boolean> presence = new HashMap<>();
     for (var entry : entries) {
@@ -600,7 +599,7 @@ public final class RelayGrants implements AutoCloseable {
               UUID operationId = UUID.fromString(key.getReference());
               var op =
                   operations.computeIfAbsent(operationId, operationLedger::authorized).orElse(null);
-              if (op == null || !canRenewExecutionGrant(execution, entry, op, allowed)) {
+              if (op == null || !matchesGrant(execution, entry, op)) {
                 verified = false;
                 var route = new GrantRoute(entry.environmentId(), entry.daemonInstanceId());
                 revoked.computeIfAbsent(route, ignored -> new HashSet<>()).add(entry);
@@ -624,31 +623,17 @@ public final class RelayGrants implements AutoCloseable {
                     registry.revoke(route.environmentId(), route.instanceId(), grants::contains)));
   }
 
-  private boolean canRenewExecutionGrant(
-      Execution execution,
-      DaemonGrantRegistry.Entry entry,
-      Operation op,
-      Map<EnvironmentUse, Boolean> allowed) {
+  private static boolean matchesGrant(
+      Execution execution, DaemonGrantRegistry.Entry entry, Operation op) {
     boolean copy = "file".equals(entry.grant().getKey().getStreamType());
     UUID target = entry.environmentId().value();
-    if (!op.matches(
+    return op.matches(
             copy ? Kind.COPY : Kind.EXEC,
             entry.owner().holderId(),
             execution.environment(),
             execution.turnId())
-        || !(op.host().equals(target) && op.instance().toString().equals(entry.daemonInstanceId())
-            || copy && target.equals(op.copyFrom()))) {
-      return false;
-    }
-    return canUse(execution, op.host(), allowed)
-        && (!copy || canUse(execution, op.copyFrom(), allowed));
-  }
-
-  private boolean canUse(
-      Execution execution, UUID environment, Map<EnvironmentUse, Boolean> allowed) {
-    return allowed.computeIfAbsent(
-        new EnvironmentUse(execution.actor(), environment, execution.space()),
-        use -> access.canUseEnv(use.actor(), use.environment(), use.space()));
+        && (op.host().equals(target) && op.instance().toString().equals(entry.daemonInstanceId())
+            || copy && target.equals(op.copyFrom()));
   }
 
   private static void revokeOwned(GrantRoute route, Supplier<CompletionStage<Void>> revoke) {

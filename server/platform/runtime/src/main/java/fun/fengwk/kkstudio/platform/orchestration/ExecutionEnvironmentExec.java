@@ -144,9 +144,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
         ledger
             .visible(id)
             .filter(
-                op ->
-                    op.matches(Kind.EXEC, source, execution.environment(), execution.turnId())
-                        && access.canUseEnv(execution.actor(), op.host(), execution.space()))
+                op -> op.matches(Kind.EXEC, source, execution.environment(), execution.turnId()))
             .orElse(null);
     if (operation == null) {
       return ExecutionOperations.forbidden();

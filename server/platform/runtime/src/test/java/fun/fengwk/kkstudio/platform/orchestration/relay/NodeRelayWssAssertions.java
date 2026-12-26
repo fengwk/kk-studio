@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
@@ -137,8 +136,6 @@ public final class NodeRelayWssAssertions {
     var mapper = JsonMapper.builder().build();
     var daemons = Map.of(sourceEnvironmentId, sourceDaemon, targetEnvironmentId, targetDaemon);
     var jdbc = jdbcFor(daemons);
-    var access = mock(SpaceAccess.class);
-    when(access.canUseEnv(actor, targetEnvironmentId, spaceId)).thenReturn(true);
     Execution execution =
         new Execution(
             turnId,
@@ -180,7 +177,6 @@ public final class NodeRelayWssAssertions {
       var relayGrants =
           new RelayGrants(
               jdbc,
-              access,
               lookup,
               ledger,
               sourceProvider,
