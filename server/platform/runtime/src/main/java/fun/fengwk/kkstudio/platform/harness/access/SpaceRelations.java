@@ -27,6 +27,8 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
 
   Optional<Role> membership(UUID spaceId, UUID userId);
 
+  boolean isActive(UUID spaceId);
+
   /** Display title of an already authorized space. */
   Optional<String> title(UUID spaceId);
 
