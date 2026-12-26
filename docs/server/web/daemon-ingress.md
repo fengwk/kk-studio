@@ -1,12 +1,13 @@
 # Environment 接入网关
 
-宿主机上的 Environment Daemon 启动后主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 如何提供 WebSocket 网络接入；Daemon Server 通过 Mux Noise IK 会话提供注册和控制协议会话，Platform Runtime 负责环境路由、Daemon 业务授权及中继和 Temp 数据传输。
+宿主机上的 Daemon 主动连到 Server，不需要浏览器直接访问宿主机。Web 接受 WebSocket 升级，Daemon Server 负责加密会话和注册，平台根据在线路由和业务授权决定哪些请求能送到这个执行环境。连上 WebSocket 不等于环境已可用。
 
 ## 接入握手与流复用
 
-- **接入路径与认证**：Web 入口为 `/ws/daemon?environmentId=<UUID>`，不走浏览器登录 Cookie；注册协议使用绑定阶段下发的独立环境注册令牌。
-- **加密握手与路由代次**：WebSocket 升级后由 Mux Noise IK 会话为握手与认证阶段各计时 **10 秒**，再由 Daemon Server 协议会话在 Mux `AUTH` 帧中核验 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 1)`。校验通过后返回新的路由代次 `AUTH_ACK(routeGeneration)`（用于区分同环境的新旧连接）；L2 受管环境域登记本节点持有该环境的在线路由租约。
-- **单连接多流复用**：在同一条加密复用连接上长期维持 `control`（心跳与基础配置）与 `capabilities`（工具调用、能力协商与事件）两类流，并按需复用传输托管 IDE 动态页面的 `ide-http` 流；Web 负责 WebSocket 流接入，具体环境处理由 Daemon Server 与 Platform Runtime 承担。
+1. **定位环境**。`/ws/daemon` 的 `environmentId` 只是查询路由代次的提示，不是身份证明。[升级检查](http-boundary-spec.md#非浏览器-websocket-升级)通过后，Server 在 Noise IK 握手前记下当前代次，避免并发注册覆盖已更新的路由。
+2. **注册连接**。Mux 握手和认证各限 10 秒。Daemon 在 `AUTH` 中发送 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 1)`。环境须与查询参数一致，实例 ID 须为规范 UUID，不能有未知字段。平台核验绑定时签发的注册令牌及路由代次，成功后登记租约并通过 `AUTH_ACK` 返回新代次。拒绝注册会关闭连接；暂时无法接纳时返回 `UNAVAILABLE`。
+3. **等待就绪**。Mux 就绪后，Server 限时 10 秒接收并确认 `control` 流，用于心跳、配置和就绪通知。收到有效 `READY` 后才启动传输工具调用和事件的 `capabilities` 流。对等连接信令须来自已就绪且环境匹配的控制流；业务消息误入控制流会导致协议错误。
+4. **按需开流**。托管 IDE 动态页面走 `ide-http`，加密数据中继走 `relay`。它们复用同一条连接，不必为每个请求重新注册。控制会话结束时注销中继并通知平台连接已关闭。
 
 ## 单跳零解密中继
 
@@ -15,8 +16,8 @@
 
 ## 临时附件归档
 
-- **上传与回执**：只有未归档空间的成员可以向有权使用的环境申请上传。文件写入宿主机受管临时目录后，Daemon 通过 `capabilities` 流回报。Server 核对连接代次与操作 ID，在登记回执的同一事务内锁定并复核成员、空间、环境和共享资格。已有会话还要核对环境与工作目录。上传期间空间被归档，未完成的回执不再登记。
-- **读取与保存**：空间归档不撤销已有附件的读取资格。保存到会话时，Platform Runtime 在写入会话引用前再次核对空间可写、会话放置和回执归属。
+- **上传与回执**：只有未归档空间的成员可以向有权使用的环境申请上传。文件写入宿主机受管临时目录后，Daemon 通过 `capabilities` 流回报 `TEMP_PUBLICATION`。响应按 `requestId` 关联，只有登记成功才带 `receiptId`。Server 核对连接代次与操作 ID，在登记回执的同一事务内锁定并复核成员、空间、环境和共享资格。已有会话还要核对环境与工作目录。上传期间空间被归档，未完成的回执不再登记。
+- **读取与保存**：空间归档不撤销已有附件的读取资格。保存到会话时，Platform Runtime 在写入会话引用前再次核对空间可写、会话所在环境、工作目录和回执归属。保存与下载走[会话临时附件接口](http-boundary-spec.md#会话临时附件)，不依赖浏览器保持上传连接。
 
 ## 参考文档
 

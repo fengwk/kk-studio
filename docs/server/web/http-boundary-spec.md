@@ -8,29 +8,50 @@
 | --- | --- | --- |
 | `HIGHEST_PRECEDENCE + 10` | IDE 源隔离（`REQUEST, ERROR`，归属 IDE 模块） | 独立 IDE 源仅服务 Server 内嵌 `ide-static/` 的 `/ide-static/<ver>/lib/vscode/**`（1 年 `immutable` 本地直出）并代理 `/ide/{environmentId}/{viewId}/**` 至目标 Environment，拒绝其余路径与 WS 升级（404）；主站源拒绝 `/ide/**` 与 `/ide-static/**`（404） |
 | `HIGHEST_PRECEDENCE + 10` | Frontend 编译产物托管（`classpath:/static/`） | 对入口页外壳路由（GET 前端子路由及 HEAD `/`、`/index.html`）返回 `Cache-Control: no-cache`；对带哈希的 `/assets/**` 返回 `max-age=31536000, public, immutable`；前端路由回落要求路径末段不含扩展名，并排除 `/api/`、`/actuator/`、`/ws/`、`/ide/`、`/internal/` |
-| `HIGHEST_PRECEDENCE + 20` | 账号、同源与角色门禁 | 全部 `/api/**` 设置 `Cache-Control: no-store`；依次执行无 Cookie 放行 → 精确 `Origin` 校验 → LoginSession Cookie 认证 → 管理员路径检查 |
+| `HIGHEST_PRECEDENCE + 20` | 账号、同源与角色门禁 | 全部 `/api/**` 设置 `Cache-Control: no-store`；依次执行宿主脚本与绑定路径放行 → 精确 `Origin` 校验 → LoginSession Cookie 认证 → 管理员路径检查 |
 
 ### 认证与角色路径规则
 
 [账号过滤器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)按下列顺序处理。已放行的请求不进入后续步骤。
 
 1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{uuid}/(install|uninstall)-script` 不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
-2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。
+2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。须恰有一个 `Origin`，协议和主机忽略大小写、有效端口须与请求一致，不能带用户信息、路径、查询串或片段。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
 4. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
    - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,skill-repositories}/**`
    - 只读目录与设置：`GET/HEAD /api/platform/{settings/image-input,tools,model-catalog}`
 
+## 非浏览器 WebSocket 升级
+
+以下入口不用登录 Cookie。升级失败时由 WebSocket 入口直接返回状态，不套用业务 API 的错误表。
+
+- **Daemon**：`GET /ws/daemon?environmentId=<UUID>` 要求 `Upgrade: websocket`，`Connection` 包含 `upgrade`，`environmentId` 恰好一个且为规范 UUID。缺失或不合法返回 400。升级后单条二进制消息上限 1 MiB，只暂存一个未读数据块；收到文本以 1003 关闭，已有未读块又收到数据以 1009 关闭。禁用 Jetty 空闲超时，由 Mux 判断连接是否存活。
+- **集群**：`GET /ws/cluster?source=<来源节点 UUID>&version=<发行版本>` 要求有效请求为 HTTPS 且 `Upgrade: websocket`，否则升级检查返回 400。握手限时 5 秒。升级后只接收二进制消息（单条上限 2 MiB），文本会关闭连接。
+
+[集群准入](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/NodeMuxConnections.java)按以下条件判断：
+
+1. 路径和查询串须与上述格式完全一致，版本与本机一致。来源不能是本机，双方都须有有效的内部 HTTPS 地址，请求主机和端口须匹配本机登记地址（默认端口 443）。
+2. `X-KK-Cluster-` 前缀的 `Target`、`Timestamp`、`Nonce`、`Signature` 四个头必填，每个值最多 256 字符。HMAC-SHA256 的输入按换行连接方法、含查询串的路径、目标节点 UUID、毫秒时间戳和一次性 UUID。允许的时差默认 ±30 秒，本机记录两个时间窗口内的随机数，拒绝重复或记录表已满（65,536 条）的请求。
+3. 上述准入校验失败返回 403。重复建连、并发竞争落败或已有连接登记地址与当前不符返回 409。
+
 ## HTTP 路由前缀归属
 
 | 路径前缀 | 归属域 | 主要职责 |
 | --- | --- | --- |
-| `/actuator/health` | Web 健康检查 | 进程与对象存储健康探针 |
+| `/actuator/health` | Web 健康检查 | Actuator 只公开健康端点。对象存储探测成功为 `UP`，异常为 `DOWN`，不返回桶名、地址、凭据或异常详情 |
 | `/api/auth/**`、`/api/users/**` | Platform 账号域 | 内置登录、改密、登出与管理员用户管理 |
 | `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider/Model/Agent 目录、技能库、Environment 管理与绑定、上传、系统设置、插件与配置同步 |
 | `/api/harness/**` | Platform 执行适配层 | 会话历史、线程控制、回合提交、交互审批、资源访问与调试 |
 | `/api/chat-spaces/**` | ChatSpace 产品 | 空间、成员、资产共享、目录树、附件归档与定时排期 |
 | `/api/ide/**`、`/ide-static/**`、`/ide/{envId}/{viewId}/**` | IDE 产品 | 视图管理 API；独立 IDE Origin 下 `/ide-static/**` 本地直出 VS Code 核心静态文件，`/ide/**` 代理至目标 Environment |
+
+### 会话临时附件
+
+以下路径相对 `/api/chat-spaces/{spaceId}/sessions/{sessionId}`，路径 ID 均为 UUID。Web 从登录会话取得操作人，平台核对会话可见性与空间归属，不符返回 404。
+
+- `GET /temp-attachments/{receiptId}/archive` 返回归档状态，未归档时 `blobId` 可空。`POST` 同路径保存附件，按会话与回执去重，已有记录直接返回其 `blobId`。
+- 首次保存须核验回执的环境和工作目录。事务外暂存文件，事务内锁定并复核空间和环境使用资格、会话位置，再锁回执并重查归档。仅首次写入时保留会话文件引用并插入归档记录。完成后删除暂存上传，提交失败也尝试清理。
+- `GET /blobs/{blobId}/download` 在返回响应及开始写流前各检查一次会话和文件下载权限。读取期限 5 分钟，响应为 `application/octet-stream`，设置 `Content-Disposition: attachment`、`Cache-Control: private, no-store` 和 `X-Content-Type-Options: nosniff`。
 
 ## 严格 JSON 与并发契约
 
@@ -46,7 +67,7 @@
 | `code` | HTTP 状态 | 典型语义 |
 | --- | --- | --- |
 | `validation` | 400 / 405 / 406 / 413 / 415 / 422 | 参数、Schema、取消操作、媒体类型/方法不匹配或请求体超限校验失败 |
-| `unauthorized` | 401 | 未登录、会话失效或节点内部认证失败 |
+| `unauthorized` | 401 | 未登录或会话失效；集群升级认证失败另按 403 处理 |
 | `forbidden` | 403 | 权限不足、非管理员或同源校验失败 |
 | `not_found` | 404 | 资源不存在或对当前成员不可见 |
 | `version_conflict` / `conflict` / `duplicate` / `in_use` | 409 | CAS 版本冲突、业务态冲突、重名或被引用 |

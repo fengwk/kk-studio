@@ -1,15 +1,15 @@
 # HTTP 与安全边界
 
-本篇说明 Server 的 HTTP 入口如何把请求分流到**独立 IDE 源**、**主站 Frontend 编译产物**与**主站业务接口**三条路径，并保护业务接口免受跨站请求、畸形载荷与越权访问；精确的过滤器顺序、放行白名单、32 MiB 上限与 RFC 9457 错误码表见 [HTTP 与安全边界规格](http-boundary-spec.md)。
+打开工作台、调用业务接口和加载托管 IDE 页面时，浏览器访问的是同一个 Server，但三类请求适用不同的访问和缓存规则。Server 看请求的目标地址决定由谁响应，再用发起页面的 `Origin` 判断是否允许它借用登录 Cookie 执行写操作。
 
 ```mermaid
 ---
-title: HTTP 请求分流与安全管道
+title: 请求分流
 ---
 flowchart TD
-  In["HTTP 请求"] --> F1["独立源隔离<br>按 Origin 区分主站与 IDE"]
+  In["HTTP 请求"] --> F1["独立源隔离<br>按目标源区分主站与 IDE"]
   F1 -- "独立 IDE 源" --> IDE["IDE 独立源网关<br>/ide-static 本地直出<br>/ide/** 代理至 Env"]
-  F1 -- "主站 · Frontend" --> Static["Frontend 静态托管<br>入口禁缓存<br>/assets 长缓存<br>子路由回落 index.html"]
+  F1 -- "主站 · Frontend" --> Static["Frontend 静态托管<br>入口复用前验证<br>/assets 长缓存<br>子路由回落 index.html"]
   F1 -- "主站 · /api/**" --> ApiPipe
 
   subgraph ApiPipe["主站 /api/** 处理链"]
@@ -19,17 +19,17 @@ flowchart TD
     Body --> Biz["业务控制器"]
   end
 
-  ApiPipe -. "任一阶段异常" .-> Err["统一错误响应（RFC 9457）"]
+  ApiPipe -. "接口错误" .-> Err["统一错误响应（RFC 9457）"]
 ```
 
 ## 请求分流与安全隔离
 
-HTTP 请求进入 Server 后，先在最前置过滤器完成 Origin（协议 + 主机 + 端口）隔离，再进入各自专属路径：
+目标源由请求的协议、主机和端口决定，不取自 `Origin` 请求头。
 
-1. **独立 IDE 源隔离（安全防串读）**：托管 IDE 运行在独立 Origin 上（公网 HTTPS 用同站不同子域名；局域网 IP 或本机 HTTP 用同主机不同端口），隔离两个页面的脚本访问。Cookie 不按端口隔离，IDE 网关向宿主机代理请求时不能转发主站登录 Cookie。
+1. **独立 IDE 源隔离**：托管 IDE 运行在独立 Origin 上（公网 HTTPS 用同站不同子域名；局域网 IP 或本机 HTTP 用同主机不同端口），隔离两个页面的脚本访问。Cookie 不按端口隔离，IDE 网关向宿主机代理请求时不能转发主站登录 Cookie。
    - **独立 IDE 源**：由 IDE 独立源网关独占处理。VS Code 核心静态文件（`/ide-static/<ver>/lib/vscode/**`，打包在 Server 的 `ide-static/` 目录）由 Server 本地直接返回并长期不可变缓存，视图入口页与宿主扩展（`/ide/**`）经 `ide-http` 代理到目标 Environment，其余路径与 WebSocket 升级一律拒绝。
    - **主站源**：直接拒绝任何 `/ide/**` 与 `/ide-static/**` 请求（返回 404）。
-2. **主站 Frontend 编译产物托管**：打入 `static/` 的前端构建产物不经过接口认证与 JSON 解析。带内容哈希的 `/assets/**` 资源设置长期不可变缓存，入口页 `index.html` 要求缓存复用前重新验证（`no-cache`）；刷新任意前端子路由（排除接口、长连接、探针、IDE 与内部路径）统一回落到 `index.html`，确保版本升级后浏览器不会用旧入口页请求已删除的静态文件。
+2. **主站 Frontend 编译产物托管**：打入 `static/` 的前端构建产物不经过接口认证与 JSON 解析。带内容哈希的 `/assets/**` 资源设置长期不可变缓存，入口页 `index.html` 要求缓存复用前重新验证（`no-cache`）；刷新符合路由规则的前端页面时返回 `index.html`，确保版本升级后浏览器不会用旧入口页请求已删除的静态文件。
 3. **主站业务接口认证与防缓存**：所有 `/api/**` 响应强制标记 `no-store`，防止敏感数据进入浏览器或中间代理缓存。除宿主机无登录安装脚本与一次性绑定码接口外，所有写操作与 `/ws/client` 握手必须先通过精确 `Origin` 校验，登录请求通过同源检查即可进入登录处理，其余请求再校验会话 Cookie 和路径要求的角色。
 
 ## 严格 JSON 校验与乐观锁
