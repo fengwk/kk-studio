@@ -145,7 +145,7 @@ class TurnPlanTest {
                 store,
                 baseline.threadId(),
                 new CustomMessageCommandPayload(AgentMessage.user("custom later"))));
-    ThreadCommand notice = notification(store, baseline.threadId(), 120, null);
+    ThreadCommand notice = notification(store, baseline.threadId(), 120);
     List<ThreadCommand> queued = List.of(user, custom, notice);
 
     for (ThreadCommand command : queued) {
@@ -325,16 +325,6 @@ class TurnPlanTest {
             List.of(),
             source.head().id(),
             7);
-    var other =
-        new TurnIdentity(
-            TestIds.id(106),
-            TestIds.id(107),
-            new UUID(0L, 999L),
-            agent,
-            null,
-            List.of(),
-            source.head().id(),
-            0);
     var history = new ArrayList<>(source.entries());
     var previousStart = TestIds.id(112);
     history.add(
@@ -354,9 +344,9 @@ class TurnPlanTest {
                 previousStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
             NOW));
     source = new EntryPath(history);
-    var first = notification(store, baseline.threadId(), 108, original);
-    var sibling = notification(store, baseline.threadId(), 109, original);
-    var later = notification(store, baseline.threadId(), 110, other);
+    var first = notification(store, baseline.threadId(), 108);
+    var sibling = notification(store, baseline.threadId(), 109);
+    var later = notification(store, baseline.threadId(), 110);
 
     var plan =
         new TurnPlanBuilder()
@@ -406,7 +396,7 @@ class TurnPlanTest {
             List.of(),
             source.head().id(),
             1);
-    var oldNotification = notification(store, baseline.threadId(), 205, oldIdentity);
+    var oldNotification = notification(store, baseline.threadId(), 205);
     var user =
         command(
             store,
@@ -437,8 +427,7 @@ class TurnPlanTest {
     assertEquals(List.of(user), plan.consumedCommands());
   }
 
-  private static ThreadCommand notification(
-      InMemoryHarnessStore store, UUID threadId, long id, TurnIdentity dispatch) {
+  private static ThreadCommand notification(InMemoryHarnessStore store, UUID threadId, long id) {
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(

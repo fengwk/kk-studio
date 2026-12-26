@@ -267,12 +267,12 @@ final class GeminiRequestEncoder {
    * objects（googleSearch/codeExecution/urlContext/retrieval 等）原样保留， 之后只追加一个 runtime
    * functionDeclarations tool object；合并结果参与 prefix hash 与缓存前缀处理。
    */
-  private static ArrayNode mergeTools(ObjectNode root, List<ProviderToolDefinition> tools) {
+  private static void mergeTools(ObjectNode root, List<ProviderToolDefinition> tools) {
     JsonNode nativeNode = root.get("tools");
     ArrayNode toolsArray;
     if (nativeNode == null) {
       if (tools.isEmpty()) {
-        return null;
+        return;
       }
       toolsArray = root.putArray("tools");
     } else if (nativeNode instanceof ArrayNode nativeTools) {
@@ -296,7 +296,7 @@ final class GeminiRequestEncoder {
     }
 
     if (tools.isEmpty()) {
-      return toolsArray;
+      return;
     }
 
     ObjectNode toolObj = toolsArray.addObject();
@@ -317,6 +317,5 @@ final class GeminiRequestEncoder {
       }
       fn.set("parameters", schemaNode);
     }
-    return toolsArray;
   }
 }

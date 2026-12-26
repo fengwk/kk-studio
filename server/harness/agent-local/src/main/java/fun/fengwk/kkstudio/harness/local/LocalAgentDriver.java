@@ -700,7 +700,6 @@ public final class LocalAgentDriver implements AgentDriver {
         continue;
       }
       var checkpoint = checkpoint(journal, run.terminalStatus() != null, run.nativeSessionId());
-      TurnStartPayload.class.cast(tx.entries().find(run.startEntryId()).orElseThrow().payload());
       var projector = new LocalStepProjector(run.id(), decodePlan(run.plan()).runtime());
       var queued = tx.commands().listQueued(thread.id());
       checkpoint =

@@ -45,20 +45,17 @@ class ProviderErrorHelperTest {
         "{\"error\":\"fake-upstream-credential\"",
         "{\"error\":\"fake-upstream-credential\"}"
       })
-  @DisplayName("HTTP 文案与正文内容及截断标记无关")
+  @DisplayName("HTTP 文案与正文内容无关")
   void httpMessageDoesNotDependOnBody(String body) {
     byte[] bytes = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
-    for (boolean truncated : new boolean[] {false, true}) {
-      ProviderException error =
-          mapTransport(
-              new TransportException(
-                  TransportErrorKind.HTTP_STATUS, "safe", 503, bytes, null, null));
-      assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
-      assertEquals(503, error.httpStatus());
-      assertEquals("HTTP 503: transient", error.getMessage());
-      assertFalse(error.getMessage().contains("fake-upstream-credential"));
-      assertEquals(TransportStage.BEFORE_HEADERS, error.metadata().transportStage());
-    }
+    ProviderException error =
+        mapTransport(
+            new TransportException(TransportErrorKind.HTTP_STATUS, "safe", 503, bytes, null, null));
+    assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+    assertEquals(503, error.httpStatus());
+    assertEquals("HTTP 503: transient", error.getMessage());
+    assertFalse(error.getMessage().contains("fake-upstream-credential"));
+    assertEquals(TransportStage.BEFORE_HEADERS, error.metadata().transportStage());
   }
 
   @Test
