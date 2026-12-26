@@ -31,7 +31,7 @@
 
 | Scheme | 必填校验 | 语义与权限边界 |
 | --- | --- | --- |
-| `resource://files/<uuid>` | `size` + `sha256` | 对象存储中的正式持久 Blob；仅作定位标识，读取前须校验会话或画布持有权限 |
+| `resource://files/<uuid>` | `size` + `sha256` | 对象存储中的正式持久 Blob；仅作定位标识，读取前须校验会话持有权限 |
 | `blob-upload:<uploadId>` | `size` + `sha256` | Daemon 直传对象存储后的瞬时上传引用，须经上传确认契约转为会话持有 |
 | `data` | `size` + `sha256`（解码 ≤ **64 KiB**） | 内联小数据；前缀须精确匹配 `<mediaType>,` 或 `<mediaType>;base64,` 并核对解码摘要 |
 | `http` / `https` | `size` 与 `sha256` 可空 | 要求小写 host，禁止 userinfo、query、fragment、默认端口与 `.` / `..` 路径段 |
