@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -163,23 +162,11 @@ public final class DatabaseAgentTurnContextResolver {
         requestPath.systemContext().map(SystemContext::sections).orElse(null);
     if (existing != null) {
       putIfPresent(sections, existing, SystemSection.COLLABORATION);
+      if (fresh.containsKey(SystemSection.CLI.key())) {
+        putIfPresent(sections, existing, SystemSection.CLI);
+      }
+      putIfPresent(sections, existing, SystemSection.SKILLS);
       putIfPresent(sections, existing, SystemSection.HOST_RULES);
-      boolean shell =
-          toolBindings.stream()
-              .anyMatch(binding -> BuiltinTools.SHELL.equals(binding.descriptor().name()));
-      boolean read =
-          toolBindings.stream()
-              .anyMatch(binding -> BuiltinTools.READ.equals(binding.descriptor().name()));
-      if (shell && existing.containsKey(SystemSection.CLI.key())) {
-        sections.put(SystemSection.CLI.key(), existing.get(SystemSection.CLI.key()));
-      } else if (!shell) {
-        sections.remove(SystemSection.CLI.key());
-      }
-      if (read && existing.containsKey(SystemSection.SKILLS.key())) {
-        sections.put(SystemSection.SKILLS.key(), existing.get(SystemSection.SKILLS.key()));
-      } else if (!read) {
-        sections.remove(SystemSection.SKILLS.key());
-      }
     }
     return sections;
   }

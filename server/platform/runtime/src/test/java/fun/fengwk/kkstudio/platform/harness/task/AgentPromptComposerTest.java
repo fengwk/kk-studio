@@ -108,7 +108,11 @@ class AgentPromptComposerTest {
             CollaborationContext.internal(SESSION_ID, THREAD_ID),
             new HostAgentContext(
                 List.of(new HostAgentContext.Skill("skill", "description", "/skill")), List.of()));
-    assertFalse(composer.composeSections(withoutRead).containsKey("4-skills"));
+    assertEquals(sections.get("4-skills"), composer.composeSections(withoutRead).get("4-skills"));
+    AgentPromptInput withoutSkills =
+        new AgentPromptInput(
+            "Role", List.of("read"), List.of(), input.collaboration(), HostAgentContext.EMPTY);
+    assertFalse(composer.composeSections(withoutSkills).containsKey("4-skills"));
   }
 
   @Test
