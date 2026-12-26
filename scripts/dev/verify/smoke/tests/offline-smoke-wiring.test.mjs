@@ -106,6 +106,48 @@ test('test intent: explicitly requested Session smoke fails clearly when no Envi
   assert.deepEqual(requests, [['GET', '/api/platform/environments']])
 })
 
+test('test intent: explicitly requested Session smoke selects a READY Environment by status alone', async () => {
+  const spaceId = randomUUID()
+  const agentId = randomUUID()
+  const connectingEnvId = randomUUID()
+  const readyEnvId = randomUUID()
+  const sessionId = randomUUID()
+  const threadId = randomUUID()
+  const initialCommandId = randomUUID()
+  let createdBody = null
+  await runChatSpaceSessionSmoke({
+    newId: () => randomUUID(),
+    sleep: async () => {},
+    async jsonCall(method, requestPath, body) {
+      if (method === 'GET' && requestPath === '/api/platform/environments') {
+        return [{ id: connectingEnvId, status: 'CONNECTING' }, { id: readyEnvId, status: 'READY' }]
+      }
+      if (method === 'POST' && requestPath === `/api/chat-spaces/${spaceId}/sessions`) {
+        createdBody = body
+        return { sessionId, threadId, treeVersion: '1', initialCommandId }
+      }
+      if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
+        return { sessions: [{ id: sessionId, environmentId: readyEnvId, cwd: '/workspace', branches: [] }] }
+      }
+      if (method === 'GET' && requestPath === `/api/harness/threads/${threadId}`) {
+        return {
+          thread: { status: 'IDLE' },
+          queuedCommands: [],
+          activeAssistantOutput: null,
+          toolInvocations: [],
+          entries: [
+            { entryType: 'MESSAGE', payload: { message: { role: 'USER', contents: [{ type: 'text', text: createdBody.contents[0].text }] } } },
+            { entryType: 'MESSAGE', payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'offline acceptance stub' }] } } },
+            { entryType: 'TURN_END', payload: { outcome: 'COMPLETED' } },
+          ],
+        }
+      }
+      throw new Error(`unexpected call: ${method} ${requestPath}`)
+    },
+  }, { spaceId, agentId, withSession: true })
+  assert.equal(createdBody.environmentId, readyEnvId)
+})
+
 test('test intent: Chat Space session creation sends required placement, Idempotency-Key, and validates its receipt', async () => {
   const spaceId = randomUUID()
   const environmentId = randomUUID()

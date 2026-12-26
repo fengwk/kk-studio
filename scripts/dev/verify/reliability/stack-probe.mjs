@@ -3,8 +3,8 @@
  * JSON probes for the reliability stack shell helper: each command reads one API or Docker
  * response from stdin and either prints a value or fails with a one-line reason.
  *
- *   stack-probe.mjs environment-ready NAME     exit 0 only when the environment is READY and ready=true
- *   stack-probe.mjs environment-status NAME    print "environment=<n> status=<s> ready=<r>"
+ *   stack-probe.mjs environment-ready NAME     exit 0 only when the environment is READY
+ *   stack-probe.mjs environment-status NAME    print "environment=<n> status=<s>"
  *   stack-probe.mjs workspace-volume           print the named volume mounted at /workspace
  *   stack-probe.mjs daemon-mount               verify its named workspace and read-only CA mount
  *   stack-probe.mjs compose-status             print one "service= state= health=" line per container
@@ -23,14 +23,14 @@ const container = () => JSON.parse(input)[0]
 const commands = {
   'environment-ready'(name) {
     const match = environments(name)
-    process.exitCode = match && match.status === 'READY' && match.ready === true ? 0 : 1
+    process.exitCode = match && match.status === 'READY' ? 0 : 1
   },
   'environment-status'(name) {
     const match = environments(name)
     if (!match) {
       throw new ProbeError(`environment not found: ${name}`)
     }
-    console.log(`environment=${name} status=${render(match.status)} ready=${render(match.ready)}`)
+    console.log(`environment=${name} status=${render(match.status)}`)
   },
   'workspace-volume'() {
     const matches = (container().Mounts ?? []).filter(

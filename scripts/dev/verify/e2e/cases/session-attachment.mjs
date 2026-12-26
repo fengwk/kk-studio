@@ -25,7 +25,7 @@ registerCase({
   title: '会话附件持有关系、下载签名与同源流',
   docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话；验证下载签名、预览签名和同源流读取，无持有关系或非空间成员访问时三个入口均返回 404。仅使用未配置的 seed Provider。',
   async run(ctx) {
-    const environment = (await listEnvironments(ctx)).find((candidate) => candidate.ready)
+    const environment = (await listEnvironments(ctx)).find((candidate) => candidate.status === 'READY')
     assert(environment, 'session attachment requires a READY Environment')
     assert(
       typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),

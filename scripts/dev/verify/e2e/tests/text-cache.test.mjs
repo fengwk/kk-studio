@@ -121,7 +121,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
           credential: { configured: true }, baseUrl: 'https://mock.invalid' }])
       }
       if (url === '/api/platform/environments') {
-        return response([{ id: environmentId, name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null }])
+        return response([{ id: environmentId, name: 'fixture-env', status: 'READY', statusExpiresAt: null }])
       }
       if (url === '/api/platform/models') {
         return response([{ id: modelId, providerName: def.providerName, name: def.modelName,

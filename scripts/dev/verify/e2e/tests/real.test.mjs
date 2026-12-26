@@ -1071,7 +1071,6 @@ function reasoningMockCtx(correctAnswer) {
       rootThreadId: threadId,
       yoloEnabled: false,
       name: 'reasoning',
-      nextCommandSequence: '2',
       version: '1',
       executionControl: 'RUNNABLE',
       status: 'IDLE',
@@ -1102,7 +1101,7 @@ function reasoningMockCtx(correctAnswer) {
       return { status: 200, json: { id: agentId, name: body.name, version: '0' } }
     }
     if (requestPath === '/api/platform/environments') {
-      return { status: 200, json: [{ id: envId, name: 'env', ready: true, status: 'READY', statusExpiresAt: null }] }
+      return { status: 200, json: [{ id: envId, name: 'env', status: 'READY', statusExpiresAt: null }] }
     }
     if (method === 'POST' && requestPath.endsWith('/sessions')) {
       marker = body.contents[0].text.match(/REASON-\S+/)[0]

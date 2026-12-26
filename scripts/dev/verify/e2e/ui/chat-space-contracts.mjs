@@ -744,7 +744,6 @@ export async function runChatSpaceContractMatrix(ui) {
                   createdAt: 1,
                 }],
                 nextCursor: null,
-                total: decided ? 0 : 1,
                 freshnessAt: null,
               }),
             })
@@ -1153,7 +1152,7 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
   const environments = await listEnvironments(apiCtx)
   const matchedEnv = environments.find((e) => e.name === daemonEnv)
   assert(matchedEnv, `daemonEnv missing: ${daemonEnv}`)
-  assert(matchedEnv.ready && matchedEnv.status === 'READY', `daemonEnv '${daemonEnv}' must be READY for ChatSpace session creation`)
+  assert(matchedEnv.status === 'READY', `daemonEnv '${daemonEnv}' must be READY for ChatSpace session creation`)
   assert(
     typeof matchedEnv.homeDirectory === 'string' && matchedEnv.homeDirectory.startsWith('/'),
     `daemonEnv '${daemonEnv}' must project an absolute homeDirectory for explicit workdir arguments: ${JSON.stringify(matchedEnv)}`,

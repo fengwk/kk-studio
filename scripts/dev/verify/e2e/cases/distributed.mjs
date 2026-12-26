@@ -243,7 +243,7 @@ async function waitForEnvironmentReady(callNode, node, envId, maxAttempts = 60) 
     try {
       const res = await callNode(node, 'GET', `/api/platform/environments/${encodeURIComponent(envId)}`)
       const environment = res.json
-      if (environment?.ready === true && environment?.status === 'READY') {
+      if (environment?.status === 'READY') {
         return environment
       }
     } catch {
@@ -490,7 +490,7 @@ registerCase({
   level: 'L5',
   title: '双节点租约路由：DB 权威投影跨节点一致',
   requires: ['distributed'],
-  docs: '固定环境 distributed-a=33333333-3333-3333-3333-333333333333 连 app-a，distributed-b=44444444-4444-4444-4444-444444444444 连 app-b；两个 App 都投影两者 READY，且同一 Environment 在两个节点上的 id/name/version/status/ready/userName/homeDirectory/capabilities 逐项一致（路由事实来自 DB，不依赖本机 websocket），coding capability 列表包含 enabled 的 fs.read',
+  docs: '固定环境 distributed-a=33333333-3333-3333-3333-333333333333 连 app-a，distributed-b=44444444-4444-4444-4444-444444444444 连 app-b；两个 App 都投影两者 READY，且同一 Environment 在两个节点上的 id/name/version/status/userName/homeDirectory/capabilities 逐项一致（路由事实来自 DB，不依赖本机 websocket），coding capability 列表包含 enabled 的 fs.read',
   async run(ctx) {
     assertDistributedContext(ctx)
 
@@ -501,8 +501,11 @@ registerCase({
     const environmentBOnB = await waitForEnvironmentReady(ctx.callNode, 'b', ENV_B_ID)
 
     assert(
-      environmentAOnA.ready && environmentBOnA.ready && environmentAOnB.ready && environmentBOnB.ready,
-      'all four projections must be ready',
+      environmentAOnA.status === 'READY'
+        && environmentBOnA.status === 'READY'
+        && environmentAOnB.status === 'READY'
+        && environmentBOnB.status === 'READY',
+      'all four projections must be READY',
     )
 
     // 2. 跨节点投影必须逐字段一致：DB 是唯一路由权威，node B 读取 env A 时不得回退本机连接。
@@ -514,8 +517,8 @@ registerCase({
       assert(fromA.name === fromB.name, `${label}: name must match across nodes`)
       assert(fromA.version === fromB.version, `${label}: version must match across nodes`)
       assert(
-        fromA.status === fromB.status && fromA.ready === fromB.ready,
-        `${label}: status/ready must match across nodes`,
+        fromA.status === fromB.status,
+        `${label}: status must match across nodes`,
       )
       // 宿主事实来自连接行保留的最近一次 READY payload：DB 是唯一路由权威，本机 socket 不参与。
       assert(

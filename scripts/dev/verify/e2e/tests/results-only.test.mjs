@@ -58,7 +58,7 @@ async function fixture(t, { failLogin = false } = {}) {
         config: { variants: model.variants.map((id) => ({ id })) },
       }])
       if (url === '/api/platform/environments') return json([
-        { id: environmentId, name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null },
+        { id: environmentId, name: 'fixture-env', status: 'READY', statusExpiresAt: null },
       ])
       if (url === '/api/platform/agents' && method === 'POST') {
         const agent = await body()

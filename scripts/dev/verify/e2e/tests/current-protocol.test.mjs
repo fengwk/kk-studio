@@ -107,7 +107,7 @@ const capabilities = [
   'mcp', 'process.exec',
 ].map((name) => ({ name, enabled: name !== 'ide' }))
 const environment = {
-  id: identity.eventNodeId, name: 'fixture', status: 'READY', ready: true,
+  id: identity.eventNodeId, name: 'fixture', status: 'READY',
   daemonConfig: {
     bashExecutable: null,
     lsp: null,

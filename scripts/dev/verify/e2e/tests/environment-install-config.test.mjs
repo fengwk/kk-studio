@@ -154,7 +154,7 @@ test('environment install case verifies binding codes and official OS installer 
   const secrets = []
   const card = {
     id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: daemonConfigFixture(),
-    status: 'OFFLINE', ready: false, statusExpiresAt: null, configurationProblems: [], capabilities: [],
+    status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   }
   const ctx = {

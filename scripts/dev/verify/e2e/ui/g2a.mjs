@@ -255,7 +255,7 @@ export async function runG2a({
     const placement = await resolveSessionPlacement(apiCtx)
     const environment = placement.environment
     // resolveSessionPlacement reads the signed-in owner's personal Environment catalog.
-    assert(environment.ready && environment.status === 'READY', 'owner needs a READY Environment')
+    assert(environment.status === 'READY', 'owner needs a READY Environment')
     const suffix = `${String(stamp).replace(/[^a-zA-Z0-9-]/gu, '').slice(-24)}-${cid().slice(0, 8)}`
     const agent = await createMockCatalog(apiCtx, mockCompletionsServer, state, suffix)
 

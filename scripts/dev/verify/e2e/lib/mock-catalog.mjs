@@ -13,7 +13,7 @@ import { assert, cid } from './http.mjs'
 /** ChatSpace Session 的 cwd 校验要求一个 READY Environment。 */
 export async function requireReadyEnvironment(ctx) {
   const environment = (await listEnvironments(ctx)).find(
-    (item) => item.ready && item.status === 'READY',
+    (item) => item.status === 'READY',
   )
   assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
   assert(

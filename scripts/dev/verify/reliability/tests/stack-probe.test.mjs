@@ -21,16 +21,16 @@ const caMount = {
 }
 const tlsEnv = { STACK_TLS_DIR: tlsDirectory }
 
-test('test intent: environment readiness needs READY and ready=true', () => {
+test('test intent: environment readiness needs READY', () => {
   const rows = (row) => [{ name: 'env', ...row }]
-  assert.equal(probe(['environment-ready', 'env'], rows({ status: 'READY', ready: true })).status, 0)
-  assert.equal(probe(['environment-ready', 'env'], rows({ status: 'READY', ready: false })).status, 1)
-  assert.equal(probe(['environment-ready', 'missing'], rows({ status: 'READY', ready: true })).status, 1)
+  assert.equal(probe(['environment-ready', 'env'], rows({ status: 'READY' })).status, 0)
+  assert.equal(probe(['environment-ready', 'env'], rows({ status: 'CONNECTING' })).status, 1)
+  assert.equal(probe(['environment-ready', 'missing'], rows({ status: 'READY' })).status, 1)
 })
 
-test('test intent: environment status is printed with Python-style scalars and a missing one fails', () => {
-  const ok = probe(['environment-status', 'env'], [{ name: 'env', status: 'READY', ready: true }])
-  assert.equal(ok.stdout, 'environment=env status=READY ready=True\n')
+test('test intent: environment status prints status and a missing one fails', () => {
+  const ok = probe(['environment-status', 'env'], [{ name: 'env', status: 'READY' }])
+  assert.equal(ok.stdout, 'environment=env status=READY\n')
   const missing = probe(['environment-status', 'env'], [])
   assert.equal(missing.status, 1)
   assert.equal(missing.stderr, 'environment not found: env\n')

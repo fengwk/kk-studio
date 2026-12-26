@@ -273,7 +273,7 @@ test('DB loss case keeps one 10s fault request and restores both READY projectio
           throw problemError(500, 'internal', 'database disconnected', requestPath)
         }
         if (commands.length) recoveredNodes.push(node)
-        return { json: { ready: true, status: 'READY', homeDirectory: '/home/test' } }
+        return { json: { status: 'READY', homeDirectory: '/home/test' } }
       },
       writeArtifact(name, data) {
         assert.equal(name, 'recovery-summary.json')
@@ -314,7 +314,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
 
   const snapshot = () => ({
     id: environmentId, name: environmentName, note, relayOnly, daemonConfig,
-    status: 'OFFLINE', ready: false, statusExpiresAt: null, configurationProblems: [], capabilities: [],
+    status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   })
 

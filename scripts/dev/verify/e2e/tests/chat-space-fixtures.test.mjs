@@ -40,7 +40,7 @@ test('local browser fixtures use the runner-owned workspace on its named READY D
   const original = process.env
   t.after(() => { process.env = original })
   process.env = { ...original, DAEMON_ENV_ROOT: '/workspace/e2e', DAEMON_ENV_NAME: 'runner-daemon' }
-  const ready = { id: cid(), ready: true, status: 'READY', statusExpiresAt: 1, homeDirectory: '/login-home' }
+  const ready = { id: cid(), status: 'READY', statusExpiresAt: 1, homeDirectory: '/login-home' }
   const unrelated = { ...ready, name: 'another-daemon' }
   const environment = { ...ready, id: cid(), name: 'runner-daemon' }
   const ctx = { call: async () => ({ status: 200, json: [unrelated, environment] }) }

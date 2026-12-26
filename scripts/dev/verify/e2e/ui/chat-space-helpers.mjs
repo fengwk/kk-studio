@@ -61,7 +61,7 @@ export async function resolveSessionPlacement(apiCtx) {
   const localFixture = fixtureCwd !== undefined
   // run.sh provisions this directory on its own Daemon. Probing the advertised login home
   // would recursively scan the host's unrelated files, even with a result limit of one.
-  const environment = environments.find((item) => item.ready && item.status === 'READY'
+  const environment = environments.find((item) => item.status === 'READY'
     && (localFixture ? item.name === fixtureEnvironment
       : typeof item.homeDirectory === 'string' && item.homeDirectory.startsWith('/')))
   assert(environment, localFixture

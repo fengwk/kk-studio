@@ -132,7 +132,7 @@ test('thread YOLO wire is an explicit boolean with an immutable execution root',
 test('environment status deadline is required and explicitly null while offline', async () => {
   // 截止时间是唯一状态时间投影：无连接不能省略字段，也不能携带有效截止时间。
   const environment = {
-    id: cid(), name: 'offline', version: '0', ready: false, status: 'OFFLINE', statusExpiresAt: null,
+    id: cid(), name: 'offline', version: '0', status: 'OFFLINE', statusExpiresAt: null,
   }
   const ctx = (data) => ({ call: async () => ({ json: [data] }) })
   assert.deepEqual(await listEnvironments(ctx(environment)), [environment])

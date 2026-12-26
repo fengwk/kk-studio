@@ -40,7 +40,7 @@ export function environmentCreateBody(name, overrides = {}) {
 
 /** 带备注且从未连接的卡片响应的全部字段；没有值的可选字段不会出现。 */
 export const OFFLINE_ENVIRONMENT_FIELDS = [
-  'id', 'name', 'note', 'relayOnly', 'daemonConfig', 'status', 'ready', 'statusExpiresAt',
+  'id', 'name', 'note', 'relayOnly', 'daemonConfig', 'status', 'statusExpiresAt',
   'configurationProblems', 'capabilities', 'version', 'createdAt', 'updatedAt',
 ]
 

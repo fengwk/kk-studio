@@ -57,7 +57,6 @@ function requestSummaryFixture() {
   const env = {
     id: id(11),
     name: 'fixture-env',
-    ready: true,
     status: 'READY',
     statusExpiresAt: null,
     homeDirectory: '/workspace/fixture',

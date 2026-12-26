@@ -308,7 +308,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       if (method === 'GET' && url === '/api/platform/environments') {
         return {
           status: 200,
-          json: [{ id: environmentId, name: 'mock-env', ready: true, status: 'READY', statusExpiresAt: null }],
+          json: [{ id: environmentId, name: 'mock-env', status: 'READY', statusExpiresAt: null }],
         }
       }
       if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) {

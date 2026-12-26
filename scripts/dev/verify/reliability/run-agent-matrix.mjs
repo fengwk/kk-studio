@@ -210,7 +210,7 @@ async function validatePreflight(ctx, daemonEnv) {
   const environment = environments.find((candidate) => candidate.name === daemonEnv)
   assert(environment, `required Environment is missing: ${daemonEnv}`)
   assert(
-    environment.ready === true && environment.status === 'READY',
+    environment.status === 'READY',
     `required Environment is not READY: ${daemonEnv}`,
   )
   const environmentCapabilities = new Set(
@@ -231,7 +231,7 @@ async function validatePreflight(ctx, daemonEnv) {
   return {
     provider: { name: 'minimax', configured: true },
     models: checkedModels,
-    environment: { id: environment.id, name: daemonEnv, status: 'READY', ready: true },
+    environment: { id: environment.id, name: daemonEnv, status: 'READY' },
     toolNames: [...TOOL_NAMES],
   }
 }

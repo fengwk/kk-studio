@@ -247,7 +247,7 @@ export async function runChatSpaceSessionSmoke(client, { spaceId, agentId, withS
 
   const environments = await client.jsonCall('GET', '/api/platform/environments')
   assert.ok(Array.isArray(environments), JSON.stringify(environments))
-  const environment = environments.find((candidate) => candidate.ready === true && candidate.status === 'READY')
+  const environment = environments.find((candidate) => candidate.status === 'READY')
   assert.ok(environment, 'no READY Environment is available for the explicitly requested Session smoke')
   canonicalUuid(environment.id, 'environmentId')
   await offlineChatSpaceSession(client, {

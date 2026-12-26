@@ -522,7 +522,7 @@ async function cleanupChatSpaceSession(ctx, spaceId, sessionId) {
 async function createRealChatSpaceSession(ctx, title, agent, message, { environmentId = null } = {}) {
   const environments = await listEnvironments(ctx)
   const environment = environments.find((candidate) => candidate.id === environmentId)
-    ?? environments.find((candidate) => candidate.ready)
+    ?? environments.find((candidate) => candidate.status === 'READY')
   assert(environment, 'ChatSpace session creation requires a READY Environment')
   const space = { id: await ctx.createSpace(title) }
   const session = await createChatSpaceSession(ctx, space.id, {
@@ -924,7 +924,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
         const upload = await uploadPng(ctx, RED_PNG, 'red.png')
         message.push({ type: 'ATTACHMENT', uploadId: upload.id })
         const environments = await listEnvironments(ctx)
-        const environment = environments.find((candidate) => candidate.ready)
+        const environment = environments.find((candidate) => candidate.status === 'READY')
         assert(environment, 'ChatSpace image session requires a READY Environment')
         const created = await createChatSpaceSession(ctx, space.id, {
           idempotencyKey: cid(),
@@ -1160,7 +1160,7 @@ registerCase({
       tempAgent = agentJson
 
       const environments = await listEnvironments(ctx)
-      const environment = environments.find((candidate) => candidate.ready)
+      const environment = environments.find((candidate) => candidate.status === 'READY')
       assert(environment, 'stop partial session creation requires a READY Environment')
       space = { id: await ctx.createSpace(`e2e-stop-partial-${suffix}`) }
       const bootstrapped = await createChatSpaceSession(ctx, space.id, {
@@ -1396,7 +1396,7 @@ registerCase({
 
       const mainMarker = `MAIN-BRANCH-SEED-${cid().slice(0, 8)}`
       const environments = await listEnvironments(ctx)
-      const environment = environments.find((candidate) => candidate.ready)
+      const environment = environments.find((candidate) => candidate.status === 'READY')
       assert(environment, 'ChatSpace branch session requires a READY Environment')
       const accepted = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
@@ -1512,7 +1512,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 13 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 4 项是 fs.edit.preview、fs.write.preview、agent.context 与 host.directories）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影 13 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 4 项是 fs.edit.preview、fs.write.preview、agent.context 与 host.directories）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(
@@ -1555,7 +1555,7 @@ registerCase({
       'homeDirectory', 'daemonVersion',
     ]
     assertExactFields(match, [
-      'id', 'name', 'daemonConfig', 'configurationProblems', 'relayOnly', 'status', 'ready', 'statusExpiresAt', 'capabilities', 'version',
+      'id', 'name', 'daemonConfig', 'configurationProblems', 'relayOnly', 'status', 'statusExpiresAt', 'capabilities', 'version',
       'createdAt', 'updatedAt', ...optionalFields.filter((key) => Object.hasOwn(match, key)),
     ], 'environment')
     assertExactFields(
@@ -1566,7 +1566,6 @@ registerCase({
       'environment.daemonConfig',
     )
     assert(Array.isArray(match.daemonConfig.builtinAgentsMdPaths), safeDiagnosticJson(match.daemonConfig))
-    assert(match.ready === true, safeDiagnosticJson(match))
     ctx.vars.daemonEnvironment = match
   },
 })
@@ -1631,7 +1630,7 @@ registerCase({
         (_, index) => `E2E-RESOURCE-FIXTURE-${String(index).padStart(2, '0')} ${'x'.repeat(512)}`,
       )
       const fixtureContent = `${fixtureLines.join('\n')}\n`
-      // 32 行 × 512 字符 fixture 落在 TextReadWindow 的 2000 行 / 60000 码点窗口内：header 只有
+      // 32 行 × 512 字符 fixture 落在 TextReadWindow 的 2000 行 / 51200 字节窗口内：header 只有
       // path/ends_with_newline/range，没有截断元数据，该文件类型也没有可用 LSP 服务器（lsp 行省略）。
       const expectedReadOutput = [
         `path: ${fixturePath}`,

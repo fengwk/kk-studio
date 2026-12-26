@@ -566,94 +566,88 @@ export async function runComposerMatrix(ui) {
     'Composer 附件只显示文件名，并按图片、视频和通用文件类型展示缩略图或图标',
     async (caseArt) => {
       await ensureSignedIn?.()
-      const uploadRoute = createReadyUploadRoute()
-      await page.route('**/api/platform/storage/uploads**', uploadRoute)
-      try {
-        await withChatSpaceUiFixture(
-          page,
-          () => createChatSpaceDurableHistoryFixture(apiCtx, {
-            title: `e2e-ui-composer-attachments-${stamp}`,
-            messages: [`attachment baseline ${stamp}`],
-          }),
-          async (fixture) => {
-            await bindChatSpaceThreadComposer(page, goto, fixture)
-            // 图片名必须长到超出 200px 固定卡片的名字区，才能验证省略号截断而不是刚好放得下。
-            const imageName = `scene-${stamp}-wide-establishing-shot-of-the-skyline.png`
-            const videoName = `clip-${stamp}.mp4`
-            const fileName = `notes-${stamp}.pdf`
-            await page.locator('input[type="file"]').setInputFiles([
-              { name: imageName, mimeType: 'image/png', buffer: TINY_PNG },
-              { name: videoName, mimeType: 'video/mp4', buffer: TINY_VIDEO },
-              {
-                name: fileName,
-                mimeType: 'application/pdf',
-                buffer: Buffer.from('%PDF-1.4\n% attachment preview fixture\n'),
-              },
-            ])
+      await withChatSpaceUiFixture(
+        page,
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
+          title: `e2e-ui-composer-attachments-${stamp}`,
+          messages: [`attachment baseline ${stamp}`],
+        }),
+        async (fixture) => {
+          await bindChatSpaceThreadComposer(page, goto, fixture)
+          // 图片名必须长到超出 200px 固定卡片的名字区，才能验证省略号截断而不是刚好放得下。
+          const imageName = `scene-${stamp}-wide-establishing-shot-of-the-skyline.png`
+          const videoName = `clip-${stamp}.mp4`
+          const fileName = `notes-${stamp}.pdf`
+          await page.locator('input[type="file"]').setInputFiles([
+            { name: imageName, mimeType: 'image/png', buffer: TINY_PNG },
+            { name: videoName, mimeType: 'video/mp4', buffer: TINY_VIDEO },
+            {
+              name: fileName,
+              mimeType: 'application/pdf',
+              buffer: Buffer.from('%PDF-1.4\n% attachment preview fixture\n'),
+            },
+          ])
 
-            const strip = page.getByRole('list', { name: UI_LABELS.attachmentStrip })
-            await strip.waitFor({ state: 'visible', timeout: 10_000 })
-            await page.waitForFunction(
-              () => document.querySelectorAll('.attachment-reference').length === 3,
-              undefined,
-              { timeout: 10_000 },
-            )
-            const imageItem = strip.locator(`[data-filename="${imageName}"]`)
-            const videoItem = strip.locator(`[data-filename="${videoName}"]`)
-            const fileItem = strip.locator(`[data-filename="${fileName}"]`)
-            assert(await imageItem.locator('img').count() === 1, 'image attachment lacks a thumbnail')
-            assert(await videoItem.locator('video').count() === 1, 'video attachment lacks a first-frame preview')
-            assert(
-              await fileItem.locator('[data-file-icon="text"]').count() === 1,
-              'PDF attachment lacks a type-specific file icon',
-            )
-            const pillTexts = await page.locator('.composer-pill').allTextContents()
-            assert(
-              JSON.stringify(pillTexts) === JSON.stringify([
-                `[${imageName}]`,
-                `[${videoName}]`,
-                `[${fileName}]`,
-              ]),
-              `attachment pill labels are not filename-only: ${JSON.stringify(pillTexts)}`,
-            )
-            const pillsUnclipped = await page.locator('.composer-pill').evaluateAll(
-              (elements) => elements.every((element) => element.scrollWidth <= element.clientWidth),
-            )
-            assert(pillsUnclipped, 'composer input pills visually truncate filenames')
-            assert(
-              !(await page.locator('.thread-dock').innerText()).includes('(upload)'),
-              'attachment UI still exposes the internal upload syntax',
-            )
-            const imageBox = await imageItem.boundingBox()
-            assert(
-              imageBox && imageBox.width >= 198 && imageBox.width <= 202,
-              `attachment card width is not fixed at 200px: ${JSON.stringify(imageBox)}`,
-            )
-            const imageNameOverflow = await imageItem.locator('.attachment-reference-name').evaluate(
-              (element) => element.scrollWidth > element.clientWidth,
-            )
-            assert(
-              imageNameOverflow,
-              'long attachment filename is not ellipsized inside the fixed-width card',
-            )
+          const strip = page.getByRole('list', { name: UI_LABELS.attachmentStrip })
+          await strip.waitFor({ state: 'visible', timeout: 10_000 })
+          await page.waitForFunction(
+            () => document.querySelectorAll('.attachment-reference').length === 3,
+            undefined,
+            { timeout: 10_000 },
+          )
+          const imageItem = strip.locator(`[data-filename="${imageName}"]`)
+          const videoItem = strip.locator(`[data-filename="${videoName}"]`)
+          const fileItem = strip.locator(`[data-filename="${fileName}"]`)
+          assert(await imageItem.locator('img').count() === 1, 'image attachment lacks a thumbnail')
+          assert(await videoItem.locator('video').count() === 1, 'video attachment lacks a first-frame preview')
+          assert(
+            await fileItem.locator('[data-file-icon="text"]').count() === 1,
+            'PDF attachment lacks a type-specific file icon',
+          )
+          const pillTexts = await page.locator('.composer-pill').allTextContents()
+          assert(
+            JSON.stringify(pillTexts) === JSON.stringify([
+              `[${imageName}]`,
+              `[${videoName}]`,
+              `[${fileName}]`,
+            ]),
+            `attachment pill labels are not filename-only: ${JSON.stringify(pillTexts)}`,
+          )
+          const pillsUnclipped = await page.locator('.composer-pill').evaluateAll(
+            (elements) => elements.every((element) => element.scrollWidth <= element.clientWidth),
+          )
+          assert(pillsUnclipped, 'composer input pills visually truncate filenames')
+          assert(
+            !(await page.locator('.thread-dock').innerText()).includes('(upload)'),
+            'attachment UI still exposes the internal upload syntax',
+          )
+          const imageBox = await imageItem.boundingBox()
+          assert(
+            imageBox && imageBox.width >= 198 && imageBox.width <= 202,
+            `attachment card width is not fixed at 200px: ${JSON.stringify(imageBox)}`,
+          )
+          const imageNameOverflow = await imageItem.locator('.attachment-reference-name').evaluate(
+            (element) => element.scrollWidth > element.clientWidth,
+          )
+          assert(
+            imageNameOverflow,
+            'long attachment filename is not ellipsized inside the fixed-width card',
+          )
 
-            await shot(caseArt, 'composer-attachment-previews')
-            await imageItem.locator('button.attachment-reference-preview').click()
-            const lightbox = page.getByRole('dialog', { name: previewDialogLabel(imageName) })
-            await lightbox.waitFor({ state: 'visible', timeout: 5_000 })
-            assert(
-              await lightbox.locator('.media-lightbox-content img').count() === 1,
-              'image attachment lightbox lacks the full image',
-            )
-            await shot(caseArt, 'composer-attachment-lightbox')
-            await page.keyboard.press('Escape')
-            await lightbox.waitFor({ state: 'hidden', timeout: 5_000 })
-            expectNoFatal(pageErrors, consoleErrors)
-          },
-        )
-      } finally {
-        await page.unroute('**/api/platform/storage/uploads**', uploadRoute)
-      }
+          await shot(caseArt, 'composer-attachment-previews')
+          await imageItem.locator('button.attachment-reference-preview').click()
+          const lightbox = page.getByRole('dialog', { name: previewDialogLabel(imageName) })
+          await lightbox.waitFor({ state: 'visible', timeout: 5_000 })
+          assert(
+            await lightbox.locator('.media-lightbox-content img').count() === 1,
+            'image attachment lightbox lacks the full image',
+          )
+          await shot(caseArt, 'composer-attachment-lightbox')
+          await page.keyboard.press('Escape')
+          await lightbox.waitFor({ state: 'hidden', timeout: 5_000 })
+          expectNoFatal(pageErrors, consoleErrors)
+        },
+      )
     },
   )
 
@@ -1210,53 +1204,6 @@ async function createChatSpaceDurableHistoryFixture(
     await cleanupChatSpaceFixtureState(state).catch(() => undefined)
     throw error
   }
-}
-
-function createReadyUploadRoute() {
-  let sequence = 0
-  const blobs = new Map()
-  return async (route) => {
-    const request = route.request()
-    const pathname = new URL(request.url()).pathname
-    // 上传句柄沿用 platform 存储路由：complete/delete 都挂在 /api/platform/storage/uploads 下。
-    const completeMatch = pathname.match(/\/api\/platform\/storage\/uploads\/([^/]+)\/complete$/u)
-    const deleteMatch = pathname.match(/\/api\/platform\/storage\/uploads\/([^/]+)$/u)
-    if (request.method() === 'POST' && pathname.endsWith('/api/platform/storage/uploads')) {
-      sequence += 1
-      const suffix = String(sequence).padStart(12, '0')
-      const id = `00000000-0000-4000-8000-${suffix}`
-      const blobId = `00000000-0000-4000-9000-${suffix}`
-      blobs.set(id, blobId)
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify(readyUploadBody(id, blobId)),
-      })
-      return
-    }
-    if (request.method() === 'POST' && completeMatch) {
-      const id = decodeURIComponent(completeMatch[1])
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(readyUploadBody(id, blobs.get(id) ?? null)),
-      })
-      return
-    }
-    if (request.method() === 'DELETE' && deleteMatch) {
-      blobs.delete(decodeURIComponent(deleteMatch[1]))
-      await route.fulfill({
-        status: 204,
-      })
-      return
-    }
-    await route.fallback()
-  }
-}
-
-/** READY 上传是按 `type` 判别的 sealed wire：只携带 id、blobId 与清理截止快照。 */
-function readyUploadBody(id, blobId) {
-  return { type: 'READY', id, blobId, expiresAt: Date.now() + 300_000 }
 }
 
 class HoldingOpenAiMock {
