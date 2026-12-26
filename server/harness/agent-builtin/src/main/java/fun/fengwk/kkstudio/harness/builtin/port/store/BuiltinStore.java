@@ -20,5 +20,5 @@ public interface BuiltinStore {
 
   void updateModelInvocation(ModelInvocation invocation);
 
-  boolean deleteModelInvocation(UUID modelInvocationId);
+  void deleteModelInvocation(UUID modelInvocationId);
 }

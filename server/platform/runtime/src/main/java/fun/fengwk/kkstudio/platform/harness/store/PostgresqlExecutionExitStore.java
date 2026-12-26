@@ -47,8 +47,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         insert into harness_execution_exit (
             execution_id, thread_id, turn_start_entry_id, invocation_id, attempt,
             owner_lease_token, kind, parent_execution_id, environment_id, capability, status,
-            created_at, confirmed_at, abandoned_at, access_revoked_at, reason
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            created_at, confirmed_at, abandoned_at, access_revoked_at
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         fact.executionId(),
         fact.threadId(),
@@ -64,8 +64,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         PostgresqlHarnessRows.timestamp(fact.registeredAt()),
         PostgresqlHarnessRows.timestamp(fact.confirmedAt()),
         PostgresqlHarnessRows.timestamp(fact.abandonedAt()),
-        PostgresqlHarnessRows.timestamp(fact.accessRevokedAt()),
-        fact.accessRevokedAt() == null ? null : "ACCESS_REVOKED");
+        PostgresqlHarnessRows.timestamp(fact.accessRevokedAt()));
     if (fact.state() == ExecutionExitState.UNCONFIRMED) {
       notifyUnconfirmedChange(fact.threadId());
     }
@@ -156,7 +155,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     tx.updateJdbc(
         """
         update harness_execution_exit
-           set updated_at = current_timestamp, access_revoked_at = ?, reason = 'ACCESS_REVOKED'
+           set updated_at = current_timestamp, access_revoked_at = ?
          where execution_id = ? and confirmed_at is null and access_revoked_at is null
         """,
         PostgresqlHarnessRows.timestamp(marked.accessRevokedAt()),

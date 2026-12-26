@@ -790,6 +790,34 @@ class PostgresqlHarnessExecutionLookupTest {
             .single());
   }
 
+  // A shell can run for 24 hours, so an EXEC registered 20 minutes ago is still probed and settled.
+  @Test
+  void execRegisteredTwentyMinutesAgoIsStillQueriedAndSettledByExitReceipt() {
+    var source = seedLocalTurn();
+    var target = targetFixture();
+    var id = registerForProbe(target, source, null, Duration.ofMinutes(20));
+
+    var query = target.ledger().dueQuery(target.route(), true);
+    var key = target.ledger().find(id).orElseThrow().key();
+    assertTrue(query.getOperationsList().contains(key));
+
+    target
+        .ledger()
+        .accept(
+            target.route(),
+            EnvOperationReceipt.newBuilder()
+                .setOperation(key)
+                .setExec(ExecOutcome.newBuilder().setState(ExecOutcome.State.EXITED).setExitCode(7))
+                .build());
+
+    var operation = target.ledger().find(id).orElseThrow();
+    assertEquals("EXITED", operation.outcome());
+    assertEquals(7L, operation.exitCode());
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().state()));
+  }
+
   // An absent start can be settled while its receipt is still eligible for probing.
   @Test
   void startDeadlinesPrecedeProbeWindows() {
@@ -818,11 +846,21 @@ class PostgresqlHarnessExecutionLookupTest {
                     target.daemon(),
                     copyFrom)));
     if (!age.isZero()) {
-      JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
-          .sql(
+      var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
+      jdbc.sql(
               """
               update harness_execution_exit
                 set created_at=statement_timestamp() - :age * interval '1 second'
+                where execution_id=:id
+              """)
+          .param("age", age.toSeconds())
+          .param("id", id)
+          .update();
+      // Shift the probe deadline too so the row reflects registration that long ago.
+      jdbc.sql(
+              """
+              update harness_env_operation_exit
+                set probe_until=probe_until - :age * interval '1 second'
                 where execution_id=:id
               """)
           .param("age", age.toSeconds())

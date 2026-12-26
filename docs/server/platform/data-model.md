@@ -624,7 +624,6 @@ block-beta
 | `confirmed_at` | `timestamptz(3)` | 可空 | 真实退出证据确认时间（毫秒精度）；未确认或放弃时为空 |
 | `abandoned_at` | `timestamptz(3)` | 可空 | 用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留 |
 | `access_revoked_at` | `timestamptz(3)` | 可空 | 访问资格撤销标记时间（毫秒精度）；与真实退出证据正交，不改变执行状态 |
-| `reason` | `varchar(32)` | 可空 | 独立审计原因；ACCESS_REVOKED 表示记录访问资格撤销，不代表退出证据 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登记时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 记录最后更新时间（毫秒精度） |
 

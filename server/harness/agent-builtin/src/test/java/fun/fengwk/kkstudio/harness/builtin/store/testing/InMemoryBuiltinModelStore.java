@@ -72,8 +72,8 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
   }
 
   @Override
-  public boolean deleteModelInvocation(UUID modelInvocationId) {
-    return delete(modelInvocationId);
+  public void deleteModelInvocation(UUID modelInvocationId) {
+    delete(modelInvocationId);
   }
 
   Optional<ModelInvocation> find(UUID id) {
@@ -158,7 +158,7 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
     tx.updateDriverRow(invocation.id(), invocation);
   }
 
-  boolean delete(UUID modelInvocationId) {
+  void delete(UUID modelInvocationId) {
     ModelInvocation model =
         tx.findDriverRow(modelInvocationId)
             .map(ModelInvocation.class::cast)
@@ -180,7 +180,7 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
         }
       }
     }
-    return tx.deleteDriverRow(modelInvocationId);
+    tx.deleteDriverRow(modelInvocationId);
   }
 
   /** 指定 Thread 的 model 行，按 UUID 升序。 */

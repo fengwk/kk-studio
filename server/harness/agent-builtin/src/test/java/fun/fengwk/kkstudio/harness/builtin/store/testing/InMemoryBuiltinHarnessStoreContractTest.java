@@ -253,7 +253,7 @@ class InMemoryBuiltinHarnessStoreContractTest {
     IllegalStateException failure =
         assertThrows(
             IllegalStateException.class,
-            () -> store.transaction(tx -> builtin(store, tx).deleteModelInvocation(modelId)));
+            () -> inTransaction(store, tx -> builtin(store, tx).deleteModelInvocation(modelId)));
 
     assertEquals(notLocked("DRIVER", "driver:" + modelId), failure.getMessage());
   }

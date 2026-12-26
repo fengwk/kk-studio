@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -93,11 +94,10 @@ class PostgresqlExecutionExitStopReceiptTest {
     assertNull(marked.confirmedAt());
     assertNull(marked.abandonedAt());
     assertEquals(revokedAt, marked.accessRevokedAt());
-    assertEquals(
-        "ACCESS_REVOKED",
+    assertNotNull(
         jdbcTemplate.queryForObject(
-            "select reason from harness_execution_exit where execution_id = ?",
-            String.class,
+            "select access_revoked_at from harness_execution_exit where execution_id = ?",
+            Timestamp.class,
             tree.executionId()));
 
     assertTrue(confirmNotStarted(tree.targetThreadId(), expected));

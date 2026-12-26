@@ -1631,10 +1631,10 @@ public abstract class HarnessStoreInvocationContract {
         IllegalStateException.class,
         () -> inTransaction(store, tx -> builtin(store, tx).deleteModelInvocation(TestIds.id(1))));
     boolean deletedAndAbsent =
-        store.<Boolean>transaction(
+        store.transaction(
             tx -> {
               builtin(store, tx).lockModelInvocation(TestIds.id(1)).orElseThrow();
-              assertTrue(builtin(store, tx).deleteModelInvocation(TestIds.id(1)));
+              builtin(store, tx).deleteModelInvocation(TestIds.id(1));
               return builtin(store, tx).findModelInvocation(TestIds.id(1)).isEmpty();
             });
     assertTrue(deletedAndAbsent);

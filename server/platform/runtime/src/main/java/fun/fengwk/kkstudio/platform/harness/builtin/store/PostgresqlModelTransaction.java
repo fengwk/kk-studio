@@ -59,11 +59,13 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
     throw new IllegalArgumentException("Unsupported Builtin private view: " + view.getName());
   }
 
+  @Override
   public Optional<UUID> workOwner(UUID targetId) {
     tx.checkOpen();
     return findModelInvocation(targetId).map(ModelInvocation::threadId);
   }
 
+  @Override
   public boolean workTargetExists(UUID targetId) {
     tx.checkOpen();
     return Boolean.TRUE.equals(
@@ -234,7 +236,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public boolean deleteModelInvocation(UUID modelInvocationId) {
+  public void deleteModelInvocation(UUID modelInvocationId) {
     tx.checkOpen();
     Objects.requireNonNull(modelInvocationId, "modelInvocationId");
     ModelInvocation model =
@@ -253,7 +255,6 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
     PostgresqlHarnessTransaction.requireSingleUpdate(
         deleted, "model invocation", modelInvocationId);
     tx.notifyThreadSnapshotChanged(model.threadId());
-    return true;
   }
 
   private boolean hasToolInvocationChildren(UUID modelInvocationId) {

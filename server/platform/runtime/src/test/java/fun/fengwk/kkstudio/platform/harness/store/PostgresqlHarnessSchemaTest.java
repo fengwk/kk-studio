@@ -124,7 +124,6 @@ class PostgresqlHarnessSchemaTest {
             "confirmed_at",
             "abandoned_at",
             "access_revoked_at",
-            "reason",
             "created_at",
             "updated_at"),
         columns);
@@ -144,7 +143,6 @@ class PostgresqlHarnessSchemaTest {
             "ck_harness_execution_exit_capability",
             "ck_harness_execution_exit_evidence",
             "ck_harness_execution_exit_kind",
-            "ck_harness_execution_exit_reason",
             "ck_harness_execution_exit_scope",
             "ck_harness_execution_exit_status",
             "ck_harness_execution_exit_time"),
@@ -179,34 +177,10 @@ class PostgresqlHarnessSchemaTest {
                     executionId));
     assertTrue(unknownKind.getMessage().contains("ck_harness_execution_exit_kind"));
 
-    DataIntegrityViolationException missingRevocationReason =
-        assertThrows(
-            DataIntegrityViolationException.class,
-            () ->
-                jdbc.update(
-                    "update harness_execution_exit"
-                        + " set access_revoked_at = created_at + interval '1 millisecond'"
-                        + " where execution_id = ?",
-                    executionId));
-    assertTrue(missingRevocationReason.getMessage().contains("ck_harness_execution_exit_reason"));
-
-    DataIntegrityViolationException invalidRevocationReason =
-        assertThrows(
-            DataIntegrityViolationException.class,
-            () ->
-                jdbc.update(
-                    "update harness_execution_exit"
-                        + " set reason = 'USER_STOP',"
-                        + " access_revoked_at = created_at + interval '1 millisecond'"
-                        + " where execution_id = ?",
-                    executionId));
-    assertTrue(invalidRevocationReason.getMessage().contains("ck_harness_execution_exit_reason"));
-
     // Access revocation is audit metadata, independent of the underlying execution exit status.
     jdbc.update(
         "update harness_execution_exit"
-            + " set reason = 'ACCESS_REVOKED',"
-            + " access_revoked_at = created_at + interval '1 millisecond'"
+            + " set access_revoked_at = created_at + interval '1 millisecond'"
             + " where execution_id = ?",
         executionId);
     assertEquals(
@@ -214,7 +188,7 @@ class PostgresqlHarnessSchemaTest {
         jdbc.queryForObject(
             "select count(*) from harness_execution_exit"
                 + " where execution_id = ? and status = 'UNCONFIRMED'"
-                + " and confirmed_at is null and reason = 'ACCESS_REVOKED'"
+                + " and confirmed_at is null and access_revoked_at is not null"
                 + " and access_revoked_at >= created_at",
             Integer.class,
             executionId));

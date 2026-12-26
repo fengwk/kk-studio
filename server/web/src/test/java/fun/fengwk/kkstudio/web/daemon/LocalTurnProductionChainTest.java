@@ -104,6 +104,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -893,11 +894,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           update);
       assertCancelledAndExited(revokedChild);
       assertOldHandleDenied(files.resolve("distribution/kk-cli"), revokedChildHandle);
-      assertEquals(
-          "ACCESS_REVOKED",
+      assertNotNull(
           jdbc.queryForObject(
-              "select reason from harness_execution_exit where execution_id = ?",
-              String.class,
+              "select access_revoked_at from harness_execution_exit where execution_id = ?",
+              Timestamp.class,
               localRunId(revokedChild)));
       assertOpenCodeCapabilities(actor, environment, cwd, files.resolve("fixture-opencode-v1"));
 

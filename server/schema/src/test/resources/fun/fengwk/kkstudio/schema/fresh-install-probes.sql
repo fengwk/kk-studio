@@ -706,7 +706,7 @@ select pg_temp.rejects('job cannot claim a Studio exit',
     $$update harness_execution_exit set status='OWNER_EXITED',confirmed_at=now()
       where execution_id=pg_temp.uid(113)$$,
     '23514', 'ck_harness_execution_exit_evidence');
-update harness_execution_exit set reason='ACCESS_REVOKED',access_revoked_at=now(),
+update harness_execution_exit set access_revoked_at=now(),
     status='ABANDONED',abandoned_at=now() where execution_id=pg_temp.uid(113);
 update harness_execution_exit set status='REMOTE_ACKNOWLEDGED',confirmed_at=now()
     where execution_id=pg_temp.uid(113);
@@ -724,14 +724,7 @@ select pg_temp.rejects('an operation must retain its parent execution',
 select pg_temp.rejects('logical terminal does not establish exit evidence',
     $$update harness_execution_exit set status='REMOTE_ACKNOWLEDGED' where execution_id=pg_temp.uid(110)$$,
     '23514', 'ck_harness_execution_exit_evidence');
-select pg_temp.rejects('access revocation requires its reason and timestamp together',
-    $$update harness_execution_exit set access_revoked_at=now() where execution_id=pg_temp.uid(110)$$,
-    '23514', 'ck_harness_execution_exit_reason');
-select pg_temp.rejects('user stop is not a system access revocation',
-    $$update harness_execution_exit set reason='USER_STOP', access_revoked_at=now()
-      where execution_id=pg_temp.uid(110)$$,
-    '23514', 'ck_harness_execution_exit_reason');
-update harness_execution_exit set reason='ACCESS_REVOKED', access_revoked_at=now()
+update harness_execution_exit set access_revoked_at=now()
     where execution_id=pg_temp.uid(110);
 select pg_temp.assert_true('access revocation leaves exit unconfirmed',
     (select status='UNCONFIRMED' and confirmed_at is null from harness_execution_exit

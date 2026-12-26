@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.ShellTimeouts;
 import fun.fengwk.kkstudio.harness.runtime.ActiveExecutionQuery;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
@@ -33,11 +34,10 @@ import java.util.function.Supplier;
 
 /** Evidence for env exec/cp, committed with the original REMOTE exit fact. */
 public final class PostgresqlEnvOperationLedger {
-  // Keep in sync with the receiver's documented env-operation timing contract.
-  public static final Duration EXEC_START_WINDOW = Duration.ofSeconds(25);
+  // Server-side start window with headroom over the CLI's 15-second admission timeout.
+  private static final Duration EXEC_START_WINDOW = Duration.ofSeconds(25);
   private static final Duration RELAY_TICKET_TTL = Duration.ofSeconds(30);
   private static final Duration TARGET_CLOCK_ALLOWANCE = Duration.ofSeconds(20);
-  private static final Duration EXEC_HARD_LIMIT = Duration.ofMinutes(5);
   private static final Duration EXEC_CLEANUP_LIMIT = Duration.ofSeconds(7);
   private static final Duration COPY_OPERATION_LIMIT = Duration.ofMinutes(30);
   private static final Duration RECEIPT_RETENTION = Duration.ofMinutes(5);
@@ -47,7 +47,7 @@ public final class PostgresqlEnvOperationLedger {
   static final Duration COPY_START_DEADLINE =
       RELAY_TICKET_TTL.plus(TARGET_CLOCK_ALLOWANCE).plus(COPY_OPERATION_LIMIT);
   static final Duration EXEC_PROBE_WINDOW =
-      EXEC_START_DEADLINE.plus(EXEC_HARD_LIMIT).plus(EXEC_CLEANUP_LIMIT).plus(RECEIPT_RETENTION);
+      EXEC_START_DEADLINE.plus(ShellTimeouts.MAX).plus(EXEC_CLEANUP_LIMIT).plus(RECEIPT_RETENTION);
   static final Duration COPY_PROBE_WINDOW = COPY_START_DEADLINE.plus(RECEIPT_RETENTION);
 
   public record Registration(

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
+import fun.fengwk.kkstudio.harness.environment.capability.ShellTimeouts;
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
@@ -114,7 +115,9 @@ public final class ToolArgumentCanonicalizer {
         args.remove("title");
       }
       if (!args.has("timeout_seconds")) {
-        args.put("timeout_seconds", background ? 1800 : 120);
+        var timeout =
+            background ? ShellTimeouts.BACKGROUND_DEFAULT : ShellTimeouts.FOREGROUND_DEFAULT;
+        args.put("timeout_seconds", timeout.toSeconds());
       }
     }
     if (pathTool || shell) {

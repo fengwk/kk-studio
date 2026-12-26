@@ -1025,7 +1025,6 @@ create table harness_execution_exit (
     confirmed_at         timestamptz(3),
     abandoned_at         timestamptz(3),
     access_revoked_at    timestamptz(3),
-    reason               varchar(32),
     created_at           timestamptz(3)  not null default current_timestamp,
     updated_at           timestamptz(3)  not null default current_timestamp,
     constraint fk_harness_execution_exit_thread foreign key (thread_id)
@@ -1059,10 +1058,6 @@ create table harness_execution_exit (
         end
         and (status not in ('STUDIO_EXITED', 'OWNER_EXITED') or kind in ('DRIVER', 'TOOL'))
         and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'JOB', 'REMOTE'))
-    ),
-    constraint ck_harness_execution_exit_reason check (
-        (reason is null and access_revoked_at is null)
-        or (reason is not null and reason = 'ACCESS_REVOKED' and access_revoked_at is not null)
     ),
     constraint ck_harness_execution_exit_time check (
         (confirmed_at is null or confirmed_at >= created_at)
@@ -1111,7 +1106,6 @@ comment on column harness_execution_exit.status is '退出证据：未确认、S
 comment on column harness_execution_exit.confirmed_at is '真实退出证据确认时间（毫秒精度）；未确认或放弃时为空';
 comment on column harness_execution_exit.abandoned_at is '用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留';
 comment on column harness_execution_exit.access_revoked_at is '访问资格撤销标记时间（毫秒精度）；与真实退出证据正交，不改变执行状态';
-comment on column harness_execution_exit.reason is '独立审计原因；ACCESS_REVOKED 表示记录访问资格撤销，不代表退出证据';
 comment on column harness_execution_exit.created_at is '登记时间（毫秒精度）';
 comment on column harness_execution_exit.updated_at is '记录最后更新时间（毫秒精度）';
 comment on index idx_harness_execution_exit_thread_unconfirmed is '按 Thread 读取尚未确认退出的执行代次';
