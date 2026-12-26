@@ -4,18 +4,27 @@
 
 ## 实体关系与所有权规则
 
+先看模型如何关联上游服务，再看 Agent 如何选择模型、技能和子代理。图中的 `USER` 表示资产所有者，`MODEL` 同时表示单模型和模型组。
+
 ```mermaid
 ---
-title: 目录实体
+title: 模型关系
 ---
 erDiagram
   USER ||--o{ PROVIDER : 拥有
   USER ||--o{ MODEL : 拥有
-  USER ||--o{ AGENT : 拥有
   PROVIDER |o--o{ MODEL : 单模型绑定
-  MODEL |o--o{ AGENT : 默认模型
   MODEL ||--o{ GROUP_MEMBER : 组与成员
   MODEL ||--o{ GROUP_COOLDOWN : 组内冷却
+```
+
+```mermaid
+---
+title: 代理关系
+---
+erDiagram
+  MODEL |o--o{ AGENT : 默认模型
+  USER ||--o{ AGENT : 拥有
   AGENT ||--o{ AGENT_SUBAGENT : 委派
   USER ||--o{ SKILL_REPOSITORY : 拥有
   SKILL_REPOSITORY ||--o{ SKILL : 提供

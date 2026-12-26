@@ -6,10 +6,12 @@
 
 ```mermaid
 ---
-title: Platform L2 与 L1 持久化表（25 表）
+title: 管理表
 ---
 block-beta
   columns 1
+
+  Clus["L1 · 集群节点租约（1 表）：cluster_node"]:::ok
 
   block:acct["L2 · 账号认证（2 表）"]
     columns 2
@@ -31,6 +33,15 @@ block-beta
     C8["skill"]
     C9["agent_skill"]
   end
+
+```
+
+```mermaid
+---
+title: 资源表
+---
+block-beta
+  columns 1
 
   block:env["L2 · 受管环境（2 表）"]
     columns 2
@@ -59,8 +70,6 @@ block-beta
     T1["temp_upload"]
     T2["temp_upload_archive"]
   end
-
-  Clus["L1 · 集群节点租约（1 表）：cluster_node"]:::ok
 ```
 
 ```mermaid
