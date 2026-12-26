@@ -153,8 +153,8 @@ function composerParts(contents: DialogueContent[]) {
  * 一致；写回始终使用原始 `threadId`/`toolInvocationId`，完整分页保留，刷新失败即使已有旧数据
  * 也照常显示，不把失败伪装成“已无待决交互”。
  *
- * 条目来自执行根 pane 的 `RootInteractionsProvider`：同一份列表也是时间线判断
- * 「同一调用的审批卡是否可见」的唯一依据，两边共享同一个 controller。
+ * 条目来自执行根 pane 的 `RootInteractionsProvider`；审批卡挂载时登记自己的调用 ID，
+ * 时间线据此不重复展示同一调用的 diff。
  *
  * 环境等待不在这里重复呈现第二张提醒卡：它是 `(真实执行根, 所需环境)` 聚合，没有可回写的调用，
  * 只在全局待处理页与工具状态行呈现。过滤后仍保留 `loadMore`，避免首页只有环境等待时

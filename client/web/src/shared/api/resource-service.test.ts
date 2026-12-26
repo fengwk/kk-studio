@@ -84,9 +84,10 @@ describe('resource-service', () => {
       original: 'https://s3.test/orig',
       preview: null,
       mediaType: 'image/png',
-      sizeBytes: '64',
     })
+  })
 
+  it('rejects when the original URL fails and tolerates preview failure', async () => {
     apiRequest.mockRejectedValueOnce(new Error('not found')).mockResolvedValueOnce({
       method: 'GET',
       url: 'https://s3.test/prev',
@@ -96,6 +97,6 @@ describe('resource-service', () => {
       sizeBytes: null,
     })
 
-    await expect(resolveSessionBlobUrls('session-1', 'blob-1')).resolves.toBeNull()
+    await expect(resolveSessionBlobUrls('session-1', 'blob-1')).rejects.toThrow('not found')
   })
 })

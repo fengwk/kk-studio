@@ -6,10 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
 import { ApprovalCard } from '@/features/thread/runtime/interactions/ApprovalCard'
 import { InteractionCardBody } from '@/features/thread/runtime/interactions/InteractionCardBody'
-import {
-  ApprovalReviewProvider,
-  visibleApprovalInvocationIds,
-} from '@/features/thread/runtime/interactions/approval-review-context'
+import { ApprovalReviewProvider } from '@/features/thread/runtime/interactions/approval-review-context'
 import type { DialogueMessage, ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
@@ -1452,7 +1449,7 @@ describe('待审批 mutation 的冻结审查材料只出现一次', () => {
    */
   function rootPaneView(tool: ReactNode, cards: InteractionApproval[]) {
     return (
-      <ApprovalReviewProvider toolInvocationIds={visibleApprovalInvocationIds(cards)}>
+      <ApprovalReviewProvider>
         {tool}
         {cards.map((card) => (
           <InteractionCardBody key={card.toolInvocationId} item={card} />

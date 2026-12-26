@@ -46,7 +46,6 @@ describe('UserMessageBlock ordered contents', () => {
         original: `https://media.test/${blobId}`,
         preview: `https://media.test/preview/${blobId}`,
         mediaType: 'image/png',
-        sizeBytes: '128',
       })}>
         <UserMessageBlock message={projected} />
       </ResourceBlobUrlContext.Provider>,
@@ -83,7 +82,7 @@ describe('UserMessageBlock ordered contents', () => {
     expect(projected.contents?.[0]).toMatchObject({ type: 'resource', imageTier: '720P' })
     render(
       <ResourceBlobUrlContext.Provider value={async () => ({
-        original: 'https://media.test/kept.png', preview: null, mediaType: 'image/png', sizeBytes: '128',
+        original: 'https://media.test/kept.png', preview: null, mediaType: 'image/png',
       })}>
         <UserMessageBlock message={projected} />
       </ResourceBlobUrlContext.Provider>,

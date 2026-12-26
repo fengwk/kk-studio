@@ -9,10 +9,7 @@ import { ApplicationEventProvider } from '@/platform/app-events/context'
 import { setLocale, useI18n } from '@/shared/i18n'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
 import { InteractionCardBody } from '@/features/thread/runtime/interactions/InteractionCardBody'
-import {
-  ApprovalReviewProvider,
-  visibleApprovalInvocationIds,
-} from '@/features/thread/runtime/interactions/approval-review-context'
+import { ApprovalReviewProvider } from '@/features/thread/runtime/interactions/approval-review-context'
 import type { InteractionApproval } from '@/shared/api/generated/contracts'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
@@ -70,14 +67,9 @@ export function MutationReviewHarnessApp() {
     scenario: 'init',
   })
   const { locale } = useI18n()
-  // 与执行根 pane 一致：审批条目的调用 ID 就是时间线让出 diff 的依据。
   const approval = useMemo(
     () => (state.approval == null ? null : approvalItem(state.approval)),
     [state.approval],
-  )
-  const approvalIds = useMemo(
-    () => (approval == null ? [] : visibleApprovalInvocationIds([approval])),
-    [approval],
   )
 
   const release = useCallback((next: HarnessState) => {
@@ -102,7 +94,7 @@ export function MutationReviewHarnessApp() {
             <strong data-testid="active-locale">{locale}</strong>
           </div>
 
-          <ApprovalReviewProvider toolInvocationIds={approvalIds}>
+          <ApprovalReviewProvider>
             <div className="mutation-harness-content">
               {state.toolBlock ? (
                 <div className="mutation-pane" data-testid="tool-message-pane">

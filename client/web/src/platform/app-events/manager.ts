@@ -300,7 +300,7 @@ export class ApplicationEventManager {
   /** Request a scoped file grant for one upload or read operation. */
   async requestFileGrant(intent: FileGrantIntent, signal?: AbortSignal): Promise<DaemonTarget> {
     validateFileGrantIntent(intent)
-    if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
+    if (this.connectionIdentity == null) {
       throw new Error('application event connection is not ready')
     }
     signal?.throwIfAborted()
@@ -375,7 +375,7 @@ export class ApplicationEventManager {
       throw new TypeError('invalid P2P target')
     }
     if (!isValidSdp(offer)) throw new TypeError('invalid P2P offer')
-    if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
+    if (this.connectionIdentity == null) {
       throw new Error('application event connection is not ready')
     }
     signal?.throwIfAborted()
@@ -413,7 +413,7 @@ export class ApplicationEventManager {
     } catch (error) {
       return Promise.reject(asError(error))
     }
-    if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
+    if (this.connectionIdentity == null) {
       return Promise.reject(new Error('application event connection is not ready'))
     }
     if (

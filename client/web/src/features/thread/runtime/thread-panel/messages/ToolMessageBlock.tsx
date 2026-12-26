@@ -277,7 +277,6 @@ function ToolMessageBlockBody({
         className="thread-block-tool"
         tabIndex={visibleTimestamp != null ? 0 : undefined}
         aria-describedby={visibleTimestamp != null ? timestampTooltipId : undefined}
-        data-tool-state={view.visualState}
         data-invocation-state={view.executionState}
         aria-busy={view.executionState === 'running'}
         tone="neutral"

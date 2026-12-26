@@ -220,9 +220,9 @@ export function ThreadPane({
 
 /** 面板保持 API 无关：RESOURCE blob URL 由本适配层在渲染期经当前 Session 解析。 */
 function useBlobUrlResolver(sessionId: string | null) {
-  return useCallback(async (blobId: string): Promise<ResourceBlobUrls | null> => {
+  return useCallback(async (blobId: string): Promise<ResourceBlobUrls> => {
     if (!sessionId) {
-      return null
+      throw new Error('session is not available')
     }
     return resolveSessionBlobUrls(sessionId, blobId)
   }, [sessionId])

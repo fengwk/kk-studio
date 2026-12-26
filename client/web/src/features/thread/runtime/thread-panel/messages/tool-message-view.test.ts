@@ -45,7 +45,6 @@ describe('buildToolMessageView', () => {
       hasCallRecordRenderer: false,
     })
 
-    expect(view.visualState).toBe('error')
     expect(view.errorText).toBeUndefined()
     expect(view.hasError).toBe(true)
     expect(view.contents).toEqual([{ type: 'text', text: 'read failed' }])
@@ -237,112 +236,5 @@ describe('buildToolMessageView', () => {
 
     expect(view.errorText).toBe('partial failed')
     expect(view.hasError).toBe(true)
-  })
-
-  describe('toolVisualState', () => {
-    it('treats a failed call without a result as error instead of pending', () => {
-      // durable 调用失败但结果缺失（CANCELLED/UNKNOWN/FAILED）不能继续显示等待态。
-      const view = buildToolMessageView({
-        message: message({ phase: 'call', status: 'error', errorMessage: 'cancelled' }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(view.visualState).toBe('error')
-      expect(view.hasError).toBe(true)
-      expect(view.errorText).toBe('cancelled')
-    })
-
-    it('treats call-only status done or undefined as pending', () => {
-      const doneCall = buildToolMessageView({
-        message: message({ phase: 'call', status: 'done' }),
-          hasCallRecordRenderer: false,
-      })
-      const undefinedCall = buildToolMessageView({
-        message: message({ phase: 'call', status: undefined }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(doneCall.visualState).toBe('pending')
-      expect(undefinedCall.visualState).toBe('pending')
-    })
-
-    it('treats call streaming as pending when no paired result exists', () => {
-      const streamingCall = buildToolMessageView({
-        message: message({ phase: 'call', status: 'streaming' }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(streamingCall.visualState).toBe('pending')
-    })
-
-    it('overrides call streaming with success when a paired done result is present', () => {
-      const view = buildToolMessageView({
-        message: message({ phase: 'call', status: 'streaming' }),
-        result: message({
-          id: 'tool-result-1',
-          phase: 'result',
-          status: 'done',
-          ...withContents('completed successfully'),
-        }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(view.visualState).toBe('success')
-    })
-
-    it('derives error state when paired with an error result', () => {
-      const view = buildToolMessageView({
-        message: message({ phase: 'call', status: 'streaming' }),
-        result: message({
-          id: 'tool-result-2',
-          phase: 'result',
-          status: 'error',
-          errorMessage: 'execution failed',
-          ...withContents('execution failed'),
-        }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(view.visualState).toBe('error')
-      expect(view.errorText).toBe('execution failed')
-    })
-
-    it('shows a succeeded invocation result while its waiting sibling stays pending', () => {
-      // 结果来自 invocation overlay，而不是 durable tool result；成功与等待必须分开着色。
-      const succeeded = buildToolMessageView({
-        message: message({ status: 'done', toolCallId: 'call-ok' }),
-        result: message({
-          id: 'transient-ok',
-          phase: 'result',
-          status: 'done',
-          toolCallId: 'call-ok',
-          ...withContents('listed files'),
-        }),
-          hasCallRecordRenderer: false,
-      })
-      const waiting = buildToolMessageView({
-        message: message({
-          id: 'call-ask',
-          status: 'streaming',
-          toolCallId: 'call-ask',
-          approval: { required: true, decision: null, decisionId: null, reason: null },
-        }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(succeeded.visualState).toBe('success')
-      expect(succeeded.contents).toEqual([{ type: 'text', text: 'listed files' }])
-      expect(waiting.visualState).toBe('pending')
-      expect(waiting.resultMessage).toBeUndefined()
-    })
-
-    it('derives success from a standalone result with missing status', () => {
-      const view = buildToolMessageView({
-        message: message({ phase: 'result', status: undefined, ...withContents('ok') }),
-          hasCallRecordRenderer: false,
-      })
-
-      expect(view.visualState).toBe('success')
-    })
   })
 })

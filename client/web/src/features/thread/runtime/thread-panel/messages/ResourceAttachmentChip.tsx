@@ -30,12 +30,7 @@ export function ResourceAttachmentChip({ attachment }: { attachment: ToolAttachm
     let cancelled = false
     resolveBlobUrls(attachment.blobId)
       .then((resolved) => {
-        if (cancelled) {
-          return
-        }
-        if (resolved == null) {
-          setFailed(true)
-        } else {
+        if (!cancelled) {
           setUrls(resolved)
         }
       })
@@ -65,7 +60,7 @@ export function ResourceAttachmentChip({ attachment }: { attachment: ToolAttachm
   ) {
     return <ResourceUri uri={attachment.data} label={label} />
   }
-  const downloadUrl = urls?.original?.trim() || null
+  const downloadUrl = urls?.original.trim() || null
   const previewUrl = urls?.preview?.trim() || null
   const mediaUrl =
     type === 'image'
@@ -73,7 +68,7 @@ export function ResourceAttachmentChip({ attachment }: { attachment: ToolAttachm
       : type === 'video' && downloadUrl != null
         ? previewUrl ?? downloadUrl
         : null
-  const unavailable = failed || (urls != null && downloadUrl == null)
+  const unavailable = failed
   if (mediaUrl && downloadUrl && (type === 'image' || type === 'video')) {
     return (
       <AttachmentMediaPreview

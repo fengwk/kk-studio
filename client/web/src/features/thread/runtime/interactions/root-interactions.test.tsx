@@ -8,7 +8,7 @@ import { ApplicationEventProvider } from '@/platform/app-events'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
-import { visibleApprovalInvocationIds } from './approval-review-context'
+import { InteractionCardBody } from './InteractionCardBody'
 import { RootInteractionsProvider } from './root-interactions'
 
 const review = {
@@ -83,58 +83,31 @@ describe('执行根 pane 的审批卡审查位', () => {
     return { items, nextCursor: null, total: items.length, freshnessAt: null }
   }
 
-  it('只有会渲染审批卡的调用 ID 进入审查位，问卷与环境等待不算', () => {
-    const input: InteractionDTO = {
-      type: 'INPUT',
-      toolInvocationId: 'inv-input',
-      threadId: 'thread-root',
-      rootThreadId: 'thread-root',
-      sessionId: 'sess-root',
-      spaceId: 'space-1',
-      toolCallId: 'call-inv-input',
-      toolName: 'ask_user',
-      argumentsJson: '{"questions":[]}',
-      createdAt: 1790467200000,
-    }
-    const environmentWait: InteractionDTO = {
-      type: 'ENVIRONMENT_WAIT',
-      rootThreadId: 'thread-root',
-      spaceId: 'space-1',
-      environmentId: 'env-1',
-      environmentName: 'archlinux',
-      waitingCount: 1,
-      createdAt: 1790467200000,
-    }
+  it('审批存在但审批卡未渲染时工具卡显示差异，卡片挂载后让出、卸载后恢复', async () => {
+    const item = approvalInteraction('inv-visible')
+    vi.spyOn(interactionService, 'listInteractions').mockResolvedValue(page([item]))
 
-    expect(visibleApprovalInvocationIds([approvalInteraction('inv-a'), input, environmentWait]))
-      .toEqual(['inv-a'])
-  })
-
-  it('审批卡在 pane 内渲染时时间线让出 diff，审批区隐藏时仍保留 diff', async () => {
-    vi.spyOn(interactionService, 'listInteractions')
-      .mockResolvedValue(page([approvalInteraction('inv-visible')]))
-
-    const { rerender } = render(
-      <RootInteractionsProvider rootThreadId="thread-root" approvalsVisible>
+    const view = (cardRendered: boolean) => (
+      <RootInteractionsProvider rootThreadId="thread-root">
         <ToolMessageBlock message={pendingEdit('inv-visible')} />
-      </RootInteractionsProvider>,
-      { wrapper },
+        {cardRendered ? <InteractionCardBody item={item} /> : null}
+      </RootInteractionsProvider>
     )
 
-    await waitFor(() => expect(document.querySelector('.thread-tool-state-label')?.textContent)
-      .toContain('等待审批'))
-    // 审批区可见时，冻结审查材料（diff）只显示在审批卡里。
-    await waitFor(() =>
-      expect(document.querySelector('.thread-tool-preview-body')).toBeNull(),
-    )
+    const { container, rerender } = render(view(false), { wrapper })
+    const toolCardDiff = () => container.querySelector('.thread-block-tool .thread-tool-preview-body.is-edit')
+    await waitFor(() => expect(interactionService.listInteractions).toHaveBeenCalled())
+    // 交互列表里已有该审批，但审批卡未挂载：diff 只能由工具卡展示。
+    expect(container.querySelector('.interaction-approval-card')).toBeNull()
+    expect(toolCardDiff()).toBeInTheDocument()
 
-    // Debug 主视图接管时根控制区仍在 DOM 里但不可见：不能因此吞掉时间线材料。
-    rerender(
-      <RootInteractionsProvider rootThreadId="thread-root" approvalsVisible={false}>
-        <ToolMessageBlock message={pendingEdit('inv-visible')} />
-      </RootInteractionsProvider>,
-    )
-    expect(document.querySelector('.thread-tool-preview-body.is-edit')).toBeInTheDocument()
+    rerender(view(true))
+    expect(container.querySelector('.interaction-approval-card')).toBeInTheDocument()
+    await waitFor(() => expect(toolCardDiff()).toBeNull())
+
+    rerender(view(false))
+    expect(container.querySelector('.interaction-approval-card')).toBeNull()
+    expect(toolCardDiff()).toBeInTheDocument()
   })
 
   it('分页未加载到的审批调用不在审查位内，工具卡保留 diff', async () => {
@@ -143,7 +116,7 @@ describe('执行根 pane 的审批卡审查位', () => {
       .mockResolvedValue(page([approvalInteraction('inv-other')]))
 
     render(
-      <RootInteractionsProvider rootThreadId="thread-root" approvalsVisible>
+      <RootInteractionsProvider rootThreadId="thread-root">
         <ToolMessageBlock message={pendingEdit('inv-unloaded')} />
       </RootInteractionsProvider>,
       { wrapper },

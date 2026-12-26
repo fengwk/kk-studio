@@ -7,6 +7,7 @@ import { asRecord } from '@/features/thread/runtime/thread-timeline/payload-json
 import { parseToolArguments, previewForToolCall } from '@/features/thread/runtime/thread-panel/messages/tool-previews'
 import { ToolCallPreview } from '@/features/thread/runtime/thread-panel/messages/ToolCallPreview'
 import { useApprovalDecision } from '@/features/thread/runtime/interactions/useApprovalDecision'
+import { useRegisterApprovalReview } from '@/features/thread/runtime/interactions/approval-review-context'
 import './interaction-cards.css'
 import './interaction-card-content.css'
 
@@ -30,6 +31,7 @@ export function ApprovalCard({
   onSuccess,
 }: ApprovalCardProps) {
   const { t } = useI18n()
+  useRegisterApprovalReview(invocationId)
   const [denyReason, setDenyReason] = useState('')
   const { busy, error, isNonRecoverable, decide } = useApprovalDecision({
     threadId,

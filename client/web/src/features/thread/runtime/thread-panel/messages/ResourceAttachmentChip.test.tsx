@@ -25,7 +25,6 @@ function urls(overrides: Partial<ResourceBlobUrls> = {}): ResourceBlobUrls {
     original: 'https://s3.test/orig',
     preview: 'https://s3.test/prev',
     mediaType: 'application/pdf',
-    sizeBytes: '42',
     ...overrides,
   }
 }
@@ -201,24 +200,10 @@ describe('ResourceAttachmentChip', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
-  it('marks a partial resolver result without an original as unavailable', async () => {
-    const resolveBlobUrls = vi.fn(async () => urls({
-      original: null,
-      mediaType: 'image/png',
-    }))
-    render(
-      <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
-        <ResourceAttachmentChip attachment={attachment({ type: 'image', mime: 'image/png' })} />
-      </ResourceBlobUrlContext.Provider>,
-    )
-
-    expect(await screen.findByText('资源不可用')).toBeInTheDocument()
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('shows unavailable when the resolver returns no result or the attachment has no blob id', async () => {
-    const resolveBlobUrls = vi.fn(async () => null)
+  it('shows unavailable when the resolver rejects or the attachment has no blob id', async () => {
+    const resolveBlobUrls = vi.fn(async () => {
+      throw new Error('original missing')
+    })
     const { rerender } = render(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip attachment={attachment({ blobId: 'missing' })} />

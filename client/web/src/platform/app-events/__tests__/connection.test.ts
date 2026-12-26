@@ -63,7 +63,7 @@ describe('ApplicationEventConnection', () => {
     // transport open 只是握手进行中：connected 未到前不算就绪。
     harness.openLatest()
     expect(connection.getStatus()).toBe('connecting')
-    expect(connection.getState().reason).toEqual({ kind: 'connecting', transportOpen: true })
+    expect(connection.getState().reason).toEqual({ kind: 'connecting' })
 
     const socket = harness.latest as NonNullable<typeof harness.latest>
     socket.emitServer({ ...CONNECTED })
@@ -710,24 +710,22 @@ describe('ApplicationEventConnection', () => {
     expect(states.map((state) => state.status)).toEqual([
       'idle',
       'connecting',
-      'connecting',
       'ready',
       'backoff',
       'stopped',
     ])
-    expect(states[1]?.reason).toEqual({ kind: 'connecting', transportOpen: false })
-    expect(states[2]?.reason).toEqual({ kind: 'connecting', transportOpen: true })
-    expect(states[3]?.reason).toBeNull()
-    expect(states[4]?.reason).toEqual({
+    expect(states[1]?.reason).toEqual({ kind: 'connecting' })
+    expect(states[2]?.reason).toBeNull()
+    expect(states[3]?.reason).toEqual({
       kind: 'backoff',
       cause: 'transport-lost',
       retryAt: backoffAt + 250,
     })
-    expect(states[5]?.reason).toEqual({ kind: 'stopped', cause: 'manual' })
+    expect(states[4]?.reason).toEqual({ kind: 'stopped', cause: 'manual' })
     unsubscribe()
     // 取消后不再收到通知。
     connection.connect()
-    expect(states).toHaveLength(6)
+    expect(states).toHaveLength(5)
     connection.disconnect()
   })
 

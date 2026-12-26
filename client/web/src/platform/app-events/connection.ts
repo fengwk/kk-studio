@@ -19,7 +19,7 @@ type ApplicationEventConnectionBackoffCause =
   | 'server-restart'
 type ApplicationEventConnectionStopCause = 'manual' | 'protocol' | 'policy'
 type ApplicationEventConnectionReason =
-  | { kind: 'connecting'; transportOpen: boolean }
+  | { kind: 'connecting' }
   | { kind: 'version-changed'; reason: string }
   | { kind: 'backoff'; cause: ApplicationEventConnectionBackoffCause; retryAt: number }
   | { kind: 'stopped'; cause: ApplicationEventConnectionStopCause }
@@ -102,14 +102,13 @@ export class ApplicationEventConnection {
     const generation = ++this.generation
     this.closeNotified = false
     this.channelOpen = false
-    this.setState('connecting', { kind: 'connecting', transportOpen: false })
+    this.setState('connecting', { kind: 'connecting' })
     this.armHandshakeTimer()
     try {
       this.channel = this.channelFactory(this.url, {
         onOpen: () => {
           if (!this.isCurrent(generation)) return
           this.channelOpen = true
-          this.setState('connecting', { kind: 'connecting', transportOpen: true })
           this.onOpen?.()
         },
         onMessage: (message) => {

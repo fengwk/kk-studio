@@ -1,40 +1,48 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useMemo, type ReactNode } from 'react'
-import type { InteractionDTO } from '@/shared/api/generated/contracts'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+
+type RegisterApprovalCard = (toolInvocationId: string) => () => void
+
+const ApprovalReviewIdsContext = createContext<ReadonlySet<string> | null>(null)
+const ApprovalReviewRegisterContext = createContext<RegisterApprovalCard | null>(null)
 
 /**
  * 本 pane 内“审批卡作为冻结审查唯一展示位”的精确调用集合。
  *
- * 时间线工具卡只按**同一调用 ID** 是否在集合内决定是否让出 diff：审批卡分页未加载、
- * 首屏仍在读取、根控制区被隐藏，或该视图根本没有任何审批卡（子 Agent 只读面板、
- * 待处理收件箱是另一个页面）时集合为空，工具卡必须继续交出 diff。因此这里传的是
- * 真实渲染审批卡的调用 ID，而不是“审批区已打开”这类布尔值。
+ * 集合只统计当前挂载的审批卡，由卡片自身登记与撤销：审批卡未加载、所在面板未渲染
+ * 或已卸载时调用 ID 不在集合内，工具卡继续展示 diff。
  */
-const ApprovalReviewContext = createContext<ReadonlySet<string> | null>(null)
-
-export function ApprovalReviewProvider({
-  toolInvocationIds,
-  children,
-}: {
-  /** 当前实际渲染审批卡的调用 ID；问卷与环境等待不是审批位。 */
-  toolInvocationIds: readonly string[]
-  children: ReactNode
-}) {
-  const ids = useMemo(() => new Set(toolInvocationIds), [toolInvocationIds])
+export function ApprovalReviewProvider({ children }: { children: ReactNode }) {
+  const countsRef = useRef(new Map<string, number>())
+  const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set())
+  const register = useCallback<RegisterApprovalCard>((toolInvocationId) => {
+    const counts = countsRef.current
+    counts.set(toolInvocationId, (counts.get(toolInvocationId) ?? 0) + 1)
+    setIds(new Set(counts.keys()))
+    return () => {
+      const next = (counts.get(toolInvocationId) ?? 1) - 1
+      if (next <= 0) counts.delete(toolInvocationId)
+      else counts.set(toolInvocationId, next)
+      setIds(new Set(counts.keys()))
+    }
+  }, [])
   return (
-    <ApprovalReviewContext.Provider value={ids}>
-      {children}
-    </ApprovalReviewContext.Provider>
+    <ApprovalReviewRegisterContext.Provider value={register}>
+      <ApprovalReviewIdsContext.Provider value={ids}>
+        {children}
+      </ApprovalReviewIdsContext.Provider>
+    </ApprovalReviewRegisterContext.Provider>
   )
+}
+
+/** 审批卡在挂载期间把自身调用 ID 登记为审查位，卸载时撤销。 */
+export function useRegisterApprovalReview(toolInvocationId: string): void {
+  const register = useContext(ApprovalReviewRegisterContext)
+  useEffect(() => register?.(toolInvocationId), [register, toolInvocationId])
 }
 
 /** 该调用是否已在同一 pane 的审批卡里展示；没有 Provider 时永远为否。 */
 export function useApprovalReviewVisibleElsewhere(toolInvocationId: string | undefined): boolean {
-  const ids = useContext(ApprovalReviewContext)
+  const ids = useContext(ApprovalReviewIdsContext)
   return ids != null && toolInvocationId != null && ids.has(toolInvocationId)
-}
-
-/** 交互条目里真正会渲染审批卡的调用：环境等待是聚合项，问卷渲染的是问卷卡。 */
-export function visibleApprovalInvocationIds(items: readonly InteractionDTO[]): string[] {
-  return items.flatMap((item) => (item.type === 'APPROVAL' ? [item.toolInvocationId] : []))
 }

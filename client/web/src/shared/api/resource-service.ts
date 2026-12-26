@@ -9,7 +9,6 @@ export interface SessionBlobUrls {
   original: string
   preview: string | null
   mediaType: string
-  sizeBytes: string | null
 }
 
 /** Fetch a session-held resource through the authenticated same-origin stream. */
@@ -55,27 +54,22 @@ export function getSessionBlobPreviewUrl(
   )
 }
 
-/** Resolve signed original and optional preview URLs for a session-held blob. */
+/** Resolve signed original and optional preview URLs for a session-held blob; rejects when the original fails. */
 export async function resolveSessionBlobUrls(
   sessionId: string,
   blobId: string,
   options?: SessionResourceRequestOptions,
-): Promise<SessionBlobUrls | null> {
+): Promise<SessionBlobUrls> {
   const [original, preview] = await Promise.all([
-    getSessionBlobDownloadUrl(sessionId, blobId, options).catch(() => null),
+    getSessionBlobDownloadUrl(sessionId, blobId, options),
     getSessionBlobPreviewUrl(sessionId, blobId, options).catch(() => null),
   ])
-  if (
-    original == null
-    || !original.url.trim()
-    || !original.mediaType?.trim()
-  ) {
-    return null
+  if (!original.url.trim() || !original.mediaType?.trim()) {
+    throw new Error('session blob download URL is incomplete')
   }
   return {
     original: original.url,
     preview: preview?.url?.trim() || null,
     mediaType: original.mediaType,
-    sizeBytes: original.sizeBytes,
   }
 }

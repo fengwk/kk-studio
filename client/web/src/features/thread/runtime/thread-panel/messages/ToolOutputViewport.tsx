@@ -9,12 +9,10 @@ import type { ReactNode } from 'react'
 export function ToolOutputViewport({
   children,
   className = '',
-  ariaLabel,
   bounded,
 }: {
   children: ReactNode
   className?: string
-  ariaLabel?: string
   /** 仅审批卡片等交互区开启有界滚动；对话记录必须为 false。 */
   bounded: boolean
 }) {
@@ -27,7 +25,6 @@ export function ToolOutputViewport({
         className,
       ].filter(Boolean).join(' ')}
       tabIndex={bounded ? 0 : undefined}
-      aria-label={ariaLabel}
     >
       {children}
     </pre>

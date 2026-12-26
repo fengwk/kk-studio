@@ -357,7 +357,7 @@ function RootPane({
         closeDebug()
       }
     }}>
-      <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered && driver !== 'local'}>
+      <RootInteractionsProvider rootThreadId={threadId}>
         <EntryCutContext.Provider value={forkPlacement ? {
           branch: turnEndEntryId => setBranchCut({ turnEndEntryId }), fork: startFork,
         } : null}>

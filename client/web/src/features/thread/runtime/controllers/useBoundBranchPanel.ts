@@ -53,10 +53,9 @@ function errorMessage(error: unknown): string {
 /**
  * 绑定 Thread 面板的共享编排：
  *
-  * - `buildBatchRef` 转发 + `useAgentThreadController` 的循环桥接
- *   （submit handler 事件驱动地读取最新 batch 构建器）；
+  * - `buildBatch` 直接传给 `useAgentThreadController` 并返回给调用方；
  * - branch base/draft 从 snapshot 初始化、thread 重绑重置；
-  * - 通过 `buildMessageBatchPlan` 构建原子 thread command batch；
+ * - 通过 `buildMessageBatchPlan` 构建原子 thread command batch；
  * - Agent 与模型覆盖仅在本地编辑；覆盖随持久化发送请求移交，不写 Agent 配置；
  * - YOLO 走单字段策略控制面：写请求串行并合并快速连点（latest wins），
  *   重绑时以 generation 使旧 Thread 的迟到响应/错误整体失效。

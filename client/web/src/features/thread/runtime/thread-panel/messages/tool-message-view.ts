@@ -21,7 +21,6 @@ export function canonicalTool(message: ToolDialogueMessage, result?: ToolDialogu
   }
 }
 
-type ToolVisualState = 'pending' | 'success' | 'error'
 type ToolExecutionState =
   | 'preparing' | 'queued' | 'environment' | 'approval' | 'input'
   | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
@@ -55,7 +54,6 @@ export interface ToolMessageView {
   callMessage?: ToolDialogueMessage
   resultMessage?: ToolDialogueMessage
   preview: ToolCallPreview | null
-  visualState: ToolVisualState
   executionState: ToolExecutionState
   /** 结果的有序内容：durable result 优先，否则退回瞬态 partial。 */
   contents: ToolContent[]
@@ -183,7 +181,6 @@ export function buildToolMessageView({
     callMessage,
     resultMessage,
     preview: renderedPreview,
-    visualState: facts.visualState,
     executionState,
     contents,
     errorText: facts.errorText,
@@ -216,7 +213,6 @@ function toolErrorFacts({
 }): {
   errorText?: string
   hasError: boolean
-  visualState: ToolVisualState
 } {
   const callMessage = message.phase === 'call' ? message : undefined
   const resultMessage = result ?? (message.phase === 'result' ? message : undefined)
@@ -230,7 +226,6 @@ function toolErrorFacts({
   return {
     errorText,
     hasError,
-    visualState: toolVisualState(callMessage, resultMessage, hasError),
   }
 }
 
@@ -249,23 +244,4 @@ function resolveErrorText(
   }
   const partialError = callMessage?.partialErrorText ?? message.partialErrorText
   return partialError?.trim() ? partialError : undefined
-}
-
-function toolVisualState(
-  callMessage: ToolDialogueMessage | undefined,
-  resultMessage: ToolDialogueMessage | undefined,
-  hasError: boolean,
-): ToolVisualState {
-  if (hasError) {
-    return 'error'
-  }
-  if (callMessage?.invocationStatus != null) {
-    return callMessage.invocationStatus === 'SUCCEEDED' ? 'success' : 'pending'
-  }
-  const source = resultMessage ?? callMessage
-  if (source == null || source.status === 'streaming') {
-    return 'pending'
-  }
-  // 只有终态结果能判定成功；durable call 的 done 只代表参数已就绪。
-  return resultMessage == null ? 'pending' : 'success'
 }
