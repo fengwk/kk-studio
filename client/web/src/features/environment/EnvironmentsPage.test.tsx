@@ -281,7 +281,6 @@ describe('EnvironmentsPage', () => {
     // 同一信息行在兄弟卡片间共用同一标签；有版本记录的卡片与从未上报的卡片不改写行名。
     expect(screen.getAllByText('Daemon 版本')).toHaveLength(5)
     expect(screen.queryByText('上次 Daemon 版本')).toBeNull()
-    expect(screen.queryByText('当前 Daemon 版本')).toBeNull()
     expect(screen.getByText('1.2.3')).toBeInTheDocument()
     expect(screen.getByText('development')).toBeInTheDocument()
     expect(screen.getByText('0.9.0')).toBeInTheDocument()
@@ -306,7 +305,6 @@ describe('EnvironmentsPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 1 }).closest('header')).toContainElement(screen.getByRole('button', { name: '新建环境' }))
     })
-    expect(screen.queryByText('当前没有 Environment')).not.toBeInTheDocument()
     // 空列表不是“没有匹配”：搜索框存在也不渲染无匹配空态。
     expect(screen.queryByText('暂无匹配环境')).not.toBeInTheDocument()
   })
@@ -422,6 +420,7 @@ describe('EnvironmentsPage', () => {
         ready: false,
       }),
     )
+    vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-code-1', expiresAt: Date.now() + 1_800_000 })
     const clipboard = installClipboard()
     const { queryClient } = renderPage()
 
@@ -429,6 +428,13 @@ describe('EnvironmentsPage', () => {
     const form = await screen.findByRole('dialog', { name: '新建环境' })
     await user.type(within(form).getByRole('textbox', { name: /环境名称/ }), 'new-env')
     await user.type(within(form).getByRole('textbox', { name: '备注' }), 'fresh card')
+    await user.click(within(form).getByRole('button', { name: '添加 MCP 服务器' }))
+    const server = within(form).getByRole('group', { name: 'MCP 服务器 1' })
+    await user.type(within(server).getByLabelText('名称'), 'local')
+    await user.type(within(server).getByLabelText('启动命令'), 'npx server')
+    await user.click(within(server).getByRole('button', { name: '添加环境变量' }))
+    await user.type(within(server).getByLabelText('键名'), 'TOKEN')
+    await user.type(within(server).getByLabelText('新凭据值'), 'secret-token-12345')
     await user.click(within(form).getByRole('button', { name: '创建' }))
 
     expect(environmentService.createEnvironment).toHaveBeenCalledWith({
@@ -439,13 +445,33 @@ describe('EnvironmentsPage', () => {
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         lsp: null,
         proxyUrl: null,
+        mcpServers: {
+          local: {
+            type: 'stdio',
+            command: 'npx',
+            args: ['server'],
+            cwd: null,
+            enabled: true,
+            description: null,
+            timeoutSeconds: null,
+            includeTools: [],
+            excludeTools: [],
+          },
+        },
       },
+      mcpSecretPatch: { local: { env: { TOKEN: { operation: 'SET', value: 'secret-token-12345' } } } },
     })
-    expect(await screen.findByRole('dialog', { name: '安装 / 覆盖' })).toBeInTheDocument()
+    const installDialog = await screen.findByRole('dialog', { name: '安装 / 覆盖' })
     expect(screen.queryByRole('dialog', { name: '新建环境' })).toBeNull()
-    expect(screen.queryByText('secret-token-12345')).not.toBeInTheDocument()
-    expect(clipboard.writeText).not.toHaveBeenCalled()
+    // 绑定码只在用户复制安装命令时签发。
     expect(environmentService.createBindCode).not.toHaveBeenCalled()
+    expect(clipboard.writeText).not.toHaveBeenCalled()
+    await user.click(within(installDialog).getByRole('button', { name: '复制安装命令' }))
+    const commandBox = await within(installDialog).findByRole('textbox', { name: '安装命令' })
+    expect((commandBox as HTMLTextAreaElement).value).toContain('bind-code-1')
+    expect(installDialog.textContent).not.toContain('secret-token-12345')
+    expect((commandBox as HTMLTextAreaElement).value).not.toContain('secret-token-12345')
+    expect(environmentService.createBindCode).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(queryClient.getMutationCache().getAll().map(mutation => mutation.state.data))).not.toContain('secret-token-12345')
   })
 
@@ -1116,9 +1142,6 @@ describe('EnvironmentsPage', () => {
     const createButton = await screen.findByRole('button', { name: '新建环境' })
     expect(screen.getByRole('heading', { level: 1 }).closest('header')).toContainElement(createButton)
     expect(screen.getAllByRole('button', { name: '新建环境' })).toHaveLength(1)
-
-    // 验证列表真正为空时不渲染多余的 StateBlock 文本
-    expect(screen.queryByText('当前没有 Environment')).not.toBeInTheDocument()
   })
 
   /**

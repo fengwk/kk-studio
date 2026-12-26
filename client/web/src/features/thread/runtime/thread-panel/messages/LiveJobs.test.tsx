@@ -19,9 +19,9 @@ it('does not repeat already loaded dispatch cards', () => {
 it('counts and renders only unanchored jobs in a mixed history window', () => {
   render(<JobViewsContext.Provider value={{ jobs: [job, { ...job, jobId: 'missing', title: 'Missing' }], byToolCall: new Map([['call', { ...job, endedAt: null, report: null, error: null }]]), anchoredReceipts: new Set(), receiptTargets: new Map() }}><LiveJobs /></JobViewsContext.Provider>)
   expect(screen.getByText('后台任务（1）')).toBeInTheDocument()
-  expect(screen.queryByTitle('$ Build · Build · 运行中')).not.toBeInTheDocument()
   fireEvent.click(screen.getByText('后台任务（1）'))
   // 没有派发命令可用时标题即命令位，不重复显示。
   expect(screen.getByText('$ Missing')).toBeVisible()
   expect(screen.getAllByText(/Missing/)).toHaveLength(1)
+  expect(screen.queryByText(/Build/)).not.toBeInTheDocument()
 })

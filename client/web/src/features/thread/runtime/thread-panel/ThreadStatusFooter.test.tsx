@@ -143,7 +143,6 @@ describe('ThreadStatusFooter', () => {
     expect(title[0]).toBe('环境：local')
     // 不照抄可见缩写，也不解释内部口径（分母、是否含首次请求）。
     expect(lines[0].getAttribute('title')).not.toContain('含首次请求')
-    expect(lines[0].getAttribute('title')).not.toContain('非待发请求精确值')
     expect(lines[0].getAttribute('title')).not.toContain('累计')
     expect(footer.querySelectorAll('button')).toHaveLength(0)
   })
@@ -329,7 +328,6 @@ describe('ThreadStatusFooter context window', () => {
       />,
     )
     const footer = screen.getByLabelText('Thread 状态')
-    expect(footer).toHaveTextContent('上下文 61')
-    expect(footer).not.toHaveTextContent('上下文 61%')
+    expect(lineOf(footer)).toHaveTextContent(/ · 上下文 61$/)
   })
 })

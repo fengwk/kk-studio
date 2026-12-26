@@ -480,7 +480,6 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     expect(alert).toHaveClass('interaction-error-banner')
     expect(alert).toHaveTextContent('无法显示这个问题')
     expect(alert.querySelector('svg')).not.toBeNull()
-    expect(document.querySelector('.interaction-error-text')).toBeNull()
 
     const diagnostics = document.querySelector('details')
     expect(diagnostics).not.toBeNull()

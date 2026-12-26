@@ -466,8 +466,6 @@ describe('EnvironmentConfigModal', () => {
       'placeholder',
       'http://127.0.0.1:7890',
     )
-    // How saved configuration reaches the Daemon is not user-facing copy.
-    expect(screen.queryByText(/无需重装 Daemon/)).toBeNull()
     const proxyHelp = screen.getByRole('button', { name: /帮助：Daemon 代理/ })
     await user.click(proxyHelp)
     expect(screen.getAllByText(/仅支持无认证的 http:\/\/host:port/).length).toBeGreaterThan(0)

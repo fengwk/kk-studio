@@ -138,9 +138,9 @@ it('显示同文件后续审批数量并本地化单复数文案', () => {
     .toBeInTheDocument()
 })
 
-it('审批参数逐字段可读；默认审批原因隐藏且拒绝输入有双语标签', () => {
+it('审批参数逐字段可读；不展示审批原因，拒绝输入有双语标签', () => {
   const { rerender } = render(<ApprovalCard {...props} />, { wrapper })
-  expect(screen.queryByText('权限规则要求审批')).not.toBeInTheDocument()
+  expect(screen.queryByText(props.approval.reason)).not.toBeInTheDocument()
   expect(screen.getByText('命令')).toBeInTheDocument()
   expect(document.querySelector('pre.is-command')?.textContent).toBe('pwd\nls -la')
   expect(screen.getByText('/srv/完整目录')).toBeInTheDocument()

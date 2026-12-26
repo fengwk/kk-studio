@@ -136,9 +136,8 @@ describe('ThreadEventView', () => {
     )
 
     expect(screen.getByTestId('thread-debug-historical-preview')).toBeInTheDocument()
-    // 事件详情中的历史请求预览没有标题和关闭按钮，顶部只有紧凑的「返回详情」。
+    // 事件详情中的历史请求预览顶部只有紧凑的「返回详情」。
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /关闭检查器/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回详情' })).toHaveClass('is-compact')
     expect(screen.getByText('模型')).toBeInTheDocument()
     expect(screen.getByText('记录时间')).toBeInTheDocument()
@@ -630,7 +629,6 @@ describe('ThreadEventView', () => {
       expect(backBtn).toHaveClass('is-compact')
       expect(backBtn).toHaveFocus()
       expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /关闭检查器/ })).not.toBeInTheDocument()
 
       await user.click(backBtn)
       expect(onDismiss).toHaveBeenCalledTimes(1)

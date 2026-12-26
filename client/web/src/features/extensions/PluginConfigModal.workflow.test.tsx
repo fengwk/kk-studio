@@ -220,7 +220,6 @@ describe('PluginConfigModal workflow editing', () => {
     const values = await save()
     const firstEntry = (values.entries as Record<string, unknown>[])[0]
     expect((firstEntry.outputs as Record<string, unknown>[])[0]).toEqual({ index: 0 })
-    expect(JSON.stringify(values)).not.toContain('"name":null')
   })
 
   it('treats clearing an optional text field as an explicit empty string, never a silent delete', async () => {

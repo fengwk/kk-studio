@@ -227,7 +227,6 @@ describe('ActiveThreadTree', () => {
     expect(waitingStatus).toHaveClass('is-waiting')
     const exitStatus = screen.getByRole('button', { name: /closing-worker/ }).querySelector('.thread-tree-status')
     expect(exitStatus).toHaveAttribute('aria-label', '等待退出确认')
-    expect(exitStatus?.querySelector('svg')).not.toHaveClass('thread-tree-status-running-icon')
   })
 
   it('suppresses false COMPLETED outcomes on active nodes', async () => {

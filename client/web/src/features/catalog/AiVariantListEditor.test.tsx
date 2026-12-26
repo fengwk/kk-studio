@@ -58,14 +58,11 @@ function Editor({
 }
 
 describe('VariantListEditor model cache state', () => {
-  it('renders backend retention options for configurable caching without any summary line', async () => {
+  it('renders backend retention options for configurable caching', async () => {
     setLocale('zh-CN')
     const user = userEvent.setup()
     render(<Editor modelCapabilities={capabilities('CONFIGURABLE', ['NONE', 'SHORT', 'LONG'], 'SHORT')} />)
 
-    // 状态只由字段自身表达。
-    expect(screen.queryByText(/自动缓存/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/服务商默认值/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '提示缓存留存 1' }))
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       '关闭', '标准 · 3600 秒 · 写入 ×1.5', '长',

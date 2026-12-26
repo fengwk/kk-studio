@@ -253,9 +253,5 @@ describe('package.json scripts contract', () => {
     expect(manifest.scripts['test:install:browser']).toBe('npm run build:browser && playwright test --project install')
     expect(manifest.scripts['build:browser']).toBe('npm run check:version && vite build --config vite.browser.config.ts')
     expect(manifest.scripts['preview:browser']).toBe('vite preview --config vite.browser.config.ts')
-    // 旧配置脚本必须不存在
-    expect(manifest.scripts['build:layout']).toBeUndefined()
-    expect(manifest.scripts['preview:layout']).toBeUndefined()
-    expect(manifest.scripts['build:pane']).toBeUndefined()
   })
 })

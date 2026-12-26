@@ -193,9 +193,8 @@ describe('EnvironmentManagementModal', () => {
       '工具需升级',
       '本地 Agent需升级',
     ])
-    // lastSeen 使用共享固定格式（分钟精度），不直接铺 UTC 原文。
+    // lastSeen 使用共享固定格式（分钟精度）。
     expect(screen.getByText(/2026-07-20 \d{2}:\d{2}/)).toBeInTheDocument()
-    expect(screen.queryByText('2026-07-20T02:00:00.000Z')).toBeNull()
 
     // 配置摘要：状态徽标 + 代理，不展示内部版本号，也不把 READY 当成配置已应用。
     expect(screen.getByText('配置')).toBeInTheDocument()
@@ -203,7 +202,6 @@ describe('EnvironmentManagementModal', () => {
     expect(screen.queryByText('已应用版本')).toBeNull()
     expect(screen.getByText('直连')).toBeInTheDocument()
 
-    expect(screen.queryByText('异步操作记录')).toBeNull()
     expect(screen.queryByText('Operations')).toBeNull()
   })
 

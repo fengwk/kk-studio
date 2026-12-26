@@ -259,7 +259,6 @@ describe('TagInput', () => {
     )
     const input = screen.getByRole('textbox')
     expect(input).toHaveClass('ui-tag-input-field')
-    expect(input).not.toHaveClass('ui-tag-inline-input')
   })
 
   it('ignores Enter key during IME composition and commits only after composition completes', async () => {

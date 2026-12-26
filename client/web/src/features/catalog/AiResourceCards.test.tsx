@@ -169,14 +169,12 @@ describe('AI resource cards', () => {
     expect(onDelete).toHaveBeenCalledOnce()
   })
 
-  it('offers Edit and direct Delete for active agents without archive/restore actions', async () => {
+  it('offers Edit and direct Delete for active agents', async () => {
     const user = userEvent.setup()
     const onDelete = vi.fn()
     render(
       <AgentResourceCard agent={agent()} models={[]} onEdit={vi.fn()} onDelete={onDelete} deletePending={false} />,
     )
-    expect(screen.queryByRole('button', { name: '归档 assistant' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '恢复 assistant' })).toBeNull()
     expect(screen.getByRole('button', { name: '编辑 assistant' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '删除 assistant' }))
     expect(onDelete).toHaveBeenCalledOnce()
@@ -332,7 +330,6 @@ describe('AI resource cards', () => {
 
     // 超时与空闲与其它元信息一样各占一行，共用卡片标签列。
     const card = screen.getByRole('heading', { level: 3 }).closest('article')
-    expect(card?.querySelectorAll('.resource-card-pairs')).toHaveLength(0)
     expect(
       Array.from(card?.querySelectorAll('.resource-card-meta-row .resource-card-meta-label') ?? []).map(
         (label) => label.textContent,

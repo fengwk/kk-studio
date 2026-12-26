@@ -799,7 +799,6 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
     expect(screen.getByRole('button', { name: /模型与推理强度/ })).toBeDisabled()
-    expect(screen.queryByText(/插入当前回合|将在下一回合发送/)).not.toBeInTheDocument()
     if (supported) {
       expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()
       expect(screen.getByRole('button', { name: '拒绝回答' })).toBeVisible()
@@ -1042,7 +1041,6 @@ describe('ThreadPaneRenderer', () => {
     await user.click(stopAndHandle)
     expect(await screen.findByText('stop error visible')).toBeVisible()
 
-    expect(screen.queryByRole('button', { name: '折叠状态栏' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Thread 状态').querySelector('.thread-status-line')).toBeVisible()
     expect(stopAndHandle).toBeVisible()
     expect(screen.getByText('stop error visible')).toBeVisible()

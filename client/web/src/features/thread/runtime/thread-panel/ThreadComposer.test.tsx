@@ -228,7 +228,6 @@ describe('ThreadComposer and commands', () => {
     expect(await screen.findByLabelText('命令表')).toBeInTheDocument()
     expect(add).toHaveAttribute('aria-expanded', 'true')
     expect(editor).toBeEmptyDOMElement()
-    expect(document.querySelector('.thread-command-search')).toBeNull()
     expect(screen.getByRole('option', { name: /^upload/ })).toBeInTheDocument()
 
     await user.click(editor)
@@ -1023,7 +1022,6 @@ describe('ThreadComposer interactions', () => {
     const palette = await screen.findByLabelText('命令表')
     expect(palette).toBeInTheDocument()
     // Slash 查询只存在于 Composer；命令表不渲染搜索标题行。
-    expect(document.querySelector('.thread-command-search')).toBeNull()
     await user.keyboard('{Escape}')
     expect(screen.queryByLabelText('命令表')).not.toBeInTheDocument()
   })

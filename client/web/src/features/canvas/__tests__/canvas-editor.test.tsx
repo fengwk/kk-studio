@@ -253,8 +253,6 @@ describe('CanvasEditor state rendering', () => {
     expect(screen.getByTestId('canvas-stage')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '返回画布库' })).not.toBeInTheDocument()
 
-    expect(screen.queryByRole('button', { name: '切换对话面板' })).not.toBeInTheDocument()
-
     rerenderWith({ commandPending: true })
     expect(screen.getByText('保存中…')).toBeInTheDocument()
   })

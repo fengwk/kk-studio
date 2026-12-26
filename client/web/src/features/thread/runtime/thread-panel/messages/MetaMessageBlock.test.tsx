@@ -83,8 +83,7 @@ describe('MetaMessageBlock', () => {
     expect(requestBranch).toHaveBeenCalledWith('turn-end-id')
   })
 
-  // 意图：无用量占位是本地化文案，不得回落到孤立符号或英文原样。
-  it('localizes the no-usage placeholder', () => {
+  it('omits the usage readout when turn usage is absent in both locales', () => {
     const message: MetaDialogueMessage = {
       id: 'meta-msg-locale',
       role: 'meta',
@@ -96,12 +95,12 @@ describe('MetaMessageBlock', () => {
     }
 
     setLocale('en-US')
-    const { unmount } = render(<MetaMessageBlock message={message} />)
-    expect(screen.queryByText('No usage')).not.toBeInTheDocument()
-    unmount()
+    const first = render(<MetaMessageBlock message={message} />)
+    expect(first.container.querySelector('.thread-meta-text')?.textContent).toBe('')
+    first.unmount()
 
     setLocale('zh-CN')
-    render(<MetaMessageBlock message={message} />)
-    expect(screen.queryByText('无用量')).not.toBeInTheDocument()
+    const second = render(<MetaMessageBlock message={message} />)
+    expect(second.container.querySelector('.thread-meta-text')?.textContent).toBe('')
   })
 })

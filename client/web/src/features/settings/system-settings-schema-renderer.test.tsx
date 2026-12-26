@@ -186,7 +186,7 @@ describe('system settings schema renderer', () => {
     expect(paths![0]).toBe('aiRuntime.retryMaxRetries')
   })
 
-  it('does not render the section description on the pane', () => {
+  it('renders group cards without section descriptions on the pane', () => {
     const schema = makeSettingsSchema()
     const draft = settingsSectionsToDraft(makeSettingsDto())
     const section = renderSection(schema, 'aiRuntime')
@@ -194,7 +194,9 @@ describe('system settings schema renderer', () => {
       <SystemSettingsSchemaRenderer schema={{ sections: [section] }} draft={draft} onChange={() => {}} />,
     )
     const sectionElement = container.querySelector<HTMLElement>('[data-settings-section="aiRuntime"]')!
-    expect(within(sectionElement).queryByText('共享调用重试、压缩回退与子 Agent 预算。')).toBeNull()
+    expect(Array.from(sectionElement.querySelectorAll('h2'), (el) => el.textContent)).toEqual([
+      '调用重试', 'HTTP 错误策略', '上下文压缩', '子 Agent 预算',
+    ])
   })
 
   it('renders hints as already-translated text without double translation', () => {
