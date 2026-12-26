@@ -77,7 +77,6 @@ const samplePlugin: PluginDTO = {
   appliedVersion: '3',
   connectionCheckSupported: false,
   pluginToolNames: ['search'],
-  canvasFunctionNames: [],
   applicationError: null,
 }
 

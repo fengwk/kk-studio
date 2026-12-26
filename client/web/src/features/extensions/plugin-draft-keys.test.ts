@@ -14,7 +14,7 @@ describe('plugin draft keys', () => {
     expect(isDraftKeyUnderPath(key(['prompt']), ['prompt'])).toBe(true)
     expect(isDraftKeyUnderPath(key(['prompt', 'nested']), ['prompt'])).toBe(true)
     expect(isDraftKeyUnderPath(key(['entries', 0, 'slot']), ['entries'])).toBe(true)
-    expect(isDraftKeyUnderPath(key(['mediaBindings', 0]), ['entries'])).toBe(false)
+    expect(isDraftKeyUnderPath(key(['groups', 0]), ['entries'])).toBe(false)
     // 空路径表示整棵表单。
     expect(isDraftKeyUnderPath(key(['anything']), [])).toBe(true)
     // 数字段必须严格相等，'0' 与 0 不是同一段。

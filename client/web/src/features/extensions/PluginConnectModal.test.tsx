@@ -48,7 +48,6 @@ const plugin: PluginDTO = {
   appliedVersion: '1',
   connectionCheckSupported: false,
   pluginToolNames: [],
-  canvasFunctionNames: [],
   applicationError: null,
 }
 

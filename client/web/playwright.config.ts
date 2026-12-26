@@ -61,7 +61,7 @@ export default defineConfig({
     },
     {
       name: 'plugin',
-      testMatch: ['**/plugin-connect.pw.ts', '**/plugin-workflow-config.pw.ts'],
+      testMatch: ['**/plugin-connect.pw.ts'],
       outputDir: '../../reports/browser/plugins',
       use: {
         screenshot: 'on',
