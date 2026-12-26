@@ -34,11 +34,10 @@ func TestUpload_FailedCommitIsTerminal(t *testing.T) {
 	putCount := 0
 	uploader := &ResourceUploader{
 		Control: control,
-		Client: &http.Client{Transport: uploadRoundTripper(func(*http.Request) (*http.Response, error) {
+		Network: uploadTestNetwork(func(*http.Request) (*http.Response, error) {
 			putCount++
 			return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-		})},
-		RetryBackoff: time.Millisecond,
+		}),
 	}
 	_, err := uploader.Upload(context.Background(), specInvocationID, uploadContent())
 	var uploadErr *runtimeapi.ResourceUploadError
@@ -90,7 +89,7 @@ func TestUpload_AbortedTicketWait(t *testing.T) {
 			return nil, nil
 		},
 	}
-	uploader := &ResourceUploader{Control: control, TicketWait: time.Second, RetryBackoff: time.Millisecond}
+	uploader := &ResourceUploader{Control: control}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -135,47 +134,6 @@ func TestUpload_AlreadyCancelledDoesNotRequestTicket(t *testing.T) {
 	}
 }
 
-// Verifies zero-valued timing options select the Go defaults.
-func TestUpload_ZeroTimingOptionsUseDefaults(t *testing.T) {
-	ticketWait, retryBackoff, err := (&ResourceUploader{}).retryOptions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ticketWait != 30*time.Second || retryBackoff != 200*time.Millisecond {
-		t.Fatalf("default timings = %s / %s", ticketWait, retryBackoff)
-	}
-}
-
-// Verifies a timed-out request retries with the original transfer ID.
-func TestUpload_TicketTimeoutRetriesTransfer(t *testing.T) {
-	var transferIDs []string
-	requestCount := 0
-	control := uploadExchangeStub{
-		request: func(ctx context.Context, _ string, request *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
-			requestCount++
-			transferIDs = append(transferIDs, request.GetTransferId())
-			if requestCount == 1 {
-				<-ctx.Done()
-				return nil, ctx.Err()
-			}
-			return uploadTicket(request.GetTransferId(), protocol.TicketState_TICKET_READY, testUploadID), nil
-		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
-			t.Fatal("READY request ticket needed no commit")
-			return nil, nil
-		},
-	}
-	uploader := &ResourceUploader{Control: control, TicketWait: 10 * time.Millisecond, RetryBackoff: time.Millisecond}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if _, err := uploader.Upload(ctx, specInvocationID, uploadContent()); err != nil {
-		t.Fatal(err)
-	}
-	if requestCount != 2 || len(transferIDs) != 2 || transferIDs[0] == "" || transferIDs[0] != transferIDs[1] {
-		t.Fatalf("request count=%d transfer IDs=%v", requestCount, transferIDs)
-	}
-}
-
 // Verifies a pending commit is retried without repeating the PUT.
 func TestUpload_PendingCommitRetriesWithoutPut(t *testing.T) {
 	requestCount, commitCount, putCount := 0, 0, 0
@@ -197,11 +155,10 @@ func TestUpload_PendingCommitRetriesWithoutPut(t *testing.T) {
 	}
 	uploader := &ResourceUploader{
 		Control: control,
-		Client: &http.Client{Transport: uploadRoundTripper(func(*http.Request) (*http.Response, error) {
+		Network: uploadTestNetwork(func(*http.Request) (*http.Response, error) {
 			putCount++
 			return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-		})},
-		RetryBackoff: time.Millisecond,
+		}),
 	}
 	if _, err := uploader.Upload(context.Background(), specInvocationID, uploadContent()); err != nil {
 		t.Fatal(err)

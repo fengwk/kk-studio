@@ -119,8 +119,11 @@ func (r *Runtime) registerResourceRequest(ctx context.Context, active *activeCon
 	if active == nil || r.connection != active {
 		return nil, errControlDisconnected
 	}
-	if err := r.gate.RequireReady(); err != nil {
-		return nil, err
+	if !r.bound {
+		return nil, errUnbound
+	}
+	if !r.ready {
+		return nil, errNotReady
 	}
 	owner, exists := r.journal.Get(key.invocationID)
 	if !exists || owner.CapabilityID == "" {

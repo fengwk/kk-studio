@@ -306,7 +306,18 @@ func TestClient_HandshakeDefinitionAndStop(t *testing.T) {
 	if !client.Supports("textDocument/definition") {
 		t.Fatal("definition capability not retained")
 	}
-	pos, err := client.Position(file, 1, 3)
+	if err = client.Sync(file); err != nil {
+		t.Fatal(err)
+	}
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.mu.RLock()
+	doc := client.documents[abs]
+	encoding := client.positionEncoding
+	client.mu.RUnlock()
+	pos, err := documentPosition(doc.text, 1, 3, encoding)
 	if err != nil {
 		t.Fatal(err)
 	}

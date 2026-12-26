@@ -108,7 +108,7 @@ class SessionRevisionTest {
         assertEquals(0, session.open("events", 1, EMPTY).id());
       }
       assertEquals(
-          REFUSED_STREAM,
+          TOO_MANY_STREAMS,
           assertThrows(MuxException.class, () -> session.open("events", 1, EMPTY)).code());
       first.close();
       assertEquals(0, session.open("events", 1, EMPTY).id());

@@ -470,7 +470,7 @@ func TestFileChangedRefreshesMatchingManagedView(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	response, cancelHost := openTestBridgeStream(t, bridge, opened.GetViewId(), opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	response, cancelHost := openTestBridgeStream(t, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 	defer cancelHost()
 	defer response.Body.Close()
 	reader := bufio.NewReader(response.Body)
@@ -541,7 +541,7 @@ func TestLeaseExpirySnapshotsDirtyView(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{{"path": filepath.Join(root, "draft.txt"), "text": "unsaved"}}, "complete": true}})
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{{"path": filepath.Join(root, "draft.txt"), "text": "unsaved"}}, "complete": true}})
 	defer cancelHost()
 	scheduler.Advance(viewLeaseDuration)
 	if service.GetViewState(opened.GetViewId()) != nil || manager.closeCalls != 1 {
@@ -629,7 +629,7 @@ func TestLeaseRenewalFreshGrant(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{}, "omitted": 0, "complete": true}})
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{}, "omitted": 0, "complete": true}})
 	defer cancelHost()
 	scheduler.Advance(300 * time.Second)
 	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
@@ -664,7 +664,7 @@ func TestLeaseExpiryBoundary(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{}, "omitted": 0, "complete": true}})
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{}, "omitted": 0, "complete": true}})
 	defer cancelHost()
 	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
 	scheduler.Advance(599 * time.Second)
@@ -1180,7 +1180,7 @@ func TestRetryCloseAfterManagerCleanupFailure(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root)
+	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetViewId(), root)
 	defer cancelHost()
 	closeCommand := viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, opened, false)
 	failed := service.HandleCommand(context.Background(), closeCommand)
@@ -1221,7 +1221,7 @@ func TestIdleStopBoundary(t *testing.T) {
 	if manager.stopCalls != 0 || service.idleTimer != nil {
 		t.Fatalf("idle stop was armed with an open view: stops=%d timer=%v", manager.stopCalls, service.idleTimer)
 	}
-	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root)
+	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetViewId(), root)
 	defer cancelHost()
 	closed := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, opened, false))
 	if !closed.GetOk() {
@@ -1270,7 +1270,7 @@ func TestIdleStopWaitsForFinalStreamRelease(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root)
+	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetViewId(), root)
 	defer cancelHost()
 	upstream, err := service.ResolveView(context.Background(), transport.ViewRequest{
 		ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/",
@@ -1337,7 +1337,7 @@ func TestUpdateAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	upstream.Release()
-	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root)
+	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetViewId(), root)
 	defer cancelHost()
 	closed := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, opened, false))
 	if !closed.GetOk() || !service.CanStartUpdate() {
@@ -1508,11 +1508,11 @@ func TestViewRebindCancelsStreamContext(t *testing.T) {
 	plainUpstream.Release()
 }
 
-func startBridgeReplyHost(t *testing.T, bridge *Bridge, workspace, viewID, directory string) (*http.Response, context.CancelFunc) {
-	return startBridgeReplyHostWith(t, bridge, workspace, viewID, directory, nil)
+func startBridgeReplyHost(t *testing.T, bridge *Bridge, viewID, directory string) (*http.Response, context.CancelFunc) {
+	return startBridgeReplyHostWith(t, bridge, viewID, directory, nil)
 }
 
-func startBridgeReplyHostWith(t *testing.T, bridge *Bridge, workspace, viewID, directory string, overrides map[string]map[string]any) (*http.Response, context.CancelFunc) {
+func startBridgeReplyHostWith(t *testing.T, bridge *Bridge, viewID, directory string, overrides map[string]map[string]any) (*http.Response, context.CancelFunc) {
 	t.Helper()
 	folder := ""
 	if directory != "" {
@@ -1524,7 +1524,7 @@ func startBridgeReplyHostWith(t *testing.T, bridge *Bridge, workspace, viewID, d
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	response, reader := openManualBridgeStream(t, ctx, bridge, workspace, hostID, folder)
+	response, reader := openManualBridgeStream(t, ctx, bridge, viewID, hostID, folder)
 	bridge.mu.Lock()
 	view := bridge.views[viewID]
 	epoch := int64(0)
@@ -1532,11 +1532,6 @@ func startBridgeReplyHostWith(t *testing.T, bridge *Bridge, workspace, viewID, d
 		epoch = view.epoch
 	}
 	bridge.mu.Unlock()
-	if _, err := reader.ReadString('\n'); err != nil {
-		cancel()
-		response.Body.Close()
-		t.Fatal(err)
-	}
 	go func() {
 		decoder := json.NewDecoder(reader)
 		for {
@@ -1597,7 +1592,7 @@ func TestBridgeDirectoryBindingOnCreateAndResume(t *testing.T) {
 		t.Helper()
 		bridge.mu.Lock()
 		binding := bridge.views[result.GetViewId()]
-		valid := binding != nil && binding.workspacePath == result.GetWorkspacePath() && binding.epoch == result.GetBindingEpoch() && binding.directory == root
+		valid := binding != nil && binding.epoch == result.GetBindingEpoch() && binding.directory == root
 		bridge.mu.Unlock()
 		if !valid {
 			t.Fatalf("bridge binding for %s does not match create/resume result %v", result.GetViewId(), result)
@@ -1669,11 +1664,8 @@ func TestChangeDirectoryWaitsForBridgeConnection(t *testing.T) {
 
 	streamCtx, stopStream := context.WithCancel(context.Background())
 	defer stopStream()
-	stream, reader := openManualBridgeStream(t, streamCtx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
+	stream, reader := openManualBridgeStream(t, streamCtx, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
 	defer stream.Body.Close()
-	if _, err := reader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	var nativeCommand struct {
 		Op        string `json:"op"`
 		Directory string `json:"directory"`
@@ -1684,11 +1676,8 @@ func TestChangeDirectoryWaitsForBridgeConnection(t *testing.T) {
 	if nativeCommand.Op != "changeDirectory" || nativeCommand.Directory != next {
 		t.Fatalf("native directory command=%+v", nativeCommand)
 	}
-	replacement, replacementReader := openManualBridgeStream(t, streamCtx, bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
+	replacement, _ := openManualBridgeStream(t, streamCtx, bridge, opened.GetViewId(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
 	defer replacement.Body.Close()
-	if _, err := replacementReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case result := <-resultChannel:
 		if !result.GetOk() || len(result.GetViews()) != 1 || result.GetViews()[0].GetDirectory() != next {
@@ -1726,11 +1715,8 @@ func TestCancelledChangeDirectoryReconcilesOnReplacementHost(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	oldStream, oldReader := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
+	oldStream, oldReader := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
 	defer oldStream.Body.Close()
-	if _, err := oldReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	command := &protocol.IdeCommand{Action: protocol.IdeAction_CHANGE_DIRECTORY, ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(opened.GetBindingEpoch()), Directory: stringPointer(next), ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999")}
 	commandCtx, cancelCommand := context.WithCancel(context.Background())
 	resultChannel := make(chan *protocol.IdeResult, 1)
@@ -1771,11 +1757,8 @@ func TestCancelledChangeDirectoryReconcilesOnReplacementHost(t *testing.T) {
 	bridge.OnDirectoryReconciled(func(viewID string, epoch int64, operationID, directory string) {
 		confirmed <- func() { service.reconcileDirectoryChange(viewID, epoch, operationID, directory) }
 	})
-	newStream, newReader := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
+	newStream, _ := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
 	defer newStream.Body.Close()
-	if _, err := newReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case reconcile := <-confirmed:
 		assertResumeBusy() // Bridge has confirmed, but service metadata is not yet committed.
@@ -1841,11 +1824,8 @@ func TestLateDirectoryReconciliationCannotOverwriteNewerOperation(t *testing.T) 
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	oldStream, oldReader := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
+	oldStream, oldReader := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
 	defer oldStream.Body.Close()
-	if _, err := oldReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	commandFor := func(directory string) *protocol.IdeCommand {
 		return &protocol.IdeCommand{Action: protocol.IdeAction_CHANGE_DIRECTORY, ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(opened.GetBindingEpoch()), Directory: stringPointer(directory), ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999")}
 	}
@@ -1890,11 +1870,8 @@ func TestLateDirectoryReconciliationCannotOverwriteNewerOperation(t *testing.T) 
 			close(callbackFinished)
 		}
 	})
-	streamB, readerB := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", directoryB)
+	streamB, readerB := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", directoryB)
 	defer streamB.Body.Close()
-	if _, err := readerB.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case <-callbackStarted:
 	case <-time.After(time.Second):
@@ -1915,11 +1892,8 @@ func TestLateDirectoryReconciliationCannotOverwriteNewerOperation(t *testing.T) 
 	if cCommand.Op != "changeDirectory" || cCommand.Directory != directoryC {
 		t.Fatalf("native C directory command=%+v", cCommand)
 	}
-	streamC, readerC := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "cccccccc-cccc-4ccc-8ccc-cccccccccccc", directoryC)
+	streamC, _ := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "cccccccc-cccc-4ccc-8ccc-cccccccccccc", directoryC)
 	defer streamC.Body.Close()
-	if _, err := readerC.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case result := <-cResult:
 		if !result.GetOk() || len(result.GetViews()) != 1 || result.GetViews()[0].GetDirectory() != directoryC {
@@ -2064,7 +2038,7 @@ func TestBoundCommandRejections(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{
 		"collapseMobile":  {"ok": false, "code": "LAYOUT_FAILED"},
 		"changeDirectory": {"ok": false, "code": "DIRTY", "message": "directory rejected"},
 	})
@@ -2120,7 +2094,7 @@ func TestOpenAttachmentValidationAndBinding(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, nil)
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, nil)
 	defer cancelHost()
 	makeCommand := func(id, text string) *protocol.IdeCommand {
 		command := viewCommandForTest(protocol.IdeAction_OPEN_ATTACHMENT, opened, false)
@@ -2183,7 +2157,7 @@ func TestBoundViewCommands(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root)
+	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetViewId(), root)
 	defer cancelHost()
 	collapsed := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_COLLAPSE_MOBILE, opened, false))
 	if !collapsed.GetOk() || collapsed.GetViewId() != opened.GetViewId() {
@@ -2237,7 +2211,7 @@ func TestUnknownNativeClosePreservesStream(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{
 		"closeView": {"ok": false, "message": "close outcome unknown"},
 	})
 	defer cancelHost()
@@ -2281,11 +2255,8 @@ func TestLateNativeCloseSuccessIsIgnored(t *testing.T) {
 			streamCtx, stopHost := context.WithCancel(context.Background())
 			defer stopHost()
 			const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-			response, reader := openManualBridgeStream(t, streamCtx, bridge, opened.GetWorkspacePath(), hostID, root)
+			response, reader := openManualBridgeStream(t, streamCtx, bridge, opened.GetViewId(), hostID, root)
 			defer response.Body.Close()
-			if _, err := reader.ReadString('\n'); err != nil {
-				t.Fatal(err)
-			}
 			upstream, err := service.ResolveView(context.Background(), transport.ViewRequest{
 				ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/",
 			})
@@ -2373,7 +2344,7 @@ func TestCancelledNativeClosePreservesView(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"closeView": {"ok": false, "code": "CANCELLED", "message": "save cancelled"}})
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{"closeView": {"ok": false, "code": "CANCELLED", "message": "save cancelled"}})
 	defer cancelHost()
 	upstream, err := service.ResolveView(context.Background(), transport.ViewRequest{ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/"})
 	if err != nil {
@@ -2444,7 +2415,7 @@ func TestDirtyNativeCloseDoesNotAllowForce(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{
 		"closeView": {"ok": false, "code": "DIRTY", "message": "unsaved changes remain"},
 	})
 	defer cancelHost()
@@ -2497,7 +2468,7 @@ func TestForcedCloseSnapshotOutcomes(t *testing.T) {
 				}
 				test.snapshot["documents"] = []map[string]string{{"path": filepath.Join(root, "draft.txt"), "text": "partial"}}
 			}
-			_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": test.snapshot})
+			_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), root, map[string]map[string]any{"snapshot": test.snapshot})
 			defer cancelHost()
 			service.mu.Lock()
 			service.views[opened.GetViewId()].forceAllowed = true
@@ -2592,7 +2563,7 @@ func TestForceAuthorizationDoesNotCrossEpoch(t *testing.T) {
 	if !resumed.GetOk() || resumed.GetBindingEpoch() <= opened.GetBindingEpoch() {
 		t.Fatalf("resume=%v", resumed)
 	}
-	_, cancelHost := startBridgeReplyHost(t, bridge, resumed.GetWorkspacePath(), resumed.GetViewId(), root)
+	_, cancelHost := startBridgeReplyHost(t, bridge, resumed.GetViewId(), root)
 	defer cancelHost()
 	force := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, resumed, true))
 	if force.GetOk() || force.GetCode() != "BUSY" || service.GetViewState(resumed.GetViewId()).GetState() != protocol.IdeViewState_OPEN {
@@ -2632,7 +2603,7 @@ func TestForceCloseRecoveryRoundTrip(t *testing.T) {
 	if !resumed.GetOk() || resumed.GetBindingEpoch() == opened.GetBindingEpoch() {
 		t.Fatalf("resume reply=%v", resumed)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, resumed.GetWorkspacePath(), resumed.GetViewId(), root, map[string]map[string]any{
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, resumed.GetViewId(), root, map[string]map[string]any{
 		"snapshot": {"documents": []map[string]string{{"path": file, "text": "unsaved"}}, "complete": true},
 	})
 	defer cancelHost()
@@ -2681,13 +2652,10 @@ func TestCreateWithoutDirectoryKeepsZeroFolders(t *testing.T) {
 	// The bridge accepts only a host that reports no folder for this binding.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	admitted, admittedReader := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "")
+	admitted, _ := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "")
 	defer admitted.Body.Close()
-	if _, err := admittedReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	contradictingStatus := func() int {
-		params := bridgeTestStreamParams(bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", t.TempDir())
+		params := bridgeTestStreamParams(bridge, opened.GetViewId(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", t.TempDir())
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -2742,11 +2710,8 @@ func testZeroFolderDirectoryChange(t *testing.T, failure string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	oldStream, oldReader := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "")
+	oldStream, oldReader := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "")
 	defer oldStream.Body.Close()
-	if _, err := oldReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	change := viewCommandForTest(protocol.IdeAction_CHANGE_DIRECTORY, opened, false)
 	change.Directory = stringPointer(next)
 	resultChannel := make(chan *protocol.IdeResult, 1)
@@ -2776,11 +2741,8 @@ func testZeroFolderDirectoryChange(t *testing.T, failure string) {
 		service.mu.Unlock()
 	}
 	// Only the replacement host that reports the target folder confirms the transition.
-	newStream, newReader := openManualBridgeStream(t, ctx, bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
+	newStream, _ := openManualBridgeStream(t, ctx, bridge, opened.GetViewId(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
 	defer newStream.Body.Close()
-	if _, err := newReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case changed := <-resultChannel:
 		if failure != "" {
@@ -2850,7 +2812,7 @@ func TestZeroFolderChangeRejectionKeepsBinding(t *testing.T) {
 		t.Fatalf("zero-folder open reply=%v", opened)
 	}
 	for _, code := range []string{"DIRTY", "CANCELLED"} {
-		_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), "", map[string]map[string]any{
+		_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), "", map[string]map[string]any{
 			"changeDirectory": {"ok": false, "code": code, "message": "unsaved changes"},
 		})
 		change := viewCommandForTest(protocol.IdeAction_CHANGE_DIRECTORY, opened, false)
@@ -2897,7 +2859,7 @@ func TestZeroFolderRecoveryRequiresCompleteSnapshot(t *testing.T) {
 			if !opened.GetOk() {
 				t.Fatalf("zero-folder open reply=%v", opened)
 			}
-			_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), "", map[string]map[string]any{"snapshot": test.snapshot})
+			_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetViewId(), "", map[string]map[string]any{"snapshot": test.snapshot})
 			defer cancelHost()
 			service.mu.Lock()
 			view := service.views[opened.GetViewId()]
@@ -2984,9 +2946,9 @@ func TestSameDirectoryViewsStayIndependent(t *testing.T) {
 	if first.GetWorkspacePath() == second.GetWorkspacePath() || first.GetBindingEpoch() == second.GetBindingEpoch() {
 		t.Fatalf("same-directory views shared identity: %v, %v", first, second)
 	}
-	_, cancelFirst := startBridgeReplyHostWith(t, bridge, first.GetWorkspacePath(), first.GetViewId(), root, nil)
+	_, cancelFirst := startBridgeReplyHostWith(t, bridge, first.GetViewId(), root, nil)
 	defer cancelFirst()
-	_, cancelSecond := startBridgeReplyHostWith(t, bridge, second.GetWorkspacePath(), second.GetViewId(), root, nil)
+	_, cancelSecond := startBridgeReplyHostWith(t, bridge, second.GetViewId(), root, nil)
 	defer cancelSecond()
 	if closed := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, first, false)); !closed.GetOk() {
 		t.Fatalf("close first view=%v", closed)

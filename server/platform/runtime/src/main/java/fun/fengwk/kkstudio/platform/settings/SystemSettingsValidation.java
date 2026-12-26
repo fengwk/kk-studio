@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.platform.settings;
 
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * {@link SystemSettings} 各 section 共享的字段级校验工具。
@@ -33,6 +35,14 @@ final class SystemSettingsValidation {
 
   /** RFC 7064 uses an opaque URI with a host and optional port, not a URL with a path. */
   static void requireStunUrl(String value) {
+    if (value != null
+        && value.getBytes(StandardCharsets.UTF_8).length
+            > ControlProtocolValidator.MAX_STUN_URL_BYTES) {
+      throw new IllegalArgumentException(
+          "mux.stunUrls entries must not exceed "
+              + ControlProtocolValidator.MAX_STUN_URL_BYTES
+              + " UTF-8 bytes");
+    }
     if (value != null) {
       try {
         URI uri = new URI(value);

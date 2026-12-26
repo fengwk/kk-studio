@@ -137,10 +137,6 @@ func newReadyRuntimeForTest(t *testing.T, options RuntimeOptions) (*Runtime, *te
 	r.ready = true
 	r.connection = active
 	r.mu.Unlock()
-	if err := r.gate.Bind(options.EnvironmentID); err != nil {
-		t.Fatal(err)
-	}
-	r.gate.MarkReady()
 	return r, connection
 }
 
@@ -150,7 +146,6 @@ func TestRuntimeHandleControlFrameEdges(t *testing.T) {
 	r.mu.Lock()
 	r.bound = false
 	r.mu.Unlock()
-	r.gate.Clear()
 	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT}); err == nil || err.Error() != "environment scope is not bound" {
 		t.Fatalf("unbound frame error = %v", err)
 	}
@@ -160,10 +155,6 @@ func TestRuntimeHandleControlFrameEdges(t *testing.T) {
 	r.bound = true
 	r.ready = true
 	r.mu.Unlock()
-	if err := r.gate.Bind("env"); err != nil {
-		t.Fatal(err)
-	}
-	r.gate.MarkReady()
 	wrong := &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, EnvironmentId: stringPtr("other")}
 	if err := r.handle(context.Background(), wrong); err == nil || err.Error() != "envelope is bound to a different environment" {
 		t.Fatalf("wrong scope error = %v", err)
@@ -408,7 +399,10 @@ func TestRuntimeLifecycleHelperBranches(t *testing.T) {
 		t.Fatal("journal accepted a non-positive capacity")
 	}
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
-	if _, ok := r.gate.BoundEnvironment(); !ok {
+	r.mu.RLock()
+	bound := r.bound
+	r.mu.RUnlock()
+	if !bound {
 		t.Fatal("bound environment was not available")
 	}
 	if err := r.sendProgress("unknown", CapabilityResult{CallID: "unknown"}); err != nil {

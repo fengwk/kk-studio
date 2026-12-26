@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.settings;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionKeyValidator;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
@@ -50,7 +51,7 @@ public record SystemSettings(
    */
   public record Mux(List<String> stunUrls, int daemonUdpPort) {
 
-    static final int MAX_STUN_URLS = 16;
+    static final int MAX_STUN_URLS = ControlProtocolValidator.MAX_STUN_URLS;
 
     public Mux {
       if (stunUrls == null) {

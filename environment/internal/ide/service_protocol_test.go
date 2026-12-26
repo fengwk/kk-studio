@@ -55,11 +55,7 @@ func TestLiveRepliesProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldCtx, cancelOld := context.WithCancel(context.Background())
-	oldStream, oldReader := openManualBridgeStream(t, oldCtx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
-	if _, err := oldReader.ReadString('\n'); err != nil {
-		cancelOld()
-		t.Fatal(err)
-	}
+	oldStream, oldReader := openManualBridgeStream(t, oldCtx, bridge, opened.GetViewId(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
 	changedResult := make(chan *protocol.IdeResult, 1)
 	go func() {
 		changedResult <- service.HandleCommand(context.Background(), &protocol.IdeCommand{
@@ -82,12 +78,7 @@ func TestLiveRepliesProtocol(t *testing.T) {
 		t.Fatalf("native command=%+v", nativeCommand)
 	}
 	nextCtx, cancelNext := context.WithCancel(context.Background())
-	nextStream, nextReader := openManualBridgeStream(t, nextCtx, bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
-	if _, err := nextReader.ReadString('\n'); err != nil {
-		cancelOld()
-		cancelNext()
-		t.Fatal(err)
-	}
+	nextStream, _ := openManualBridgeStream(t, nextCtx, bridge, opened.GetViewId(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
 	var changed *protocol.IdeResult
 	select {
 	case changed = <-changedResult:

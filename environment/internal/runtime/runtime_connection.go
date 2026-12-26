@@ -254,7 +254,6 @@ func (r *Runtime) attachConnection(connection Connection) *activeConnection {
 			}
 		})
 	}
-	r.gate.Clear()
 	return active
 }
 
@@ -284,7 +283,6 @@ func (r *Runtime) dropConnection(active *activeConnection) error {
 	r.ready = false
 	r.mu.Unlock()
 	r.cancelExecutionCalls(active)
-	r.gate.Clear()
 	return active.connection.Close()
 }
 

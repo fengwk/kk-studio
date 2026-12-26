@@ -234,8 +234,11 @@ public final class MuxSession implements AutoCloseable {
   public MuxStream open(String name, int priority, byte[] parameters) throws IOException {
     try (LockGuard ignored = enter()) {
       requireReady();
-      if (sentGoAway || peerGoAway != null || localStreams == MAX_STREAMS) {
+      if (sentGoAway || peerGoAway != null) {
         throw new MuxException(REFUSED_STREAM, "Connection not accepting new streams");
+      }
+      if (localStreams == MAX_STREAMS) {
+        throw new MuxException(TOO_MANY_STREAMS, "Local stream limit reached");
       }
       if (nextLocal > MAX_ID) {
         goAway(NO_ERROR, "Stream IDs exhausted");

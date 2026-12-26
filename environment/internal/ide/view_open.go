@@ -95,7 +95,7 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 		directory: directory, workspacePath: workspacePath, state: viewOpen,
 		createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation,
 	}
-	s.bridge.Assign(view.viewID, view.workspacePath, epoch, directory)
+	s.bridge.Assign(view.viewID, epoch, directory)
 	s.resolver.BindView(view.viewID, epoch, session.Port, session.Cookie)
 	s.mu.Lock()
 	_, _ = s.commitRevisionLocked()
@@ -349,7 +349,7 @@ func (s *Service) resumedBindingCurrent(view *viewRecord, oldEpoch int64, crashA
 func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bool) (*protocol.IdeResult, error) {
 	command, view, session := binding.command, binding.view, binding.session
 	newEpoch, oldEpoch, crashAtStart := binding.newEpoch, binding.oldEpoch, binding.crashAtStart
-	workspacePath, directory := binding.workspacePath, binding.directory
+	directory := binding.directory
 	s.mu.Lock()
 	current := s.resumedBindingCurrent(view, oldEpoch, crashAtStart)
 	s.mu.Unlock()
@@ -359,7 +359,7 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 
 	// Publish the new native binding before changing the snapshot-visible identity. While this
 	// work is in flight, the old epoch remains fenced by bindingPending and snapshots stay stable.
-	s.bridge.Assign(view.viewID, workspacePath, newEpoch, directory)
+	s.bridge.Assign(view.viewID, newEpoch, directory)
 	s.resolver.BindView(view.viewID, newEpoch, session.Port, session.Cookie)
 
 	s.mu.Lock()

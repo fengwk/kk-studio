@@ -72,12 +72,8 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 	}
 	openHost := func(hostIndex int, folder string) (func(), *json.Decoder) {
 		hostID := fmt.Sprintf("aaaaaaaa-aaaa-4aaa-8aaa-%012d", hostIndex)
-		stream, reader := openManualBridgeStream(t, hostCtx, bridge, initial.GetWorkspacePath(), hostID, folder)
+		stream, reader := openManualBridgeStream(t, hostCtx, bridge, initial.GetViewId(), hostID, folder)
 		closeStream := func() { _ = stream.Body.Close() }
-		if _, err := reader.ReadString('\n'); err != nil {
-			closeStream()
-			t.Fatalf("host %d did not receive its stream header: %v", hostIndex, err)
-		}
 		return closeStream, json.NewDecoder(reader)
 	}
 	closeHost, decoder := openHost(0, canonicalA)

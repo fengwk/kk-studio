@@ -76,10 +76,6 @@ func (b *Bridge) serveStream(writer http.ResponseWriter, request *http.Request, 
 	if !ok {
 		return
 	}
-	encodedViewID, _ := json.Marshal(viewID)
-	if _, err := io.WriteString(writer, "{\"type\":\"registered\",\"viewId\":"+string(encodedViewID)+"}\n"); err != nil {
-		return
-	}
 	flusher.Flush()
 	for {
 		select {

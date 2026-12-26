@@ -195,6 +195,51 @@ class ControlProtocolGrantChecksTest {
                 update(GrantUpdate.newBuilder().setSequence(1).addGrants(malformedKey))));
   }
 
+  @Test
+  void rejectsEmptyUpdatesAndRevokedKeysThatCannotBeGrants() {
+    Envelope empty = update(GrantUpdate.newBuilder().setSequence(1));
+    assertThrows(ControlProtocolException.class, () -> ControlProtocolValidator.validate(empty));
+
+    GrantKey badType =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(new byte[32]))
+            .setStreamType("relay")
+            .setReference(UUID.randomUUID().toString())
+            .build();
+    GrantKey badReference =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(new byte[32]))
+            .setStreamType("file")
+            .setReference("not-a-uuid")
+            .build();
+    for (GrantKey key : new GrantKey[] {badType, badReference}) {
+      Envelope envelope = update(GrantUpdate.newBuilder().setSequence(2).addRevoked(key));
+      assertThrows(
+          ControlProtocolException.class, () -> ControlProtocolValidator.validate(envelope));
+    }
+  }
+
+  @Test
+  void rejectsGrantParamsAboveBaseByteBudget() {
+    String path = "界".repeat(4000);
+    Grant copy =
+        grant(
+            "file",
+            UUID.randomUUID().toString(),
+            0,
+            FileStreamGrant.newBuilder()
+                .setCopy(
+                    FileCopyGrant.newBuilder()
+                        .setExecutionId(UUID.randomUUID().toString())
+                        .setTurnId(UUID.randomUUID().toString())
+                        .setReadPath(path)
+                        .setWritePath(path))
+                .build()
+                .toByteString());
+    Envelope envelope = update(GrantUpdate.newBuilder().setSequence(3).addGrants(copy));
+    assertThrows(ControlProtocolException.class, () -> ControlProtocolValidator.validate(envelope));
+  }
+
   private static Grant grant(String type, String reference, long epoch, ByteString params) {
     Grant.Builder grant =
         Grant.newBuilder()

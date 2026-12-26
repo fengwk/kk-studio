@@ -72,7 +72,6 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	runtime.mu.Lock()
 	runtime.ready = true
 	runtime.mu.Unlock()
-	runtime.gate.MarkReady()
 	if err := runtime.sendStarted("call", false); err != nil {
 		t.Fatalf("READY invocation frame was blocked: %v", err)
 	}
@@ -93,9 +92,9 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	}
 	active := runtime.attachConnection(connection)
 	defer runtime.dropConnection(active)
-	if err := runtime.gate.Bind("env"); err != nil {
-		t.Fatal(err)
-	}
+	runtime.mu.Lock()
+	runtime.bound = true
+	runtime.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if start := runtime.journal.Start("in-flight", "echo"); !start.Created {
@@ -137,7 +136,6 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	runtime.mu.Lock()
 	runtime.ready = true
 	runtime.mu.Unlock()
-	runtime.gate.MarkReady()
 	if err := runtime.handleRecover(connectionContext(runtime), &protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
 		t.Fatal(err)
 	}

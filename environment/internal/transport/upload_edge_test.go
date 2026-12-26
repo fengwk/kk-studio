@@ -41,30 +41,6 @@ type uploadCloseErrorBody struct{ io.Reader }
 
 func (uploadCloseErrorBody) Close() error { return errors.New("private cleanup detail") }
 
-// Verifies invalid ticket and retry timings fail before sending upload control messages.
-func TestUpload_RejectsNegativeTimingOptions(t *testing.T) {
-	control := uploadExchangeStub{
-		request: func(context.Context, string, *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
-			t.Fatal("request with invalid timing")
-			return nil, nil
-		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
-			t.Fatal("commit with invalid timing")
-			return nil, nil
-		},
-	}
-	for _, uploader := range []*ResourceUploader{
-		{Control: control, TicketWait: -time.Second},
-		{Control: control, RetryBackoff: -time.Second},
-	} {
-		_, err := uploader.Upload(context.Background(), "123e4567-e89b-12d3-a456-426614174000", uploadContent())
-		var uploadErr *runtimeapi.ResourceUploadError
-		if !errors.As(err, &uploadErr) || !uploadErr.CleanupConfirmed || uploadErr.Category != "invalid-input" {
-			t.Fatalf("timing error=%v", err)
-		}
-	}
-}
-
 // Verifies a failed network release remains an explicit unknown cleanup fact.
 func TestUpload_NetworkCleanupFailureIsUnconfirmed(t *testing.T) {
 	control := uploadExchangeStub{
@@ -82,7 +58,7 @@ func TestUpload_NetworkCleanupFailureIsUnconfirmed(t *testing.T) {
 	network.client = &http.Client{Transport: uploadRoundTripper(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: uploadCloseErrorBody{Reader: strings.NewReader("")}}, nil
 	})}
-	uploader := &ResourceUploader{Control: control, Network: network, RetryBackoff: time.Millisecond}
+	uploader := &ResourceUploader{Control: control, Network: network}
 	_, err := uploader.Upload(context.Background(), "123e4567-e89b-12d3-a456-426614174000", uploadContent())
 	var uploadErr *runtimeapi.ResourceUploadError
 	if !errors.As(err, &uploadErr) || uploadErr.CleanupConfirmed || uploadErr.Category != "cleanup-failed" {
@@ -149,7 +125,6 @@ func TestUpload_ValidationAndTicketFailures(t *testing.T) {
 		{"missing control", &ResourceUploader{}, invocation, uploadContent()},
 		{"invalid invocation", &ResourceUploader{Control: valid}, "not-uuid", uploadContent()},
 		{"empty bytes", &ResourceUploader{Control: valid}, invocation, runtimeapi.ResultContent{MediaType: "text/plain"}},
-		{"too large", &ResourceUploader{Control: valid, MaxResourceBytes: 1}, invocation, uploadContent()},
 		{"invalid media type", &ResourceUploader{Control: valid}, invocation, runtimeapi.ResultContent{Bytes: []byte("x"), MediaType: "application/json; charset=utf-8"}},
 		{"invalid media type token", &ResourceUploader{Control: valid}, invocation, runtimeapi.ResultContent{Bytes: []byte("x"), MediaType: "bad token/value"}},
 		{"unsafe name", &ResourceUploader{Control: valid}, invocation, runtimeapi.ResultContent{Bytes: []byte("x"), MediaType: "text/plain", Name: proto.String("bad\nname")}},
@@ -194,7 +169,7 @@ func TestUpload_ValidationAndTicketFailures(t *testing.T) {
 				}
 				return tc.commit("", "")
 			}}
-			uploader := &ResourceUploader{Control: control, RetryBackoff: time.Millisecond}
+			uploader := &ResourceUploader{Control: control, Network: NewNetworkRuntime(nil)}
 			ctx := context.Background()
 			if tc.name == "request error" {
 				var cancel context.CancelFunc
@@ -240,9 +215,9 @@ func TestUpload_CommitAndPutFailureBoundaries(t *testing.T) {
 			control := uploadExchangeStub{request: request, commit: func(_ context.Context, _ string, transfer, upload string) (*protocol.ResourceUploadTicket, error) {
 				return tc.commit(transfer, upload)
 			}}
-			uploader := &ResourceUploader{Control: control, Client: &http.Client{Transport: transportRoundTripper(func(*http.Request) (*http.Response, error) {
+			uploader := &ResourceUploader{Control: control, Network: uploadTestNetwork(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-			})}, RetryBackoff: time.Millisecond}
+			})}
 			ctx := context.Background()
 			if tc.name == "commit error" {
 				var cancel context.CancelFunc
@@ -263,22 +238,20 @@ func TestUpload_CommitAndPutFailureBoundaries(t *testing.T) {
 		name    string
 		url     string
 		headers map[string]string
-		client  *http.Client
-		policy  *ProxyPolicy
+		network *NetworkRuntime
 	}{
-		{"bad URL", "bad", nil, nil, nil},
-		{"unsafe credentials", "http://user:secret@storage.example/file", nil, nil, nil},
-		{"bad header", "http://storage.example/file", map[string]string{"bad name": "x"}, nil, nil},
-		{"unsafe header value", "http://storage.example/file", map[string]string{"X-Test": "bad\rvalue"}, nil, nil},
-		{"no network policy", "http://storage.example/file", nil, nil, nil},
-		{"request failure", "http://storage.example/file", nil, &http.Client{Transport: transportRoundTripper(func(*http.Request) (*http.Response, error) { return nil, errors.New("private") })}, nil},
-		{"response failure", "http://storage.example/file", nil, &http.Client{Transport: transportRoundTripper(func(*http.Request) (*http.Response, error) {
+		{"bad URL", "bad", nil, NewNetworkRuntime(nil)},
+		{"unsafe credentials", "http://user:secret@storage.example/file", nil, NewNetworkRuntime(nil)},
+		{"bad header", "http://storage.example/file", map[string]string{"bad name": "x"}, NewNetworkRuntime(nil)},
+		{"unsafe header value", "http://storage.example/file", map[string]string{"X-Test": "bad\rvalue"}, NewNetworkRuntime(nil)},
+		{"request failure", "http://storage.example/file", nil, uploadTestNetwork(func(*http.Request) (*http.Response, error) { return nil, errors.New("private") })},
+		{"response failure", "http://storage.example/file", nil, uploadTestNetwork(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Body: failingBody{}, Header: make(http.Header)}, nil
-		})}, nil},
-		{"redirect rejected", redirect.URL, nil, &http.Client{Transport: &http.Transport{Proxy: nil}}, nil},
+		})},
+		{"redirect rejected", redirect.URL, nil, NewNetworkRuntime(nil)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			uploader := &ResourceUploader{Client: tc.client, Policy: tc.policy}
+			uploader := &ResourceUploader{Network: tc.network}
 			err := uploader.put(context.Background(), tc.url, tc.headers, []byte("secret"))
 			if err == nil {
 				t.Fatal("invalid PUT succeeded")
@@ -300,4 +273,11 @@ func waitUntil(t *testing.T, condition func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("condition not reached")
+}
+
+func uploadTestNetwork(roundTrip func(*http.Request) (*http.Response, error)) *NetworkRuntime {
+	network := NewNetworkRuntime(nil)
+	client := network.client
+	network.client = &http.Client{Transport: uploadRoundTripper(roundTrip), CheckRedirect: client.CheckRedirect}
+	return network
 }

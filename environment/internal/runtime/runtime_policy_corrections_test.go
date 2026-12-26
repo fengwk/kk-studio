@@ -357,13 +357,9 @@ func TestRuntimeSuccessfulUploadPrecedesExecutionExit(t *testing.T) {
 	}
 }
 
-// Verifies the Go runtime's environment gate and invocation journal component accessors.
-func TestRuntimeGateAndJournalExposeCurrentScope(t *testing.T) {
+// Verifies the Go runtime's invocation journal component accessor.
+func TestRuntimeJournalExposeCurrentScope(t *testing.T) {
 	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
-	environmentID, bound := r.gate.BoundEnvironment()
-	if !bound || environmentID != "env" {
-		t.Fatalf("bound environment = %q, %v", environmentID, bound)
-	}
 	if !r.journal.Start("scope-accessor", "echo").Created {
 		t.Fatal("journal did not create invocation")
 	}

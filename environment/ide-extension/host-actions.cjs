@@ -41,7 +41,6 @@ function createHostActions(host) {
         : MAX_SNAPSHOT_BYTES
     const collected = []
     // Bound the encoded documents sent to the bridge; the daemon checks the full on-disk quota.
-    let bytes = 0
     let encodedBytes = 0
     // Every dirty state this backup cannot represent is an omission, never a complete backup: an
     // editor whose content this extension cannot observe, and any dirty buffer whose path cannot
@@ -74,11 +73,10 @@ function createHostActions(host) {
         continue
       }
       collected.push({ path: documentPath, text })
-      bytes += Buffer.byteLength(text, 'utf8')
       encodedBytes += encoded
     }
     // Only an explicit, complete empty snapshot can prove there are no drafts.
-    await reply(message.id, { ok: true, documents: collected, bytes, omitted, complete: omitted === 0 })
+    await reply(message.id, { ok: true, documents: collected, omitted, complete: omitted === 0 })
   }
 
   const samePath = (left, right) => {

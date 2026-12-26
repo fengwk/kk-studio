@@ -37,7 +37,6 @@ type Client struct {
 	stopDone             chan struct{}
 	stopStarted          chan struct{}
 	stopErr              error
-	stopping             atomic.Bool
 	transportTerminating atomic.Bool
 	exitSignal           chan struct{}
 	transportDone        chan struct{}
@@ -196,7 +195,7 @@ func (c *Client) processExitedWithTransportEOF() bool {
 func (c *Client) watchTransport() {
 	<-c.conn.DisconnectNotify()
 	defer close(c.transportDone)
-	if c.stopping.Load() || c.closed.Load() {
+	if c.closed.Load() {
 		return
 	}
 	c.transportTerminating.Store(true)
@@ -306,7 +305,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 			}
 		}
 		stateMu.Lock()
-		if abandoned || requestCtx.Err() != nil || c.stopping.Load() {
+		if abandoned || requestCtx.Err() != nil || c.closed.Load() {
 			stateMu.Unlock()
 			if requestCtx.Err() != nil {
 				done <- contextFailure(requestCtx)
@@ -379,7 +378,7 @@ func (c *Client) acquireSend(ctx context.Context) error {
 			c.releaseSend()
 			return contextFailure(ctx)
 		}
-		if c.stopping.Load() || c.closed.Load() {
+		if c.closed.Load() {
 			c.releaseSend()
 			return &LspError{Message: "LSP client stopped"}
 		}
@@ -442,7 +441,7 @@ func timedOutFailure(ctx context.Context, method string, started time.Time, dead
 
 // responseFailure prefers the recorded transport or exit cause over the JSON-RPC error.
 func (c *Client) responseFailure(ctx context.Context, err error, method string) error {
-	if c.stopping.Load() {
+	if c.closed.Load() {
 		return c.exitFailure(ctx)
 	}
 	if c.processExitedWithTransportEOF() {
@@ -470,7 +469,7 @@ func (c *Client) responseFailure(ctx context.Context, err error, method string) 
 		if transportErr := c.getTransportFailure(); transportErr != nil {
 			return transportErr
 		}
-		if !c.stopping.Load() {
+		if !c.closed.Load() {
 			exitErr := c.exitError()
 			var lspErr *LspError
 			if errors.As(exitErr, &lspErr) && lspErr.Message != "LSP client stopped" {
@@ -570,7 +569,6 @@ func (c *Client) Supports(method string) bool {
 // Stop is idempotent and shares the same cleanup result between callers.
 func (c *Client) Stop(grace time.Duration) error {
 	c.stopOnce.Do(func() {
-		c.stopping.Store(true)
 		c.closed.Store(true)
 		if c.stopStarted != nil {
 			close(c.stopStarted)

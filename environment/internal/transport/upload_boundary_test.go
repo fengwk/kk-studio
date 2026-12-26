@@ -66,14 +66,14 @@ func TestUploadBoundary_ExpiredTicketRefreshesSameBinding(t *testing.T) {
 			return uploadTicket(transferID, protocol.TicketState_TICKET_READY, uploadID), nil
 		},
 	}
-	client := &http.Client{Transport: uploadRoundTripper(func(request *http.Request) (*http.Response, error) {
+	network := uploadTestNetwork(func(request *http.Request) (*http.Response, error) {
 		putCount++
 		if request.URL.Path != "/renewed" {
 			t.Fatalf("PUT used stale ticket %q", request.URL.Path)
 		}
 		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-	})}
-	uploader := &ResourceUploader{Control: control, Client: client, RetryBackoff: time.Millisecond}
+	})
+	uploader := &ResourceUploader{Control: control, Network: network}
 	if _, err := uploader.Upload(context.Background(), uploadBoundaryInvocationID, uploadContent()); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestUploadBoundary_PreconditionFailureRequiresCommit(t *testing.T) {
 					return uploadTicket(transferID, tc.state, uploadID), nil
 				},
 			}
-			uploader := &ResourceUploader{Control: control, Network: NewNetworkRuntime(nil), RetryBackoff: time.Millisecond}
+			uploader := &ResourceUploader{Control: control, Network: NewNetworkRuntime(nil)}
 			got, err := uploader.Upload(context.Background(), uploadBoundaryInvocationID, uploadContent())
 			if tc.category == "" {
 				if err != nil || got.UploadID != testUploadID {
@@ -150,11 +150,11 @@ func TestUploadBoundary_TemporaryHTTPRetryIsBounded(t *testing.T) {
 			return nil, nil
 		},
 	}
-	client := &http.Client{Transport: uploadRoundTripper(func(*http.Request) (*http.Response, error) {
+	network := uploadTestNetwork(func(*http.Request) (*http.Response, error) {
 		putCount++
 		return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-	})}
-	_, err := (&ResourceUploader{Control: control, Client: client, RetryBackoff: time.Millisecond}).Upload(context.Background(), uploadBoundaryInvocationID, uploadContent())
+	})
+	_, err := (&ResourceUploader{Control: control, Network: network}).Upload(context.Background(), uploadBoundaryInvocationID, uploadContent())
 	var uploadErr *runtimeapi.ResourceUploadError
 	if !errors.As(err, &uploadErr) || uploadErr.Category != "retry-exhausted" || uploadErr.CleanupConfirmed {
 		t.Fatalf("exhausted transient error=%#v", err)
@@ -180,11 +180,11 @@ func TestUploadBoundary_PermanentHTTPFailuresAreNotReplayed(t *testing.T) {
 					return nil, nil
 				},
 			}
-			client := &http.Client{Transport: uploadRoundTripper(func(*http.Request) (*http.Response, error) {
+			network := uploadTestNetwork(func(*http.Request) (*http.Response, error) {
 				putCount++
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-			})}
-			_, err := (&ResourceUploader{Control: control, Client: client}).Upload(context.Background(), uploadBoundaryInvocationID, uploadContent())
+			})
+			_, err := (&ResourceUploader{Control: control, Network: network}).Upload(context.Background(), uploadBoundaryInvocationID, uploadContent())
 			var uploadErr *runtimeapi.ResourceUploadError
 			if !errors.As(err, &uploadErr) || uploadErr.Category != "storage-rejected" || !uploadErr.CleanupConfirmed {
 				t.Fatalf("HTTP %d error=%#v", status, err)

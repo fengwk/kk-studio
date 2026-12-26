@@ -37,14 +37,13 @@ func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
 // StartExec sends one start over a session authenticated with a Studio exec start
 // grant. An error is not exit evidence; never call StartExec again to recover a result.
 func StartExec(ctx context.Context, session *mux.Session, operationID string, start *protocol.ExecStart, stdout, stderr io.Writer) (*protocol.ExecOutcome, error) {
-	if start == nil || stdout == nil || stderr == nil {
+	if err := ValidateExecStart(operationID, start); err != nil {
+		return nil, err
+	}
+	if stdout == nil || stderr == nil {
 		return nil, errExecWire
 	}
 	open := &protocol.ExecOpen{Request: &protocol.ExecOpen_Start{Start: start}}
-
-	if !uuid.Canonical(operationID) || proto.Size(open) > execMaxOpen {
-		return nil, errExecWire
-	}
 	params, err := proto.Marshal(open)
 	if err != nil {
 		return nil, errExecWire

@@ -60,7 +60,6 @@ type BridgeResult struct {
 }
 
 type bridgeView struct {
-	workspacePath       string
 	epoch               int64
 	directory           string
 	latestDirectoryOpID string
@@ -140,10 +139,10 @@ func NewBridge() (*Bridge, error) {
 }
 
 // Assign binds a managed view identity and confirmed directory to a binding epoch.
-func (b *Bridge) Assign(viewID, workspacePath string, epoch int64, directory string) {
+func (b *Bridge) Assign(viewID string, epoch int64, directory string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	view := &bridgeView{workspacePath: workspacePath, epoch: epoch, directory: directory}
+	view := &bridgeView{epoch: epoch, directory: directory}
 	if old := b.views[viewID]; old != nil {
 		if old.epoch == epoch {
 			view.retiredHosts = old.retiredHosts

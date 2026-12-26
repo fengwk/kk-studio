@@ -788,7 +788,7 @@ test('a clean window snapshots as an explicit complete and empty backup', async 
     // `complete` and `omitted` are always present, so an expiry decision never has to guess a default.
     assert.deepEqual(
       await command(context, 'snapshot', { maxBytes: 1024 }),
-      expectedReply(context, 'cmd-1', { ok: true, documents: [], bytes: 0, omitted: 0, complete: true }),
+      expectedReply(context, 'cmd-1', { ok: true, documents: [], omitted: 0, complete: true }),
     )
   } finally { context.host.dispose() }
 })
@@ -804,7 +804,7 @@ test('backs up an absolute draft in a zero-root window', async () => {
     assert.deepEqual(
       await command(context, 'snapshot', { maxBytes: 1024 }),
       expectedReply(context, 'cmd-1', {
-        ok: true, documents: [{ path: '/outside/draft.txt', text: 'unsaved' }], bytes: 7, omitted: 0, complete: true,
+        ok: true, documents: [{ path: '/outside/draft.txt', text: 'unsaved' }], omitted: 0, complete: true,
       }),
     )
   } finally { context.host.dispose() }

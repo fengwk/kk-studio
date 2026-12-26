@@ -45,7 +45,7 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 	id := uuid.New()
 	start := &protocol.ExecStart{Workdir: request.Workdir, Argv: request.Argv}
 	args := []string{"start", id, request.Target, request.Workdir}
-	if !uuid.Canonical(request.Target) || transport.ValidateExecStart(id, start) != nil || protocol.ValidateExecutionArguments(string(executionipc.EnvExec), args) != nil {
+	if protocol.ValidateExecutionArguments(string(executionipc.EnvExec), args) != nil {
 		return executionipc.ExecResult{}, executionipc.ErrInvalidArguments
 	}
 	admission, cancel := context.WithTimeout(ctx, 15*time.Second)

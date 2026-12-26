@@ -75,8 +75,8 @@ func (p Provider) acquireReadPath(path string) (func(), error) {
 	return func() { aliasRelease(); release() }, nil
 }
 
-// decodeReadArguments decodes the fs.read arguments and applies the defaults and range limits
-// that read enforces on top of the shared argument shape.
+// decodeReadArguments decodes fs.read arguments and fills omitted window options; range limits
+// and their error text live in normalizeWindowOptions.
 func decodeReadArguments(call runtime.CapabilityCall) (arguments, error) {
 	args, err := decodeArguments(call)
 	if err != nil {
@@ -92,18 +92,11 @@ func decodeReadArguments(call runtime.CapabilityCall) (arguments, error) {
 	if _, exists := raw["limit"]; !exists {
 		args.Limit = DefaultReadLimit
 	}
-	if args.Offset < 1 || args.Offset > 2147483647 {
-		return args, rejectInput("offset must be a positive integer")
-	}
-	if args.Limit < 1 || args.Limit > MaxReadLimit {
-		return args, rejectInput("limit must be a positive integer no greater than 2000")
-	}
-	if column, exists := raw["column_offset"]; exists && string(column) != "null" {
-		if err := json.Unmarshal(column, &args.ColumnOffset); err != nil || args.ColumnOffset < 1 {
-			return args, rejectInput("column_offset must be a positive integer")
-		}
-	} else {
+	if column, exists := raw["column_offset"]; !exists || string(column) == "null" {
 		args.ColumnOffset = 1
+	}
+	if _, err := normalizeWindowOptions(WindowOptions{Offset: args.Offset, Limit: args.Limit, ColumnOffset: args.ColumnOffset}); err != nil {
+		return args, rejectInput(err.Error())
 	}
 	return args, nil
 }

@@ -21,7 +21,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 
 /** System settings service 的条件更新竞争、单行缺失语义与 live 快照 afterCommit/rollback 契约。 */
 class SystemSettingsServiceTest {
@@ -157,6 +159,23 @@ class SystemSettingsServiceTest {
     assertEquals("backendNetwork.proxyUrl is invalid", error.getMessage());
     verifyNoInteractions(repository);
     assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
+  }
+
+  /** STUN 地址按 UTF-8 字节限制在 512 字节内，超限在访问仓库前拒绝。 */
+  @Test
+  void overlongStunUrlIsRejectedBeforeSaving() {
+    String url600 = "stun:" + "a.".repeat(297) + "a";
+    assertEquals(600, url600.getBytes(StandardCharsets.UTF_8).length);
+    when(repository.get()).thenReturn(record(0), record(1));
+    when(repository.update(any(), anyLong())).thenReturn(true);
+    TransactionSynchronizationManager.initSynchronization();
+    SystemSettingsUpdateDTO request = update(0L);
+    request.getMux().setStunUrls(List.of(url600));
+
+    DomainException error = assertThrows(DomainException.class, () -> service.update(request));
+
+    assertEquals(DomainErrorCode.VALIDATION, error.code());
+    verifyNoInteractions(repository);
   }
 
   /** GET 映射完整聚合及版本，backendNetwork 的可选字段也必须保留。 */

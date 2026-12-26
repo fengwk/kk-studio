@@ -63,22 +63,16 @@ func ReadTextWindowReader(source io.Reader, options WindowOptions) (TextWindow, 
 	return window, nil
 }
 
-// normalizeWindowOptions applies the defaults and rejects a window that is out of range.
+// normalizeWindowOptions rejects a window that is out of range; callers apply defaults first.
 func normalizeWindowOptions(options WindowOptions) (WindowOptions, error) {
 	if options.Offset < 1 || options.Offset > 2147483647 {
 		return WindowOptions{}, errors.New("offset must be a positive integer")
 	}
-	if options.Limit == 0 {
-		options.Limit = DefaultReadLimit
-	}
 	if options.Limit < 1 || options.Limit > MaxReadLimit {
 		return WindowOptions{}, errors.New("limit must be a positive integer no greater than 2000")
 	}
-	if options.ColumnOffset < 0 {
+	if options.ColumnOffset < 1 {
 		return WindowOptions{}, errors.New("column_offset must be a positive integer")
-	}
-	if options.ColumnOffset == 0 {
-		options.ColumnOffset = 1
 	}
 	return options, nil
 }

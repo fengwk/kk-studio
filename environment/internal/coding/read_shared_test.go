@@ -26,7 +26,12 @@ func TestSharedReadWindows(t *testing.T) {
 	for _, c := range fixture.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			input := strings.Repeat(c.Unit, c.Count)
-			window, err := ReadTextWindowReader(strings.NewReader(input), WindowOptions{Path: "p", Offset: 1, Limit: c.Limit, ColumnOffset: c.Column})
+			// The fixture's zero limit denotes an omitted JSON argument.
+			limit := c.Limit
+			if limit == 0 {
+				limit = DefaultReadLimit
+			}
+			window, err := ReadTextWindowReader(strings.NewReader(input), WindowOptions{Path: "p", Offset: 1, Limit: limit, ColumnOffset: c.Column})
 			if c.Error != "" {
 				if err == nil || err.Error() != c.Error {
 					t.Fatalf("error=%v, want %s", err, c.Error)

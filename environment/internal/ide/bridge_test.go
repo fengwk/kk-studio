@@ -47,12 +47,12 @@ func TestBridgeAuthAndRoutes(t *testing.T) {
 	if status := request("/bridge/stream", bridge.Secret); status != http.StatusBadRequest {
 		t.Fatalf("missing workspace status = %d", status)
 	}
-	bridge.Assign("11111111-1111-4111-8111-111111111111", "/managed/view.code-workspace", 1, "/managed")
+	bridge.Assign("11111111-1111-4111-8111-111111111111", 1, "/managed")
 	for _, path := range []string{
-		"/bridge/stream?workspacePath=%2Fmanaged%2Fview.code-workspace&hostId=&folder=%2Fmanaged",
-		"/bridge/stream?workspacePath=%2Fmanaged%2Fview.code-workspace&folder=%2Fmanaged",
-		"/bridge/stream?workspacePath=%2Fmanaged%2Fview.code-workspace&hostId=UPPER&folder=%2Fmanaged",
-		"/bridge/stream?workspacePath=%2Fmanaged%2Fview.code-workspace&hostId=bad&folder=%2Fmanaged",
+		"/bridge/stream?viewId=11111111-1111-4111-8111-111111111111&bindingEpoch=1&hostId=&folder=%2Fmanaged",
+		"/bridge/stream?viewId=11111111-1111-4111-8111-111111111111&bindingEpoch=1&folder=%2Fmanaged",
+		"/bridge/stream?viewId=11111111-1111-4111-8111-111111111111&bindingEpoch=1&hostId=UPPER&folder=%2Fmanaged",
+		"/bridge/stream?viewId=11111111-1111-4111-8111-111111111111&bindingEpoch=1&hostId=bad&folder=%2Fmanaged",
 	} {
 		if status := request(path, bridge.Secret); status != http.StatusBadRequest {
 			t.Errorf("invalid host request %q status = %d", path, status)
@@ -70,14 +70,11 @@ func TestBridgeRefreshExplorerCommandIsFixed(t *testing.T) {
 	const viewID = "11111111-1111-4111-8111-111111111111"
 	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	workspace := filepath.Join(t.TempDir(), "view.code-workspace")
-	bridge.Assign(viewID, workspace, 1, filepath.Dir(workspace))
+	bridge.Assign(viewID, 1, filepath.Dir(workspace))
 	hostCtx, cancelHost := context.WithCancel(context.Background())
 	defer cancelHost()
-	response, reader := openManualBridgeStream(t, hostCtx, bridge, workspace, hostID, filepath.Dir(workspace))
+	response, reader := openManualBridgeStream(t, hostCtx, bridge, viewID, hostID, filepath.Dir(workspace))
 	defer response.Body.Close()
-	if _, err := reader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	// A directory switch can replace the host without changing its binding epoch.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -132,14 +129,11 @@ func TestDirectoryTransitionTimeoutReconcilesTarget(t *testing.T) {
 	}
 	directory := filepath.Dir(workspace)
 	targetDirectory := filepath.Join(directory, "target")
-	bridge.Assign(viewID, workspace, 1, directory)
+	bridge.Assign(viewID, 1, directory)
 	hostCtx, cancelHost := context.WithCancel(context.Background())
 	defer cancelHost()
-	response, reader := openManualBridgeStream(t, hostCtx, bridge, workspace, oldHost, directory)
+	response, reader := openManualBridgeStream(t, hostCtx, bridge, viewID, oldHost, directory)
 	defer response.Body.Close()
-	if _, err := reader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	commandResult := make(chan BridgeResult, 1)
 	go func() {
 		result, _ := bridge.Request(context.Background(), viewID, BridgeCommand{Op: "changeDirectory", Directory: targetDirectory}, BridgeRequestOptions{ExpectedEpoch: 1, ExpectedDirectory: targetDirectory})
@@ -159,7 +153,7 @@ func TestDirectoryTransitionTimeoutReconcilesTarget(t *testing.T) {
 	if _, err := bridge.Request(context.Background(), viewID, BridgeCommand{Op: "changeDirectory", Directory: directory}, BridgeRequestOptions{ExpectedEpoch: 1, ExpectedDirectory: directory}); FailureCode(err) != "BUSY" {
 		t.Fatalf("second directory command error=%v, want BUSY", err)
 	}
-	params := bridgeTestStreamParams(bridge, workspace, targetHost, targetDirectory)
+	params := bridgeTestStreamParams(bridge, viewID, targetHost, targetDirectory)
 	request, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +184,7 @@ func TestNativeClosePromptHasNoTimeout(t *testing.T) {
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
 	workspace := filepath.Join(t.TempDir(), "view.code-workspace")
-	bridge.Assign(viewID, workspace, 1, filepath.Dir(workspace))
+	bridge.Assign(viewID, 1, filepath.Dir(workspace))
 	stream := &bridgeStream{messages: make(chan []byte, 1), retired: make(chan struct{})}
 	bridge.mu.Lock()
 	view := bridge.views[viewID]
@@ -237,7 +231,7 @@ func TestDiscardClosePromptHasTimeout(t *testing.T) {
 	bridge.commandTimeout = 10 * time.Millisecond
 	const viewID = "11111111-1111-4111-8111-111111111111"
 	workspace := filepath.Join(t.TempDir(), "view.code-workspace")
-	bridge.Assign(viewID, workspace, 1, filepath.Dir(workspace))
+	bridge.Assign(viewID, 1, filepath.Dir(workspace))
 	stream := &bridgeStream{messages: make(chan []byte, 1), retired: make(chan struct{})}
 	bridge.mu.Lock()
 	bridge.views[viewID].hostID, bridge.views[viewID].stream = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", stream
@@ -279,10 +273,9 @@ func TestLostRegistrationAckRetiresOldHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := filepath.Join(directory, "view.code-workspace")
-	bridge.Assign(viewID, workspace, 1, directory)
+	bridge.Assign(viewID, 1, directory)
 	oldCtx, cancelOld := context.WithCancel(context.Background())
-	oldResponse, _ := openManualBridgeStream(t, oldCtx, bridge, workspace, oldHost, directory)
+	oldResponse, _ := openManualBridgeStream(t, oldCtx, bridge, viewID, oldHost, directory)
 	cancelOld()
 	_ = oldResponse.Body.Close()
 	deadline := time.Now().Add(time.Second)
@@ -292,10 +285,10 @@ func TestLostRegistrationAckRetiresOldHost(t *testing.T) {
 	if bridge.IsConnected(viewID, 1) {
 		t.Fatal("disconnected host remained the active stream")
 	}
-	current, stopCurrent := openTestBridgeStream(t, bridge, viewID, workspace, replacementHost)
+	current, stopCurrent := openTestBridgeStream(t, bridge, viewID, replacementHost)
 	defer stopCurrent()
 	defer current.Body.Close()
-	params := bridgeTestStreamParams(bridge, workspace, oldHost, directory)
+	params := bridgeTestStreamParams(bridge, viewID, oldHost, directory)
 	request, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -322,10 +315,10 @@ func TestBridgeCommandResultAndPTY(t *testing.T) {
 	hostID := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	workspace := filepath.Join(t.TempDir(), "managed", "view.code-workspace")
 	directory := filepath.Dir(workspace)
-	bridge.Assign(viewID, workspace, 1, directory)
+	bridge.Assign(viewID, 1, directory)
 	streamCtx, stopStream := context.WithCancel(context.Background())
 	defer stopStream()
-	params := bridgeTestStreamParams(bridge, workspace, hostID, directory)
+	params := bridgeTestStreamParams(bridge, viewID, hostID, directory)
 	req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)
 	req.Header.Set("Authorization", "Bearer "+bridge.Secret)
 	response, err := http.DefaultClient.Do(req)
@@ -337,9 +330,6 @@ func TestBridgeCommandResultAndPTY(t *testing.T) {
 		t.Fatalf("stream status = %d", response.StatusCode)
 	}
 	reader := bufio.NewReader(response.Body)
-	if _, err := reader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	pending := make(chan BridgeResult, 1)
@@ -372,6 +362,48 @@ func TestBridgeCommandResultAndPTY(t *testing.T) {
 	}
 }
 
+// The stream flushes headers immediately and sends a command as its first NDJSON line.
+func TestBridgeStreamFirstLineIsCommandWithoutRegisteredFrame(t *testing.T) {
+	bridge, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close(context.Background())
+	const viewID = "11111111-1111-4111-8111-111111111111"
+	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	bridge.Assign(viewID, 1, "/managed")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge.URL+"/bridge/stream?viewId="+viewID+"&bindingEpoch=1&hostId="+hostID+"&folder=%2Fmanaged", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+bridge.Secret)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal("stream headers were not flushed before a frame:", err)
+	}
+	defer response.Body.Close()
+
+	commandSent := make(chan struct{})
+	go func() {
+		_, _ = bridge.Request(ctx, viewID, BridgeCommand{Op: "snapshot"}, BridgeRequestOptions{})
+		close(commandSent)
+	}()
+	line, err := bufio.NewReader(response.Body).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame map[string]any
+	if err := json.Unmarshal([]byte(line), &frame); err != nil {
+		t.Fatal(err)
+	}
+	if frame["type"] != "command" || frame["op"] != "snapshot" {
+		t.Fatalf("first stream frame = %v, want snapshot command", frame)
+	}
+	<-commandSent
+}
+
 // Verifies malformed result payloads are rejected.
 func TestValidateResult(t *testing.T) {
 	bridge, err := NewBridge()
@@ -392,7 +424,7 @@ func TestBridgeResultRouteFencing(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	bridge.Assign(viewID, "/managed/view.code-workspace", 1, "/managed/old")
+	bridge.Assign(viewID, 1, "/managed/old")
 	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	stream := &bridgeStream{messages: make(chan []byte), retired: make(chan struct{})}
 	bridge.mu.Lock()
@@ -474,9 +506,9 @@ func TestSameHostReconnectAfterDisconnect(t *testing.T) {
 	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	workspace := filepath.Join(t.TempDir(), "view.code-workspace")
 	directory := filepath.Dir(workspace)
-	bridge.Assign(viewID, workspace, 1, directory)
+	bridge.Assign(viewID, 1, directory)
 	firstCtx, cancelFirst := context.WithCancel(context.Background())
-	firstResponse, _ := openManualBridgeStream(t, firstCtx, bridge, workspace, hostID, directory)
+	firstResponse, _ := openManualBridgeStream(t, firstCtx, bridge, viewID, hostID, directory)
 	if firstResponse.StatusCode != http.StatusOK {
 		cancelFirst()
 		firstResponse.Body.Close()
@@ -499,13 +531,10 @@ func TestSameHostReconnectAfterDisconnect(t *testing.T) {
 	}
 	secondCtx, cancelSecond := context.WithCancel(context.Background())
 	defer cancelSecond()
-	secondResponse, reader := openManualBridgeStream(t, secondCtx, bridge, workspace, hostID, directory)
+	secondResponse, _ := openManualBridgeStream(t, secondCtx, bridge, viewID, hostID, directory)
 	defer secondResponse.Body.Close()
 	if secondResponse.StatusCode != http.StatusOK {
 		t.Fatalf("same-host reconnect status=%d", secondResponse.StatusCode)
-	}
-	if _, err := reader.ReadString('\n'); err != nil {
-		t.Fatalf("same-host reconnect handshake: %v", err)
 	}
 }
 
@@ -517,33 +546,12 @@ func TestBridgeStreamAdmissionBoundaries(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	workspace := filepath.Join(t.TempDir(), "managed", "view.code-workspace")
-	directory := filepath.Dir(workspace)
-	bridge.Assign(viewID, workspace, 1, directory)
-	workspacePathOnlyRequest, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?workspacePath="+url.QueryEscape(workspace)+"&hostId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	workspacePathOnlyRequest.Header.Set("Authorization", "Bearer "+bridge.Secret)
-	workspacePathOnlyResponse, err := http.DefaultClient.Do(workspacePathOnlyRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	workspacePathOnlyResponse.Body.Close()
-	if workspacePathOnlyResponse.StatusCode != http.StatusBadRequest {
-		t.Fatalf("workspace-path-only stream status=%d, want 400", workspacePathOnlyResponse.StatusCode)
-	}
+	const unassignedViewID = "22222222-2222-4222-8222-222222222222"
+	const hostA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const hostB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	directory := filepath.Join(t.TempDir(), "managed")
+	bridge.Assign(viewID, 1, directory)
 	status := func(values url.Values) int {
-		if paths, exists := values["workspacePath"]; exists {
-			delete(values, "workspacePath")
-			viewID, epoch := bridgeTestIdentity(bridge, paths[0])
-			if len(paths) > 1 {
-				values["viewId"] = []string{viewID, viewID}
-			} else {
-				values.Set("viewId", viewID)
-			}
-			values.Set("bindingEpoch", strconv.FormatInt(epoch, 10))
-		}
 		request, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?"+values.Encode(), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -556,35 +564,53 @@ func TestBridgeStreamAdmissionBoundaries(t *testing.T) {
 		defer response.Body.Close()
 		return response.StatusCode
 	}
-	if status(url.Values{"workspacePath": {workspace, workspace}}) != http.StatusBadRequest {
-		t.Fatal("duplicate workspace path accepted")
+	base := func() url.Values {
+		return url.Values{"viewId": {viewID}, "bindingEpoch": {"1"}, "hostId": {hostA}, "folder": {directory}}
 	}
-	if status(url.Values{"workspacePath": {workspace}, "hostId": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, "folder": {directory}}) != http.StatusBadRequest {
+	if status(url.Values{"viewId": {viewID}, "hostId": {hostA}, "folder": {directory}}) != http.StatusBadRequest {
+		t.Fatal("missing binding epoch accepted")
+	}
+	dupView := base()
+	dupView["viewId"] = []string{viewID, viewID}
+	if status(dupView) != http.StatusBadRequest {
+		t.Fatal("duplicate view ID accepted")
+	}
+	dupHost := base()
+	dupHost["hostId"] = []string{hostA, hostB}
+	if status(dupHost) != http.StatusBadRequest {
 		t.Fatal("duplicate host ID accepted")
 	}
-	if status(url.Values{"workspacePath": {"/unassigned"}, "hostId": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, "folder": {"/managed"}}) != http.StatusForbidden {
-		t.Fatal("unassigned workspace accepted")
+	unassigned := base()
+	unassigned.Set("viewId", unassignedViewID)
+	if status(unassigned) != http.StatusForbidden {
+		t.Fatal("unassigned view accepted")
 	}
-	if status(url.Values{"workspacePath": {workspace}, "hostId": {"bad"}, "folder": {directory}}) != http.StatusBadRequest {
+	badHost := base()
+	badHost.Set("hostId", "bad")
+	if status(badHost) != http.StatusBadRequest {
 		t.Fatal("invalid host ID accepted")
 	}
-	if status(url.Values{"workspacePath": {workspace}, "hostId": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, "folder": {"/elsewhere"}}) != http.StatusGone {
+	elsewhere := base()
+	elsewhere.Set("folder", filepath.Join(directory, "elsewhere"))
+	if status(elsewhere) != http.StatusGone {
 		t.Fatal("unconfirmed folder accepted")
 	}
-	old, stopOld := openTestBridgeStream(t, bridge, viewID, workspace, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	old, stopOld := openTestBridgeStream(t, bridge, viewID, hostA)
 	defer stopOld()
 	defer old.Body.Close()
-	current, stopCurrent := openTestBridgeStream(t, bridge, viewID, workspace, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+	current, stopCurrent := openTestBridgeStream(t, bridge, viewID, hostB)
 	defer stopCurrent()
 	defer current.Body.Close()
-	if status(url.Values{"workspacePath": {workspace}, "hostId": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, "folder": {directory}}) != http.StatusGone {
+	if status(base()) != http.StatusGone {
 		t.Fatal("retired host reconnected")
 	}
 	pending := make(chan BridgeResult, 1)
 	bridge.mu.Lock()
-	bridge.pending["same-host-transition"] = &bridgePending{viewID: viewID, epoch: 1, op: "changeDirectory", hostID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", stream: bridge.views[viewID].stream, expectedDirectory: filepath.Join(directory, "next"), result: pending}
+	bridge.pending["same-host-transition"] = &bridgePending{viewID: viewID, epoch: 1, op: "changeDirectory", hostID: hostB, stream: bridge.views[viewID].stream, expectedDirectory: filepath.Join(directory, "next"), result: pending}
 	bridge.mu.Unlock()
-	if status(url.Values{"workspacePath": {workspace}, "hostId": {"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, "folder": {directory}}) != http.StatusGone {
+	sameHost := base()
+	sameHost.Set("hostId", hostB)
+	if status(sameHost) != http.StatusGone {
 		t.Fatal("pending transition host reconnected")
 	}
 	if got := <-pending; got.Message != "directory change was not applied" {
@@ -604,7 +630,6 @@ func TestBridgeRetiredHostHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := filepath.Join(directory, "view.code-workspace")
 	host := func(i int) string { return fmt.Sprintf("%08x-0000-4000-8000-%012x", i, i) }
 	connect := func(epoch int64, i, wantStatus int, wantMessage string) {
 		t.Helper()
@@ -613,7 +638,7 @@ func TestBridgeRetiredHostHistory(t *testing.T) {
 			t.Fatalf("epoch %d host %d: status=%d message=%q; want %d %q", epoch, i, status, message, wantStatus, wantMessage)
 		}
 	}
-	bridge.Assign(viewID, workspace, 1, directory)
+	bridge.Assign(viewID, 1, directory)
 	for i := 1; i <= 258; i++ {
 		connect(1, i, 0, "")
 	}
@@ -622,7 +647,7 @@ func TestBridgeRetiredHostHistory(t *testing.T) {
 	connect(1, 2, http.StatusGone, "workspace host is retired")
 	connect(1, 1, 0, "") // Only the oldest retired host was evicted.
 	connect(1, 257, http.StatusGone, "workspace host is retired")
-	bridge.Assign(viewID, workspace, 2, directory)
+	bridge.Assign(viewID, 2, directory)
 	connect(1, 257, http.StatusGone, "view binding is retired")
 	connect(2, 257, 0, "")
 }
@@ -635,7 +660,7 @@ func TestBridgeHandlerBoundaryResponses(t *testing.T) {
 	}
 	const viewID = "11111111-1111-4111-8111-111111111111"
 	const workspace = "/managed/view.code-workspace"
-	bridge.Assign(viewID, workspace, 1, "/managed")
+	bridge.Assign(viewID, 1, "/managed")
 	request := func(remote, path, authorization string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.RemoteAddr = remote
@@ -739,14 +764,11 @@ func TestConfirmDirectoryOnReconnect(t *testing.T) {
 	newDirectory := filepath.Join(filepath.Dir(workspace), "new")
 	oldHost := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	newHost := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	bridge.Assign(viewID, workspace, 1, oldDirectory)
+	bridge.Assign(viewID, 1, oldDirectory)
 	streamCtx, cancelStream := context.WithCancel(context.Background())
 	defer cancelStream()
-	oldStream, oldReader := openManualBridgeStream(t, streamCtx, bridge, workspace, oldHost, oldDirectory)
+	oldStream, oldReader := openManualBridgeStream(t, streamCtx, bridge, viewID, oldHost, oldDirectory)
 	defer oldStream.Body.Close()
-	if _, err := oldReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	resultCh := make(chan BridgeResult, 1)
@@ -764,11 +786,8 @@ func TestConfirmDirectoryOnReconnect(t *testing.T) {
 	if command.Op != "changeDirectory" || command.ID == "" {
 		t.Fatalf("command = %#v", command)
 	}
-	newStream, newReader := openManualBridgeStream(t, streamCtx, bridge, workspace, newHost, newDirectory)
+	newStream, _ := openManualBridgeStream(t, streamCtx, bridge, viewID, newHost, newDirectory)
 	defer newStream.Body.Close()
-	if _, err := newReader.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
 	select {
 	case result := <-resultCh:
 		if !result.OK || result.Directory != newDirectory {
@@ -788,11 +807,11 @@ func TestBindAndRevokeStream(t *testing.T) {
 	defer bridge.Close(context.Background())
 	viewID := "11111111-1111-4111-8111-111111111111"
 	workspace := filepath.Join(t.TempDir(), "managed", "view.code-workspace")
-	bridge.Assign(viewID, workspace, 1, filepath.Dir(workspace))
-	stream, stopStream := openTestBridgeStream(t, bridge, viewID, workspace, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	bridge.Assign(viewID, 1, filepath.Dir(workspace))
+	stream, stopStream := openTestBridgeStream(t, bridge, viewID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 	defer stopStream()
 	defer stream.Body.Close()
-	if !bridge.IsConnected(viewID, 1) {
+	if !bridge.IsConnected(viewID, 0) {
 		t.Fatal("view did not connect")
 	}
 	bridge.Revoke(viewID, 1)
@@ -810,8 +829,8 @@ func TestBridgeCommandCancellation(t *testing.T) {
 	defer bridge.Close(context.Background())
 	viewID := "11111111-1111-4111-8111-111111111111"
 	workspace := filepath.Join(t.TempDir(), "managed", "view.code-workspace")
-	bridge.Assign(viewID, workspace, 1, filepath.Dir(workspace))
-	stream, stopStream := openTestBridgeStream(t, bridge, viewID, workspace, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	bridge.Assign(viewID, 1, filepath.Dir(workspace))
+	stream, stopStream := openTestBridgeStream(t, bridge, viewID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 	defer stopStream()
 	defer stream.Body.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -820,17 +839,6 @@ func TestBridgeCommandCancellation(t *testing.T) {
 	if err != nil || result.OK || result.Code != "BUSY" || result.Message != "ide request was cancelled" {
 		t.Fatalf("result = %#v, err = %v", result, err)
 	}
-}
-
-func bridgeTestIdentity(bridge *Bridge, workspace string) (string, int64) {
-	bridge.mu.Lock()
-	defer bridge.mu.Unlock()
-	for viewID, view := range bridge.views {
-		if view.workspacePath == workspace {
-			return viewID, view.epoch
-		}
-	}
-	return "ffffffff-ffff-4fff-8fff-ffffffffffff", 1
 }
 
 func bridgeTestResultBody(id, viewID string, epoch int64, hostID string, result map[string]any) []byte {
@@ -842,8 +850,14 @@ func bridgeTestResultBody(id, viewID string, epoch int64, hostID string, result 
 	return body
 }
 
-func bridgeTestStreamParams(bridge *Bridge, workspace, hostID, folder string) url.Values {
-	viewID, epoch := bridgeTestIdentity(bridge, workspace)
+func bridgeTestStreamParams(bridge *Bridge, viewID, hostID, folder string) url.Values {
+	bridge.mu.Lock()
+	view := bridge.views[viewID]
+	epoch := int64(1)
+	if view != nil {
+		epoch = view.epoch
+	}
+	bridge.mu.Unlock()
 	params := url.Values{"viewId": {viewID}, "bindingEpoch": {strconv.FormatInt(epoch, 10)}, "hostId": {hostID}}
 	// A view without a directory registers no folder at all.
 	if folder != "" {
@@ -852,9 +866,9 @@ func bridgeTestStreamParams(bridge *Bridge, workspace, hostID, folder string) ur
 	return params
 }
 
-func openManualBridgeStream(t *testing.T, ctx context.Context, bridge *Bridge, workspace, hostID, folder string) (*http.Response, *bufio.Reader) {
+func openManualBridgeStream(t *testing.T, ctx context.Context, bridge *Bridge, viewID, hostID, folder string) (*http.Response, *bufio.Reader) {
 	t.Helper()
-	params := bridgeTestStreamParams(bridge, workspace, hostID, folder)
+	params := bridgeTestStreamParams(bridge, viewID, hostID, folder)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -871,7 +885,7 @@ func openManualBridgeStream(t *testing.T, ctx context.Context, bridge *Bridge, w
 	return response, bufio.NewReader(response.Body)
 }
 
-func openTestBridgeStream(t *testing.T, bridge *Bridge, viewID, workspace, hostID string) (*http.Response, context.CancelFunc) {
+func openTestBridgeStream(t *testing.T, bridge *Bridge, viewID, hostID string) (*http.Response, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	bridge.mu.Lock()
@@ -881,7 +895,7 @@ func openTestBridgeStream(t *testing.T, bridge *Bridge, viewID, workspace, hostI
 		folder = view.directory
 	}
 	bridge.mu.Unlock()
-	params := bridgeTestStreamParams(bridge, workspace, hostID, folder)
+	params := bridgeTestStreamParams(bridge, viewID, hostID, folder)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)
 	if err != nil {
 		cancel()
@@ -897,12 +911,7 @@ func openTestBridgeStream(t *testing.T, bridge *Bridge, viewID, workspace, hostI
 		cancel()
 		t.Fatalf("stream status = %d", response.StatusCode)
 	}
-	if _, err := bufio.NewReader(response.Body).ReadString('\n'); err != nil {
-		cancel()
-		response.Body.Close()
-		t.Fatal(err)
-	}
-	if !bridge.IsConnected(viewID, 1) {
+	if !bridge.IsConnected(viewID, 0) {
 		cancel()
 		response.Body.Close()
 		t.Fatal("bridge did not bind the stream")

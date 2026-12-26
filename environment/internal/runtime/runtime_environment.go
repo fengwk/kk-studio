@@ -16,20 +16,14 @@ func (r *Runtime) handleSettings(e *protocol.Envelope) error {
 	if !ok || settings.Settings == nil {
 		return errors.New("settings payload is required")
 	}
-	r.mu.RLock()
-	bound := r.bound
-	r.mu.RUnlock()
-	if bound {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.bound {
 		// SETTINGS does not repeat the environment binding handshake.
 		return nil
 	}
-	if err := r.gate.Bind(r.options.EnvironmentID); err != nil {
-		return err
-	}
-	r.mu.Lock()
 	r.bound = true
 	r.ready = false
-	r.mu.Unlock()
 	return nil
 }
 
@@ -62,7 +56,6 @@ func (r *Runtime) handleEnvironmentConfig(ctx context.Context, e *protocol.Envel
 	}
 	r.ready = true
 	r.mu.Unlock()
-	r.gate.MarkReady()
 	if first {
 		return r.sendReady()
 	}

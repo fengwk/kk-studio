@@ -105,7 +105,7 @@ func TestBridgeRequestAdmissionFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridge.Assign(viewID, workspacePath, 2, managedDirectory)
+	bridge.Assign(viewID, 2, managedDirectory)
 	bridge.mu.Lock()
 	view := bridge.views[viewID]
 	view.hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -162,7 +162,7 @@ func TestBridgeCloseSettlesPendingAndWaiters(t *testing.T) {
 		t.Fatal(err)
 	}
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	bridge.Assign(viewID, "/managed/view.code-workspace", 1, "/managed")
+	bridge.Assign(viewID, 1, "/managed")
 	pendingResult := make(chan BridgeResult, 1)
 	waiterResult := make(chan error, 1)
 	bridge.mu.Lock()
@@ -191,7 +191,7 @@ func TestBridgeConnectionWaiterLifecycle(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	bridge.Assign(viewID, "/managed/view.code-workspace", 1, "/managed")
+	bridge.Assign(viewID, 1, "/managed")
 	waitForResult := func() <-chan error {
 		result := make(chan error, 1)
 		go func() { result <- bridge.WaitForConnection(context.Background(), viewID) }()
@@ -244,7 +244,7 @@ func TestWaitForConnectionBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	bridge.Assign(viewID, "/managed/view.code-workspace", 1, "/managed")
+	bridge.Assign(viewID, 1, "/managed")
 	stream := &bridgeStream{messages: make(chan []byte, 1), retired: make(chan struct{})}
 	bridge.mu.Lock()
 	bridge.views[viewID].stream = stream
@@ -293,9 +293,7 @@ func TestAssignRebindFencesOldBinding(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	oldWorkspace := "/managed/old.code-workspace"
-	newWorkspace := "/managed/new.code-workspace"
-	bridge.Assign(viewID, oldWorkspace, 1, "/managed")
+	bridge.Assign(viewID, 1, "/managed")
 	stream := &bridgeStream{messages: make(chan []byte), retired: make(chan struct{})}
 	pending := make(chan BridgeResult, 1)
 	waiter := make(chan error, 1)
@@ -305,7 +303,7 @@ func TestAssignRebindFencesOldBinding(t *testing.T) {
 	bridge.pending["old"] = &bridgePending{viewID: viewID, epoch: 1, result: pending}
 	bridge.waiters[viewID] = map[chan error]struct{}{waiter: {}}
 	bridge.mu.Unlock()
-	bridge.Assign(viewID, newWorkspace, 2, "/managed")
+	bridge.Assign(viewID, 2, "/managed")
 	if result := <-pending; result.Code != "VIEW_GONE" {
 		t.Fatalf("old command result=%+v", result)
 	}
@@ -320,14 +318,14 @@ func TestAssignRebindFencesOldBinding(t *testing.T) {
 	bridge.mu.Lock()
 	view := bridge.views[viewID]
 	bridge.mu.Unlock()
-	if view.epoch != 2 || view.workspacePath != newWorkspace {
+	if view.epoch != 2 {
 		t.Fatalf("rebound view=%+v", view)
 	}
-	bridge.Assign(viewID, newWorkspace, 3, "/managed")
+	bridge.Assign(viewID, 3, "/managed")
 	bridge.mu.Lock()
 	view = bridge.views[viewID]
 	bridge.mu.Unlock()
-	if view.epoch != 3 || view.workspacePath != newWorkspace {
+	if view.epoch != 3 {
 		t.Fatalf("same-path rebind=%+v", view)
 	}
 }
@@ -340,7 +338,7 @@ func TestRequestStreamRetirement(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	const viewID = "11111111-1111-4111-8111-111111111111"
-	bridge.Assign(viewID, "/managed/view.code-workspace", 1, "/managed")
+	bridge.Assign(viewID, 1, "/managed")
 	stream := &bridgeStream{messages: make(chan []byte), retired: make(chan struct{})}
 	bridge.mu.Lock()
 	bridge.views[viewID].stream = stream
@@ -494,12 +492,11 @@ func TestBridgeRejectsRetiredBindingEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspacePath := filepath.Join(managed, "view.code-workspace")
-	bridge.Assign(viewID, workspacePath, 1, managed)
-	stream, cancel := openTestBridgeStream(t, bridge, viewID, workspacePath, hostID)
+	bridge.Assign(viewID, 1, managed)
+	stream, cancel := openTestBridgeStream(t, bridge, viewID, hostID)
 	defer cancel()
 	defer stream.Body.Close()
-	bridge.Assign(viewID, workspacePath, 2, managed)
+	bridge.Assign(viewID, 2, managed)
 
 	params := url.Values{"viewId": {viewID}, "bindingEpoch": {"1"}, "hostId": {hostID}, "folder": {managed}}
 	request, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?"+params.Encode(), nil)

@@ -19,12 +19,6 @@ import (
 
 const testUploadID = "123e4567-e89b-12d3-a456-426614174001"
 
-type transportRoundTripper func(*http.Request) (*http.Response, error)
-
-func (f transportRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
-	return f(request)
-}
-
 type failingBody struct{}
 
 func (failingBody) Read([]byte) (int, error) { return 0, errors.New("private body error") }
@@ -86,7 +80,7 @@ func TestUpload_RequestPutCommitAndReplaceBytes(t *testing.T) {
 	}))
 	defer storage.Close()
 	control := &uploadControlStub{requestState: protocol.TicketState_TICKET_PENDING, commitState: protocol.TicketState_TICKET_READY, putURL: storage.URL}
-	uploader := &ResourceUploader{Control: control, Client: &http.Client{Transport: &http.Transport{Proxy: nil}}, MaxResourceBytes: 100}
+	uploader := &ResourceUploader{Control: control, Network: NewNetworkRuntime(nil)}
 	name := "capture.png"
 	input := runtimeapi.ResultContent{Type: "image", Bytes: body, MediaType: "image/png", Name: &name, Preview: "preview"}
 	got, err := uploader.Upload(context.Background(), "123e4567-e89b-12d3-a456-426614174000", input)
@@ -103,17 +97,17 @@ func TestUpload_RequestPutCommitAndReplaceBytes(t *testing.T) {
 
 func TestUpload_RetriesControlFailureWithSameTransfer(t *testing.T) {
 	putAttempts := 0
-	client := &http.Client{Transport: transportRoundTripper(func(*http.Request) (*http.Response, error) {
+	roundTrip := func(*http.Request) (*http.Response, error) {
 		putAttempts++
 		status := http.StatusInternalServerError
 		if putAttempts > 1 {
 			status = http.StatusNoContent
 		}
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-	})}
+	}
 	control := &uploadControlStub{requestState: protocol.TicketState_TICKET_PENDING, commitState: protocol.TicketState_TICKET_READY, putURL: "http://storage.example/file", requestErrors: 1, commitErrors: 1}
-	uploader := &ResourceUploader{Control: control, Client: client, TicketWait: time.Second, RetryBackoff: time.Millisecond}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	uploader := &ResourceUploader{Control: control, Network: uploadTestNetwork(roundTrip)}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := uploader.Upload(ctx, "123e4567-e89b-12d3-a456-426614174000", runtimeapi.ResultContent{Bytes: []byte("x"), MediaType: "text/plain"}); err != nil {
 		t.Fatal(err)
@@ -143,7 +137,7 @@ func futureUploadExpiry() *int64 {
 func TestUpload_RedactsStorageError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
 	defer server.Close()
-	uploader := &ResourceUploader{Client: &http.Client{Transport: &http.Transport{Proxy: nil}}}
+	uploader := &ResourceUploader{Network: NewNetworkRuntime(nil)}
 	err := uploader.put(context.Background(), server.URL+"?signature=hidden", nil, []byte("secret"))
 	if err == nil || err.Error() != "resource upload storage status 403 failed" || strings.Contains(err.Error(), "signature") || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("storage error=%v", err)

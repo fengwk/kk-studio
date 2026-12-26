@@ -266,10 +266,6 @@ func newResourceTestRuntime(t *testing.T, connection Connection) *Runtime {
 func attachReadyResourceTestConnection(t *testing.T, r *Runtime, connection Connection) *activeConnection {
 	t.Helper()
 	active := r.attachConnection(connection)
-	if err := r.gate.Bind("env"); err != nil {
-		t.Fatal(err)
-	}
-	r.gate.MarkReady()
 	r.mu.Lock()
 	r.bound, r.ready = true, true
 	r.mu.Unlock()

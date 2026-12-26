@@ -221,6 +221,20 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
+  void acceptsEmptyOptionalHostIdentityStringsWhenPresent() {
+    Ready full = ReadinessFixtures.ready();
+    assertDoesNotThrow(
+        () ->
+            encodeReady(
+                full.toBuilder()
+                    .setHostInfo(
+                        full.getHostInfo().toBuilder()
+                            .setUserName("")
+                            .setHomeDirectory("")
+                            .setTempDirectory(""))));
+  }
+
+  @Test
   void rejectsExpectedFileOutsideEditAndWriteOrWithoutSha() throws Exception {
     Envelope edit = ControlProtocolCodec.decodeBinary(ControlProtocolFixtures.golden("invoke.bin"));
     Invoke invoke = edit.getInvoke();

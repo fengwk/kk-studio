@@ -15,6 +15,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositive;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireSingleLine;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireZone;
 
@@ -78,6 +79,11 @@ public final class ControlProtocolValidator {
   public static final int MAX_LOCAL_INVENTORY_ITEMS = 256;
   public static final int MAX_LOCAL_INVENTORY_NAME_CHARS = 256;
   public static final int MAX_LOCAL_INVENTORY_DESCRIPTION_CHARS = 512;
+
+  /** P2P 网络配置的 STUN 地址数量与单条 UTF-8 字节上限，与 Daemon 保持一致。 */
+  public static final int MAX_STUN_URLS = 16;
+
+  public static final int MAX_STUN_URL_BYTES = 512;
 
   private static final Pattern LSP_ENV_KEY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:[\\\\/].*");
@@ -210,11 +216,11 @@ public final class ControlProtocolValidator {
   private static void validateP2pNetwork(P2pNetwork network) {
     if (network.getDaemonUdpPort() < 0
         || network.getDaemonUdpPort() > 65535
-        || network.getStunUrlsCount() > 16) {
+        || network.getStunUrlsCount() > MAX_STUN_URLS) {
       throw new ControlProtocolException("Invalid P2P network settings");
     }
     for (String url : network.getStunUrlsList()) {
-      requireText(true, url, "p2pSignal.network.stunUrl", 2048, true);
+      requireUtf8Text(true, url, "p2pSignal.network.stunUrl", MAX_STUN_URL_BYTES, true);
     }
   }
 
@@ -798,17 +804,23 @@ public final class ControlProtocolValidator {
     }
     requireZone(info.hasTimeZone(), info.getTimeZone(), "ready.hostInfo.timeZone");
     requireSingleLine(
-        info.hasUserName(), info.getUserName(), "ready.hostInfo.userName", Integer.MAX_VALUE);
+        info.hasUserName(),
+        info.getUserName(),
+        "ready.hostInfo.userName",
+        Integer.MAX_VALUE,
+        false);
     requireSingleLine(
         info.hasHomeDirectory(),
         info.getHomeDirectory(),
         "ready.hostInfo.homeDirectory",
-        Integer.MAX_VALUE);
+        Integer.MAX_VALUE,
+        false);
     requireSingleLine(
         info.hasTempDirectory(),
         info.getTempDirectory(),
         "ready.hostInfo.tempDirectory",
-        Integer.MAX_VALUE);
+        Integer.MAX_VALUE,
+        false);
   }
 
   private static void validateHeartbeat(Heartbeat heartbeat) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -48,7 +49,9 @@ func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, gate func(f
 			ctx, cancel := context.WithTimeout(c.ctx, 65*time.Second)
 			defer cancel()
 			result := c.localTurns.ControlWithAdmission(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, q, true, gate)
-			_ = respond(result)
+			if err := respond(result); err != nil {
+				slog.Warn("Local turn result send failed", "runId", result.GetRunId(), "requestId", result.GetRequestId(), "error", err)
+			}
 		}()
 		return nil
 	default:

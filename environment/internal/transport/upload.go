@@ -24,17 +24,16 @@ type UploadControl interface {
 	Commit(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error)
 }
 
-const maxUploadAttempts = 3
+const (
+	maxUploadAttempts = 3
+	uploadTicketWait  = 30 * time.Second
+	uploadBackoff     = 200 * time.Millisecond
+)
 
 // ResourceUploader uploads binary invocation results through the active outbound policy.
 type ResourceUploader struct {
-	Control          UploadControl
-	Policy           *ProxyPolicy
-	Client           *http.Client
-	Network          *NetworkRuntime
-	MaxResourceBytes int64
-	TicketWait       time.Duration
-	RetryBackoff     time.Duration
+	Control UploadControl
+	Network *NetworkRuntime
 }
 
 var _ runtimeapi.ResourceUploader = (*ResourceUploader)(nil)
@@ -47,10 +46,7 @@ func (u *ResourceUploader) Upload(ctx context.Context, invocationID string, cont
 	if err := u.validate(ctx, invocationID, content); err != nil {
 		return runtimeapi.ResultContent{}, err
 	}
-	ticketWait, retryBackoff, err := u.retryOptions()
-	if err != nil {
-		return runtimeapi.ResultContent{}, uploadFailure("request", "invalid-input", true, err)
-	}
+	ticketWait, retryBackoff := uploadTicketWait, uploadBackoff
 	transferID := uuid.New()
 	request := uploadRequest(transferID, content)
 	var uploadID string
@@ -102,7 +98,7 @@ func (u *ResourceUploader) validate(ctx context.Context, invocationID string, co
 	if !uuid.Canonical(invocationID) {
 		return uploadFailure("request", "invalid-input", true, nil)
 	}
-	if len(content.Bytes) == 0 || u.MaxResourceBytes > 0 && int64(len(content.Bytes)) > u.MaxResourceBytes {
+	if len(content.Bytes) == 0 {
 		return uploadFailure("request", "invalid-input", true, nil)
 	}
 	mediaParts := strings.Split(content.MediaType, "/")
@@ -231,21 +227,6 @@ func uploadFailure(stage, category string, cleanupConfirmed bool, cause error) e
 	return &runtimeapi.ResourceUploadError{Stage: stage, Category: category, CleanupConfirmed: cleanupConfirmed, Cause: cause}
 }
 
-func (u *ResourceUploader) retryOptions() (time.Duration, time.Duration, error) {
-	ticketWait := u.TicketWait
-	if ticketWait == 0 {
-		ticketWait = 30 * time.Second
-	}
-	retryBackoff := u.RetryBackoff
-	if retryBackoff == 0 {
-		retryBackoff = 200 * time.Millisecond
-	}
-	if ticketWait < 0 || retryBackoff < 0 {
-		return 0, 0, fmt.Errorf("resource upload timing options must be positive")
-	}
-	return ticketWait, retryBackoff, nil
-}
-
 func (u *ResourceUploader) requestTicket(ctx context.Context, wait time.Duration, invocationID string, request *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
 	ticketCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -285,10 +266,7 @@ func (u *ResourceUploader) put(ctx context.Context, targetURL string, headers ma
 	if err != nil {
 		return err
 	}
-	if u.Network != nil {
-		return u.putThroughNetwork(ctx, req)
-	}
-	return u.putThroughClient(req)
+	return u.putThroughNetwork(ctx, req)
 }
 
 // newPutRequest builds the presigned PUT, rejecting destinations or headers the storage service
@@ -333,57 +311,6 @@ func (u *ResourceUploader) putThroughNetwork(ctx context.Context, req *http.Requ
 		return &storageStatusError{status: status}
 	}
 	return nil
-}
-
-// putThroughClient performs the PUT with the injected or policy-derived client, isolated from
-// caller cookies and redirects.
-func (u *ResourceUploader) putThroughClient(req *http.Request) error {
-	fail := func(stage string) error { return fmt.Errorf("resource upload %s failed", stage) }
-	client, owned, err := u.uploadClient()
-	if err != nil {
-		return err
-	}
-	if owned {
-		defer client.CloseIdleConnections()
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return uploadFailure("put", "cleanup-failed", false, fail("request"))
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &storageStatusError{status: resp.StatusCode}
-	}
-	if _, err = io.Copy(io.Discard, resp.Body); err != nil {
-		return uploadFailure("put", "cleanup-failed", false, fail("response"))
-	}
-	return nil
-}
-
-// uploadClient returns the HTTP client for one PUT and whether its idle connections are owned by
-// this call.
-func (u *ResourceUploader) uploadClient() (*http.Client, bool, error) {
-	fail := func(stage string) error { return fmt.Errorf("resource upload %s failed", stage) }
-	client := u.Client
-	owned := false
-	if client == nil {
-		if u.Policy == nil {
-			return nil, false, fail("network")
-		}
-		client = u.Policy.HTTPClient()
-		owned = true
-	} else {
-		copy := *client
-		copy.Jar = nil
-		if copy.Transport == nil {
-			copy.Transport = &http.Transport{Proxy: nil}
-			owned = true
-		}
-		client = &copy
-	}
-	copy := *client
-	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &copy, owned, nil
 }
 
 func retryableStorageStatus(status int) bool {

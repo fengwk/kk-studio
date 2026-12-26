@@ -99,8 +99,7 @@ func (f *expiryFixture) openSibling(root string) *protocol.IdeResult {
 // host answer with the plain success reply the extension sends for non-snapshot operations.
 func (f *expiryFixture) host(opened *protocol.IdeResult, root string, snapshot map[string]any) {
 	f.t.Helper()
-	_, cancel := startBridgeReplyHostWith(f.t, f.bridge, opened.GetWorkspacePath(), opened.GetViewId(), root,
-		map[string]map[string]any{"snapshot": snapshot})
+	_, cancel := startBridgeReplyHostWith(f.t, f.bridge, opened.GetViewId(), root, map[string]map[string]any{"snapshot": snapshot})
 	f.t.Cleanup(cancel)
 }
 
@@ -204,11 +203,8 @@ func TestLeaseExpiryEndsPendingNativeClose(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-			response, reader := openManualBridgeStream(t, ctx, f.bridge, opened.GetWorkspacePath(), hostID, root)
+			response, reader := openManualBridgeStream(t, ctx, f.bridge, opened.GetViewId(), hostID, root)
 			defer response.Body.Close()
-			if _, err := reader.ReadString('\n'); err != nil {
-				t.Fatal(err)
-			}
 			readCommand := func(want string) string {
 				t.Helper()
 				line, err := reader.ReadBytes('\n')

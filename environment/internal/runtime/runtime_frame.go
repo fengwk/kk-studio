@@ -10,6 +10,29 @@ import (
 )
 
 var errControlDisconnected = errors.New("control connection is disconnected")
+var errUnbound = errors.New("environment scope is not bound")
+var errNotReady = errors.New("outbound message requires a READY bound connection")
+
+func (r *Runtime) requireBound() error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.bound {
+		return errUnbound
+	}
+	return nil
+}
+
+func (r *Runtime) requireReady() error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.bound {
+		return errUnbound
+	}
+	if !r.ready {
+		return errNotReady
+	}
+	return nil
+}
 
 func (r *Runtime) runtimeSnapshot() *protocol.RuntimeSnapshot {
 	body := &protocol.RuntimeBody{DaemonVersion: stringPtr(r.options.DaemonVersion)}
@@ -63,9 +86,9 @@ func (r *Runtime) sendStatus() error {
 func (r *Runtime) sendBound(e *protocol.Envelope, readyRequired bool) error {
 	var err error
 	if readyRequired {
-		err = r.gate.RequireReady()
+		err = r.requireReady()
 	} else {
-		err = r.gate.RequireBound()
+		err = r.requireBound()
 	}
 	if err != nil {
 		return err

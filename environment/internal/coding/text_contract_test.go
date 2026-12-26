@@ -25,7 +25,7 @@ func TestReadTextWindowReaderPreservesMultibyteCharactersAcrossChunks(t *testing
 		{name: "utf16le", data: utf16Data, want: "1|a中😀"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			window, err := ReadTextWindowReader(&singleByteReader{reader: bytes.NewReader(tc.data)}, WindowOptions{Offset: 1, Limit: 1})
+			window, err := ReadTextWindowReader(&singleByteReader{reader: bytes.NewReader(tc.data)}, WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1})
 			if err != nil || window.Body != tc.want || window.EndsWithNewline == nil || !*window.EndsWithNewline {
 				t.Fatalf("window=%#v err=%v", window, err)
 			}
@@ -48,7 +48,7 @@ func TestReadTextWindowProjectionAndColumnOffset(t *testing.T) {
 	for i := range lines {
 		lines[i] = "line " + strconv.Itoa(i+1)
 	}
-	window, err := readTextWindow(strings.Join(lines, "\n")+"\n", WindowOptions{Offset: 9, Limit: 2})
+	window, err := readTextWindow(strings.Join(lines, "\n")+"\n", WindowOptions{Offset: 9, Limit: 2, ColumnOffset: 1})
 	if err != nil || window.Body != " 9|line 9\n10|line 10" {
 		t.Fatalf("window=%#v err=%v", window, err)
 	}
@@ -61,7 +61,7 @@ func TestReadTextWindowProjectionAndColumnOffset(t *testing.T) {
 
 // CRLF is one separator and is not retained in line content.
 func TestReadTextWindowCRLFFoldsSeparator(t *testing.T) {
-	window, err := readTextWindow("a\r\nb", WindowOptions{Offset: 1, Limit: 2})
+	window, err := readTextWindow("a\r\nb", WindowOptions{Offset: 1, Limit: 2, ColumnOffset: 1})
 	if err != nil || window.Body != "1|a\n2|b" || window.EndsWithNewline == nil || *window.EndsWithNewline {
 		t.Fatalf("window=%#v err=%v", window, err)
 	}
@@ -78,7 +78,7 @@ func TestReadTextWindowStopsAtRequestedWindow(t *testing.T) {
 	data := append([]byte(content.String()), 0xff)
 	data = append(data, bytes.Repeat([]byte("a"), 100_000)...)
 	reader := &countingReader{reader: bytes.NewReader(data)}
-	window, err := ReadTextWindowReader(reader, WindowOptions{Offset: 1, Limit: 200})
+	window, err := ReadTextWindowReader(reader, WindowOptions{Offset: 1, Limit: 200, ColumnOffset: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestReadTextWindowStopsAtRequestedWindow(t *testing.T) {
 		boundary = append(boundary, '\n')
 	}
 	boundary = append(boundary, 0xff)
-	last, err := ReadTextWindowReader(bytes.NewReader(boundary), WindowOptions{Offset: 1, Limit: 200})
+	last, err := ReadTextWindowReader(bytes.NewReader(boundary), WindowOptions{Offset: 1, Limit: 200, ColumnOffset: 1})
 	if err != nil || last.TruncationReason != "line_limit" || last.EndsWithNewline != nil {
 		t.Fatalf("boundary window=%#v err=%v", last, err)
 	}
@@ -104,7 +104,7 @@ func TestReadTextWindowStopsAtRequestedWindow(t *testing.T) {
 
 // The last requested row still reports EOF newline metadata when the window ends at EOF.
 func TestReadTextWindowEOFMetadataAtRequestedOffset(t *testing.T) {
-	window, err := readTextWindow("a\nb\n", WindowOptions{Offset: 2, Limit: DefaultReadLimit})
+	window, err := readTextWindow("a\nb\n", WindowOptions{Offset: 2, Limit: DefaultReadLimit, ColumnOffset: 1})
 	if err != nil || window.Truncated || window.EndsWithNewline == nil || !*window.EndsWithNewline {
 		t.Fatalf("window=%#v err=%v", window, err)
 	}
@@ -130,13 +130,13 @@ func TestTextCodecReplacesMalformedUTF8Sequences(t *testing.T) {
 		if err != nil || text != test.want {
 			t.Fatalf("Decode(%x)=%q err=%v want %q", test.data, text, err, test.want)
 		}
-		window, err := ReadTextWindowReader(bytes.NewReader(test.data), WindowOptions{Offset: 1, Limit: 1})
+		window, err := ReadTextWindowReader(bytes.NewReader(test.data), WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1})
 		if err != nil || window.Body != "1|"+test.want || window.Truncated {
 			t.Fatalf("window(%x)=%#v err=%v", test.data, window, err)
 		}
 		for split := 1; split < len(test.data); split++ {
 			boundary := append(bytes.Repeat([]byte("a"), 8192-split), test.data...)
-			window, err := ReadTextWindowReader(bytes.NewReader(boundary), WindowOptions{Offset: 1, Limit: 1})
+			window, err := ReadTextWindowReader(bytes.NewReader(boundary), WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1})
 			if err != nil || !strings.HasSuffix(window.Body, test.want) {
 				t.Fatalf("window(%x) split at %d=%#v err=%v", test.data, split, window, err)
 			}

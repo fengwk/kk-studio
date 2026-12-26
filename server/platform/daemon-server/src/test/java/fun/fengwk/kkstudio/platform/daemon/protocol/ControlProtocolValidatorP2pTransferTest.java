@@ -121,6 +121,31 @@ class ControlProtocolValidatorP2pTransferTest {
   }
 
   @Test
+  void limitsStunUrlsTo512Utf8Bytes() {
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                p2p(
+                    P2pSignal.newBuilder()
+                        .setSignalId(SIGNAL_ID)
+                        .setOffer("offer-sdp")
+                        .setPeerKey(ByteString.copyFrom(new byte[32]))
+                        .setNetwork(P2pNetwork.newBuilder().addStunUrls("a".repeat(512)))
+                        .build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                p2p(
+                    P2pSignal.newBuilder()
+                        .setSignalId(SIGNAL_ID)
+                        .setOffer("offer-sdp")
+                        .setPeerKey(ByteString.copyFrom(new byte[32]))
+                        .setNetwork(P2pNetwork.newBuilder().addStunUrls("a".repeat(513)))
+                        .build())));
+  }
+
+  @Test
   void validatesPluginTransferPhaseAndArguments() {
     ExecutionCall validReserve =
         ControlProtocolFixtures.executionCallEnvelope().getExecutionCall().toBuilder()

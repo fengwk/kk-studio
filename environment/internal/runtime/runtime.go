@@ -52,11 +52,10 @@ type RuntimeOptions struct {
 	CLIExecutable            string
 }
 
-// Runtime owns one bound control connection, its handshake gate, in-flight calls and invocation journal.
+// Runtime owns one bound control connection, its handshake state, in-flight calls and invocation journal.
 type Runtime struct {
 	options                RuntimeOptions
 	hostInfo               *protocol.HostInfo
-	gate                   OutboundGate
 	journal                *InvocationJournal
 	status                 *StatusTracker
 	mu                     sync.RWMutex

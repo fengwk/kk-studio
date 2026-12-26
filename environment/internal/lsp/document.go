@@ -264,18 +264,6 @@ func (c *Client) Refresh(path string) {
 	}
 }
 
-func (c *Client) Position(path string, line, character int) (Position, error) {
-	if err := c.Sync(path); err != nil {
-		return Position{}, err
-	}
-	abs, _ := filepath.Abs(path)
-	c.mu.RLock()
-	doc := c.documents[abs]
-	encoding := c.positionEncoding
-	c.mu.RUnlock()
-	return documentPosition(doc.text, line, character, encoding)
-}
-
 func documentPosition(document string, line, character int, encoding string) (Position, error) {
 	lines := strings.Split(document, "\n")
 	if line < 1 || line > len(lines) {

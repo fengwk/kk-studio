@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 /** Semantic validation for the owner-to-Daemon grant update and acknowledgement protocol. */
 final class ControlProtocolGrantChecks {
   private static final Pattern OPERATION_KEY = Pattern.compile("^[0-9a-f]{64}$");
+  private static final int MAX_GRANT_PARAMS_BYTES = 16 * 1024;
 
   private ControlProtocolGrantChecks() {}
 
@@ -23,6 +24,9 @@ final class ControlProtocolGrantChecks {
     requireNoUnknown(update, "grantUpdate");
     if (update.getSequence() <= 0) {
       throw new ControlProtocolException("grantUpdate.sequence must be positive");
+    }
+    if (update.getGrantsCount() + update.getRevokedCount() == 0) {
+      throw new ControlProtocolException("grantUpdate requires grants or revocations");
     }
     Set<GrantKey> keys = new HashSet<>();
     for (int index = 0; index < update.getGrantsCount(); index++) {
@@ -55,6 +59,9 @@ final class ControlProtocolGrantChecks {
     if (!grant.hasKey()) {
       throw new ControlProtocolException(path + ".key is required");
     }
+    if (grant.getParams().size() > MAX_GRANT_PARAMS_BYTES) {
+      throw new ControlProtocolException(path + ".params exceeds its byte limit");
+    }
     GrantKey key = grant.getKey();
     validateKey(key, path + ".key");
     switch (key.getStreamType()) {
@@ -66,17 +73,17 @@ final class ControlProtocolGrantChecks {
         }
       }
       case "file" -> {
-        requireUuid(true, key.getReference(), path + ".key.reference");
-        if (grant.getBindingEpoch() != 0) {
-          throw new ControlProtocolException(path + ".bindingEpoch must be zero for file grants");
+        if (grant.getParams().isEmpty() || grant.getBindingEpoch() != 0) {
+          throw new ControlProtocolException(
+              path + ".bindingEpoch must be zero and params required for file grants");
         }
         FileStreamGrant file = parseFileGrant(grant, path);
         validateFileGrant(file, path + ".file");
       }
       case "exec" -> {
-        requireUuid(true, key.getReference(), path + ".key.reference");
-        if (grant.getBindingEpoch() != 0) {
-          throw new ControlProtocolException(path + ".bindingEpoch must be zero for exec grants");
+        if (grant.getParams().isEmpty() || grant.getBindingEpoch() != 0) {
+          throw new ControlProtocolException(
+              path + ".bindingEpoch must be zero and params required for exec grants");
         }
         ExecStreamGrant exec = parseExecGrant(grant, path);
         requireUuid(true, exec.getExecutionId(), path + ".exec.executionId");
@@ -98,11 +105,16 @@ final class ControlProtocolGrantChecks {
     if (key.getSubjectKey().size() != 32) {
       throw new ControlProtocolException(path + ".subjectKey must contain 32 bytes");
     }
-    if (key.getStreamType().length() > 32 || key.getReference().length() > 128) {
-      throw new ControlProtocolException(path + " text field exceeds its limit");
+    switch (key.getStreamType()) {
+      case "" -> {
+        if (!key.getReference().isEmpty()) {
+          throw new ControlProtocolException(
+              path + " connection grant key must not carry a reference");
+        }
+      }
+      case "file", "exec", "ide-data" -> requireUuid(true, key.getReference(), path + ".reference");
+      default -> throw new ControlProtocolException(path + ".streamType is not allowed");
     }
-    ControlProtocolFields.requireValidUnicode(key.getStreamType(), path + ".streamType");
-    ControlProtocolFields.requireValidUnicode(key.getReference(), path + ".reference");
   }
 
   private static FileStreamGrant parseFileGrant(Grant grant, String path) {
