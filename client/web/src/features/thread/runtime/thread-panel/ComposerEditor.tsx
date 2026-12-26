@@ -48,7 +48,7 @@ export interface ComposerEditorProps {
  * ordered Pill Composer 的 contenteditable 编辑边界。
  *
  * 只负责编辑器自身能力：DOM 与 {@link ComposerPart} 的双向转换、IME 组合、
- * caret/selection、attachment/resource pill 节点交互、纯文本粘贴/拖放与
+ * caret/selection、attachment pill 节点交互、纯文本粘贴/拖放与
  * 历史回放渲染。上传注册表、草稿历史、命令表/工具栏与提交编排由外层
  * （{@link ThreadComposer}）持有，本组件不依赖任何业务 API 或 Thread 身份。
  *

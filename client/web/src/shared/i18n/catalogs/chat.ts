@@ -238,6 +238,10 @@ export const chatCatalog = {
     'en-US': 'The session’s Environment is unavailable for uploads',
     'zh-CN': '会话的 Environment 暂不可上传附件',
   },
+  'ai.runtime.composer.uploadQuotaExceeded': {
+    'en-US': 'Exceeds the 2 GiB attachment space',
+    'zh-CN': '超出 2 GiB 附件空间',
+  },
   'ai.runtime.composer.localAgentUnavailable': {
     'en-US': 'Upgrade this Environment’s Daemon to use Local Agent.',
     'zh-CN': '此环境需要升级 Daemon 才能使用本地 Agent。',
@@ -257,10 +261,6 @@ export const chatCatalog = {
   'ai.runtime.composer.removeAttachment': {
     'en-US': 'Remove attachment {{name}}',
     'zh-CN': '移除附件 {{name}}',
-  },
-  'ai.runtime.composer.imageBudgetExceeded': {
-    'en-US': 'This message can include up to {{limit}} images. Images beyond the limit will be omitted on send.',
-    'zh-CN': '这条消息最多可包含 {{limit}} 张图片。发送时将省略超出的图片。',
   },
   'ai.runtime.command.palette': {
     'en-US': 'Command palette',

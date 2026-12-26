@@ -11,7 +11,6 @@ type AttachmentUploadStatus = 'uploading' | 'ready' | 'failed'
 export interface AttachmentUploadError {
   filename: string
   reason: string
-  localId: string
 }
 
 /** 单个临时附件上传条目；localId 是客户端稳定 id，上传完成后写入执行环境返回的 receiptId。 */

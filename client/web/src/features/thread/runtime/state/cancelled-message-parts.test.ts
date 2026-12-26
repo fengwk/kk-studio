@@ -24,29 +24,60 @@ function cancelledMessage(
 }
 
 describe('cancelled message composer recovery', () => {
-  it('prepends ordered messages with exact boundaries and resubmittable resources', () => {
+  it('prepends ordered messages with exact boundaries and attachment paths', () => {
     const restored = prependCancelledMessages(
       [
         cancelledMessage('1', [{ type: 'text', text: 'first' }]),
         cancelledMessage('2', [{
-          type: 'resource',
-          blobId: '00000000-0000-0000-0000-000000000001',
-          name: 'a.txt',
-          preview: 'p',
+          type: 'temp_file',
+          receiptId: '77777777-7777-4777-8777-777777777777',
+          name: 'photo.png',
+          relativePath: '.kk-studio/temp/e/7/photo.png',
         }]),
       ],
       [createTextPart('current')],
     )
 
     expect(partsToMessageContents(restored)).toEqual([
-      { type: 'TEXT', text: 'first\n\n' },
       {
-        type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
-        name: 'a.txt',
-        preview: 'p',
+        type: 'TEXT',
+        text: 'first\n\nAttachment path: .kk-studio/temp/e/7/photo.png\n\ncurrent',
       },
-      { type: 'TEXT', text: '\n\ncurrent' },
+    ])
+  })
+
+  it('restores temp_file attachments as attachment path text lines', () => {
+    const parts = cancelledInputMessageParts(cancelledMessage('1', [
+      { type: 'text', text: 'look at this' },
+      {
+        type: 'temp_file',
+        receiptId: '77777777-7777-4777-8777-777777777777',
+        name: 'photo.png',
+        relativePath: '.kk-studio/temp/e/7/photo.png',
+      },
+    ]))
+
+    expect(partsToMessageContents(parts)).toEqual([
+      {
+        type: 'TEXT',
+        text: 'look at this\nAttachment path: .kk-studio/temp/e/7/photo.png',
+      },
+    ])
+
+    const fileOnly = cancelledInputMessageParts(cancelledMessage('2', [
+      {
+        type: 'temp_file',
+        receiptId: '77777777-7777-4777-8777-777777777777',
+        name: 'photo.png',
+        relativePath: '.kk-studio/temp/e/7/photo.png',
+      },
+    ]))
+
+    expect(partsToMessageContents(fileOnly)).toEqual([
+      {
+        type: 'TEXT',
+        text: 'Attachment path: .kk-studio/temp/e/7/photo.png',
+      },
     ])
   })
 

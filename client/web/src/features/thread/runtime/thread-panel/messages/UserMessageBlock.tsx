@@ -1,5 +1,4 @@
 import type { TextDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { ResourceAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/ResourceAttachmentChip'
 import { TempAttachmentChip } from './TempAttachmentChip'
 import './resource-attachments.css'
 
@@ -12,9 +11,7 @@ export function UserMessageBlock({ message }: { message: TextDialogueMessage }) 
           content.text ? <div className="thread-block-body" key={index}>{content.text}</div> : null
         ) : (
           <div className="thread-user-attachments" key={index}>
-            {content.attachment.tempReceiptId
-              ? <TempAttachmentChip key={content.attachment.tempReceiptId} name={content.attachment.name} receiptId={content.attachment.tempReceiptId} />
-              : <ResourceAttachmentChip attachment={content.attachment} />}
+            <TempAttachmentChip key={content.receiptId} name={content.name} receiptId={content.receiptId} />
           </div>
         ),
       )}

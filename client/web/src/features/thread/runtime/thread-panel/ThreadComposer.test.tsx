@@ -2,26 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-
-const imageInput = vi.hoisted(() => ({ maxImagesPerRequest: 20 }))
-vi.mock('@/shared/api/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/shared/api/client')>()
-  return {
-    ...actual,
-    request: vi.fn((route: string) => {
-      if (route === 'GET /api/platform/settings/image-input') {
-        return Promise.resolve({ ...imageInput })
-      }
-      return actual.request(route as never, {} as never)
-    }),
-  }
-})
 import {
   ThreadComposer,
 } from '@/features/thread/runtime/thread-panel/ThreadComposer'
 import {
   createAttachmentPart,
-  createResourcePart,
   createTextPart,
   partsToMessageContents,
   slashQueryOf,
@@ -40,6 +25,7 @@ import { AttachmentStrip } from '@/features/thread/composer/attachment-strip'
 import type { AttachmentUpload } from '@/features/thread/composer/useAttachmentUploads'
 import type { TempAttachmentUpload } from '@/platform/app-events/temp-attachments'
 import { TempFileError } from '@/platform/mux/tempFile'
+import { setLocale } from '@/shared/i18n'
 import { fakeTempUpload, fileOf, partsSnapshot, waitForIdleUploads } from '@/test-support/composer-fixtures'
 
 function ControlledComposer() {
@@ -788,33 +774,6 @@ describe('ThreadComposer interactions', () => {
     expect(editor.textContent).toBe('current draft')
     await user.keyboard('{ArrowDown}')
     expect(editor.textContent).toBe('current draft')
-  })
-
-  it('recalls a queued resource-only message and resubmits its stable resource identity', async () => {
-    const user = userEvent.setup()
-    const onSubmit = vi.fn()
-    const blobId = 'f2000000-0000-4000-8000-000000000001'
-    render(
-      <InteractionComposer
-        queuedUserMessages={[{
-          text: '',
-          parts: [createResourcePart(blobId, 'queued.png')],
-        }]}
-        onSubmit={onSubmit}
-        onCommand={vi.fn()}
-      />,
-    )
-    const editor = screen.getByLabelText('给 AI 发送消息')
-    await user.click(editor)
-    await user.keyboard('{ArrowUp}')
-    expect(editor.querySelector('[data-part-type="resource"]')).not.toBeNull()
-
-    await user.keyboard('{Enter}')
-    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
-    const submitted = onSubmit.mock.calls[0]?.[0] as ComposerPart[]
-    expect(partsToMessageContents(submitted)).toEqual([
-      { type: 'RESOURCE', blobId, name: 'queued.png' },
-    ])
   })
 
   it('promotes an edited recalled message to the new draft slot', async () => {
@@ -1795,6 +1754,34 @@ describe('ThreadComposer edge interactions', () => {
     expect(partsSnapshot()).toEqual([{ type: 'text', text: 'keep' }])
   })
 
+  it('shows localized quota copy when the strip receives QUOTA_EXCEEDED', () => {
+    const upload: AttachmentUpload = {
+      localId: 'local-quota',
+      filename: 'huge.bin',
+      mediaType: 'application/octet-stream',
+      sizeBytes: 1024,
+      status: 'failed',
+      error: 'QUOTA_EXCEEDED',
+      progress: 0,
+      previewUrl: null,
+      detached: false,
+    }
+    onTestFinished(() => setLocale('zh-CN'))
+    setLocale('zh-CN')
+    render(
+      <AttachmentStrip
+        uploads={[upload]}
+        parts={[]}
+        disabled={false}
+        onRemove={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('超出 2 GiB 附件空间')).toBeInTheDocument()
+    act(() => setLocale('en-US'))
+    expect(screen.getByText('Exceeds the 2 GiB attachment space')).toBeInTheDocument()
+  })
+
   it('submits from the send button while the plus palette is open', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
@@ -2303,7 +2290,9 @@ describe('ThreadComposer attachment pills', () => {
     ])
   })
 
-  it('rejects files exceeding 2 GiB with a toast notification without creating a pill', async () => {
+  it('rejects files exceeding 2 GiB with a localized toast notification without creating a pill', async () => {
+    onTestFinished(() => setLocale('zh-CN'))
+    setLocale('zh-CN')
     const { tempUpload } = fakeTempUpload()
     render(<PillHarness tempUpload={tempUpload} />)
     const editor = screen.getByLabelText('给 AI 发送消息')
@@ -2311,9 +2300,13 @@ describe('ThreadComposer attachment pills', () => {
     const huge = new File(['x'], 'huge.bin', { type: 'application/octet-stream' })
     Object.defineProperty(huge, 'size', { value: 2 ** 31 + 1 })
     fireEvent.paste(editor, { clipboardData: { files: [huge], getData: () => '' } })
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('huge.bin 上传失败：QUOTA_EXCEEDED'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('huge.bin 上传失败：超出 2 GiB 附件空间'))
     expect(document.querySelectorAll('.composer-pill')).toHaveLength(0)
     expect(tempUpload).not.toHaveBeenCalled()
+
+    act(() => setLocale('en-US'))
+    fireEvent.paste(editor, { clipboardData: { files: [huge], getData: () => '' } })
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Upload failed for huge.bin: Exceeds the 2 GiB attachment space'))
   })
 
   it('preserves active IME composition when a Temp upload fails concurrently', async () => {
@@ -2534,38 +2527,5 @@ describe('ThreadComposer attachment pills', () => {
     ])
     expect(partsSnapshot()[1]?.localId).toBe(localId)
     expect(document.querySelector('.composer-pill')?.getAttribute('data-local-id')).toBe(localId)
-  })
-
-  it('warns at the configured image limit for image resources without counting Temp attachments', async () => {
-    imageInput.maxImagesPerRequest = 1
-    onTestFinished(() => { imageInput.maxImagesPerRequest = 20 })
-    const { tempUpload } = fakeTempUpload()
-    const onSubmit = vi.fn()
-    const firstImage = createResourcePart('00000000-0000-0000-0000-000000000001', 'first.png', undefined, 'ORIGINAL')
-    const secondImage = createResourcePart('00000000-0000-0000-0000-000000000002', 'second.png', undefined, '720P')
-    const { rerender } = render(
-      <Harness tempUpload={tempUpload} onSubmit={onSubmit} initialParts={[firstImage]} settings={MODEL_SETTINGS} />,
-    )
-    const editor = editorOf()
-    const warning = '这条消息最多可包含 1 张图片。发送时将省略超出的图片。'
-    fireEvent.paste(editor, { clipboardData: { files: [fileOf('temp.png', 'image/png')], getData: () => '' } })
-    await waitForIdleUploads()
-    expect(screen.queryByText(warning)).not.toBeInTheDocument()
-
-    rerender(
-      <Harness
-        tempUpload={tempUpload}
-        onSubmit={onSubmit}
-        initialParts={[firstImage, secondImage]}
-        settings={MODEL_SETTINGS}
-      />,
-    )
-    expect(await screen.findByText(warning)).toHaveAttribute('role', 'status')
-    fireEvent.keyDown(editor, { key: 'Enter' })
-    const [payload] = onSubmit.mock.calls[0]!
-    expect(payload).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'resource', name: 'first.png', imageTier: 'ORIGINAL' }),
-      expect.objectContaining({ type: 'resource', name: 'second.png', imageTier: '720P' }),
-    ]))
   })
 })

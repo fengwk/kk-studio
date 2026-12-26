@@ -55,8 +55,9 @@ export function AttachmentStrip({
             ? `${t('ai.runtime.composer.uploading')} ${progress}%`
             : upload.status === 'failed'
               ? upload.error === 'OFFLINE' ? t('chatSpace.offline')
-                : ['EXPIRED', 'REMOVED', 'UNAVAILABLE'].includes(upload.error ?? '')
-                  ? t('ai.runtime.message.resourceUnavailable') : t('ai.runtime.composer.uploadFailed')
+                : upload.error === 'QUOTA_EXCEEDED' ? t('ai.runtime.composer.uploadQuotaExceeded')
+                  : ['EXPIRED', 'REMOVED', 'UNAVAILABLE'].includes(upload.error ?? '')
+                    ? t('ai.runtime.message.resourceUnavailable') : t('ai.runtime.composer.uploadFailed')
               : formatByteCount(upload.sizeBytes)
         return (
           <div

@@ -36,12 +36,6 @@ const TINY_PNG = Buffer.from(
 )
 
 async function openHarness(page: Page) {
-  // 图片数量预算来自系统窄端点；基座不连后端，先给出可读的默认值。
-  await page.route('**/api/platform/settings/image-input*', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ maxImagesPerRequest: 20 }),
-  }))
   await page.goto('/browser-tests/composer-editor-harness.html')
   await expect(page.locator('[data-testid="root-pane"] .composer-editor')).toBeVisible()
   await expect(page.locator('#submit-count')).toHaveText('0')

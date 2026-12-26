@@ -1,17 +1,12 @@
-import type {
-  HarnessUserMessageContentDTO,
-  ImageInputTier,
-} from '@/shared/api/contracts/ai-runtime'
-
-export type { ImageInputTier }
+import type { HarnessUserMessageContentDTO } from '@/shared/api/contracts/ai-runtime'
 import { createUuid } from '@/shared/lib/uuid'
 
 /**
  * Composer 草稿的 ordered parts 模型。
  *
  * 每个 part 都携带客户端 UUID（partId）；text part 持有纯文本，attachment part
- * 引用本地临时上传（localId），resource part 引用当前 Session 已拥有的 durable
- * blob。typed '@filename' 永远保持为文本，只有文件粘贴/拖放/选择才会创建 attachment part。
+ * 引用本地临时上传（localId）。typed '@filename' 永远保持为文本，只有文件粘贴/拖放/选择
+ * 才会创建 attachment part。
  */
 export type ComposerPart =
   | { type: 'text'; partId: string; text: string }
@@ -21,14 +16,6 @@ export type ComposerPart =
       localId: string
       tempReceiptId?: string
       filename: string
-    }
-  | {
-      type: 'resource'
-      partId: string
-      blobId: string
-      name: string
-      preview?: string
-      imageTier?: ImageInputTier
     }
 
 export function createPartId(): string {
@@ -53,23 +40,7 @@ export function createAttachmentPart(
   }
 }
 
-export function createResourcePart(
-  blobId: string,
-  name: string,
-  preview?: string,
-  imageTier?: ImageInputTier,
-): ComposerPart {
-  return {
-    type: 'resource',
-    partId: createPartId(),
-    blobId,
-    name,
-    ...(preview !== undefined ? { preview } : {}),
-    ...(imageTier ? { imageTier } : {}),
-  }
-}
-
-/** 是否有可发送内容：非空白文本或任意 attachment/resource part。 */
+/** 是否有可发送内容：非空白文本或任意 attachment part。 */
 export function hasMessageContent(parts: ComposerPart[]): boolean {
   return parts.some((part) =>
     part.type !== 'text' || part.text.trim() !== '',
@@ -116,7 +87,7 @@ export function mergeTextParts(parts: ComposerPart[]): ComposerPart[] {
 
 /**
  * 合并相邻 text parts、去掉消息两端的空白，
- * 保留 attachment/resource parts 的相对位置。供发送/序列化前规范化。
+ * 保留 attachment parts 的相对位置。供发送/序列化前规范化。
  */
 export function trimMessageParts(parts: ComposerPart[]): ComposerPart[] {
   const result = mergeTextParts(parts)
@@ -146,23 +117,19 @@ export function trimMessageParts(parts: ComposerPart[]): ComposerPart[] {
 }
 
 /**
- * 规范化后 parts 的稳定序列化键（text 内容 + attachment/resource 的 durable
- * identity 与 partId）。用于 DOM 同步与发送恢复检测。
+ * 规范化后 parts 的稳定序列化键（text 内容 + attachment 的 localId 与 partId）。
+ * 用于 DOM 同步与发送恢复检测。
  *
  * text 部分只含内容（DOM 提取会为文本节点重建 partId，不能参与键）；非文本 part
  * 用引用字段 + partId 标识 occurrence——同名/同句柄的不同 occurrence 键也不同。
  */
 export function partsKey(parts: ComposerPart[]): string {
   return JSON.stringify(
-    parts.map((part) => {
-      if (part.type === 'text') {
-        return ['t', part.text]
-      }
-      if (part.type === 'attachment') {
-        return ['a', part.localId, part.filename, part.partId]
-      }
-      return ['r', part.blobId, part.name, part.preview ?? null, part.imageTier ?? null, part.partId]
-    }),
+    parts.map((part) => (
+      part.type === 'text'
+        ? ['t', part.text]
+        : ['a', part.localId, part.filename, part.partId]
+    )),
   )
 }
 
@@ -182,7 +149,7 @@ export function removePartsByUpload(
 }
 
 /**
- * 序列化为 USER_MESSAGE contents：TEXT / TEMP_ATTACHMENT / RESOURCE，保持 ordered 语义。
+ * 序列化为 USER_MESSAGE contents：TEXT / TEMP_ATTACHMENT，保持 ordered 语义。
  * attachment 必须先由上传注册表补齐 tempReceiptId，缺失视为程序错误直接抛出。
  */
 export function partsToMessageContents(parts: ComposerPart[]): HarnessUserMessageContentDTO[] {
@@ -190,18 +157,9 @@ export function partsToMessageContents(parts: ComposerPart[]): HarnessUserMessag
     if (part.type === 'text') {
       return { type: 'TEXT', text: part.text }
     }
-    if (part.type === 'attachment') {
-      if (!part.tempReceiptId) {
-        throw new Error(`Attachment part ${part.localId} is missing tempReceiptId`)
-      }
-      return { type: 'TEMP_ATTACHMENT', receiptId: part.tempReceiptId }
+    if (!part.tempReceiptId) {
+      throw new Error(`Attachment part ${part.localId} is missing tempReceiptId`)
     }
-    return {
-      type: 'RESOURCE',
-      blobId: part.blobId,
-      name: part.name,
-      ...(part.preview !== undefined ? { preview: part.preview } : {}),
-      ...(part.imageTier ? { imageTier: part.imageTier } : {}),
-    }
+    return { type: 'TEMP_ATTACHMENT', receiptId: part.tempReceiptId }
   })
 }

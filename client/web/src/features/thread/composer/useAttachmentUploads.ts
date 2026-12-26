@@ -176,18 +176,17 @@ export function useAttachmentUploads(options?: {
     (files: File[]): AttachmentUpload[] => {
       const fresh: AttachmentUpload[] = []
       for (const file of files) {
-        const localId = createPartId()
         const validationError = !tempUpload
           ? t('ai.runtime.composer.uploadPlacementUnavailable')
-          : file.size > 2 ** 31 ? 'QUOTA_EXCEEDED' : null
+          : file.size > 2 ** 31 ? t('ai.runtime.composer.uploadQuotaExceeded') : null
         if (validationError) {
           onErrorRef.current?.({
             filename: file.name,
             reason: validationError,
-            localId,
           })
           continue
         }
+        const localId = createPartId()
         const previewUrl = createPreviewUrl(file)
         if (previewUrl) {
           previewUrlsRef.current.set(localId, previewUrl)

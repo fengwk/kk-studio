@@ -1,6 +1,5 @@
 import type {
   HarnessExecutionSelectionDTO,
-  HarnessImageInputTier,
   HarnessModelOverrideDTO,
 } from '@/shared/api/generated/contracts'
 
@@ -8,9 +7,6 @@ export type {
   EntryType,
   HarnessUserMessageContentDTO,
 } from '@/shared/api/generated/contracts'
-
-/** 图片输入档位；Wire 与 durable 均采用 720P / 1080P / ORIGINAL。 */
-export type ImageInputTier = HarnessImageInputTier
 
 const BUILTIN_DRIVER = 'builtin'
 const LOCAL_DRIVER = 'local'

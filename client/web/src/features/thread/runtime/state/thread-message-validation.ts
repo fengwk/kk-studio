@@ -1,10 +1,6 @@
-import type { ComposerPart, ImageInputTier } from '@/features/thread/composer/composer-parts'
+import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { BranchDraft } from '@/features/thread/thread-settings'
 import { hasExactKeys, isNullableText, isRecord, nonBlank } from '@/shared/lib/value'
-
-export function isImageTier(value: unknown): value is ImageInputTier {
-  return value === '720P' || value === '1080P' || value === 'ORIGINAL'
-}
 
 function isBuiltinSettings(value: unknown): boolean {
   if (!isRecord(value)) return false
@@ -49,7 +45,5 @@ export function isComposerPart(value: unknown): value is ComposerPart {
       && typeof value.filename === 'string'
       && (value.tempReceiptId === undefined || nonBlank(value.tempReceiptId))
   }
-  if (value.imageTier !== undefined && !isImageTier(value.imageTier)) return false
-  return value.type === 'resource' && nonBlank(value.blobId) && nonBlank(value.name)
-    && (value.preview === undefined || typeof value.preview === 'string')
+  return false
 }

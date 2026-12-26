@@ -22,7 +22,7 @@ import { isRecord } from '@/shared/lib/value'
  */
 export interface ThreadDraftRecord {
   threadId: string
-  /** composer 可编辑 parts（text + durable resource）。 */
+  /** composer 可编辑文本 parts（临时附件依赖页面内上传注册表，不落盘）。 */
   parts: ComposerPart[]
   /** 已合并的 Stop 回执身份，按合并顺序。 */
   appliedStopRequestIds: string[]
@@ -254,13 +254,11 @@ function normalizeRecord(value: unknown, threadId: string): ThreadDraftRecord {
 }
 
 function isPersistablePart(value: unknown): value is ComposerPart {
-  if (!isRecord(value) || typeof value.partId !== 'string' || !value.partId) {
-    return false
-  }
-  if (value.type === 'text') {
-    return typeof value.text === 'string'
-  }
-  return value.type === 'resource'
-    && typeof value.blobId === 'string'
-    && typeof value.name === 'string'
+  return (
+    isRecord(value)
+    && typeof value.partId === 'string'
+    && value.partId.length > 0
+    && value.type === 'text'
+    && typeof value.text === 'string'
+  )
 }

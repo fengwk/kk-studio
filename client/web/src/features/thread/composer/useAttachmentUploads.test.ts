@@ -4,7 +4,7 @@ import { createAttachmentPart, partsToMessageContents } from '@/features/thread/
 import { resolveSubmissionPayload } from '@/features/thread/runtime/thread-panel/composer-submission'
 import { TempFileError } from '@/platform/mux/tempFile'
 import type { TempAttachmentUpload } from '@/platform/app-events/temp-attachments'
-import { translate } from '@/shared/i18n'
+import { setLocale, translate } from '@/shared/i18n'
 import {
   canSubmitParts,
   useAttachmentUploads,
@@ -95,22 +95,37 @@ describe('Attachment uploads lifecycle & safety', () => {
     }))
   })
 
-  it('rejects files larger than 2 GiB with QUOTA_EXCEEDED without starting an upload', () => {
+  it('rejects files larger than 2 GiB with localized quota copy without starting an upload', () => {
     const upload = vi.fn<TempAttachmentUpload>()
     const onError = vi.fn<(error: AttachmentUploadError) => void>()
     const oversized = new File(['x'], 'huge.bin', { type: 'application/octet-stream' })
     Object.defineProperty(oversized, 'size', { value: 2 ** 31 + 1 })
-    const { result } = renderHook(() => useAttachmentUploads({ tempUpload: upload, onError }))
+    try {
+      setLocale('zh-CN')
+      const { result, rerender } = renderHook(() => useAttachmentUploads({ tempUpload: upload, onError }))
 
-    act(() => {
-      expect(result.current.addFiles([oversized])).toEqual([])
-    })
-    expect(upload).not.toHaveBeenCalled()
-    expect(result.current.uploads).toEqual([])
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({
-      filename: 'huge.bin',
-      reason: 'QUOTA_EXCEEDED',
-    }))
+      act(() => {
+        expect(result.current.addFiles([oversized])).toEqual([])
+      })
+      expect(upload).not.toHaveBeenCalled()
+      expect(result.current.uploads).toEqual([])
+      expect(onError).toHaveBeenLastCalledWith({
+        filename: 'huge.bin',
+        reason: '超出 2 GiB 附件空间',
+      })
+
+      act(() => setLocale('en-US'))
+      rerender()
+      act(() => {
+        expect(result.current.addFiles([oversized])).toEqual([])
+      })
+      expect(onError).toHaveBeenLastCalledWith({
+        filename: 'huge.bin',
+        reason: 'Exceeds the 2 GiB attachment space',
+      })
+    } finally {
+      setLocale('zh-CN')
+    }
   })
 
   it('aborts the active signal when releaseUpload is called and ignores late completion', async () => {

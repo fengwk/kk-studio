@@ -17,13 +17,8 @@ export interface ComposerEditorHandle {
    * 供提交/预览前校验 DOM 与受控草稿是否一致。
    */
   syncDraft: () => ComposerPart[] | null
-  /** 在光标处插入非文本 parts（attachment/resource pill），随后回流草稿。 */
+  /** 在光标处插入非文本 parts（attachment pill），随后回流草稿。 */
   insertParts: (parts: ComposerPart[]) => void
-  /**
-   * 移除引用指定 localId 的 attachment pill 并强制回流草稿。
-   * IME 组合期间延后到 compositionend，避免重建组合态 DOM。
-   */
-  removeAttachmentPills: (localIds: readonly string[]) => void
 }
 
 /**
@@ -31,7 +26,7 @@ export interface ComposerEditorHandle {
  *
  * 承载三件事，它们互相依赖、必须一起演进：
  * - DOM 提取回流（输入/粘贴/拖放/pill 操作后的统一入口）；
- * - IME 组合期间的暂存（外部插入与上传失败都延后到 compositionend）；
+ * - IME 组合期间的暂存（外部插入延后到 compositionend）；
  * - 受控下发（parts 变化时重建 DOM，并保留焦点与光标）。
  *
  * 组件本体只管按键分派与元素属性。
@@ -50,9 +45,7 @@ export function useComposerEditorSync({
   handleRef?: Ref<ComposerEditorHandle>
 }) {
   const isComposingRef = useRef(false)
-  // 组合期间到达的上传失败：DOM pill 回滚延后到 compositionend，避免重建组合态 DOM。
-  const pendingFailedUploadIdsRef = useRef<Set<string>>(new Set())
-  // 组合期间到达的程序插入（附件选择/拖放）：同样延后到 compositionend。
+  // 组合期间到达的程序插入（附件选择/拖放）：延后到 compositionend，避免重建组合态 DOM。
   const pendingInsertedPartsRef = useRef<ComposerPart[]>([])
 
   /** 从当前 DOM 提取 parts 并回流（输入/粘贴/拖放/pill 操作后的统一入口）。 */
@@ -69,29 +62,6 @@ export function useComposerEditorSync({
       onPartsChange(next)
     }
     return next
-  }
-
-  /** 移除引用指定 localId 的 attachment pill；返回是否真的移除了节点。 */
-  function removePills(localIds: readonly string[]): boolean {
-    const el = editorRef.current
-    if (!el) {
-      return false
-    }
-    let removed = false
-    for (const localId of localIds) {
-      const pills = el.querySelectorAll<HTMLElement>(
-        `span[data-part-type="attachment"][data-local-id="${localId}"]`,
-      )
-      pills.forEach((pill) => {
-        pill.remove()
-        removed = true
-      })
-    }
-    if (removed) {
-      // 失败 pill 的相邻 slot 需同步重组，避免占位残留成多余边界。
-      ensureCaretSlots(el)
-    }
-    return removed
   }
 
   /** DOM 与 props 对齐（外部同步或初始渲染）；重建时保留焦点与光标。 */
@@ -131,13 +101,8 @@ export function useComposerEditorSync({
       if (pendingInserted.length > 0) {
         insertPillsAtCaret(el, pendingInserted)
       }
-      const pendingFailed = pendingFailedUploadIdsRef.current
-      if (pendingFailed.size > 0) {
-        removePills(Array.from(pendingFailed))
-      }
-      pendingFailedUploadIdsRef.current.clear()
     }
-    // 组合结束后 DOM（用户刚提交的文本）是事实源：先把组合结果与延后的附件改动
+    // 组合结束后 DOM（用户刚提交的文本）是事实源：先把组合结果与延后的附件插入
     // 一起回流草稿，组合期间到达的外部值由下一次受控同步收敛。
     syncFromDom(true)
   }
@@ -173,19 +138,6 @@ export function useComposerEditorSync({
       // 插入后重新提取回流 parts，保持 DOM 与状态同构。
       insertPillsAtCaret(el, pillParts)
       syncFromDom()
-    },
-    removeAttachmentPills: (localIds) => {
-      if (isComposingRef.current) {
-        for (const localId of localIds) {
-          pendingFailedUploadIdsRef.current.add(localId)
-        }
-        return
-      }
-      // 上传可能在最新 parts effect 生效前失败；以当前 DOM 强制覆盖受控草稿，
-      // 避免旧闭包误判相等后把失败 pill 重新插回。
-      if (removePills(localIds)) {
-        syncFromDom(true)
-      }
     },
   }))
 

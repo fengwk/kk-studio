@@ -45,22 +45,55 @@ describe('ThreadPane session blob URL resolution', () => {
 
     const timeline = buildThreadTimeline([
       {
-        entryId: 'entry-1',
+        entryId: 'entry-call',
         sessionId: SESSION_ID,
         parentEntryId: null,
-        entryType: 'CUSTOM_MESSAGE',
+        entryType: 'MESSAGE',
         payload: {
           message: {
-            role: 'USER',
+            role: 'ASSISTANT',
             contents: [{
-              type: 'resource',
-              blobId: BLOB_ID,
-              name: 'diagram.png',
-              mediaType: 'image/png',
+              type: 'tool_call',
+              toolCallId: 'call-diagram',
+              toolName: 'read',
+              rendererKey: 'read',
+              argumentsJson: '{}',
             }],
           },
         },
         createdAt: 1774958400000,
+        usageCost: null,
+      },
+      {
+        entryId: 'entry-1',
+        sessionId: SESSION_ID,
+        parentEntryId: 'entry-call',
+        entryType: 'MESSAGE',
+        payload: {
+          message: {
+            role: 'TOOL',
+            contents: [{
+              type: 'tool_result',
+              toolCallId: 'call-diagram',
+              toolName: 'read',
+              rendererKey: 'read',
+              error: false,
+              detailsJson: '{}',
+              contents: [{
+                type: 'resource',
+                blobId: BLOB_ID,
+                name: 'diagram.png',
+                mediaType: 'image/png',
+              }],
+            }],
+          },
+          toolResultMetadata: {
+            assistantEntryId: 'entry-call',
+            callIndex: 0,
+            status: 'SUCCEEDED',
+          },
+        },
+        createdAt: 1774958400001,
         usageCost: null,
       },
     ], [], [], null, new Map(), [], null)
@@ -109,9 +142,10 @@ describe('ThreadPane session blob URL resolution', () => {
       </QueryClientProvider>,
     )
 
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '展开详情' }))
     const image = await screen.findByRole('img', { name: 'diagram.png' })
     expect(image).toHaveAttribute('src', 'https://s3.test/prev.webp')
-    const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: '权限模式' }))
     await user.click(screen.getByRole('option', { name: '默认' }))
     expect(permissionChange).toHaveBeenCalledExactlyOnceWith(false)

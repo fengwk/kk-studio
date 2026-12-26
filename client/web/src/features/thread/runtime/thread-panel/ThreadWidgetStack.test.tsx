@@ -1,7 +1,10 @@
-import { act, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { ThreadWidgetStack } from '@/features/thread/runtime/thread-panel/ThreadWidgetStack'
+import { TempAttachmentContext } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
 import { formatThreadStatusLabel } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
+import type { ApplicationEventManager } from '@/platform/app-events/manager'
 import { setLocale } from '@/shared/i18n'
 import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
 
@@ -24,39 +27,97 @@ describe('ThreadWidgetStack', () => {
     expect(workingBox).not.toContainElement(queueBox)
   })
 
-  it('renders pure and mixed queued resources in their original order', () => {
+  it('renders pure and mixed queued temp attachments in their original order', () => {
+    const events = { requestFileGrant: vi.fn(), maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     render(
-      <ThreadWidgetStack
-        working={false}
-        queuedMessages={[{
-          idempotencyKey: 'input-resource',
-          role: 'user',
-          text: 'before after',
-          sequence: '1',
-          contents: [
-            { type: 'text', text: 'before' },
-            {
-              type: 'resource',
-              attachment: {
-                type: 'image',
+      <TempAttachmentContext.Provider value={{
+        chatSpaceId: 'space-1',
+        events,
+        archive: vi.fn(),
+        readArchive: async () => null,
+      }}>
+        <ThreadWidgetStack
+          working={false}
+          queuedMessages={[{
+            idempotencyKey: 'input-temp',
+            role: 'user',
+            text: 'before after',
+            sequence: '1',
+            contents: [
+              { type: 'text', text: 'before' },
+              {
+                type: 'temp_file',
                 name: 'asset.png',
-                mime: 'image/png',
-                data: '',
-                blobId: 'f2000000-0000-4000-8000-000000000001',
+                receiptId: 'f2000000-0000-4000-8000-000000000001',
               },
-            },
-            { type: 'text', text: 'after' },
-          ],
-        }]}
-      />,
+              { type: 'text', text: 'after' },
+            ],
+          }]}
+        />
+      </TempAttachmentContext.Provider>,
     )
 
     const content = screen.getByText('排队中').closest('li')?.querySelector('.thread-input-queue-content')
     expect(content?.children).toHaveLength(3)
     expect(content?.children[0]).toHaveTextContent('before')
     expect(content?.children[1]).toHaveClass('resource-attachment-link')
-    expect(content?.children[1]).toHaveTextContent('[asset.png]')
+    expect(content?.children[1]).toHaveTextContent('asset.png')
     expect(content?.children[2]).toHaveTextContent('after')
+  })
+
+  it('renders queued temp_file attachments with TempAttachmentChip so download and save work', async () => {
+    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const timeline = buildThreadTimeline(
+      [],
+      [{
+        threadId: 'thread-1',
+        sequence: '1',
+        type: 'USER_MESSAGE',
+        state: 'QUEUED',
+        idempotencyKey: 'input-temp',
+        payload: {
+          message: {
+            role: 'USER',
+            contents: [
+              { type: 'text', text: 'look at this' },
+              {
+                type: 'temp_file',
+                receiptId,
+                name: 'photo.png',
+                relativePath: '.kk-studio/temp/e/7/photo.png',
+              },
+            ],
+          },
+        },
+        cancelledAt: null,
+        createdAt: 1,
+      }],
+      [],
+    )
+    const archive = vi.fn().mockResolvedValue(undefined)
+    const events = { requestFileGrant: vi.fn(), maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
+
+    render(
+      <TempAttachmentContext.Provider value={{
+        chatSpaceId: 'space-1',
+        events,
+        archive,
+        readArchive: async () => null,
+      }}>
+        <ThreadWidgetStack working queuedMessages={timeline.queuedMessages} />
+      </TempAttachmentContext.Provider>,
+    )
+
+    expect(screen.getByText('look at this')).toBeInTheDocument()
+    const download = screen.getByRole('button', { name: '下载 photo.png' })
+    const save = screen.getByRole('button', { name: '保存到会话' })
+    expect(download).toBeEnabled()
+    expect(save).toBeEnabled()
+    expect(screen.queryByText('资源不可用')).toBeNull()
+
+    fireEvent.click(save)
+    await waitFor(() => expect(archive).toHaveBeenCalledWith(receiptId, expect.any(AbortSignal)))
+    expect(await screen.findByText('已保存到会话')).toBeInTheDocument()
   })
 
   it('localizes the working strip copy (zh-CN 执行中 / en-US Working...)', () => {

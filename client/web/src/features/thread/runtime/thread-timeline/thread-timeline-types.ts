@@ -1,7 +1,6 @@
 import type { JobReceipt, TaskBudget } from './job-facts'
 import type { NativeToolDetails } from './native-tool'
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
-import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
 
 type DialogueRole =
   | 'user'
@@ -76,7 +75,6 @@ export interface ToolAttachment {
   sha256?: string | null
   /** 共享存储的持久资源 id（RESOURCE parts）；URL 仅在渲染时通过 storage service 解析。 */
   blobId?: string
-  tempReceiptId?: string
 }
 
 /** 由 ToolInvocation approval 投影得到的、未决/已决的 Tool 审批状态。 */
@@ -110,14 +108,13 @@ interface BaseDialogueMessage {
 
 export type DialogueContent =
   | { type: 'text'; text: string }
-  | { type: 'resource'; attachment: ToolAttachment; imageTier?: ImageInputTier }
+  | { type: 'temp_file'; name: string; receiptId: string }
 
 export interface TextDialogueMessage extends BaseDialogueMessage {
   role: 'user' | 'assistant'
   text: string
   /**
-   * 用户消息的有序内容块；存在时作为展示事实源，text 仅用于摘要。
-   * 资源 URL 只在渲染时通过 storage service 解析。
+   * 用户消息的有序内容块（文本与临时附件）；存在时作为展示事实源，text 仅用于摘要。
    */
   contents?: DialogueContent[]
   // 可选的 assistant 思考文本。仅在本次 attempt 中 assistant 确实产生过思考时存在；
@@ -322,7 +319,7 @@ export interface QueuedThreadMessage {
   idempotencyKey: string
   role: 'user'
   text: string
-  /** 原始文本与资源的有序展示投影；资源保留 blobId，不提前解析 URL。 */
+  /** 原始文本与临时附件的有序展示投影。 */
   contents?: DialogueContent[]
   sequence: string
 }

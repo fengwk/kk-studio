@@ -556,33 +556,6 @@ describe('ComposerEditor', () => {
     expect(pill).toHaveAttribute('data-local-id', 'local-1')
   })
 
-  it('rolls back failed upload pills and defers the DOM teardown during composition', async () => {
-    const apiRef = createRef<ComposerEditorHandle>()
-    const onPartsChange = vi.fn()
-    render(
-      <Harness
-        apiRef={apiRef}
-        initialParts={[createTextPart('keep'), createAttachmentPart('local-2', 'failing.bin')]}
-        onPartsChange={onPartsChange}
-      />,
-    )
-    const editor = editorOf()
-    expect(editor.querySelectorAll('.composer-pill')).toHaveLength(1)
-
-    // 未知句柄没有任何 pill：不回滚、不回流。
-    act(() => apiRef.current?.removeAttachmentPills(['ghost']))
-    expect(onPartsChange).not.toHaveBeenCalled()
-    expect(editor.querySelectorAll('.composer-pill')).toHaveLength(1)
-
-    // 组合期间：pill 保留原状（不重建组合态 DOM），等 compositionend 再清理。
-    fireEvent.compositionStart(editor)
-    act(() => apiRef.current?.removeAttachmentPills(['local-2']))
-    expect(editor.querySelectorAll('.composer-pill')).toHaveLength(1)
-    fireEvent.compositionEnd(editor)
-    await waitFor(() => expect(editor.querySelectorAll('.composer-pill')).toHaveLength(0))
-    expect(textSnapshot()).toBe('keep')
-  })
-
   it('defers programmatic pill insertion until the composition ends', async () => {
     // 组合期间到达的附件插入不得改动组合态 DOM；compositionend 后按原语义插入。
     const apiRef = createRef<ComposerEditorHandle>()

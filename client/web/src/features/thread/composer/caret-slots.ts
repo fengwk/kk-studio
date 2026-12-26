@@ -21,7 +21,7 @@ export function isPillElement(node: Node | null): node is HTMLSpanElement {
     && node.nodeType === Node.ELEMENT_NODE
     && (node as HTMLElement).tagName.toLowerCase() === 'span'
     && (node as HTMLElement).hasAttribute('data-part-id')
-    && (partType === 'attachment' || partType === 'resource')
+    && partType === 'attachment'
   )
 }
 

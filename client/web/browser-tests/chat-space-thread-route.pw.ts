@@ -166,22 +166,31 @@ async function mockChatSpace(
     environmentCapabilities?: { name: string; enabled: boolean }[]
     overrideAgents?: boolean
     sharedLocalSnapshot?: (snapshot: HarnessThreadSnapshotDTO) => HarnessThreadSnapshotDTO
+    queuedCommands?: HarnessThreadSnapshotDTO['queuedCommands']
     crossSpace?: boolean
   } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, environmentCapabilities = [], overrideAgents = false, sharedLocalSnapshot, crossSpace = false } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, environmentCapabilities = [], overrideAgents = false, sharedLocalSnapshot, queuedCommands = [], crossSpace = false } = options
   const snapshotFor = (threadId: string, sessionId: string, text?: string) => {
     const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned, threadId === OTHER_THREAD_ID, yoloEnabled,
       threadId === THREAD_ID && overrideAgents ? headBranchSettings : undefined)
+    const withQueue = threadId === THREAD_ID && queuedCommands.length > 0
+      ? {
+          ...snapshot,
+          activeTurnId: 'f9000000-0000-4000-8000-000000000099',
+          thread: { ...snapshot.thread, status: 'RUNNING' as const },
+          queuedCommands,
+        }
+      : snapshot
     if (overrideAgents && threadId === THREAD_ID && text) {
       const version = String(sentRequests.length + 1)
       const headEntryId = completedHead(sentRequests.length)
-      return { ...snapshot,
-        thread: { ...snapshot.thread, headEntryId, version },
-        entries: snapshot.entries.map(entry => entry.entryId === TURN_END_ENTRY_ID ? { ...entry, entryId: headEntryId } : entry),
+      return { ...withQueue,
+        thread: { ...withQueue.thread, headEntryId, version },
+        entries: withQueue.entries.map(entry => entry.entryId === TURN_END_ENTRY_ID ? { ...entry, entryId: headEntryId } : entry),
       }
     }
-    return sharedLocalSnapshot ? sharedLocalSnapshot(snapshot) : snapshot
+    return sharedLocalSnapshot ? sharedLocalSnapshot(withQueue) : withQueue
   }
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
   await context.route(/\/(?:spaces|workspaces)\/[^/?]+(?:\?|$)/, async route => {
@@ -1115,6 +1124,59 @@ test('restores both Thread panes and reopens the second branch from its session'
   await expect(paneHeader(page, 'Resource unavailable')).toBeVisible()
   await expect(page.getByText('This thread no longer exists. Saved history is read-only.')).toBeVisible()
   await expect(reviewRow).toHaveCount(0)
+})
+
+test('production Thread renders queued temp attachments with download and save actions', async ({ page, context }) => {
+  const mock = await mockChatSpace(context, {
+    queuedCommands: [{
+      threadId: THREAD_ID,
+      sequence: '1',
+      type: 'USER_MESSAGE',
+      state: 'QUEUED',
+      idempotencyKey: 'queued-temp-1',
+      payload: {
+        message: {
+          role: 'USER',
+          contents: [
+            { type: 'text', text: 'look at this' },
+            {
+              type: 'temp_file',
+              receiptId: TEMP_RECEIPT_ID,
+              name: 'photo.png',
+              relativePath: '.kk-studio/temp/e/7/photo.png',
+            },
+          ],
+        },
+      },
+      cancelledAt: null,
+      createdAt: 1,
+    }],
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+
+  const pane = page.locator('.chat-space-thread-view')
+  const queuedItem = pane.locator('.thread-input-queue-item')
+  await expect(queuedItem).toBeVisible()
+  await expect(queuedItem).toContainText('look at this')
+
+  const download = queuedItem.getByRole('button', { name: 'Download photo.png', exact: true })
+  await expect(download).toBeVisible()
+  await expect(download).toBeEnabled()
+  await expect(download).toHaveText('photo.png')
+
+  const save = queuedItem.getByRole('button', { name: 'Save to session', exact: true })
+  await expect(save).toBeVisible()
+  await expect(save).toBeEnabled()
+  await expect(queuedItem).not.toContainText(/Resource unavailable|资源不可用/)
+
+  await save.click()
+  await expect(queuedItem.getByRole('status').filter({ hasText: 'Saved to session' })).toBeVisible()
+  expect(mock.tempArchiveRequests).toEqual([
+    `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive`,
+  ])
+  expect(mock.unhandledApiRequests).toEqual([])
 })
 
 test('production ChatSpace hides Local abandon action from a different Actor', async ({ page, context }) => {

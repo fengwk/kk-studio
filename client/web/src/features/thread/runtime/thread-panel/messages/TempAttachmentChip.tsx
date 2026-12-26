@@ -3,6 +3,7 @@ import { readTempFile, TempFileError, type TempFileRoute } from '@/platform/mux/
 import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
 import { FileGrantError, type ApplicationEventManager } from '@/platform/app-events/manager'
 import { useI18n } from '@/shared/i18n'
+import './resource-attachments.css'
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const TempAttachmentContext = createContext<{

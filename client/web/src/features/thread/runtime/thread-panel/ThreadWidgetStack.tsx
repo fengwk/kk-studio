@@ -3,7 +3,7 @@ import { ThreadWorkingStatus } from '@/features/thread/runtime/thread-panel/Thre
 import type { QueuedThreadMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
 import { useI18n } from '@/shared/i18n'
-import { ResourceAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/ResourceAttachmentChip'
+import { TempAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
 import '@/features/thread/runtime/thread-panel/thread-widgets.css'
 
 /**
@@ -66,7 +66,7 @@ export function ThreadWidgetStack({
               <span className="thread-input-queue-content">
                 {(message.contents ?? [{ type: 'text', text: message.text }]).map((content, index) => content.type === 'text'
                   ? <span key={index}>{content.text}</span>
-                  : <ResourceAttachmentChip key={index} attachment={content.attachment} />)}
+                  : <TempAttachmentChip key={`${content.receiptId}-${index}`} name={content.name} receiptId={content.receiptId} />)}
               </span>
             </li>
           ))}
@@ -86,7 +86,7 @@ export function ThreadWidgetStack({
               <span className="thread-input-queue-content">
                 {(message.contents ?? [{ type: 'text', text: message.text }]).map((content, index) => content.type === 'text'
                   ? <span key={index}>{content.text}</span>
-                  : <ResourceAttachmentChip key={index} attachment={content.attachment} />)}
+                  : <TempAttachmentChip key={`${content.receiptId}-${index}`} name={content.name} receiptId={content.receiptId} />)}
               </span>
             </li>
           ))}
