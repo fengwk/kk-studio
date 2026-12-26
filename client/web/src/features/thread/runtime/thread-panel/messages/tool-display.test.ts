@@ -25,14 +25,6 @@ describe('tool display', () => {
       workdir: '/srv/project/frontend',
       timeout_seconds: 30,
     })).text).toBe('$ npm test in /srv/project/frontend [timeout_seconds=30]')
-    expect(formatToolCallSummary('lsp_goto_definition', JSON.stringify({
-      path: 'src/App.java',
-      workdir: '/srv/project',
-      line: 42,
-      character: 7,
-    })).text).toBe(
-      'Go to definition src/App.java in /srv/project [line=42 character=7]',
-    )
   })
 
   it('hides task thread_id while collapsed and keeps it in the expanded header', () => {
@@ -212,32 +204,6 @@ describe('tool display', () => {
     expect(formatToolCallSummary('find', '{"glob":"*.ts"}').text).toBe('Find {"glob":"*.ts"}')
     expect(formatToolCallSummary('find', '{"path":"/repo/src","pattern":"*.ts"}').text)
       .toBe('Find *.ts in /repo/src')
-  })
-
-  it('formats lsp tool summaries', () => {
-    expect(formatToolCallSummary('lsp_workspace_symbols', JSON.stringify({
-      path: 'src/App.java',
-      workdir: '/srv/project',
-      query: 'UserService',
-      limit: 20,
-    })).text).toBe(
-      'Find symbol src/App.java in /srv/project "UserService" [limit=20]',
-    )
-    expect(formatToolCallSummary('lsp_workspace_symbols', JSON.stringify({
-      path: 'src',
-      workdir: '/srv/project',
-    })).text).toBe('Find symbol src in /srv/project')
-    expect(formatToolCallSummary('lsp_java_decompile', JSON.stringify({
-      path: 'src/App.java',
-      workdir: '/srv/project',
-      target: 'String (Class) - jdt://contents',
-    })).text).toBe(
-      'Decompile src/App.java in /srv/project "String (Class) - jdt://contents"',
-    )
-    expect(formatToolCallSummary('lsp_java_decompile', JSON.stringify({
-      path: 'src/App.java',
-      workdir: '/srv/project',
-    })).text).toBe('Decompile src/App.java in /srv/project')
   })
 
   it('normalizes tool names and falls back to a placeholder when blank', () => {

@@ -99,23 +99,6 @@ function formatKnownToolDetail(
         ['timeout_seconds', values.timeout_seconds],
       ])
     }
-    case 'lsp_goto_definition':
-      return withOptions(pathWithWorkdir(values), [
-        ['line', values.line],
-        ['character', values.character],
-      ])
-    case 'lsp_workspace_symbols': {
-      const base = pathWithWorkdir(values)
-      const query = getString(values.query)
-      return withOptions(`${base}${query ? ` ${JSON.stringify(query)}` : ''}`.trim(), [
-        ['limit', values.limit],
-      ])
-    }
-    case 'lsp_java_decompile': {
-      const base = pathWithWorkdir(values)
-      const target = getString(values.target)
-      return `${base}${target ? ` ${JSON.stringify(target)}` : ''}`.trim()
-    }
     case 'job_list':
     case 'job_cancel':
     case 'wait':

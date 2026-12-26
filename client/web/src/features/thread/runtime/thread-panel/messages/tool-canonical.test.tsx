@@ -47,8 +47,7 @@ describe('displayPath', () => {
 describe('localized tool verbs', () => {
   it.each([
     ['read', 'Read', '读取'], ['write', 'Write', '写入'], ['edit', 'Edit', '编辑'], ['grep', 'Search', '搜索'], ['find', 'Find', '查找'],
-    ['shell', '$', '$'], ['lsp_goto_definition', 'Go to definition', '跳转定义'], ['lsp_workspace_symbols', 'Find symbol', '查找符号'],
-    ['lsp_java_decompile', 'Decompile', '反编译'], ['task', 'Delegate', '派发'], ['job_list', 'List jobs', '查看后台任务'],
+    ['shell', '$', '$'], ['task', 'Delegate', '派发'], ['job_list', 'List jobs', '查看后台任务'],
     ['job_cancel', 'Cancel jobs', '停止后台任务'], ['ask_user', 'Ask', '提问'],
     ['web', 'Web search', '搜索网页'], ['fetch', 'Open', '打开'], ['subagent', 'Delegate', '派发'], ['wait', 'Wait', '等待'], ['mcp', 'mcp', 'mcp'],
   ])('%s', (tool, en, zh) => {
