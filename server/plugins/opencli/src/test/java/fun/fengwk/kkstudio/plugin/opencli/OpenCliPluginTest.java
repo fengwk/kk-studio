@@ -12,7 +12,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
@@ -21,8 +20,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.net.URI;
@@ -87,12 +84,7 @@ class OpenCliPluginTest {
   void configureBuildsInstanceWithoutNetworkOrCredentialResolution()
       throws PluginHttpClient.DestinationException {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
-    PluginContext context =
-        new PluginContext(
-            credentialAccess,
-            mock(PluginResourceGateway.class),
-            mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+    PluginContext context = new PluginContext(credentialAccess, mock(PluginResourceGateway.class));
 
     PluginConfig config =
         new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://example.com\"}");
@@ -105,7 +97,7 @@ class OpenCliPluginTest {
     PluginInstance instance = plugin.configure(config, context);
 
     assertNotNull(instance);
-    assertEquals(2, instance.contributions(CanvasFunctionAdapter.class).size());
+    assertEquals(0, instance.tools().size());
 
     // 严密断言：configure 过程绝对不读取或解析凭据（零出网、零解析）
     verifyNoInteractions(credentialAccess);
@@ -116,12 +108,7 @@ class OpenCliPluginTest {
   @Test
   void configureValidationErrors() {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
-    PluginContext context =
-        new PluginContext(
-            credentialAccess,
-            mock(PluginResourceGateway.class),
-            mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+    PluginContext context = new PluginContext(credentialAccess, mock(PluginResourceGateway.class));
     PluginConfig validConfig = new PluginConfig(0, plugin.configurationSchema().defaultsJson());
 
     assertThatThrownBy(() -> plugin.configure(null, context))

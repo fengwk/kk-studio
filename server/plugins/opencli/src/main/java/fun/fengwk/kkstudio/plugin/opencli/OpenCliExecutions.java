@@ -2,9 +2,6 @@ package fun.fengwk.kkstudio.plugin.opencli;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 
@@ -15,9 +12,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
-/** 等待 Hub 执行结束并保存它的产物。 */
+/** 等待 Hub 执行结束并读取产物。 */
 @Slf4j
 final class OpenCliExecutions {
 
@@ -25,26 +23,23 @@ final class OpenCliExecutions {
   private static final int MAX_WAIT_SECONDS = 120;
 
   private final OpenCliHubClient client;
-  private final String product;
   private final Clock clock;
   private final Sleeper sleeper;
 
-  OpenCliExecutions(OpenCliHubClient client, String product, Clock clock, Sleeper sleeper) {
+  OpenCliExecutions(OpenCliHubClient client, Clock clock, Sleeper sleeper) {
     this.client = Objects.requireNonNull(client, "client");
-    this.product = Objects.requireNonNull(product, "product");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
   }
 
   /** 等待执行结束；读取没有副作用，暂时读不到时在时限内继续读取。 */
-  Execution awaitTerminal(
-      CanvasFunctionExecutionContext context, String executionId, Duration maxWait) {
+  Execution awaitTerminal(BooleanSupplier running, String executionId, Duration maxWait) {
     Instant deadline = clock.instant().plus(maxWait);
     int waitSeconds = 0;
     OpenCliHubException unreadable = null;
     while (true) {
-      if (!context.isRunning()) {
-        throw new IllegalStateException("Canvas Function run is no longer running");
+      if (!running.getAsBoolean()) {
+        throw new IllegalStateException("OpenCLI polling stopped");
       }
       try {
         Execution execution = client.getExecution(executionId, waitSeconds);
@@ -57,7 +52,7 @@ final class OpenCliExecutions {
           throw failure;
         }
         if (unreadable == null) {
-          log.warn("{} execution could not be read, trying again kind={}", product, failure.kind());
+          log.warn("OpenCLI execution could not be read, trying again kind={}", failure.kind());
         }
         unreadable = failure;
       }
@@ -66,8 +61,8 @@ final class OpenCliExecutions {
         if (unreadable != null) {
           throw unreadable;
         }
-        throw new CanvasFunctionUnknownException(
-            product + " did not finish in time; resume to keep waiting");
+        throw new OpenCliHubException(
+            OpenCliHubException.Kind.INDETERMINATE, "OpenCLI execution did not finish in time");
       }
       if (unreadable == null) {
         waitSeconds = Math.clamp(remaining.toSeconds(), 1, MAX_WAIT_SECONDS);
@@ -79,7 +74,7 @@ final class OpenCliExecutions {
   }
 
   /** 失败可能只是暂时的；凭据失效、4xx 与协议错误再读一次也不会改变。 */
-  static boolean worthReadingAgain(OpenCliHubException failure) {
+  private static boolean worthReadingAgain(OpenCliHubException failure) {
     return switch (failure.kind()) {
       case UNREACHABLE, HTTP_STATUS, INDETERMINATE -> true;
       case CREDENTIAL_UNAVAILABLE,
@@ -91,12 +86,9 @@ final class OpenCliExecutions {
     };
   }
 
-  UUID saveOutput(
-      CanvasFunctionExecutionContext context,
-      CanvasFunctionFrozenOutput output,
-      ExecutionResource resource) {
+  <T> T readResource(Function<InputStream, T> reader, ExecutionResource resource) {
     try (InputStream content = client.openResource(resource)) {
-      return context.materializeOutput(output, content);
+      return reader.apply(content);
     } catch (IOException failure) {
       // 原始 IOException 可能含 URI/path，只抛固定文案。
       throw new UncheckedIOException(new IOException("failed to close OpenCLI Hub resource"));
@@ -108,7 +100,7 @@ final class OpenCliExecutions {
       sleeper.sleep(interval.toMillis());
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException(product + " polling was interrupted", interrupted);
+      throw new IllegalStateException("OpenCLI polling was interrupted", interrupted);
     }
   }
 

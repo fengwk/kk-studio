@@ -238,14 +238,14 @@ class OpenCliHubClientTest {
           }
         });
 
-    Execution submitted = client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
+    Execution submitted = client.execute(List.of("bilibili", "hot"), 1000L);
     client.cancelPendingBestEffort(submitted.id());
 
     assertEquals(ExecutionStatus.PENDING, submitted.status());
     // 私有身份与 apiKey 同属一次 snapshot：这里只验证请求体确实携带了已配置的实例身份
     assertEquals("instance-1", executeBody.get().get("instanceId").textValue());
     assertEquals(1000L, executeBody.get().get("timeoutMillis").longValue());
-    assertEquals("chatgpt-agent", executeBody.get().get("argv").get(0).textValue());
+    assertEquals("bilibili", executeBody.get().get("argv").get(0).textValue());
     assertEquals(1, cancelCalls.get());
   }
 
@@ -262,7 +262,7 @@ class OpenCliHubClientTest {
     OpenCliHubClient anonymousClient =
         OpenCliHubClientTestFixture.client(settings, fakeCredentialAccess(API_KEY, null));
     try {
-      anonymousClient.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
+      anonymousClient.execute(List.of("bilibili", "hot"), 1000L);
     } finally {
       anonymousClient.close();
     }
@@ -408,14 +408,7 @@ class OpenCliHubClientTest {
   }
 
   private static OpenCliSettings openCliSettings(String baseUrl, int longPollTimeoutMillis) {
-    return new OpenCliSettings(
-        true,
-        baseUrl,
-        5_000,
-        120_000,
-        longPollTimeoutMillis,
-        OpenCliTestSettings.defaults().gptImage2(),
-        OpenCliTestSettings.defaults().seedance());
+    return new OpenCliSettings(true, baseUrl, 5_000, 120_000, longPollTimeoutMillis);
   }
 
   private static PluginCredentialAccess fakeCredentialAccess(String apiKey, String instanceId) {

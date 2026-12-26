@@ -122,7 +122,7 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
 
-    Execution execution = client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
+    Execution execution = client.execute(List.of("bilibili", "hot"), 1000L);
 
     assertEquals(1, requests.size());
     assertEquals("POST", requests.get(0).method());
@@ -152,7 +152,7 @@ class OpenCliHubClientContractTest {
         """
         {"id":"exec-1","status":"TIMED_OUT","exitCode":124,
          "stdout":"","stdoutTruncated":true,
-         "stderr":"[jimeng-agent] waiting for the card","stderrTruncated":true,
+         "stderr":"[bilibili] waiting for response","stderrTruncated":true,
          "errorMessage":"OpenCLI process exceeded deadline of 1800000 ms",
          "resources":[],"startedAt":"2026-08-10T01:02:03"}
         """;
@@ -537,14 +537,7 @@ class OpenCliHubClientContractTest {
     Thread.interrupted();
 
     OpenCliSettings disabledSettings =
-        new OpenCliSettings(
-            false,
-            "http://hub.test:8080",
-            5_000,
-            120_000,
-            130_000,
-            OpenCliTestSettings.defaults().gptImage2(),
-            OpenCliTestSettings.defaults().seedance());
+        new OpenCliSettings(false, "http://hub.test:8080", 5_000, 120_000, 130_000);
     OpenCliHubClient disabled =
         OpenCliHubClientTestFixture.client(
             disabledSettings,
@@ -680,7 +673,7 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(apiKey), stubHttp);
 
-    client.execute(List.of("agent", "start"), 1000L);
+    client.execute(List.of("bilibili", "hot"), 1000L);
     // 取消先查询 PENDING 再 POST，连同上传与下载覆盖全部五类端点。
     client.cancelPendingBestEffort("exec-1");
     client.upload(
@@ -964,8 +957,8 @@ class OpenCliHubClientContractTest {
             });
 
     OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), access, stubHttp);
-    client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
-    client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
+    client.execute(List.of("bilibili", "hot"), 1000L);
+    client.execute(List.of("bilibili", "hot"), 1000L);
 
     assertEquals(List.of("Bearer key-generation-1", "Bearer key-generation-2"), authorizations);
     assertEquals(2, bodies.size());
@@ -987,7 +980,7 @@ class OpenCliHubClientContractTest {
 
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
-    client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
+    client.execute(List.of("bilibili", "hot"), 1000L);
 
     assertEquals(1, bodies.size());
     assertFalse(bodies.get(0).contains("instanceId"), bodies.get(0));
@@ -1142,7 +1135,7 @@ class OpenCliHubClientContractTest {
     assertTrue(body.closed);
   }
 
-  /** HTTP 状态与宿主报告的"没有发出"是适配器判断「未创建」的唯一来源。 */
+  /** 验证 HTTP 状态和宿主报告的请求发送状态对应的失败分类。 */
   @Test
   void classifiesHttpClientErrorsNeverConnectedTransportAndAmbiguousFailures() throws Exception {
     for (int status : List.of(400, 409, 429)) {
@@ -1615,14 +1608,7 @@ class OpenCliHubClientContractTest {
   }
 
   private static OpenCliSettings hub() {
-    return new OpenCliSettings(
-        true,
-        "http://hub.test:8080",
-        5_000,
-        120_000,
-        130_000,
-        OpenCliTestSettings.defaults().gptImage2(),
-        OpenCliTestSettings.defaults().seedance());
+    return new OpenCliSettings(true, "http://hub.test:8080", 5_000, 120_000, 130_000);
   }
 
   private static PluginCredentialSnapshot validSnapshot(String apiKey) {
@@ -1941,5 +1927,21 @@ class OpenCliHubClientContractTest {
       closed = true;
       super.close();
     }
+  }
+
+  /** 验证规范虚拟资源路径谓词对合法格式与非法格式的判定。 */
+  @Test
+  void canonicalResourcePathValidatesVirtualPathCorrectly() {
+    assertTrue(OpenCliHubProtocol.isCanonicalResourcePath("/resources/2026-08-10/a.png"));
+    assertTrue(OpenCliHubProtocol.isCanonicalResourcePath("/resources/sub/dir/res.bin"));
+
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath(null));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath(""));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath("/api/resources/a.png"));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath("/resources/a.png?query=1"));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath("/resources/a.png#fragment"));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath("/resources/../outside.png"));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath("/resources/./inside.png"));
+    assertFalse(OpenCliHubProtocol.isCanonicalResourcePath("/resources/%zz"));
   }
 }

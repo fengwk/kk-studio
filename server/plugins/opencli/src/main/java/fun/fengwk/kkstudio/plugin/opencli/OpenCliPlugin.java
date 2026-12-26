@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
-import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -48,9 +47,7 @@ public final class OpenCliPlugin implements Plugin {
       "{\"enabled\":false,"
           + "\"connectTimeoutMillis\":5000,"
           + "\"requestTimeoutMillis\":120000,"
-          + "\"longPollTimeoutMillis\":130000,"
-          + "\"gptImage2\":{\"paidEnabled\":false,\"askTimeoutSeconds\":900,\"hubExecutionTimeoutMillis\":960000,\"maxWaitMillis\":1200000},"
-          + "\"seedance\":{\"enabled\":false,\"retry\":0,\"hubExecutionTimeoutMillis\":600000,\"statusPollIntervalMillis\":30000,\"maxWaitMillis\":1800000}}";
+          + "\"longPollTimeoutMillis\":130000}";
 
   private static final InputSchema VALUES_SCHEMA = createValuesSchema();
 
@@ -79,60 +76,9 @@ public final class OpenCliPlugin implements Plugin {
             Map.entry(
                 "requestTimeoutMillis", new IntegerSchema("HTTP request timeout in milliseconds")),
             Map.entry(
-                "longPollTimeoutMillis", new IntegerSchema("long polling timeout in milliseconds")),
-            Map.entry("gptImage2", gptImage2Schema()),
-            Map.entry("seedance", seedanceSchema())),
-        Set.of(
-            "enabled",
-            "connectTimeoutMillis",
-            "requestTimeoutMillis",
-            "longPollTimeoutMillis",
-            "gptImage2",
-            "seedance"),
-        false);
-  }
-
-  private static ObjectSchema gptImage2Schema() {
-    return new ObjectSchema(
-        "GPT Image 2 configuration",
-        Map.of(
-            "paidEnabled",
-            new BooleanSchema("whether paid GPT Image 2 execution is enabled"),
-            "askTimeoutSeconds",
-            new IntegerSchema("timeout for ask operations in seconds"),
-            "hubExecutionTimeoutMillis",
-            new IntegerSchema("Hub execution timeout in milliseconds"),
-            "maxWaitMillis",
-            new IntegerSchema("maximum wait duration in milliseconds")),
-        Set.of("paidEnabled", "askTimeoutSeconds", "hubExecutionTimeoutMillis", "maxWaitMillis"),
-        false);
-  }
-
-  private static ObjectSchema seedanceSchema() {
-    return new ObjectSchema(
-        "Seedance configuration",
-        Map.of(
-            "enabled",
-            new BooleanSchema("whether Seedance execution is enabled"),
-            "workspaceId",
-            new StringSchema("optional Seedance workspace identifier"),
-            "retry",
-            new IntegerSchema("retry attempt count"),
-            "maxCredits",
-            new IntegerSchema(
-                "maximum credits for automatic confirmation after submit; unset never auto-confirms"),
-            "hubExecutionTimeoutMillis",
-            new IntegerSchema("Hub execution timeout in milliseconds"),
-            "statusPollIntervalMillis",
-            new IntegerSchema("status polling interval in milliseconds"),
-            "maxWaitMillis",
-            new IntegerSchema("maximum wait duration in milliseconds")),
-        Set.of(
-            "enabled",
-            "retry",
-            "hubExecutionTimeoutMillis",
-            "statusPollIntervalMillis",
-            "maxWaitMillis"),
+                "longPollTimeoutMillis",
+                new IntegerSchema("long polling timeout in milliseconds"))),
+        Set.of("enabled", "connectTimeoutMillis", "requestTimeoutMillis", "longPollTimeoutMillis"),
         false);
   }
 
