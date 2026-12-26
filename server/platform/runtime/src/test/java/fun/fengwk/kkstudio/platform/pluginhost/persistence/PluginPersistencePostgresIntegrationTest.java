@@ -48,14 +48,11 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshService;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
@@ -197,12 +194,7 @@ class PluginPersistencePostgresIntegrationTest {
     when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Test", "Test"));
     when(plugin.authenticationSpec()).thenReturn(new StaticKey("key", Set.of("endpoint")));
     var store = new DatabasePluginCredentialStore(credentials, Clock.systemUTC());
-    var factory =
-        new PluginContextFactory(
-            store,
-            mock(PluginResourceGateway.class),
-            () -> mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+    var factory = new PluginContextFactory(store, mock(PluginResourceGateway.class));
     var first = new PluginConfig(1L, "{\"enabled\":true}");
     var missing = factory.create(OWNER_1, plugin, first).credentialAccess();
     credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"before\"}", null, null, null);
@@ -234,9 +226,7 @@ class PluginPersistencePostgresIntegrationTest {
     var contexts =
         new PluginContextFactory(
             new DatabasePluginCredentialStore(credentials, clock),
-            mock(PluginResourceGateway.class),
-            () -> mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+            mock(PluginResourceGateway.class));
     var service = configurationService(plugin, contexts, mock(NotificationBus.class));
 
     long revision =
@@ -308,9 +298,7 @@ class PluginPersistencePostgresIntegrationTest {
     var contexts =
         new PluginContextFactory(
             new DatabasePluginCredentialStore(credentials, clock),
-            mock(PluginResourceGateway.class),
-            () -> mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+            mock(PluginResourceGateway.class));
     NotificationBus notifications = mock(NotificationBus.class);
     var service = configurationService(plugin, contexts, notifications);
     credentials.upsertConnected(OWNER_1, OTHER, "{\"key\":\"before\"}", null, null, null);
@@ -370,7 +358,6 @@ class PluginPersistencePostgresIntegrationTest {
         credentials,
         attempts,
         contexts,
-        mock(PluginAgentDependencies.class),
         new DataSourceTransactionManager(dataSource),
         notificationBus);
   }
@@ -538,9 +525,7 @@ class PluginPersistencePostgresIntegrationTest {
     PluginContextFactory contexts =
         new PluginContextFactory(
             new DatabasePluginCredentialStore(credentials, clock),
-            mock(PluginResourceGateway.class),
-            () -> mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+            mock(PluginResourceGateway.class));
     return currentAccess(contexts, plugin);
   }
 
@@ -634,9 +619,7 @@ class PluginPersistencePostgresIntegrationTest {
     PluginContextFactory contexts =
         new PluginContextFactory(
             new DatabasePluginCredentialStore(credentials, Clock.fixed(NOW, ZoneOffset.UTC)),
-            mock(PluginResourceGateway.class),
-            () -> mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+            mock(PluginResourceGateway.class));
     PluginCatalogRuntime.Contexts ownerContexts =
         (ownerUserId, definition, config) -> {
           var context = contexts.create(ownerUserId, definition, config);
@@ -652,7 +635,6 @@ class PluginPersistencePostgresIntegrationTest {
                 new PluginRegistry(List.of(plugin)),
                 configurations,
                 ownerContexts,
-                snapshot -> new Object(),
                 4,
                 Duration.ofMinutes(5),
                 Clock.fixed(NOW, ZoneOffset.UTC));
@@ -702,15 +684,12 @@ class PluginPersistencePostgresIntegrationTest {
     var contexts =
         new PluginContextFactory(
             new DatabasePluginCredentialStore(credentials, clock),
-            mock(PluginResourceGateway.class),
-            () -> mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+            mock(PluginResourceGateway.class));
     try (var runtime =
             new PluginCatalogRuntime(
                 new PluginRegistry(List.of(plugin)),
                 configurations,
                 contexts::create,
-                snapshot -> snapshot,
                 2,
                 Duration.ofMinutes(5),
                 clock);
@@ -1162,7 +1141,6 @@ class PluginPersistencePostgresIntegrationTest {
               registry,
               configurations,
               contexts::create,
-              snapshot -> new Object(),
               8,
               Duration.ofMinutes(5),
               Clock.fixed(NOW, ZoneOffset.UTC));
@@ -1174,7 +1152,6 @@ class PluginPersistencePostgresIntegrationTest {
               credentials,
               attempts,
               contexts,
-              mock(PluginAgentDependencies.class),
               new DataSourceTransactionManager(dataSource),
               notifications);
       service =
@@ -1185,7 +1162,6 @@ class PluginPersistencePostgresIntegrationTest {
               credentials,
               writes,
               mock(PluginHttpClient.class),
-              (snapshot, configured) -> List.of(),
               clock);
     }
 

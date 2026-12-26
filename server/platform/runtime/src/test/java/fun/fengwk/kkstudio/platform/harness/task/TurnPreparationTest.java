@@ -56,8 +56,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
@@ -186,9 +184,9 @@ class TurnPreparationTest {
             List.of(
                 new TestPlugin("usable.tool", true, true),
                 new TestPlugin("no-credential.tool", true, true),
-                new TestPlugin("canvas.only", false, false)));
+                new TestPlugin("disabled.tool", false, false)));
     var configurations = mock(PluginConfigurationRepository.class);
-    for (String id : List.of("usable.tool", "no-credential.tool", "canvas.only")) {
+    for (String id : List.of("usable.tool", "no-credential.tool", "disabled.tool")) {
       when(configurations.find(ACTOR, id))
           .thenReturn(Optional.of(new PluginConfigurationRow(id, 1, "{}")));
     }
@@ -197,7 +195,6 @@ class TurnPreparationTest {
             registry,
             configurations,
             (owner, plugin, pluginConfig) -> context(),
-            snapshot -> snapshot,
             8,
             Duration.ofMinutes(5),
             Clock.systemUTC());
@@ -332,11 +329,7 @@ class TurnPreparationTest {
   }
 
   private static PluginContext context() {
-    return new PluginContext(
-        unavailableAccess(),
-        mock(PluginResourceGateway.class),
-        mock(PluginPromptTasks.class),
-        mock(PluginPromptResources.class));
+    return new PluginContext(unavailableAccess(), mock(PluginResourceGateway.class));
   }
 
   private static SpaceRelations spaces() {
@@ -424,8 +417,8 @@ class TurnPreparationTest {
     public PluginInstance configure(PluginConfig config, PluginContext context) {
       return new PluginInstance() {
         @Override
-        public <T> List<T> contributions(Class<T> type) {
-          return PluginInstance.contributionsOf(type, hasTool ? List.of(tool) : List.of());
+        public List<PluginTool> tools() {
+          return hasTool ? List.of(tool) : List.of();
         }
 
         @Override

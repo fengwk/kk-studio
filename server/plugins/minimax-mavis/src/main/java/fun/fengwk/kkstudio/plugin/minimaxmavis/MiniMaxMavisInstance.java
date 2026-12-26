@@ -45,8 +45,8 @@ final class MiniMaxMavisInstance implements PluginInstance {
   }
 
   @Override
-  public <T> List<T> contributions(Class<T> type) {
-    return PluginInstance.contributionsOf(type, tools);
+  public List<PluginTool> tools() {
+    return tools;
   }
 
   @Override

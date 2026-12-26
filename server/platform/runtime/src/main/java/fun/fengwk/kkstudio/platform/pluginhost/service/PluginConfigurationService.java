@@ -55,7 +55,6 @@ public final class PluginConfigurationService {
   private final PluginCredentialRepository credentials;
   private final PluginAuthAttemptRepository authAttempts;
   private final PluginContextFactory contextFactory;
-  private final PluginAgentDependencies agentDependencies;
   private final TransactionTemplate transactions;
   private final NotificationBus notificationBus;
 
@@ -65,7 +64,6 @@ public final class PluginConfigurationService {
       PluginCredentialRepository credentials,
       PluginAuthAttemptRepository authAttempts,
       PluginContextFactory contextFactory,
-      PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
       NotificationBus notificationBus) {
     this.registry = Objects.requireNonNull(registry, "registry");
@@ -73,7 +71,6 @@ public final class PluginConfigurationService {
     this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.authAttempts = Objects.requireNonNull(authAttempts, "authAttempts");
     this.contextFactory = Objects.requireNonNull(contextFactory, "contextFactory");
-    this.agentDependencies = Objects.requireNonNull(agentDependencies, "agentDependencies");
     this.transactions = new TransactionTemplate(transactionManager);
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
@@ -119,8 +116,6 @@ public final class PluginConfigurationService {
 
     transactions.executeWithoutResult(
         status -> {
-          agentDependencies.requireDeclaredAgents(
-              ownerUserId, pluginId, expectedVersion + 1, resolved);
           configurations.insertIfMissing(ownerUserId, pluginId, defaults);
           PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
           if (current.version() != expectedVersion

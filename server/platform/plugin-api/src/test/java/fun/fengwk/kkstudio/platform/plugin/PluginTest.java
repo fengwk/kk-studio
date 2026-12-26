@@ -9,10 +9,7 @@ import static org.mockito.Mockito.mock;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -51,11 +48,6 @@ class PluginTest {
     private boolean closed;
 
     @Override
-    public <T> List<T> contributions(Class<T> type) {
-      return List.of();
-    }
-
-    @Override
     public void close() {
       closed = true;
     }
@@ -83,7 +75,6 @@ class PluginTest {
     assertTrue(plugin.refresher().isEmpty());
     assertEquals(new PluginAuthSpec.None(), plugin.authenticationSpec());
     assertSame(SCHEMA, plugin.configurationSchema());
-    assertEquals(Set.of(), plugin.agentIdFields(new PluginConfig(0, SCHEMA.defaultsJson())));
     assertEquals(Set.of(), plugin.outboundDestinations(new PluginConfig(0, SCHEMA.defaultsJson())));
   }
 
@@ -92,16 +83,12 @@ class PluginTest {
   void configureProducesCloseableInstance() {
     Plugin plugin = new MinimalPlugin();
     PluginContext context =
-        new PluginContext(
-            new NoopCredentialAccess(),
-            mock(PluginResourceGateway.class),
-            mock(PluginPromptTasks.class),
-            mock(PluginPromptResources.class));
+        new PluginContext(new NoopCredentialAccess(), mock(PluginResourceGateway.class));
 
     EmptyInstance instance =
         (EmptyInstance) plugin.configure(new PluginConfig(0, SCHEMA.defaultsJson()), context);
 
-    assertTrue(instance.contributions(Object.class).isEmpty());
+    assertTrue(instance.tools().isEmpty());
     assertFalse(instance.closed);
     instance.close();
     assertTrue(instance.closed);

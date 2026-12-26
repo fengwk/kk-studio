@@ -45,10 +45,6 @@ class PluginRegistryTest {
       @Override
       public PluginInstance configure(PluginConfig config, PluginContext context) {
         return new PluginInstance() {
-          @Override
-          public <T> List<T> contributions(Class<T> type) {
-            return List.of();
-          }
 
           @Override
           public void close() {}

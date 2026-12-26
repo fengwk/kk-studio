@@ -27,8 +27,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
@@ -157,12 +155,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
             .withUserConfiguration(PluginCatalogConfiguration.class, RegistryConfiguration.class)
             .withBean(
                 PluginContextFactory.class,
-                () ->
-                    new PluginContextFactory(
-                        credentialStore,
-                        mock(PluginResourceGateway.class),
-                        () -> mock(PluginPromptTasks.class),
-                        mock(PluginPromptResources.class)))
+                () -> new PluginContextFactory(credentialStore, mock(PluginResourceGateway.class)))
             // 隔离组合根提供直连的 selector 依赖，不安装 JVM 全局代理。
             .withBean(
                 "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""))

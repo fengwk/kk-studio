@@ -36,12 +36,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
@@ -85,16 +82,6 @@ class PluginManagementServiceTest {
   private final PluginAuthHandler authHandler = mock(PluginAuthHandler.class);
   private final PluginConnectionCheck connectionCheck = mock(PluginConnectionCheck.class);
 
-  /** 平台不认识的产品贡献：只有注入的产品目录投影会按该类型读取它。 */
-  private record FakeFunction(String name) {}
-
-  /** 示例产品贡献投影：平台只透传快照与已配置插件，名称由产品侧从实例贡献读取。 */
-  private static final PluginFunctionNamesProjection FUNCTION_NAMES =
-      (snapshot, plugin) ->
-          plugin.instance().contributions(FakeFunction.class).stream()
-              .map(FakeFunction::name)
-              .toList();
-
   private Supplier<Set<URI>> destinations = Set::of;
   private PluginCatalogRuntime runtime;
   private PluginManagementService service;
@@ -113,11 +100,7 @@ class PluginManagementServiceTest {
             configurations,
             (ownerUserId, plugin, config) ->
                 new PluginContext(
-                    mock(PluginCredentialAccess.class),
-                    mock(PluginResourceGateway.class),
-                    mock(PluginPromptTasks.class),
-                    mock(PluginPromptResources.class)),
-            snapshot -> new Object(),
+                    mock(PluginCredentialAccess.class), mock(PluginResourceGateway.class)),
             8,
             Duration.ofMinutes(5),
             Clock.fixed(NOW, ZoneOffset.UTC));
@@ -129,7 +112,6 @@ class PluginManagementServiceTest {
             credentials,
             configurationService,
             httpClient,
-            FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
   }
 
@@ -175,7 +157,6 @@ class PluginManagementServiceTest {
     assertNull(staticPlugin.getApplicationError());
     assertTrue(staticPlugin.isConnectionCheckSupported());
     assertEquals(List.of(), staticPlugin.getPluginToolNames());
-    assertEquals(List.of("static.render"), staticPlugin.getCanvasFunctionNames());
 
     PluginDTO deepLink = service.getPlugin(OWNER_USER_ID, DEEPLINK_ID);
     assertEquals(new PluginAuthKindDTO.DeepLink(List.of("CN", "US")), deepLink.getAuthKind());
@@ -203,7 +184,6 @@ class PluginManagementServiceTest {
             credentials,
             configurationService,
             httpClient,
-            FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     List<PluginDTO> plugins = unavailableService.listPlugins(OWNER_USER_ID);
@@ -229,7 +209,6 @@ class PluginManagementServiceTest {
             credentials,
             configurationService,
             httpClient,
-            FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     PluginDTO dto = defaultsService.getPlugin(OWNER_USER_ID, STATIC_ID);
@@ -290,7 +269,6 @@ class PluginManagementServiceTest {
             credentials,
             configurationService,
             httpClient,
-            FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     PluginDTO dto =
@@ -322,7 +300,6 @@ class PluginManagementServiceTest {
             credentials,
             configurationService,
             httpClient,
-            FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     IllegalStateException error =
@@ -547,11 +524,7 @@ class PluginManagementServiceTest {
             configurations,
             (ownerUserId, plugin, config) ->
                 new PluginContext(
-                    mock(PluginCredentialAccess.class),
-                    mock(PluginResourceGateway.class),
-                    mock(PluginPromptTasks.class),
-                    mock(PluginPromptResources.class)),
-            snapshot -> new Object(),
+                    mock(PluginCredentialAccess.class), mock(PluginResourceGateway.class)),
             8,
             Duration.ofMinutes(5),
             Clock.fixed(NOW, ZoneOffset.UTC));
@@ -564,7 +537,6 @@ class PluginManagementServiceTest {
               credentials,
               configurationService,
               httpClient,
-              FUNCTION_NAMES,
               Clock.fixed(NOW, ZoneOffset.UTC));
 
       DomainException error =
@@ -647,11 +619,6 @@ class PluginManagementServiceTest {
     @Override
     public PluginInstance configure(PluginConfig config, PluginContext context) {
       return new PluginInstance() {
-        @Override
-        public <T> List<T> contributions(Class<T> type) {
-          return PluginInstance.contributionsOf(type, List.of(new FakeFunction("static.render")));
-        }
-
         @Override
         public Optional<PluginConnectionCheck> connectionCheck() {
           return Optional.of(connectionCheck);

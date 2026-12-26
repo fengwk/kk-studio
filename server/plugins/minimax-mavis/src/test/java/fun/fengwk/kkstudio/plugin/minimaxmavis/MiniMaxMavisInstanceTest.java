@@ -14,9 +14,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -32,13 +29,12 @@ class MiniMaxMavisInstanceTest {
 
     PluginInstance instance =
         plugin.configure(new PluginConfig(0, plugin.configurationSchema().defaultsJson()), context);
-    var tools = instance.contributions(PluginTool.class);
+    var tools = instance.tools();
 
     assertEquals(15, tools.size());
     for (int i = 0; i < MavisCapability.values().length; i++) {
       assertEquals(MavisCapability.values()[i].toolName(), tools.get(i).definition().name());
     }
-    assertEquals(15, instance.contributions(Object.class).size());
     assertThrows(UnsupportedOperationException.class, () -> tools.add(null));
     assertEquals(0, credentials.resolveCount());
     verifyNoInteractions(client);
@@ -53,7 +49,7 @@ class MiniMaxMavisInstanceTest {
     PluginInstance instance =
         plugin.configure(new PluginConfig(3, "{\"enabled\":false}"), context(credentials));
 
-    assertTrue(instance.contributions(PluginTool.class).isEmpty());
+    assertTrue(instance.tools().isEmpty());
     assertEquals(0, credentials.resolveCount());
     verifyNoInteractions(client);
   }
@@ -76,11 +72,7 @@ class MiniMaxMavisInstanceTest {
   }
 
   private static PluginContext context(PluginCredentialAccess credentials) {
-    return new PluginContext(
-        credentials,
-        mock(PluginResourceGateway.class),
-        mock(PluginPromptTasks.class),
-        mock(PluginPromptResources.class));
+    return new PluginContext(credentials, mock(PluginResourceGateway.class));
   }
 
   private static final class CountingCredentialAccess implements PluginCredentialAccess {

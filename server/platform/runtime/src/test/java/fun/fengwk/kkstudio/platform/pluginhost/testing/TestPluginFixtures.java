@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,10 +25,6 @@ public final class TestPluginFixtures {
   /** 不贡献任何能力的实例；close 无资源可释放。 */
   public static PluginInstance emptyInstance() {
     return new PluginInstance() {
-      @Override
-      public <T> List<T> contributions(Class<T> type) {
-        return List.of();
-      }
 
       @Override
       public void close() {}
