@@ -266,3 +266,64 @@ it('reports lost membership on a per-space resource error', () => {
   })
   expect(onAccessLost).toHaveBeenCalledOnce()
 })
+
+it('keeps QueryCache authoritative when a confirmed write advances treeVersion ahead of an in-flight HTTP recovery', async () => {
+  const { channels, fetchMock, query } = setup()
+  const socket = connect(channels)
+  let resolveStaleHttp!: (res: Response) => void
+  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveStaleHttp = resolve }))
+
+  act(() => socket.emitServer({ type: 'snapshot-ref', resource: treeResource }))
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+
+  // Confirmed rename advances QueryCache to version 11 before the in-flight v10 HTTP snapshot settles.
+  const renamed: ChatSpaceTreeDTO = {
+    ...baseline,
+    treeVersion: '11',
+    groups: [{ ...baseline.groups[0]!, name: 'Renamed' }],
+  }
+  act(() => { query.setQueryData(treeKey, renamed) })
+  await act(async () => { resolveStaleHttp(response(baseline)) })
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(renamed)
+
+  // The matching 10->11 delta is idempotently ignored, and 11->12 applies seamlessly without restarting the stream.
+  act(() => emitDelta(socket, '11', '10', 'Renamed'))
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(renamed)
+  act(() => emitDelta(socket, '12', '11', 'Renamed Again'))
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual({
+    ...baseline,
+    treeVersion: '12',
+    groups: [{ ...baseline.groups[0]!, name: 'Renamed Again' }],
+  })
+  expect(socket.sentMessages().filter(m => m.type === 'unsubscribe')).toHaveLength(0)
+
+  // Reconnect resumes from the authoritative QueryCache version ('12').
+  act(() => socket.fail())
+  await waitFor(() => expect(channels.channels.length).toBe(2), { timeout: 2000 })
+  const reconnected = channels.latest!
+  act(() => {
+    reconnected.open()
+    reconnected.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(10), heartbeatIntervalMillis: '60000' })
+  })
+  expect(reconnected.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource, afterTreeVersion: '12' })
+})
+
+it('accepts an older baseline snapshot only after an explicit gap restart when cache has not advanced', () => {
+  const { channels, query } = setup()
+  const socket = connect(channels)
+  act(() => emitDelta(socket, '13', '8', 'gap'))
+  const subscriptions = socket.sentMessages().filter(m => m.type === 'subscribe' && m.resource.kind === 'chat-space-tree')
+  expect(subscriptions).toHaveLength(2)
+  expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
+
+  const rebuilt: ChatSpaceTreeDTO = {
+    ...baseline,
+    treeVersion: '4',
+    groups: [{ ...baseline.groups[0]!, name: 'Rebuilt' }],
+  }
+  act(() => {
+    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '4' })
+    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '4', data: rebuilt })
+  })
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(rebuilt)
+})
