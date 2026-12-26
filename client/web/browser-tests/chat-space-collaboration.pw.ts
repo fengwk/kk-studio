@@ -27,6 +27,7 @@ const MEMBER_ENVIRONMENT = 'Sam workstation'
 type Account = { id: string; username: string }
 type Member = { userId: string; username: string; role: 'OWNER' | 'MEMBER' }
 type CollaborationState = {
+  archivedAt?: number
   invited: boolean
   shared: boolean
   agentShared: boolean
@@ -106,7 +107,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/chat-spaces' && method === 'GET') {
       const spaces = account.id === OWNER_ID || state.invited
-        ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', treeVersion: state.movedSession ? '2' : '1', archivedAt: null }]
+        ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', treeVersion: state.movedSession ? '2' : '1', archivedAt: state.archivedAt ?? null }]
         : []
       await route.fulfill({ json: spaces })
       return
@@ -259,6 +260,29 @@ function spansSchedulePanel(button: Locator) {
     return Math.abs(el.getBoundingClientRect().width - width) < 1
   })
 }
+
+test('opens an archived space with searchable read-only directory and schedules', async ({ page, context }) => {
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, {
+    archivedAt: 1767225600000, invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
+    emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [],
+  })
+  await page.goto(`${HARNESS}?space=${SPACE_ID}`)
+  const session = page.getByRole('treeitem', { name: '/work/research' })
+  await expect(session).toHaveAttribute('draggable', 'false')
+  await expect(page.getByRole('button', { name: 'New item' })).toHaveCount(0)
+  await session.press('F2')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('searchbox').fill('research')
+  await expect(session).toBeVisible()
+  await page.getByRole('tab', { name: 'Schedules' }).click()
+  await expect(page.getByText('No schedules yet')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create schedule' })).toBeDisabled()
+  await page.getByRole('tab', { name: 'Environments' }).click()
+  for (const name of [OWNER_ENVIRONMENT, OWNER_AGENT]) {
+    await expect(page.getByText(name, { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: `Actions for ${name}` })).toHaveCount(0)
+  }
+})
 
 test('opens the archive confirmation and returns focus on Escape', async ({ page, context }) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,

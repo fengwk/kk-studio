@@ -8,7 +8,7 @@ const createSession = vi.fn()
 const createFolder = vi.fn()
 
 function renderEmptyTree() {
-  return render(<ChatSpaceTree
+  return render(<ChatSpaceTree writable
     roots={[]}
     index={new Map()}
     expanded={new Set()}
@@ -62,7 +62,7 @@ describe('ChatSpaceTree', () => {
     const threadRow: TreeRow = { id: 't-1', kind: 'thread', name: 'main', parentId: 's-1', level: 2, children: [] }
     const sessionRow: TreeRow = { id: 's-1', kind: 'session', name: 'Planning', parentId: null, level: 1, children: [threadRow] }
     const index = new Map<string, TreeRow>([[sessionRow.id, sessionRow], [threadRow.id, threadRow]])
-    render(<ChatSpaceTree
+    render(<ChatSpaceTree writable
       roots={[sessionRow]}
       index={index}
       expanded={new Set([sessionRow.id])}

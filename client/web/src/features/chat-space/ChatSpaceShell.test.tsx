@@ -55,8 +55,8 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
     </div>,
     vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
   }
-  render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
-    <ChatSpaceShell userId={id(1)} space={space} spaces={spaces} selectSpace={selectSpace}
+  const shell = (current: ChatSpaceDTO) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
+    <ChatSpaceShell userId={id(1)} space={current} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} status={() => null} closeView={async () => true}
       environments={({ open, paneLocation }) => <>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
@@ -65,7 +65,9 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
         <output aria-label="Existing VS Code location">{paneLocation(id(40), id(42)) ?? 'none'}</output>
       </>}
       wrapPanes={content => content} link={{ search, consume }} />
-  </MemoryRouter></ApplicationEventProvider></QueryClientProvider>)
+  </MemoryRouter></ApplicationEventProvider></QueryClientProvider>
+  const { rerender } = render(shell(space))
+  const updateSpace = (current: ChatSpaceDTO) => rerender(shell(current))
   const socket = sockets.latest!
   act(() => {
     socket.open()
@@ -77,13 +79,61 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const publishSnapshot = (snapshot: ChatSpaceTreeDTO) => act(() => {
     socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
   })
-  return { query, sockets, consume, selectSpace, publishSnapshot }
+  return { query, sockets, consume, selectSpace, publishSnapshot, updateSpace }
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 beforeEach(() => { localStorage.clear(); setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
+  it.each(['F2', 'Delete', 'ContextMenu'])('revokes open directory actions on archive (%s) without blocking navigation', async key => {
+    const { updateSpace } = setup()
+    const folder = await screen.findByRole('treeitem', { name: 'General' })
+    fireEvent.keyDown(folder, { key })
+    const role = key === 'ContextMenu' ? 'menu' : key === 'Delete' ? 'alertdialog' : 'dialog'
+    expect(screen.getByRole(role)).toBeVisible()
+    updateSpace({ ...space, archivedAt: 10 })
+    expect(screen.queryByRole(role)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New item' })).toBeNull()
+    fireEvent.keyDown(folder, { key: 'ArrowRight' })
+    const session = screen.getByRole('treeitem', { name: 'Architecture' })
+    for (const row of [folder, session]) {
+      expect(row.draggable).toBe(false)
+      expect(within(row).queryByRole('button')).toBeNull()
+      for (const key of ['r', 'F2', 'Delete', 'd', 'ContextMenu', 'F10']) {
+        fireEvent.keyDown(row, { key, shiftKey: key === 'F10' })
+        expect(screen.queryByRole('alertdialog')).toBeNull()
+        expect(screen.queryByRole('menu')).toBeNull()
+        expect(screen.queryByRole('dialog')).toBeNull()
+      }
+    }
+    updateSpace(space)
+    expect(screen.queryByRole(role)).toBeNull()
+    expect(folder.draggable).toBe(true)
+  })
+
+  it('closes schedule editing on archive and keeps history accessible', async () => {
+    const { updateSpace } = setup(async input => {
+      const url = String(input)
+      if (url.endsWith('/schedules')) return json([{ id: id(77), title: 'Daily', ownerUserId: id(1), enabled: false,
+        trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC', target: { type: 'NEW_SESSION', cwd: '/' } }])
+      return json(url.includes('/runs') ? { items: [] } : [])
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Schedules' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
+    expect(screen.getByRole('dialog')).toBeVisible()
+    updateSpace({ ...space, archivedAt: 10 })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Create schedule' })).toBeDisabled()
+    const row = within(screen.getByText('Daily').closest('article')!)
+    const history = row.getByRole('button', { name: 'History' })
+    for (const button of row.getAllByRole('button')) if (button !== history) expect(button).toBeDisabled()
+    expect(history).toBeEnabled()
+    updateSpace(space)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(row.getByRole('button', { name: 'Run now' })).toBeEnabled()
+  })
+
   it('shows reconnecting while the event connection backs off before the first tree snapshot', () => {
     const { sockets } = setupWithoutTree()
     const socket = sockets.latest!
@@ -364,8 +414,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByText('No matching items')).toBeVisible()
   })
 
-  it('restores and selects an archived ChatSpace from SpaceMenu', async () => {
-    const archived: ChatSpaceDTO = { ...space, id: id(52), title: 'Archived', archivedAt: 10 }
+  it.each([0, 10])('restores and selects an archived ChatSpace from SpaceMenu (archivedAt=%i)', async archivedAt => {
+    const archived: ChatSpaceDTO = { ...space, id: id(52), title: 'Archived', archivedAt }
     const { selectSpace } = setup(vi.fn(async () => json(tree)), '', [space, archived])
     await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.click(screen.getByRole('button', { name: 'Studio' }))

@@ -22,7 +22,8 @@ import { useSpaceWrite } from '@/features/chat-space/useSpaceWrite'
 import { useAgentSharingSkills } from '@/features/chat-space/useAgentSharingSkills'
 import { shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from '@/features/chat-space/chat-space-api'
 
-export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
+export function SpaceEnvironments({ writable, spaceId, userId, open, paneLocation }: {
+  writable: boolean
   spaceId: string
   userId: string
   paneLocation?: IdePaneLocation
@@ -34,6 +35,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
   const agents = useQuery(chatSpaceAgentsQuery(spaceId))
   const sharePromptId = useId()
   const [target, setTarget] = useState<{ id: string; name: string; kind: 'environment' | 'agent'; driver?: string }>()
+  if (!writable && target) setTarget(undefined)
   useResourceSync(open ? null : { kind: 'environments' }, {
     sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.environments(spaceId) }), syncOn: name => name === 'changed',
   })
@@ -52,7 +54,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
         <Link className="chat-space-section-link" to="/settings/environments" state={back}>{t('chatSpace.openEnvironmentSettings')}</Link>
       </> :
         <EnvironmentList paneLocation={paneLocation} environments={environments.data} userId={userId} open={open}
-          actions={environment => environment.ownerId === userId && <AssetActions name={environment.name} shared={environment.sharedInSpace}
+          actions={environment => writable && environment.ownerId === userId && <AssetActions name={environment.name} shared={environment.sharedInSpace}
             disabled={change.pending || environments.isFetching}
             share={() => { setReceipt(undefined); change.reset(); setTarget({ ...environment, kind: 'environment' }) }}
             unshare={() => {
@@ -74,7 +76,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
               <div className="ui-list-row"><span className="ui-list-row-label" title={formatAgentLabel(agent.name, agent.environmentName)}>{formatAgentLabel(agent.name, agent.environmentName)}</span></div>
               <div className="environment-list__meta"><SpaceAssetOwnership owned={owned} sharedInSpace={agent.sharedInSpace} /></div>
             </div>
-            {owned && <AssetActions name={formatAgentLabel(agent.name, agent.environmentName)} shared={agent.sharedInSpace}
+            {writable && owned && <AssetActions name={formatAgentLabel(agent.name, agent.environmentName)} shared={agent.sharedInSpace}
               disabled={change.pending || agents.isFetching}
               share={() => { setReceipt(undefined); change.reset(); setTarget({ id: agent.id, name: formatAgentLabel(agent.name, agent.environmentName), kind: 'agent', driver: agent.driver }) }}
               unshare={() => {

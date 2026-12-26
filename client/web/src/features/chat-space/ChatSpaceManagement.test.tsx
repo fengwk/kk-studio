@@ -150,6 +150,38 @@ it('refreshes and explains a concurrent last-owner rejection', async () => {
   expect(screen.getByRole('button', { name: 'Leave space' })).toBeDisabled()
 })
 
+it.each(['Dev', 'Build helper'])('revokes pending sharing of %s when the space becomes read-only', async name => {
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    if (String(input) === `${base}/environments`) return json([
+      testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex' }),
+      testChatSpaceEnvironment({ id: 'remote', name: 'Build', ownerId: 'alex', sharedInSpace: true }),
+    ])
+    if (String(input) === `${base}/agents`) return json([
+      { id: 'mine', name: 'Build helper', driver: 'local', ownerId: 'alex', sharedInSpace: false },
+      { id: 'other', name: 'Reviewer', driver: 'builtin', ownerId: 'alex', sharedInSpace: true },
+    ])
+    return json([])
+  })
+  let update: (value: boolean) => void
+  function Panel() {
+    const [writable, setWritable] = useState(true)
+    update = setWritable
+    return <SpaceEnvironments writable={writable} spaceId="room" userId="alex" />
+  }
+  mount(<Panel />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+  expect(screen.getByRole('alertdialog')).toBeVisible()
+  act(() => update(false))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  for (const label of ['Dev', 'Build', 'Build helper', 'Reviewer']) expect(screen.getByText(label)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull()
+  act(() => update(true))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.getByRole('button', { name: `Actions for ${name}` })).toBeEnabled()
+  expect(fetcher.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true)
+})
+
 // The warning precedes the share write; rows owned by another member have no share controls.
 it('confirms sharing an owned environment and can stop sharing it', async () => {
   let environmentShared = false
@@ -166,7 +198,7 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
     environmentShared = init?.method === 'PUT'
     return empty()
   })
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   expect(await screen.findByText('Not shared')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Actions for Dev' }))
   expect(screen.queryByRole('menuitem', { name: 'Stop sharing' })).not.toBeInTheDocument()
@@ -191,7 +223,7 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
 
 it('links to Environment settings when empty and shows the Agents empty state', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/environments') ? json([]) : json([]))
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   const empty = await screen.findByText('No environments in this space')
   expect(empty).toBeVisible()
   const toggle = screen.getByRole('button', { name: 'Environments' })
@@ -216,7 +248,7 @@ it('shows the specific unavailable-asset conflict in the environment share confi
     return new Response(JSON.stringify({ title: 'Conflict', code: 'conflict', reason: 'ASSET_UNAVAILABLE' }),
       { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
   })
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Share Dev?' })
@@ -235,7 +267,7 @@ it('categorizes server failures from stopping Environment sharing in the inline 
     return new Response(JSON.stringify({ title: 'Unavailable', code: 'internal' }),
       { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
   })
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
@@ -298,7 +330,7 @@ it('renders owned and shared Agent metadata and manages an owned Agent share wit
     }
     return json([])
   })
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   expect(await screen.findByText('Build helper')).toBeVisible()
   const ownRow = screen.getByText('Build helper').closest('li')!
   expect(within(ownRow).getByText('Yours')).toBeVisible()
@@ -337,7 +369,7 @@ it('shows Agent unshare failures as an inline error', async () => {
     return new Response(JSON.stringify({ title: 'Unavailable', code: 'internal' }),
       { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
   })
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
@@ -351,7 +383,7 @@ it('warns about skill installation when sharing an Agent from the space list', a
     if (path === '/api/platform/agents') return json([{ id: 'mine', name: 'Build helper', driver: 'builtin', skillIds: ['skill'], subagentIds: [] }])
     return json([])
   })
-  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Share Build helper?' })

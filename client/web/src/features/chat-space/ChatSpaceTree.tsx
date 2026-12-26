@@ -16,6 +16,7 @@ function RowIcon({ row, expanded }: { row: TreeRow; expanded?: boolean }) {
 }
 
 export function ChatSpaceTree({
+  writable,
   roots,
   index,
   expanded,
@@ -33,6 +34,7 @@ export function ChatSpaceTree({
   focusRequest,
   onFocusRequestHandled,
 }: {
+  writable: boolean
   roots: TreeRow[]
   index: ReadonlyMap<string, TreeRow>
   expanded: ReadonlySet<string>
@@ -60,6 +62,7 @@ export function ChatSpaceTree({
     onSelect?.(id, userInitiated)
   }, [onSelect, selectedId])
   const [menu, setMenu] = useState<{ id: string | null; anchor: HTMLElement }>()
+  if (!writable && menu) setMenu(undefined)
   const list = useRef<HTMLDivElement>(null)
   const createButton = useRef<HTMLButtonElement>(null)
   const suppressUserFocusRef = useRef(false)
@@ -69,14 +72,14 @@ export function ChatSpaceTree({
   const handledFocusRequestRef = useRef(0)
   const rows = visibleRows(roots, expanded, filter)
   const selected = rows.find(row => row.id === selection) ?? rows[0]
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = list.current
-    if (!element || filter.trim()) return
+    if (!writable || !element || filter.trim()) return
     return bindTreeDrag(element, {
       resolve: (source, target, y) => resolveTreeDrop(roots, index, source, target, y),
       move: (id, drop) => { const row = index.get(id); if (row) { select(id, true); move(row, drop) } },
     })
-  }, [filter, index, move, roots, select])
+  }, [filter, index, move, roots, select, writable])
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent) => {
@@ -145,7 +148,7 @@ export function ChatSpaceTree({
   }
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
-    if (row.kind === 'thread' && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
+    if ((!writable || row.kind === 'thread') && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
     const i = rows.indexOf(row)
     const parent = row.parentId && rows.find(candidate => candidate.id === row.parentId)
     const child = rows[i + 1]?.parentId === row.id ? rows[i + 1] : undefined
@@ -198,14 +201,14 @@ export function ChatSpaceTree({
         <TextInput className="chat-space-filter-input" type="search" aria-label={t('chatSpace.filter')}
           placeholder={t('chatSpace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
       </label>
-      <div className="chat-space-create-menu">
+      {writable && <div className="chat-space-create-menu">
         <IconButton ref={createButton} className="chat-space-touch" label={t('chatSpace.newItem')}
           title={t('chatSpace.newItem')} aria-haspopup="menu" aria-expanded={menu?.id === null}
           onClick={event => setMenu(menu?.id === null ? undefined : { id: null, anchor: event.currentTarget })}>
           <Plus aria-hidden="true" />
         </IconButton>
         {menu?.id === null && <Menu items={createItems()} onClose={() => setMenu(undefined)} returnFocusTo={menu.anchor} />}
-      </div>
+      </div>}
     </div>
     {empty && <p className="chat-space-tree-note">{t('chatSpace.emptyDirectory')}</p>}
     {rows.length === 0 && filter.trim() && <p className="chat-space-tree-note" role="status">{t('chatSpace.noMatches')}</p>}
@@ -219,7 +222,7 @@ export function ChatSpaceTree({
       }}
       onPointerLeave={() => { pointerInsideRef.current = false }}>
       {rows.map((row, i) => {
-        const movable = row.kind !== 'thread' && !filter.trim()
+        const movable = writable && row.kind !== 'thread' && !filter.trim()
         const rowExpanded = row.children.length ? rows[i + 1]?.parentId === row.id : undefined
         return <div key={row.id} className="chat-space-row ui-list-row" role="treeitem" aria-level={row.level} data-ui-focus="row"
           tabIndex={selected === row ? 0 : -1} aria-selected={selected === row} aria-expanded={rowExpanded}
@@ -241,7 +244,7 @@ export function ChatSpaceTree({
           <span className="chat-space-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
           <RowIcon row={row} expanded={rowExpanded} />
           <span className="ui-list-row-label" title={row.name}>{row.name}</span>
-          {row.kind !== 'thread' && <div className="chat-space-row-menu">
+          {writable && row.kind !== 'thread' && <div className="chat-space-row-menu">
             <IconButton className="chat-space-more chat-space-touch" label={t('chatSpace.actions', { name: row.name })} size="compact"
               aria-haspopup="menu" aria-expanded={menu?.id === row.id} tabIndex={-1}
               onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, anchor: event.currentTarget })}><MoreHorizontal /></IconButton>

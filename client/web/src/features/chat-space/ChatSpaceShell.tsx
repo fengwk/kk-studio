@@ -51,7 +51,7 @@ export type ChatSpaceShellProps = {
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
   status: ComponentType<{ spaces: ChatSpaceDTO[]; onOpenThread: (spaceId: string, threadId: string) => void }>
-  environments: ComponentType<{ spaceId: string; userId: string; open: OpenTarget; paneLocation: IdePaneLocation }>
+  environments: ComponentType<{ writable: boolean; spaceId: string; userId: string; open: OpenTarget; paneLocation: IdePaneLocation }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
   link: { search: string; consume: () => void }
@@ -133,6 +133,18 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
   const [renaming, setRenaming] = useState<TreeRow>()
   const [deletion, setDeletion] = useState<{ row: TreeRow; request: TreeDeletion; busy?: boolean; error?: string }>()
+  const writable = space.archivedAt == null
+  if (!writable && (treeCreation || sessionCreation || renaming || deletion)) {
+    setTreeCreation(undefined)
+    setSessionCreation(undefined)
+    setRenaming(undefined)
+    setDeletion(undefined)
+  }
+  const activeRename = useRef<TreeRow | undefined>(undefined)
+  useLayoutEffect(() => {
+    activeRename.current = renaming
+    return () => { activeRename.current = undefined }
+  }, [renaming])
   const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
   const restoreDrawerFocus = useRef(false)
@@ -310,6 +322,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     const resource = { kind: 'chat-space-tree', id: space.id } as const
     let snapshot = query.getQueryData<ChatSpaceTreeDTO>(treeKey) ?? tree
     for (const retry of [false, true]) {
+      if (activeRename.current !== row) return
       const rows = snapshot === tree ? index : indexRows(adaptChatSpaceTree(snapshot, t('chatSpace.session')))
       const currentRow = rows.get(row.id)
       if (!currentRow || currentRow.kind !== row.kind) {
@@ -372,7 +385,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
         members={refreshSpaces && (() => setMembers(true))} />}
       panels={{
-        directory: <ChatSpaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
+        directory: <ChatSpaceTree writable={writable} roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
           createFolder={folderId => setTreeCreation({ folderId })}
           createSession={groupId => setSessionCreation({ ...(groupId ? { groupId } : {}) })}
           selectedId={selectedId} onSelect={handleTreeSelect}
@@ -380,8 +393,8 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
           rename={row => setRenaming(row)} remove={remove} move={move} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
-        environments: <Environments paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
-        schedules: <SchedulesPanel spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
+        environments: <Environments writable={writable} paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
+        schedules: <SchedulesPanel writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
           onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
@@ -427,7 +440,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
             if (isVersionConflict(error.cause)) {
               setDeletion(undefined)
               report(error.message)
-            } else setDeletion({ ...deletion, error: error.message })
+            } else setDeletion(current => current?.request === deletion.request ? { ...deletion, error: error.message } : current)
           })
       },
     } : null} />
