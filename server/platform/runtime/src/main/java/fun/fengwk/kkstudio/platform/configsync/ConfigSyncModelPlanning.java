@@ -179,9 +179,5 @@ final class ConfigSyncModelPlanning {
 
   record ModelPlan(Map<String, ModelAvailability> available, List<ModelSpec> ordered) {}
 
-  private record ProviderIdentity(ProviderType providerType, String endpoint) {
-    private ProviderIdentity {
-      endpoint = endpoint == null || endpoint.isBlank() ? null : endpoint.strip();
-    }
-  }
+  private record ProviderIdentity(ProviderType providerType, String endpoint) {}
 }

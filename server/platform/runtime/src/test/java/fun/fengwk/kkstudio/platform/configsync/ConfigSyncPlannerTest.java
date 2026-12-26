@@ -125,7 +125,7 @@ class ConfigSyncPlannerTest {
         PROVIDER_AND_MODEL
             .replace(
                 "providerType: openai\n",
-                "providerType: openai\n    baseUrl: https://api.openai.com/v1\n")
+                "providerType: openai\n    baseUrl: ' https://api.openai.com/v1 '\n")
             .replace("promptCacheRetention: NONE", "promptCacheRetention: SHORT");
     String unsupportedLong =
         providerAndModel
@@ -133,7 +133,10 @@ class ConfigSyncPlannerTest {
             .replace("promptCacheRetention: SHORT", "promptCacheRetention: LONG");
     assertThrows(DomainException.class, () -> plan(unsupportedLong));
 
-    assertEquals(1, plan(providerAndModel).models().size());
+    ConfigSyncPlan planned = plan(providerAndModel);
+    assertEquals(1, planned.models().size());
+    assertEquals(
+        "https://api.openai.com/v1", planned.providers().getFirst().properties().getBaseUrl());
     // Older official models expose SHORT but not NONE.
     String unsupportedNone =
         providerAndModel.replace("promptCacheRetention: SHORT", "promptCacheRetention: NONE");

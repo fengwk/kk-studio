@@ -107,12 +107,12 @@ public class ProviderService {
     }
   }
 
-  /** 与导入写入共用静态校验，不生成连接身份或写入数据库。 */
+  /** 按写入规则校验导入配置，并将规范化的 baseUrl 写回供规划和出站检查使用，不写入数据库。 */
   public void validateImport(ProviderCreateDTO spec) {
     if (spec == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
-    mutation(spec, null);
+    spec.setBaseUrl(mutation(spec, null).baseUrl());
   }
 
   /** Owner-scoped CAS delete; reject while a model references this provider. */
