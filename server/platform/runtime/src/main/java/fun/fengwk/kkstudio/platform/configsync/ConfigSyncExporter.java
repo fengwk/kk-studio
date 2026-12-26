@@ -16,9 +16,9 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -43,7 +43,6 @@ public final class ConfigSyncExporter {
   private final ModelRuntimeConfigParser modelConfigParser;
   private final ModelGroupConfigCodec modelGroupConfigCodec;
   private final ConfigSyncYaml yaml;
-  private final PluginAgentDependencies pluginAgentDependencies;
   private final PluginRegistry pluginRegistry;
 
   /** 按已补齐闭包的引用集合构建 YAML 文本。 */
@@ -104,7 +103,7 @@ public final class ConfigSyncExporter {
     List<Object> plugins = new ArrayList<>();
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, plugin.pluginId()))) {
-        plugins.add(exportPlugin(plugin, snapshot.agents(), environmentNames));
+        plugins.add(exportPlugin(plugin));
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.PLUGINS, plugins);
@@ -112,24 +111,17 @@ public final class ConfigSyncExporter {
     return yaml.dump(document);
   }
 
-  /**
-   * 插件条目只带安装身份与普通值文本。
-   *
-   * <p>秘密、受保护 instanceId 与凭据状态都不属于普通值，绝不进入文件。
-   */
-  private Map<String, Object> exportPlugin(
-      PluginConfigurationRow plugin, List<Agent> agents, Map<UUID, String> environmentNames) {
+  /** 插件条目只带安装身份与普通值文本。 */
+  private Map<String, Object> exportPlugin(PluginConfigurationRow plugin) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("pluginId", plugin.pluginId());
-    String portableValues =
-        pluginAgentDependencies.exportPortableValues(
-            plugin.pluginId(), plugin.version(), plugin.valuesJson(), agents, environmentNames);
     Plugin installed = pluginRegistry.find(plugin.pluginId()).orElseThrow();
+    String portableValues;
     Set<URI> destinations;
     try {
+      portableValues = installed.configurationSchema().resolveValues(plugin.valuesJson());
       destinations =
-          installed.outboundDestinations(
-              PluginAgentDependencies.portableInspectionConfig(plugin.version(), portableValues));
+          installed.outboundDestinations(new PluginConfig(plugin.version(), portableValues));
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(
           "config_sync", "plugins entry is invalid: " + plugin.pluginId());

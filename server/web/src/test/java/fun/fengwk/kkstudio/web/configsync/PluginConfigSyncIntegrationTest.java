@@ -12,8 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -143,6 +141,8 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             + values.replace("'", "''")
             + "'\n";
 
+    JsonNode preview = postData("/api/me/config-sync/check-import", Map.of("yaml", yaml));
+    assertEquals(List.of("plugins/" + pluginId), references(preview.path("credentialsRequired")));
     JsonNode result = postData("/api/me/config-sync/import", Map.of("yaml", yaml));
     assertTrue(references(result.path("imported")).contains("plugins/" + pluginId));
 
@@ -157,17 +157,14 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   }
 
   /** Enabled plugin destinations are checked by the outbound policy and saved only when allowed. */
-  @ParameterizedTest
-  @ValueSource(strings = {"comfyui", "opencli"})
-  void enabledPluginDestinationMustBeAllowedBeforeImportAndSave(String pluginId) throws Exception {
+  @Test
+  void enabledOpenCliDestinationMustBeAllowedBeforeImportAndSave() throws Exception {
+    String pluginId = "opencli";
     String defaults =
         getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText();
     ObjectNode values = (ObjectNode) objectMapper.readTree(defaults);
     values.put("baseUrl", "http://127.0.0.1:8899");
     values.put("enabled", true);
-    if (pluginId.equals("comfyui")) {
-      values.putArray("workflows"); // No Prompt Agent dependency in this destination-only test.
-    }
     String yaml = pluginYaml(pluginId, values);
 
     var denied =

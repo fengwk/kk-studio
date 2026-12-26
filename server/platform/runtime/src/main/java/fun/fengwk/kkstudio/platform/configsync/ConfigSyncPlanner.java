@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,8 +29,7 @@ import java.util.UUID;
  *
  * <p>文件内声明但被跳过（不支持）的同名条目会被从可用依赖池中剔除，避免依赖借此绕过 skip；文件未声明的既有依赖仍可满足。
  *
- * <p>插件条目与其它类别同一规则：安装身份与普通值已在解析期校验，这里只判定其声明的 Agent 依赖是否由导入后将生效的 Agent 池满足，并记录该插件当时的配置修订作为导入事务内的 CAS
- * 坐标。
+ * <p>插件安装身份与普通值已在解析期校验，这里记录配置修订用于导入事务内的 CAS。
  *
  * <p>Model 与 Agent 的池判定各自下沉到同包协作者，本类只负责步骤次序与计划装配。
  */
@@ -41,16 +39,13 @@ public final class ConfigSyncPlanner {
   private final HarnessCatalog harnessCatalog;
   private final ConfigSyncModelPlanning modelPlanning;
   private final ConfigSyncAgentPlanning agentPlanning = new ConfigSyncAgentPlanning();
-  private final PluginAgentDependencies pluginAgentDependencies;
 
   public ConfigSyncPlanner(
       HarnessCatalog harnessCatalog,
       ModelRuntimeConfigParser configParser,
-      ModelGroupConfigCodec groupConfigCodec,
-      PluginAgentDependencies pluginAgentDependencies) {
+      ModelGroupConfigCodec groupConfigCodec) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.modelPlanning = new ConfigSyncModelPlanning(configParser, groupConfigCodec);
-    this.pluginAgentDependencies = pluginAgentDependencies;
   }
 
   /** 在给定快照上校验并构建可写入计划；预检查与执行复用同一套规则。 */
@@ -85,7 +80,7 @@ public final class ConfigSyncPlanner {
     for (ConfigSyncParser.EnvironmentSpec environment : environments) {
       availableEnvironmentNames.add(environment.name());
     }
-    ConfigSyncAgentPlanning.AgentPlan agents =
+    var agents =
         agentPlanning.plan(
             document.agents(),
             snapshot,
@@ -94,14 +89,13 @@ public final class ConfigSyncPlanner {
             toolCatalog,
             skipped,
             imported);
-    List<ConfigSyncPlan.PluginImport> pluginImports =
-        planPlugins(document, snapshot, agents.pool(), skipped, imported);
+    List<ConfigSyncPlan.PluginImport> pluginImports = planPlugins(document, snapshot, imported);
 
     return new ConfigSyncPlan(
         document.providers(),
         models.ordered(),
         environments,
-        agents.ordered(),
+        agents,
         pluginImports,
         imported,
         skipped);
@@ -137,12 +131,9 @@ public final class ConfigSyncPlanner {
     return environments;
   }
 
-  /** 插件只判定其普通配置声明的 Agent 依赖，并携带导入事务内的配置版本 CAS 坐标。 */
   private List<ConfigSyncPlan.PluginImport> planPlugins(
       ConfigSyncParser.ParsedDocument document,
       ConfigSyncSnapshot snapshot,
-      Set<String> agentPool,
-      List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
     List<ConfigSyncPlan.PluginImport> pluginImports = new ArrayList<>();
     Map<String, Long> pluginVersions = new LinkedHashMap<>();
@@ -151,32 +142,10 @@ public final class ConfigSyncPlanner {
     }
     for (ConfigSyncParser.PluginSpec spec : document.plugins()) {
       long version = pluginVersions.getOrDefault(spec.pluginId(), 1L);
-      String reason = pluginUnsatisfiedReason(spec, version, agentPool);
-      if (reason != null) {
-        skipped.add(new ConfigSyncSkipped(ConfigSyncKind.PLUGINS, spec.pluginId(), reason));
-        continue;
-      }
       pluginImports.add(
           new ConfigSyncPlan.PluginImport(spec.pluginId(), version, spec.valuesJson()));
       imported.add(ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, spec.pluginId()));
     }
     return pluginImports;
-  }
-
-  /**
-   * 插件普通配置声明的 Agent 必须由导入后将生效的 Agent 池满足。
-   *
-   * <p>文件里声明但被跳过的 Agent 已从池中移除，因此插件绝不会靠旧快照同名 Agent 蒙混过关；错误消息只带安全条目名，不回显配置或 cause。
-   */
-  private String pluginUnsatisfiedReason(
-      ConfigSyncParser.PluginSpec spec, long version, Set<String> agentPool) {
-    for (String agent :
-        pluginAgentDependencies.declaredPortableAgentNames(
-            spec.pluginId(), version, spec.valuesJson())) {
-      if (!agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, agent))) {
-        return "missing agent: " + agent;
-      }
-    }
-    return null;
   }
 }

@@ -30,7 +30,7 @@ class ConfigSyncParserTest {
 
   private ConfigSyncParser pluginParser() {
     return ConfigSyncFixtures.parser(
-        yaml, ConfigSyncFixtures.registry(new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID)));
+        yaml, ConfigSyncFixtures.registry(new ConfigSyncFixtures.LabelPlugin(PLUGIN_ID)));
   }
 
   private static String pluginYaml(String body) {
@@ -516,12 +516,11 @@ class ConfigSyncParserTest {
   /** 已安装插件的普通值按插件自身 schema 归一化；wire 只承载 pluginId 与 valuesJson。 */
   @Test
   void installedPluginEntryIsParsedAndNormalized() {
-    var document =
-        pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentId\":\"h3\"}'\n"));
+    var document = pluginParser().parse(pluginYaml("    valuesJson: '{\"label\":\"h3\"}'\n"));
 
     assertEquals(1, document.plugins().size());
     assertEquals(PLUGIN_ID, document.plugins().get(0).pluginId());
-    assertEquals("{\"promptAgentId\":\"h3\"}", document.plugins().get(0).valuesJson());
+    assertEquals("{\"label\":\"h3\"}", document.plugins().get(0).valuesJson());
     assertTrue(document.skipped().isEmpty());
   }
 
@@ -551,12 +550,11 @@ class ConfigSyncParserTest {
   void pluginEntryRejectsWrongFieldType() {
     assertThrows(
         DomainException.class,
-        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentId\":5}'\n")));
+        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"label\":5}'\n")));
     assertThrows(
         DomainException.class,
         () ->
-            pluginParser()
-                .parse(pluginYaml("    revision: 5\n    valuesJson: '{\"promptAgentId\":5}'\n")));
+            pluginParser().parse(pluginYaml("    revision: 5\n    valuesJson: '{\"label\":5}'\n")));
   }
 
   /** 未声明（含秘密）字段不得借插件条目夹带：schema 拒绝额外字段，且错误文本不回显输入值。 */
@@ -579,14 +577,13 @@ class ConfigSyncParserTest {
         DomainException.class, () -> pluginParser().parse(pluginYaml("    valuesJson: '[1,2]'\n")));
     assertThrows(
         DomainException.class,
-        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentId\":1}'\n")));
+        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"label\":1}'\n")));
     String oversized = "x".repeat(66 * 1024);
     assertThrows(
         DomainException.class,
         () ->
             pluginParser()
-                .parse(
-                    pluginYaml("    valuesJson: '{\"promptAgentId\":\"" + oversized + "\"}'\n")));
+                .parse(pluginYaml("    valuesJson: '{\"label\":\"" + oversized + "\"}'\n")));
   }
 
   /** 文件内重复 pluginId（含被 skip 的条目）是硬错误。 */

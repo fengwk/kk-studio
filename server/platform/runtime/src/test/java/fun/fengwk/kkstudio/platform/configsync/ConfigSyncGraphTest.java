@@ -19,42 +19,11 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 
 import java.util.List;
-import java.util.UUID;
 
 /** 测试意图：锁定依赖图的一次性构图、传递闭包去重与循环终止，以及导出的严格校验（空选择/未知引用/缺失依赖都必须拒绝，不产出不完整包）。 */
 class ConfigSyncGraphTest {
 
-  private static final String PLUGIN_ID = "acme.plugin";
-  private static final UUID PROMPT_AGENT_ID =
-      UUID.fromString("30000000-0000-0000-0000-000000000001");
-
-  private final ConfigSyncGraph graph =
-      new ConfigSyncGraph(
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC, ConfigSyncFixtures.agentDependencies());
-
-  private ConfigSyncGraph pluginGraph() {
-    return new ConfigSyncGraph(
-        ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-        ConfigSyncFixtures.agentDependencies(
-            new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID)));
-  }
-
-  private static ConfigSyncSnapshot pluginSnapshot(
-      String agentName, boolean agentPresent, String configuredPromptAgentId) {
-    List<Agent> agents =
-        agentPresent
-            ? List.of(
-                agent(agentName, "m", List.of(), List.of()).toBuilder().id(PROMPT_AGENT_ID).build())
-            : List.of();
-    return snapshotWithPlugins(
-        List.of(provider("p")),
-        List.of(model("p", "m")),
-        agents,
-        List.of(),
-        List.of(
-            ConfigSyncFixtures.pluginRow(
-                PLUGIN_ID, 3L, "{\"promptAgentId\":\"" + configuredPromptAgentId + "\"}")));
-  }
+  private final ConfigSyncGraph graph = new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC);
 
   private ConfigSyncSnapshot richSnapshot() {
     return snapshot(
@@ -139,42 +108,6 @@ class ConfigSyncGraphTest {
     assertEquals(expanded.size(), expanded.stream().distinct().count());
   }
 
-  /** 合成插件声明 Agent 依赖：导出选中插件自动带出该 Agent 及其递归依赖（Model/Provider）。 */
-  @Test
-  void pluginClosureFollowsDeclaredRequiredAgents() {
-    ConfigSyncGraph pluginGraph = pluginGraph();
-    ConfigSyncGraph.Graph prepared =
-        pluginGraph.graph(pluginSnapshot("h3", true, PROMPT_AGENT_ID.toString()));
-
-    List<ConfigSyncRef> expanded =
-        pluginGraph.expand(prepared, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID)));
-
-    assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID)));
-    assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "h3")));
-    assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
-    assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
-    assertEquals(
-        List.of(
-            new ConfigSyncRef(ConfigSyncKind.AGENTS, "h3"),
-            new ConfigSyncRef(ConfigSyncKind.MODELS, "m"),
-            new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")),
-        pluginGraph.closure(prepared, new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID)));
-  }
-
-  /** 插件声明的 Agent 不在快照中时导出必须拒绝，绝不产出缺依赖的包。 */
-  @Test
-  void pluginExportRejectsMissingRequiredAgent() {
-    ConfigSyncGraph pluginGraph = pluginGraph();
-    ConfigSyncGraph.Graph prepared =
-        pluginGraph.graph(pluginSnapshot("ghost", false, PROMPT_AGENT_ID.toString()));
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            pluginGraph.expand(
-                prepared, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID))));
-  }
-
   /** subagent 不在快照中即视为缺失依赖，导出必须拒绝。 */
   @Test
   void missingSubagentRejectsExport() {
@@ -190,33 +123,5 @@ class ConfigSyncGraphTest {
     assertThrows(
         DomainException.class,
         () -> graph.expand(prepared, List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a"))));
-  }
-
-  /** 插件拒绝自身普通配置是已知输入边界：统一收敛为固定去敏校验失败，不回显配置值也不串联 cause。 */
-  @Test
-  void pluginDeclarationInputErrorIsDesensitized() {
-    ConfigSyncGraph pluginGraph = pluginGraph();
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> pluginGraph.graph(pluginSnapshot("unused", false, "!secret")));
-
-    assertEquals("plugin configuration is invalid: " + PLUGIN_ID, error.getMessage());
-    assertTrue(error.getCause() == null);
-  }
-
-  /** 插件声明解析抛出的未知/致命错误原样上抛，绝不伪装成校验失败。 */
-  @Test
-  void unexpectedPluginDeclarationErrorPropagates() {
-    ConfigSyncGraph failingGraph =
-        new ConfigSyncGraph(
-            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-            ConfigSyncFixtures.agentDependencies(
-                new ConfigSyncFixtures.FailingAgentDeclarationPlugin(PLUGIN_ID)));
-
-    assertThrows(
-        IllegalStateException.class,
-        () -> failingGraph.graph(pluginSnapshot("h3", true, PROMPT_AGENT_ID.toString())));
   }
 }

@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -35,7 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** 测试意图：锁定 Planner 的模型、Agent、插件与 settings 依赖判定，包括未满足依赖的明确 skip、模型配置校验与插件 Agent 依赖处理。 */
+/** 验证依赖判定、模型配置校验与插件配置版本。 */
 class ConfigSyncPlannerTest {
 
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
@@ -47,8 +46,7 @@ class ConfigSyncPlannerTest {
       new ConfigSyncPlanner(
           toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-          ConfigSyncFixtures.agentDependencies());
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC);
 
   private ConfigSyncSnapshot emptySnapshot() {
     return snapshot(List.of(), List.of(), List.of(), List.of());
@@ -56,29 +54,20 @@ class ConfigSyncPlannerTest {
 
   private static final String PLUGIN_ID = "acme.plugin";
 
-  private static ConfigSyncFixtures.AgentDependencyPlugin syntheticPlugin() {
-    return new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
+  private static ConfigSyncFixtures.LabelPlugin syntheticPlugin() {
+    return new ConfigSyncFixtures.LabelPlugin(PLUGIN_ID);
   }
 
-  /** 与 planner 共用同一安装目录的 Parser，保证插件条目与依赖判定看到同一份声明。 */
   private ConfigSyncParser pluginParser() {
     return ConfigSyncFixtures.parser(yaml, ConfigSyncFixtures.registry(syntheticPlugin()));
   }
 
-  private ConfigSyncPlanner pluginPlanner() {
-    return new ConfigSyncPlanner(
-        toolCatalog,
-        ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-        ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-        ConfigSyncFixtures.agentDependencies(syntheticPlugin()));
-  }
-
-  private static String pluginEntry(String agentName) {
+  private static String pluginEntry(String label) {
     return "format: kk-studio-user-config-v1\nplugins:\n"
         + "  - pluginId: "
         + PLUGIN_ID
-        + "\n    valuesJson: '{\"promptAgentId\":\""
-        + agentName
+        + "\n    valuesJson: '{\"label\":\""
+        + label
         + "\"}'\n";
   }
 
@@ -474,7 +463,7 @@ class ConfigSyncPlannerTest {
     return entry;
   }
 
-  /** 插件条目在快照里有该 Agent 时被导入，并携带计划期的配置修订作为 CAS 坐标。 */
+  /** 插件导入携带计划期的配置修订作为 CAS 坐标。 */
   @Test
   void pluginImportCarriesRevision() {
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
@@ -482,20 +471,18 @@ class ConfigSyncPlannerTest {
             snapshotWithPlugins(
                 List.of(provider("p")),
                 List.of(model("p", "m")),
-                List.of(ConfigSyncFixtures.agent("h3", "m", List.of(), List.of())),
                 List.of(),
-                List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}"))));
+                List.of(),
+                List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"label\":\"h3\"}"))));
 
     ConfigSyncPlan plan =
-        pluginPlanner()
-            .plan(
-                ConfigSyncFixtures.OWNER_USER_ID,
-                pluginParser().parse(pluginEntry("h3")),
-                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
+        planner.plan(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            pluginParser().parse(pluginEntry("h3")),
+            snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
 
     assertEquals(
-        List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}")),
+        List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, 7L, "{\"label\":\"h3\"}")),
         plan.plugins());
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID)));
     assertTrue(plan.skipped().isEmpty());
@@ -506,131 +493,14 @@ class ConfigSyncPlannerTest {
   void pluginImportWithoutConfigurationRowUsesDefaultRevision() {
     ConfigSyncParser.ParsedDocument document = pluginParser().parse(pluginEntry("h3"));
     ConfigSyncPlan plan =
-        pluginPlanner()
-            .plan(
-                ConfigSyncFixtures.OWNER_USER_ID,
-                document,
-                snapshotWithPlugins(
-                    List.of(provider("p")),
-                    List.of(model("p", "m")),
-                    List.of(ConfigSyncFixtures.agent("h3", "m", List.of(), List.of())),
-                    List.of(),
-                    List.of()));
+        planner.plan(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            document,
+            snapshotWithPlugins(
+                List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of(), List.of()));
 
     assertEquals(1L, plan.plugins().getFirst().expectedVersion());
     assertEquals(
         document.plugins().getFirst().valuesJson(), plan.plugins().getFirst().valuesJson());
-  }
-
-  /** 插件声明的 Agent 不在导入后将生效的 Agent 池中时按既有依赖 skip 模式上报，不写入插件。 */
-  @Test
-  void pluginWithMissingAgentIsSkipped() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            snapshotWithPlugins(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"ghost\"}"))));
-
-    ConfigSyncPlan plan =
-        pluginPlanner()
-            .plan(
-                ConfigSyncFixtures.OWNER_USER_ID,
-                pluginParser().parse(pluginEntry("ghost")),
-                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
-
-    assertTrue(plan.plugins().isEmpty());
-    assertEquals("missing agent: ghost", reason(plan.skipped(), "plugins", PLUGIN_ID));
-  }
-
-  /** 文件内声明但失败的 Agent 已被移出依赖池：插件不得靠旧快照同名 Agent 兜底，同样按缺失依赖 skip。 */
-  @Test
-  void pluginDoesNotFallBackToSkippedSameNameAgent() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            snapshotWithPlugins(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(ConfigSyncFixtures.agent("a", "m", List.of(), List.of())),
-                List.of(),
-                List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"a\"}"))));
-    // 文件内同名 Agent 引用不存在的工具：它必须被跳过，且不能以旧快照同名 Agent 满足插件依赖。
-    when(toolCatalog.findTool(anyString())).thenReturn(Optional.empty());
-
-    ConfigSyncPlan plan =
-        pluginPlanner()
-            .plan(
-                ConfigSyncFixtures.OWNER_USER_ID,
-                pluginParser()
-                    .parse(
-                        pluginEntry("a")
-                            + "agents:\n"
-                            + agent(
-                                "a",
-                                "m",
-                                "      tools: [ghost_tool]\n      skills: []\n      subagents: []\n")),
-                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
-
-    assertTrue(skipped(plan.skipped(), "agents", "a"));
-    assertTrue(plan.plugins().isEmpty());
-    assertEquals("missing agent: a", reason(plan.skipped(), "plugins", PLUGIN_ID));
-  }
-
-  /** 插件拒绝自身普通配置是已知输入边界：计划必须硬失败，绝不降级为 skip，也不回显配置值。 */
-  @Test
-  void pluginDeclarationInputErrorFailsThePlan() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            snapshotWithPlugins(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}"))));
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () ->
-                pluginPlanner()
-                    .plan(
-                        ConfigSyncFixtures.OWNER_USER_ID,
-                        pluginParser().parse(pluginEntry("!secret-marker")),
-                        snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)));
-
-    assertEquals("plugin configuration is invalid: " + PLUGIN_ID, error.getMessage());
-    assertTrue(error.getCause() == null);
-  }
-
-  /** 插件声明解析抛出的未知错误原样上抛，绝不伪装成校验失败或 skip。 */
-  @Test
-  void unexpectedPluginDeclarationErrorPropagates() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            snapshotWithPlugins(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 1L, "{}"))));
-    ConfigSyncPlanner failingPlanner =
-        new ConfigSyncPlanner(
-            toolCatalog,
-            ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-            ConfigSyncFixtures.agentDependencies(
-                new ConfigSyncFixtures.FailingAgentDeclarationPlugin(PLUGIN_ID)));
-
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            failingPlanner.plan(
-                ConfigSyncFixtures.OWNER_USER_ID,
-                pluginParser().parse(pluginEntry("h3")),
-                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)));
   }
 }

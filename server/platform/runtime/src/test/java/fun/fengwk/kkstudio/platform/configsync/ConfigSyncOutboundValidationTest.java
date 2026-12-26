@@ -100,11 +100,9 @@ class ConfigSyncOutboundValidationTest {
   void validatesPluginDeclaredDestinationsFromPortableValuesRegardlessOfPluginIdOrFieldName()
       throws Exception {
     // Plugin-declared destinations are checked even without legacy IDs, baseUrl, or enabled fields.
-    ConfigSyncFixtures.AgentDependencyPlugin plugin =
-        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
+    ConfigSyncFixtures.LabelPlugin plugin = new ConfigSyncFixtures.LabelPlugin(PLUGIN_ID);
     ConfigSyncOutboundValidation validation = validation("", plugin);
-    String values =
-        "{\"serviceTarget\":\"https://service.example/api\",\"promptAgentId\":\"render-agent\"}";
+    String values = "{\"serviceTarget\":\"https://service.example/api\",\"label\":\"example\"}";
 
     validation.validate(plan(List.of(), List.of(plugin(PLUGIN_ID, values))));
 
@@ -115,8 +113,7 @@ class ConfigSyncOutboundValidationTest {
   @Test
   void preservesPolicyFailuresAndRejectsInvalidOrNonPortablePluginDestinations() throws Exception {
     // Policy failures remain intact; invalid declarations and non-portable URIs fail safely.
-    ConfigSyncFixtures.AgentDependencyPlugin plugin =
-        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
+    ConfigSyncFixtures.LabelPlugin plugin = new ConfigSyncFixtures.LabelPlugin(PLUGIN_ID);
     ConfigSyncOutboundValidation validation = validation("", plugin);
     doThrow(new PluginHttpClient.DestinationException("blocked"))
         .when(pluginHttpClient)

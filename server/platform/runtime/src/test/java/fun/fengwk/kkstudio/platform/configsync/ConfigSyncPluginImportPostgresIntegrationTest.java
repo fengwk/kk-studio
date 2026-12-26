@@ -37,14 +37,11 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
@@ -111,8 +108,6 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
     credentialRepository = new PluginCredentialRepository(jdbc);
     PluginAuthAttemptRepository authAttemptRepository = new PluginAuthAttemptRepository(jdbc);
     AgentRepository agentRepository = new AgentRepository(jdbc);
-    PluginAgentDependencies agentDependencies =
-        new PluginAgentDependencies(registry, configurationRepository, agentRepository);
     PluginConfigurationService configurationService =
         new PluginConfigurationService(
             registry,
@@ -121,10 +116,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             authAttemptRepository,
             new PluginContextFactory(
                 new DatabasePluginCredentialStore(credentialRepository, Clock.systemUTC()),
-                mock(PluginResourceGateway.class),
-                () -> mock(PluginPromptTasks.class),
-                mock(PluginPromptResources.class)),
-            agentDependencies,
+                mock(PluginResourceGateway.class)),
             transactionManager,
             new NoopNotificationBus());
 
@@ -138,8 +130,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             agentRepository,
             mock(AgentService.class),
             mock(EnvironmentService.class),
-            configurationService,
-            agentDependencies);
+            configurationService);
   }
 
   @Test

@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -31,13 +30,9 @@ public final class ConfigSyncGraph {
   private static final String RESOURCE = "config_sync";
 
   private final ModelGroupConfigCodec modelGroupConfigCodec;
-  private final PluginAgentDependencies pluginAgentDependencies;
 
-  public ConfigSyncGraph(
-      ModelGroupConfigCodec modelGroupConfigCodec,
-      PluginAgentDependencies pluginAgentDependencies) {
+  public ConfigSyncGraph(ModelGroupConfigCodec modelGroupConfigCodec) {
     this.modelGroupConfigCodec = modelGroupConfigCodec;
-    this.pluginAgentDependencies = pluginAgentDependencies;
   }
 
   public Graph graph(ConfigSyncSnapshot snapshot) {
@@ -84,13 +79,7 @@ public final class ConfigSyncGraph {
       edges.put(environmentRef(env), List.of());
     }
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
-      edges.put(pluginRef(plugin), pluginDependencies(plugin, snapshot));
-      if (pluginAgentDependencies
-          .declaredAgentIds(plugin.pluginId(), plugin.version(), plugin.valuesJson())
-          .stream()
-          .anyMatch(blockedAgents::contains)) {
-        unavailable.add(pluginRef(plugin));
-      }
+      edges.put(pluginRef(plugin), List.of());
     }
     return new Graph(edges, unavailable);
   }
@@ -190,24 +179,6 @@ public final class ConfigSyncGraph {
           child == null
               ? ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent.toString())
               : agentRef(child, snapshot));
-    }
-    return List.copyOf(deps);
-  }
-
-  private List<ConfigSyncRef> pluginDependencies(
-      PluginConfigurationRow plugin, ConfigSyncSnapshot snapshot) {
-    Set<ConfigSyncRef> deps = new LinkedHashSet<>();
-    for (UUID agentId :
-        pluginAgentDependencies.declaredAgentIds(
-            plugin.pluginId(), plugin.version(), plugin.valuesJson())) {
-      Agent agent =
-          snapshot.agents().stream()
-              .filter(candidate -> agentId.equals(candidate.id()))
-              .findFirst()
-              .orElse(null);
-      String name =
-          agent == null || agent.deleted() ? agentId.toString() : snapshot.agentKey(agent);
-      deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, name));
     }
     return List.copyOf(deps);
   }
