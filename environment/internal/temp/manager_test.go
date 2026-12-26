@@ -18,7 +18,11 @@ const testEnvironment = "00000000-0000-4000-8000-000000000001"
 func newTestManager(t *testing.T) (*Manager, string, string) {
 	t.Helper()
 	dataDir := t.TempDir()
-	cwd := t.TempDir()
+	// Manifest lookups use the real workspace, even after an entry is replaced.
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	m, err := Open(dataDir, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
