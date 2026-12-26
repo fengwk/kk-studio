@@ -2,7 +2,7 @@
 
 Mux 让多项业务共用一条连接。例如，Daemon 向 Server 发送心跳时，同一连接上可能正在中继大文件。两者各用一条逻辑流，分别控制可发送的数据量，调度器优先发送控制消息。
 
-[`server/mux`](../server/mux/pom.xml) 定义了一套自定义多路复用线协议：在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出每侧最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
+Mux 在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出每侧最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
 
 > **职责边界**：Mux 只负责记录定界、可选加密、开流关流、流控与优先级调度，**不解释业务语义**；某条流关闭不代表业务成功，业务结果始终由上层协议回执判定。
 
@@ -23,9 +23,9 @@ flowchart TD
 
 ## 记录定界与 Noise 加密 Profile
 
-所有数据在底层连接上按连续记录切分：`record = length(2 字节大端无符号整数) | body(length 字节)`，`length` 范围 `1..65535`。发送方按完整记录发包，接收方按字节流重组（天然兼容底层分片或中继任意切片合并）。使用 WebRTC DataChannel 时，单条记录上限取 `min(sctp.maxMessageSize, 65537)` 且协商上限不得低于 **98 字节**（2B 长度头 + 96B 握手首包）。
+所有数据在底层连接上按连续记录切分：`record = length(2 字节大端无符号整数) | body(length 字节)`，`length` 范围 `1..65535`。发送方按完整记录发包，接收方按字节流重组，记录边界不依赖底层分片或中继切片。使用 WebRTC DataChannel 时，单条记录上限取 `min(sctp.maxMessageSize, 65537)` 且协商上限不得低于 **98 字节**（2B 长度头 + 96B 握手首包）。
 
-- **明文 Profile**：用于浏览器 ↔ Server（`/ws/client`，依赖外部 HTTPS TLS）与 Server ↔ Server（`/ws/cluster`，依赖强制内部 TLS + HMAC），不走 Noise 握手与 `AUTH`。
+- **明文 Profile**：用于浏览器 ↔ Server（`/ws/client`，HTTPS 部署由外层 TLS 加密，HTTP 部署无此保护）与 Server ↔ Server（`/ws/cluster`，依赖强制内部 TLS + HMAC），不走 Noise 握手与 `AUTH`。
 - **Noise IK Profile**：用于涉及 Environment Daemon 的所有连接（Server ↔ Daemon、浏览器 ↔ Daemon、Daemon ↔ Daemon），保证端到端加密：
 
 | 参数 | 精确规范 |
@@ -37,7 +37,7 @@ flowchart TD
 
 ## 帧格式、错误码与并发上限
 
-每个 Mux 帧有固定 **12 字节**大端帧头：`version(1B)=1 | type(1B) | flags(1B) | priority(1B) | streamId(4B) | length(4B) | payload`。
+每个 Mux 帧有固定 **12 字节**大端帧头：`version(1B)=1 | type(1B) | flags(1B) | priority(1B) | streamId(4B) | length(4B) | payload`。`length` 只计载荷字节，必须与该记录解密后（明文模式直接读取）的帧头后剩余长度一致。仅 `OPEN` 和 `DATA` 可设非零优先级；只有 `PING` 和连接级 `WINDOW_UPDATE` 可设 `flags=0x01`，其余标志位必须为零。
 
 | 类型码 | 帧名 | `streamId` | 载荷与语义 |
 | --- | --- | --- | --- |
@@ -48,21 +48,23 @@ flowchart TD
 | `0x04` | `RST` | `≠ 0` | `code(4B) \| reason(≤256B UTF-8)`；立即双向中止该流 |
 | `0x05` | `WINDOW_UPDATE` | 任意 | `increment(4B)`（`1..2³¹−1`）；`streamId=0` 且 `flags=0x01` 表示同步归还批量额度 |
 | `0x06` | `PING` | `= 0` | 8 字节载荷；`flags=0x01` 为 Pong 应答原样回传 |
-| `0x07` | `GOAWAY` | `= 0` | `lastPeerStreamId(4B) \| code(4B) \| reason`；此后双方都不再开新流，在途流继续排空 |
+| `0x07` | `GOAWAY` | `= 0` | `lastPeerStreamId(4B) \| code(4B) \| reason(≤256B UTF-8)`；此后双方都不再开新流，在途流继续排空 |
 | `0x08` / `0x09` | `AUTH` / `AUTH_ACK` | `= 0` | 仅在 Noise Profile 认证阶段使用 |
 
 - **12 个标准错误码**：`0 NO_ERROR`、`1 PROTOCOL_ERROR`、`2 INTERNAL_ERROR`、`3 FLOW_CONTROL_ERROR`、`4 STREAM_CLOSED`、`5 REFUSED_STREAM`、`6 CANCEL`、`7 UNAUTHORIZED`、`8 UNSUPPORTED_STREAM_TYPE`、`9 TOO_MANY_STREAMS`、`10 TIMEOUT`、`11 UNAVAILABLE`。
+- **开流顺序**：流号按各自奇偶序列连续分配，拒绝的编号也不复用。开流方可在 `OPEN_ACK` 前发送 `DATA` 或 `FIN`，接收方须先确认再发回数据或 `FIN`。活动流上重复确认、重复 `FIN`、同方向 `FIN` 后继续发送数据均为连接级协议错误。
+- **排空边界**：收到的 `GOAWAY.lastPeerStreamId` 必须为 0 或本端已发出的流号，多次通知只允许保持或降低。尚未发出的开流请求与超出边界的本地流按 `REFUSED_STREAM` 结束。
 - **排空时限**：关闭连接时，在途流最多再运行 **30 秒**。端到端会话因路线被替换而退役时不限时，在途流运行到各自结束。
 - **排空后释放底层通道**：端到端会话的流全部结束后，先结束底层通道的发送方向，保证对端读完最后的回执记录：`relay` 流发 `FIN`，不得用 `RST` 代替；WebRTC 关闭 DataChannel，不得直接关闭 `PeerConnection`。对端也结束后释放底层通道，最多等待 **30 秒**。Server 发起的会话只有一条流，收到对端的最终回执后直接关闭底层通道。
 - **只有 `FIN` 表示数据完整**：连接中断时，未收到对端 `FIN` 的流以错误结束，不得当作已读完。
 - **可安全重开的精确边界**：只有收到 `REFUSED_STREAM`、`TOO_MANY_STREAMS`，或者流编号大于 `GOAWAY.lastPeerStreamId` 时，才能确定对端从未处理、允许重新开流；其他任何中断必须按业务回执对账，绝不由 Mux 自动重放。
-- **并发与格式守卫**：对端未关闭并发流上限 **128**（超限仅回 `RST(TOO_MANY_STREAMS)`，不关连接），待发控制帧队列上限 **1024**。已关闭流上迟到的 `DATA` 仍计入并归还连接窗口。违反帧格式、标志位或编号规则一律触发连接级 `PROTOCOL_ERROR`。
+- **并发与格式守卫**：对端未关闭并发流上限 **128**（超限仅回 `RST(TOO_MANY_STREAMS)`，不关连接），待发控制帧队列上限 **1024**。已关闭流上迟到的 `DATA` 仍计入并归还连接窗口，优先级 2 同时计入并归还批量额度。违反帧格式、标志位或编号规则一律触发连接级 `PROTOCOL_ERROR`。
 
 ## 流控与调度
 
 - **三层信用窗口（仅计算 `DATA` 载荷）**：防止单条大流占满内存，也防止批量下载饿死控制流：
   - 单流初始窗口：**256 KiB**（应用消费后归还）；
-  - 整条连接初始窗口：**1 MiB**；
+  - 整条连接初始窗口：**1 MiB**（收到并处理数据后归还，不等待应用读取）；
   - 批量共享额度（全部优先级 2 流共享）：**256 KiB**（接收端以 `streamId=0, flags=0x01` 同步归还连接与批量窗）；
   - 窗口硬上限 `2³¹−1`，超窗或溢出触发 `FLOW_CONTROL_ERROR`。
 - **加权轮转调度（WRR）**：控制帧优先于 `DATA`（但 `FIN` 绝不越过本流尚未发出的 `DATA`）。`DATA` 按优先级 **`0（控制）: 1（交互）: 2（批量） = 8 : 4 : 1`**（每份 16 KiB）轮转发送，同优先级内按流公平轮转，空闲级别不积攒历史配额。
@@ -75,11 +77,11 @@ flowchart TD
 | --- | --- | --- |
 | `0`（控制） | `control`、`capabilities` | Daemon ↔ Server（`/ws/daemon`） |
 | `1`（交互） | `events`、`rpc`、`relay`、`agent-turn`、`ide-http`、`ide-data` | 客户端控制连接、集群 `/ws/cluster` 与端到端连接 |
-| `2`（批量） | `file`、`exec` | 浏览器 / Daemon ↔ Daemon 端到端连接 |
+| `2`（批量） | `file`、`exec` | 浏览器、Server 或 Daemon 到 Daemon 的端到端连接（`exec` 仅跨 Daemon） |
 
 ## 跨语言一致性验证
 
-Java、Go 与 TypeScript 三端共同通过三份 Golden 夹具与跨语言互通测试（覆盖流控、慢消费、`GOAWAY` 排空与 `relay` 嵌套）：
+Java、Go 与 TypeScript 共享以下 Golden 夹具。Java 与 Go、TypeScript 与 Go 的互通测试另需设置 `MUX_INTEROP_PEER` 指向 Go 测试程序的绝对路径；未设置时跳过相应互通用例。互通用例覆盖流控、慢消费、`GOAWAY` 排空与 `relay` 嵌套。
 
 - [`frames.json`](../server/mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/frames.json)：合法帧逐字节一致与非法帧连接级错误判定；
 - [`noise-ik-cacophony.json`](../server/mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/noise-ik-cacophony.json)：标准 Noise IK 握手与传输向量；
