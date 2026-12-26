@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 宿主组合根的代理装配顺序回归：{@link PluginCatalogConfiguration#pluginCatalogRuntime} 必须在 {@code
  * systemProxySelector} 安装之后才构建插件实例。
  *
- * <p>不加载 ComfyUI/H3，仅使用真实目录组合根、真实全局代理和探测插件；仓储替身替代与装配顺序无关的持久化。
+ * <p>使用真实目录组合根、真实全局代理和探测插件；仓储替身替代与装配顺序无关的持久化。
  */
 @ResourceLock("jvm-proxy-selector")
 class PluginCatalogProxyOrderingTest {

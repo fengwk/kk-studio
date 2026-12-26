@@ -23,7 +23,7 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 - **不确定结果不重放**：成功时将产出转为会话持有并释放暂存上传，失败时直接释放。结果不明时短期保留输入与暂存产出，查询仅读原回执，不重放执行。
 
 ## MiniMax Mavis
-- **Media（`media`）**：仅配置 `enabled`（默认 `true`），无需凭据或外部图像服务；仅处理已获准读取的存储资源，先读图像头核对单边与总像素上限再解码裁剪输出 PNG。
+
 [`minimax-mavis`](../../server/plugins/minimax-mavis/pom.xml) 采用固定 `CN` / `EN` 区域的 `DeepLink` 两阶段授权与后台租约自动续期。普通配置仅含 `enabled`（默认 `true`），HTTPS 直连固定 IP、不跟随重定向且不确定结果不重放。工具输入 schema 与网关工具目录的请求结构一致，参数原样作为请求体发送；URL 字段接受公开 HTTP(S) 地址或当前会话的 `resource://files/<uuid>`，后者在发送前解析为短期 HTTPS 地址。提供 15 项 `PluginTool`：
 
 - 搜索与提取：`mavis_web_search`、`mavis_extract_web`、`mavis_image_search`、`mavis_reverse_image`；

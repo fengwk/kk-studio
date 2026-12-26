@@ -50,7 +50,6 @@ import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificati
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
-import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
@@ -189,13 +188,6 @@ public class HarnessRuntimeConfiguration {
   @Bean
   public HarnessChangeNotifications harnessChangeNotifications() {
     return new HarnessChangeNotifications();
-  }
-
-  /** Prompt 任务等待只订阅 Thread 快照失效；不依赖整个变更入口或其他通道。 */
-  @Bean
-  public NotificationInvalidationSource threadSnapshotInvalidationSource(
-      HarnessChangeNotifications harnessNotifications) {
-    return harnessNotifications.threadSnapshots();
   }
 
   @Bean

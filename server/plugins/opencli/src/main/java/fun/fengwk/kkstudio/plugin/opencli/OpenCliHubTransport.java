@@ -332,11 +332,11 @@ final class OpenCliHubTransport {
 
   /** 私有身份沿用部署期 1..36 字符约束；非法取值只以固定去敏错误暴露，绝不回显取值。 */
   private static String requireInstanceId(String value) {
-    try {
-      return OpenCliSettingsValidation.requireOptionalBoundedText(value.strip(), 36, "instanceId");
-    } catch (IllegalArgumentException error) {
+    String id = value.strip();
+    if (id.isEmpty() || id.length() > 36) {
       throw invalidCredential();
     }
+    return id;
   }
 
   private static OpenCliHubException invalidCredential() {

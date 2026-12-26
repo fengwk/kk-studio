@@ -113,10 +113,10 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `session_id` | `uuid` | PK，FK `harness_session` | 会话 UUID，全局至多一条放置记录 |
+| `session_id` | `uuid` | PK，FK `harness_session` | 所属 Session UUID |
 | `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间内的分组；为空表示根级 |
-| `position` | `integer` | `NOT NULL` | 分组内会话序列中从零开始的顺序 |
+| `position` | `integer` | `NOT NULL` | 分组内 Session 序列中从零开始的顺序 |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | Session 创建时绑定的环境；删除被引用的环境受限 |
 | `cwd` | `text` | `NOT NULL` | Session 创建时绑定的工作目录；路径一致性在发送事务校验 |
 | `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建该放置的账号 |

@@ -210,7 +210,7 @@ class HarnessTurnAuthorizationTest {
 
     assertEquals("RESOURCE_NOT_FOUND", error.reason());
     verifyNoInteractions(access);
-    verify(relations, never()).lockPlacement(any(), any(), any());
+    verify(relations, never()).lockPlacement(any(), any());
   }
 
   @Test

@@ -85,464 +85,6 @@ export interface AgentUpdateDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.canvas.dto.ApplyCanvasCommandsRequestDTO */
-export interface ApplyCanvasCommandsRequestDTO {
-  idempotencyKey: string
-  commands: CanvasCommandDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.CreateNode */
-export interface CanvasCommandCreateNode {
-  type: 'CREATE_NODE'
-  nodeId: string
-  name: string
-  transform: CanvasTransformDTO
-  resources: CanvasResourceInputDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.RenameNode */
-export interface CanvasCommandRenameNode {
-  type: 'RENAME_NODE'
-  nodeId: string
-  expectedName: string
-  name: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.SetNodeResources */
-export interface CanvasCommandSetNodeResources {
-  type: 'SET_NODE_RESOURCES'
-  nodeId: string
-  expectedResourceIds: string[]
-  resources: CanvasResourceInputDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.SetNodeFunction */
-export interface CanvasCommandSetNodeFunction {
-  type: 'SET_NODE_FUNCTION'
-  nodeId: string
-  expectedFunction?: CanvasFunctionDTO | null
-  function?: CanvasFunctionDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.SetNodeGroup */
-export interface CanvasCommandSetNodeGroup {
-  type: 'SET_NODE_GROUP'
-  nodeId: string
-  expectedGroupId?: string | null
-  groupId?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.DeleteNode */
-export interface CanvasCommandDeleteNode {
-  type: 'DELETE_NODE'
-  nodeId: string
-  expectedResourceIds: string[]
-  expectedFunction?: CanvasFunctionDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.UpdateNodeTransform */
-export interface CanvasCommandUpdateNodeTransform {
-  type: 'UPDATE_NODE_TRANSFORM'
-  nodeId: string
-  transform: CanvasTransformDTO
-  expectedTransform?: CanvasTransformDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.CreateGroup */
-export interface CanvasCommandCreateGroup {
-  type: 'CREATE_GROUP'
-  groupId: string
-  title: string
-  transform: CanvasTransformDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.RenameGroup */
-export interface CanvasCommandRenameGroup {
-  type: 'RENAME_GROUP'
-  groupId: string
-  expectedTitle: string
-  title: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.UpdateGroupTransform */
-export interface CanvasCommandUpdateGroupTransform {
-  type: 'UPDATE_GROUP_TRANSFORM'
-  groupId: string
-  transform: CanvasTransformDTO
-  expectedTransform?: CanvasTransformDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.DeleteGroup */
-export interface CanvasCommandDeleteGroup {
-  type: 'DELETE_GROUP'
-  groupId: string
-  expectedMemberNodeIds: string[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO */
-export type CanvasCommandDTO =
-  | CanvasCommandCreateNode
-  | CanvasCommandRenameNode
-  | CanvasCommandSetNodeResources
-  | CanvasCommandSetNodeFunction
-  | CanvasCommandSetNodeGroup
-  | CanvasCommandDeleteNode
-  | CanvasCommandUpdateNodeTransform
-  | CanvasCommandCreateGroup
-  | CanvasCommandRenameGroup
-  | CanvasCommandUpdateGroupTransform
-  | CanvasCommandDeleteGroup
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO.TargetMissing */
-export interface CanvasConflictTargetMissing {
-  type: 'TARGET_MISSING'
-  targetId: string
-  target: CanvasConflictTarget
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO.TargetPresent */
-export interface CanvasConflictTargetPresent {
-  type: 'TARGET_PRESENT'
-  targetId: string
-  target: CanvasConflictTarget
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO.StaleNode */
-export interface CanvasConflictStaleNode {
-  type: 'STALE_NODE'
-  nodeId: string
-  group: CanvasConflictNodeGroup
-  current: CanvasResourceNodeDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO.StaleGroup */
-export interface CanvasConflictStaleGroup {
-  type: 'STALE_GROUP'
-  groupId: string
-  current: CanvasGroupDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO.NodeRunning */
-export interface CanvasConflictNodeRunning {
-  type: 'NODE_RUNNING'
-  nodeId: string
-  run: CanvasFunctionRunDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO.NodeReferenced */
-export interface CanvasConflictNodeReferenced {
-  type: 'NODE_REFERENCED'
-  nodeId: string
-  referencingNodeIds: string[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO */
-export type CanvasConflictDTO =
-  | CanvasConflictTargetMissing
-  | CanvasConflictTargetPresent
-  | CanvasConflictStaleNode
-  | CanvasConflictStaleGroup
-  | CanvasConflictNodeRunning
-  | CanvasConflictNodeReferenced
-
-/** Java：fun.fengwk.kkstudio.canvas.CanvasConflict.NodeGroup */
-export type CanvasConflictNodeGroup =
-  | 'NAME'
-  | 'RESOURCES'
-  | 'FUNCTION'
-  | 'MEMBERSHIP'
-  | 'LAYOUT'
-
-export const CANVAS_CONFLICT_NODE_GROUP_VALUES: readonly CanvasConflictNodeGroup[] = [
-  'NAME',
-  'RESOURCES',
-  'FUNCTION',
-  'MEMBERSHIP',
-  'LAYOUT',
-]
-
-/** Java：fun.fengwk.kkstudio.canvas.CanvasConflict.Target */
-export type CanvasConflictTarget =
-  | 'NODE'
-  | 'GROUP'
-
-export const CANVAS_CONFLICT_TARGET_VALUES: readonly CanvasConflictTarget[] = [
-  'NODE',
-  'GROUP',
-]
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasDocumentDTO */
-export interface CanvasDocumentDTO {
-  id: string
-  title: string
-  revision: string
-  createdAt: number
-  updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionCancelRequestDTO */
-export interface CanvasFunctionCancelRequestDTO {
-  requestId: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionDTO */
-export interface CanvasFunctionDTO {
-  name: string
-  args: unknown
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionDefinitionDTO */
-export interface CanvasFunctionDefinitionDTO {
-  name: string
-  description?: string | null
-  argsSchema: unknown
-  outputs: CanvasFunctionOutputDTO[]
-  referencePolicy?: CanvasFunctionReferencePolicyDTO | null
-  available?: boolean | null
-  version: CanvasFunctionVersionDTO
-  unavailableReason: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionOutputDTO */
-export interface CanvasFunctionOutputDTO {
-  kind: CanvasResourceKind
-  name?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionReferencePolicyDTO */
-export interface CanvasFunctionReferencePolicyDTO {
-  allowedKinds: CanvasResourceKind[]
-  maxReferences?: number | null
-  maxByKind?: Record<string, number> | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionRunDTO */
-export interface CanvasFunctionRunDTO {
-  nodeId: string
-  requestId: string
-  status: CanvasFunctionRunStatus
-  stage: string
-  error: string | null
-  updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionRunRequestDTO */
-export interface CanvasFunctionRunRequestDTO {
-  requestId: string
-  expectedVersion: CanvasFunctionVersionDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus */
-export type CanvasFunctionRunStatus =
-  | 'READY'
-  | 'RUNNING'
-  | 'SUCCEEDED'
-  | 'FAILED'
-  | 'CANCELLED'
-  | 'UNKNOWN'
-
-export const CANVAS_FUNCTION_RUN_STATUS_VALUES: readonly CanvasFunctionRunStatus[] = [
-  'READY',
-  'RUNNING',
-  'SUCCEEDED',
-  'FAILED',
-  'CANCELLED',
-  'UNKNOWN',
-]
-
-/** Java：fun.fengwk.kkstudio.canvas.CanvasFunctionUnknownResolution */
-export type CanvasFunctionUnknownResolution =
-  | 'RESUME'
-  | 'FAILED'
-  | 'CANCELLED'
-
-export const CANVAS_FUNCTION_UNKNOWN_RESOLUTION_VALUES: readonly CanvasFunctionUnknownResolution[] = [
-  'RESUME',
-  'FAILED',
-  'CANCELLED',
-]
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionUnknownResolutionDTO */
-export interface CanvasFunctionUnknownResolutionDTO {
-  requestId: string
-  resolution: CanvasFunctionUnknownResolution
-  verification: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasFunctionVersionDTO */
-export interface CanvasFunctionVersionDTO {
-  definitionFingerprint: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasGroupDTO */
-export interface CanvasGroupDTO {
-  id: string
-  canvasId: string
-  title: string
-  transform: CanvasTransformDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasGroupPatchDTO.Upsert */
-export interface CanvasGroupPatchUpsert {
-  type: 'UPSERT'
-  group: CanvasGroupDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasGroupPatchDTO.Remove */
-export interface CanvasGroupPatchRemove {
-  type: 'REMOVE'
-  groupId: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasGroupPatchDTO */
-export type CanvasGroupPatchDTO =
-  | CanvasGroupPatchUpsert
-  | CanvasGroupPatchRemove
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasNodePatchDTO.Upsert */
-export interface CanvasNodePatchUpsert {
-  type: 'UPSERT'
-  node: CanvasResourceNodeDTO
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasNodePatchDTO.Remove */
-export interface CanvasNodePatchRemove {
-  type: 'REMOVE'
-  nodeId: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasNodePatchDTO */
-export type CanvasNodePatchDTO =
-  | CanvasNodePatchUpsert
-  | CanvasNodePatchRemove
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasPatchDTO */
-export interface CanvasPatchDTO {
-  revision: string
-  groups: CanvasGroupPatchDTO[]
-  nodes: CanvasNodePatchDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasPresignedUrlDTO */
-export interface CanvasPresignedUrlDTO {
-  method: string
-  url: string
-  headers: Record<string, string>
-  expiresAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasReferenceDTO */
-export interface CanvasReferenceDTO {
-  canvasId: string
-  sourceNodeId: string
-  targetNodeId: string
-  index: number
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceDTO.Text */
-export interface CanvasResourceText {
-  type: 'TEXT'
-  id: string
-  canvasId: string
-  ownerNodeId: string
-  resourceIndex: number
-  name: string
-  textContent: string
-  kind: CanvasResourceKind
-  createdAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceDTO.Blob */
-export interface CanvasResourceBlob {
-  type: 'BLOB'
-  id: string
-  canvasId: string
-  ownerNodeId: string
-  resourceIndex: number
-  blobId: string
-  name: string
-  kind: CanvasResourceKind
-  mediaType: string
-  sizeBytes: string | null
-  width: number | null
-  height: number | null
-  durationMs: string | null
-  createdAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceDTO */
-export type CanvasResourceDTO =
-  | CanvasResourceText
-  | CanvasResourceBlob
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceInputDTO.Keep */
-export interface CanvasResourceInputKeep {
-  type: 'KEEP'
-  resourceId: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceInputDTO.Text */
-export interface CanvasResourceInputText {
-  type: 'TEXT'
-  name: string
-  textContent: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceInputDTO.Blob */
-export interface CanvasResourceInputBlob {
-  type: 'BLOB'
-  name: string
-  uploadId: string
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceInputDTO */
-export type CanvasResourceInputDTO =
-  | CanvasResourceInputKeep
-  | CanvasResourceInputText
-  | CanvasResourceInputBlob
-
-/** Java：fun.fengwk.kkstudio.canvas.function.CanvasResourceKind */
-export type CanvasResourceKind =
-  | 'IMAGE'
-  | 'VIDEO'
-  | 'AUDIO'
-  | 'TEXT'
-
-export const CANVAS_RESOURCE_KIND_VALUES: readonly CanvasResourceKind[] = [
-  'IMAGE',
-  'VIDEO',
-  'AUDIO',
-  'TEXT',
-]
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasResourceNodeDTO */
-export interface CanvasResourceNodeDTO {
-  id: string
-  canvasId: string
-  name: string
-  transform: CanvasTransformDTO
-  groupId: string | null
-  resources: CanvasResourceDTO[]
-  function: CanvasFunctionDTO | null
-  run: CanvasFunctionRunDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasSnapshotDTO */
-export interface CanvasSnapshotDTO {
-  document: CanvasDocumentDTO
-  nodes: CanvasResourceNodeDTO[]
-  groups: CanvasGroupDTO[]
-  references: CanvasReferenceDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.canvas.dto.CanvasTransformDTO */
-export interface CanvasTransformDTO {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO */
 export interface ChatSpaceAgentDTO {
   id: string
@@ -570,26 +112,6 @@ export interface ChatSpaceBranchCreateDTO {
   turnEndEntryId?: string | null
   agentId: string
   contents: HarnessUserMessageContentDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO */
-export interface ChatSpaceCanvasCreateDTO {
-  groupId?: string | null
-  title: string
-  expectedTreeVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreatedDTO */
-export interface ChatSpaceCanvasCreatedDTO {
-  canvasId: string
-  treeVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasPatchDTO */
-export interface ChatSpaceCanvasPatchDTO {
-  title: string
-  expectedTreeVersion: string
-  expectedRevision: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
@@ -665,13 +187,6 @@ export interface ChatSpaceGroupPatchDTO {
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO */
 export interface ChatSpaceGroupPositionDTO {
   parentId?: string | null
-  position: number
-  expectedTreeVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceItemPositionDTO */
-export interface ChatSpaceItemPositionDTO {
-  groupId?: string | null
   position: number
   expectedTreeVersion: string
 }
@@ -817,6 +332,13 @@ export interface ChatSpaceSessionPatchDTO {
   expectedTreeVersion: string
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO */
+export interface ChatSpaceSessionPositionDTO {
+  groupId?: string | null
+  position: number
+  expectedTreeVersion: string
+}
+
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Branch */
 export interface ChatSpaceTreeBranch {
   id: string
@@ -827,7 +349,7 @@ export interface ChatSpaceTreeBranch {
 export interface ChatSpaceTreeDTO {
   treeVersion: string
   groups: ChatSpaceTreeGroup[]
-  items: ChatSpaceTreeItem[]
+  sessions: ChatSpaceTreeSession[]
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group */
@@ -838,19 +360,15 @@ export interface ChatSpaceTreeGroup {
   position: number
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Item */
-export interface ChatSpaceTreeItem {
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session */
+export interface ChatSpaceTreeSession {
   id: string
   groupId?: string | null
   position: number
-  kind: string
-  harnessSessionId?: string | null
-  canvasId?: string | null
-  canvasTitle?: string | null
-  sessionTitle?: string | null
-  branches?: ChatSpaceTreeBranch[] | null
-  environmentId?: string | null
-  cwd?: string | null
+  title: string
+  branches: ChatSpaceTreeBranch[]
+  environmentId: string
+  cwd: string
   createdByUserId: string
 }
 
@@ -2480,7 +1998,6 @@ export interface PluginDTO {
   appliedVersion?: string | null
   connectionCheckSupported: boolean
   pluginToolNames: string[]
-  canvasFunctionNames: string[]
   applicationError?: string | null
 }
 
@@ -2955,7 +2472,7 @@ export interface SystemSettingsStorageMediaDTO {
   uploadExpiresSeconds: string
   s3PresignDefaultExpiresSeconds: string
   s3PresignMaxExpiresSeconds: string
-  canvasMediaProcessTimeoutMillis: string
+  mediaProcessTimeoutMillis: string
   thumbnailMaxDimension: number
   thumbnailQuality: number
   imageTier: string
@@ -3032,13 +2549,11 @@ export type ThreadKind =
   | 'USER'
   | 'SUBAGENT'
   | 'COMPACTION'
-  | 'PLUGIN_TASK'
 
 export const THREAD_KIND_VALUES: readonly ThreadKind[] = [
   'USER',
   'SUBAGENT',
   'COMPACTION',
-  'PLUGIN_TASK',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus */
@@ -3150,11 +2665,6 @@ export interface ApiRoutes {
     path: { id: string; spaceId: string }
     response: void
   }
-  'DELETE /api/chat-spaces/{spaceId}/canvases/{id}': {
-    path: { id: string; spaceId: string }
-    query: { expectedRevision: string; expectedTreeVersion: string }
-    response: ChatSpaceTreeVersionDTO
-  }
   'DELETE /api/chat-spaces/{spaceId}/environments/{id}': {
     path: { id: string; spaceId: string }
     response: void
@@ -3212,17 +2722,6 @@ export interface ApiRoutes {
   }
   'GET /api/auth/me': {
     response: StudioAccountDTO
-  }
-  'GET /api/canvas/canvases/{canvasId}': {
-    path: { canvasId: string }
-    response: CanvasSnapshotDTO
-  }
-  'GET /api/canvas/canvases/{canvasId}/nodes/{nodeId}/function-run': {
-    path: { canvasId: string; nodeId: string }
-    response: CanvasFunctionRunDTO
-  }
-  'GET /api/canvas/functions': {
-    response: CanvasFunctionDefinitionDTO[]
   }
   'GET /api/chat-spaces': {
     response: ChatSpaceDTO[]
@@ -3401,11 +2900,6 @@ export interface ApiRoutes {
     body: ChatSpacePatchDTO
     response: ChatSpaceDTO
   }
-  'PATCH /api/chat-spaces/{spaceId}/canvases/{id}': {
-    path: { id: string; spaceId: string }
-    body: ChatSpaceCanvasPatchDTO
-    response: ChatSpaceTreeVersionDTO
-  }
   'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': {
     path: { groupId: string; spaceId: string }
     body: ChatSpaceGroupPatchDTO
@@ -3433,43 +2927,9 @@ export interface ApiRoutes {
   'POST /api/auth/logout': {
     response: void
   }
-  'POST /api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url': {
-    path: { blobId: string; canvasId: string }
-    query: { downloadName?: string }
-    response: CanvasPresignedUrlDTO
-  }
-  'POST /api/canvas/canvases/{canvasId}/blobs/{blobId}/preview-url': {
-    path: { blobId: string; canvasId: string }
-    response: CanvasPresignedUrlDTO
-  }
-  'POST /api/canvas/canvases/{canvasId}/commands': {
-    path: { canvasId: string }
-    body: ApplyCanvasCommandsRequestDTO
-    response: CanvasPatchDTO
-  }
-  'POST /api/canvas/canvases/{canvasId}/nodes/{nodeId}/function-run': {
-    path: { canvasId: string; nodeId: string }
-    body: CanvasFunctionRunRequestDTO
-    response: CanvasFunctionRunDTO
-  }
-  'POST /api/canvas/canvases/{canvasId}/nodes/{nodeId}/function-run/cancel': {
-    path: { canvasId: string; nodeId: string }
-    body: CanvasFunctionCancelRequestDTO
-    response: CanvasFunctionRunDTO
-  }
-  'POST /api/canvas/canvases/{canvasId}/nodes/{nodeId}/function-run/resolve': {
-    path: { canvasId: string; nodeId: string }
-    body: CanvasFunctionUnknownResolutionDTO
-    response: CanvasFunctionRunDTO
-  }
   'POST /api/chat-spaces': {
     body: ChatSpaceCreateDTO
     response: ChatSpaceDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/canvases': {
-    path: { spaceId: string }
-    body: ChatSpaceCanvasCreateDTO
-    response: ChatSpaceCanvasCreatedDTO
   }
   'POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories': {
     path: { environmentId: string; spaceId: string }
@@ -3692,15 +3152,15 @@ export interface ApiRoutes {
     body: ChatSpaceGroupPositionDTO
     response: ChatSpaceTreeVersionDTO
   }
-  'PUT /api/chat-spaces/{spaceId}/items/{id}/position': {
-    path: { id: string; spaceId: string }
-    body: ChatSpaceItemPositionDTO
-    response: ChatSpaceTreeVersionDTO
-  }
   'PUT /api/chat-spaces/{spaceId}/members/{userId}': {
     path: { spaceId: string; userId: string }
     body: ChatSpaceMemberRequestDTO
     response: void
+  }
+  'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceSessionPositionDTO
+    response: ChatSpaceTreeVersionDTO
   }
   'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval': {
     path: { threadId: string; toolInvocationId: string }

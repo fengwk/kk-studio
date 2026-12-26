@@ -136,7 +136,6 @@ function pluginFixture(pluginId: string, name: string): PluginDTO {
     appliedVersion: '1',
     connectionCheckSupported: false,
     pluginToolNames: ['mavis_asr', 'mavis_extract_web'],
-    canvasFunctionNames: [],
     applicationError: null,
   }
 }
@@ -168,8 +167,8 @@ async function openPluginsTab(
   locale: keyof typeof PLUGINS_TAB_LABEL,
   viewport: { width: number; height: number },
   plugins: PluginDTO[] = [
-    pluginFixture('comfyui', 'ComfyUI'),
     pluginFixture('minimax-mavis', 'MiniMax Mavis'),
+    simplePluginFixture('example', 'Example Plugin'),
   ],
 ) {
   await page.setViewportSize(viewport)

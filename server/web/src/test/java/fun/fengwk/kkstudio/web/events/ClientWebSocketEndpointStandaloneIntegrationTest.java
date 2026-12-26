@@ -39,8 +39,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.relay.FileGrants;
 import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
-import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
-import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
@@ -280,8 +278,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
         FlywayAutoConfiguration.class,
         PlatformAutoConfiguration.class,
         IdeAutoConfiguration.class,
-        ComfyuiAutoConfiguration.class,
-        MediaAutoConfiguration.class,
         MiniMaxMavisAutoConfiguration.class,
         OpenCliAutoConfiguration.class
       })

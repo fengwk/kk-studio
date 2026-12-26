@@ -171,7 +171,7 @@ class DatabaseTurnResolverImageTierTest {
             defaults.uploadExpiresSeconds(),
             defaults.s3PresignDefaultExpiresSeconds(),
             defaults.s3PresignMaxExpiresSeconds(),
-            defaults.canvasMediaProcessTimeoutMillis(),
+            defaults.mediaProcessTimeoutMillis(),
             defaults.thumbnailMaxDimension(),
             defaults.thumbnailQuality(),
             imageTier,

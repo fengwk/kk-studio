@@ -560,7 +560,7 @@ block-beta
 | `reminder_turn` | `bigint` | `NOT NULL`，默认 `0` | 上次发出 max_turns 软提醒时的已用步骤数（首次达预算提醒，此后每满 5 步再提醒） |
 | `terminal_entry_id` | `uuid` | 可空，FK `harness_entry` | 冻结的 terminal Entry UUID（可空，非空表示 matched） |
 | `final_answer_entry_id` | `uuid` | 可空，FK `harness_entry` | 可空的最终回答 Entry UUID（仅 terminal_entry_id 非空时可非空） |
-| `delivery_command_sequence` | `bigint` | 可空，复合 FK `harness_thread_command` | 向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空） |
+| `delivery_command_sequence` | `bigint` | 可空，复合 FK `harness_thread_command` | 向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |
 
