@@ -64,6 +64,7 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -91,6 +92,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -465,7 +467,10 @@ class PostgresqlLocalTurnStorageTest {
             ignored -> {},
             ignored -> Optional.empty(),
             PREPARATION,
-            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")),
+            () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+            mock(ScheduledExecutorService.class),
+            Runnable::run);
     var processor =
         new ThreadProcessor(
             store,
@@ -976,83 +981,92 @@ class PostgresqlLocalTurnStorageTest {
                 }
               });
         };
-    var worker =
-        new LocalTurnWorker(
-            gateway,
-            new PostgresqlLocalTurnJournal(
-                store,
-                node,
-                ignored -> {},
-                PREPARATION,
-                () ->
-                    new DriverRegistry(
-                        new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
-    worker.accept(claim(store, target, node));
-    assertEquals(1, starts.get());
-    assertTrue(privateTurn(store, turnId).accepted());
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    try {
+      var worker =
+          new LocalTurnWorker(
+              store,
+              gateway,
+              new PostgresqlLocalTurnJournal(
+                  store,
+                  node,
+                  ignored -> {},
+                  PREPARATION,
+                  () ->
+                      new DriverRegistry(
+                          new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))),
+              () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+              scheduler,
+              Runnable::run);
+      worker.accept(claim(store, target, node));
+      assertEquals(1, starts.get());
+      assertTrue(privateTurn(store, turnId).accepted());
 
-    // A new route reaches the old record, but has no new event or live generation to report.
-    UUID replacement = UUID.randomUUID();
-    jdbc.update(
-        "update environment_connection set route_generation = ? where environment_id = ?",
-        replacement,
-        env.value());
-    route.set(new Route(env.value(), daemon, replacement));
-    response.set(
-        new Snapshot(
-            State.UNKNOWN,
-            History.COMPLETE,
-            "native-epoch",
-            0,
-            0,
-            "",
-            "",
-            "",
-            null,
-            false,
-            NoStart.UNSPECIFIED));
-    long[] expectedMillis = {1000, 2000, 4000, 8000, 16000, 30000, 30000};
+      // A new route reaches the old record, but has no new event or live generation to report.
+      UUID replacement = UUID.randomUUID();
+      jdbc.update(
+          "update environment_connection set route_generation = ? where environment_id = ?",
+          replacement,
+          env.value());
+      route.set(new Route(env.value(), daemon, replacement));
+      response.set(
+          new Snapshot(
+              State.UNKNOWN,
+              History.COMPLETE,
+              "native-epoch",
+              0,
+              0,
+              "",
+              "",
+              "",
+              null,
+              false,
+              NoStart.UNSPECIFIED));
+      long[] expectedMillis = {1000, 2000, 4000, 8000, 16000, 30000, 30000};
 
-    for (long delay : expectedMillis) {
-      // A normal Work wake makes the next attempt due without changing journal evidence.
+      for (long delay : expectedMillis) {
+        // A normal Work wake makes the next attempt due without changing journal evidence.
+        wakeLocalTurn(store, fixture.threadId(), target, env);
+        worker.accept(claim(store, target, node));
+        assertDatabaseSchedule(jdbc, turnId, delay);
+        assertEquals(
+            ExecutionExitState.UNCONFIRMED,
+            store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+      }
+
+      response.set(
+          new Snapshot(
+              State.UNKNOWN,
+              History.COMPLETE,
+              "native-epoch",
+              0,
+              1,
+              "",
+              "",
+              "",
+              null,
+              false,
+              NoStart.UNSPECIFIED));
       wakeLocalTurn(store, fixture.threadId(), target, env);
       worker.accept(claim(store, target, node));
-      assertDatabaseSchedule(jdbc, turnId, delay);
+      assertDatabaseSchedule(jdbc, turnId, 500);
+      assertTrue(privateTurn(store, turnId).accepted());
+      assertEquals(
+          0,
+          jdbc.queryForObject(
+              "select (journal #>> '{rechecksWithoutEvidence}')::integer "
+                  + "from local_turn_execution where id = ?",
+              Integer.class,
+              turnId));
       assertEquals(
           ExecutionExitState.UNCONFIRMED,
           store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+      assertEquals(1, privateTurn(store, turnId).cursor());
+      assertEquals(1, starts.get());
+      assertEquals(expectedMillis.length + 2, exchanges.get());
+    } finally {
+      scheduler.shutdownNow();
     }
-
-    response.set(
-        new Snapshot(
-            State.UNKNOWN,
-            History.COMPLETE,
-            "native-epoch",
-            0,
-            1,
-            "",
-            "",
-            "",
-            null,
-            false,
-            NoStart.UNSPECIFIED));
-    wakeLocalTurn(store, fixture.threadId(), target, env);
-    worker.accept(claim(store, target, node));
-    assertDatabaseSchedule(jdbc, turnId, 500);
-    assertTrue(privateTurn(store, turnId).accepted());
-    assertEquals(
-        0,
-        jdbc.queryForObject(
-            "select (journal #>> '{rechecksWithoutEvidence}')::integer "
-                + "from local_turn_execution where id = ?",
-            Integer.class,
-            turnId));
-    assertEquals(
-        ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
-    assertEquals(1, privateTurn(store, turnId).cursor());
-    assertEquals(1, starts.get());
-    assertEquals(expectedMillis.length + 2, exchanges.get());
   }
 
   @Test
@@ -1397,7 +1411,10 @@ class PostgresqlLocalTurnStorageTest {
             ignored -> {},
             env -> Optional.empty(),
             PREPARATION,
-            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")),
+            () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10)),
+            mock(ScheduledExecutorService.class),
+            Runnable::run);
     return new HarnessRuntime(store, new DriverRegistry(driver), () -> new CompactionConfig(1024));
   }
 
