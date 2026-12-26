@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,12 +14,12 @@ import (
 func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	registry := new(Registry)
 	firstIdentity := Identity{ExecutionID: "execution-one", TurnID: "turn-one", CWD: testCWD(t)}
-	firstHandle, err := registry.Issue(firstIdentity)
+	firstHandle, _, err := registry.Issue(t.Context(), firstIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	secondIdentity := Identity{ExecutionID: "execution-two", TurnID: "turn-two", CWD: testCWD(t)}
-	secondHandle, err := registry.Issue(secondIdentity)
+	secondHandle, revokeSecond, err := registry.Issue(t.Context(), secondIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,24 +27,27 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	server, err := Listen(registry, func(_ context.Context, identity Identity, request Request) (json.RawMessage, error) {
 		identities <- identity
 		return json.RawMessage(`{"operation":"` + string(request.Operation) + `"}`), nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = server.Close() })
 
-	// Use net/http directly because Call rejects a missing bearer before sending a request.
-	missingRequest, err := http.NewRequest(http.MethodPost, "http://"+server.Addr()+callPath, strings.NewReader(`{"operation":"space.inspect","args":[]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	missingResponse, err := http.DefaultClient.Do(missingRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = missingResponse.Body.Close()
-	if missingResponse.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("missing bearer status = %d, want %d", missingResponse.StatusCode, http.StatusUnauthorized)
+	// Use net/http directly because Call always sends a well-formed bearer.
+	for _, authorization := range []string{"", firstHandle, "Bearer unknown"} {
+		raw, err := http.NewRequest(http.MethodPost, "http://"+server.Addr()+callPath, strings.NewReader(`{"operation":"space.inspect","args":[]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.Header.Set("Authorization", authorization)
+		response, err := http.DefaultClient.Do(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status without a valid bearer = %d, want %d", response.StatusCode, http.StatusUnauthorized)
+		}
 	}
 
 	request := Request{Operation: SpaceInspect}
@@ -65,7 +69,7 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 		t.Fatalf("second grant identity = %+v, want %+v", got, secondIdentity)
 	}
 
-	registry.Revoke(secondHandle)
+	revokeSecond()
 	assertInactiveHandle(t, server.Addr(), secondHandle)
 }
 
@@ -87,13 +91,13 @@ func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
 
 func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	server, err := Listen(registry, func(context.Context, Identity, Request) (json.RawMessage, error) {
 		return nil, ErrUnavailable
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +110,7 @@ func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T)
 
 func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	handle, revoke, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +121,7 @@ func TestRevokeCancelsInFlightHandler(t *testing.T) {
 		<-ctx.Done()
 		close(canceled)
 		return nil, nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +137,7 @@ func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("handler did not start")
 	}
-	registry.Revoke(handle)
+	revoke()
 	select {
 	case <-canceled:
 	case <-time.After(5 * time.Second):
@@ -146,5 +150,73 @@ func TestRevokeCancelsInFlightHandler(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("in-flight call did not complete after cancellation")
+	}
+}
+
+// A grant ends with the context it was issued under.
+func TestGrantEndsWithItsContext(t *testing.T) {
+	registry := new(Registry)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	handle, _, err := registry.Issue(ctx, Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := Listen(registry, func(context.Context, Identity, Request) (json.RawMessage, error) {
+		t.Error("ended grant reached the call handler")
+		return nil, ErrUnavailable
+	}, func(context.Context, Identity, ExecRequest, io.Writer, io.Writer) (ExecResult, error) {
+		t.Error("ended grant reached the exec handler")
+		return ExecResult{}, ErrUnavailable
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	cancel()
+	assertInactiveHandle(t, server.Addr(), handle)
+}
+
+func assertInactiveHandle(t *testing.T, addr, handle string) {
+	t.Helper()
+	if _, err := Call(t.Context(), addr, handle, Request{Operation: SpaceInspect}); !errors.Is(err, ErrExecutionRequired) {
+		t.Errorf("call with inactive handle = %v, want execution required", err)
+	}
+	request := ExecRequest{Target: "target", Workdir: testCWD(t), Argv: []string{"command"}}
+	if _, err := CallExec(t.Context(), addr, handle, request, io.Discard, io.Discard); !errors.Is(err, ErrExecutionRequired) {
+		t.Errorf("exec with inactive handle = %v, want execution required", err)
+	}
+}
+
+// Only errors written for the user cross IPC, and an oversized result is refused rather than cut.
+func TestCallShowsOnlyDiagnostics(t *testing.T) {
+	registry := new(Registry)
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := Listen(registry, func(_ context.Context, _ Identity, request Request) (json.RawMessage, error) {
+		switch request.Args[0] {
+		case "diagnostic":
+			return json.RawMessage(`"partial"`), Diagnostic("Operation timed out")
+		case "oversized":
+			return json.Marshal(strings.Repeat("a", maxResponse))
+		default:
+			return nil, errors.New("private handler error")
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	for arg, want := range map[string]string{
+		"diagnostic": "Operation timed out",
+		"oversized":  "the result exceeds the local execution response limit",
+		"private":    "local execution request failed",
+	} {
+		result, err := Call(t.Context(), server.Addr(), handle, Request{Operation: LSPGotoDefinition, Args: []string{arg}})
+		if result != nil || err == nil || err.Error() != want {
+			t.Errorf("%s: result bytes=%d error=%v, want only %q", arg, len(result), err, want)
+		}
 	}
 }

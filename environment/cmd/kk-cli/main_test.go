@@ -75,7 +75,7 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 func TestExecutionCommands(t *testing.T) {
 	registry := new(executionipc.Registry)
 	id := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}
-	handle, err := registry.Issue(id)
+	handle, _, err := registry.Issue(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestExecutionCommands(t *testing.T) {
 		}
 		request <- req
 		return json.RawMessage(`{"status":"ok"}`), nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

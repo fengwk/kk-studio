@@ -214,7 +214,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 				},
 			}
 			registry := new(executionipc.Registry)
-			handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
+			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}

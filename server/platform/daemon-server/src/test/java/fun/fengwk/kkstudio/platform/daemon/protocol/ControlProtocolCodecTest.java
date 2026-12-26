@@ -771,8 +771,7 @@ class ControlProtocolCodecTest {
         () ->
             ControlProtocolValidator.validate(
                 call.toBuilder()
-                    .setExecutionCall(
-                        call.getExecutionCall().toBuilder().setOperation("arbitrary.call"))
+                    .setExecutionCall(call.getExecutionCall().toBuilder().setOperation(" "))
                     .build()));
     assertThrows(
         ControlProtocolException.class,

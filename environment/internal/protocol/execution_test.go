@@ -7,7 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// The new control messages require correlation and reject operations outside the CLI contract.
+// The working directory may belong to another operating system, but it must be absolute.
 func TestExecutionIdentityCWDValidation(t *testing.T) {
 	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-4ccc-4ccc-8ccc-cccccccccccc"}
 	for _, cwd := range []string{"/workspace", `C:\workspace`, `\\server\share\workspace`} {
@@ -43,11 +43,9 @@ func TestExecutionEnvelopeValidation(t *testing.T) {
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatalf("valid execution call rejected: %v", err)
 	}
-	for _, op := range []string{"arbitrary.call", "mcp.list", "mcp.call", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile"} {
-		invalid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: op}})
-		if _, err := MarshalEnvelope(invalid); err == nil || !strings.Contains(err.Error(), "executionCall.operation is not allowed") {
-			t.Errorf("execution operation %s: error=%v, want operation rejection", op, err)
-		}
+	unnamed := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: " "}})
+	if _, err := MarshalEnvelope(unnamed); err == nil || !strings.Contains(err.Error(), "executionCall.operation must not be blank") {
+		t.Errorf("unnamed execution call error = %v, want operation rejection", err)
 	}
 	missingID := testEnvelope(MessageType_EXECUTION_RESULT, "", &Envelope_ExecutionResult{ExecutionResult: &ExecutionResult{Outcome: &ExecutionResult_ResultJson{ResultJson: `{}`}}})
 	if _, err := MarshalEnvelope(missingID); err == nil {

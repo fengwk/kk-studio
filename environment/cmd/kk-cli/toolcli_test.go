@@ -16,7 +16,7 @@ import (
 func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 	registry := new(executionipc.Registry)
 	identity := executionipc.Identity{ExecutionID: "execution-tools", TurnID: "turn-tools", CWD: t.TempDir()}
-	handle, err := registry.Issue(identity)
+	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 			return json.RawMessage(`{"tools":[{"target":"local","name":"echo","description":"Echo","inputSchema":{"type":"object","properties":{}}}]}`), nil
 		}
 		return json.RawMessage(`{"contents":[{"type":"text","text":"ok"}],"error":false}`), nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 
 func TestToolCLIUsesJSONArgumentFormAndReturnsStructuredErrors(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestToolCLIUsesJSONArgumentFormAndReturnsStructuredErrors(t *testing.T) {
 		}
 		requests <- request
 		return json.RawMessage(`{"contents":[{"type":"text","text":"secret provider failure detail"}],"error":true}`), nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +126,13 @@ func TestToolCLIReportsEnvelopeIssueAndEmptyToolFailure(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			registry := new(executionipc.Registry)
-			handle, err := registry.Issue(executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()})
+			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}
 			server, err := executionipc.Listen(registry, func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 				return json.RawMessage(tc.result), nil
-			})
+			}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

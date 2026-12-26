@@ -60,7 +60,7 @@ func TestExecutionControlPeer(t *testing.T) {
 	defer cancel()
 	registry := new(executionipc.Registry)
 	forwarder := new(executionForwarder)
-	ipc, err := executionipc.Listen(registry, forwarder.call)
+	ipc, err := executionipc.Listen(registry, forwarder.call, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

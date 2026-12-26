@@ -151,99 +151,82 @@ func (f *Facade) Close() error {
 
 const queryTimeout = 180 * time.Second
 
-// Query runs an execution-scoped LSP operation against the current configuration.
+// Query runs one language-server query. Its errors are written for the user of the command
+// and never carry raw server output.
 func (f *Facade) Query(ctx context.Context, op executionipc.Operation, args []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
-	if ctx.Err() != nil {
-		return "", queryError(contextFailure(ctx))
-	}
-	path, arguments, err := queryArguments(op, args)
+	query, err := parseQuery(op, args)
 	if err != nil {
 		return "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	service, release := f.currentService()
 	defer release()
 	if service == nil {
 		return "", errors.New("LSP is not configured for this environment")
 	}
-	var output string
-	switch op {
-	case executionipc.LSPGotoDefinition:
-		output, err = service.GotoDefinition(ctx, path, arguments.line, arguments.character)
-	case executionipc.LSPWorkspaceSymbols:
-		output, err = service.WorkspaceSymbols(ctx, path, arguments.query, arguments.limit)
-	case executionipc.LSPJavaDecompile:
-		output, err = service.JavaDecompile(ctx, path, arguments.target)
-	}
+	output, err := query(ctx, service)
 	if err != nil {
 		return "", queryError(err)
 	}
 	return output, nil
 }
 
-type lspArguments struct {
-	query     string
-	target    classTarget
-	line      int
-	character int
-	limit     int
-}
-
-func queryArguments(op executionipc.Operation, args []string) (string, lspArguments, error) {
-	var parsed lspArguments
-	var usage string
-	maxArgs := 3
+// parseQuery validates the positional arguments and returns the query they describe.
+func parseQuery(op executionipc.Operation, args []string) (func(context.Context, *Service) (string, error), error) {
 	switch op {
 	case executionipc.LSPGotoDefinition:
-		usage = "<path> <line> [<character>]"
-	case executionipc.LSPWorkspaceSymbols:
-		usage = "<path> <query> [<limit>]"
-	case executionipc.LSPJavaDecompile:
-		usage = "<path> <target>"
-		maxArgs = 2
-	default:
-		return "", parsed, errors.New("Unknown LSP operation")
-	}
-	if len(args) < 2 || len(args) > maxArgs {
-		return "", parsed, errors.New("Expected " + usage)
-	}
-	path, err := queryPath(args[0])
-	if err != nil {
-		return "", parsed, err
-	}
-	switch op {
-	case executionipc.LSPGotoDefinition:
-		parsed.line, err = strconv.Atoi(args[1])
-		if err != nil || parsed.line < 1 {
-			return "", parsed, errors.New("line must be a positive integer")
-		}
-		parsed.character = 1
-		if len(args) == 3 {
-			parsed.character, err = strconv.Atoi(args[2])
-			if err != nil || parsed.character < 1 {
-				return "", parsed, errors.New("character must be a positive integer")
-			}
-		}
-	case executionipc.LSPWorkspaceSymbols:
-		parsed.query = args[1]
-		if strings.TrimSpace(parsed.query) == "" {
-			return "", parsed, errors.New("query must not be blank")
-		}
-		parsed.limit = 50
-		if len(args) == 3 {
-			parsed.limit, err = strconv.Atoi(args[2])
-			if err != nil || parsed.limit < 0 || parsed.limit > 500 {
-				return "", parsed, errors.New("limit must be an integer between 0 and 500")
-			}
-		}
-	case executionipc.LSPJavaDecompile:
-		parsed.target, err = parseClassTarget(args[1])
+		path, err := queryPath(args, 3, "<path> <line> [<character>]")
 		if err != nil {
-			return "", parsed, err
+			return nil, err
 		}
+		line, err := strconv.Atoi(args[1])
+		if err != nil || line < 1 {
+			return nil, errors.New("line must be a positive integer")
+		}
+		character := 1
+		if len(args) == 3 {
+			character, err = strconv.Atoi(args[2])
+			if err != nil || character < 1 {
+				return nil, errors.New("character must be a positive integer")
+			}
+		}
+		return func(ctx context.Context, s *Service) (string, error) {
+			return s.GotoDefinition(ctx, path, line, character)
+		}, nil
+	case executionipc.LSPWorkspaceSymbols:
+		path, err := queryPath(args, 3, "<path> <query> [<limit>]")
+		if err != nil {
+			return nil, err
+		}
+		query, limit := args[1], 50
+		if strings.TrimSpace(query) == "" {
+			return nil, errors.New("query must not be blank")
+		}
+		if len(args) == 3 {
+			limit, err = strconv.Atoi(args[2])
+			if err != nil || limit < 0 || limit > 500 {
+				return nil, errors.New("limit must be an integer between 0 and 500")
+			}
+		}
+		return func(ctx context.Context, s *Service) (string, error) {
+			return s.WorkspaceSymbols(ctx, path, query, limit)
+		}, nil
+	case executionipc.LSPJavaDecompile:
+		path, err := queryPath(args, 2, "<path> <target>")
+		if err != nil {
+			return nil, err
+		}
+		target, err := parseClassTarget(args[1])
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, s *Service) (string, error) {
+			return s.JavaDecompile(ctx, path, target)
+		}, nil
+	default:
+		return nil, errors.New("Unknown LSP operation")
 	}
-	return path, parsed, nil
 }
 
 func queryError(err error) error {
@@ -264,10 +247,12 @@ func queryError(err error) error {
 	}
 }
 
-func queryPath(path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		return "", errors.New("path is required")
+// queryPath checks the argument count and resolves the source file every query starts with.
+func queryPath(args []string, most int, usage string) (string, error) {
+	if len(args) < 2 || len(args) > most {
+		return "", errors.New("Expected " + usage)
 	}
+	path := args[0]
 	if !filepath.IsAbs(path) {
 		return "", errors.New("path must be an absolute path")
 	}

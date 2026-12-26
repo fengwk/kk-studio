@@ -206,10 +206,8 @@ func validateExecutionCall(v *ExecutionCall) error {
 	if err := validateExecutionIdentity(v.Execution, "executionCall.execution"); err != nil {
 		return err
 	}
-	switch v.GetOperation() {
-	case "space.inspect", "session.history", "session.export", "env.list", "env.cp", "env.exec", "plugin.list", "plugin.call":
-	default:
-		return invalid("executionCall.operation is not allowed")
+	if err := requireString(&v.Operation, "executionCall.operation", 128); err != nil {
+		return err
 	}
 	if err := ValidateExecutionArguments(v.GetOperation(), v.GetArgs()); err != nil {
 		return err

@@ -947,25 +947,9 @@ public final class ControlProtocolValidator {
     }
   }
 
-  /** Host operations exposed by Builtin shell and managed Local turns. */
-  public static final List<String> EXECUTION_OPERATIONS =
-      List.of(
-          "space.inspect",
-          "session.history",
-          "session.export",
-          "env.list",
-          "env.cp",
-          "env.exec",
-          "mcp.list",
-          "mcp.call",
-          "plugin.list",
-          "plugin.call");
-
   private static void validateExecutionCall(ExecutionCall call) {
     validateExecutionIdentity(call.getExecution(), "executionCall.execution");
-    if (!EXECUTION_OPERATIONS.contains(call.getOperation())) {
-      throw new ControlProtocolException("executionCall.operation is not allowed");
-    }
+    requireText(true, call.getOperation(), "executionCall.operation", 128, true);
     if (call.hasPluginTransfer()) {
       var transfer = call.getPluginTransfer();
       requireUuid(true, transfer.getOperationId(), "executionCall.pluginTransfer.operationId");

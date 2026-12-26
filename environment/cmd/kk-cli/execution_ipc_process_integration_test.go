@@ -22,7 +22,7 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
 	identity := executionipc.Identity{ExecutionID: "execution-1", TurnID: "turn-1", CWD: t.TempDir()}
-	handle, err := registry.Issue(identity)
+	handle, revoke, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,20 +33,17 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 			t.Errorf("unexpected scoped call identity=%#v request=%#v", got, request)
 		}
 		return json.RawMessage(`[{"id":"local","name":"Local"}]`), nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
 
-	runCLI := func(bearer string, args ...string) ([]byte, error) {
+	runCLI := func(bearer string) ([]byte, error) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if len(args) == 0 {
-			args = []string{"env", "list"}
-		}
-		command := exec.CommandContext(ctx, binary, args...)
+		command := exec.CommandContext(ctx, binary, "env", "list")
 		command.Env = append(os.Environ(), executionipc.AddressEnv+"="+server.Addr(), executionipc.HandleEnv+"="+bearer)
 		return command.CombinedOutput()
 	}
@@ -62,16 +59,7 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 		t.Fatalf("handler calls = %d, want one", calls.Load())
 	}
 
-	// An issued env.list grant cannot cross the operation boundary to env.cp.
-	output, err = runCLI(handle, "env", "cp", "--from", "33333333-3333-4333-8333-333333333333", "--to", "44444444-4444-4444-8444-444444444444", "/a", "/b")
-	if err == nil || !strings.Contains(string(output), "not permitted") {
-		t.Fatalf("out-of-scope operation error=%v, output=%q", err, output)
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("handler calls after out-of-scope request = %d, want one", calls.Load())
-	}
-
-	registry.Revoke(handle)
+	revoke()
 	for _, bearer := range []struct {
 		name  string
 		token string
@@ -105,7 +93,7 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
 	identity := executionipc.Identity{ExecutionID: "execution-unavailable", TurnID: "turn-unavailable", CWD: t.TempDir()}
-	handle, err := registry.Issue(identity)
+	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +103,11 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 	)
 	target := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
 	copyRuntime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
-	copyHandler := withCapability(withDaemonCopy(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+	copyHandler := withDaemonCopy(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		return nil, errors.New("unexpected non-copy execution request")
-	}, copyRuntime, localID), func(string) bool { return true }, "file", executionipc.EnvCopy)
+	}, copyRuntime, localID)
 	var execCalls atomic.Int32
-	execHandler := withExecCapability(execDaemon{
+	execHandler := execDaemon{
 		forward: func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 			execCalls.Add(1)
 			return target, nil
@@ -127,7 +115,7 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 		openPeer: func(context.Context, transport.PeerTarget) (*mux.Session, func(), error) {
 			return nil, nil, executionipc.ErrUnavailable
 		},
-	}.execute, func(string) bool { return true })
+	}.execute
 	server, err := executionipc.Listen(registry, copyHandler, execHandler)
 	if err != nil {
 		t.Fatal(err)

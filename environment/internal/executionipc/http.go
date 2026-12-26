@@ -18,11 +18,10 @@ import (
 )
 
 const (
-	callPath         = "/v1/call"
-	execPath         = "/v1/exec"
-	maxRequest       = 1 << 20
-	maxResponse      = 4 << 20
-	maxLSPDiagnostic = 4096
+	callPath    = "/v1/call"
+	execPath    = "/v1/exec"
+	maxRequest  = 1 << 20
+	maxResponse = 4 << 20
 
 	// AuthorityGracePeriod is shared by local MCP execution and control authority tracking.
 	AuthorityGracePeriod = 15 * time.Second
@@ -36,10 +35,10 @@ var (
 	ErrAuthorityUnavailable = errors.New("MCP authorization unavailable: Daemon has not reached READY or the Studio reconnect grace has expired")
 )
 
-// LSPQueryError is a user-visible diagnostic already sanitized by the LSP facade.
-type LSPQueryError string
+// Diagnostic is a handler error written for the command's user. Other errors are not shown to them.
+type Diagnostic string
 
-func (e LSPQueryError) Error() string { return string(e) }
+func (d Diagnostic) Error() string { return string(d) }
 
 type Request struct {
 	Operation Operation `json:"operation"`
@@ -100,20 +99,13 @@ type Server struct {
 }
 
 // Listen starts a server on an OS-assigned IPv4 loopback port. Close it at Daemon shutdown.
-func Listen(registry *Registry, handler Handler, execHandlers ...ExecHandler) (*Server, error) {
-	if registry == nil {
-		return nil, errors.New("an execution registry is required")
-	}
+func Listen(registry *Registry, call Handler, exec ExecHandler) (*Server, error) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	var execHandler ExecHandler
-	if len(execHandlers) > 0 {
-		execHandler = execHandlers[0]
-	}
 	srv := &http.Server{
-		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { dispatch(registry, handler, execHandler, w, r) }),
+		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { dispatch(registry, call, exec, w, r) }),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		MaxHeaderBytes:    8 << 10,
@@ -127,44 +119,40 @@ func Listen(registry *Registry, handler Handler, execHandlers ...ExecHandler) (*
 func (s *Server) Addr() string { return s.address }
 func (s *Server) Close() error { return s.http.Close() }
 
-func dispatchExec(registry *Registry, handler ExecHandler, w http.ResponseWriter, r *http.Request) {
-	headers := r.Header.Values("Authorization")
-	if len(headers) != 1 {
-		w.WriteHeader(http.StatusUnauthorized)
+func dispatch(registry *Registry, call Handler, exec ExecHandler, w http.ResponseWriter, r *http.Request) {
+	path := r.URL.RequestURI()
+	if r.Method != http.MethodPost || (path != callPath && path != execPath) {
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	handle, ok := strings.CutPrefix(headers[0], "Bearer ")
-	if !ok || !validHandle(handle) {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
+	handle, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	grant := registry.lookup(handle)
-	if grant == nil {
+	if !bearer || grant == nil {
 		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	defer r.Body.Close()
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
-	decoder.DisallowUnknownFields()
-	var request ExecRequest
-	if err := decoder.Decode(&request); err != nil || decoder.Decode(new(any)) != io.EOF || request.Target == "" || request.Workdir == "" || len(request.Argv) == 0 || request.Argv[0] == "" {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	if grant.ctx.Err() != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	if handler == nil {
-		w.WriteHeader(http.StatusNotImplemented)
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
-	stop := context.AfterFunc(grant.ctx, cancel)
-	defer stop()
 	defer cancel()
-	if grant.ctx.Err() != nil {
-		w.WriteHeader(http.StatusUnauthorized)
+	defer context.AfterFunc(grant.ctx, cancel)()
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
+	if path == execPath {
+		serveExec(ctx, grant, exec, w, r)
+	} else {
+		serveCall(ctx, grant, call, w, r)
+	}
+}
+
+// decode reads one JSON value that fills the whole body.
+func decode(body io.Reader, value any) bool {
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(value) == nil && decoder.Decode(new(any)) == io.EOF
+}
+
+func serveExec(ctx context.Context, grant *grant, handler ExecHandler, w http.ResponseWriter, r *http.Request) {
+	var request ExecRequest
+	if !decode(r.Body, &request) || request.Target == "" || request.Workdir == "" || len(request.Argv) == 0 || request.Argv[0] == "" {
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
@@ -234,56 +222,17 @@ func (w execStreamWriter) Write(data []byte) (int, error) {
 	return written, nil
 }
 
-func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w http.ResponseWriter, r *http.Request) {
-	if r.URL.RequestURI() == execPath && r.Method == http.MethodPost {
-		dispatchExec(registry, execHandler, w, r)
-		return
-	}
-	if r.URL.RequestURI() != callPath || r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	headers := r.Header.Values("Authorization")
-	if len(headers) != 1 {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	handle, ok := strings.CutPrefix(headers[0], "Bearer ")
-	if !ok || !validHandle(handle) {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	grant := registry.lookup(handle)
-	if grant == nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	defer r.Body.Close()
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
-	decoder.DisallowUnknownFields()
+func serveCall(ctx context.Context, grant *grant, handler Handler, w http.ResponseWriter, r *http.Request) {
 	var request Request
-	if err := decoder.Decode(&request); err != nil || !request.Operation.valid() || request.Operation == EnvExec || decoder.Decode(new(any)) != io.EOF || !validFiles(request) {
+	if !decode(r.Body, &request) || !request.Operation.callable() || !validFiles(request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if grant.ctx.Err() != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	if handler == nil {
-		w.WriteHeader(http.StatusNotImplemented)
-		return
-	}
-	ctx, cancel := context.WithCancel(r.Context())
-	stop := context.AfterFunc(grant.ctx, cancel)
-	defer stop()
-	defer cancel()
-	if grant.ctx.Err() != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
 	result, err := handler(ctx, grant.identity, request)
-	var lspError LSPQueryError
+	if err == nil && len(result) > maxResponse {
+		err = Diagnostic("the result exceeds the local execution response limit")
+	}
+	var diagnostic Diagnostic
 	switch {
 	case grant.ctx.Err() != nil:
 		w.WriteHeader(http.StatusUnauthorized)
@@ -295,13 +244,10 @@ func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w ht
 		w.WriteHeader(http.StatusBadRequest)
 	case errors.Is(err, ErrForbidden):
 		w.WriteHeader(http.StatusForbidden)
-	case request.Operation.IsLSPQuery() && errors.As(err, &lspError) && len(lspError) > 0 && len(lspError) <= maxLSPDiagnostic:
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	case errors.As(err, &diagnostic):
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		_, _ = io.WriteString(w, string(lspError))
-	case request.Operation.IsLSPQuery() && err == nil && len(result) > maxResponse:
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-	case err != nil || len(result) > maxResponse || !json.Valid(result):
+		_, _ = io.WriteString(w, string(diagnostic))
+	case err != nil || !json.Valid(result):
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "application/json")
@@ -347,18 +293,14 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 	case http.StatusServiceUnavailable:
 		return nil, ErrAuthorityUnavailable
 	case http.StatusUnprocessableEntity:
-		if request.Operation.IsLSPQuery() {
-			message, err := io.ReadAll(io.LimitReader(response.Body, maxLSPDiagnostic+1))
-			if err == nil && len(message) > 0 && len(message) <= maxLSPDiagnostic {
-				return nil, LSPQueryError(message)
-			}
+		message, err := io.ReadAll(io.LimitReader(response.Body, maxResponse))
+		if err != nil {
+			return nil, errors.New("invalid local execution response")
 		}
-	case http.StatusRequestEntityTooLarge:
-		if request.Operation.IsLSPQuery() {
-			return nil, errors.New("LSP query result exceeds the local execution response limit")
-		}
+		return nil, Diagnostic(message)
+	default:
+		return nil, errors.New("local execution request failed")
 	}
-	return nil, errors.New("local execution request failed")
 }
 
 // CallExec streams an authorized execution's output to the supplied writers.

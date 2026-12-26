@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,11 +105,11 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		if identity.ExecutionID != "523e4567-e89b-42d3-a456-426614174000" || identity.TurnID != "66666666-6666-4666-8666-666666666666" {
 			t.Errorf("IPC identity does not preserve authorization: execution=%s turn=%s", identity.ExecutionID, identity.TurnID)
 		}
-		if request.Operation.IsLSPQuery() {
+		if request.Operation == executionipc.LSPGotoDefinition {
 			lspRequests <- request
 		}
 		return forwarder.call(ctx, identity, request)
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,18 +231,18 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	})
 	select {
 	case request := <-lspRequests:
-		if request.Operation != executionipc.LSPGotoDefinition || len(request.Args) != 2 || request.Args[0] != filepath.Join(differentCWD, "main.go") || request.Args[1] != "1" {
-			t.Fatalf("unexpected allowed Local LSP request: %+v", request)
+		if !slices.Equal(request.Args, []string{filepath.Join(differentCWD, "main.go"), "1"}) {
+			t.Fatalf("goto-definition arguments = %q", request.Args)
 		}
 	default:
-		t.Fatal("Local grant did not admit goto-definition")
+		t.Fatal("goto-definition did not reach the Daemon")
 	}
 	diagnostics, err := os.ReadFile(lspFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(diagnostics), "kk-cli: LSP is not configured") {
-		t.Fatalf("Local LSP diagnostic = %q, want an unconfigured LSP query failure", diagnostics)
+	if string(diagnostics) != "kk-cli: LSP is not configured for this environment\n" {
+		t.Fatalf("Local LSP diagnostic = %q", diagnostics)
 	}
 	stdout, err := os.ReadFile(outputFile)
 	if err != nil {

@@ -1128,7 +1128,6 @@ type LocalTurnPlan struct {
 	Cwd                string                 `protobuf:"bytes,6,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	NativeSessionId    string                 `protobuf:"bytes,7,opt,name=native_session_id,json=nativeSessionId,proto3" json:"native_session_id,omitempty"`
 	FreshSessionPrefix string                 `protobuf:"bytes,8,opt,name=fresh_session_prefix,json=freshSessionPrefix,proto3" json:"fresh_session_prefix,omitempty"`
-	AllowedOperations  []string               `protobuf:"bytes,9,rep,name=allowed_operations,json=allowedOperations,proto3" json:"allowed_operations,omitempty"`
 	Input              string                 `protobuf:"bytes,10,opt,name=input,proto3" json:"input,omitempty"`
 	TempEntries        []*LocalTempReference  `protobuf:"bytes,12,rep,name=temp_entries,json=tempEntries,proto3" json:"temp_entries,omitempty"`
 	HandoffFile        string                 `protobuf:"bytes,13,opt,name=handoff_file,json=handoffFile,proto3" json:"handoff_file,omitempty"`
@@ -1222,13 +1221,6 @@ func (x *LocalTurnPlan) GetFreshSessionPrefix() string {
 		return x.FreshSessionPrefix
 	}
 	return ""
-}
-
-func (x *LocalTurnPlan) GetAllowedOperations() []string {
-	if x != nil {
-		return x.AllowedOperations
-	}
-	return nil
 }
 
 func (x *LocalTurnPlan) GetInput() string {
@@ -2340,7 +2332,7 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x0fpermission_mode\x18\n" +
 	" \x01(\tH\x00R\x0epermissionMode\x88\x01\x01B\x12\n" +
 	"\x10_permission_modeJ\x04\b\t\x10\n" +
-	"\"\xde\x04\n" +
+	"\"\xc9\x04\n" +
 	"\rLocalTurnPlan\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
@@ -2350,14 +2342,14 @@ const file_local_agent_proto_rawDesc = "" +
 	"launchArgs\x12\x10\n" +
 	"\x03cwd\x18\x06 \x01(\tR\x03cwd\x12*\n" +
 	"\x11native_session_id\x18\a \x01(\tR\x0fnativeSessionId\x120\n" +
-	"\x14fresh_session_prefix\x18\b \x01(\tR\x12freshSessionPrefix\x12-\n" +
-	"\x12allowed_operations\x18\t \x03(\tR\x11allowedOperations\x12\x14\n" +
+	"\x14fresh_session_prefix\x18\b \x01(\tR\x12freshSessionPrefix\x12\x14\n" +
 	"\x05input\x18\n" +
 	" \x01(\tR\x05input\x12S\n" +
 	"\ftemp_entries\x18\f \x03(\v20.kkstudio.environment.control.LocalTempReferenceR\vtempEntries\x12!\n" +
 	"\fhandoff_file\x18\r \x01(\tR\vhandoffFile\x12b\n" +
 	"\x14handoff_temp_entries\x18\x0e \x03(\v20.kkstudio.environment.control.LocalTempReferenceR\x12handoffTempEntries\x120\n" +
-	"\x14append_system_prompt\x18\x0f \x01(\tR\x12appendSystemPrompt\"K\n" +
+	"\x14append_system_prompt\x18\x0f \x01(\tR\x12appendSystemPromptJ\x04\b\t\x10\n" +
+	"R\x12allowed_operations\"K\n" +
 	"\x12LocalTempReference\x12\x19\n" +
 	"\bentry_id\x18\x01 \x01(\tR\aentryId\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\"\xd9\x01\n" +

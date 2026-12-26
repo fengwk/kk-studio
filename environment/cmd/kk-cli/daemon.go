@@ -31,13 +31,10 @@ func (f *executionForwarder) call(ctx context.Context, identity executionipc.Ide
 	return handler(ctx, identity, request)
 }
 
-func (f *executionForwarder) attach(handler executionipc.Handler, execHandlers ...executionipc.ExecHandler) {
+func (f *executionForwarder) attach(handler executionipc.Handler, execHandler executionipc.ExecHandler) {
 	f.mu.Lock()
-	f.handler = handler
-	if len(execHandlers) > 0 {
-		f.execHandler = execHandlers[0]
-	}
-	f.mu.Unlock()
+	defer f.mu.Unlock()
+	f.handler, f.execHandler = handler, execHandler
 }
 
 func checkDaemon(store card.Store, selector string) error {

@@ -189,9 +189,9 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 	if req.prepareErr != nil {
 		return s.rejectStart(req, "HANDOFF_UNAVAILABLE")
 	}
-	handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: req.auth.ExecutionId, TurnID: req.auth.TurnId, CWD: req.plan.GetCwd()})
+	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, TurnID: req.auth.TurnId, CWD: req.plan.GetCwd()})
 	if err != nil {
-		return s.rejectStart(req, "HANDOFF_UNAVAILABLE")
+		return s.rejectStart(req, "INVALID_PLAN")
 	}
 	r := &journalRecord{Authorization: proto.CloneOf(req.auth), Cwd: req.plan.Cwd, Digest: req.frozen, HeldTempEntries: req.held.keys(), State: accepted, Requests: make(map[string]requestReceipt), Expires: s.admissionNow().Add(journalWindow)}
 	if !s.save(req.id, r) {

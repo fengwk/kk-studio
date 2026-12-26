@@ -582,7 +582,6 @@ final class DaemonConnectionSession implements DaemonSession {
     return switch (operation) {
       case "env.cp" -> supports("file");
       case "env.exec" -> supports("exec");
-      case "mcp.list", "mcp.call" -> supports("mcp");
       default -> supports("process.exec") || supports("exec");
     };
   }

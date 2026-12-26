@@ -61,16 +61,15 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		forwarded.Add(1)
 		return json.RawMessage(`{"forwarded":true}`), nil
-	}, nil, nil, manager, storage)
+	}, nil, nil, manager, nil, storage)
 
 	registry := &executionipc.Registry{}
 	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: workspace}
-	handle, err := registry.Issue(identity)
+	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer registry.Revoke(handle)
-	ipc, err := executionipc.Listen(registry, handler)
+	ipc, err := executionipc.Listen(registry, handler, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,14 +144,13 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	bus := newExecutionAuthorityBus()
 	manager.SetAuthority(bus.Status)
-	handler := executionTools(nil, nil, nil, manager, nil)
+	handler := executionTools(nil, nil, nil, manager, nil, nil)
 	registry := &executionipc.Registry{}
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer registry.Revoke(handle)
-	ipc, err := executionipc.Listen(registry, handler)
+	ipc, err := executionipc.Listen(registry, handler, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +246,7 @@ func TestExecutionToolsReportsPluginDownloadFailureAsIssue(t *testing.T) {
 	digest := sha256.Sum256([]byte("right"))
 	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		return json.RawMessage(`{"contents":[{"type":"download","url":"` + server.URL + `","headers":{},"size":"5","sha256":"` + hex.EncodeToString(digest[:]) + `","mimeType":"text/plain"}],"error":false}`), nil
-	}, nil, networks, nil, storage)
+	}, nil, networks, nil, nil, storage)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	result, err := handler(ctx, executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})

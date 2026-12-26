@@ -41,7 +41,7 @@ func TestQueryRejectsInvalidArguments(t *testing.T) {
 		{"unknown operation", "unknown", nil, "Unknown LSP operation"},
 		{"missing line", executionipc.LSPGotoDefinition, []string{source}, "Expected <path> <line> [<character>]"},
 		{"extra position", executionipc.LSPGotoDefinition, []string{source, "1", "1", "1"}, "Expected <path> <line> [<character>]"},
-		{"blank path", executionipc.LSPGotoDefinition, []string{" ", "1"}, "path is required"},
+		{"blank path", executionipc.LSPGotoDefinition, []string{" ", "1"}, "path must be an absolute path"},
 		{"relative path", executionipc.LSPGotoDefinition, []string{"Source.java", "1"}, "path must be an absolute path"},
 		{"directory", executionipc.LSPWorkspaceSymbols, []string{root, "Source"}, "path must be a regular file"},
 		{"missing path", executionipc.LSPWorkspaceSymbols, []string{filepath.Join(root, "Missing.java"), "Source"}, "path does not exist or is not accessible"},

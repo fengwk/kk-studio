@@ -116,7 +116,8 @@ message LocalTurnPlan {
   string cwd = 6;
   string native_session_id = 7;
   string fresh_session_prefix = 8;
-  repeated string allowed_operations = 9;
+  reserved 9;
+  reserved "allowed_operations";
   string input = 10;
   repeated LocalTempReference temp_entries = 12;
   string handoff_file = 13;

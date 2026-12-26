@@ -20,61 +20,27 @@ func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks 
 	if r.executionForwarder == nil {
 		return
 	}
-	tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, storage)
-	tools = withCapability(tools, core.CapabilityEnabled, "mcp", executionipc.MCPCall, executionipc.MCPList)
-	tools = withLSPQueries(tools, core.CapabilityDone, lspFacade.Query)
+	tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, lspFacade, storage)
 	tools = withDaemonCopy(tools, core, environmentID)
-	tools = withCapability(tools, core.CapabilityEnabled, "file", executionipc.EnvCopy)
+	tools = requireCapabilities(tools, core.CapabilityEnabled)
 	exec := withExecCapability(daemonExec(core), core.CapabilityEnabled)
 	r.executionForwarder.attach(tools, exec)
 }
 
-func withLSPQueries(next executionipc.Handler, capabilityDone func(string) <-chan struct{}, query func(context.Context, executionipc.Operation, []string) (string, error)) executionipc.Handler {
+// requireCapabilities gates the operations this Daemon serves itself. Studio checks the forwarded ones.
+func requireCapabilities(next executionipc.Handler, enabled func(string) bool) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if !request.Operation.IsLSPQuery() {
-			return next(ctx, identity, request)
+		var capability string
+		switch request.Operation {
+		case executionipc.MCPList, executionipc.MCPCall:
+			capability = "mcp"
+		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
+			capability = "lsp"
+		case executionipc.EnvCopy:
+			capability = "file"
 		}
-		disconnected := capabilityDone("lsp")
-		if disconnected == nil {
+		if capability != "" && !enabled(capability) {
 			return nil, executionipc.ErrUnavailable
-		}
-		select {
-		case <-disconnected:
-			return nil, executionipc.ErrUnavailable
-		default:
-		}
-		queryCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		go func() {
-			select {
-			case <-queryCtx.Done():
-			case <-disconnected:
-				cancel()
-			}
-		}()
-		text, err := query(queryCtx, request.Operation, request.Args)
-		select {
-		case <-disconnected:
-			return nil, executionipc.ErrUnavailable
-		default:
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if err != nil {
-			// Facade.Query returns only safe user-facing errors.
-			return nil, executionipc.LSPQueryError(err.Error())
-		}
-		return json.Marshal(text)
-	}
-}
-
-func withCapability(next executionipc.Handler, enabled func(string) bool, capability string, operations ...executionipc.Operation) executionipc.Handler {
-	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		for _, operation := range operations {
-			if request.Operation == operation && !enabled(capability) {
-				return nil, executionipc.ErrUnavailable
-			}
 		}
 		return next(ctx, identity, request)
 	}

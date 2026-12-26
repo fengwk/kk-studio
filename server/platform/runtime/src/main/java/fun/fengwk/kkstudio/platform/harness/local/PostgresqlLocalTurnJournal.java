@@ -272,7 +272,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   "INVALID_REQUEST",
                   "INVALID_AUTHORIZATION",
                   "INVALID_PLAN",
-                  "INVALID_OPERATIONS",
                   "UNSUPPORTED_CAPABILITY",
                   "CAPACITY",
                   "AUTHORIZATION_EXPIRED",

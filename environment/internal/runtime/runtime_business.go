@@ -64,18 +64,10 @@ func (r *Runtime) requireCapability(ctx context.Context, capabilityID string) er
 
 // CapabilityEnabled checks the READY generation for local work that bypasses the wire.
 func (r *Runtime) CapabilityEnabled(id string) bool {
-	return r.CapabilityDone(id) != nil
-}
-
-// CapabilityDone returns the READY generation's disconnect signal, or nil if the capability is unavailable.
-func (r *Runtime) CapabilityDone(id string) <-chan struct{} {
 	r.mu.RLock()
 	active, ready := r.connection, r.authorityReady
 	r.mu.RUnlock()
-	if !ready || active == nil || !active.connection.CapabilityEnabled(id) || !r.isActiveConnection(active) {
-		return nil
-	}
-	return active.done
+	return ready && active != nil && active.connection.CapabilityEnabled(id) && r.isActiveConnection(active)
 }
 
 func (r *Runtime) sendCapabilityBound(e *protocol.Envelope, capabilityID string) error {

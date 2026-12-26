@@ -121,7 +121,7 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 	}
 	switch op {
 	case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
-		return runLSPQuery(ctx, op, operands, out, invalid)
+		return runLSPQuery(ctx, op, operands, out)
 	case "daemon.bind":
 		flags := quietFlags()
 		studio, id := flags.String("studio", "", ""), flags.String("env", "", "")

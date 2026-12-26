@@ -9,16 +9,23 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
+	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, storage *temp.Manager) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Facade, storage *temp.Manager) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error
 		switch request.Operation {
+		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
+			text, err := servers.Query(ctx, request.Operation, request.Args)
+			if err != nil {
+				return nil, executionipc.Diagnostic(err.Error()) // Query writes its errors for the user.
+			}
+			return json.Marshal(text)
 		case executionipc.MCPCall, executionipc.MCPList:
 			result, err = mcp.Handle(ctx, request)
 		case executionipc.PluginCall:

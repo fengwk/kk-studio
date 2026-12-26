@@ -38,11 +38,18 @@ func TestQuery_ErrorMapping(t *testing.T) {
 				ctx, cancel = context.WithCancel(t.Context())
 				cancel()
 			}
-			facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-			for _, op := range []executionipc.Operation{executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile} {
-				if output, err := facade.Query(ctx, op, args); output != "" || err == nil || err.Error() != tc.want {
-					t.Fatalf("%s output=%q error=%v, want %q", op, output, err, tc.want)
-				}
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			supervisor := &fakeSupervisor{}
+			facade := NewFacade(supervisor, PoolOptions{})
+			if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+				t.Fatal(err)
+			}
+			output, err := facade.Query(ctx, executionipc.LSPGotoDefinition, args)
+			if output != "" || err == nil || err.Error() != tc.want || supervisor.starts != 0 {
+				t.Fatalf("output=%q error=%v starts=%d, want %q without starting a server", output, err, supervisor.starts, tc.want)
 			}
 		})
 	}

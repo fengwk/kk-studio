@@ -19,12 +19,11 @@ func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 	registry := new(executionipc.Registry)
 	executionCWD := t.TempDir()
 	server, err := executionipc.Listen(registry, func(_ context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if identity.ExecutionID != "execution" || identity.TurnID != "turn" || identity.CWD != executionCWD ||
-			(request.Operation != executionipc.EnvList && request.Operation != executionipc.SpaceInspect && !request.Operation.IsLSPQuery()) {
+		if identity != (executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: executionCWD}) || request.Operation != executionipc.EnvList {
 			t.Errorf("IPC request identity=%#v request=%#v", identity, request)
 		}
 		return json.RawMessage(`{"ok":true}`), nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,15 +41,7 @@ func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 		}
 		handle := strings.TrimPrefix(spec.Env[1], executionipc.HandleEnv+"=")
 		if _, err := executionipc.Call(context.Background(), server.Addr(), handle, executionipc.Request{Operation: executionipc.EnvList}); err != nil {
-			t.Fatalf("active invocation grant rejected its permitted operation: %v", err)
-		}
-		if _, err := executionipc.Call(context.Background(), server.Addr(), handle, executionipc.Request{Operation: executionipc.SpaceInspect}); err != nil {
-			t.Fatalf("active invocation grant rejected its other permitted operation: %v", err)
-		}
-		for _, op := range []executionipc.Operation{executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile} {
-			if _, err := executionipc.Call(context.Background(), server.Addr(), handle, executionipc.Request{Operation: op}); err != nil {
-				t.Fatalf("active invocation grant rejected %s: %v", op, err)
-			}
+			t.Fatalf("active invocation grant was rejected: %v", err)
 		}
 		return fakeSupervisor{process}.Start(context.Background(), spec)
 	}}
