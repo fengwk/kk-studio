@@ -78,21 +78,19 @@ func TestValidateHostAcceptsExactlyJavaZoneIDs(t *testing.T) {
 	}
 }
 
-// Empty host identity strings are rejected before READY reaches the control server.
-func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
-	valid := func() *HostInfo {
-		return &HostInfo{
-			OperatingSystem: OperatingSystem_LINUX,
-			Architecture:    Architecture_AMD64,
-			TimeZone:        proto.String("UTC"),
-			UserName:        proto.String("kkdaemon"),
-			HomeDirectory:   proto.String("/home/kkdaemon"),
-			TempDirectory:   proto.String("/tmp"),
-		}
-	}
-	if err := ValidateHostInfo(valid()); err != nil {
+func TestReadyRequiresHostInfo(t *testing.T) {
+	ready := readyWithZone("UTC").GetReady()
+	if err := ValidateHostInfo(ready.HostInfo); err != nil {
 		t.Fatalf("valid host info rejected: %v", err)
 	}
+	ready.HostInfo = nil
+	if err := validateReady(ready); err == nil || err.Error() != "ready.hostInfo is required" {
+		t.Fatalf("missing host info: %v", err)
+	}
+}
+
+// Empty host identity strings are rejected before READY reaches the control server.
+func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*HostInfo)
@@ -145,7 +143,7 @@ func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			info := valid()
+			info := readyWithZone("UTC").GetReady().HostInfo
 			tc.mutate(info)
 			err := ValidateHostInfo(info)
 			if err == nil {

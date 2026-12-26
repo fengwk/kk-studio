@@ -51,10 +51,11 @@ func ValidateHostInfo(h *HostInfo) error {
 		if field.value == nil {
 			return invalid("ready.hostInfo." + field.name + " is required")
 		}
-		if strings.TrimSpace(*field.value) == "" {
+		trimmed := strings.TrimSpace(*field.value)
+		if trimmed == "" {
 			return invalid("ready.hostInfo." + field.name + " must not be blank")
 		}
-		if strings.TrimSpace(*field.value) != *field.value || hasControl(*field.value) {
+		if trimmed != *field.value || hasControl(*field.value) {
 			return invalid("ready.hostInfo." + field.name + " must be a single line without surrounding whitespace")
 		}
 	}
@@ -201,9 +202,6 @@ func validateUpdateProgress(u *UpdateProgress, path string) error {
 func validateReady(r *Ready) error {
 	if err := daemonVersion(r.GetDaemonVersion(), "ready.daemonVersion"); err != nil {
 		return err
-	}
-	if r.HostInfo == nil {
-		return invalid("ready.hostInfo is required")
 	}
 	if err := ValidateHostInfo(r.HostInfo); err != nil {
 		return err
