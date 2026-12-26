@@ -28,8 +28,8 @@
 | **Execution IPC** | 256 位随机内存 bearer；请求 ≤ **1 MiB**；`/v1/call` JSON 成功响应 ≤ **4 MiB**；转发 Studio 的 `EXECUTION_CALL` 同时最多 64 个；仅宿主 MCP 在曾就绪后有 **15 秒**断连授权宽限 |
 | **本机 LSP** | 初始化默认 **180 秒**，单次查询最多 **180 秒**，父调用可提前取消；共享语言服务器默认空闲 **5 分钟**后回收 |
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
-| **文件、审批与 Journal** | 写/编前 review ≤ **1 MiB**（超限落盘前拒绝）；工具内联输出 ≤ **50 KiB**（preview head 4 KiB / tail 8 KiB）；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
-| **文件读取与检索** | 目录响应 ≤ **48 KiB**；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；多行 `grep` 单文件 ≤ **64 MiB** |
+| **文件、审批与 Journal** | `fs.write` / `fs.edit` 读取目标文件 ≤ **64 MiB**，写/编前 review ≤ **1 MiB**（构造阶段按预算早停，超限落盘前拒绝）；工具内联输出 ≤ **50 KiB / 2000 行**（preview head 4 KiB / tail 8 KiB），单次返回载荷受 `tool.maxOutputMib`（默认 **16 MiB**，范围 1–100 MiB，成功与失败路径统一执行）约束，Temp 单次捕获预算 **1 GiB**；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
+| **文件读取与检索** | `fs.read` 目录列举 ≤ **200000** 项 / **16 MiB** 名称缓冲、单页响应 ≤ **48 KiB**，非图片媒体按 `MaxOutputBytes + 1` 二次限读；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；检索按目录字典序流式遍历（单目录 ≤ **200000** 项、总计 ≤ **2000000** 项、活跃目录名缓冲 ≤ **32 MiB**、深度 ≤ **1024**；单 `.gitignore`/`info/exclude` ≤ **1 MiB**、合并 ≤ **4 MiB**、`.git` 指针/`commondir` ≤ **64 KiB**）；单行正则行缓冲 ≤ **4 MiB**，多行 `grep` 单文件 ≤ **64 MiB** |
 | **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。`skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
 | **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察） |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
@@ -97,7 +97,7 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 ## 文件检索参数与完整性
 
-`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
+`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径样本，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时（`TIMED_OUT`）或触发遍历与忽略文件预算（`BUDGET_EXCEEDED`）保留已收集结果并标记不完整，超大检索输出直接流式落盘至受管 Temp。
 
 ## 文件修改
 
