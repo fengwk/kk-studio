@@ -16,7 +16,7 @@ class UuidsTest {
   @Test
   void parseCanonicalAcceptsExactRoundTrip() {
     UUID id = UUID.fromString(CANONICAL);
-    assertEquals(id, Uuids.parseCanonical(id.toString(), "canvasId"));
+    assertEquals(id, Uuids.parseCanonical(id.toString(), "sessionId"));
   }
 
   // 大写与过短文本都不是 canonical。
@@ -25,22 +25,22 @@ class UuidsTest {
     IllegalArgumentException uppercase =
         assertThrows(
             IllegalArgumentException.class,
-            () -> Uuids.parseCanonical(CANONICAL.toUpperCase(), "canvasId"));
+            () -> Uuids.parseCanonical(CANONICAL.toUpperCase(), "sessionId"));
     assertEquals(
-        "canvasId must be a canonical UUID: " + CANONICAL.toUpperCase(), uppercase.getMessage());
+        "sessionId must be a canonical UUID: " + CANONICAL.toUpperCase(), uppercase.getMessage());
 
     IllegalArgumentException shortValue =
         assertThrows(
-            IllegalArgumentException.class, () -> Uuids.parseCanonical("1234", "canvasId"));
-    assertEquals("canvasId must be a canonical UUID: 1234", shortValue.getMessage());
+            IllegalArgumentException.class, () -> Uuids.parseCanonical("1234", "sessionId"));
+    assertEquals("sessionId must be a canonical UUID: 1234", shortValue.getMessage());
   }
 
   // null 在解析前拒绝，不包装成 UUID 格式错误。
   @Test
   void parseCanonicalRejectsNull() {
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> Uuids.parseCanonical(null, "canvasId"));
-    assertEquals("canvasId must not be null", error.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Uuids.parseCanonical(null, "sessionId"));
+    assertEquals("sessionId must not be null", error.getMessage());
   }
 
   // 解析入口对 null、非法形状和大写/短写一律返回 null。

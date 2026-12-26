@@ -53,7 +53,7 @@ class DurableWorkStoreIntegrationTest {
 
   private DurableWorkStore issues;
   private DurableWorkStore tools;
-  private DurableWorkStore canvasRuns;
+  private DurableWorkStore jobs;
   private DurableWorkStore schedules;
 
   @BeforeAll
@@ -76,7 +76,7 @@ class DurableWorkStoreIntegrationTest {
     jdbc.sql("delete from durable_work").update();
     issues = store("ISSUE", jdbc);
     tools = store("TOOL", jdbc);
-    canvasRuns = store("CANVAS_RUN", jdbc);
+    jobs = store("JOB", jdbc);
     schedules = store("SCHEDULE", jdbc);
   }
 
@@ -96,7 +96,7 @@ class DurableWorkStoreIntegrationTest {
     assertEquals(2, merged.wakeVersion());
     assertTrue(merged.availableAt().isBefore(first.availableAt().plusSeconds(300)));
     assertEquals(2L, issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow().claimedWakeVersion());
-    assertTrue(canvasRuns.find(id).isEmpty());
+    assertTrue(jobs.find(id).isEmpty());
   }
 
   /** 相对延迟 wake 的 due 使用数据库时钟。 */
@@ -122,7 +122,7 @@ class DurableWorkStoreIntegrationTest {
     UUID second = UUID.randomUUID();
     issues.request(first);
     issues.request(second);
-    canvasRuns.request(UUID.randomUUID());
+    jobs.request(UUID.randomUUID());
 
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     assertEquals(first, claim.targetId());

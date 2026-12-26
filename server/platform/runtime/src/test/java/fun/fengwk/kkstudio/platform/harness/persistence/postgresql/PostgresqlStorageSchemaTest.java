@@ -172,22 +172,30 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
-  /** 放置表只保留单列身份与复合外键引用的唯一键，不叠加被它们覆盖的索引。 */
+  /** 涉及 session_id 的唯一索引只用于主键与排期的复合外键。 */
   @Test
-  void chatSpaceItemHasNoOverlappingSessionIndex() throws SQLException {
+  void sessionIdHasOnlyIdentityAndScheduleUniqueIndexes() throws SQLException {
     try (Connection conn = newConnection()) {
       assertEquals(
-          0L,
+          2L,
           queryLong(
               conn,
-              "select count(*) from pg_indexes where tablename = 'chat_space_item'"
-                  + " and indexname = 'uk_chat_space_item_session_environment'"));
+              "select count(*) from pg_index i join pg_attribute a on a.attrelid = i.indrelid"
+                  + " and a.attnum = any(i.indkey) where i.indrelid = 'chat_space_session'::regclass"
+                  + " and i.indisunique and a.attname = 'session_id'"));
       assertEquals(
           1L,
           queryLong(
               conn,
-              "select count(*) from pg_indexes where tablename = 'chat_space_item'"
-                  + " and indexname = 'uk_chat_space_item_session_space'"));
+              "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
+                  + " and pg_get_constraintdef(oid) = 'PRIMARY KEY (session_id)'"));
+      assertEquals(
+          1L,
+          queryLong(
+              conn,
+              "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
+                  + " and conname = 'uk_chat_space_session_space'"
+                  + " and pg_get_constraintdef(oid) = 'UNIQUE (space_id, session_id)'"));
     }
   }
 

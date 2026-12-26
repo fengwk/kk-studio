@@ -821,7 +821,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
                 uploadExpiresSeconds,
                 presignDefaultSeconds,
                 presignMaxSeconds,
-                base.canvasMediaProcessTimeoutMillis(),
+                base.mediaProcessTimeoutMillis(),
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),

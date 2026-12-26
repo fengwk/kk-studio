@@ -60,7 +60,7 @@ class SystemSettingsTest {
     assertEquals(86_400L, storageMedia.uploadExpiresSeconds());
     assertEquals(1_800L, storageMedia.s3PresignDefaultExpiresSeconds());
     assertEquals(3_600L, storageMedia.s3PresignMaxExpiresSeconds());
-    assertEquals(30_000L, storageMedia.canvasMediaProcessTimeoutMillis());
+    assertEquals(30_000L, storageMedia.mediaProcessTimeoutMillis());
     assertEquals(512, storageMedia.thumbnailMaxDimension());
     assertEquals(80, storageMedia.thumbnailQuality());
     assertEquals(ImageInputTier.P1080, storageMedia.imageTier());
@@ -270,7 +270,7 @@ class SystemSettingsTest {
                 base.uploadExpiresSeconds(),
                 3_601L,
                 3_600L,
-                base.canvasMediaProcessTimeoutMillis(),
+                base.mediaProcessTimeoutMillis(),
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),
@@ -294,7 +294,7 @@ class SystemSettingsTest {
                 base.uploadExpiresSeconds(),
                 base.s3PresignDefaultExpiresSeconds(),
                 base.s3PresignMaxExpiresSeconds(),
-                base.canvasMediaProcessTimeoutMillis(),
+                base.mediaProcessTimeoutMillis(),
                 base.thumbnailMaxDimension(),
                 101,
                 base.imageTier(),
@@ -312,7 +312,7 @@ class SystemSettingsTest {
                 base.uploadExpiresSeconds(),
                 base.s3PresignDefaultExpiresSeconds(),
                 base.s3PresignMaxExpiresSeconds(),
-                base.canvasMediaProcessTimeoutMillis(),
+                base.mediaProcessTimeoutMillis(),
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),
@@ -330,7 +330,7 @@ class SystemSettingsTest {
                 base.uploadExpiresSeconds(),
                 base.s3PresignDefaultExpiresSeconds(),
                 base.s3PresignMaxExpiresSeconds(),
-                base.canvasMediaProcessTimeoutMillis(),
+                base.mediaProcessTimeoutMillis(),
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 null,

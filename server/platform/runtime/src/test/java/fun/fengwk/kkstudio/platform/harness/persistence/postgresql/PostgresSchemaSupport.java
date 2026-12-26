@@ -56,11 +56,6 @@ public abstract class PostgresSchemaSupport {
     migrate(conn, "classpath:db/migration", "classpath:db/seed/e2e");
   }
 
-  /** 与 canvas-test profile 一致：baseline 与 Docker Canvas test 专用设置迁移。 */
-  public static void applyCanvasTestDatabase(Connection conn) {
-    migrate(conn, "classpath:db/migration", "classpath:db/seed/canvas-test");
-  }
-
   public static void migrate(Connection conn, String... locations) {
     Flyway.configure()
         // suppressClose 保留调用方持有的连接生命周期。

@@ -17,7 +17,7 @@ final class StorageMediaSettingsSchema {
         "settings.section.storageMedia.description",
         uploadGroup(),
         imageInputGroup(),
-        canvasMediaGroup());
+        mediaGroup());
   }
 
   private static SystemSettingsSchemaDTO.GroupDTO uploadGroup() {
@@ -77,14 +77,14 @@ final class StorageMediaSettingsSchema {
             null));
   }
 
-  private static SystemSettingsSchemaDTO.GroupDTO canvasMediaGroup() {
+  private static SystemSettingsSchemaDTO.GroupDTO mediaGroup() {
     return SystemSettingsSchemaDsl.group(
-        "storageMedia.canvasMedia",
-        "settings.section.storageMedia.canvasMedia.title",
-        "settings.section.storageMedia.canvasMedia.description",
+        "storageMedia.media",
+        "settings.section.storageMedia.media.title",
+        "settings.section.storageMedia.media.description",
         SystemSettingsSchemaDsl.field(
-            "storageMedia.canvasMediaProcessTimeoutMillis",
-            "settings.field.storageMedia.canvasMediaProcessTimeoutMillis",
+            "storageMedia.mediaProcessTimeoutMillis",
+            "settings.field.storageMedia.mediaProcessTimeoutMillis",
             null,
             FieldType.LONG,
             false,

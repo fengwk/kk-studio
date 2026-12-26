@@ -69,7 +69,7 @@ public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewServic
         throw new IllegalArgumentException("preview input size is outside the supported range");
       }
       Files.createDirectories(properties.getTempDir());
-      Path workDir = Files.createTempDirectory(properties.getTempDir(), "canvas-preview-");
+      Path workDir = Files.createTempDirectory(properties.getTempDir(), "media-preview-");
       try {
         Path original = workDir.resolve("original");
         MediaScratchFiles.copyBounded(object, original, MAX_PREVIEW_INPUT);
@@ -97,7 +97,7 @@ public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewServic
     if (remaining.toMillis() <= 0L) {
       throw new StorageReadTimeoutException("blob preview deadline exceeded before ffmpeg");
     }
-    Duration configured = Duration.ofMillis(storageMedia().canvasMediaProcessTimeoutMillis());
+    Duration configured = Duration.ofMillis(storageMedia().mediaProcessTimeoutMillis());
     Duration processTimeout = remaining.compareTo(configured) < 0 ? remaining : configured;
     Path preview = workDir.resolve("preview.webp");
     Path stdout = workDir.resolve("ffmpeg.out");

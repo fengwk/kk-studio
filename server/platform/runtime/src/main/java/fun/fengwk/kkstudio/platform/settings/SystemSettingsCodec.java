@@ -268,9 +268,7 @@ public class SystemSettingsCodec {
             dto.getS3PresignDefaultExpiresSeconds(), "storageMedia.s3PresignDefaultExpiresSeconds"),
         requiredLong(
             dto.getS3PresignMaxExpiresSeconds(), "storageMedia.s3PresignMaxExpiresSeconds"),
-        requiredLong(
-            dto.getCanvasMediaProcessTimeoutMillis(),
-            "storageMedia.canvasMediaProcessTimeoutMillis"),
+        requiredLong(dto.getMediaProcessTimeoutMillis(), "storageMedia.mediaProcessTimeoutMillis"),
         requiredInt(dto.getThumbnailMaxDimension(), "storageMedia.thumbnailMaxDimension"),
         requiredInt(dto.getThumbnailQuality(), "storageMedia.thumbnailQuality"),
         requiredImageTier(dto.getImageTier(), "storageMedia.imageTier"),
@@ -402,7 +400,7 @@ public class SystemSettingsCodec {
     dto.setUploadExpiresSeconds(storageMedia.uploadExpiresSeconds());
     dto.setS3PresignDefaultExpiresSeconds(storageMedia.s3PresignDefaultExpiresSeconds());
     dto.setS3PresignMaxExpiresSeconds(storageMedia.s3PresignMaxExpiresSeconds());
-    dto.setCanvasMediaProcessTimeoutMillis(storageMedia.canvasMediaProcessTimeoutMillis());
+    dto.setMediaProcessTimeoutMillis(storageMedia.mediaProcessTimeoutMillis());
     dto.setThumbnailMaxDimension(storageMedia.thumbnailMaxDimension());
     dto.setThumbnailQuality(storageMedia.thumbnailQuality());
     dto.setImageTier(storageMedia.imageTier().wireName());
