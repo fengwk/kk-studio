@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationEventManager } from '@/platform/app-events/manager'
 import * as tempFileApi from '@/platform/mux/tempFile'
 import { TempFileError } from '@/platform/mux/tempFile'
+import { ArchivedSpaceContext } from '../../archived-space-context'
 import { TempAttachmentChip, TempAttachmentContext } from './TempAttachmentChip'
 
 const RECEIPT_ID = '77777777-7777-4777-8777-777777777777'
 
-function renderChip(overrides: { readArchive?: () => Promise<Blob | null> } = {}) {
+function renderChip(overrides: { archived?: boolean; readArchive?: () => Promise<Blob | null> } = {}) {
   const target = {
     environmentId: '11111111-1111-4111-8111-111111111111',
     daemonInstanceId: '22222222-2222-4222-8222-222222222222',
@@ -25,14 +26,26 @@ function renderChip(overrides: { readArchive?: () => Promise<Blob | null> } = {}
       archive: vi.fn(),
       readArchive: vi.fn(overrides.readArchive ?? (() => Promise.resolve(null))),
     }}>
-      <TempAttachmentChip name="draft.txt" receiptId={RECEIPT_ID} />
+      <ArchivedSpaceContext.Provider value={overrides.archived ?? false}>
+        <TempAttachmentChip name="draft.txt" receiptId={RECEIPT_ID} />
+      </ArchivedSpaceContext.Provider>
     </TempAttachmentContext.Provider>,
   )
 }
 
-describe('TempAttachmentChip failures', () => {
+describe('TempAttachmentChip', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it.each([true, false])('allows download but not save in archived spaces (saved: %s)', async saved => {
+    const read = vi.spyOn(tempFileApi, 'readTempFile').mockResolvedValue('Relay')
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderChip({ archived: true, readArchive: async () => saved ? new Blob(['content']) : null })
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '下载 draft.txt' }))
+    await waitFor(() => expect(click).toHaveBeenCalledOnce())
+    expect(read).toHaveBeenCalledTimes(saved ? 0 : 1)
   })
 
   it('shows a failure for digest mismatch and allows retrying the download', async () => {
