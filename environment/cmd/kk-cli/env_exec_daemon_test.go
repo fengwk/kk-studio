@@ -188,6 +188,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 			defer cancel()
 			operations := make(chan string, 1)
 			peerDone := make(chan error, 1)
+			released := make(chan struct{})
 			d := execDaemon{
 				forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 					switch request.Args[0] {
@@ -204,13 +205,15 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 				openPeer: func(admission context.Context, _ transport.PeerTarget) (*mux.Session, func(), error) {
 					left, right := net.Pipe()
 					go func() {
-						peerDone <- serveExecTestOutcome(ctx, right, test.state, test.cut)
+						peerDone <- serveExecTestOutcome(t, ctx, right, test.state, test.cut)
 					}()
 					session, err := mux.Dial(admission, left, mux.Config{})
 					if err != nil {
 						return nil, nil, err
 					}
-					return session, func() { _ = session.Close() }, nil
+					// PeerSession release returns a lease, not ownership of the carrier.
+					cleanupExecTestSession(t, session)
+					return session, func() { close(released) }, nil
 				},
 			}
 			registry := new(executionipc.Registry)
@@ -222,7 +225,11 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer ipc.Close()
+			defer func() {
+				if err := ipc.Close(); err != nil {
+					t.Errorf("close IPC: %v", err)
+				}
+			}()
 			t.Setenv(executionipc.AddressEnv, ipc.Addr())
 			t.Setenv(executionipc.HandleEnv, handle)
 			err = runEnvExec(ctx, []string{"--env", targetID, "--workdir", "/workspace", "--", "command"}, io.Discard, io.Discard)
@@ -233,6 +240,11 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 				}
 			case <-ctx.Done():
 				t.Fatal("target did not finish:", ctx.Err())
+			}
+			select {
+			case <-released:
+			default:
+				t.Fatal("source did not release the peer lease")
 			}
 			select {
 			case id := <-operations:
@@ -308,12 +320,20 @@ func TestExecDaemonRejectsInvalidExecStartBeforeOpeningPeer(t *testing.T) {
 	}
 }
 
-func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.ExecOutcome_State, cut bool) error {
+func cleanupExecTestSession(t *testing.T, session *mux.Session) {
+	t.Cleanup(func() {
+		if err := session.Close(); err != nil {
+			t.Errorf("close exec session: %v", err)
+		}
+	})
+}
+
+func serveExecTestOutcome(t *testing.T, ctx context.Context, conn net.Conn, state protocol.ExecOutcome_State, cut bool) error {
 	session, err := mux.Accept(ctx, conn, mux.Config{})
 	if err != nil {
 		return err
 	}
-	defer session.Close()
+	cleanupExecTestSession(t, session)
 	stream, err := session.AcceptStream(ctx)
 	if err != nil {
 		return err
@@ -321,26 +341,20 @@ func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.Exe
 	if stream.Type() != "exec" {
 		return fmt.Errorf("unexpected stream %q", stream.Type())
 	}
-	if err := stream.Accept(nil); err != nil || cut {
+	if err := stream.Accept(nil); err != nil {
 		return err
+	}
+	if cut {
+		return session.Close()
 	}
 	packet, err := proto.Marshal(&protocol.ExecPacket{Body: &protocol.ExecPacket_Outcome{Outcome: &protocol.ExecOutcome{State: state}}})
 	if err != nil {
 		return err
 	}
-	// The source closes the carrier as soon as it reads the terminal packet. That close
-	// can end the session before this write observes its own completion, so a write
-	// failure caused by the source's EOF is expected; the CLI assertion proves delivery.
-	if err := writeExecTestPacket(stream, packet); err != nil && (!errors.Is(err, io.EOF) || !errors.Is(session.Err(), io.EOF)) {
+	if err := writeExecTestPacket(stream, packet); err != nil {
 		return err
 	}
-	// A trailing FIN would race the same close and is not needed to deliver the outcome.
-	select {
-	case <-session.Done():
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return stream.CloseWrite()
 }
 
 func writeExecTestPacket(w io.Writer, packet []byte) error {

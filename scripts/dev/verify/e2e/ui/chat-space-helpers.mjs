@@ -4,6 +4,7 @@ import {
   stopThreadForCleanup,
   getThreadSnapshot,
   listEnvironments,
+  waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { encodePathTail } from '../lib/fixtures.mjs'
 import { assert, sleep } from '../lib/http.mjs'
@@ -162,11 +163,17 @@ export async function cleanupChatSpaceFixtureState(state) {
     ...(state.sessionId ? [state.sessionId] : []),
   ])]
   if (state.space?.id) {
-    for (const sessionId of sessionIds) {
-      await cleanupStep(errors, `delete session ${sessionId}`, async () => {
-        await deleteChatSpaceSession(state.apiCtx, state.space.id, sessionId)
-      })
-    }
+    await cleanupStep(errors, 'settle threads', async () => {
+      // STOPPED 仅表示已请求停止，退出待确认时仍不能删除 Session。
+      for (const threadId of threadIds) {
+        await waitForQuiescentThread(state.apiCtx, threadId)
+      }
+      for (const sessionId of sessionIds) {
+        await cleanupStep(errors, `delete session ${sessionId}`, async () => {
+          await deleteChatSpaceSession(state.apiCtx, state.space.id, sessionId)
+        })
+      }
+    })
     await cleanupStep(errors, `archive space ${state.space.id}`, async () => {
       await archiveChatSpace(state.apiCtx, state.space.id)
     })
