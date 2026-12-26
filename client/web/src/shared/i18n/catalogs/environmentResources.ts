@@ -29,6 +29,7 @@ export const environmentResourcesCatalog = {
   },
   'ai.environment.runtimes.installed': { 'en-US': 'Installed', 'zh-CN': '已安装' },
   'ai.environment.runtimes.notInstalled': { 'en-US': 'Not installed', 'zh-CN': '未安装' },
+  'ai.environment.runtimes.detectionFailed': { 'en-US': 'Detection failed', 'zh-CN': '检测失败' },
   'ai.environment.runtimes.supported': { 'en-US': 'Supported', 'zh-CN': '已支持' },
   'ai.environment.runtimes.unsupported': { 'en-US': 'Unsupported', 'zh-CN': '不支持' },
   'ai.environment.runtimes.nativeAgent': { 'en-US': 'Native agent', 'zh-CN': '原生 Agent' },

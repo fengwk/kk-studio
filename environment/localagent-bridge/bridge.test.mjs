@@ -51,7 +51,7 @@ async function run(t, input, options = {}) {
   const send = command => child.stdin.write(`${JSON.stringify(command)}\n`);
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
-  send({ type, id: 1, streamEpoch, plan: { runId: 'fixture-run', cwd, input, nativeSessionId, freshSessionPrefix,
+  send({ type, id: 1, streamEpoch, plan: { cwd, input, nativeSessionId, freshSessionPrefix,
     runtime, appendSystemPrompt, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);
@@ -199,7 +199,6 @@ test('assistant text is split losslessly and tool output is a bounded secret-fre
   assert.equal(ended.result, 'ok');
   assert(Buffer.byteLength(ended.output.text) <= 16384);
   assert.equal(ended.output.images, 1);
-  assert.equal(ended.output.other, 1);
   assert.equal(ended.output.truncated, true);
   assert(!JSON.stringify(frames).includes('BASE64_SECRET_MARKER'));
   assert(!JSON.stringify(frames).includes('OTHER_SECRET_MARKER'));
@@ -478,7 +477,7 @@ test('probe reports the bundled OAR identity for bundled bottega', async () => {
   const registry = stubRegistry('bottega', { kind: 'available', via: 'bundled' }, calls);
   assert.deepEqual(await probe('bottega', registry), {
     runtime: 'bottega', installed: true, version: 'bundled-oar-0.157.0', supported: true,
-    capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, piExtensions: false, permissionMode: 'native' },
+    capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, permissionMode: 'native' },
   });
 });
 

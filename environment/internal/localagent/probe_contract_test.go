@@ -10,7 +10,7 @@ import (
 func TestProbeCarriesBridgeCapabilitiesToTheServer(t *testing.T) {
 	const output = `{"runtime":"claude","installed":true,"version":"2.1.330","supported":true,
 		"capabilities":{"answer":true,"steer":"supported","compact":true,"nativeAgent":true,
-		"piExtensions":false,"permissionMode":"bypass"}}`
+		"permissionMode":"bypass"}}`
 	var probe ProbeResult
 	if err := json.Unmarshal([]byte(output), &probe); err != nil {
 		t.Fatal(err)

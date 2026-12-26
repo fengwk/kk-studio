@@ -1021,8 +1021,10 @@ type LocalRuntimeCapability struct {
 	Compact        bool                   `protobuf:"varint,7,opt,name=compact,proto3" json:"compact,omitempty"`
 	Steer          string                 `protobuf:"bytes,8,opt,name=steer,proto3" json:"steer,omitempty"`
 	PermissionMode *string                `protobuf:"bytes,10,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// True when the probe itself failed; installed and supported are then unknown.
+	ProbeFailed   bool `protobuf:"varint,11,opt,name=probe_failed,json=probeFailed,proto3" json:"probe_failed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LocalRuntimeCapability) Reset() {
@@ -1116,6 +1118,13 @@ func (x *LocalRuntimeCapability) GetPermissionMode() string {
 		return *x.PermissionMode
 	}
 	return ""
+}
+
+func (x *LocalRuntimeCapability) GetProbeFailed() bool {
+	if x != nil {
+		return x.ProbeFailed
+	}
+	return false
 }
 
 type LocalTurnPlan struct {
@@ -2196,8 +2205,6 @@ func (x *LocalTurnTerminal) GetEventJson() string {
 type LocalTurnExit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Confirmed     bool                   `protobuf:"varint,1,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
-	Code          *int32                 `protobuf:"varint,2,opt,name=code,proto3,oneof" json:"code,omitempty"`
-	Signal        *string                `protobuf:"bytes,3,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2237,20 +2244,6 @@ func (x *LocalTurnExit) GetConfirmed() bool {
 		return x.Confirmed
 	}
 	return false
-}
-
-func (x *LocalTurnExit) GetCode() int32 {
-	if x != nil && x.Code != nil {
-		return *x.Code
-	}
-	return 0
-}
-
-func (x *LocalTurnExit) GetSignal() string {
-	if x != nil && x.Signal != nil {
-		return *x.Signal
-	}
-	return ""
 }
 
 var File_local_agent_proto protoreflect.FileDescriptor
@@ -2319,7 +2312,7 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"/\n" +
 	"\x11LocalRuntimeProbe\x12\x1a\n" +
-	"\bruntimes\x18\x01 \x03(\tR\bruntimes\"\xbb\x02\n" +
+	"\bruntimes\x18\x01 \x03(\tR\bruntimes\"\xde\x02\n" +
 	"\x16LocalRuntimeCapability\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1c\n" +
@@ -2330,7 +2323,8 @@ const file_local_agent_proto_rawDesc = "" +
 	"\acompact\x18\a \x01(\bR\acompact\x12\x14\n" +
 	"\x05steer\x18\b \x01(\tR\x05steer\x12,\n" +
 	"\x0fpermission_mode\x18\n" +
-	" \x01(\tH\x00R\x0epermissionMode\x88\x01\x01B\x12\n" +
+	" \x01(\tH\x00R\x0epermissionMode\x88\x01\x01\x12!\n" +
+	"\fprobe_failed\x18\v \x01(\bR\vprobeFailedB\x12\n" +
 	"\x10_permission_modeJ\x04\b\t\x10\n" +
 	"\"\xc9\x04\n" +
 	"\rLocalTurnPlan\x12\x18\n" +
@@ -2424,13 +2418,9 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x04body\"2\n" +
 	"\x11LocalTurnTerminal\x12\x1d\n" +
 	"\n" +
-	"event_json\x18\x01 \x01(\tR\teventJson\"w\n" +
+	"event_json\x18\x01 \x01(\tR\teventJson\"G\n" +
 	"\rLocalTurnExit\x12\x1c\n" +
-	"\tconfirmed\x18\x01 \x01(\bR\tconfirmed\x12\x17\n" +
-	"\x04code\x18\x02 \x01(\x05H\x00R\x04code\x88\x01\x01\x12\x1b\n" +
-	"\x06signal\x18\x03 \x01(\tH\x01R\x06signal\x88\x01\x01B\a\n" +
-	"\x05_codeB\t\n" +
-	"\a_signal*\xa2\x01\n" +
+	"\tconfirmed\x18\x01 \x01(\bR\tconfirmedJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x04codeR\x06signal*\xa2\x01\n" +
 	"\x14LocalNoStartEvidence\x12\x1e\n" +
 	"\x1aLOCAL_NO_START_UNSPECIFIED\x10\x00\x12'\n" +
 	"#LOCAL_NO_START_DEFINITIVE_REJECTION\x10\x01\x12\x19\n" +
@@ -2559,7 +2549,6 @@ func file_local_agent_proto_init() {
 		(*AgentTurnEvent_Terminal)(nil),
 		(*AgentTurnEvent_Exit)(nil),
 	}
-	file_local_agent_proto_msgTypes[24].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

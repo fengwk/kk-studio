@@ -444,7 +444,7 @@ class PostgresqlLocalTurnStorageTest {
     journal.prepare(first, route);
     journal.beforeStart(first, route);
     String session =
-        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":true,\"stopJob\":false}}";
+        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}";
     String terminal = "{\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}}";
     journal.commitEvents(
         first, route, List.of(event(firstRunId, "first", 1, EventKind.RECORD, session, false)));
@@ -561,7 +561,7 @@ class PostgresqlLocalTurnStorageTest {
     UUID ordinary = UUID.randomUUID();
     var baseline = seedLocalTurn(store, env, ordinary, localPreparation(env));
     String session =
-        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":true,\"stopJob\":false}}";
+        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}";
     String firstEpoch = "ordinary-epoch";
     var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, ordinary), node);
     journal.prepare(first, route);
@@ -1402,7 +1402,7 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   private static String sessionFrame() {
-    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":false,\"compact\":true,\"stopJob\":false}}";
+    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":false,\"stopJob\":false}}";
   }
 
   private static Event event(

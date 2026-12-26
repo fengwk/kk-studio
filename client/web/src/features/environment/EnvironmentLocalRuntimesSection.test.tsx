@@ -37,6 +37,7 @@ const claudeRuntime: LocalRuntime = {
   installed: true,
   supported: true,
   nativeAgent: true,
+  probeFailed: false,
 }
 
 beforeEach(() => {
@@ -53,6 +54,15 @@ describe('EnvironmentLocalRuntimesSection', () => {
         installed: false,
         supported: true,
         nativeAgent: false,
+        probeFailed: false,
+      },
+      {
+        runtime: 'opencode',
+        version: '',
+        installed: false,
+        supported: false,
+        nativeAgent: false,
+        probeFailed: true,
       },
     ])
     renderRuntimes()
@@ -66,6 +76,10 @@ describe('EnvironmentLocalRuntimesSection', () => {
     expect(within(region).getByText('原生 Agent')).toBeInTheDocument()
     expect(within(region).getByText('codex')).toBeInTheDocument()
     expect(within(region).getByText('未安装')).toBeInTheDocument()
+    expect(within(region).getByText('检测失败')).toBeInTheDocument()
+    expect(within(region).queryByText('不支持')).toBeNull()
+    const failedItem = within(region).getByText('opencode').closest('li')!
+    expect(within(failedItem).queryByText('未安装')).toBeNull()
     expect(within(region).queryByRole('checkbox')).toBeNull()
     expect(getInventory).not.toHaveBeenCalled()
   })

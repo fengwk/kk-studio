@@ -9,7 +9,8 @@ public record EnvironmentLocalRuntimeDTO(
     boolean installed,
     boolean supported,
     boolean nativeAgent,
-    @Nullable String permissionMode) {
+    @Nullable String permissionMode,
+    boolean probeFailed) {
   public EnvironmentLocalRuntimeDTO {
     if (runtime == null || runtime.isBlank() || version == null) {
       throw new IllegalArgumentException("Invalid local runtime");

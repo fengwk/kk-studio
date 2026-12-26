@@ -35,11 +35,8 @@ public record LocalRuntimeEvidence(String runtime, String version, JsonNode prob
         && session.path("answer").asBoolean(false);
   }
 
-  public boolean compact(JsonNode session) {
-    return version != null
-        && !version.isBlank()
-        && probe.path("compact").asBoolean(false)
-        && (session == null || session.path("compact").asBoolean(false));
+  public boolean compact() {
+    return version != null && !version.isBlank() && probe.path("compact").asBoolean(false);
   }
 
   public boolean nativeAgent() {

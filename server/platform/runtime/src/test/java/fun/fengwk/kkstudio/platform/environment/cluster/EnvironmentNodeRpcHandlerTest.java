@@ -215,7 +215,7 @@ class EnvironmentNodeRpcHandlerTest {
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
     var runtimes =
-        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null));
+        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null, false));
     when(adapter.localRuntimes(stamp)).thenReturn(runtimes);
 
     var runtimeResponse =

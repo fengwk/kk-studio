@@ -168,7 +168,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
   void routesLocalRuntimeProbingThroughTheRemoteOwnerRpc() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER);
     List<EnvironmentLocalRuntimeDTO> runtimes =
-        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null));
+        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null, false));
     when(routes.route(STAMP)).thenReturn(remote);
     when(rpc.call(
             eq(OWNER),

@@ -30,7 +30,7 @@ class LocalStepProjectorTest {
     return frame(
         "session",
         1,
-        "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":false,\"stopJob\":false}");
+        "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":false}");
   }
 
   @Test
@@ -107,7 +107,7 @@ class LocalStepProjectorTest {
             frame(
                 "tool",
                 7,
-                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"bash\",\"action\":{\"kind\":\"run_command\"},\"result\":\"ok\",\"exitCode\":0,\"output\":{\"text\":\"done\",\"images\":1,\"other\":0,\"truncated\":true,\"bytes\":50},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
+                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"bash\",\"action\":{\"kind\":\"run_command\"},\"result\":\"ok\",\"exitCode\":0,\"output\":{\"text\":\"done\",\"images\":1,\"truncated\":true,\"bytes\":50},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
             frame(
                 "step",
                 8,

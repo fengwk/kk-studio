@@ -81,8 +81,8 @@ class EnvironmentLocalResourcesControllerTest {
     when(hosts.localRuntimes(STAMP))
         .thenReturn(
             List.of(
-                new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null),
-                new EnvironmentLocalRuntimeDTO("qoder", "", false, false, false, null)));
+                new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null, false),
+                new EnvironmentLocalRuntimeDTO("qoder", "", false, false, false, null, false)));
 
     mockMvc
         .perform(get("/api/platform/environments/" + ENV_ID + "/local-runtimes"))

@@ -89,7 +89,7 @@
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
-      "server/platform/daemon-server/src/main/protocol/local_agent.proto": "79e4d5211df027c8d9ab431b8acc6d3f5f21f79c0926351b5f89f8b54af2eed0"
+      "server/platform/daemon-server/src/main/protocol/local_agent.proto": "066ac23adac4a90463f9fbce780bdcf324763f0e3248c25f3ad0a860e051f69d"
     }
   },
   "lsp": {

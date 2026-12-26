@@ -11,9 +11,9 @@ if [[ "${1:-}" == "--probe" ]]; then
     rm -f "$fixture/probe.waiting"
   fi
   if [[ "$runtime" == "claude" ]]; then
-    printf '{"runtime":"%s","installed":true,"supported":true,"version":"1.2.3","capabilities":{"answer":false,"steer":"none","compact":true,"nativeAgent":true,"piExtensions":false}}\n' "$runtime"
+    printf '{"runtime":"%s","installed":true,"supported":true,"version":"1.2.3","capabilities":{"answer":false,"steer":"none","compact":true,"nativeAgent":true}}\n' "$runtime"
   else
-    printf '{"runtime":"%s","installed":true,"supported":false,"version":"","capabilities":{"answer":false,"steer":"none","compact":false,"nativeAgent":false,"piExtensions":false}}\n' "$runtime"
+    printf '{"runtime":"%s","installed":true,"supported":false,"version":"","capabilities":{"answer":false,"steer":"none","compact":false,"nativeAgent":false}}\n' "$runtime"
   fi
   exit 0
 fi
@@ -30,7 +30,7 @@ if [[ "$command_type" == "start" ]]; then
 elif [[ "$command_type" != "compact" || "$native_session_id" != "host-routing-native-session" ]]; then
   exit 33
 fi
-printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"steer":false,"compact":true,"stopJob":false}}\n' "$stream_epoch" "$native_session_id"
+printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"steer":false,"stopJob":false}}\n' "$stream_epoch" "$native_session_id"
 if [[ "$command_type" == "start" ]]; then
   printf '{"type":"ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
 else

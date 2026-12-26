@@ -55,7 +55,6 @@ test('foreground tasks promoted to background retain native identity and can res
   assert.equal(jobs.live[0].callId, 'call');
   jobs.event({ kind: 'task_ended', taskId: 'promoted', status: 'completed' });
   jobs.event({ kind: 'task_updated', taskId: 'promoted', status: 'running' });
-  assert.equal(jobs.live[0].endedAt, undefined);
   assert.equal(jobs.live[0].stoppable, true);
 });
 
@@ -95,7 +94,7 @@ test('pi duplicate routes and native stopped after cancellation cannot emit agai
   event('task_updated', { status: 'running' });
   assert.equal(frames.at(-1).status, 'RUNNING'); assert.equal(frames.at(-1).report, undefined);
   event('task_ended', { status: 'completed' });
-  assert.equal(frames.filter(f => f.jobId === 'a' && f.endedAt).length, 2);
+  assert.equal(frames.filter(f => f.jobId === 'a' && f.status === 'COMPLETED').length, 2);
 });
 test('pi ended IDs can precede the queued report and dispose clears preview timers', () => {
   const { jobs, frames, timers } = tracked();
@@ -114,7 +113,7 @@ test('explicit restart clears previous run facts and uses a fresh start time', (
   event('task_ended', { status: 'failed', summary: 'old report', error: 'old error' });
   const startedAt = frames.at(-1).startedAt;
   event('task_updated', { status: 'paused' });
-  for (const key of ['report', 'error', 'activity', 'turns', 'toolCalls', 'endedAt']) assert.equal(frames.at(-1)[key], undefined);
+  for (const key of ['report', 'error', 'activity', 'turns', 'toolCalls']) assert.equal(frames.at(-1)[key], undefined);
   assert.notEqual(frames.at(-1).startedAt, startedAt);
   event('task_ended', { status: 'completed', summary: 'new report' });
   assert.deepEqual(receipts, ['a', 'a']);

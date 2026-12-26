@@ -231,6 +231,12 @@ export function AgentForm({
   const installedRuntimeChoices = runtimeProbeReady
     ? runtimeProbe.runtimes.filter((runtime) => runtime.supported && runtime.installed)
     : []
+  const selectedRuntimeProbe = runtimeProbeReady
+    ? runtimeProbe.runtimes.find((item) => item.runtime === draft.runtime)
+    : undefined
+  const runtimeDetectionFailed = runtimeProbeReady
+    && (selectedRuntimeProbe?.probeFailed === true
+      || (installedRuntimeChoices.length === 0 && runtimeProbe.runtimes.some((item) => item.probeFailed)))
   const runtimeOptions: SelectOption[] = []
   const runtimeOptionValues = new Set<string>()
   const addRuntimeOption = (value: string, label: string, disabled = false) => {
@@ -245,9 +251,10 @@ export function AgentForm({
     addRuntimeOption(runtime.runtime, [runtime.runtime, version === '' ? null : version].filter(Boolean).join(' · '))
   }
   if (draft.environmentId !== '' && draft.runtime && !runtimeOptionValues.has(draft.runtime)) {
+    const reason = selectedRuntimeProbe?.probeFailed ? t('ai.catalog.form.runtimeDetectionFailed') : t('ai.catalog.form.runtimeUnavailable')
     addRuntimeOption(
       draft.runtime,
-      runtimeProbeReady ? `${draft.runtime} · ${t('ai.catalog.form.runtimeUnavailable')}` : draft.runtime,
+      runtimeProbeReady ? `${draft.runtime} · ${reason}` : draft.runtime,
       true,
     )
   }
@@ -449,7 +456,9 @@ export function AgentForm({
                 <button type="button" className="ui-tag-candidate-retry" onClick={runtimeProbe.retry}>{t('shared.retry')}</button>
               </div>
             ) : null}
-            {runtimeProbeReady && installedRuntimeChoices.length === 0 ? (
+            {runtimeProbeReady && runtimeDetectionFailed ? (
+              <span className="inline-hint" role="status">{t('ai.catalog.form.runtimeDetectionFailed')}</span>
+            ) : runtimeProbeReady && installedRuntimeChoices.length === 0 ? (
               <span className="inline-hint" role="status">{t('ai.catalog.form.noInstalledRuntimes')}</span>
             ) : null}
             <AgentPermissionNote args={draft.launchArgs} probed={runtimeProbe.runtimes.find(item => item.runtime === draft.runtime)?.permissionMode} />

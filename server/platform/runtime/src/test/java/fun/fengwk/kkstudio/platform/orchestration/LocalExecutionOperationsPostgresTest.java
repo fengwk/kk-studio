@@ -65,7 +65,7 @@ class LocalExecutionOperationsPostgresTest {
             var actions = new ArrayList<LocalStepAction>();
             var frames = new ArrayList<String>();
             frames.add(
-                "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":true,\"stopJob\":false}}");
+                "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":false}}");
             frames.add(
                 "{\"type\":\"text\",\"streamEpoch\":\"e\",\"seq\":2,\"step\":1,\"text\":\"preview\"}");
             if (waiting) {

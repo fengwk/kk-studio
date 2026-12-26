@@ -69,17 +69,6 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 		}
 		seen[name] = true
 	}
-	if len(names) == 1 {
-		singleCtx, cancel := context.WithTimeout(ctx, runtimeProbeTimeout)
-		defer cancel()
-		value, err := s.host.Probe(singleCtx, names[0])
-		if err != nil {
-			out.ErrorCode = "PROBE_FAILED"
-			return out
-		}
-		out.Capabilities = append(out.Capabilities, runtimeCapability(names[0], value))
-		return out
-	}
 	capabilities := make([]*p.LocalRuntimeCapability, len(names))
 	jobs := make(chan int)
 	var workers sync.WaitGroup
@@ -93,7 +82,7 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 				cancel()
 				if err != nil {
 					// One broken runtime must not discard the other probe results.
-					capabilities[index] = &p.LocalRuntimeCapability{Runtime: names[index]}
+					capabilities[index] = &p.LocalRuntimeCapability{Runtime: names[index], ProbeFailed: true}
 					continue
 				}
 				capabilities[index] = runtimeCapability(names[index], value)

@@ -57,7 +57,7 @@ class LocalStepProtocolTest {
     assertEquals("a\uFFFDb", ((LocalStepFrame.Text) text).text());
     var tool =
         LocalStepProtocol.decode(
-            "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"tool\",\"step\":1,\"callId\":\"c\",\"tool\":\"t\\u0000x\",\"state\":\"started\",\"action\":{\"kind\":\"other\",\"command\":\"cmd\\u0000\",\"paths\":[\"p\\u0000q\"]},\"input\":\"{\\\"id\\u0000key\\\":\\\"a\\u0000b\\\"}\",\"output\":{\"text\":\"o\\u0000\",\"images\":0,\"other\":0,\"truncated\":false,\"bytes\":1}}");
+            "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"tool\",\"step\":1,\"callId\":\"c\",\"tool\":\"t\\u0000x\",\"state\":\"started\",\"action\":{\"kind\":\"other\",\"command\":\"cmd\\u0000\",\"paths\":[\"p\\u0000q\"]},\"input\":\"{\\\"id\\u0000key\\\":\\\"a\\u0000b\\\"}\",\"output\":{\"text\":\"o\\u0000\",\"images\":0,\"truncated\":false,\"bytes\":1}}");
     assertEquals("t\uFFFDx", ((LocalStepFrame.Tool) tool).tool());
     assertEquals("cmd\uFFFD", ((LocalStepFrame.Tool) tool).action().command());
     assertEquals(List.of("p\uFFFDq"), ((LocalStepFrame.Tool) tool).action().paths());
@@ -80,7 +80,7 @@ class LocalStepProtocolTest {
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"tool\",\"step\":1,\"callId\":\"c\\u0000\",\"state\":\"started\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"}}",
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"job\",\"job\":{\"jobId\":\"j\\u0000\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}",
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"job\",\"job\":{\"jobId\":\"j\",\"callId\":\"c\\u0000\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}",
-          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"session\",\"nativeSessionId\":\"n\\u0000\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":true,\"stopJob\":true}}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"session\",\"nativeSessionId\":\"n\\u0000\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}",
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"question\",\"requestId\":\"q\\u0000\",\"question\":{\"questions\":[{\"id\":\"i\",\"question\":\"Q\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}}"
         }) {
       assertThrows(
@@ -104,7 +104,7 @@ class LocalStepProtocolTest {
                     "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"tool\",\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"Bash\",\"action\":{\"kind\":\"run_command\"},\"result\":\"ok\",\"output\":{\"text\":\""
                         + "a".repeat(16383)
                         + nul
-                        + "\",\"images\":0,\"other\":0,\"truncated\":true,\"bytes\":20000}}"));
+                        + "\",\"images\":0,\"truncated\":true,\"bytes\":20000}}"));
     assertEquals("a".repeat(16383) + "\uFFFD", ((LocalStepFrame.Tool) output).output().text());
     var report =
         (LocalStepFrame.Job)

@@ -3,6 +3,8 @@ package localagent
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"time"
 	"unicode/utf8"
 
@@ -45,11 +47,24 @@ func (s *Service) observe(id string, r *journalRecord, e Event) {
 					r.Epoch = rand.Text()
 				}
 				e.StreamEpoch, e.Seq = r.Epoch, r.Last+1
-				body = []byte(terminalFact(e).EventJson)
+			}
+			fact, factErr := terminalFact(e)
+			if factErr != nil {
+				slog.Warn("Local runtime ended with an unreadable terminal outcome", "turnId", id, "error", factErr)
+				if r.Epoch == "" {
+					r.Epoch = rand.Text()
+				}
+				e.StreamEpoch, e.Seq = r.Epoch, r.Last+1
+				failed := failedEvent(e.StreamEpoch, "local_protocol_error", "local runtime reported an invalid terminal outcome")
+				failed.Seq = e.Seq
+				fact, _ = terminalFact(failed)
+				body = []byte(fact.EventJson)
+			} else if e.Raw == nil {
+				body = []byte(fact.EventJson)
 			}
 			r.State, r.Question = logicalEnd, ""
 			// Keep the terminal outcome independently of replayable stream bodies.
-			r.Terminal = terminalFact(e)
+			r.Terminal = fact
 			event.Body = &p.AgentTurnEvent_Terminal{Terminal: &p.LocalTurnTerminal{EventJson: string(body)}}
 		} else {
 			event.Body = &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: string(body)}
@@ -65,7 +80,7 @@ func (s *Service) observe(id string, r *journalRecord, e Event) {
 		}
 		if !isTerminal {
 			floor := r.Floor
-			bytes := r.BodyBytes + len(data)
+			bytes := r.bodyBytes + len(data)
 			for bytes > bodyBudget && floor < r.Last {
 				bytes -= len(r.Events[floor-r.Floor])
 				floor++
@@ -122,10 +137,8 @@ func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {
 	r.Question = ""
 	r.Expires = s.admissionNow().Add(journalWindow)
 	if scope != nil {
-		r.Exit = &p.LocalTurnExit{Confirmed: scope.Confirmed, Signal: scope.Status.Signal}
-		if scope.Status.Code != nil {
-			r.Exit.Code = proto.Int32(int32(*scope.Status.Code))
-		}
+		r.Exit = &p.LocalTurnExit{Confirmed: scope.Confirmed}
+		slog.Debug("Local turn process scope settled", "turnId", id, "confirmed", scope.Confirmed, "code", scope.Status.Code, "signal", scope.Status.Signal)
 		if scope.Confirmed {
 			r.State = exited
 			r.clearHolds()
@@ -157,14 +170,14 @@ func (s *Service) append(id string, r *journalRecord, e *p.AgentTurnEvent) bool 
 		return false
 	}
 	r.Events = append(r.Events, data)
-	r.BodyBytes += len(data)
-	for r.BodyBytes > bodyBudget {
+	r.bodyBytes += len(data)
+	for r.bodyBytes > bodyBudget {
 		r.trim(r.Floor + 1)
 	}
 	return s.save(id, r)
 }
 
-func terminalFact(e Event) *p.LocalTurnTerminal {
+func terminalFact(e Event) (*p.LocalTurnTerminal, error) {
 	var outcome struct {
 		Kind    string `json:"kind"`
 		Code    string `json:"code,omitempty"`
@@ -173,19 +186,32 @@ func terminalFact(e Event) *p.LocalTurnTerminal {
 	var fields struct {
 		Outcome json.RawMessage `json:"outcome"`
 	}
-	body, _ := json.Marshal(e)
-	_ = json.Unmarshal(body, &fields)
-	_ = json.Unmarshal(fields.Outcome, &outcome)
+	body, err := json.Marshal(e)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(fields.Outcome, &outcome); err != nil {
+		return nil, err
+	}
+	if outcome.Kind == "" {
+		return nil, errors.New("terminal outcome kind is required")
+	}
 	outcome.Kind = truncateUTF8(outcome.Kind, 64)
 	outcome.Message = truncateUTF8(outcome.Message, 4096)
 	outcome.Code = truncateUTF8(outcome.Code, 256)
-	fact, _ := json.Marshal(struct {
+	fact, err := json.Marshal(struct {
 		Type        string `json:"type"`
 		StreamEpoch string `json:"streamEpoch"`
 		Seq         uint64 `json:"seq,omitempty"`
 		Outcome     any    `json:"outcome"`
 	}{"ended", e.StreamEpoch, e.Seq, outcome})
-	return &p.LocalTurnTerminal{EventJson: string(fact)}
+	if err != nil {
+		return nil, err
+	}
+	return &p.LocalTurnTerminal{EventJson: string(fact)}, nil
 }
 
 // truncateUTF8 cuts value to at most limit bytes without leaving a partial rune.

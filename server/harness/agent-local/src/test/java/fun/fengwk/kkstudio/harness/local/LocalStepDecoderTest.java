@@ -16,18 +16,18 @@ class LocalStepDecoderTest {
         Map.ofEntries(
             Map.entry(
                 "session",
-                "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":false,\"stopJob\":true}"),
+                "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}"),
             Map.entry("text", "\"step\":1,\"text\":\"x\""),
             Map.entry("thinking", "\"step\":1,\"text\":\"h\""),
             Map.entry(
                 "tool",
-                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"t\",\"action\":{\"kind\":\"edit_file\",\"target\":\"a\",\"paths\":[\"a\"],\"command\":\"c\",\"description\":\"d\"},\"input\":\"x\",\"inputTruncated\":true,\"result\":\"failed\",\"exitCode\":-1,\"output\":{\"text\":\"x\",\"images\":0,\"other\":0,\"truncated\":false,\"bytes\":1},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
+                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"t\",\"action\":{\"kind\":\"edit_file\",\"target\":\"a\",\"paths\":[\"a\"],\"command\":\"c\",\"description\":\"d\"},\"input\":\"x\",\"inputTruncated\":true,\"result\":\"failed\",\"exitCode\":-1,\"output\":{\"text\":\"x\",\"images\":0,\"truncated\":false,\"bytes\":1},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
             Map.entry(
                 "step",
                 "\"step\":1,\"continues\":false,\"decodeMillis\":0,\"truncated\":true,\"usage\":{\"input\":0,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":1},\"context\":{\"tokens\":1},\"cost\":{\"amount\":\"1.2\",\"currency\":\"USD\"}"),
             Map.entry(
                 "job",
-                "\"job\":{\"jobId\":\"j\",\"kind\":\"SHELL\",\"status\":\"COMPLETED\",\"title\":\"job\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"endedAt\":\"2026-01-01T00:00:01Z\",\"stoppable\":false,\"turns\":0,\"toolCalls\":1}"),
+                "\"job\":{\"jobId\":\"j\",\"kind\":\"SHELL\",\"status\":\"COMPLETED\",\"title\":\"job\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":false,\"turns\":0,\"toolCalls\":1}"),
             Map.entry("input", "\"requestId\":\"r\""),
             Map.entry("waiting", "\"jobs\":1"),
             Map.entry("resumed", ""),

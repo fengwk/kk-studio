@@ -30,8 +30,8 @@ func BenchmarkJournalSave(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				r.Last++
 				r.Events = append(r.Events, data)
-				r.BodyBytes += len(data)
-				for r.BodyBytes > bodyBudget {
+				r.bodyBytes += len(data)
+				for r.bodyBytes > bodyBudget {
 					r.trim(r.Floor + 1)
 				}
 				if !s.save("benchmark", r) {

@@ -76,7 +76,7 @@ class LocalJobStopWorkerPostgresqlTest {
                 "e",
                 1,
                 EventKind.RECORD,
-                "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":false,\"stopJob\":true}}",
+                "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":true}}",
                 false),
             new Event(
                 run,

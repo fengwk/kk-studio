@@ -262,7 +262,7 @@ public final class LocalStepProtocol {
     if (key.equals("amount") && !AMOUNT.matcher(text).matches()) {
       throw new ProtocolException("Invalid amount");
     }
-    if (key.equals("startedAt") || key.equals("endedAt")) {
+    if (key.equals("startedAt")) {
       try {
         Instant.parse(text);
       } catch (DateTimeParseException e) {

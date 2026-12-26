@@ -43,7 +43,7 @@ type journalRecord struct {
 	Epoch                      string
 	Ack, Last, Floor           uint64
 	Events                     [][]byte `json:",omitempty"` // protobuf AgentTurnEvent; JSON encodes each as base64
-	BodyBytes                  int
+	bodyBytes                  int
 	Requests                   map[string]requestReceipt
 	Question                   string
 	Terminal                   *p.LocalTurnTerminal
@@ -115,7 +115,7 @@ func (r *journalRecord) clearHolds() {
 
 func (r *journalRecord) trim(cursor uint64) {
 	for r.Floor < cursor {
-		r.BodyBytes -= len(r.Events[0])
+		r.bodyBytes -= len(r.Events[0])
 		r.Events[0] = nil
 		r.Events = r.Events[1:]
 		r.Floor++

@@ -122,7 +122,7 @@ func TestBridgeLaunchFailureEndsTheRun(t *testing.T) {
 	auth := start.GetStart().GetAuthorization()
 	got := service.Control(t.Context(), route, &p.LocalTurnControl{RunId: start.RunId, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}, false)
 	terminal := `{"type":"ended","streamEpoch":"` + got.StreamEpoch + `","seq":1,"outcome":{"kind":"failed","code":"launch_failed","message":"could not launch the local bridge"}}`
-	if got.State != exited || got.StreamEpoch == "" || got.LastCursor != 2 || got.Terminal.GetEventJson() != terminal || got.Exit == nil || !got.Exit.Confirmed || got.Exit.Code != nil || got.Exit.Signal != nil {
+	if got.State != exited || got.StreamEpoch == "" || got.LastCursor != 2 || got.Terminal.GetEventJson() != terminal || got.Exit == nil || !got.Exit.Confirmed {
 		t.Fatalf("attach: %v, want terminal %s", got, terminal)
 	}
 

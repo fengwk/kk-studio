@@ -234,10 +234,39 @@ func TestSteerRequestAndStopJobCommands(t *testing.T) {
 	}
 }
 
+func TestInvalidTerminalOutcomeIsRecordedAsFailure(t *testing.T) {
+	for i, outcome := range []string{`"broken"`, `[1,2]`, `null`, `{"kind":""}`} {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { s.StopAdmission(); s.Wait() }()
+			id := uuid.New()
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+			s.records[id] = r
+			raw := fmt.Sprintf(`{"type":"ended","streamEpoch":"epoch","seq":1,"outcome":%s}`, outcome)
+			s.observe(id, r, Event{Type: "ended", StreamEpoch: "epoch", Seq: 1, Raw: json.RawMessage(raw)})
+			var frame struct {
+				Outcome struct {
+					Kind string `json:"kind"`
+					Code string `json:"code"`
+				} `json:"outcome"`
+			}
+			if r.Terminal == nil || json.Unmarshal([]byte(r.Terminal.EventJson), &frame) != nil || frame.Outcome.Kind != "failed" || frame.Outcome.Code == "" || r.State != logicalEnd {
+				t.Fatalf("outcome %s recorded as %+v, want a failed terminal fact", outcome, r.Terminal)
+			}
+		})
+	}
+}
+
 func TestTerminalFactBoundsMessage(t *testing.T) {
 	raw := fmt.Sprintf(`{"type":"ended","streamEpoch":"epoch","seq":9,"outcome":{"kind":"failed","code":"failure","message":%q}}`, strings.Repeat("界", 100000))
 	e := Event{Type: "ended", StreamEpoch: "epoch", Seq: 9, Raw: json.RawMessage(raw)}
-	fact := terminalFact(e)
+	fact, err := terminalFact(e)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var decoded struct {
 		Type    string `json:"type"`
 		Outcome struct {

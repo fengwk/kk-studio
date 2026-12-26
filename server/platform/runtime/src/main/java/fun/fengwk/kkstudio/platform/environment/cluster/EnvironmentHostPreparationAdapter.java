@@ -238,6 +238,9 @@ final class EnvironmentHostPreparationAdapter {
         throw EnvironmentHostQueries.unavailable(
             "Local runtime probe returned a mismatched capability");
       }
+      if (capability.getProbeFailed()) {
+        throw EnvironmentHostQueries.unavailable("Local runtime probe failed");
+      }
       if (!capability.getInstalled() || !capability.getSupported()) {
         return new RuntimeProbe.Unsupported();
       }
@@ -303,7 +306,8 @@ final class EnvironmentHostPreparationAdapter {
                 capability.getInstalled(),
                 capability.getSupported(),
                 capability.getNativeAgent(),
-                capability.hasPermissionMode() ? capability.getPermissionMode() : null));
+                capability.hasPermissionMode() ? capability.getPermissionMode() : null,
+                capability.getProbeFailed()));
       }
       return List.copyOf(result);
     } catch (InterruptedException interrupted) {

@@ -1,6 +1,7 @@
 import { boundedTitle, callId, clip } from './frames.mjs';
 
 const statuses = { pending: 'RUNNING', running: 'RUNNING', paused: 'RUNNING', completed: 'COMPLETED', succeeded: 'COMPLETED', failed: 'FAILED', stopped: 'CANCELLED', cancelled: 'CANCELLED', killed: 'CANCELLED', timed_out: 'TIMED_OUT' };
+const active = status => status === 'RUNNING' || status === 'STOPPING';
 export class Jobs {
   constructor(emit, { stoppable = false, now = Date.now, onReceipt = () => {}, onChange = () => {}, graceMillis = 5000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
     Object.assign(this, { emit, stoppable, now, onReceipt, onChange, graceMillis, setTimer, clearTimer });
@@ -8,14 +9,15 @@ export class Jobs {
     this.taskFacts = new Map();
     this.pending = new Map();
   }
-  get live() { return [...this.jobs.values()].filter(j => j.status === 'RUNNING' || j.status === 'STOPPING'); }
+  get live() { return [...this.jobs.values()].filter(j => active(j.status)); }
   clearPending(id) {
     this.clearTimer(this.pending.get(id)?.timer);
     this.pending.delete(id);
   }
   preview(id, fields, wakes = true) {
     if (typeof id !== 'string' || !id || Buffer.byteLength(id) > 256) return;
-    if (this.jobs.get(id)?.endedAt) return;
+    const existing = this.jobs.get(id);
+    if (existing && !active(existing.status)) return;
     if (!this.jobs.has(id)) this.jobs.set(id, { jobId: id, kind: 'OTHER', title: id, status: 'RUNNING', startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable });
     const previous = this.pending.get(id);
     const pending = { fields: { ...previous?.fields, ...fields }, wakes };
@@ -28,23 +30,22 @@ export class Jobs {
   update(id, fields, wakes = true, { restart = false, native = false } = {}) {
     if (typeof id !== 'string' || !id || Buffer.byteLength(id) > 256) return;
     let previous = this.jobs.get(id);
-    if (previous?.endedAt && !restart) return;
+    if (previous && !active(previous.status) && !restart) return;
     if (restart) this.clearPending(id);
-    if (restart && previous?.endedAt) {
+    if (restart && previous && !active(previous.status)) {
       previous = { ...previous, startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable };
-      for (const key of ['report', 'error', 'activity', 'turns', 'toolCalls', 'endedAt']) delete previous[key];
+      for (const key of ['report', 'error', 'activity', 'turns', 'toolCalls']) delete previous[key];
     }
     const pending = this.pending.get(id);
-    if (pending && fields.status && !['RUNNING', 'STOPPING'].includes(fields.status)) {
+    if (pending && fields.status && !active(fields.status)) {
       fields = native ? { ...pending.fields, ...fields } : { ...fields, ...pending.fields };
       if (!native) wakes = pending.wakes;
       this.clearPending(id);
     }
     const job = { jobId: id, kind: 'OTHER', status: 'RUNNING', title: id, startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable, ...previous, ...fields };
-    if (!['RUNNING', 'STOPPING'].includes(job.status)) {
-      job.endedAt ??= new Date(this.now()).toISOString();
+    if (!active(job.status)) {
       job.stoppable = false;
-      if (wakes && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(job.status) && (!previous || ['RUNNING', 'STOPPING'].includes(previous.status))) this.onReceipt(id);
+      if (wakes && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(job.status) && (!previous || active(previous.status))) this.onReceipt(id);
     }
     job.title = boundedTitle(job.title) || id;
     if (job.activity) job.activity = boundedTitle(job.activity);
@@ -96,7 +97,7 @@ export class Jobs {
     const details = n?.type === 'tool_execution_end' ? n.result?.details : undefined;
     if (details?.job?.id && details.job.kind !== 'detached') {
       const j = details.job;
-      this.update(j.id, { kind: /agent/i.test(j.kind) ? 'SUBAGENT' : 'SHELL', title: j.summary || j.id, callId: callId(n.toolCallId), agent: j.agentType, stoppable: false });
+      this.update(j.id, { kind: /agent/i.test(j.kind) ? 'SUBAGENT' : 'SHELL', title: j.summary || j.id, callId: callId(n.toolCallId), stoppable: false });
     }
     for (const id of details?.endedJobIds ?? []) this.preview(id, { status: statuses[details.outcomes?.[id]] ?? 'CANCELLED' }, (statuses[details.outcomes?.[id]] ?? 'CANCELLED') !== 'CANCELLED');
     const message = n?.type === 'message_end' ? n.message : n?.type === 'entry_appended' ? n.entry : undefined;

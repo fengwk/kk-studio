@@ -598,7 +598,7 @@ class LocalTurnCleanupPostgresqlTest {
   }
 
   private static String sessionFrame() {
-    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":true,\"stopJob\":true}}";
+    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}";
   }
 
   private static String textFrame() {

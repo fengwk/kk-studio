@@ -181,7 +181,7 @@ public final class LocalAgentDriver implements AgentDriver {
         || !previous.head().equals(path.headIgnoringTrailingControlEntries().id())) {
       return ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT);
     }
-    if (!previous.evidence().compact(null)) {
+    if (!previous.evidence().compact()) {
       return ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
     return ManualCompactionAvailability.enabled();
@@ -346,7 +346,7 @@ public final class LocalAgentDriver implements AgentDriver {
     LocalRuntimeEvidence evidence =
         LocalRuntimeEvidence.of(
             settings.runtime(), prepared.runtimeVersion(), prepared.capabilities());
-    if (!evidence.compact(null)) {
+    if (!evidence.compact()) {
       return rejected("Local compaction requires a supported, reusable native session.");
     }
     boolean noSkills = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());

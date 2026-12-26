@@ -121,7 +121,7 @@ class LocalJobStopPostgresqlTest {
             .apply(
                 LocalStepCheckpoint.initial(),
                 LocalStepProtocol.decode(
-                    "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":false,\"stopJob\":true}}"))
+                    "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":true}}"))
             .checkpoint();
     for (String id : List.of("one", "two")) {
       cp =

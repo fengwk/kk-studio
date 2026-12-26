@@ -31,7 +31,6 @@ type Event struct {
 	Capabilities    Capabilities    `json:"capabilities,omitempty"`
 	Outcome         json.RawMessage `json:"outcome,omitempty"`
 	RequestID       string          `json:"requestId,omitempty"`
-	Question        json.RawMessage `json:"question,omitempty"`
 }
 
 type ControlResult struct {
@@ -71,11 +70,10 @@ type ScopeExit struct {
 }
 
 type State struct {
-	StreamEpoch     string
-	NativeSessionID string
-	Capabilities    Capabilities
-	Terminal        *Event
-	Scope           *ScopeExit
+	StreamEpoch  string
+	Capabilities Capabilities
+	Terminal     *Event
+	Scope        *ScopeExit
 }
 
 // Turn is a stable reference to the originally admitted operation. A repeated
@@ -345,7 +343,7 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 				t.mu.Unlock()
 				return fmt.Errorf("%w: invalid bridge session frame", errBridgeProtocol)
 			}
-			t.state.NativeSessionID, t.state.Capabilities = frame.NativeSessionID, frame.Capabilities
+			t.state.Capabilities = frame.Capabilities
 			close(t.ready)
 			t.mu.Unlock()
 		case "ended":

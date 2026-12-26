@@ -106,6 +106,8 @@ message LocalRuntimeCapability {
   string steer = 8;
   reserved 9;
   optional string permission_mode = 10;
+  // True when the probe itself failed; installed and supported are then unknown.
+  bool probe_failed = 11;
 }
 message LocalTurnPlan {
   string runtime = 1;
@@ -230,6 +232,6 @@ message AgentTurnEvent {
 message LocalTurnTerminal { string event_json = 1; }
 message LocalTurnExit {
   bool confirmed = 1;
-  optional int32 code = 2;
-  optional string signal = 3;
+  reserved 2, 3;
+  reserved "code", "signal";
 }

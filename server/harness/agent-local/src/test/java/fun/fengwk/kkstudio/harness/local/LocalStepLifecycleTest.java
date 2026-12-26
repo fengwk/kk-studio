@@ -39,7 +39,7 @@ class LocalStepLifecycleTest {
             + id
             + "\",\"kind\":\"SHELL\",\"status\":\""
             + status
-            + "\",\"title\":\"title\",\"callId\":\"call\",\"agent\":\"agent\",\"model\":\"model\",\"activity\":\"work\",\"turns\":2,\"toolCalls\":3,\"startedAt\":\"2026-01-01T00:00:00.123456Z\",\"stoppable\":true,\"report\":\"report\",\"error\":\"error\"}");
+            + "\",\"title\":\"title\",\"callId\":\"call\",\"model\":\"model\",\"activity\":\"work\",\"turns\":2,\"toolCalls\":3,\"startedAt\":\"2026-01-01T00:00:00.123456Z\",\"stoppable\":true,\"report\":\"report\",\"error\":\"error\"}");
   }
 
   private static LocalStepFrame input(String id) {

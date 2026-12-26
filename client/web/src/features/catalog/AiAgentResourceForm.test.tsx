@@ -15,27 +15,27 @@ import { testEnvironment } from '@/test-support/environment-test-fixtures'
 vi.mock('@/features/environment/local-resources', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/features/environment/local-resources')>(),
   listLocalRuntimes: vi.fn(async () => [
-    { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },
-    { runtime: 'codex', version: '0.9.0', installed: true, supported: true, nativeAgent: false },
-    { runtime: 'pi', version: '0.4.0', installed: true, supported: true, nativeAgent: false },
-    { runtime: 'codebuddy', version: '1.0.0', installed: true, supported: true, nativeAgent: false },
-    { runtime: 'opencode', version: '', installed: false, supported: true, nativeAgent: false },
-    { runtime: 'qoder', version: '2.0.0', installed: true, supported: false, nativeAgent: false },
+    { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true, probeFailed: false },
+    { runtime: 'codex', version: '0.9.0', installed: true, supported: true, nativeAgent: false, probeFailed: false },
+    { runtime: 'pi', version: '0.4.0', installed: true, supported: true, nativeAgent: false, probeFailed: false },
+    { runtime: 'codebuddy', version: '1.0.0', installed: true, supported: true, nativeAgent: false, probeFailed: false },
+    { runtime: 'opencode', version: '', installed: false, supported: true, nativeAgent: false, probeFailed: false },
+    { runtime: 'qoder', version: '2.0.0', installed: true, supported: false, nativeAgent: false, probeFailed: false },
   ]),
 }))
 
 const installedRuntimes: LocalRuntime[] = [
-  { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },
-  { runtime: 'codex', version: '0.9.0', installed: true, supported: true, nativeAgent: false },
-  { runtime: 'pi', version: '0.4.0', installed: true, supported: true, nativeAgent: false },
-  { runtime: 'codebuddy', version: '1.0.0', installed: true, supported: true, nativeAgent: false },
+  { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true, probeFailed: false },
+  { runtime: 'codex', version: '0.9.0', installed: true, supported: true, nativeAgent: false, probeFailed: false },
+  { runtime: 'pi', version: '0.4.0', installed: true, supported: true, nativeAgent: false, probeFailed: false },
+  { runtime: 'codebuddy', version: '1.0.0', installed: true, supported: true, nativeAgent: false, probeFailed: false },
 ]
 
 beforeEach(() => {
   vi.mocked(listLocalRuntimes).mockReset().mockResolvedValue([
     ...installedRuntimes,
-    { runtime: 'opencode', version: '', installed: false, supported: true, nativeAgent: false },
-    { runtime: 'qoder', version: '2.0.0', installed: true, supported: false, nativeAgent: false },
+    { runtime: 'opencode', version: '', installed: false, supported: true, nativeAgent: false, probeFailed: false },
+    { runtime: 'qoder', version: '2.0.0', installed: true, supported: false, nativeAgent: false, probeFailed: false },
   ])
 })
 
@@ -151,8 +151,8 @@ describe('AgentForm flat catalog contract', () => {
 
     resolveProbe([
       ...installedRuntimes,
-      { runtime: 'opencode', version: '2.1.0', installed: false, supported: true, nativeAgent: false },
-      { runtime: 'qoder', version: '2.0.0', installed: true, supported: false, nativeAgent: false },
+      { runtime: 'opencode', version: '2.1.0', installed: false, supported: true, nativeAgent: false, probeFailed: false },
+      { runtime: 'qoder', version: '2.0.0', installed: true, supported: false, nativeAgent: false, probeFailed: false },
     ])
     await waitFor(() => expect(runtimeButton).toBeEnabled())
     await user.click(runtimeButton)
@@ -160,6 +160,24 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('option', { name: 'codex · 0.9.0' })).toBeEnabled()
     expect(screen.getByRole('option', { name: 'opencode · 不可用' })).toBeDisabled()
     expect(screen.queryByRole('option', { name: /qoder/ })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+  })
+
+  it('labels runtimes whose detection failed instead of reporting them as not installed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listLocalRuntimes).mockResolvedValue([
+      ...installedRuntimes,
+      { runtime: 'opencode', version: '', installed: false, supported: false, nativeAgent: false, probeFailed: true },
+    ])
+    render(<Harness
+      initial={{ ...emptyAgentDraft(), name: 'probe-failed-agent', driver: 'local', environmentId: environment.id, runtime: 'opencode' }}
+    />)
+    const runtimeButton = screen.getByRole('button', { name: '运行时' })
+    await waitFor(() => expect(runtimeButton).toBeEnabled())
+    expect(screen.getByText('检测失败')).toBeInTheDocument()
+    await user.click(runtimeButton)
+    expect(screen.getByRole('option', { name: 'opencode · 检测失败' })).toBeDisabled()
+    expect(screen.queryByText('此环境没有已安装且受支持的运行时。')).toBeNull()
     await user.keyboard('{Escape}')
   })
 

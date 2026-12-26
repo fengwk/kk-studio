@@ -145,12 +145,12 @@ func TestProbeAllRuntimesIsBoundedAndIsolatesFailures(t *testing.T) {
 			t.Fatalf("capability %d runtime = %q, want %q", index, capability.Runtime, name)
 		}
 		if name == "grok" {
-			if capability.Installed || capability.Supported || capability.Version != "" {
+			if !capability.ProbeFailed || capability.Installed || capability.Supported || capability.Version != "" {
 				t.Fatalf("failed runtime was not isolated: %v", capability)
 			}
 			continue
 		}
-		if !capability.Installed || !capability.Supported || capability.Version != "1.0.0" {
+		if capability.ProbeFailed || !capability.Installed || !capability.Supported || capability.Version != "1.0.0" {
 			t.Fatalf("runtime %q missing result: %v", name, capability)
 		}
 	}
@@ -185,10 +185,10 @@ func TestProbeTimeoutReturnsRemainingRuntimes(t *testing.T) {
 	if result.ErrorCode != "" || len(result.Capabilities) != len(runtimeIDs) {
 		t.Fatalf("probe timeout result: %v", result)
 	}
-	if capability := result.Capabilities[0]; capability.Runtime != "claude" || capability.Installed || capability.Supported {
-		t.Fatalf("timed out runtime was not isolated: %v", capability)
+	if capability := result.Capabilities[0]; capability.Runtime != "claude" || capability.Installed || capability.Supported || !capability.ProbeFailed {
+		t.Fatalf("timed out runtime was not reported as a failed probe: %v", capability)
 	}
-	if capability := result.Capabilities[1]; capability.Runtime != "codex" || !capability.Supported {
+	if capability := result.Capabilities[1]; capability.Runtime != "codex" || !capability.Supported || capability.ProbeFailed {
 		t.Fatalf("healthy runtime lost after timeout: %v", capability)
 	}
 }

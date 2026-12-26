@@ -82,7 +82,6 @@ test('contract: bridge frames cover OAR optional fields and boundaries', { timeo
   assert.equal(ended.output.text, 'c'.repeat(16380) + '\u0000'.repeat(4));
   assert.equal(ended.output.bytes, 16384);
   assert.equal(ended.output.images, 1);
-  assert.equal(ended.output.other, 1);
   assert.equal(ended.exitCode, -1073741819);
   assert.equal(ended.action.kind, 'edit_file');
   assert.equal(ended.fileChanges.length, 32);
@@ -125,7 +124,6 @@ test('contract: bridge frames cover OAR optional fields and boundaries', { timeo
   assert.equal(task.error, 'task\u0000error');
   assert.equal(task.status, 'FAILED');
   const native = jobs.filter(j => j.jobId === 'native-job').at(-1);
-  assert.equal(native.agent, 'researcher');
   assert.equal(native.turns, 4);
   assert.equal(native.toolCalls, 6);
   assert.equal(native.model, 'child-model');
@@ -153,7 +151,7 @@ test('native exit finalizes preview instead of replacing it with UNKNOWN', { tim
   const frames = await scenario('claude', 'BEGIN_EXIT_PREVIEW');
   assert.equal(frames.at(-1).outcome.code, 'runtime_exited');
   assert.equal(frames.at(-2).job.status, 'COMPLETED');
-  assert.equal(frames.filter(f => f.type === 'job' && f.job.endedAt).length, 1);
+  assert.equal(frames.filter(f => f.type === 'job' && !['RUNNING', 'STOPPING'].includes(f.job.status)).length, 1);
 });
 
 
@@ -163,8 +161,9 @@ for (const type of ['abort', 'stop_job']) {
     const frames = await scenario('claude', 'BEGIN_STOP_PREVIEW', (frame, send) => {
       if (frame.type === 'waiting' && !sent) { sent = true; send({ type, jobId: 'job-1' }); }
     });
-    assert.equal(frames.find(f => f.type === 'job' && f.job.endedAt).job.status, 'COMPLETED');
-    assert.equal(frames.filter(f => f.type === 'job' && f.job.endedAt).length, 1);
+    const settled = frames.filter(f => f.type === 'job' && !['RUNNING', 'STOPPING'].includes(f.job.status));
+    assert.equal(settled[0].job.status, 'COMPLETED');
+    assert.equal(settled.length, 1);
   });
 }
 

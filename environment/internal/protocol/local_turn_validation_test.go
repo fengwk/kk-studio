@@ -13,6 +13,10 @@ func TestLocalTurnReceiptOnlyShape(t *testing.T) {
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: start}}); err == nil {
 		t.Fatal("receipt-only START accepted")
 	}
+	stopJob := &LocalTurnControl{RunId: "turn", RequestId: "request", ReceiptOnly: true, Action: &LocalTurnControl_StopJob{StopJob: &LocalTurnStopJob{JobId: "job"}}}
+	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: stopJob}}); err == nil {
+		t.Fatal("receipt-only STOP_JOB accepted")
+	}
 }
 
 func TestLocalModelListWithoutTurnID(t *testing.T) {

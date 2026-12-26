@@ -38,7 +38,7 @@ class LocalStepGapViewTest {
         "[]",
         null,
         result,
-        new LocalStepFrame.Output("out", 0, 0, false, 3),
+        new LocalStepFrame.Output("out", 0, false, 3),
         0,
         List.of(new LocalStepFrame.FileChange("a", "modified")));
   }
@@ -59,11 +59,7 @@ class LocalStepGapViewTest {
             null,
             null,
             null,
-            null,
-            null,
-            null,
             "2026-01-01T00:00:00Z",
-            null,
             true));
   }
 

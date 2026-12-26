@@ -50,6 +50,7 @@ describe('environment local resource API helpers', () => {
         installed: true,
         supported: true,
         nativeAgent: true,
+        probeFailed: false,
       },
     ]
     respond(runtimes)

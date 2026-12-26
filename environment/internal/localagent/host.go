@@ -44,7 +44,7 @@ type LocalRuntimeHost interface {
 }
 
 type Plan struct {
-	RunID              string   `json:"runId"`
+	RunID              string   `json:"-"`
 	Runtime            string   `json:"runtime"`
 	Cwd                string   `json:"cwd"`
 	Input              string   `json:"input,omitempty"`
@@ -63,7 +63,6 @@ type Capabilities struct {
 	StopJob bool `json:"stopJob"`
 	Answer  bool `json:"answer"`
 	Steer   bool `json:"steer"`
-	Compact bool `json:"compact"`
 }
 
 type ProbeResult struct {
@@ -74,11 +73,10 @@ type ProbeResult struct {
 	// Probe facts are version-based estimates. Per-session controls depend on
 	// the opened session; in particular, OpenCode v2 steer needs a handshake.
 	Capabilities struct {
-		Answer       bool   `json:"answer"`
-		Steer        string `json:"steer"`
-		Compact      bool   `json:"compact"`
-		NativeAgent  bool   `json:"nativeAgent"`
-		PiExtensions bool   `json:"piExtensions"`
+		Answer      bool   `json:"answer"`
+		Steer       string `json:"steer"`
+		Compact     bool   `json:"compact"`
+		NativeAgent bool   `json:"nativeAgent"`
 		// PermissionMode is absent when the CLI is not installed.
 		PermissionMode *string `json:"permissionMode,omitempty"`
 	} `json:"capabilities"`

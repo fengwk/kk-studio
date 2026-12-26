@@ -231,6 +231,33 @@ class EnvironmentHostPreparationAdapterTest {
   }
 
   @Test
+  void localProbeFailedCapabilityThrowsUnavailableInsteadOfUnsupported() {
+    var client = mock(EnvironmentLocalTurnClient.class);
+    var current =
+        new LocalTurnRouteIdentity(
+            STAMP.environmentId().value(), STAMP.daemonInstanceId().toString(), UUID.randomUUID());
+    when(daemons.localTurn(STAMP.environmentId().value())).thenReturn(Optional.of(client));
+    when(client.routeIdentity()).thenReturn(current);
+    when(client.exchange(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              LocalTurnControl request = invocation.getArgument(0);
+              return CompletableFuture.completedFuture(
+                  LocalTurnResult.newBuilder()
+                      .setRunId(request.getRunId())
+                      .setRequestId(request.getRequestId())
+                      .addCapabilities(
+                          LocalRuntimeCapability.newBuilder()
+                              .setRuntime("claude")
+                              .setProbeFailed(true))
+                      .build());
+            });
+
+    var failure = assertThrows(DomainException.class, () -> adapter.runtime(STAMP, "claude"));
+    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE, failure.reason());
+  }
+
+  @Test
   void localModelsUsesTurnlessRequestAndBoundedDaemonTimeout() throws Exception {
     var client = mock(EnvironmentLocalTurnClient.class);
     var current =
@@ -286,7 +313,8 @@ class EnvironmentHostPreparationAdapterTest {
                         .setVersion(installed ? "2.1.0" : "")
                         .setInstalled(installed)
                         .setSupported(installed)
-                        .setNativeAgent(installed));
+                        .setNativeAgent(installed)
+                        .setProbeFailed(runtime.equals("qoder")));
               }
               return CompletableFuture.completedFuture(response.build());
             });
@@ -296,10 +324,11 @@ class EnvironmentHostPreparationAdapterTest {
     verify(client).exchange(any(), eq(Duration.ofSeconds(15)));
     assertEquals(LocalRuntimeIds.ALL.size(), result.size());
     assertEquals(
-        new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null),
+        new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null, false),
         result.getFirst());
     assertEquals(
-        new EnvironmentLocalRuntimeDTO("qoder", "", false, false, false, null), result.getLast());
+        new EnvironmentLocalRuntimeDTO("qoder", "", false, false, false, null, true),
+        result.getLast());
   }
 
   private void assertDirectoryFailure(String reason) {

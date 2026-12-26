@@ -119,7 +119,7 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	}
 	awaitSignal(t, ctx, turn.ExitDone())
 	state := turn.Snapshot()
-	if state.Terminal == nil || state.Terminal.Type != "ended" || state.NativeSessionID != plan.NativeSessionID ||
+	if state.Terminal == nil || state.Terminal.Type != "ended" || len(stream) == 0 || stream[0].Type != "session" || stream[0].NativeSessionID != plan.NativeSessionID ||
 		state.Scope == nil || !state.Scope.Confirmed || state.Scope.Status.Code == nil || *state.Scope.Status.Code != 0 {
 		t.Fatalf("expected a resumed turn and independently settled scope: %+v terminal=%+v scope=%+v", state, state.Terminal, state.Scope)
 	}

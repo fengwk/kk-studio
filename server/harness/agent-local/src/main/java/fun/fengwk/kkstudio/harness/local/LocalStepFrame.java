@@ -8,7 +8,7 @@ public sealed interface LocalStepFrame {
 
   long seq();
 
-  record Capabilities(boolean answer, boolean steer, boolean compact, boolean stopJob) {}
+  record Capabilities(boolean answer, boolean steer, boolean stopJob) {}
 
   record Usage(long input, long output, long cacheRead, long cacheWrite, Long reasoning) {}
 
@@ -23,7 +23,7 @@ public sealed interface LocalStepFrame {
     }
   }
 
-  record Output(String text, int images, int other, boolean truncated, long bytes) {}
+  record Output(String text, int images, boolean truncated, long bytes) {}
 
   record FileChange(String path, String status) {}
 
@@ -80,17 +80,13 @@ public sealed interface LocalStepFrame {
       String status,
       String title,
       String callId,
-      String agent,
       String model,
       String activity,
       Integer turns,
       Integer toolCalls,
-      Usage usage,
-      Cost cost,
       String report,
       String error,
       String startedAt,
-      String endedAt,
       boolean stoppable) {}
 
   record Job(String streamEpoch, long seq, JobData job) implements LocalStepFrame {}

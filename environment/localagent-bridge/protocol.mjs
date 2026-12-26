@@ -59,7 +59,7 @@ export function serve(open, options = {}) {
         fresh = true;
       }
       if (ending) return;
-      emit('session', { nativeSessionId: session.id, capabilities: { answer: typeof session.answerQuestion === 'function', steer: typeof session.steer === 'function' && command.type === 'start', compact: typeof session.compact === 'function', stopJob: typeof session.stopTask === 'function' } });
+      emit('session', { nativeSessionId: session.id, capabilities: { answer: typeof session.answerQuestion === 'function', steer: typeof session.steer === 'function' && command.type === 'start', stopJob: typeof session.stopTask === 'function' } });
       steps = new Steps(emit, plan.runtime, { ...options, onStart: () => convergence.start() });
       jobs = new Jobs(emit, { ...options, stoppable: typeof session.stopTask === 'function', onReceipt: id => convergence.receipts.add(id), onChange: () => convergence.check() });
       convergence = new Convergence({ emit, steps, jobs, finish, stopJobs, ...options });

@@ -217,7 +217,6 @@ class LocalRecordedScenariosTest {
     assertEquals("c".repeat(16380) + "\uFFFD".repeat(4), longTool.output().text());
     assertEquals(16384, longTool.output().bytes());
     assertEquals(1, longTool.output().images());
-    assertEquals(1, longTool.output().other());
     assertFalse(longTool.output().truncated());
     assertEquals(-1073741819, longTool.exitCode());
     assertEquals("edit_file", longTool.action().kind());
@@ -281,7 +280,6 @@ class LocalRecordedScenariosTest {
     assertFalse(task.stoppable());
     var nativeJob =
         jobs.stream().filter(j -> j.jobId().equals("native-job")).reduce((a, b) -> b).orElseThrow();
-    assertEquals("researcher", nativeJob.agent());
     assertEquals(4, nativeJob.turns());
     assertEquals(6, nativeJob.toolCalls());
     assertEquals("child-model", nativeJob.model());

@@ -94,7 +94,7 @@ func (r *journalRecord) removeObsolete(dir, id string) error {
 // invalidates that range; no frames on either side are stitched together.
 func (r *journalRecord) loadEvents(dir, id string) error {
 	r.Events = nil
-	r.BodyBytes = 0
+	r.bodyBytes = 0
 	for segment := r.Floor / eventSegmentFrames; r.Last > 0 && segment <= (r.Last-1)/eventSegmentFrames; segment++ {
 		path := eventPath(dir, id, segment*eventSegmentFrames+1)
 		if err := native.VerifyPrivateFile(path); err != nil {
@@ -143,7 +143,7 @@ func (r *journalRecord) loadEvents(dir, id string) error {
 					break
 				}
 				r.Events = append(r.Events, data)
-				r.BodyBytes += len(data)
+				r.bodyBytes += len(data)
 			}
 			offset += int64(16 + length)
 		}
@@ -172,7 +172,7 @@ func (r *journalRecord) loadEvents(dir, id string) error {
 
 func (r *journalRecord) discardEvents() {
 	r.Events = nil
-	r.BodyBytes = 0
+	r.bodyBytes = 0
 	r.Floor = r.Last
 	r.persisted = r.Last
 	r.removedSegments = r.Floor / eventSegmentFrames

@@ -79,7 +79,7 @@ export function permissionMode(id, launchArgs = []) {
 }
 
 function emptyCapabilities() {
-  return { answer: false, steer: 'unsupported', compact: false, nativeAgent: false, piExtensions: false, permissionMode: 'native' };
+  return { answer: false, steer: 'unsupported', compact: false, nativeAgent: false, permissionMode: 'native' };
 }
 
 export function discover(runtime) {
@@ -110,7 +110,6 @@ export async function probe(id, registry = runtimes, { launchArgs = [] } = {}) {
         : id === 'opencode' && semver?.release[0] === '2' && atLeast(semver, '2.2.7') ? 'handshake' : 'unsupported',
       compact: supported && declaration.manualCompaction?.kind === 'supported',
       nativeAgent: supported && Boolean(nativeAgent),
-      piExtensions: supported && id === 'pi',
       permissionMode: supported ? permissionMode(id, launchArgs) : 'native',
     },
   };

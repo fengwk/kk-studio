@@ -99,16 +99,22 @@ function RuntimeRow({ environment, runtime }: RuntimeRowProps) {
           {runtime.version
             ? <Mono className="env-runtime-version">{runtime.version}</Mono>
             : <span className="env-runtime-version">—</span>}
-          <Badge tone={runtime.installed ? 'success' : 'neutral'}>
-            {t(runtime.installed
-              ? 'ai.environment.runtimes.installed'
-              : 'ai.environment.runtimes.notInstalled')}
-          </Badge>
-          <Badge tone={runtime.supported ? 'success' : 'warning'}>
-            {t(runtime.supported
-              ? 'ai.environment.runtimes.supported'
-              : 'ai.environment.runtimes.unsupported')}
-          </Badge>
+          {runtime.probeFailed ? (
+            <Badge tone="warning">{t('ai.environment.runtimes.detectionFailed')}</Badge>
+          ) : (
+            <>
+              <Badge tone={runtime.installed ? 'success' : 'neutral'}>
+                {t(runtime.installed
+                  ? 'ai.environment.runtimes.installed'
+                  : 'ai.environment.runtimes.notInstalled')}
+              </Badge>
+              <Badge tone={runtime.supported ? 'success' : 'warning'}>
+                {t(runtime.supported
+                  ? 'ai.environment.runtimes.supported'
+                  : 'ai.environment.runtimes.unsupported')}
+              </Badge>
+            </>
+          )}
           {runtime.nativeAgent ? (
             <Badge tone="info">{t('ai.environment.runtimes.nativeAgent')}</Badge>
           ) : null}

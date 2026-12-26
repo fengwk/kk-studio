@@ -42,7 +42,7 @@ export function toolFrame(runtime, event, previous = {}) {
     frame.result = ({ success: 'ok', error: 'failed' })[event.result] ?? (['ok', 'failed', 'cancelled'].includes(event.result) ? event.result : 'unknown');
     const blocks = typeof event.content === 'string' ? [{ type: 'text', text: event.content }] : event.content ?? [];
     const text = blocks.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
-    frame.output = { ...clip(text, 16 << 10), bytes: Buffer.byteLength(text), images: blocks.filter(b => b.type === 'image').length, other: blocks.filter(b => !['text', 'image'].includes(b.type)).length };
+    frame.output = { ...clip(text, 16 << 10), bytes: Buffer.byteLength(text), images: blocks.filter(b => b.type === 'image').length };
     if (Number.isSafeInteger(event.exitCode)) frame.exitCode = event.exitCode | 0;
     if (Array.isArray(event.fileChanges)) frame.fileChanges = event.fileChanges.slice(0, 32).map(({ path, kind }) => ({ path, status: kind }));
   }

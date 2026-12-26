@@ -13,7 +13,7 @@ func eventFixture(t *testing.T) (string, *journalRecord) {
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
-	return dir, &journalRecord{Format: 1, Last: 2, Events: [][]byte{[]byte("first"), []byte("second")}, BodyBytes: 11}
+	return dir, &journalRecord{Format: 1, Last: 2, Events: [][]byte{[]byte("first"), []byte("second")}, bodyBytes: 11}
 }
 
 func TestEventRecoveryCrashBoundaries(t *testing.T) {

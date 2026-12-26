@@ -18,7 +18,7 @@ for (const { name, run } of cases) {
   const normalize = (value, key = '') => {
     if (Array.isArray(value)) return value.map(item => normalize(item, key));
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, normalize(v, k)]));
-    if (['startedAt', 'endedAt'].includes(key)) return '2026-01-01T00:00:00.000Z';
+    if (key === 'startedAt') return '2026-01-01T00:00:00.000Z';
     if (key === 'decodeMillis') return 1;
     if (typeof value !== 'string') return value;
     if (key === 'nativeSessionId' || /^[0-9a-f]{8}-[0-9a-f-]{27,}$/iu.test(value)) {
