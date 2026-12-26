@@ -62,7 +62,8 @@ const context = {
     if (!fileCache.has(relativePath)) {
       try {
         fileCache.set(relativePath, readFileSync(path.join(repositoryRoot, relativePath), 'utf8'))
-      } catch {
+      } catch (error) {
+        context.addError(`${relativePath}: failed to read file (${error?.code || error?.message})`)
         fileCache.set(relativePath, '')
       }
     }

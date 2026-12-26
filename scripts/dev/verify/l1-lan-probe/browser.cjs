@@ -1,7 +1,6 @@
 'use strict';
 
 const { readFile, writeFile } = require('node:fs/promises');
-const { chromium } = require('playwright');
 const probeIde = require('./ide.cjs');
 
 const ip = process.env.PROBE_IP;
@@ -213,7 +212,34 @@ async function synthetic(browser, host, expectedSecure) {
   }
 }
 
+const IDE_CHECKS = ['load', 'secureContext', 'openEditSave', 'search', 'terminal', 'refresh', 'webview'];
+
+function collectProbeFailures(evidence) {
+  const failures = [];
+  for (const label of ['bridge', 'localhost']) {
+    const syntheticResult = evidence?.synthetic?.[label];
+    if (!syntheticResult || syntheticResult.error || !syntheticResult.checks) {
+      failures.push(`synthetic ${label}: ${syntheticResult?.error || 'probe did not complete'}`);
+    } else {
+      for (const [name, check] of Object.entries(syntheticResult.checks)) {
+        if (check?.ok !== true) failures.push(`synthetic ${label} ${name}: ${check?.error || check?.status || 'failed'}`);
+      }
+    }
+    const ide = evidence?.ide?.[label];
+    if (!ide || ide.error) {
+      failures.push(`ide ${label}: ${ide?.error || 'probe did not complete'}`);
+      continue;
+    }
+    for (const name of IDE_CHECKS) {
+      if (ide[name]?.ok !== true) failures.push(`ide ${label} ${name}: ${ide[name]?.error || ide[name]?.status || 'not-run'}`);
+    }
+    if (ide.cleanupError) failures.push(`ide ${label} cleanup: ${ide.cleanupError}`);
+  }
+  return failures;
+}
+
 async function main() {
+  const { chromium } = require('playwright');
   const browser = await chromium.launch({
     executablePath: process.env.L1_CHROMIUM,
     args: ['--no-proxy-server', `--host-resolver-rules=MAP localhost ${ip}, EXCLUDE ${ip}, MAP * ~NOTFOUND`],
@@ -227,14 +253,28 @@ async function main() {
       await save();
     }
     for (const [label, host, port] of [['bridge', ip, 8081], ['localhost', 'localhost', 8082]]) {
-      const ide = await probeIde(browser, `http://${host}:${port}/`, reports, label);
-      ide.savedOnDisk = (await readFile(`/work/ide-${label}/workspace/probe.md`, 'utf8')).split(/\r?\n/).includes('L1EditedLine');
-      evidence.ide[label] = ide;
+      try {
+        const ide = await probeIde(browser, `http://${host}:${port}/`, reports, label);
+        ide.savedOnDisk = (await readFile(`/work/ide-${label}/workspace/probe.md`, 'utf8')).split(/\r?\n/).includes('L1EditedLine');
+        evidence.ide[label] = ide;
+      } catch (error) {
+        evidence.ide[label] = { error: error.message };
+      }
       await save();
     }
   } finally {
     await browser.close();
   }
+  await save();
+  const failures = collectProbeFailures(evidence);
+  if (failures.length > 0) {
+    for (const failure of failures) console.error(`probe check failed: ${failure}`);
+    process.exitCode = 1;
+  }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+module.exports = { collectProbeFailures };
+
+if (require.main === module) {
+  main().catch((error) => { console.error(error); process.exitCode = 1; });
+}

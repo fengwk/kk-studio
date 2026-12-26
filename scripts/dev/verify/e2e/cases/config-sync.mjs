@@ -347,13 +347,12 @@ registerCase({
   id: 'config_sync.config_hard_invalid_precheck',
   level: 'L1',
   title: 'Config Sync 个人格式拒绝不支持的类别',
-  docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/environments/plugins；旧 settings 类别和非法 daemonConfig 形状均硬拒绝，不产生配置写入',
+  docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/environments/plugins；未知顶层类别、Environment 未知字段和非法 daemonConfig 形状均硬拒绝，不产生配置写入',
   async run(ctx) {
     const owner = await ctx.createUser()
     const suffix = cid().slice(0, 8)
     const invalidEntries = [
-      { installConfig: { operatingSystem: 'linux', daemon: {} } },
-      { operatingSystem: 'linux', daemonConfig: daemonConfigFixture() },
+      { unknownField: true },
       {},
       { daemonConfig: null },
       { daemonConfig: { proxyUrl: 'https://127.0.0.1:7890' } },
@@ -363,7 +362,7 @@ registerCase({
     assert(Array.isArray(before), 'environment list must be readable')
     const names = invalidEntries.map((_, index) => `e2e-sync-invalid-${suffix}-${index}`)
 
-    const unsupportedCategories = JSON.stringify({ format: USER_FORMAT, settings: { tool: {} } })
+    const unsupportedCategories = JSON.stringify({ format: USER_FORMAT, unknownCategory: {} })
     for (const path of [`${USER_SYNC}/check-import`, `${USER_SYNC}/import`]) {
       await expectHttpError(
         () => owner.call('POST', path, { yaml: unsupportedCategories, allowPartial: true }),

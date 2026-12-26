@@ -290,6 +290,7 @@ export function validateCatalogResponse(response) {
 
   for (const [index, model] of data.entries()) {
     requireObject(model, `catalog result ${index}`)
+    requireCanonical(model.id, UUID_PATTERN, `catalog result ${index}.id`, 'UUID')
     requireText(model.name, `catalog result ${index}.name`)
     requireObject(model.config, `catalog result ${index}.config`)
     if (model.type === 'MODEL') {
@@ -310,7 +311,6 @@ export function validateCatalogResponse(response) {
       throw new BenchmarkError(`catalog result ${index}.type must be MODEL or GROUP`)
     }
     for (const forbidden of [
-      'id',
       'providerId',
       'configJson',
       'capabilitiesJson',
@@ -593,6 +593,7 @@ export function renderReport(summary) {
     `- Services: ${summary.isolation.services.map((service) => `\`${service}\``).join(', ')}.`,
     `- Real Provider: \`${summary.isolation.realProvider}\`; daemon: \`${summary.isolation.daemon}\`.`,
     '- Worker spaces and Group create rows (including warmup and possibly interrupted requests) persist until isolated test database/volume cleanup; the runner does not delete them.',
+    '- When the baseline catalog is empty (the default dev seed), the `catalog` scenario measures the authenticated list query and empty-array serialization, not non-empty model serialization.',
     '',
     '## Failure details',
     '',

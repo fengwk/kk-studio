@@ -501,6 +501,7 @@ test('runs sbom, audit, and image into one report for all', () => {
         assert.equal(existsSync(path.join(reportRoot, 'latest/image/app.json')), true)
         const summaryMarkdown = readFileSync(path.join(reportRoot, 'latest/summary.md'), 'utf8')
         assert.match(summaryMarkdown, /All requested checks completed successfully/)
+        assert.doesNotMatch(summaryMarkdown, /fixable HIGH\/CRITICAL/)
     } finally {
         rmSync(toolchain.root, { recursive: true, force: true })
         rmSync(dockerToolchain.root, { recursive: true, force: true })

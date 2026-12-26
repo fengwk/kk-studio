@@ -67,30 +67,6 @@ function distributedAppARegistration() {
 }
 
 registerCase({
-  id: 'distributed-trusted-relay',
-  title: 'Browser cross-node Relay FILE upload',
-  level: 'L5',
-  requires: ['distributed'],
-  docs: '经 App A 的 /ws/client 向当前 READY 的 Daemon B 授权并上传 FILE；强制 P2P answer 失败后由 Relay 承载，验证一次 file-grant、一次 FILE OPEN 和 Temp 回执。',
-  async run(ctx) {
-    assertDistributedContext(ctx)
-    const a = readDistributedReadyLease(ENV_A_ID)
-    const b = readDistributedReadyLease(ENV_B_ID)
-    assert(a && b && a.owner !== b.owner, 'expected distinct READY owners for daemon-a and daemon-b')
-    const chatSpaceId = await createRelaySpace(ctx)
-    const relay = await runDistributedRtcBrowserProbe({
-      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, chatSpaceId, mode: 'fallback',
-    })
-    assertGrantedBrowserUpload(relay.measured)
-    assertBrowserReceipt(chatSpaceId, relay.measured, ENV_B_ID)
-    assert(relay.target.daemonInstanceId === b.daemonInstanceId, 'FILE grant must use the current Daemon B instance')
-    assert(relay.route === 'Relay' && relay.answerFailures === 1 && relay.records === 0,
-      'failed P2P answer must carry the FILE upload over Relay without DataChannel records')
-    ctx.writeArtifact('relay.json', JSON.stringify(relay, null, 2))
-  },
-})
-
-registerCase({
   id: 'distributed.z0_browser_daemon_rtc',
   title: 'Chromium DataChannel and relay uploads to Daemon B',
   level: 'L5',
@@ -282,7 +258,7 @@ async function waitForEnvironmentReady(callNode, node, envId, maxAttempts = 60) 
  * 确定性地将 distributed-c 路由放到指定目标节点（缺省为 'a'）。
  * 若当前持有者为对端节点，通过优雅停止（drain）对端节点立即主动释放路由租约，
  * 引导 daemon-ingress 将 daemon-c 重连至目标节点，随后重启对端节点；
- * 全程利用产品自身优雅排空，避免异节点准入等待约 60s 路由宽限期。
+ * 全程利用产品自身优雅排空，避免异节点准入等待约 60s 路由宽限期；查询失败或超时未收敛时抛错。
  */
 export async function ensureDistributedCRouteOwner(ctx, targetNode = 'a') {
   const otherNode = targetNode === 'a' ? 'b' : 'a'
@@ -295,8 +271,10 @@ export async function ensureDistributedCRouteOwner(ctx, targetNode = 'a') {
   await waitForEnvironmentReady(ctx.callNode, 'a', ENV_A_ID, 60)
   await waitForEnvironmentReady(ctx.callNode, 'b', ENV_B_ID, 60)
 
+  let lastOwners = null
   for (let attempt = 0; attempt < 30; attempt++) {
-    const { envCOwner, statusC } = queryDistributedEnvironmentOwners()
+    lastOwners = queryDistributedEnvironmentOwners()
+    const { envCOwner, statusC } = lastOwners
     if (envCOwner === targetNode && statusC === 'READY') {
       return targetNode
     }
@@ -314,7 +292,7 @@ export async function ensureDistributedCRouteOwner(ctx, targetNode = 'a') {
     }
     await sleep(500)
   }
-  return targetNode
+  throw new Error(`distributed-c did not become READY on ${targetNode}: ${JSON.stringify(lastOwners)}`)
 }
 
 registerCase({
@@ -1058,9 +1036,7 @@ registerCase({
   docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；工具进入 RUNNING 后优雅停止持有节点（SIGTERM）；验证对端节点重新挂接并在 attempt=1 下交付 SUCCEEDED，全程无 UNKNOWN，unconfirmedExecutions 最终为空',
   async run(ctx) {
     assertDistributedContext(ctx)
-    await ensureDistributedCRouteOwner(ctx, 'a')
-    const { envCOwner } = queryDistributedEnvironmentOwners()
-    const ownerNode = envCOwner || 'a'
+    const ownerNode = await ensureDistributedCRouteOwner(ctx, 'a')
     const takeoverNode = ownerNode === 'a' ? 'b' : 'a'
 
     const suffix = randomUUID().slice(0, 8)
@@ -1192,9 +1168,7 @@ registerCase({
   docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；工具进入 RUNNING 后强杀持有节点（SIGKILL）；验证租约超时后对端节点接管并交付 SUCCEEDED，被杀节点的 TOOL 退出事实保持未确认留在 unconfirmedExecutions 中',
   async run(ctx) {
     assertDistributedContext(ctx)
-    await ensureDistributedCRouteOwner(ctx, 'a')
-    const { envCOwner } = queryDistributedEnvironmentOwners()
-    const ownerNode = envCOwner || 'a'
+    const ownerNode = await ensureDistributedCRouteOwner(ctx, 'a')
     const takeoverNode = ownerNode === 'a' ? 'b' : 'a'
 
     const suffix = randomUUID().slice(0, 8)
@@ -1323,9 +1297,7 @@ registerCase({
   docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；确认 TOOL 与 REMOTE 退出事实均已登记且 REMOTE 未确认后，SIGKILL 并重启 daemon-c（丢失内存 journal）；验证 RECOVER_NOT_FOUND 使工具收敛为 UNKNOWN，REMOTE 事实保持 UNCONFIRMED 且 Thread 为 EXIT_PENDING',
   async run(ctx) {
     assertDistributedContext(ctx)
-    await ensureDistributedCRouteOwner(ctx, 'a')
-    const { envCOwner } = queryDistributedEnvironmentOwners()
-    const ownerNode = envCOwner || 'a'
+    const ownerNode = await ensureDistributedCRouteOwner(ctx, 'a')
 
     const suffix = randomUUID().slice(0, 8)
     let harness = null

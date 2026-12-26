@@ -77,5 +77,6 @@ container_created=true
   docker network inspect --format 'driver={{.Driver}} internal={{.Internal}}' "$name"
   docker inspect --format 'ports={{json .HostConfig.PortBindings}} dns={{json .HostConfig.Dns}}' "$name"
 } > "$tmp/reports/isolation.txt"
-docker start -a "$name"
-exit "$(docker inspect --format '{{.State.ExitCode}}' "$name")"
+rc=0
+docker start -a "$name" || rc=$?
+exit "$rc"

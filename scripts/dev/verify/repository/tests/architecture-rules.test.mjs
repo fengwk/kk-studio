@@ -781,3 +781,55 @@ class ChatSpaceWrites {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('repository check turns file read failures into named check errors and exit 1', () => {
+  // A directory at a required Java source path fails readFileSync with EISDIR on every user.
+  const relativePath = 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ManualCompactionControl.java'
+  const root = createRoot({})
+  try {
+    mkdirSync(path.join(root, relativePath), { recursive: true })
+    const result = spawnSync(process.execPath, [CHECK_SCRIPT, '--root', root], { encoding: 'utf8' })
+    assert.equal(result.status, 1, result.stdout)
+    assert.ok(
+      result.stderr.includes(`${relativePath}: failed to read file`),
+      result.stderr,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('architecture exemptions that never matched a real import no longer bypass gates', () => {
+  // Retired entries must reject imports they used to let through.
+  const root = createRoot({
+    'server/apps/ide/src/main/java/example/DriverRegistryProbe.java': `package example;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+class DriverRegistryProbe {}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java': `package fun.fengwk.kkstudio.platform.catalog.model;
+import fun.fengwk.kkstudio.harness.spi.store.ThreadStore;
+class GroupCooldownRepository {}
+`,
+    'server/web/src/main/java/example/ImageTierProbe.java': `package example;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+class ImageTierProbe {}
+`,
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.ok(
+      messages.some((message) => message.includes('DriverRegistryProbe.java') && message.includes('runtime internals')),
+      JSON.stringify(messages),
+    )
+    assert.ok(
+      messages.some((message) => message.includes('GroupCooldownRepository.java') && message.includes('harness.spi.store')),
+      JSON.stringify(messages),
+    )
+    assert.ok(
+      messages.some((message) => message.includes('ImageTierProbe.java') && message.includes('web must use only declared Harness boundaries')),
+      JSON.stringify(messages),
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

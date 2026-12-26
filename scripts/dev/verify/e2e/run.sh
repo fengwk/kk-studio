@@ -80,9 +80,9 @@ Env:
   E2E_WORK_DIR=...        # default: $REPO_ROOT/runtime/e2e
   E2E_REPORT_ROOT=...     # use a dedicated directory for results-only (default: $REPO_ROOT/reports/e2e)
   DAEMON_ENV_ROOT=...     # optional tool-case work directory; default: $E2E_WORK_DIR/environment
-  DAEMON_ENV_NAME=tool-e2e  # card name passed as --daemon-env to the matrix
-  DAEMON_ENVIRONMENT_NAME=...  # card selector for the started Daemon; default: $DAEMON_ENV_NAME
-  DAEMON_ENVIRONMENT_ID=...    # card UUID selector; wins over DAEMON_ENVIRONMENT_NAME
+  DAEMON_ENV_NAME=...          # card name for cases and READY wait (default: DEFAULT_DAEMON_ENV_NAME in lib/fixtures.mjs)
+  DAEMON_ENVIRONMENT_ID=...    # card UUID that start_daemon binds and starts (default: 11111111-1111-1111-1111-111111111111)
+                               # Not derived from DAEMON_ENV_NAME: when run.sh starts a host Daemon, both must point to the same card
 EOF
 }
 
@@ -321,12 +321,13 @@ if [ "$WITH_UI" = "true" ] && { [ ${#ONLY_ARGS[@]} -eq 0 ] || [ ${#UI_ONLY_ARGS[
     --base-url "$FRONTEND_URL"
     --backend-url "$BACKEND_URL"
     --report-dir "$LATEST_DIR"
+    --daemon-env "$DAEMON_ENV_NAME"
   )
   if [ "$REAL" = "true" ]; then
     UI_ARGS+=(--real "${REAL_MODEL_ARGS[@]}")
   fi
   if [ "$WITH_TOOLS" = "true" ]; then
-    UI_ARGS+=(--with-tools --daemon-env "$DAEMON_ENV_NAME")
+    UI_ARGS+=(--with-tools)
   fi
   UI_ARGS+=("${RESULTS_ARGS[@]}" "${UI_ONLY_ARGS[@]}")
   node "$SCRIPT_DIR/ui-smoke.mjs" "${UI_ARGS[@]}"

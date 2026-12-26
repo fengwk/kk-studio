@@ -24,6 +24,7 @@ import {
   summarizeThreadHistory,
   resolveRealModel,
   requireSharedRealModel,
+  runRealReasoningLevelsSmoke,
 } from '../cases/real.mjs'
 
 test('八个指定 real case 正确注册到 case registry', () => {
@@ -1041,4 +1042,90 @@ test('E2E_BUILTIN_MODEL 只接受已声明的四个 idSuffix，缺省为 minimax
       `invalid value must be rejected: ${invalid}`,
     )
   }
+})
+
+function reasoningMockCtx(correctAnswer) {
+  const modelId = '00000000-0000-4000-8000-00000000a001'
+  const envId = '00000000-0000-4000-8000-000000001001'
+  const agentId = '00000000-0000-4000-8000-000000002001'
+  const spaceId = '00000000-0000-4000-8000-000000003001'
+  const sessionId = '00000000-0000-4000-8000-000000004001'
+  const threadId = '00000000-0000-4000-8000-000000005001'
+  const entryId = '00000000-0000-4000-8000-000000006001'
+  const commandId = '00000000-0000-4000-8000-000000007001'
+  let marker = null
+  const usage = {
+    inputTokens: 100,
+    outputTokens: 60,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    cacheWriteByTtl: null,
+    reasoningTokens: null,
+    providerTotalTokens: null,
+  }
+  const snapshot = () => ({
+    thread: {
+      threadId,
+      sessionId,
+      headEntryId: entryId,
+      parentThreadId: null,
+      rootThreadId: threadId,
+      yoloEnabled: false,
+      name: 'reasoning',
+      nextCommandSequence: '2',
+      version: '1',
+      executionControl: 'RUNNABLE',
+      status: 'IDLE',
+    },
+    activeAssistantOutput: null,
+    queuedCommands: [],
+    toolInvocations: [],
+    entries: [{
+      entryId,
+      entryType: 'MESSAGE',
+      payload: {
+        message: {
+          role: 'ASSISTANT',
+          contents: [{ type: 'text', text: `${correctAnswer} ${marker ?? ''}` }],
+        },
+        assistantMetadata: { usage },
+      },
+    }],
+  })
+  const handle = async (method, requestPath, body) => {
+    if (requestPath === '/api/platform/providers') {
+      return { status: 200, json: [{ name: 'minimax-anthropic', providerType: 'anthropic', baseUrl: 'https://provider.invalid', credential: { configured: true } }] }
+    }
+    if (requestPath === '/api/platform/models') {
+      return { status: 200, json: [{ id: modelId, name: 'MiniMax-M3', config: { variants: [{ id: 'off' }] } }] }
+    }
+    if (method === 'POST' && requestPath === '/api/platform/agents') {
+      return { status: 200, json: { id: agentId, name: body.name, version: '0' } }
+    }
+    if (requestPath === '/api/platform/environments') {
+      return { status: 200, json: [{ id: envId, name: 'env', ready: true, status: 'READY', statusExpiresAt: null }] }
+    }
+    if (method === 'POST' && requestPath.endsWith('/sessions')) {
+      marker = body.contents[0].text.match(/REASON-\S+/)[0]
+      return { status: 200, json: { sessionId, threadId, initialCommandId: commandId, treeVersion: '1' } }
+    }
+    if (requestPath === '/api/platform/agents') return { status: 200, json: [] }
+    if (requestPath === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
+    if (method === 'GET' && requestPath.includes('/tree')) return { status: 200, json: { treeVersion: '1', groups: [], sessions: [] } }
+    if (method === 'GET' && requestPath.startsWith('/api/harness/threads/')) return { status: 200, json: snapshot() }
+    return { status: 200, json: {} }
+  }
+  return {
+    async call(method, requestPath, body) { return handle(method, requestPath, body) },
+    async request(requestPath, { method = 'GET', body } = {}) { return handle(method, requestPath, body) },
+    async createSpace() { return spaceId },
+    writeArtifact() {},
+  }
+}
+
+test('reasoning levels smoke verifies each variant reply has the correct answer', { timeout: 20_000 }, async () => {
+  // A reply with the marker but the wrong arithmetic product must fail the level.
+  const def = { ...MINIMAX_ANTHROPIC_M3, variant: 'off', variants: ['off'] }
+  await runRealReasoningLevelsSmoke(reasoningMockCtx('899'), def)
+  await assert.rejects(runRealReasoningLevelsSmoke(reasoningMockCtx('42'), def), /899/)
 })

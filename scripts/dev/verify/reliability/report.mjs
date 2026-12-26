@@ -8,6 +8,7 @@ import {
   WRITE_PROOF,
   WRITE_PROOF_MARKER,
   WRITE_PROOF_META,
+  WRITE_PROOF_PATH,
   sha256,
 } from './matrix.mjs'
 import { aggregateUsage, summarizeString } from './policy.mjs'
@@ -138,7 +139,7 @@ export function writeSummaryAndReport({
       toolNames: [...TOOL_NAMES],
       systemPrompt: systemPromptMeta,
       writeProof: {
-        path: '.reliability-write-proof.txt',
+        path: WRITE_PROOF_PATH,
         byteLength: WRITE_PROOF_META.byteLength,
         sha256: WRITE_PROOF_META.sha256,
       },
@@ -188,7 +189,7 @@ export function writeSummaryAndReport({
     '- Reports are redacted and exclude credentials, Provider endpoints, container environment, and the full write-proof payload.',
   )
   lines.push(
-    `- Repair write proof: \`.reliability-write-proof.txt\`, ${WRITE_PROOF_META.byteLength} bytes, SHA-256 \`${WRITE_PROOF_META.sha256}\`.`,
+    `- Repair write proof: \`${WRITE_PROOF_PATH}\`, ${WRITE_PROOF_META.byteLength} bytes, SHA-256 \`${WRITE_PROOF_META.sha256}\.`,
   )
   lines.push('')
   lines.push('## Matrix')

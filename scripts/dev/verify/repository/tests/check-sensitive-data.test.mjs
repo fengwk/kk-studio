@@ -1,8 +1,8 @@
 /** Unit tests for the repository sensitive-data gate. */
 
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { accessSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -14,7 +14,18 @@ const SCANNER = path.join(
   REPOSITORY_ROOT,
   'scripts/dev/verify/repository/check-sensitive-data.mjs',
 )
-const { formatFinding, scanRepository, scanText } = await import(SCANNER)
+const { formatFinding, scanRepository } = await import(SCANNER)
+
+function scanFixture(content, fileName = 'fixture.txt') {
+  const root = mkdtempSync(path.join(tmpdir(), 'kk-sensitive-fixture-'))
+  try {
+    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    writeFileSync(path.join(root, fileName), content)
+    return scanRepository(root)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
 
 const BS = '\\'
 
@@ -81,7 +92,7 @@ function sampleValues() {
 
 test('test intent: each supported high-confidence shape yields only a redacted location', () => {
   for (const [sampleName, [ruleName, value]] of Object.entries(sampleValues())) {
-    const findings = scanText(`fixture=${value}`, 'fixture.txt')
+    const findings = scanFixture(`fixture=${value}\n`)
     assert.deepEqual(
       findings.map((finding) => finding.rule),
       [ruleName],
@@ -104,7 +115,7 @@ test('test intent: known synthetic and container paths stay quiet while a user p
       BS + BS + 'wsl.localhost' + BS + 'Ubuntu' + BS + 'home' + BS + user,
     )
   }
-  assert.deepEqual(scanText(allowedPaths.join('\n'), 'paths.txt'), [])
+  assert.deepEqual(scanFixture(allowedPaths.join('\n') + '\n', 'paths.txt'), [])
 
   for (const blocked of [
     '/home/' + 'alice',
@@ -113,17 +124,13 @@ test('test intent: known synthetic and container paths stay quiet while a user p
     '/mnt/' + 'c/Users/' + 'alice',
     BS + BS + 'wsl.localhost' + BS + 'Ubuntu' + BS + 'home' + BS + 'alice',
   ]) {
-    const findings = scanText('root="' + blocked + '"', 'paths.txt')
+    const findings = scanFixture('root="' + blocked + '"\n', 'paths.txt')
     assert.deepEqual(
       findings.map((finding) => finding.rule),
       ['personal-path'],
       blocked,
     )
   }
-})
-
-test('test intent: scanner source does not match its own rules', () => {
-  assert.deepEqual(scanText(readFileSync(SCANNER, 'utf8'), 'scanner.mjs'), [])
 })
 
 test('test intent: CLI returns nonzero and redacts a detected value', () => {

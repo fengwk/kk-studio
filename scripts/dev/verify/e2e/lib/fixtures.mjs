@@ -2,6 +2,9 @@
 
 import { assert, assertExactFields, HttpError } from './http.mjs'
 
+/** 单实例 E2E 默认目标 Environment 卡片名（与 e2e seed 的 tool-e2e 卡片对应）。 */
+export const DEFAULT_DAEMON_ENV_NAME = 'tool-e2e'
+
 /** 卡片 Daemon 配置，供 API 往返断言。 */
 export function daemonConfigFixture(overrides = {}) {
   return {
@@ -42,16 +45,10 @@ export const OFFLINE_ENVIRONMENT_FIELDS = [
 ]
 
 /** 校验卡片配置的已知字段形状。 */
-export function assertDaemonConfig(config, { exact = true } = {}) {
+export function assertDaemonConfig(config) {
   assert(config && typeof config === 'object' && !Array.isArray(config), `daemonConfig must be an object: ${JSON.stringify(config)}`)
-  const fields = ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent']
-  if (exact) {
-    assertExactFields(config, fields, 'daemonConfig')
-    assert(config.localAgent?.maxConcurrentSessions === 4, 'localAgent must default to four sessions')
-  } else {
-    const unknown = Object.keys(config).filter((key) => !fields.includes(key))
-    assert(unknown.length === 0, `daemonConfig has unknown fields: ${JSON.stringify(unknown)}`)
-  }
+  assertExactFields(config, ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent'], 'daemonConfig')
+  assert(config.localAgent?.maxConcurrentSessions === 4, 'localAgent must default to four sessions')
   assert(
     config.bashExecutable === '/bin/bash',
     `bashExecutable must round-trip: ${config.bashExecutable}`,
@@ -128,10 +125,6 @@ export function baseModelConfig(overrides = {}) {
     variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
     ...rest,
   }
-}
-
-export function clone(value) {
-  return JSON.parse(JSON.stringify(value))
 }
 
 /** Pi 基础快照与 E2E 种子的 variant 预期均必须覆盖完整目录。 */

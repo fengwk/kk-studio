@@ -5,7 +5,8 @@
  * - 登录：通过登录表单使用 runner 种入的管理员账号登录（绝不打印密码）
  * - 工作区：配置离线 mock Provider，以显式 Agent/Environment 创建空 Session 并在浏览器发送首条消息
  * - 目录与窗格：校验显式创建的 Session 可在目录打开、首次发送后标题保留
- * - 设置往返：打开设置路由（含环境动作契约校验）并返回工作区
+ * - 设置往返与环境页：打开设置路由返回工作区，并校验 Environments 管理动作契约
+ * - Composer 矩阵：runComposerMatrix 覆盖的输入与交互契约（含 ChatSpace 契约矩阵）
  * - 截图/结果写入 --report-dir（通常是 reports/e2e/<runId>）
  *
  *   node scripts/dev/verify/e2e/ui-smoke.mjs --base-url http://127.0.0.1:5173 --report-dir reports/e2e/<run>
@@ -24,7 +25,7 @@ import { runG2a } from './ui/g2a.mjs'
 import { MINIMAX_ANTHROPIC_M3, resolveRealModelSelection } from './lib/real-models.mjs'
 import { createDurationTimer } from './lib/time.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
-import { baseModelConfig, encodePathTail } from './lib/fixtures.mjs'
+import { DEFAULT_DAEMON_ENV_NAME, baseModelConfig, encodePathTail } from './lib/fixtures.mjs'
 import {
   archiveChatSpace,
   createChatSpace,
@@ -51,7 +52,7 @@ export function parseArgs(argv) {
     baseUrl: process.env.FRONTEND_URL || 'http://127.0.0.1:5173',
     backendUrl: process.env.BACKEND_URL || 'http://127.0.0.1:18081',
     reportDir: path.join(REPO_ROOT, 'reports/e2e/ui-standalone'),
-    daemonEnv: process.env.DAEMON_ENV_NAME || 'e2e-local',
+    daemonEnv: process.env.DAEMON_ENV_NAME || DEFAULT_DAEMON_ENV_NAME,
     real: false,
     withTools: false,
     only: [],
@@ -305,8 +306,29 @@ async function getSpaceTree(apiCtx, spaceId) {
   return getChatSpaceTree(apiCtx, spaceId)
 }
 
-async function deleteUiChatSpaceSession(apiCtx, spaceId, sessionId) {
-  await deleteChatSpaceSession(apiCtx, spaceId, sessionId)
+/** Run cleanup steps after a UI case: report every failure without replacing a body failure. */
+export async function runWithCleanup(body, cleanupSteps) {
+  let bodyError = null
+  try {
+    return await body()
+  } catch (error) {
+    bodyError = error
+    throw error
+  } finally {
+    const cleanupErrors = []
+    for (const step of cleanupSteps) {
+      try {
+        await step()
+      } catch (error) {
+        cleanupErrors.push(error)
+      }
+    }
+    if (cleanupErrors.length > 0) {
+      const detail = cleanupErrors.map((error) => error?.message || String(error)).join(' | ')
+      console.error(`UI cleanup failed: ${detail}`)
+      if (!bodyError) throw new AggregateError(cleanupErrors, `UI cleanup failed: ${detail}`)
+    }
+  }
 }
 
 function findSessionInTree(sessions, titleQuery) {
@@ -552,7 +574,7 @@ async function main(argv) {
       let createdSessionId = null
 
       await mock.start()
-      try {
+      await runWithCleanup(async () => {
         const providerCreateRes = await apiJson(args.backendUrl, 'POST', '/api/platform/providers', {
           name: tempProviderName,
           description: 'Local offline mock provider for ChatSpace UI smoke.',
@@ -697,16 +719,14 @@ async function main(argv) {
         await shot(caseArt, 'chat-space-returned')
 
         expectNoFatal(pageErrors, consoleErrors)
-      } finally {
-        if (spaceId && createdSessionId) {
-          await deleteUiChatSpaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
-        }
-        if (spaceId) await archiveChatSpace(apiCtx, spaceId).catch(() => undefined)
-        await apiDeleteByName(args.backendUrl, 'agents', tempAgentName).catch(() => undefined)
-        await apiDeleteByName(args.backendUrl, 'models', tempModelName).catch(() => undefined)
-        await apiDeleteByName(args.backendUrl, 'providers', tempProviderName).catch(() => undefined)
-        await mock.close()
-      }
+      }, [
+        () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
+        () => (spaceId ? archiveChatSpace(apiCtx, spaceId) : undefined),
+        () => apiDeleteByName(args.backendUrl, 'agents', tempAgentName),
+        () => apiDeleteByName(args.backendUrl, 'models', tempModelName),
+        () => apiDeleteByName(args.backendUrl, 'providers', tempProviderName),
+        () => mock.close(),
+      ])
     },
   )
 
@@ -777,7 +797,7 @@ async function main(argv) {
       )
       let spaceId = null
       let createdSessionId = null
-      try {
+      await runWithCleanup(async () => {
         await goto('/')
         await signInViaForm()
         const placement = await resolveSessionPlacement(apiCtx)
@@ -814,13 +834,11 @@ async function main(argv) {
         assert(createdSession?.id === emptySession.sessionId,
           `created Session missing from ChatSpace directory: ${JSON.stringify(tree)}`)
         expectNoFatal(pageErrors, consoleErrors)
-      } finally {
-        if (spaceId && createdSessionId) {
-          await deleteUiChatSpaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
-        }
-        if (spaceId) await archiveChatSpace(apiCtx, spaceId).catch(() => undefined)
-        await apiDeleteByName(args.backendUrl, 'agents', realAgentName).catch(() => undefined)
-      }
+      }, [
+        () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
+        () => (spaceId ? archiveChatSpace(apiCtx, spaceId) : undefined),
+        () => apiDeleteByName(args.backendUrl, 'agents', realAgentName),
+      ])
     })
   }
 

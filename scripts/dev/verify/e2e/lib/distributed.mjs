@@ -27,64 +27,55 @@ export function readDistributedReadyLease(environmentId) {
 
 /**
  * 查询分布式 PostgreSQL 中各 Environment 的 owner 与状态。
- * 返回各节点的实例 ID 映射以及各环境当前的持有节点（'a'|'b'|null）。
+ * 返回各节点的实例 ID 映射以及各环境当前的持有节点（'a'|'b'|null）；查询失败直接抛出。
  */
 export function queryDistributedEnvironmentOwners(options = {}) {
   const exec = options.exec || execFileSync
-  try {
-    const output = exec(
-      'docker',
-      [
-        'exec',
-        'z0-distributed-stack-postgres-1',
-        'psql',
-        '-U',
-        'kk_studio',
-        '-d',
-        'kk_studio_distributed',
-        '-t',
-        '-A',
-        '-c',
-        'select environment_id, cluster_node_id, status from environment_connection;',
-      ],
-      { encoding: 'utf8', timeout: options.timeout || 10_000 },
-    )
+  const output = exec(
+    'docker',
+    [
+      'exec',
+      'z0-distributed-stack-postgres-1',
+      'psql',
+      '-U',
+      'kk_studio',
+      '-d',
+      'kk_studio_distributed',
+      '-t',
+      '-A',
+      '-c',
+      'select environment_id, cluster_node_id, status from environment_connection;',
+    ],
+    { encoding: 'utf8', timeout: options.timeout || 10_000 },
+  )
 
-    const rows = output
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => {
-        const [envId, ownerNodeId, status] = line.split('|')
-        return { envId, ownerNodeId, status }
-      })
+  const rows = output
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [envId, ownerNodeId, status] = line.split('|')
+      return { envId, ownerNodeId, status }
+    })
 
-    const envA = rows.find((r) => r.envId === ENV_A_ID)
-    const envB = rows.find((r) => r.envId === ENV_B_ID)
-    const envC = rows.find((r) => r.envId === ENV_C_ID)
+  const envA = rows.find((r) => r.envId === ENV_A_ID)
+  const envB = rows.find((r) => r.envId === ENV_B_ID)
+  const envC = rows.find((r) => r.envId === ENV_C_ID)
 
-    const nodeAInstanceId = envA?.ownerNodeId || null
-    const nodeBInstanceId = envB?.ownerNodeId || null
+  const nodeAInstanceId = envA?.ownerNodeId || null
+  const nodeBInstanceId = envB?.ownerNodeId || null
 
-    let envCOwner = null
-    if (envC?.ownerNodeId && envC.status === 'READY') {
-      if (nodeAInstanceId && envC.ownerNodeId === nodeAInstanceId) envCOwner = 'a'
-      else if (nodeBInstanceId && envC.ownerNodeId === nodeBInstanceId) envCOwner = 'b'
-    }
+  let envCOwner = null
+  if (envC?.ownerNodeId && envC.status === 'READY') {
+    if (nodeAInstanceId && envC.ownerNodeId === nodeAInstanceId) envCOwner = 'a'
+    else if (nodeBInstanceId && envC.ownerNodeId === nodeBInstanceId) envCOwner = 'b'
+  }
 
-    return {
-      nodeAInstanceId,
-      nodeBInstanceId,
-      envCOwner,
-      statusC: envC?.status || null,
-    }
-  } catch {
-    return {
-      nodeAInstanceId: null,
-      nodeBInstanceId: null,
-      envCOwner: null,
-      statusC: null,
-    }
+  return {
+    nodeAInstanceId,
+    nodeBInstanceId,
+    envCOwner,
+    statusC: envC?.status || null,
   }
 }
 

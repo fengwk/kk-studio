@@ -220,10 +220,10 @@ EOF
                 success_note="The requested dependency audit checks completed successfully. npm audit reported no findings at the low threshold for the frontend and LocalAgent bridge, and Dependency-Check JSON contains zero non-suppressed vulnerabilities."
                 ;;
             image)
-                success_note="The requested image checks completed successfully. Both image functional smokes passed, and each Trivy report contains zero fixable HIGH/CRITICAL vulnerabilities."
+                success_note="The requested image checks completed successfully. Both image functional smokes passed, and each Trivy report contains zero HIGH/CRITICAL vulnerabilities."
                 ;;
             all)
-                success_note="All requested checks completed successfully. The generated SBOMs are valid, frontend/LocalAgent bridge npm audits and Maven Dependency-Check contain zero non-suppressed vulnerabilities, both image functional smokes passed, and each Trivy image report contains zero fixable HIGH/CRITICAL vulnerabilities."
+                success_note="All requested checks completed successfully. The generated SBOMs are valid, frontend/LocalAgent bridge npm audits and Maven Dependency-Check contain zero non-suppressed vulnerabilities, both image functional smokes passed, and each Trivy image report contains zero HIGH/CRITICAL vulnerabilities."
                 ;;
             *)
                 success_note="All requested checks completed successfully."

@@ -44,9 +44,11 @@ for port in 8080 8081 8082; do
   done
 done
 ss -H -lntu '( sport = :8080 or sport = :8081 or sport = :8082 or sport = :8083 )' >> reports/isolation.txt
-node /work/browser.cjs
+browser_rc=0
+node /work/browser.cjs || browser_rc=$?
 stop
 # The final host-side check also removes the network namespace and its processes.
 ss -H -lntu '( sport = :8080 or sport = :8081 or sport = :8082 or sport = :8083 )' > reports/remaining-listeners.txt
-[[ ! -s reports/remaining-listeners.txt ]]
 trap - EXIT
+if (( browser_rc != 0 )); then exit "$browser_rc"; fi
+[[ ! -s reports/remaining-listeners.txt ]]

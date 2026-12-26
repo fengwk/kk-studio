@@ -6,9 +6,13 @@ import test from 'node:test'
 
 import {
   ALLOWED_DISTRIBUTED_COMMANDS,
+  ENV_A_ID,
+  ENV_B_ID,
+  ENV_C_ID,
   createBaseUrls,
   createNodeCall,
   copyDistributedAppLogs,
+  queryDistributedEnvironmentOwners,
   runDistributedCommand,
 } from '../lib/distributed.mjs'
 import { redactSecrets } from '../lib/redact.mjs'
@@ -519,4 +523,36 @@ test('runDistributedCommand whitelist is strictly fixed and ignores any options.
     /is not allowed, expected one of/,
   )
   assert.equal(invocations.length, 0, 'overriding allowedCommands must be strictly ignored')
+})
+
+test('queryDistributedEnvironmentOwners propagates query failures and parses owner rows', () => {
+  // Database query errors must not be disguised as an unowned Environment C.
+  assert.throws(
+    () => queryDistributedEnvironmentOwners({ exec() { throw new Error('psql unavailable') } }),
+    /psql unavailable/,
+  )
+  const output = [
+    `${ENV_A_ID}|node-a|READY`,
+    `${ENV_B_ID}|node-b|READY`,
+    `${ENV_C_ID}|node-b|READY`,
+  ].join('\n')
+  assert.deepEqual(queryDistributedEnvironmentOwners({ exec: () => output }), {
+    nodeAInstanceId: 'node-a',
+    nodeBInstanceId: 'node-b',
+    envCOwner: 'b',
+    statusC: 'READY',
+  })
+  const unowned = queryDistributedEnvironmentOwners({ exec: () => `${ENV_A_ID}|node-a|READY` })
+  assert.equal(unowned.envCOwner, null)
+  assert.equal(unowned.statusC, null)
+})
+
+test('distributed Environment C owner callers never fall back to node a or return on timeout', () => {
+  // Polling tolerates only an unassigned route and fails loudly on timeout or query error.
+  const source = readFileSync(path.join(REPO_ROOT, 'scripts/dev/verify/e2e/cases/distributed.mjs'), 'utf8')
+  assert.equal(source.includes("envCOwner || 'a'"), false)
+  const start = source.indexOf('export async function ensureDistributedCRouteOwner')
+  const end = source.indexOf('\nregisterCase({', start)
+  const ownerBlock = source.slice(start, end)
+  assert.match(ownerBlock, /throw new Error/)
 })

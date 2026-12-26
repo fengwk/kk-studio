@@ -29,7 +29,8 @@ FRONTEND_PORT=${FRONTEND_PORT:-5173}
 BACKEND_URL=${BACKEND_URL:-"http://$BACKEND_HOST:$BACKEND_PORT"}
 FRONTEND_URL=${FRONTEND_URL:-"http://$FRONTEND_HOST:$FRONTEND_PORT"}
 SPRING_PROFILE=${SPRING_PROFILES_ACTIVE:-e2e}
-DAEMON_ENV_NAME=${DAEMON_ENV_NAME:-tool-e2e}
+# DAEMON_ENV_NAME is the card name for cases and READY wait; start_daemon binds/starts card DAEMON_ENVIRONMENT_ID.
+DAEMON_ENV_NAME=${DAEMON_ENV_NAME:-$(node --input-type=module -e "import { DEFAULT_DAEMON_ENV_NAME } from 'file://$SCRIPT_DIR/lib/fixtures.mjs'; process.stdout.write(DEFAULT_DAEMON_ENV_NAME)")}
 DAEMON_ENV_ROOT=${DAEMON_ENV_ROOT:-"$WORK_DIR/environment"}
 # Each E2E run owns its HOME and native card store; cards are direct UUID children of CARD_ROOT.
 DAEMON_CARD_HOME=${DAEMON_CARD_HOME:-"$WORK_DIR/daemon-home-${STACK_PROJECT##*-}"}

@@ -146,8 +146,8 @@ export class DockerCaseHarness {
     }
   }
 
-  async runTargetTest(testCase, { timeoutMs = 5 * 60 * 1000 } = {}) {
-    return this.#compose(testCase, ['npm', ...testCase.targetTestArgs], { timeoutMs })
+  async runTargetTest(testCase) {
+    return this.#compose(testCase, ['npm', ...testCase.targetTestArgs], { timeoutMs: 5 * 60 * 1000 })
   }
 
   async gitStatus(testCase) {
@@ -198,7 +198,7 @@ export class DockerCaseHarness {
 export async function runCommand(
   command,
   args,
-  { cwd, input, timeoutMs = 120_000, outputLimit = COMMAND_OUTPUT_LIMIT, env = process.env } = {},
+  { cwd, input, timeoutMs = 120_000, env = process.env } = {},
 ) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -222,11 +222,11 @@ export async function runCommand(
       reject(error)
     })
     child.stdout.on('data', (chunk) => {
-      if (stdoutBytes < outputLimit) stdout.push(chunk.subarray(0, outputLimit - stdoutBytes))
+      if (stdoutBytes < COMMAND_OUTPUT_LIMIT) stdout.push(chunk.subarray(0, COMMAND_OUTPUT_LIMIT - stdoutBytes))
       stdoutBytes += chunk.length
     })
     child.stderr.on('data', (chunk) => {
-      if (stderrBytes < outputLimit) stderr.push(chunk.subarray(0, outputLimit - stderrBytes))
+      if (stderrBytes < COMMAND_OUTPUT_LIMIT) stderr.push(chunk.subarray(0, COMMAND_OUTPUT_LIMIT - stderrBytes))
       stderrBytes += chunk.length
     })
     child.on('close', (code, signal) => {
@@ -239,7 +239,7 @@ export async function runCommand(
         stderr: Buffer.concat(stderr).toString('utf8'),
         stdoutBytes,
         stderrBytes,
-        outputTruncated: stdoutBytes > outputLimit || stderrBytes > outputLimit,
+        outputTruncated: stdoutBytes > COMMAND_OUTPUT_LIMIT || stderrBytes > COMMAND_OUTPUT_LIMIT,
       })
     })
     if (input == null) child.stdin.end()
@@ -247,7 +247,7 @@ export async function runCommand(
   })
 }
 
-export function summarizeCommand(result, limit = 2000) {
+export function summarizeCommand(result) {
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim()
   return {
     exitCode: result.code,
@@ -256,7 +256,7 @@ export function summarizeCommand(result, limit = 2000) {
     stdoutBytes: result.stdoutBytes,
     stderrBytes: result.stderrBytes,
     outputTruncated: result.outputTruncated,
-    output: output.length <= limit ? output : `${output.slice(0, limit)}…`,
+    output: output.length <= 2000 ? output : `${output.slice(0, 2000)}…`,
   }
 }
 

@@ -126,18 +126,21 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
   }
 })
 
-test('tool catalog case accepts its public fields and rejects extra fields', async () => {
-  // 真实 case 检查工具目录形状，不允许未知成员绕过。
-  const entries = [{
-    name: 'task',
-    description: 'fixture',
-  }]
+test('tool catalog case requires exactly the eight selectable tools with public fields', async () => {
+  // 工具目录必须精确等于 BuiltinToolCatalog 的 8 个 SELECTABLE 工具，不多不少。
+  const entries = [
+    'ask_user', 'edit', 'find', 'grep', 'read', 'shell', 'task', 'write',
+  ].map((name) => ({ name, description: `${name} description` }))
   const run = (tools) => getCase('catalog.internal_tools_hidden').run({
     async call() { return { json: tools } },
   })
   await run(entries)
-  await assert.rejects(run([...entries, { ...entries[0], name: 'job_list' }]), /incorrect tool visibility/)
-  await assert.rejects(run([{ ...entries[0], unexpected: true }]), /fields must be/)
+  await run([...entries].reverse())
+  await assert.rejects(run(entries.slice(1)), /incorrect tool visibility/)
+  await assert.rejects(run([...entries, { name: 'job_list', description: 'internal' }]), /incorrect tool visibility/)
+  await assert.rejects(run([...entries, { name: 'job_cancel', description: 'internal' }]), /incorrect tool visibility/)
+  await assert.rejects(run([...entries, { name: 'plugin_tool', description: 'plugin' }]), /incorrect tool visibility/)
+  await assert.rejects(run(entries.map((entry, index) => (index === 0 ? { ...entry, unexpected: true } : entry))), /fields must be/)
 })
 
 test('run-matrix --list/--docs execute fully offline and include the new contract cases', () => {

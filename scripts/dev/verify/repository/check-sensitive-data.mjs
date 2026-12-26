@@ -93,11 +93,6 @@ function scanLines(lines, filePath) {
   return lines.flatMap((line, index) => findingsInLine(line, filePath, index + 1))
 }
 
-/** Scan text supplied by a caller, retaining only redacted finding locations. */
-export function scanText(text, filePath = '<memory>') {
-  return scanLines(text.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/), filePath)
-}
-
 export function gitPaths(root) {
   const output = execFileSync(
     'git',

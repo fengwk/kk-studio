@@ -242,11 +242,13 @@ export async function createChatSpaceSession(ctx, spaceId, {
 export async function deleteChatSpaceSession(ctx, spaceId, sessionId) {
   canonicalUuid(spaceId, 'spaceId')
   canonicalUuid(sessionId, 'sessionId')
-  const tree = (await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)).json
-  await ctx.call(
+  const tree = await getChatSpaceTree(ctx, spaceId)
+  const response = await ctx.call(
     'DELETE',
     `/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
   )
+  assert(response.status >= 200 && response.status < 300,
+    `delete session failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
 }
 
 /** Read the flat ChatSpace directory. */
@@ -270,15 +272,17 @@ export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, {
 /** Archive a ChatSpace through its versioned member API. */
 export async function archiveChatSpace(ctx, spaceId) {
   canonicalUuid(spaceId, 'spaceId')
-  const { json: spaces } = await ctx.call('GET', '/api/chat-spaces')
-  assert(Array.isArray(spaces), `expected ChatSpace list: ${JSON.stringify(spaces)}`)
+  const { status, json: spaces } = await ctx.call('GET', '/api/chat-spaces')
+  assert(status === 200 && Array.isArray(spaces), `expected ChatSpace list: HTTP ${status} ${JSON.stringify(spaces)}`)
   const space = spaces.find((item) => item.id === spaceId)
   assert(space, `ChatSpace ${spaceId} missing from member list`)
   if (space.archivedAt != null) return
-  await ctx.call('PUT', `/api/chat-spaces/${spaceId}/archive`, {
+  const response = await ctx.call('PUT', `/api/chat-spaces/${spaceId}/archive`, {
     archived: true,
     expectedVersion: space.version,
   })
+  assert(response.status >= 200 && response.status < 300,
+    `archive ChatSpace failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
 }
 
 /** Create a branch from a source Thread at exactly one explicit history cut. */

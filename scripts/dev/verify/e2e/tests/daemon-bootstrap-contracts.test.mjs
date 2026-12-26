@@ -34,6 +34,31 @@ test('test intent: E2E bootstrap binds a UUID card and starts it with kk-cli', (
   assert.ok(start.includes('daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT"'))
 })
 
+test('Daemon environment default name has one source and help describes card ID relation', async () => {
+  // ui-smoke and run-matrix share one default name; DAEMON_ENVIRONMENT_ID is not derived from it.
+  const { DEFAULT_DAEMON_ENV_NAME } = await import('../lib/fixtures.mjs')
+  const { parseArgs: parseMatrixArgs } = await import('../run-matrix.mjs')
+  const { parseArgs: parseUiSmokeArgs } = await import('../ui-smoke.mjs')
+  assert.equal(DEFAULT_DAEMON_ENV_NAME, 'tool-e2e')
+  assert.equal(parseMatrixArgs([]).daemonEnv, DEFAULT_DAEMON_ENV_NAME)
+  assert.equal(parseUiSmokeArgs([]).daemonEnv, DEFAULT_DAEMON_ENV_NAME)
+
+  const lib = readText(LIB)
+  assert.ok(!lib.includes(':-tool-e2e'), 'lib.sh must read the shared default instead of repeating the literal')
+  const sourced = spawnSync('bash', ['-c', `source "${LIB}" >/dev/null && printf '%s' "$DAEMON_ENV_NAME"`], {
+    env: { ...process.env, DAEMON_ENV_NAME: '' },
+    encoding: 'utf8',
+  })
+  assert.equal(sourced.status, 0, sourced.stderr)
+  assert.equal(sourced.stdout, DEFAULT_DAEMON_ENV_NAME)
+
+  const runSh = readText(path.join(E2E_ROOT, 'run.sh'))
+  const usageBlock = runSh.slice(runSh.indexOf('Options:'), runSh.indexOf('\nEOF'))
+  assert.ok(!usageBlock.includes('DAEMON_ENVIRONMENT_NAME'), 'help must drop the unread DAEMON_ENVIRONMENT_NAME variable')
+  assert.ok(usageBlock.includes('DAEMON_ENV_NAME') && usageBlock.includes('DAEMON_ENVIRONMENT_ID'))
+  assert.ok(usageBlock.includes('Not derived from DAEMON_ENV_NAME'))
+})
+
 test('test intent: bind-code issuance authenticates the owner request and returns only the one-time code', async (t) => {
   const requests = []
   const server = createServer(async (request, response) => {

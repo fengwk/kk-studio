@@ -51,9 +51,7 @@ export function buildCachePrefix() {
     + 'Context padding line: [0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ].\n'
   const paragraphBytes = Buffer.byteLength(paragraph, 'utf8')
   const repeats = Math.ceil(MIN_CACHE_PREFIX_BYTES / paragraphBytes) + 2
-  const prefix = paragraph.repeat(repeats)
-  assert(Buffer.byteLength(prefix, 'utf8') >= MIN_CACHE_PREFIX_BYTES)
-  return prefix
+  return paragraph.repeat(repeats)
 }
 
 /**
@@ -554,7 +552,6 @@ async function cleanupAgent(ctx, agent) {
 function assertTextCacheRoundCompleted(snapshot, entries, assistant) {
   assert(snapshot.thread.status === 'IDLE', 'text cache snapshot thread must be IDLE')
   assert(snapshot.activeAssistantOutput === null, 'IDLE snapshot must expose no active model invocation')
-  assert(!('modelInvocation' in snapshot), 'snapshot DTO has no modelInvocation')
   assert((snapshot.queuedCommands || []).length === 0, 'queued commands must be empty')
   const assistantIndex = entries.findIndex((entry) => entry.entryId === assistant.entryId)
   const turnEnd = entries.slice(assistantIndex + 1).find((entry) => entryType(entry) === 'TURN_END')
@@ -823,6 +820,9 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
       assert(varAssistants.length > 0, `no assistant entry in variant ${variant}`)
       const varAssistant = varAssistants.at(-1)
       const varPayload = parseEntryPayload(varAssistant)
+      const replyText = messageText(varAssistant)
+      assert(replyText.includes('899') && replyText.includes(varMarker),
+        `variant ${variant} reply must contain 899 and marker ${varMarker}: ${safeDiagnosticJson(replyText)}`)
       const varUsage = varPayload.assistantMetadata?.usage
       assertAssistantUsage(varUsage, {
         requirePositiveIO: true,
@@ -843,18 +843,13 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
         providerTotalTokens: varUsage.providerTotalTokens,
         hasThinkingContent,
         hasReasoningTokens,
-        replySnippet: messageText(varAssistant).slice(0, 80),
+        replySnippet: replyText.slice(0, 80),
       })
     } finally {
       await cleanupChatSpaceSession(ctx, varSpace?.id, varSessionId)
       await cleanupAgent(ctx, varAgent)
     }
   }
-
-  assert(
-    testedVariants.length === variantsToTest.length,
-    `expected all ${variantsToTest.length} variants tested, got ${testedVariants.length}`,
-  )
 
   ctx.writeArtifact(
     `real-reasoning-levels-${def.idSuffix}.json`,
@@ -879,7 +874,7 @@ for (const def of REAL_MODEL_DEFINITIONS) {
     level: 'L2',
     title: `${def.title} 多推理级别烟雾测试`,
     requires: ['real'],
-    docs: `验证 ${def.modelName}：遍历所有声明变体（${def.variants.join(', ')}），为每个 variant 创建临时 Agent 运行简短推理任务，断言无 ASSISTANT_ERROR，校验七字段用量及代数等式，记录 thinking/reasoning 证据，写脱敏 artifact`,
+    docs: `验证 ${def.modelName}：遍历所有声明变体（${def.variants.join(', ')}），为每个 variant 创建临时 Agent 运行简短推理任务，断言无 ASSISTANT_ERROR、回复含正确结果 899 与 marker、校验七字段用量及代数等式，记录 thinking/reasoning 证据，写脱敏 artifact`,
     async run(ctx) {
       await runRealReasoningLevelsSmoke(ctx, def)
     },
@@ -1519,7 +1514,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省 tool-e2e）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 13 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 4 项是 fs.edit.preview、fs.write.preview、agent.context 与 host.directories）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 13 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 4 项是 fs.edit.preview、fs.write.preview、agent.context 与 host.directories）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(

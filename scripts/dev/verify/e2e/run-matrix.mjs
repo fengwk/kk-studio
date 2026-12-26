@@ -31,6 +31,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
+import { DEFAULT_DAEMON_ENV_NAME } from './lib/fixtures.mjs'
 import { canonicalUuid, createChatSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
@@ -395,7 +396,7 @@ export function parseArgs(argv) {
     baseUrl: 'http://127.0.0.1:18081',
     baseUrlB: '',
     frontendUrl: '',
-    daemonEnv: 'tool-e2e',
+    daemonEnv: process.env.DAEMON_ENV_NAME || DEFAULT_DAEMON_ENV_NAME,
     real: false,
     withTools: false,
     withBranch: false,

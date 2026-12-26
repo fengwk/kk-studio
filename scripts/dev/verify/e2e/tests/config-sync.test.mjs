@@ -112,3 +112,26 @@ test('missing skill case requires the kept Agent and every missing skill name in
   await assert.rejects(runMissingSkillCase({ dropAgent: true }), /must still be importable/)
   await assert.rejects(runMissingSkillCase({ reportSkipped: false }), /deep-equal/)
 })
+
+test('hard invalid Config Sync probe uses generic unknown category and field names', async () => {
+  // Generic unknown names prove the current rule instead of pinning retired field/category names.
+  const documents = []
+  const owner = {
+    async call(method, path, body) {
+      if (method === 'GET') return { status: 200, json: [] }
+      documents.push(JSON.parse(body.yaml))
+      throw new HttpError(400, JSON.stringify({ code: 'validation' }), path)
+    },
+  }
+  await getCase('config_sync.config_hard_invalid_precheck').run({
+    createUser: async () => owner,
+  })
+  const rootKeys = new Set(documents.flatMap((doc) => Object.keys(doc)))
+  assert.ok(rootKeys.has('unknownCategory'), JSON.stringify([...rootKeys]))
+  assert.ok(!rootKeys.has('settings'), JSON.stringify([...rootKeys]))
+  const environmentKeys = new Set(documents.flatMap((doc) => (
+    Array.isArray(doc.environments) ? doc.environments.flatMap((entry) => Object.keys(entry)) : []
+  )))
+  assert.ok(environmentKeys.has('unknownField'), JSON.stringify([...environmentKeys]))
+  assert.ok(!environmentKeys.has('installConfig') && !environmentKeys.has('operatingSystem'), JSON.stringify([...environmentKeys]))
+})

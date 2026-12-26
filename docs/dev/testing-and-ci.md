@@ -119,9 +119,9 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 ## 可靠性、性能与供应链验证
 
-- **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（默认 3，覆盖 4 模块 17 个核心测试类，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
+- **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（覆盖模块与测试类清单以脚本 `TARGET_MODULES`、`TARGET_FQCNS` 为准，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
 - **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`）评估真实 Agent 可靠性；[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace。
-- **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（默认 10 秒，自动清理栈），两项门槛：`health`（c=16, p95 ≤ 250ms, ≥ 50 RPS）、`catalog`（c=16, p95 ≤ 500ms, ≥ 25 RPS）。
+- **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（自动清理栈）：覆盖 `health`、`catalog` 与 `group`（Group 创建事务）三个场景，并发、p95、吞吐、最小样本数与零错误门槛以 [`runner.mjs`](../../scripts/dev/verify/performance/runner.mjs) 的 `THRESHOLDS` 与 `SCENARIOS` 为准。基线 dev 库默认无模型数据，`catalog` 在空目录时只测认证后模型列表查询与空数组响应序列化，不覆盖非空 Model DTO 序列化（压测报告同步注明）；响应校验要求每个 Model/Group 携带 UUID `id`。
 - **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
 
 ## CI 流水线与报告目录

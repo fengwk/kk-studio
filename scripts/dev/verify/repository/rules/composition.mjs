@@ -17,11 +17,6 @@ const webHarnessAllowedPrefixes = [
   'fun.fengwk.kkstudio.harness.tool.',
   'fun.fengwk.kkstudio.harness.environment.',
 ]
-const webHarnessValueImports = new Set([
-  'fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec',
-  'fun.fengwk.kkstudio.harness.model.ImageInputTier',
-])
-
 /** 精确按文件放行真实装配；不为 controller、普通 mapper 或任意 Driver 私有包开通配。 */
 const webBuiltinImportAllowlist = new Map([
   [
@@ -87,7 +82,6 @@ export function checkWebArchitecture(context) {
     if (imported.startsWith('fun.fengwk.kkstudio.harness.')) {
       const allowed =
         webHarnessAllowedPrefixes.some((prefix) => imported.startsWith(prefix)) ||
-        webHarnessValueImports.has(imported) ||
         (webBuiltinImportAllowlist.get(relativeFile) ?? []).includes(imported)
       if (!allowed) {
         context.addError(`${file}: web must use only declared Harness boundaries (${imported})`)

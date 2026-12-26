@@ -25,7 +25,6 @@ import {
   openSessionThread,
   cleanupChatSpaceFixtureState,
   UI_LABELS,
-  waitForThreadSubscription as waitForChatSpaceThreadSubscription,
   waitForQueuedMessages as waitForChatSpaceQueuedMessages,
   withUiFixture as withChatSpaceUiFixture,
   resolveSessionPlacement,
@@ -457,7 +456,7 @@ export async function runChatSpaceContractMatrix(ui) {
             await fixture.start('edit')
             await Promise.all([
               bindChatSpaceThreadComposer(page, goto, fixture),
-              waitForChatSpaceThreadSubscription(page, fixture.threadId),
+              waitForThreadSubscription(page, fixture.threadId),
             ])
             await page.locator('.thread-working').waitFor({ state: 'visible', timeout: 10_000 })
             await fixture.stream()
@@ -682,7 +681,7 @@ export async function runChatSpaceContractMatrix(ui) {
 
   await run(
     'ui.chat-space.task_status.async_thread_approval',
-    'Task 卡在当前窗格打开子 Thread；根控制区汇聚并向子 Thread 提交审批',
+    '前端收集子 Thread 审批并向其提交审批请求（Task 卡打开子 Thread，接口由浏览器路由伪造）',
     async (caseArt) => {
       await ensureSignedIn?.()
       await withChatSpaceUiFixture(

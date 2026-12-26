@@ -17,9 +17,6 @@ const harnessPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.model.',
   'fun.fengwk.kkstudio.harness.runtime.HarnessRuntime',
 ]
-const harnessPublicValueImports = new Set([
-  'fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry',
-])
 const harnessBuiltinPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.builtin.driver.',
   'fun.fengwk.kkstudio.harness.builtin.port.',
@@ -38,19 +35,12 @@ const harnessStoreRoots = [
 ]
 const harnessStoreFiles = new Set([
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/package-info.java',
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java',
-])
-const webHarnessStoreCompositionFiles = new Set([
-  'server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessEnvironmentConfiguration.java',
-  'server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessProcessorConfiguration.java',
-  'server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeConfiguration.java',
 ])
 
 function harnessStoreAllowed(relativePath) {
   return (
     harnessStoreRoots.some((root) => isWithin(relativePath, root)) ||
-    harnessStoreFiles.has(relativePath) ||
-    webHarnessStoreCompositionFiles.has(relativePath)
+    harnessStoreFiles.has(relativePath)
   )
 }
 
@@ -110,7 +100,6 @@ export function checkHarnessPackageAccess(context) {
       }
       if (imported.startsWith('fun.fengwk.kkstudio.harness.runtime.')) {
         if (
-          harnessPublicValueImports.has(imported) ||
           harnessPublicPrefixes.some((prefix) => imported.startsWith(prefix)) ||
           isPlatformHarness ||
           isWithin(relativePath, platformTempRoot)

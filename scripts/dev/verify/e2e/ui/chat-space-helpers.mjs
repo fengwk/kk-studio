@@ -7,7 +7,6 @@ import {
 } from '../lib/harness.mjs'
 import { encodePathTail } from '../lib/fixtures.mjs'
 import { assert, sleep } from '../lib/http.mjs'
-import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
 
 export const UI_LABELS = {
   composerInput: /^(?:Send a message to AI|给 AI 发送消息)$/,
@@ -472,17 +471,6 @@ export async function waitForQueuedMessages(apiCtx, threadId, expectedCount, tim
   throw new Error(`queued messages did not stabilize: ${JSON.stringify(last)}`)
 }
 
-export async function waitForThreadSnapshot(apiCtx, threadId, predicate, description, timeoutMs = 15_000) {
-  const deadline = Date.now() + timeoutMs
-  let last = null
-  while (Date.now() <= deadline) {
-    last = await getThreadSnapshot(apiCtx, threadId)
-    if (predicate(last)) return last
-    await sleep(50)
-  }
-  throw new Error(`${description}: ${JSON.stringify(last)}`)
-}
-
 export async function setCaretOffset(composer, targetOffset) {
   const placed = await composer.evaluate((root, requestedOffset) => {
     const document = root.ownerDocument
@@ -549,63 +537,4 @@ export async function activeOptionText(palette) {
   const option = palette.locator('[role="option"][aria-selected="true"]')
   await option.waitFor({ state: 'visible', timeout: 10_000 })
   return (await option.innerText()).trim()
-}
-
-export function waitForThreadSubscription(page, threadId) {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    const tracked = new Map()
-    const timer = setTimeout(() => {
-      cleanup()
-      reject(new Error(`WebSocket thread subscription was not confirmed within 15000ms for ${threadId}`))
-    }, 15_000)
-
-    function finish() {
-      if (settled) return
-      settled = true
-      cleanup()
-      resolve()
-    }
-
-    function onFrame(frame, decoder) {
-      try {
-        for (const message of decoder.push(frame.payload)) {
-          if (
-            message?.type === 'subscribed'
-            && message.resource?.kind === 'thread'
-            && message.resource?.id === threadId
-          ) {
-            finish()
-          }
-        }
-      } catch {
-        // Ignore non-JSON or unrelated Mux frames.
-      }
-    }
-
-    function onWebSocket(ws) {
-      let pathname = ''
-      try {
-        pathname = new URL(ws.url()).pathname
-      } catch {
-        pathname = ws.url()
-      }
-      if (!pathname.endsWith('/ws/client')) return
-      const decoder = new MuxApplicationEventDecoder()
-      const listener = frame => onFrame(frame, decoder)
-      tracked.set(ws, listener)
-      ws.on('framereceived', listener)
-    }
-
-    function cleanup() {
-      clearTimeout(timer)
-      page.off('websocket', onWebSocket)
-      for (const [ws, listener] of tracked) {
-        ws.off('framereceived', listener)
-      }
-      tracked.clear()
-    }
-
-    page.on('websocket', onWebSocket)
-  })
 }

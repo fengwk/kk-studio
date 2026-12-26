@@ -134,6 +134,7 @@ test('response validators enforce health, catalog list, and Group receipt contra
   const catalogResponse = {
     status: 200,
     json: [{
+      id: randomUUID(),
       type: 'MODEL',
       providerName: 'offline',
       name: 'acceptance-stub',
@@ -141,11 +142,17 @@ test('response validators enforce health, catalog list, and Group receipt contra
       config: {
         defaultVariant: 'default',
         variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
-        limit: { context: 4096 },
+        limit: { context: 4096, output: 1024 },
       },
     }],
   }
   assert.equal(validateCatalogResponse(catalogResponse).length, 1)
+  // ModelDTO always exposes id as a canonical UUID alongside modelId.
+  for (const badId of [undefined, null, 'not-a-uuid']) {
+    const invalid = structuredClone(catalogResponse)
+    invalid.json[0].id = badId
+    assert.throws(() => validateCatalogResponse(invalid), /catalog result 0\.id must be a canonical UUID/)
+  }
   // modelId 是上游模型名称，必须存在，不能被误当作数据库身份字段拒绝。
   for (const modelId of [undefined, null, '', 123]) {
     const invalid = structuredClone(catalogResponse)
@@ -161,6 +168,7 @@ test('response validators enforce health, catalog list, and Group receipt contra
   assert.equal(validateCatalogResponse({
     status: 200,
     json: [{
+      id: randomUUID(),
       type: 'GROUP',
       name: 'fallback',
       group: {
@@ -175,7 +183,7 @@ test('response validators enforce health, catalog list, and Group receipt contra
     () =>
       validateCatalogResponse({
         status: 200,
-        json: [{ type: 'MODEL', providerName: 'offline', name: 'bad', modelId: 'upstream', config: {} }],
+        json: [{ id: randomUUID(), type: 'MODEL', providerName: 'offline', name: 'bad', modelId: 'upstream', config: {} }],
       }),
     /defaultVariant/,
   )
@@ -306,6 +314,7 @@ test('report writer creates timestamped and latest summary/report files', () => 
     )
     const reportText = readFileSync(path.join(report.runDir, 'report.md'), 'utf8')
     assert.match(reportText, /persist until isolated test database\/volume cleanup/)
+    assert.match(reportText, /empty-array serialization, not non-empty model serialization/)
     assert.match(reportText, /\| group \| 1\.00 \| 1\.25 \|/)
   } finally {
     rmSync(reportRoot, { recursive: true, force: true })

@@ -187,13 +187,15 @@ registerCase({
 registerCase({
   id: 'catalog.internal_tools_hidden',
   level: 'L1',
-  title: '内部 HOST Tool 与插件工具不进入 Agent 可选目录',
-  docs: 'GET /api/platform/tools 返回可选工具（含 task，不含内部 job_list 或独立插件工具）；每条目录项精确为 name/description',
+  title: '内部 Tool 与插件工具不进入 Agent 可选目录',
+  docs: 'GET /api/platform/tools 精确返回 BuiltinToolCatalog 的 8 个 SELECTABLE 工具（ask_user、edit、find、grep、read、shell、task、write，不含内部 job_list/job_cancel 或插件工具）；每条目录项精确为 name/description',
   async run(ctx) {
     const tools = (await ctx.call('GET', '/api/platform/tools')).json
     assert(Array.isArray(tools), JSON.stringify(tools))
     const names = tools.map((tool) => String(tool.name))
-    assert(names.includes('task') && !names.includes('job_list'), `incorrect tool visibility: ${JSON.stringify(names)}`)
+    const expected = ['ask_user', 'edit', 'find', 'grep', 'read', 'shell', 'task', 'write']
+    assert([...names].sort().join(',') === expected.join(','),
+      `incorrect tool visibility: ${JSON.stringify(names)}`)
     for (const tool of tools) {
       assertExactFields(tool, ['name', 'description'], 'Tool catalog entry')
     }
