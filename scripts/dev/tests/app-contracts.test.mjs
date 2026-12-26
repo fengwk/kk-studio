@@ -1,7 +1,7 @@
 /** Permanent guards for the dev app lifecycle: clean package, runtime work dir, credential scrubbing. */
 
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -13,7 +13,6 @@ const ROOT_LIB = path.join(REPOSITORY_ROOT, 'scripts/dev/lib/repo-root.sh')
 const LIB_DIR = path.join(REPOSITORY_ROOT, 'scripts/dev/lib')
 const E2E_CREDENTIALS_LIB = path.join(LIB_DIR, 'e2e-credentials.sh')
 const E2E_LIB = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/lib.sh')
-const E2E_AUTH_LIB = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/lib/studio-auth.sh')
 const MATRIX_RUNNER = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/run-matrix.mjs')
 // 最小的根 POM 骨架：入口只读取 kk-studio-parent 的 <version>。
 const ROOT_POM = '<project>\n  <artifactId>kk-studio-parent</artifactId>\n  <version>9.9.9</version>\n</project>\n'
@@ -32,6 +31,7 @@ function launcherEnvironment() {
     'BACKEND_PORT',
     'FRONTEND_PORT',
     'DAEMON_ENV_ROOT',
+    'DAEMON_ENV_NAME',
   ])
 }
 
@@ -41,7 +41,8 @@ function withLauncherCheckout(body) {
   try {
     const checkout = path.join(temporary, 'checkout')
     mkdirSync(path.join(checkout, 'scripts/dev/lib'), { recursive: true })
-    mkdirSync(path.join(checkout, 'scripts/dev/verify/e2e/lib'), { recursive: true })
+    const e2eDir = path.join(checkout, 'scripts/dev/verify/e2e')
+    mkdirSync(e2eDir, { recursive: true })
     writeFileSync(path.join(checkout, '.git'), 'gitdir: /tmp/example\n')
     mkdirSync(path.join(checkout, 'server'), { recursive: true })
     writeFileSync(path.join(checkout, 'server/pom.xml'), ROOT_POM)
@@ -49,8 +50,9 @@ function withLauncherCheckout(body) {
       copyFileSync(path.join(LIB_DIR, name), path.join(checkout, 'scripts/dev/lib', name))
     }
     copyFileSync(APP_SCRIPT, path.join(checkout, 'scripts/dev/app.sh'))
-    copyFileSync(E2E_LIB, path.join(checkout, 'scripts/dev/verify/e2e/lib.sh'))
-    copyFileSync(E2E_AUTH_LIB, path.join(checkout, 'scripts/dev/verify/e2e/lib/studio-auth.sh'))
+    copyFileSync(E2E_LIB, path.join(e2eDir, 'lib.sh'))
+    // 入口留在夹具中解析 POM，默认卡片名所需的 Node 模块沿真实路径加载传递依赖。
+    symlinkSync(path.join(path.dirname(E2E_LIB), 'lib'), path.join(e2eDir, 'lib'), 'dir')
     return body(checkout, path.join(temporary, 'runtime'))
   } finally {
     rmSync(temporary, { recursive: true, force: true })
