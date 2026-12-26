@@ -42,20 +42,7 @@ function createRepositoryMirror() {
     recursive: true,
     filter: (source) => path.basename(source) !== 'target',
   }
-  const serverRoot = path.join(REPOSITORY_ROOT, 'server')
-  const mirrorServer = path.join(mirrorRoot, 'server')
-  mkdirSync(mirrorServer, { recursive: true })
-  for (const entry of readdirSync(serverRoot, { withFileTypes: true })) {
-    if (entry.name === 'harness') {
-      continue
-    }
-    symlinkSync(
-      path.join(serverRoot, entry.name),
-      path.join(mirrorServer, entry.name),
-      entry.isDirectory() ? 'dir' : 'file',
-    )
-  }
-  cpSync(path.join(serverRoot, 'harness'), path.join(mirrorServer, 'harness'), copyOptions)
+  cpSync(path.join(REPOSITORY_ROOT, 'server'), path.join(mirrorRoot, 'server'), copyOptions)
   cpSync(path.join(REPOSITORY_ROOT, 'docs'), path.join(mirrorRoot, 'docs'), copyOptions)
 
   return mirrorRoot
@@ -321,11 +308,6 @@ test('web architecture guard rejects undeclared harness imports and controller p
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorWeb = path.join(mirrorRoot, 'server/web')
-    rmSync(mirrorWeb, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/web'), mirrorWeb, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     writeFileSync(
       path.join(mirrorWeb, 'src/main/java/fun/fengwk/kkstudio/web/ArchGuardProbe.java'),
       'package fun.fengwk.kkstudio.web;\nimport fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;\npublic class ArchGuardProbe {}\n',
@@ -363,11 +345,6 @@ test('module boundary guard rejects a plugin depending on the platform runtime i
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlugins = path.join(mirrorRoot, 'server/plugins')
-    rmSync(mirrorPlugins, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/plugins'), mirrorPlugins, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     const mirrorOpencliPom = path.join(mirrorPlugins, 'opencli/pom.xml')
     const original = readFileSync(mirrorOpencliPom, 'utf8')
     const corrupted = original.replace(
@@ -399,11 +376,6 @@ test('web plugin import guard rejects forbidden static import in isolation', () 
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorWeb = path.join(mirrorRoot, 'server/web')
-    rmSync(mirrorWeb, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/web'), mirrorWeb, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     const mirrorWebMainDir = path.join(mirrorWeb, 'src/main/java/fun/fengwk/kkstudio/web/plugin')
     mkdirSync(mirrorWebMainDir, { recursive: true })
     const mainFile = path.join(mirrorWebMainDir, 'StaticImportGuard.java')
@@ -465,11 +437,6 @@ test('module boundary guard rejects platform depending on an app in isolation', 
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
-    rmSync(mirrorPlatform, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/platform'), mirrorPlatform, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     const pom = path.join(mirrorPlatform, 'runtime/pom.xml')
     writeFileSync(
       pom,
@@ -497,11 +464,6 @@ test('module boundary guard rejects plugin imports outside the plugin SPI in iso
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlugins = path.join(mirrorRoot, 'server/plugins')
-    rmSync(mirrorPlugins, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/plugins'), mirrorPlugins, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     const source = path.join(
       mirrorPlugins,
       'minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/RuntimeLeak.java',
@@ -566,11 +528,6 @@ test('platform layer guard rejects L1 or L2 importing a higher layer in isolatio
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
-    rmSync(mirrorPlatform, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/platform'), mirrorPlatform, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     writeFileSync(
       path.join(
         mirrorPlatform,
@@ -601,11 +558,6 @@ test('package cycle guard rejects L1 or L2 intra-layer cycles in isolation', () 
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
-    rmSync(mirrorPlatform, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'server/platform'), mirrorPlatform, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
     writeFileSync(
       path.join(
         mirrorPlatform,

@@ -286,6 +286,27 @@ class ChatOwnTable {
   }
 })
 
+test('table ownership includes every production module, but not test fixtures', () => {
+  const root = createRoot({
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}create table local_turn_execution (id uuid primary key);`,
+    'server/harness/runtime/src/main/java/example/Driver.java':
+      'class Driver { String sql = "select * from local_turn_execution"; }',
+    'server/common/src/main/java/example/Helper.java':
+      'class Helper { String sql = "delete from harness_thread"; }',
+    'server/mux/src/test/java/example/Fixture.java':
+      'class Fixture { String sql = "delete from harness_thread"; }',
+  })
+  try {
+    const violations = diagnostics(root).filter(message => message.includes(' is owned by '))
+    assert.deepEqual(violations.map(message => message.split(' is owned by ')[0]).sort(), [
+      'server/common/src/main/java/example/Helper.java:1: harness_thread',
+      'server/harness/runtime/src/main/java/example/Driver.java:1: local_turn_execution',
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('table ownership guard allows only work-dependent read-only durable_work access', () => {
   // Test intent: durable_work is the documented read-only exception for modules depending on work.
   const root = createRoot({

@@ -1,7 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
-import { javaImports } from './support/java.mjs'
-import { relativeFromRoot, walkFiles } from './support/repository.mjs'
+import { javaImports, mainJavaFiles } from './support/java.mjs'
 
 const platformDomainRoots = [
   'account',
@@ -123,10 +122,7 @@ export function checkProductionPackageCycles(context) {
     }
     targets.get(to).add(reference)
   }
-  const javaFiles = walkFiles(path.join(context.root, 'server'))
-    .filter((filePath) => filePath.endsWith('.java'))
-    .map((filePath) => relativeFromRoot(context, filePath))
-    .filter((relativePath) => relativePath.includes('/src/main/java/'))
+  const javaFiles = mainJavaFiles(context)
     .filter((relativePath) => path.posix.basename(relativePath) !== 'package-info.java')
   for (const relativePath of javaFiles) {
     const source = context.read(relativePath)

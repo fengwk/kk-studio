@@ -45,10 +45,7 @@ function harnessStoreAllowed(relativePath) {
 }
 
 export function checkHarnessPackageAccess(context) {
-  for (const relativePath of mainJavaFiles(context)) {
-    if (relativePath.startsWith('server/web/')) {
-      continue
-    }
+  for (const relativePath of mainJavaFiles(context, ['server/apps', 'server/plugins', 'server/platform'])) {
     const isPlatform = relativePath.startsWith('server/platform/')
     const isPlatformHarness = isWithin(relativePath, platformHarnessRoot)
     const isBuiltinAdapter = isWithin(relativePath, platformHarnessBuiltinRoot)
@@ -127,10 +124,7 @@ export function checkHarnessPlatformLayering(context) {
     'fun.fengwk.kkstudio.platform.orchestration.',
     'fun.fengwk.kkstudio.platform.interaction.',
   ]
-  for (const relativePath of mainJavaFiles(context)) {
-    if (!isWithin(relativePath, platformHarnessRoot)) {
-      continue
-    }
+  for (const relativePath of mainJavaFiles(context, [platformHarnessRoot])) {
     const isHttp = isWithin(relativePath, httpRoot)
     const isAccess = isWithin(relativePath, accessRoot)
     for (const { imported, line } of javaImportsForFile(context, relativePath)) {

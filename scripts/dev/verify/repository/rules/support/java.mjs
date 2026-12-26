@@ -1,9 +1,7 @@
 import path from 'node:path'
 import { lineNumberAt, relativeFromRoot, walkFiles } from './repository.mjs'
 
-export const mainJavaRoots = ['server/apps', 'server/plugins', 'server/platform', 'server/web']
-
-export function mainJavaFiles(context, roots = mainJavaRoots) {
+export function mainJavaFiles(context, roots = ['server']) {
   return roots.flatMap((root) =>
     walkFiles(path.join(context.root, root))
       .filter((filePath) => filePath.endsWith('.java'))

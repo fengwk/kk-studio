@@ -1,6 +1,6 @@
 import { moduleDependencies } from './modules.mjs'
 import { platformLayerByRoot, platformRoot } from './packages.mjs'
-import { javaStringLiterals, mainJavaFiles, mainJavaRoots } from './support/java.mjs'
+import { javaStringLiterals, mainJavaFiles } from './support/java.mjs'
 import { isWithin } from './support/repository.mjs'
 import { schemaSqlPath } from './support/schema.mjs'
 
@@ -70,7 +70,7 @@ export function checkTableOwnership(context) {
     }
   }
 
-  for (const relativePath of mainJavaFiles(context, [...mainJavaRoots, 'server/work'])) {
+  for (const relativePath of mainJavaFiles(context)) {
     const source = context.read(relativePath)
     const modulePath = modulePathFor(relativePath)
     const dependsOnWork =

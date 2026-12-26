@@ -1,6 +1,6 @@
 import { moduleDependencies } from './modules.mjs'
 import { tableOwner } from './tables.mjs'
-import { javaStringLiterals, mainJavaFiles, mainJavaRoots } from './support/java.mjs'
+import { javaStringLiterals, mainJavaFiles } from './support/java.mjs'
 import { isWithin } from './support/repository.mjs'
 import { outsideFencedCode } from './support/markdown.mjs'
 import { normalizeSqlType, schemaModel, schemaSqlPath } from './support/schema.mjs'
@@ -183,7 +183,7 @@ const sqlStatementHead =
  */
 function productionSqlUpdates(context) {
   const updates = []
-  for (const relativePath of mainJavaFiles(context, [...mainJavaRoots, 'server/work'])) {
+  for (const relativePath of mainJavaFiles(context)) {
     const source = context.read(relativePath)
     const statements = []
     for (const literal of javaStringLiterals(source)) {
