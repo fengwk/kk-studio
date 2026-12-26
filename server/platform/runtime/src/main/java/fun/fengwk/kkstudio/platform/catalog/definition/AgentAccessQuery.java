@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -131,14 +133,20 @@ public class AgentAccessQuery {
 
   public record Edge(UUID parent, UUID child) {}
 
-  public Map<Edge, Long> delegationEpochs(Collection<UUID> parents) {
-    if (parents.isEmpty()) {
+  public Map<Edge, Long> delegationEpochs(Set<Edge> edges) {
+    if (edges.isEmpty()) {
       return Map.of();
     }
+    var requested = List.copyOf(edges);
     return jdbcClient
         .sql(
-            "select agent_id, subagent_id, authorization_epoch from agent_subagent where agent_id in (:parents)")
-        .param("parents", parents)
+            """
+            select agent_id, subagent_id, authorization_epoch
+            from unnest(:parents, :children) as requested(agent_id, subagent_id)
+            join agent_subagent using (agent_id, subagent_id)
+            """)
+        .param("parents", new SqlArrayValue("uuid", requested.stream().map(Edge::parent).toArray()))
+        .param("children", new SqlArrayValue("uuid", requested.stream().map(Edge::child).toArray()))
         .query(
             (rs, row) ->
                 Map.entry(

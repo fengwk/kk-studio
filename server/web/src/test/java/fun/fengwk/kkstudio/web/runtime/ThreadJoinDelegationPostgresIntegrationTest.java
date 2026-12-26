@@ -100,6 +100,8 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.Edge;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -209,6 +211,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private AgentAccessQuery agentAccess;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private HarnessTurnAuthorization turnAuthorization;
@@ -289,6 +292,30 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     LOST_REGRANT,
     REMOVE_AND_REGRANT,
     DELETE_PARENT
+  }
+
+  @Test
+  void delegationEpochsExcludeShortcutsAndUnrelatedChildren() {
+    UUID owner = frozenAgent.ownerId();
+    UUID leaf = agents.createAgent(owner, builtinAgent("edge-leaf", List.of())).getId();
+    UUID other = agents.createAgent(owner, builtinAgent("edge-other", List.of())).getId();
+    UUID middle = agents.createAgent(owner, builtinAgent("edge-middle", List.of(leaf))).getId();
+    UUID root =
+        agents.createAgent(owner, builtinAgent("edge-root", List.of(middle, leaf, other))).getId();
+    Edge first = new Edge(root, middle);
+    Edge second = new Edge(middle, leaf);
+
+    assertEquals(
+        Map.of(first, delegationEpoch(first), second, delegationEpoch(second)),
+        agentAccess.delegationEpochs(Set.of(first, second)));
+  }
+
+  private long delegationEpoch(Edge edge) {
+    return jdbc.queryForObject(
+        "select authorization_epoch from agent_subagent where agent_id = ? and subagent_id = ?",
+        Long.class,
+        edge.parent(),
+        edge.child());
   }
 
   // Revoking a parent delegation stops its affected subtree without reviving it on regrant.

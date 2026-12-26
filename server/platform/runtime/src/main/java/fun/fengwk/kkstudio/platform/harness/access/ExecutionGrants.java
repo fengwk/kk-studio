@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKey;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKind;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,7 @@ public final class ExecutionGrants {
   private final Map<UUID, UUID> agentOwners;
   private final Map<UUID, UUID> environmentOwners;
   private final Map<UUID, StudioUserLock.Availability> accounts;
+  private final Map<TurnIdentity, List<Edge>> chains = new HashMap<>();
   private final Map<Edge, Long> edges;
   private final Map<GrantKey, Long> grants;
 
@@ -39,14 +41,15 @@ public final class ExecutionGrants {
       StudioUserLock users,
       EnvironmentAccessQuery environmentQuery,
       AgentAccessQuery agents) {
-    Set<UUID> parents = new HashSet<>();
+    Set<Edge> requested = new HashSet<>();
     Set<UUID> agentIds = new HashSet<>();
     Set<UUID> environments = new HashSet<>();
     Set<UUID> usersNeeded = new HashSet<>();
     Set<GrantKey> keys = new HashSet<>();
     for (var check : checks) {
       var turn = check.turn();
-      parents.addAll(turn.delegationPath());
+      agentIds.addAll(turn.delegationPath());
+      requested.addAll(chains.computeIfAbsent(turn, ExecutionGrants::chain));
       agentIds.add(turn.agent().agentId());
       usersNeeded.add(turn.actorId());
       usersNeeded.add(turn.agent().ownerId());
@@ -66,13 +69,18 @@ public final class ExecutionGrants {
         keys.add(new GrantKey(GrantKind.ENVIRONMENT, turn.spaceId(), environment));
       }
     }
-    agentIds.addAll(parents);
     agentOwners = agents.activeOwners(agentIds);
-    edges = agents.delegationEpochs(parents);
+    edges = agents.delegationEpochs(requested);
     environmentOwners = environmentQuery.activeOwners(environments);
     usersNeeded.addAll(environmentOwners.values());
     accounts = users.availabilityByUser(usersNeeded);
     grants = relations.grantEpochs(keys);
+  }
+
+  private static List<Edge> chain(TurnIdentity turn) {
+    return HarnessTurnAuthorization.delegationEdges(turn).stream()
+        .map(edge -> new Edge(edge.parentAgentId(), edge.subagentId()))
+        .toList();
   }
 
   public boolean revoked(Check check) {
@@ -90,9 +98,13 @@ public final class ExecutionGrants {
                 epoch))) {
       return true;
     }
-    for (var edge : HarnessTurnAuthorization.delegationEdges(turn)) {
-      Long since = edges.get(new Edge(edge.parentAgentId(), edge.subagentId()));
-      if (!owner.equals(agentOwners.get(edge.parentAgentId())) || since == null || since > epoch) {
+    var chain = chains.get(turn);
+    if (chain == null) {
+      return true;
+    }
+    for (var edge : chain) {
+      Long since = edges.get(edge);
+      if (!owner.equals(agentOwners.get(edge.parent())) || since == null || since > epoch) {
         return true;
       }
     }
