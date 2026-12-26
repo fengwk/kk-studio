@@ -6,13 +6,12 @@ import (
 	"sync"
 )
 
-// IssueForCall creates a grant scoped to one process.exec call and revokes it as soon as that
-// call returns or its context is canceled. The returned revoke function is safe to defer.
-func IssueForCall(ctx context.Context, registry *Registry, identity Identity, operations ...Operation) (string, func(), error) {
+// IssueForCall binds a grant to the parent context. The caller revokes it at execution completion.
+func IssueForCall(ctx context.Context, registry *Registry, identity Identity) (string, func(), error) {
 	if registry == nil {
 		return "", nil, errors.New("execution registry is unavailable")
 	}
-	handle, err := registry.issue(ctx, identity, operations...)
+	handle, err := registry.issue(ctx, identity)
 	if err != nil {
 		return "", nil, err
 	}

@@ -146,7 +146,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	resourceControl.runtime = core
-	r.attachExecutionTools(core, networks, mcpServers, temporaryResources, initial.EnvironmentID)
+	r.attachExecutionTools(core, networks, mcpServers, lspFacade, temporaryResources, initial.EnvironmentID)
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
 	}
@@ -376,17 +376,13 @@ func confirmPendingInstall(dataDir string) {
 // runtime and the production assembly test consume this map so every registered capability
 // carries the same execution-exit obligations.
 func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager, skills *skillstore.Store) map[string]daemonruntime.CapabilityExecutor {
-	capabilities := coding.Provider{Temp: temporaryResources, Skills: skills, LSPStatus: func(file string) (string, bool) {
+	return coding.Provider{Temp: temporaryResources, Skills: skills, LSPStatus: func(file string) (string, bool) {
 		support := lspFacade.Support(file)
 		if support.Language == nil {
 			return "", false
 		}
 		return *support.Language, support.Available && support.Supported
 	}}.Capabilities()
-	for id, handler := range lspFacade.Capabilities() {
-		capabilities[id] = handler
-	}
-	return capabilities
 }
 
 func productionFailure(message string, cause error) error {

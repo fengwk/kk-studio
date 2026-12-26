@@ -75,7 +75,7 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 func TestExecutionCommands(t *testing.T) {
 	registry := new(executionipc.Registry)
 	id := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}
-	handle, err := registry.Issue(id, executionipc.SpaceInspect, executionipc.SessionHistory, executionipc.SessionExport, executionipc.MCPList)
+	handle, err := registry.Issue(id)
 	if err != nil {
 		t.Fatal(err)
 	}

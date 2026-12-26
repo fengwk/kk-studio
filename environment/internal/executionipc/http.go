@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	callPath    = "/v1/call"
-	execPath    = "/v1/exec"
-	maxRequest  = 1 << 20
-	maxResponse = 4 << 20
+	callPath         = "/v1/call"
+	execPath         = "/v1/exec"
+	maxRequest       = 1 << 20
+	maxResponse      = 4 << 20
+	maxLSPDiagnostic = 4096
 
 	// AuthorityGracePeriod is shared by local MCP execution and control authority tracking.
 	AuthorityGracePeriod = 15 * time.Second
@@ -34,6 +35,11 @@ var (
 	ErrInvalidArguments     = errors.New("invalid execution command arguments")
 	ErrAuthorityUnavailable = errors.New("MCP authorization unavailable: Daemon has not reached READY or the Studio reconnect grace has expired")
 )
+
+// LSPQueryError is a user-visible diagnostic already sanitized by the LSP facade.
+type LSPQueryError string
+
+func (e LSPQueryError) Error() string { return string(e) }
 
 type Request struct {
 	Operation Operation `json:"operation"`
@@ -147,10 +153,6 @@ func dispatchExec(registry *Registry, handler ExecHandler, w http.ResponseWriter
 	}
 	if grant.ctx.Err() != nil {
 		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	if _, allowed := grant.allowed[EnvExec]; !allowed {
-		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	if handler == nil {
@@ -268,10 +270,6 @@ func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w ht
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if _, allowed := grant.allowed[request.Operation]; !allowed {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
 	if handler == nil {
 		w.WriteHeader(http.StatusNotImplemented)
 		return
@@ -285,6 +283,7 @@ func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w ht
 		return
 	}
 	result, err := handler(ctx, grant.identity, request)
+	var lspError LSPQueryError
 	switch {
 	case grant.ctx.Err() != nil:
 		w.WriteHeader(http.StatusUnauthorized)
@@ -296,6 +295,12 @@ func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w ht
 		w.WriteHeader(http.StatusBadRequest)
 	case errors.Is(err, ErrForbidden):
 		w.WriteHeader(http.StatusForbidden)
+	case request.Operation.IsLSPQuery() && errors.As(err, &lspError) && len(lspError) > 0 && len(lspError) <= maxLSPDiagnostic:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, string(lspError))
+	case request.Operation.IsLSPQuery() && err == nil && len(result) > maxResponse:
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
 	case err != nil || len(result) > maxResponse || !json.Valid(result):
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
@@ -341,9 +346,19 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 		return nil, ErrUnavailable
 	case http.StatusServiceUnavailable:
 		return nil, ErrAuthorityUnavailable
-	default:
-		return nil, errors.New("local execution request failed")
+	case http.StatusUnprocessableEntity:
+		if request.Operation.IsLSPQuery() {
+			message, err := io.ReadAll(io.LimitReader(response.Body, maxLSPDiagnostic+1))
+			if err == nil && len(message) > 0 && len(message) <= maxLSPDiagnostic {
+				return nil, LSPQueryError(message)
+			}
+		}
+	case http.StatusRequestEntityTooLarge:
+		if request.Operation.IsLSPQuery() {
+			return nil, errors.New("LSP query result exceeds the local execution response limit")
+		}
 	}
+	return nil, errors.New("local execution request failed")
 }
 
 // CallExec streams an authorized execution's output to the supplied writers.

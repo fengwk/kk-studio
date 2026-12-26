@@ -14,16 +14,19 @@ import (
 type Operation string
 
 const (
-	SpaceInspect   Operation = "space.inspect"
-	SessionHistory Operation = "session.history"
-	SessionExport  Operation = "session.export"
-	EnvList        Operation = "env.list"
-	EnvCopy        Operation = "env.cp"
-	EnvExec        Operation = "env.exec"
-	MCPList        Operation = "mcp.list"
-	MCPCall        Operation = "mcp.call"
-	PluginList     Operation = "plugin.list"
-	PluginCall     Operation = "plugin.call"
+	SpaceInspect        Operation = "space.inspect"
+	SessionHistory      Operation = "session.history"
+	SessionExport       Operation = "session.export"
+	EnvList             Operation = "env.list"
+	EnvCopy             Operation = "env.cp"
+	EnvExec             Operation = "env.exec"
+	MCPList             Operation = "mcp.list"
+	MCPCall             Operation = "mcp.call"
+	PluginList          Operation = "plugin.list"
+	PluginCall          Operation = "plugin.call"
+	LSPGotoDefinition   Operation = "lsp.goto-definition"
+	LSPWorkspaceSymbols Operation = "lsp.workspace-symbols"
+	LSPJavaDecompile    Operation = "lsp.java-decompile"
 )
 
 func (op Operation) valid() bool {
@@ -31,8 +34,12 @@ func (op Operation) valid() bool {
 	case SpaceInspect, SessionHistory, SessionExport, EnvList, EnvCopy, EnvExec, MCPList, MCPCall, PluginList, PluginCall:
 		return true
 	default:
-		return false
+		return op.IsLSPQuery()
 	}
+}
+
+func (op Operation) IsLSPQuery() bool {
+	return op == LSPGotoDefinition || op == LSPWorkspaceSymbols || op == LSPJavaDecompile
 }
 
 type Identity struct {
@@ -43,7 +50,6 @@ type Identity struct {
 
 type grant struct {
 	identity Identity
-	allowed  map[Operation]struct{}
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
@@ -54,24 +60,17 @@ type Registry struct {
 	grants map[string]*grant
 }
 
-// Issue creates a separate bearer for this invocation or turn and snapshots the allowed operations.
-func (r *Registry) Issue(identity Identity, operations ...Operation) (string, error) {
-	return r.issue(context.Background(), identity, operations...)
+// Issue creates a separate bearer for this invocation or turn.
+func (r *Registry) Issue(identity Identity) (string, error) {
+	return r.issue(context.Background(), identity)
 }
 
-func (r *Registry) issue(parent context.Context, identity Identity, operations ...Operation) (string, error) {
+func (r *Registry) issue(parent context.Context, identity Identity) (string, error) {
 	if identity.ExecutionID == "" || identity.TurnID == "" {
 		return "", errors.New("executionId and turnId are required")
 	}
 	if identity.CWD == "" || !filepath.IsAbs(identity.CWD) || strings.IndexByte(identity.CWD, 0) >= 0 {
 		return "", errors.New("cwd must be an absolute path without NUL")
-	}
-	allowed := make(map[Operation]struct{}, len(operations))
-	for _, op := range operations {
-		if !op.valid() {
-			return "", errors.New("unknown execution operation")
-		}
-		allowed[op] = struct{}{}
 	}
 	ctx, cancel := context.WithCancel(parent)
 	r.mu.Lock()
@@ -84,7 +83,7 @@ func (r *Registry) issue(parent context.Context, identity Identity, operations .
 		_, _ = rand.Read(secret[:]) // crypto/rand aborts if entropy is unavailable.
 		handle := base64.RawURLEncoding.EncodeToString(secret[:])
 		if r.grants[handle] == nil {
-			r.grants[handle] = &grant{identity: identity, allowed: allowed, ctx: ctx, cancel: cancel}
+			r.grants[handle] = &grant{identity: identity, ctx: ctx, cancel: cancel}
 			return handle, nil
 		}
 	}

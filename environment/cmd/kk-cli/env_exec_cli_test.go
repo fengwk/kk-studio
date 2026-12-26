@@ -16,7 +16,7 @@ import (
 
 func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.EnvExec)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 // A POSIX exit status keeps only the low 8 bits, so passing on code 256 would report success.
 func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.EnvExec)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

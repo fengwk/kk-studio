@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -42,9 +43,11 @@ func TestExecutionEnvelopeValidation(t *testing.T) {
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatalf("valid execution call rejected: %v", err)
 	}
-	invalid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: "arbitrary.call"}})
-	if _, err := MarshalEnvelope(invalid); err == nil {
-		t.Fatal("unsupported execution operation accepted")
+	for _, op := range []string{"arbitrary.call", "mcp.list", "mcp.call", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile"} {
+		invalid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: op}})
+		if _, err := MarshalEnvelope(invalid); err == nil || !strings.Contains(err.Error(), "executionCall.operation is not allowed") {
+			t.Errorf("execution operation %s: error=%v, want operation rejection", op, err)
+		}
 	}
 	missingID := testEnvelope(MessageType_EXECUTION_RESULT, "", &Envelope_ExecutionResult{ExecutionResult: &ExecutionResult{Outcome: &ExecutionResult_ResultJson{ResultJson: `{}`}}})
 	if _, err := MarshalEnvelope(missingID); err == nil {

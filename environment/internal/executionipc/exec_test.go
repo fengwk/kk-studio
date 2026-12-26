@@ -13,7 +13,7 @@ import (
 func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 	registry := new(Registry)
 	identity := Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}
-	handle, err := registry.Issue(identity, EnvExec)
+	handle, err := registry.Issue(identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 
 func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, EnvExec)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,26 +65,5 @@ func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "private command error") {
 		t.Fatal("handler error leaked into the IPC diagnostic")
-	}
-}
-
-func TestCallExecRequiresExecGrant(t *testing.T) {
-	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, EnvList)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := Listen(registry, nil, func(context.Context, Identity, ExecRequest, io.Writer, io.Writer) (ExecResult, error) {
-		t.Fatal("unauthorized exec handler was called")
-		return ExecResult{}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer server.Close()
-	_, err = CallExec(context.Background(), server.Addr(), handle,
-		ExecRequest{Target: "target", Workdir: "/work", Argv: []string{"command"}}, io.Discard, io.Discard)
-	if !errors.Is(err, ErrForbidden) {
-		t.Fatalf("error=%v, want ErrForbidden", err)
 	}
 }

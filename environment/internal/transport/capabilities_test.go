@@ -292,7 +292,7 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 	operations := map[string][]string{
 		"exec":         {"env.list", "env.exec"},
 		"file":         {"env.cp"},
-		"mcp":          {"mcp.list", "mcp.call"},
+		"local-agent":  {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
 		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
 	}
 	for _, test := range []struct {
@@ -304,8 +304,8 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "env.list", capability: "exec", want: true},
 		{operation: "env.exec", capability: "exec", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}, want: true},
 		{operation: "env.cp", capability: "file", args: []string{"status", "11111111-1111-4111-8111-111111111111"}, want: true},
-		{operation: "mcp.list", capability: "mcp", want: true},
-		{operation: "mcp.call", capability: "mcp", want: true},
+		{operation: "space.inspect", capability: "local-agent", want: true},
+		{operation: "session.history", capability: "local-agent", want: true},
 		{operation: "plugin.list", capability: "process.exec", want: true},
 		{operation: "plugin.call", capability: "process.exec", want: true},
 		{operation: "space.inspect", capability: "process.exec", want: true},
@@ -313,7 +313,7 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "session.export", capability: "process.exec", want: true},
 		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}},
 		{operation: "env.cp", capability: "exec", args: []string{"status", "11111111-1111-4111-8111-111111111111"}},
-		{operation: "mcp.call", capability: "custom-tool"},
+		{operation: "session.export", capability: "custom-tool"},
 		{operation: "plugin.list", capability: "exec"},
 	} {
 		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {

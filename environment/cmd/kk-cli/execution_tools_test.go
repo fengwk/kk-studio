@@ -65,7 +65,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 
 	registry := &executionipc.Registry{}
 	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: workspace}
-	handle, err := registry.Issue(identity, executionipc.MCPCall)
+	handle, err := registry.Issue(identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +112,6 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 		t.Fatalf("managed binary output differs: %x, %v", gotBinary, err)
 	}
 
-	if _, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPList}); err != executionipc.ErrForbidden {
-		t.Fatalf("unauthorized MCP operation error = %v, want forbidden", err)
-	}
 	if _, err := executionipc.Call(ctx, ipc.Addr(), "", executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.outputs"}}); err != executionipc.ErrExecutionRequired {
 		t.Fatalf("MCP call without execution handle error = %v, want execution required", err)
 	}
@@ -150,7 +147,7 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.SetAuthority(bus.Status)
 	handler := executionTools(nil, nil, nil, manager, nil)
 	registry := &executionipc.Registry{}
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.MCPCall)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

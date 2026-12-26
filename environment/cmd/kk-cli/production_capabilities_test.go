@@ -68,7 +68,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 	for _, id := range []string{
 		"agent.context", "host.directories",
 		"fs.read", "fs.write", "fs.write.preview", "fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep",
-		"process.exec", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile",
+		"process.exec",
 	} {
 		if !registered[id] {
 			t.Fatalf("production capability registration is missing %s", id)
@@ -204,7 +204,6 @@ type productionCapabilityFixture struct {
 	writePreview string
 	editFile     string
 	editPreview  string
-	lspTarget    string
 }
 
 func prepareProductionCapabilityFixture(t *testing.T) productionCapabilityFixture {
@@ -217,13 +216,11 @@ func prepareProductionCapabilityFixture(t *testing.T) productionCapabilityFixtur
 		writePreview: filepath.Join(root, "write-preview.txt"),
 		editFile:     filepath.Join(root, "edit.txt"),
 		editPreview:  filepath.Join(root, "edit-preview.txt"),
-		lspTarget:    filepath.Join(root, "target.unknown-extension"),
 	}
 	for path, content := range map[string]string{
 		fixture.readFile:                "alpha\nbeta\n",
 		fixture.editFile:                "alpha\n",
 		fixture.editPreview:             "alpha\n",
-		fixture.lspTarget:               "package main\n",
 		filepath.Join(root, "grep.txt"): "alpha\n",
 	} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -245,15 +242,6 @@ func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFix
 		"fs.find-files":    productionArguments(t, map[string]any{"path": fixture.root, "glob": "*.txt"}),
 		"fs.grep":          productionArguments(t, map[string]any{"path": fixture.root, "pattern": "alpha", "literal": true}),
 		"process.exec":     productionArguments(t, map[string]any{"command": "printf production-exit", "workdir": fixture.root}),
-		"lsp.goto-definition": productionArguments(t, map[string]any{
-			"path": fixture.lspTarget, "line": 1,
-		}),
-		"lsp.workspace-symbols": productionArguments(t, map[string]any{
-			"path": fixture.lspTarget, "query": "Q",
-		}),
-		"lsp.java-decompile": productionArguments(t, map[string]any{
-			"path": fixture.lspTarget, "target": "jdt://contents/java.base/java/lang/String.class",
-		}),
 	}
 }
 
