@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -92,11 +93,18 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 			case <-s.stopped:
 				return
 			case <-ticker.C:
-				s.mu.Lock()
-				if s.failed == nil && !s.closing {
-					s.prune(s.admissionNow())
-				}
-				s.mu.Unlock()
+				func() {
+					defer func() {
+						if recovered := recover(); recovered != nil {
+							slog.Error("Local turn sweeper panicked", "panic", recovered)
+						}
+					}()
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					if s.failed == nil && !s.closing {
+						s.prune(s.admissionNow())
+					}
+				}()
 			}
 		}
 	}()

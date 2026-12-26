@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -138,6 +139,59 @@ type modelListEntry struct {
 	DisabledReason string   `json:"disabledReason"`
 }
 
+func runOneShot(ctx context.Context, process native.ManagedProcess, maxBytes int64, oversizedMessage string) ([]byte, ScopeExit, error) {
+	_ = process.Stdin().Close()
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("Local one-shot stderr drainer panicked", "panic", recovered)
+			}
+		}()
+		_, _ = io.Copy(io.Discard, process.Stderr())
+	}()
+	type readResult struct {
+		data []byte
+		err  error
+	}
+	read := make(chan readResult, 1)
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("Local one-shot stdout reader panicked", "panic", recovered)
+				read <- readResult{err: fmt.Errorf("local bridge reader panicked: %v", recovered)}
+			}
+		}()
+		data, err := io.ReadAll(io.LimitReader(process.Stdout(), maxBytes+1))
+		read <- readResult{data: data, err: err}
+	}()
+	var response readResult
+	readDone := false
+	select {
+	case response = <-read:
+		readDone = true
+		if int64(len(response.data)) > maxBytes {
+			response.err = errors.New(oversizedMessage)
+		}
+	case <-ctx.Done():
+		response.err = ctx.Err()
+	}
+	force := response.err != nil
+	if force {
+		_ = process.Stdout().Close()
+		_ = process.Stderr().Close()
+	}
+	exit := settle(process, ctx, force)
+	_ = process.Stdout().Close()
+	_ = process.Stderr().Close()
+	if !readDone {
+		<-read
+	}
+	<-stderrDone
+	return response.data, exit, errors.Join(response.err, exit.Err)
+}
+
 func (h *host) ListModels(ctx context.Context, runtime, cwd string) (*p.LocalModelList, error) {
 	if !runtimeName(runtime) || !filepath.IsAbs(cwd) {
 		return &p.LocalModelList{Kind: p.LocalModelList_UNSUPPORTED, Detail: "unsupported LocalAgent runtime or working directory"}, nil
@@ -148,37 +202,15 @@ func (h *host) ListModels(ctx context.Context, runtime, cwd string) (*p.LocalMod
 	if err != nil {
 		return nil, err
 	}
-	defer process.Stdout().Close()
-	defer process.Stderr().Close()
-	_ = process.Stdin().Close()
-	go io.Copy(io.Discard, process.Stderr())
-	type readResult struct {
-		data []byte
-		err  error
-	}
-	read := make(chan readResult, 1)
-	go func() {
-		data, err := io.ReadAll(io.LimitReader(process.Stdout(), 128*1024+1))
-		read <- readResult{data, err}
-	}()
-	var response readResult
-	select {
-	case response = <-read:
-		if len(response.data) > 128*1024 {
-			response.err = errors.New("oversized local model list response")
-		}
-	case <-ctx.Done():
-		response.err = ctx.Err()
-	}
-	exit := settle(process, ctx, response.err != nil)
-	if err := errors.Join(response.err, exit.Err); err != nil {
+	data, exit, err := runOneShot(ctx, process, 128*1024, "oversized local model list response")
+	if err != nil {
 		return nil, err
 	}
 	if exit.Status.Code == nil || *exit.Status.Code != 0 {
 		return nil, errors.New("local model list did not complete successfully")
 	}
 	var decoded modelListResponse
-	if err := json.Unmarshal(response.data, &decoded); err != nil {
+	if err := json.Unmarshal(data, &decoded); err != nil {
 		return nil, errors.New("invalid local model list response")
 	}
 	result := &p.LocalModelList{Detail: decoded.Detail}
@@ -208,37 +240,15 @@ func (h *host) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	defer process.Stdout().Close()
-	defer process.Stderr().Close()
-	_ = process.Stdin().Close()
-	go io.Copy(io.Discard, process.Stderr())
-	type readResult struct {
-		data []byte
-		err  error
-	}
-	read := make(chan readResult, 1)
-	go func() {
-		data, err := io.ReadAll(io.LimitReader(process.Stdout(), 8193))
-		read <- readResult{data, err}
-	}()
-	var response readResult
-	select {
-	case response = <-read:
-		if len(response.data) > 8192 {
-			response.err = errors.New("oversized local CLI probe response")
-		}
-	case <-ctx.Done():
-		response.err = ctx.Err()
-	}
-	exit := settle(process, ctx, response.err != nil)
-	if err := errors.Join(response.err, exit.Err); err != nil {
+	data, exit, err := runOneShot(ctx, process, 8192, "oversized local CLI probe response")
+	if err != nil {
 		return ProbeResult{}, err
 	}
 	if exit.Status.Code == nil || *exit.Status.Code != 0 {
 		return ProbeResult{}, errors.New("local CLI installation probe did not complete successfully")
 	}
 	var probe ProbeResult
-	if err := json.Unmarshal(response.data, &probe); err != nil || probe.Runtime != runtime {
+	if err := json.Unmarshal(data, &probe); err != nil || probe.Runtime != runtime {
 		return ProbeResult{}, errors.New("invalid local CLI probe response")
 	}
 	return probe, nil

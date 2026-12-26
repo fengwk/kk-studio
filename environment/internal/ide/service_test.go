@@ -3014,6 +3014,7 @@ type fakeCodeServerManager struct {
 	listError          bool
 	views              map[string]ManagedViewInspection
 	listeners          []func(uint64)
+	failureListeners   []func(uint64, error)
 	session            *CodeServerSession
 }
 
@@ -3150,6 +3151,11 @@ func (m *fakeCodeServerManager) ListViews(context.Context) ([]ManagedViewInspect
 func (m *fakeCodeServerManager) OnUnexpectedExit(listener func(uint64)) {
 	m.mu.Lock()
 	m.listeners = append(m.listeners, listener)
+	m.mu.Unlock()
+}
+func (m *fakeCodeServerManager) OnExitFailure(listener func(uint64, error)) {
+	m.mu.Lock()
+	m.failureListeners = append(m.failureListeners, listener)
 	m.mu.Unlock()
 }
 func (m *fakeCodeServerManager) Crash() {

@@ -81,33 +81,35 @@ type Service struct {
 	maxViews       int
 	daemonInstance string
 
-	mu               sync.Mutex
-	views            map[string]*viewRecord
-	reservations     map[string]struct{}
-	claims           map[string]claimRecord
-	claimOrder       []string
-	viewLocks        keylock.Locks
-	claimLocks       keylock.Locks
-	workspaceMu      sync.Mutex
-	recoveryMu       sync.Mutex // Serializes quota checks and publication across all views.
-	activeStreams    map[*activeIdeStream]struct{}
-	revision         int64
-	closed           bool
-	lifetime         context.Context
-	cancelLifetime   context.CancelFunc
-	idleTimer        IdeTimer
-	managerStop      chan struct{}
-	managerStopErr   error
-	crashEpoch       uint64
-	crashRecovery    chan struct{}
-	crashRecoveryErr error
-	crashUnconverged bool
-	closeDone        chan struct{}
-	closeErr         error
-	operations       sync.WaitGroup
-	refreshQueue     chan explorerRefreshRequest
-	refreshPending   map[explorerRefreshKey]struct{}
-	background       sync.WaitGroup
+	mu                   sync.Mutex
+	views                map[string]*viewRecord
+	reservations         map[string]struct{}
+	claims               map[string]claimRecord
+	claimOrder           []string
+	viewLocks            keylock.Locks
+	claimLocks           keylock.Locks
+	workspaceMu          sync.Mutex
+	recoveryMu           sync.Mutex // Serializes quota checks and publication across all views.
+	activeStreams        map[*activeIdeStream]struct{}
+	revision             int64
+	closed               bool
+	lifetime             context.Context
+	cancelLifetime       context.CancelFunc
+	idleTimer            IdeTimer
+	managerStop          chan struct{}
+	managerStopErr       error
+	crashEpoch           uint64
+	highestGeneration    uint64
+	lastExitedGeneration uint64
+	crashRecovery        chan struct{}
+	crashRecoveryErr     error
+	crashUnconverged     bool
+	closeDone            chan struct{}
+	closeErr             error
+	operations           sync.WaitGroup
+	refreshQueue         chan explorerRefreshRequest
+	refreshPending       map[explorerRefreshKey]struct{}
+	background           sync.WaitGroup
 }
 
 // NewService creates the managed IDE subsystem without starting code-server.
@@ -153,8 +155,40 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, options Se
 	s.background.Add(1)
 	go s.runExplorerRefreshes()
 	manager.OnUnexpectedExit(s.processExited)
+	manager.OnExitFailure(s.processExitFailed)
 	bridge.OnDirectoryReconciled(s.reconcileDirectoryChange)
 	return s, nil
+}
+
+func (s *Service) cleanupContext(opCtx context.Context) (context.Context, context.CancelFunc) {
+	deadline := time.Now().Add(closeOperationTimeout)
+	if opCtx != nil {
+		if opDeadline, ok := opCtx.Deadline(); ok && opDeadline.Before(deadline) {
+			deadline = opDeadline
+		}
+	}
+	return context.WithDeadline(s.lifetime, deadline)
+}
+
+func (s *Service) recordGeneration(generation uint64) {
+	if generation == 0 {
+		return
+	}
+	s.mu.Lock()
+	if generation > s.highestGeneration {
+		s.highestGeneration = generation
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) staleExitGenerationLocked(generation uint64) bool {
+	if generation == 0 {
+		return false
+	}
+	if current := currentGeneration(s.manager); current != 0 && generation < current {
+		return true
+	}
+	return generation < s.highestGeneration || generation <= s.lastExitedGeneration
 }
 
 func (s *Service) beginOperation(parent context.Context) (context.Context, func(), error) {
@@ -365,11 +399,14 @@ func (s *Service) Close(ctx context.Context) error {
 	return result
 }
 
-func (s *Service) processExited(_ uint64) {
+func (s *Service) processExited(generation uint64) {
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || s.staleExitGenerationLocked(generation) {
 		s.mu.Unlock()
 		return
+	}
+	if generation > s.lastExitedGeneration {
+		s.lastExitedGeneration = generation
 	}
 	s.crashEpoch++
 	epoch := s.crashEpoch
@@ -399,7 +436,80 @@ func (s *Service) processExited(_ uint64) {
 	}
 	s.emit(IdeServiceEvent{Kind: "process-exit", Message: "code-server exited; IDE views were invalidated"})
 	go func() {
-		err := s.manager.Stop(context.Background())
+		stopCtx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
+		err := s.manager.Stop(stopCtx)
+		cancel()
+		if err != nil {
+			s.mu.Lock()
+			s.crashUnconverged = true
+			s.crashRecoveryErr = err
+			s.mu.Unlock()
+			s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process scope did not converge after exit"})
+		} else {
+			s.mu.Lock()
+			s.crashUnconverged = false
+			s.crashRecoveryErr = nil
+			s.mu.Unlock()
+			s.releaseInvalidatedViews(views)
+		}
+		s.mu.Lock()
+		if s.crashEpoch == epoch {
+			s.crashRecovery = nil
+		}
+		close(done)
+		s.mu.Unlock()
+	}()
+}
+
+func (s *Service) processExitFailed(generation uint64, waitErr error) {
+	s.mu.Lock()
+	if s.closed || s.staleExitGenerationLocked(generation) {
+		s.mu.Unlock()
+		return
+	}
+	if generation > s.lastExitedGeneration {
+		s.lastExitedGeneration = generation
+	}
+	s.crashEpoch++
+	epoch := s.crashEpoch
+	s.crashUnconverged = true
+	s.crashRecoveryErr = waitErr
+	views := make([]*viewRecord, 0, len(s.views))
+	for _, view := range s.views {
+		views = append(views, view)
+	}
+	if len(views) > 0 {
+		_, _ = s.commitRevisionLocked()
+	}
+	for _, view := range views {
+		view.state, view.cleanupFailed = viewClosing, true
+		view.releaseDeferred = false
+		s.clearExpiryLocked(view)
+	}
+	scopeUnconverged := errors.Is(waitErr, native.ErrScopeNotConverged)
+	var done chan struct{}
+	if !scopeUnconverged && s.crashRecovery == nil {
+		done = make(chan struct{})
+		s.crashRecovery = done
+	}
+	s.mu.Unlock()
+	for _, view := range views {
+		s.abortViewStreams(view)
+		s.bridge.Revoke(view.viewID, view.bindingEpoch)
+		s.resolver.UnbindView(view.viewID, view.bindingEpoch)
+	}
+	if scopeUnconverged {
+		s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process scope did not converge"})
+		return
+	}
+	s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process status could not be verified"})
+	if done == nil {
+		return
+	}
+	go func() {
+		stopCtx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
+		err := s.manager.Stop(stopCtx)
+		cancel()
 		if err != nil {
 			s.mu.Lock()
 			s.crashUnconverged = true
@@ -542,8 +652,13 @@ func (s *Service) idleTimerFired() {
 		s.scheduleIdleStop()
 		return
 	}
+	s.operations.Add(1)
 	s.mu.Unlock()
-	if err := s.stopManager(context.Background()); err != nil {
+	defer s.operations.Done()
+	stopCtx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
+	err := s.stopManager(stopCtx)
+	cancel()
+	if err != nil && s.lifetime.Err() == nil {
 		s.emit(IdeServiceEvent{Kind: "idle-stop-failed", Message: "idle code-server stop failed"})
 		s.scheduleIdleStop()
 	}

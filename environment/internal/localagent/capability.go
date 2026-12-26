@@ -2,6 +2,7 @@ package localagent
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -77,15 +78,23 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 		go func() {
 			defer workers.Done()
 			for index := range jobs {
-				probeCtx, cancel := context.WithTimeout(ctx, runtimeProbeTimeout)
-				value, err := s.host.Probe(probeCtx, names[index])
-				cancel()
-				if err != nil {
-					// One broken runtime must not discard the other probe results.
-					capabilities[index] = &p.LocalRuntimeCapability{Runtime: names[index], ProbeFailed: true}
-					continue
-				}
-				capabilities[index] = runtimeCapability(names[index], value)
+				func() {
+					defer func() {
+						if recovered := recover(); recovered != nil {
+							slog.Error("Local runtime probe panicked", "runtime", names[index], "panic", recovered)
+							capabilities[index] = &p.LocalRuntimeCapability{Runtime: names[index], ProbeFailed: true}
+						}
+					}()
+					probeCtx, cancel := context.WithTimeout(ctx, runtimeProbeTimeout)
+					value, err := s.host.Probe(probeCtx, names[index])
+					cancel()
+					if err != nil {
+						// One broken runtime must not discard the other probe results.
+						capabilities[index] = &p.LocalRuntimeCapability{Runtime: names[index], ProbeFailed: true}
+						return
+					}
+					capabilities[index] = runtimeCapability(names[index], value)
+				}()
 			}
 		}()
 	}

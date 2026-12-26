@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -213,6 +215,31 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 
 func (s *Service) launch(id string, r *journalRecord, plan Plan, compact bool, handle string, live *liveTurn) {
 	revoke := live.revoke
+	readyClosed := false
+	finished := false
+	closeReady := func() {
+		if !readyClosed {
+			readyClosed = true
+			close(live.ready)
+		}
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("Local turn launcher panicked", "turnId", id, "panic", recovered)
+			revoke()
+			closeReady()
+			if !finished {
+				finished = true
+				s.observe(id, r, failedEvent(r.Epoch, "runtime_exited", fmt.Sprintf("local turn failed unexpectedly: %v", recovered)))
+				s.finish(id, r, &ScopeExit{Confirmed: false, Err: fmt.Errorf("local turn launcher panicked: %v", recovered)})
+			}
+			if h, ok := s.host.(*host); ok {
+				h.mu.Lock()
+				delete(h.turns, id)
+				h.mu.Unlock()
+			}
+		}
+	}()
 	plan.RunID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
 	observe := func(e Event) {
 		if terminalEvent(e.Type) {
@@ -227,12 +254,13 @@ func (s *Service) launch(id string, r *journalRecord, plan Plan, compact bool, h
 	}
 	turn, err := invoke(ctx, plan, observe)
 	cancel()
-	close(live.ready)
+	closeReady()
 	if err != nil {
 		revoke()
 		s.observe(id, r, failedEvent(r.Epoch, "session_open_failed", "local admission failed"))
 		// StartTurn errors occur before a process scope exists; persist that evidence
 		// and release the concurrency slot without fabricating a process exit.
+		finished = true
 		s.finish(id, r, nil)
 		return
 	}
@@ -241,6 +269,7 @@ func (s *Service) launch(id string, r *journalRecord, plan Plan, compact bool, h
 	<-turn.ExitDone()
 	state := turn.Snapshot()
 	s.observe(id, r, *state.Terminal) // Covers launch and supervision errors without a bridge frame.
+	finished = true
 	s.finish(id, r, state.Scope)
 	if h, ok := s.host.(*host); ok {
 		h.mu.Lock()

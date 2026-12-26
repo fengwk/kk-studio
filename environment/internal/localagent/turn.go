@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -143,6 +144,9 @@ func (t *Turn) end(event Event) {
 func (t *Turn) settle(exit ScopeExit) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.state.Scope != nil {
+		return
+	}
 	t.state.Scope = &exit
 	close(t.exitDone)
 }
@@ -214,9 +218,48 @@ func (t *Turn) run(process native.ManagedProcess, start command, observe func(Ev
 	read := make(chan error, 1)
 	write := make(chan error, 1)
 	stopWriter := make(chan struct{})
-	go func() { read <- t.read(process.Stdout(), observe) }()
-	go t.write(process.Stdin(), start, stopWriter, write)
-	go io.Copy(io.Discard, process.Stderr())
+	writeDone := make(chan struct{})
+	stderrDone := make(chan struct{})
+	stopWriterOnce := sync.OnceFunc(func() { close(stopWriter) })
+	drained := false
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("Local turn runner panicked", "streamEpoch", t.StreamEpoch(), "panic", recovered)
+			t.end(failedEvent(t.StreamEpoch(), "runtime_exited", fmt.Sprintf("local turn runner panicked: %v", recovered)))
+			stopWriterOnce()
+			_ = process.Stdin().Close()
+			_ = process.Stdout().Close()
+			_ = process.Stderr().Close()
+			ctx, cancel := context.WithTimeout(context.Background(), scopeBudget)
+			exit := settle(process, ctx, true)
+			cancel()
+			if !drained {
+				<-read
+			}
+			<-writeDone
+			<-stderrDone
+			t.settle(exit)
+		}
+	}()
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("Local turn reader panicked", "streamEpoch", t.StreamEpoch(), "panic", recovered)
+				read <- fmt.Errorf("%w: reader panic: %v", errBridgePanic, recovered)
+			}
+		}()
+		read <- t.read(process.Stdout(), observe)
+	}()
+	go t.write(process.Stdin(), start, stopWriter, write, writeDone)
+	go func() {
+		defer close(stderrDone)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("Local turn stderr drainer panicked", "streamEpoch", t.StreamEpoch(), "panic", recovered)
+			}
+		}()
+		_, _ = io.Copy(io.Discard, process.Stderr())
+	}()
 
 	startup := time.NewTimer(startupBudget)
 	defer startup.Stop()
@@ -224,7 +267,6 @@ func (t *Turn) run(process native.ManagedProcess, start command, observe func(Ev
 	var disposal *time.Timer
 	var disposalDeadline <-chan time.Time
 	var err, writeErr error
-	var drained bool
 loop:
 	for {
 		select {
@@ -235,6 +277,10 @@ loop:
 			// A bridge can close stdin at logical end before we drain its
 			// terminal frame and in-flight control replies from stdout.
 			_ = process.Stdin().Close()
+			if errors.Is(writeErr, errBridgePanic) {
+				err = writeErr
+				break loop
+			}
 			if disposal == nil {
 				disposal = time.NewTimer(disposeBudget)
 				disposalDeadline = disposal.C
@@ -268,20 +314,37 @@ loop:
 		failure = failureErr.Error()
 	}
 	t.end(failedEvent(t.StreamEpoch(), code, failure))
-	close(stopWriter)
+	stopWriterOnce()
 	_ = process.Stdin().Close()
+	force := err != nil
+	if force {
+		_ = process.Stdout().Close()
+		_ = process.Stderr().Close()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), scopeBudget)
 	defer cancel()
-	exit := settle(process, ctx, err != nil)
+	exit := settle(process, ctx, force)
 	_ = process.Stdout().Close()
 	_ = process.Stderr().Close()
 	if !drained {
 		<-read
 	}
+	<-writeDone
+	<-stderrDone
 	t.settle(exit)
 }
 
-func (t *Turn) write(stdin io.Writer, start command, stop <-chan struct{}, failed chan<- error) {
+func (t *Turn) write(stdin io.Writer, start command, stop <-chan struct{}, failed chan<- error, done chan<- struct{}) {
+	defer close(done)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("Local turn writer panicked", "streamEpoch", t.StreamEpoch(), "panic", recovered)
+			select {
+			case failed <- fmt.Errorf("%w: writer panic: %v", errBridgePanic, recovered):
+			default:
+			}
+		}
+	}()
 	line, err := encode(start)
 	for err == nil {
 		if _, err = stdin.Write(line); err != nil {
@@ -296,7 +359,10 @@ func (t *Turn) write(stdin io.Writer, start command, stop <-chan struct{}, faile
 	failed <- fmt.Errorf("cannot write bridge command: %w", err)
 }
 
-var errBridgeProtocol = errors.New("bridge protocol violation")
+var (
+	errBridgeProtocol = errors.New("bridge protocol violation")
+	errBridgePanic    = errors.New("local turn worker panicked")
+)
 
 func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 	scanner := bufio.NewScanner(stdout)

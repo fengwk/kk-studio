@@ -86,6 +86,7 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 		_ = os.Remove(workspacePath)
 		return nil, err
 	}
+	s.recordGeneration(session.Generation)
 	if err := s.registerOpenView(ctx, parsed, epoch, directory, workspacePath, crashAtStart, session); err != nil {
 		return nil, err
 	}
@@ -151,7 +152,9 @@ func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch
 	}
 	cleanupFailed := false
 	if s.currentCrashEpoch() == crashAtStart && currentGeneration(s.manager) == session.Generation {
-		closed, closeErr := s.manager.CloseView(context.Background(), parsed.viewID, epoch, ManagedViewCloseDiscard)
+		cleanupCtx, cancel := s.cleanupContext(ctx)
+		closed, closeErr := s.manager.CloseView(cleanupCtx, parsed.viewID, epoch, ManagedViewCloseDiscard)
+		cancel()
 		cleanupFailed = closeErr != nil || closed == nil || closed.State != ManagedViewClosed || !closed.Cleanup.Complete
 	} else if s.currentCrashEpoch() == crashAtStart {
 		cleanupFailed = true
@@ -222,7 +225,7 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 		}
 	}
 	registerErr = s.resumeFailure(registerErr, binding)
-	return s.reconcileResume(binding, registerErr)
+	return s.reconcileResume(ctx, binding, registerErr)
 }
 
 // bindingBlocksResume reports whether a different physical connection still holds the binding.
@@ -294,6 +297,7 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 		s.mu.Unlock()
 		return resumeBinding{}, NewError("code-server is not running", "UNAVAILABLE")
 	}
+	s.recordGeneration(session.Generation)
 	binding.session = session
 	return binding, nil
 }
@@ -310,8 +314,10 @@ func (s *Service) resumeFailure(registerErr error, binding resumeBinding) error 
 }
 
 // reconcileResume settles a lost management response from the native registry alone.
-func (s *Service) reconcileResume(binding resumeBinding, registerErr error) (*protocol.IdeResult, error) {
-	nativeViews, listErr := s.manager.ListViews(context.Background())
+func (s *Service) reconcileResume(ctx context.Context, binding resumeBinding, registerErr error) (*protocol.IdeResult, error) {
+	reconcileCtx, cancel := s.cleanupContext(ctx)
+	nativeViews, listErr := s.manager.ListViews(reconcileCtx)
+	cancel()
 	if listErr != nil || s.currentCrashEpoch() != binding.crashAtStart || currentGeneration(s.manager) != binding.session.Generation {
 		return nil, s.markResumeUnverified(binding.view, registerErr)
 	}

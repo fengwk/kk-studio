@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { serve } from './protocol.mjs';
+
+const fixture = fileURLToPath(new URL('./dist/fixture.mjs', import.meta.url));
+
+function makeStubSession(overrides = {}) {
+  const rawObservers = new Set();
+  const eventObservers = new Set();
+  let disposed = 0;
+  const session = {
+    id: 'stub-session',
+    records: () => [],
+    rawEvents(observer) {
+      rawObservers.add(observer);
+      return () => rawObservers.delete(observer);
+    },
+    events(observer) {
+      eventObservers.add(observer);
+      return () => eventObservers.delete(observer);
+    },
+    async prompt() {
+      return { kind: 'accepted' };
+    },
+    async abort() {
+      return { kind: 'accepted' };
+    },
+    async dispose() {
+      disposed++;
+    },
+    emitRaw(record) {
+      for (const observer of [...rawObservers]) observer(record);
+    },
+    emitEvent(event) {
+      for (const observer of [...eventObservers]) observer(event);
+    },
+    get disposed() {
+      return disposed;
+    },
+    ...overrides,
+  };
+  return session;
+}
+
+async function runServeInProcess(open, options = {}) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const chunks = [];
+  output.setEncoding('utf8').on('data', chunk => chunks.push(chunk));
+  let exitCode = 0;
+  let forceExitCode;
+  const done = Promise.withResolvers();
+  const errors = [];
+  serve(open, {
+    input,
+    output,
+    exit(code) { exitCode = code; },
+    forceExit(code) { forceExitCode = code; done.resolve(); },
+    onError(message) { errors.push(message); },
+    onSettled() { done.resolve(); },
+    ...options,
+  });
+  return {
+    input,
+    output,
+    errors,
+    get exitCode() { return forceExitCode ?? exitCode; },
+    frames() {
+      return chunks.join('').split('\n').filter(Boolean).map(line => JSON.parse(line));
+    },
+    waitDone: done.promise,
+  };
+}
+
+async function awaitWithTimeout(promise, label, ms = 2000) {
+  await Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for ${label}`)), ms)),
+  ]);
+}
+
+test('newline-less oversized stdin line fails immediately, disposes session, and exits non-zero', { timeout: 5000 }, async t => {
+  const child = spawn(process.execPath, [fixture], { stdio: ['pipe', 'pipe', 'pipe'] });
+  t.after(() => child.kill());
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  const exited = once(child, 'exit');
+  child.stdin.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'stdin-limit', plan: { cwd: process.cwd(), input: 'wait-for-abort' } })}\n`);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('session did not start')), 3000);
+    child.stdout.on('data', () => {
+      if (stdout.includes('"type":"session"')) { clearTimeout(timer); resolve(); }
+    });
+  });
+  // Write 9 MiB with NO newline and keep stdin open; bridge must fail immediately without waiting for \n.
+  child.stdin.on('error', () => {});
+  child.stdin.write(Buffer.alloc(9 << 20, 0x61));
+  const [code, signal] = await exited;
+  assert.equal(signal, null);
+  assert.notEqual(code, 0, `expected non-zero exit for oversized stdin without newline, stderr=${stderr}`);
+  const frames = stdout.split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const ended = frames.find(f => f.type === 'ended');
+  assert(ended, `expected structured ended frame, got frames=${JSON.stringify(frames)}`);
+  assert.equal(ended.outcome.kind, 'failed');
+  assert.equal(ended.outcome.code, 'input_too_large');
+});
+
+test('oversized newline-terminated stdin line before start fails immediately and exits non-zero', { timeout: 5000 }, async () => {
+  const harness = await runServeInProcess(async () => makeStubSession(), { maxInputBytes: 256 });
+  harness.input.write(`${'a'.repeat(300)}\n`);
+  await awaitWithTimeout(harness.waitDone, 'oversized start stdin');
+  assert.notEqual(harness.exitCode, 0);
+  const ended = harness.frames().find(f => f.type === 'ended');
+  assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'input_too_large');
+});
+
+test('synchronous throw in events and rawEvents observers fails execution, disposes session, and exits non-zero', { timeout: 5000 }, async () => {
+  for (const mode of ['events', 'rawEvents']) {
+    const session = makeStubSession({
+      contextUsage() {
+        throw new Error('boom inside events observer');
+      },
+    });
+    // Mirror @botiverse/oar/dist/shared/session-kernel.js deliver(), which catches observer throws.
+    const oarDeliveringSession = {
+      ...session,
+      rawEvents(observer) {
+        return session.rawEvents(record => {
+          try { observer(record); } catch {}
+        });
+      },
+      events(observer) {
+        return session.events(event => {
+          try { observer(event); } catch {}
+        });
+      },
+    };
+    const harness = await runServeInProcess(async () => oarDeliveringSession);
+    harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: `obs-${mode}`, plan: { cwd: process.cwd(), runtime: 'pi', input: 'hi' } })}\n`);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    if (mode === 'events') {
+      session.emitEvent({ kind: 'usage', sessionId: session.id, usage: { tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } } });
+    } else {
+      // Null record.body triggers a synchronous TypeError inside rawEvents observer.
+      session.emitRaw({ kind: 'frame', sessionId: session.id, agentPath: [], body: null });
+    }
+    await awaitWithTimeout(harness.waitDone, `${mode} observer exception`);
+    assert.equal(session.disposed, 1, `${mode}: session.dispose() must be called`);
+    assert.notEqual(harness.exitCode, 0, `${mode}: observer failure must exit non-zero`);
+    const ended = harness.frames().find(f => f.type === 'ended');
+    assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'observer_failed',
+      `${mode}: expected observer_failed ended frame, got ${JSON.stringify(harness.frames())}`);
+  }
+});
+
+test('single oversized stdout frame fails cleanly with structured ended frame, disposes session, and exits non-zero', { timeout: 5000 }, async () => {
+  const session = makeStubSession();
+  const harness = await runServeInProcess(async () => session, { maxOutputBytes: 256 });
+  harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'frame-limit', plan: { cwd: process.cwd(), runtime: 'claude', input: 'hi' } })}\n`);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // Emit text that exceeds maxOutputBytes (256) and flush it by ending the turn.
+  session.emitEvent({ kind: 'text_delta', sessionId: session.id, text: 'Q'.repeat(400) });
+  session.emitEvent({ kind: 'turn_ended', sessionId: session.id, outcome: { kind: 'completed' } });
+  await awaitWithTimeout(harness.waitDone, 'oversized output frame');
+  assert.equal(session.disposed, 1, 'session.dispose() must be called on oversized output frame');
+  assert.notEqual(harness.exitCode, 0, 'oversized output frame must exit non-zero');
+  const frames = harness.frames();
+  assert(!frames.some(f => f.type === 'text'), 'oversized text frame must not be written');
+  const ended = frames.find(f => f.type === 'ended');
+  assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'frame_too_large',
+    `expected frame_too_large ended frame, got ${JSON.stringify(frames)}`);
+});
+
+test('sync throw and async rejection in scheduled callbacks fail execution cleanly and dispose session', { timeout: 5000 }, async () => {
+  // 1. Async rejection in idle timer stopJobs triggers structured failure and disposes session.
+  const timers = [];
+  const session = makeStubSession({
+    stopTask: async () => { throw new Error('async stopTask rejection'); },
+  });
+  const harness = await runServeInProcess(async () => session, {
+    setTimer(fn) {
+      const entry = { fn, cleared: false };
+      timers.push(entry);
+      return entry;
+    },
+    clearTimer(entry) { if (entry) entry.cleared = true; },
+  });
+  harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'timer-async', plan: { cwd: process.cwd(), runtime: 'claude', input: 'hi' } })}\n`);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  session.emitEvent({ kind: 'task_started', sessionId: session.id, taskId: 'j1', background: true, taskType: 'shell' });
+  session.emitEvent({ kind: 'turn_ended', sessionId: session.id, outcome: { kind: 'completed' } });
+  const idleTimer = timers.find(entry => !entry.cleared);
+  assert(idleTimer, 'expected waiting idle timer');
+  idleTimer.fn();
+  await awaitWithTimeout(harness.waitDone, 'idle timer async rejection');
+  assert.equal(session.disposed, 1);
+  const ended1 = harness.frames().find(f => f.type === 'ended');
+  assert(ended1 && ended1.outcome.kind === 'failed');
+
+  // 2. Synchronous throw inside a scheduled timer callback is caught by safeSetTimer and disposes session.
+  const timers2 = [];
+  let failNow = false;
+  const session2 = makeStubSession();
+  const harness2 = await runServeInProcess(async () => session2, {
+    now() {
+      if (failNow) throw new Error('timer callback boom');
+      return Date.now();
+    },
+    setTimer(fn) {
+      const entry = { fn, cleared: false };
+      timers2.push(entry);
+      return entry;
+    },
+    clearTimer(entry) { if (entry) entry.cleared = true; },
+  });
+  harness2.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'timer-sync', plan: { cwd: process.cwd(), runtime: 'claude', input: 'hi' } })}\n`);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // Trigger Jobs preview timer, then make now() throw synchronously when that timer fires.
+  session2.emitEvent({ kind: 'task_started', sessionId: session2.id, taskId: 'j2', background: true, taskType: 'shell' });
+  session2.emitEvent({ kind: 'task_updated', sessionId: session2.id, taskId: 'j2', status: 'completed' });
+  const previewTimer = timers2.find(entry => !entry.cleared);
+  assert(previewTimer, 'expected Jobs preview timer');
+  failNow = true;
+  previewTimer.fn();
+  await awaitWithTimeout(harness2.waitDone, 'Jobs preview timer sync throw');
+  assert.equal(session2.disposed, 1);
+  assert.notEqual(harness2.exitCode, 0);
+  const ended2 = harness2.frames().find(f => f.type === 'ended');
+  assert(ended2 && ended2.outcome.kind === 'failed' && ended2.outcome.code === 'callback_failed',
+    `expected callback_failed ended frame, got ${JSON.stringify(harness2.frames())}`);
+});
+
+test('async rejection in control result handling fails execution cleanly and disposes session', { timeout: 5000 }, async () => {
+  const session = makeStubSession({
+    steer: async () => ({ kind: 'accepted' }),
+    deliver: async () => ({ landed: 'steered', result: { kind: 'accepted', reason: 'r'.repeat(500) } }),
+  });
+  const harness = await runServeInProcess(async () => session, { maxOutputBytes: 300 });
+  harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'ctrl-epoch', plan: { cwd: process.cwd(), runtime: 'claude', input: 'hi' } })}\n`);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  harness.input.write(`${JSON.stringify({ type: 'steer', id: 2, requestId: 'req-1', input: 'go' })}\n`);
+  await awaitWithTimeout(harness.waitDone, 'oversized control result');
+  assert.equal(session.disposed, 1);
+  assert.notEqual(harness.exitCode, 0);
+  const ended = harness.frames().find(f => f.type === 'ended');
+  assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'frame_too_large',
+    `expected frame_too_large ended frame, got ${JSON.stringify(harness.frames())}`);
+});
+

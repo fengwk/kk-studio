@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"path/filepath"
 	"strings"
 	"time"
@@ -40,37 +39,15 @@ func (h *host) Inventory(ctx context.Context, runtime, cwd, kind string) (*p.Loc
 	if err != nil {
 		return nil, err
 	}
-	defer process.Stdout().Close()
-	defer process.Stderr().Close()
-	_ = process.Stdin().Close()
-	go io.Copy(io.Discard, process.Stderr())
-	type readResult struct {
-		data []byte
-		err  error
-	}
-	read := make(chan readResult, 1)
-	go func() {
-		data, err := io.ReadAll(io.LimitReader(process.Stdout(), maxInventoryResponseBytes+1))
-		read <- readResult{data: data, err: err}
-	}()
-	var response readResult
-	select {
-	case response = <-read:
-		if len(response.data) > maxInventoryResponseBytes {
-			response.err = errors.New("oversized local inventory response")
-		}
-	case <-ctx.Done():
-		response.err = ctx.Err()
-	}
-	exit := settle(process, ctx, response.err != nil)
-	if err := errors.Join(response.err, exit.Err); err != nil {
+	data, exit, err := runOneShot(ctx, process, maxInventoryResponseBytes, "oversized local inventory response")
+	if err != nil {
 		return nil, err
 	}
 	if exit.Status.Code == nil || *exit.Status.Code != 0 {
 		return nil, errors.New("local inventory query did not complete successfully")
 	}
 	var decoded inventoryResponse
-	if err := json.Unmarshal(response.data, &decoded); err != nil {
+	if err := json.Unmarshal(data, &decoded); err != nil {
 		return nil, errors.New("invalid local inventory response")
 	}
 	result := &p.LocalInventoryResult{}

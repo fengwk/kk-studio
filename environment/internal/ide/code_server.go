@@ -120,6 +120,7 @@ type CodeServerManager interface {
 	CloseView(context.Context, string, int64, ManagedViewCloseMode) (*ManagedViewCloseResult, error)
 	ListViews(context.Context) ([]ManagedViewInspection, error)
 	OnUnexpectedExit(func(uint64))
+	OnExitFailure(func(uint64, error))
 }
 
 // CodeServerLaunch is the fixed bundled Node executable and entrypoint.
@@ -181,6 +182,8 @@ type codeServerManager struct {
 	ipcDirectory               string
 	generation                 uint64
 	listeners                  []func(uint64)
+	failureListeners           []func(uint64, error)
+	activeWatchers             map[chan struct{}]struct{}
 	diagnostics                diagnosticTail
 }
 
@@ -188,7 +191,8 @@ type codeServerManager struct {
 func NewCodeServerManager(cfg config.DaemonConfig, processes native.Supervisor, bridge BridgeCredentials) CodeServerManager {
 	return &codeServerManager{
 		cfg: cfg, paths: IDEPathsFor(cfg), processes: processes, bridge: bridge,
-		client: &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		activeWatchers: make(map[chan struct{}]struct{}),
+		client:         &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -226,6 +230,7 @@ func (m *codeServerManager) EnsureStarted(ctx context.Context) (*CodeServerSessi
 		}
 		if m.starting == nil {
 			startCtx, cancel := context.WithTimeout(context.Background(), startupTimeout)
+			m.intentional = false
 			m.starting = make(chan struct{})
 			m.startCancel = cancel
 			m.startErr = nil
@@ -238,6 +243,18 @@ func (m *codeServerManager) EnsureStarted(ctx context.Context) (*CodeServerSessi
 			return nil, ErrCancelled
 		case <-done:
 			m.mu.Lock()
+			if m.closed {
+				m.mu.Unlock()
+				return nil, NewError("ide service is closed", "UNAVAILABLE")
+			}
+			if m.intentional || m.stopping != nil {
+				err := m.startErr
+				m.mu.Unlock()
+				if err != nil {
+					return nil, err
+				}
+				return nil, ErrCancelled
+			}
 			err, session := m.startErr, cloneSession(m.session)
 			m.mu.Unlock()
 			if err != nil {
@@ -252,22 +269,40 @@ func (m *codeServerManager) EnsureStarted(ctx context.Context) (*CodeServerSessi
 
 func (m *codeServerManager) runStart(ctx context.Context) {
 	session, err := m.start(ctx)
-	m.mu.Lock()
-	if err == nil && m.processExitedDuringStartup {
-		err = NewError("code-server exited during startup", "UNAVAILABLE")
-	}
-	if err == nil {
-		m.session = session
-	}
-	m.startErr = err
-	cancel := m.startCancel
-	m.startCancel = nil
-	done := m.starting
-	m.starting = nil
-	close(done)
-	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	for {
+		m.mu.Lock()
+		if err == nil && m.processExitedDuringStartup {
+			err = NewError("code-server exited during startup", "UNAVAILABLE")
+		}
+		if err == nil && m.closed {
+			err = NewError("ide service is closed", "UNAVAILABLE")
+		} else if err == nil && m.intentional {
+			err = ErrCancelled
+		}
+		if err == nil && session != nil && (m.process == nil || m.generation != session.Generation) {
+			err = NewError("code-server exited during startup", "UNAVAILABLE")
+		}
+		if err != nil && session != nil && m.process != nil && m.generation == session.Generation {
+			abandon := m.process
+			session = nil
+			m.mu.Unlock()
+			err = m.abandonStart(abandon, err)
+			continue
+		}
+		if err == nil && session != nil {
+			m.session = session
+		}
+		m.startErr = err
+		cancel := m.startCancel
+		m.startCancel = nil
+		done := m.starting
+		m.starting = nil
+		close(done)
+		m.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		return
 	}
 }
 
@@ -347,6 +382,15 @@ func (m *codeServerManager) prepareStart() (CodeServerLaunch, int, string, strin
 
 // launchProcess starts the supervised process and records it as the current generation.
 func (m *codeServerManager) launchProcess(ctx context.Context, launch CodeServerLaunch, port int, managementToken string) (native.ManagedProcess, uint64, chan struct{}, error) {
+	m.mu.Lock()
+	closed, intentional := m.closed, m.intentional
+	m.mu.Unlock()
+	if closed {
+		return nil, 0, nil, NewError("ide service is closed", "UNAVAILABLE")
+	}
+	if intentional || ctx.Err() != nil {
+		return nil, 0, nil, ErrCancelled
+	}
 	args, err := m.startArguments(launch, port)
 	if err != nil {
 		return nil, 0, nil, err
@@ -372,17 +416,30 @@ func (m *codeServerManager) launchProcess(ctx context.Context, launch CodeServer
 		return nil, 0, nil, NewError("code-server could not be started", "UNAVAILABLE")
 	}
 	processExit := make(chan struct{})
+	watcherDone := make(chan struct{})
 	m.mu.Lock()
 	m.process = process
 	m.processExit = processExit
 	m.processExitedDuringStartup = false
 	m.generation++
 	generation := m.generation
-	m.intentional = false
+	if m.activeWatchers == nil {
+		m.activeWatchers = make(map[chan struct{}]struct{})
+	}
+	m.activeWatchers[watcherDone] = struct{}{}
+	closed = m.closed
+	aborted := closed || m.intentional
 	m.mu.Unlock()
 	go m.drain(process.Stdout())
 	go m.drain(process.Stderr())
-	go m.watchExit(process, generation)
+	go m.watchExit(process, generation, watcherDone)
+	if aborted {
+		cause := ErrCancelled
+		if closed {
+			cause = NewError("ide service is closed", "UNAVAILABLE")
+		}
+		return nil, 0, nil, m.abandonStart(process, cause)
+	}
 	return process, generation, processExit, nil
 }
 
@@ -443,7 +500,9 @@ func (m *codeServerManager) removeIPCDirectory() error {
 
 // abandonStart terminates a process that failed health or login and reports the original cause.
 func (m *codeServerManager) abandonStart(process native.ManagedProcess, cause error) error {
-	if terminateErr := process.Terminate(context.Background(), 5*time.Second); terminateErr != nil {
+	termCtx, cancel := context.WithTimeout(context.Background(), closeOperationTimeout)
+	defer cancel()
+	if terminateErr := process.Terminate(termCtx, 5*time.Second); terminateErr != nil {
 		return NewError(fmt.Sprintf("code-server startup failed (%s) and could not be terminated", SafeMessage(cause)), "UNAVAILABLE")
 	}
 	m.mu.Lock()
@@ -511,10 +570,16 @@ func (m *codeServerManager) login(ctx context.Context, port int, password string
 	return "", NewError("code-server login failed", "UNAVAILABLE")
 }
 
-func (m *codeServerManager) watchExit(process native.ManagedProcess, generation uint64) {
+func (m *codeServerManager) watchExit(process native.ManagedProcess, generation uint64, done chan struct{}) {
+	defer func() {
+		m.mu.Lock()
+		delete(m.activeWatchers, done)
+		m.mu.Unlock()
+		close(done)
+	}()
 	_, err := process.Wait(context.Background())
 	m.mu.Lock()
-	if m.process != process {
+	if m.process != process || m.generation != generation {
 		m.mu.Unlock()
 		return
 	}
@@ -526,16 +591,27 @@ func (m *codeServerManager) watchExit(process native.ManagedProcess, generation 
 	if m.starting != nil {
 		m.processExitedDuringStartup = true
 	}
-	listeners := append([]func(uint64){}, m.listeners...)
-	shouldNotify := err == nil && !m.intentional && m.starting == nil && !m.closed
+	unexpected := !m.intentional && m.starting == nil && !m.closed
+	exitListeners := append([]func(uint64){}, m.listeners...)
+	failureListeners := append([]func(uint64, error){}, m.failureListeners...)
 	m.mu.Unlock()
-	if shouldNotify {
-		for _, listener := range listeners {
+	if !unexpected {
+		return
+	}
+	if err == nil {
+		for _, listener := range exitListeners {
 			func() {
 				defer func() { _ = recover() }()
 				listener(generation)
 			}()
 		}
+		return
+	}
+	for _, listener := range failureListeners {
+		func() {
+			defer func() { _ = recover() }()
+			listener(generation, err)
+		}()
 	}
 }
 
@@ -608,8 +684,31 @@ func (m *codeServerManager) stop(ctx context.Context, closeManager bool) error {
 	if err == nil {
 		err = m.removeIPCDirectory()
 	}
+	if err == nil {
+		err = m.joinWatchers(ctx)
+	}
+	if closeManager && m.client != nil {
+		m.client.CloseIdleConnections()
+	}
 	m.finishStop(done, err)
 	return err
+}
+
+func (m *codeServerManager) joinWatchers(ctx context.Context) error {
+	m.mu.Lock()
+	watchers := make([]chan struct{}, 0, len(m.activeWatchers))
+	for ch := range m.activeWatchers {
+		watchers = append(watchers, ch)
+	}
+	m.mu.Unlock()
+	for _, ch := range watchers {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ErrCancelled
+		}
+	}
+	return nil
 }
 
 func (m *codeServerManager) finishStop(done chan struct{}, err error) {
@@ -628,6 +727,12 @@ func (m *codeServerManager) OnUnexpectedExit(listener func(uint64)) {
 	m.mu.Unlock()
 }
 
+func (m *codeServerManager) OnExitFailure(listener func(uint64, error)) {
+	m.mu.Lock()
+	m.failureListeners = append(m.failureListeners, listener)
+	m.mu.Unlock()
+}
+
 func (m *codeServerManager) RegisterView(ctx context.Context, viewID string, epoch int64, workspace string) (*ManagedViewInspection, error) {
 	if _, err := ValidateViewID(viewID); err != nil {
 		return nil, err
@@ -635,7 +740,11 @@ func (m *codeServerManager) RegisterView(ctx context.Context, viewID string, epo
 	if epoch <= 0 {
 		return nil, NewError("bindingEpoch must be a positive decimal string", "UNAVAILABLE")
 	}
-	return m.viewRequest(ctx, http.MethodPost, "/"+url.PathEscape(viewID), map[string]any{"bindingEpoch": strconv.FormatInt(epoch, 10), "workspacePath": workspace})
+	session, err := m.EnsureStarted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return m.viewRequestForSession(ctx, session, http.MethodPost, "/"+url.PathEscape(viewID), map[string]any{"bindingEpoch": strconv.FormatInt(epoch, 10), "workspacePath": workspace})
 }
 func (m *codeServerManager) InspectView(ctx context.Context, viewID string, epoch int64) (*ManagedViewInspection, error) {
 	if _, err := ValidateViewID(viewID); err != nil {
@@ -687,7 +796,14 @@ func (m *codeServerManager) ListViews(ctx context.Context) ([]ManagedViewInspect
 	return result.Views, nil
 }
 func (m *codeServerManager) viewRequest(ctx context.Context, method, path string, payload any) (*ManagedViewInspection, error) {
-	body, status, err := m.managementRequest(ctx, method, path, payload)
+	session, err := m.activeSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return m.viewRequestForSession(ctx, session, method, path, payload)
+}
+func (m *codeServerManager) viewRequestForSession(ctx context.Context, session *CodeServerSession, method, path string, payload any) (*ManagedViewInspection, error) {
+	body, status, err := m.managementRequestForSession(ctx, session, method, path, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -700,11 +816,30 @@ func (m *codeServerManager) viewRequest(ctx context.Context, method, path string
 	}
 	return &view, nil
 }
+func (m *codeServerManager) activeSession(ctx context.Context) (*CodeServerSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, ErrCancelled
+	}
+	m.mu.Lock()
+	closed := m.closed
+	session := cloneSession(m.session)
+	m.mu.Unlock()
+	if closed {
+		return nil, NewError("ide service is closed", "UNAVAILABLE")
+	}
+	if session == nil {
+		return nil, NewError("code-server is not running", "UNAVAILABLE")
+	}
+	return session, nil
+}
 func (m *codeServerManager) managementRequest(ctx context.Context, method, path string, payload any) ([]byte, int, error) {
-	session, err := m.EnsureStarted(ctx)
+	session, err := m.activeSession(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
+	return m.managementRequestForSession(ctx, session, method, path, payload)
+}
+func (m *codeServerManager) managementRequestForSession(ctx context.Context, session *CodeServerSession, method, path string, payload any) ([]byte, int, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, managementTimeout)
 	defer cancel()
 	var body io.Reader
