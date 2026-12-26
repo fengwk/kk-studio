@@ -6,7 +6,7 @@
 
 - **工作台色源唯一：** 颜色映射源码 [src/kk-studio-dark.tokens.json](src/kk-studio-dark.tokens.json) 仅引用 [client/web/src/styles.css](../../../../client/web/src/styles.css) `:root` 中的语义 token（`var(...)`、`color-mix(in srgb, ...)` 与 `transparent`），不维护第二套色板。
 - **语法高亮继承：** 完整保留本地 vendored VS Code `1.148.0` `Dark Modern` / `Dark+` / `Dark (Visual Studio)` 语法高亮（`semanticHighlighting`、`tokenColors`、`semanticTokenColors`），不重新发明语法配色；`vendor/theme-defaults/` 保留完整来源元数据与 MIT 许可声明，构建与运行产物自包含，不引用本机 VS Code 安装路径。
-- **工作台配色：** 编辑器和终端使用对话区底色，Explorer 和活动栏使用目录侧栏底色，状态栏使用状态行底色，标题栏和标签栏保留面板标题色。新布局的卡片边框使用统一分隔色；滚动条滑块提亮以贴近 KK Studio，保留透明度让下方的错误和搜索标记可见，隐藏概览标尺的分隔线。主题不修改图标、字体、尺寸或布局，只提供普通深色主题。
+- **工作台配色：** 编辑器和终端使用对话区底色，Explorer 和活动栏使用目录侧栏底色，状态栏使用状态行底色，标题栏和标签栏保留面板标题色。卡片边框使用统一分隔色；滚动条滑块提亮以贴近 KK Studio，保留透明度让下方的错误和搜索标记可见，隐藏概览标尺的分隔线。主题不修改图标、字体、尺寸或布局，只提供普通深色主题。
 - **引擎边界：** 预览 VSIX 的 `engines.vscode` 限定为 `^1.148.0`。受管 `code-server` 使用同一映射，语法高亮取自运行时清单锁定的发行归档，见[受管运行时主题暂存](#受管运行时主题暂存)。
 - **验证范围：** 构建与检查脚本不安装、不启动 VS Code。底色衔接、分隔线和滚动条外观以本地视觉预览为准。
 
@@ -44,18 +44,18 @@ python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 
 ## 受管运行时主题暂存
 
-Daemon 发行准备先按 `environment/runtime-manifest.json` 校验所选平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及唯一两项 staged file 的摘要；已存在同名主题或贡献时拒绝重复应用。
+Daemon 发行准备先按 `environment/runtime-manifest.json` 校验所选平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及上述两个文件的摘要；已存在同名主题或贡献时拒绝重复应用。
 
-受管 code-server fork 原生实现启动背景、主题缓存/校验、按有效主题选择的调色板种子以及 `kk-studio.ide.workbench-ready`。主题暂存器不改写 `server-main.js`、`workbench.html` 或工作台 bundle，也不将 fork 的原生行为重新实现为 minified 注入。归档 smoke 用随包 Node 验证主题贡献及 JSON 内容、运行 code-server 的 `--version --json` 并核对运行时清单、执行随包 ripgrep；它不启动 Workbench，不能证明实际呈现、启动种子、用户/工作区主题优先级或 ready 消息行为。
+受管 code-server fork 原生实现启动背景、主题缓存/校验、按有效主题选择的调色板种子以及 `kk-studio.ide.workbench-ready`。主题暂存器不改写 `server-main.js`、`workbench.html` 或工作台脚本。归档冒烟测试用随包 Node 验证主题贡献及 JSON 内容、运行 code-server 的 `--version --json` 并核对运行时清单、执行随包 ripgrep；它不启动 Workbench，不能证明实际呈现、启动种子、用户/工作区主题优先级或 ready 消息行为。
 
-用 fixture 验证暂存逻辑和冲突处理：
+用测试样例验证暂存逻辑和冲突处理：
 
 ```bash
 python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 node --test scripts/daemon/tests/prepare-release.test.mjs scripts/daemon/tests/smoke-archive.test.mjs
 ```
 
-完成真实运行时验证需使用经授权且 SHA-256 校验通过的实际候选发行资产，分别运行候选平台的发行归档 smoke，并通过 Studio 受管 view 浏览器流确认启动背景、默认与显式主题、ready 消息及终端/文件/Webview 行为。fixture 和静态 smoke 不替代这些候选运行验证。
+完成真实运行时验证需使用经授权且 SHA-256 校验通过的实际候选发行资产，分别在目标平台运行发行归档冒烟测试，并在浏览器中打开 Studio 受管 IDE 视图，确认启动背景、默认与显式主题、就绪消息以及终端、文件和 Webview 行为。
 
 ## 本地预览与安装方式
 
@@ -83,7 +83,7 @@ code --user-data-dir "$PREVIEW/data" --extensions-dir "$PREVIEW/extensions" --ne
    ```bash
    code --install-extension "$OUT_DIR/kk-studio-theme-preview-0.1.1.vsix"
    ```
-2. 选择主题：打开命令面板运行 `Preferences: Color Theme`，选择 **KK Studio Dark**。已选中旧版主题时名称不变；安装只更新配色，不调整滚动条宽度或布局。
+2. 选择主题：打开命令面板运行 `Preferences: Color Theme`，选择 **KK Studio Dark**。安装只提供配色，不调整滚动条宽度或布局。
 3. **已有定制提示：** 若用户 `settings.json` 中已存在 `"workbench.colorCustomizations"`，其条目优先级高于主题包并会覆盖对应颜色；如需对比评估，请优先采用方式一隔离目录预览，或先**备份原 `settings.json` 并保留已有键值**后再按需合并，不要直接清空原有定制。
 4. 撤销与卸载：通过 `Preferences: Color Theme` 切回原有主题（例如 `Dark Modern`），若备份过配置则恢复原 `settings.json`，再执行：
    ```bash
