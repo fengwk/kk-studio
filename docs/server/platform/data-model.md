@@ -497,7 +497,7 @@ block-beta
 | `name` | `varchar(256)` | `NOT NULL` | Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串） |
 | `root_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取 |
 | `yolo_enabled_by_user_id` | `uuid` | 可空，FK `studio_user` | 启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
-| `kind` | `varchar(24)` | `NOT NULL` | 不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK |
+| `kind` | `varchar(24)` | `NOT NULL` | 不可变 Thread 用途：USER / SUBAGENT / COMPACTION |
 | `max_output_tokens` | `integer` | 仅 COMPACTION 非空，其余 kind 为 NULL | 不可变输出 token 上限；仅 COMPACTION Thread 非空且大于 0，其余 kind 必须为 null |
 | `execution_control` | `varchar(16)` | `NOT NULL` | 持久执行控制状态（RUNNABLE/STOPPED） |
 | `input_through_sequence` | `bigint` | `NOT NULL`，默认 `0` | 已被普通 INPUT 接纳或确定性拒绝的输入序号水位（>= 0，初值 0，< next_command_sequence） |
@@ -549,13 +549,13 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `invocation_id` | `uuid` | PK | 无外键：子代理工具调用、插件 Prompt 任务或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键） |
-| `parent_thread_id` | `uuid` | 可空，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID（可空，空表示 RECEIPT_ONLY 无父回执 Join，不投递父消息） |
+| `invocation_id` | `uuid` | PK | 无外键：子代理工具调用或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键） |
+| `parent_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID |
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
 | `source_command_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command` | 子 Thread 接受源 prompt 的 command sequence |
 | `title` | `varchar(200)` | `NOT NULL`，`CHECK (btrim(title) <> '')` | 任务标题：规范化空白后非空，至多 200 字符 |
 | `tool_call_id` | `varchar(256)` | 可空 | 无外键：模型生成的外部工具调用 ID，非工具发起时为空 |
-| `delivery` | `varchar(32)` | `NOT NULL` | 结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread） |
+| `delivery` | `varchar(32)` | `NOT NULL` | 结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner |
 | `max_turns` | `integer` | 可空 | 软预算最大 turn 数（可空） |
 | `reminder_turn` | `bigint` | `NOT NULL`，默认 `0` | 上次发出 max_turns 软提醒时的已用步骤数（首次达预算提醒，此后每满 5 步再提醒） |
 | `terminal_entry_id` | `uuid` | 可空，FK `harness_entry` | 冻结的 terminal Entry UUID（可空，非空表示 matched） |
@@ -564,7 +564,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |
 
-`harness_thread_join` 不保存请求指纹：子代理重放按 `invocation_id` 或子 Thread 命令幂等键判定，插件 Prompt 任务重放按等于 `taskId` 的 `invocation_id` 判定。
+`harness_thread_join` 不保存请求指纹：子代理重放按 `invocation_id` 或子 Thread 命令幂等键判定。
 
 #### `harness_thread_stop_receipt`
 
