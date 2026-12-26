@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,17 +18,14 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   // HarnessRuntime 通过 Shell 作业处理器依赖执行查询。
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
-  private final AgentAccessQuery agents;
   private final HarnessPlacementQuery placements;
 
   public HarnessExecutionLookup(
       ObjectProvider<HarnessRuntime> runtimes,
       SpaceAccess access,
-      AgentAccessQuery agents,
       HarnessPlacementQuery placements) {
     this.runtimes = runtimes;
     this.access = access;
-    this.agents = agents;
     this.placements = placements;
   }
 
@@ -56,24 +52,11 @@ public class HarnessExecutionLookup implements ExecutionLookup {
     UUID environment = active.environmentId().value();
     if (current == null
         || frozen == null
+        || !turn.spaceId().equals(current.spaceId())
         || !environment.equals(current.environmentId())
         || !environment.equals(frozen.environmentId())
         || !frozen.cwd().equals(current.cwd())
-        || !access.canUseEnv(actor, environment, current.spaceId())) {
-      return Optional.empty();
-    }
-    var agentId = turn.agent().agentId();
-    var ownerId = turn.agent().ownerId();
-    if (delegated) {
-      if (!current.spaceId().equals(turn.spaceId())
-          || !access.canUseDelegations(HarnessTurnAuthorization.delegationEdges(turn))) {
-        return Optional.empty();
-      }
-      agentId = HarnessTurnAuthorization.rootAgentId(turn);
-    }
-    UUID expectedOwner = ownerId;
-    if (agents.find(agentId).filter(asset -> expectedOwner.equals(asset.ownerUserId())).isEmpty()
-        || !access.canUseAgent(actor, agentId, current.spaceId())) {
+        || access.revoked(turn)) {
       return Optional.empty();
     }
     return Optional.of(

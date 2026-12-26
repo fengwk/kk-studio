@@ -242,6 +242,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认由 `studio_authorization_epoch` 分配新序号 | 本次委派关系建立时的授权序号 |
 | `agent_id` | `uuid` | 复合 PK，复合 FK `agent` | 父 Agent ID |
 | `subagent_id` | `uuid` | 复合 PK，复合 FK `agent` | 被委派子 Agent ID（禁止等于 agent_id） |
 | `owner_user_id` | `uuid` | `NOT NULL`，复合 FK `agent` | 冗余所有者 ID（复合外键锁定两端同所有者） |
@@ -631,6 +632,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认当前授权序号（未分配时为 `0`） | 跨环境操作接纳时的授权序号，用于复核操作额外依赖的环境 |
 | `execution_id` | `uuid` | PK，`NOT NULL`，FK `harness_execution_exit` | 稳定操作 UUID，与通用 REMOTE 退出事实共用主键 |
 | `kind` | `varchar(8)` | `NOT NULL` | 受管命令 EXEC 或文件发布 COPY |
 | `source_execution_id` | `uuid` | `NOT NULL`，FK `harness_execution_exit` | 发起操作的原受管执行 UUID，不从父退出事实推断 |

@@ -5,12 +5,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 
@@ -24,31 +23,18 @@ import java.util.Objects;
 public class HarnessAccessRevocationListener {
   private final HarnessRuntime harness;
   private final HarnessRevocationQuery executions;
-  private final HarnessAccountEligibility accounts;
+  private final HarnessExecutionEligibility eligibility;
   private final PostCommitDispatcher dispatcher;
 
   public HarnessAccessRevocationListener(
       HarnessRuntime harness,
       HarnessRevocationQuery executions,
-      HarnessAccountEligibility accounts,
+      HarnessExecutionEligibility eligibility,
       PostCommitDispatcher dispatcher) {
     this.harness = Objects.requireNonNull(harness, "harness");
     this.executions = Objects.requireNonNull(executions, "executions");
-    this.accounts = Objects.requireNonNull(accounts, "accounts");
+    this.eligibility = Objects.requireNonNull(eligibility, "eligibility");
     this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher");
-  }
-
-  private boolean stillRevoked(PlatformAccessRevokedEvent event, TurnIdentity identity) {
-    return switch (event) {
-      case PlatformAccessRevokedEvent.UserDisabled disabled -> accounts.revoked(
-          disabled.userId(), identity);
-      case PlatformAccessRevokedEvent.AssetUnavailable unavailable -> true;
-      case PlatformAccessRevokedEvent.ScopeAccessChanged scope -> identity.authorizationEpoch()
-          < scope.authorizationEpoch();
-      case PlatformAccessRevokedEvent.AgentDelegationRemoved delegation -> identity
-              .authorizationEpoch()
-          < delegation.authorizationEpoch();
-    };
   }
 
   @Order(40)
@@ -63,10 +49,10 @@ public class HarnessAccessRevocationListener {
     if (!selection.roots().isEmpty()) {
       harness.stopRevokedTurns(
           selection.roots(),
-          identity -> dependencies.matches(identity) && stillRevoked(event, identity),
+          identity -> dependencies.matches(identity) && eligibility.revoked(identity),
           (identity, fact) ->
               selection.remoteExecutions().contains(fact.executionId())
-                  && stillRevoked(event, identity));
+                  && eligibility.revoked(identity, fact));
     }
   }
 }

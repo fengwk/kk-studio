@@ -936,6 +936,7 @@ class ModelExecutionStreamFlushTest {
             false,
             List.of(),
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1017,6 +1018,7 @@ class ModelExecutionStreamFlushTest {
             false,
             List.of(),
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1087,6 +1089,7 @@ class ModelExecutionStreamFlushTest {
             false,
             List.of(),
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1273,6 +1276,7 @@ class ModelExecutionStreamFlushTest {
             false,
             requestSpec.toolBindings(),
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> retryPolicy,
                 () -> FALLBACK_DELAY,

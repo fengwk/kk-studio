@@ -67,7 +67,7 @@ class SubagentTasksTest {
         maxDepth,
         maxChildren,
         maxThreads,
-        thread ->
+        (thread, epoch) ->
             new UserMessageCommandPayload(
                 AgentMessage.user(request.prompt()),
                 TurnControlCommands.identity(
@@ -109,7 +109,7 @@ class SubagentTasksTest {
             5,
             5,
             5,
-            thread -> {
+            (thread, epoch) -> {
               calls.incrementAndGet();
               return new UserMessageCommandPayload(AgentMessage.user("other"));
             });
@@ -167,7 +167,7 @@ class SubagentTasksTest {
             5,
             5,
             5,
-            thread -> new UserMessageCommandPayload(AgentMessage.user("next")));
+            (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("next")));
     SubagentTaskReceipt created = runtime.startSubagentTask(create);
     assertFalse(created.appended());
     assertEquals(childId, created.threadId());
@@ -280,7 +280,7 @@ class SubagentTasksTest {
             5,
             5,
             5,
-            thread -> {
+            (thread, epoch) -> {
               calls.incrementAndGet();
               assertEquals(1L, thread.nextCommandSequence());
               throw new IllegalStateException("preflight boom");

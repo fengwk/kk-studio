@@ -104,7 +104,7 @@ public final class SpawnTestSupport {
             ticket.maxDepth(),
             ticket.maxConcurrentChildren(),
             ticket.maxConcurrentThreads(),
-            thread -> {
+            (thread, epoch) -> {
               UserMessageCommandPayload message =
                   preflight == null
                       ? source.payload()

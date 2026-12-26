@@ -369,6 +369,7 @@ class ExecutionConcurrentDeletionTest {
               false,
               ThreadProcessorTestSupport.plainRequest().toolBindings(),
               new ModelProcessorConfig(
+                  ignoredTurn -> false,
                   () -> ThreadProcessorTestSupport.LEASE_CONFIG,
                   () -> ToolProcessorTestSupport.NO_RETRY,
                   () -> Duration.ofSeconds(1),

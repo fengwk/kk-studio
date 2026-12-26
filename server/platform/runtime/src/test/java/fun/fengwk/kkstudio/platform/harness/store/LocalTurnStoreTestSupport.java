@@ -138,6 +138,9 @@ public final class LocalTurnStoreTestSupport {
         agent,
         actor,
         agentEnvironment);
+    UUID environmentOwner =
+        jdbc.queryForObject(
+            "select owner_user_id from environment where id = ?", UUID.class, env.value());
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();
@@ -151,7 +154,7 @@ public final class LocalTurnStoreTestSupport {
                   actor,
                   new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
-                  new TurnIdentity.Placement(env.value(), new UUID(0L, 998L), "/fixture"),
+                  new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
                   List.of(),
                   root,
                   0);

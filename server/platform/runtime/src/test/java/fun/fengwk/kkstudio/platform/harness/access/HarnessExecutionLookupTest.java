@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.account.AssetAccessState;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Delegation;
@@ -40,10 +38,9 @@ class HarnessExecutionLookupTest {
 
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
-  private final AgentAccessQuery agents = mock(AgentAccessQuery.class);
   private final HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
   private final HarnessExecutionLookup lookup =
-      new HarnessExecutionLookup(runtimes, access, agents, placements);
+      new HarnessExecutionLookup(runtimes, access, placements);
 
   @Test
   void delegatedExecutionUsesRootAgentAndFrozenChainEdges() {
@@ -66,10 +63,6 @@ class HarnessExecutionLookupTest {
             List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, ROOT_SESSION, ThreadKind.SUBAGENT)));
     when(access.visiblePlacement(ACTOR, ROOT_SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, "/work")));
-    when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
-    when(access.canUseDelegations(chain)).thenReturn(true);
-    when(agents.find(ROOT_AGENT)).thenReturn(Optional.of(new AssetAccessState(OWNER, false, true)));
-    when(access.canUseAgent(ACTOR, ROOT_AGENT, SPACE)).thenReturn(true);
     var active =
         new ActiveExecution(turn, CHILD_SESSION, ROOT_THREAD, EnvironmentId.of(ENVIRONMENT));
 
@@ -79,13 +72,13 @@ class HarnessExecutionLookupTest {
         new Execution(
             turn.turnId(), ACTOR, CHILD_SESSION, ROOT_THREAD, SPACE, ENVIRONMENT, "/work"),
         result.orElseThrow());
-    verify(access).canUseDelegations(chain);
-    verify(agents).find(ROOT_AGENT);
+    assertEquals(chain, HarnessTurnAuthorization.delegationEdges(turn));
+    assertEquals(ROOT_AGENT, HarnessTurnAuthorization.rootAgentId(turn));
+    verify(access).revoked(turn);
   }
 
   @Test
   void delegatedExecutionRejectsMissingFrozenEdgeOrChangedSpace() {
-    var chain = List.of(new Delegation(OWNER, ROOT_AGENT, PARENT_AGENT));
     var turn =
         new TurnIdentity(
             new UUID(0, 12),
@@ -101,13 +94,12 @@ class HarnessExecutionLookupTest {
             List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, ROOT_SESSION, ThreadKind.SUBAGENT)));
     when(access.visiblePlacement(ACTOR, ROOT_SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, "/work")));
-    when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
-    when(access.canUseDelegations(chain)).thenReturn(false);
+    when(access.revoked(turn)).thenReturn(true);
     var active =
         new ActiveExecution(turn, CHILD_SESSION, ROOT_THREAD, EnvironmentId.of(ENVIRONMENT));
     assertTrue(lookup.authorize(active).isEmpty());
 
-    when(access.canUseDelegations(chain)).thenReturn(true);
+    when(access.revoked(turn)).thenReturn(false);
     when(access.visiblePlacement(ACTOR, ROOT_SESSION))
         .thenReturn(Optional.of(new Placement(new UUID(0, 14), ENVIRONMENT, "/work")));
     assertTrue(lookup.authorize(active).isEmpty());

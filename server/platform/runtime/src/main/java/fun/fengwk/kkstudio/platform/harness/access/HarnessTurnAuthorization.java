@@ -210,7 +210,8 @@ public class HarnessTurnAuthorization {
                 List.of(),
                 false,
                 allowArchivedSpace);
-    if (!current.spaceId().equals(target.spaceId())
+    if ((!allowArchivedSpace && access.revoked(target))
+        || !current.spaceId().equals(target.spaceId())
         || !current.agentOwnerId().equals(target.agent().ownerId())
         || !Objects.equals(current.placement(), target.placement())) {
       throw DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "Turn authorization changed");
@@ -225,7 +226,8 @@ public class HarnessTurnAuthorization {
     Grant current =
         lockStart(
             parent.actorId(), rootThreadId, rootAgentId(parent), parent.spaceId(), edges, false);
-    if (!current.agentOwnerId().equals(parent.agent().ownerId())
+    if (access.revoked(parent)
+        || !current.agentOwnerId().equals(parent.agent().ownerId())
         || !Objects.equals(current.placement(), parent.placement())) {
       throw DomainException.conflict(
           "TURN_AUTHORIZATION_CHANGED", "Parent turn authorization changed");

@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.*;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
@@ -56,9 +57,10 @@ import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.EligibilityFixture;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
-import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 
 import java.time.Clock;
@@ -640,13 +642,19 @@ class LocalAppendPostgresqlTest {
                 false)));
     var client = JdbcClient.create(jdbc());
     var drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
-    var accounts =
-        new HarnessAccountEligibility(
-            client, new StudioUserLock(client), drivers, new LiveJobThreads(drivers));
+    var eligibility =
+        new HarnessExecutionEligibility(
+            client,
+            EligibilityFixture.access(client, new AgentAccessQuery(client)),
+            drivers,
+            new LiveJobThreads(drivers));
+    var page = eligibility.pageAfter(new UUID(0, 0), 100);
+    assertTrue(page.roots().contains(seed.threadId()));
+    assertFalse(page.suspects().contains(seed.threadId()));
     jdbc()
         .update(
             "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
-    new HarnessAccountEligibilitySweep(runtime, accounts).sweep();
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
     assertEquals(
         "CANCELLED",
         store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));

@@ -1554,17 +1554,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         jdbc.queryForObject("select owner_user_id from agent where id = ?", UUID.class, agentId);
     var defaultSettings = StoreTestSupport.branchSettings();
     var settings = new BranchSettings(agentId, defaultSettings.execution());
-    var identity =
-        new TurnIdentity(
-            turnId,
-            ADMIN_ID,
-            space,
-            new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
-            new TurnIdentity.Placement(environment, ADMIN_ID, cwd),
-            List.of(),
-            userEntryId,
-            0);
-    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
     var binding = shellBinding(environment);
     var now = StoreTestSupport.T1;
     var invocation =
@@ -1601,6 +1590,18 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         now));
             turnStartParentId = systemEntryId;
           }
+          var identity =
+              new TurnIdentity(
+                  turnId,
+                  ADMIN_ID,
+                  space,
+                  new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
+                  new TurnIdentity.Placement(environment, ADMIN_ID, cwd),
+                  List.of(),
+                  userEntryId,
+                  tx.freezeAuthorizationEpoch());
+          var turnStart =
+              new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
           tx.entries().insert(new Entry(turnStartId, sessionId, turnStartParentId, turnStart, now));
           var userPayload =
               new MessagePayload(

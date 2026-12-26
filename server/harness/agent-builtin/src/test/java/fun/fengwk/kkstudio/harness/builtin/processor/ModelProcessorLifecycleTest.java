@@ -498,6 +498,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -534,6 +535,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -602,6 +604,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -671,6 +674,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -756,6 +760,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -817,6 +822,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -906,6 +912,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             gatewayB,
             fixtureA.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -938,6 +945,35 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     assertNull(work(fixtureA.store, new WorkTarget(BuiltinWorkType.MODEL, fixtureA.invocationId)));
   }
 
+  @Test
+  void revokedAfterPlanningNeverCallsGateway() {
+    Fixture fixture = fixture();
+    fixture.gateway.queueControlled();
+    try (var processor =
+        new ModelProcessor(
+            fixture.store,
+            fixture.gateway,
+            fixture.sink,
+            new ModelProcessorConfig(
+                identity -> true,
+                () -> LEASE_CONFIG,
+                () -> NO_RETRY,
+                () -> FALLBACK_DELAY,
+                ModelStreamConfig.DEFAULT,
+                null,
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
+            fixture.clock,
+            newScheduler(),
+            Runnable::run,
+            newExecutionExecutor(),
+            TestExecutionLifecycle.create(fixture.store, fixture.clock))) {
+      assertEquals(
+          ProcessResult.TERMINATED, processor.process(claim(fixture.store, fixture.invocationId)));
+      assertEquals(0, fixture.gateway.admitCalls);
+      assertEquals(0, fixture.gateway.runCalls.get());
+    }
+  }
+
   /**
    * materialize 完成后 Stop / recovery 删除 MODEL work：准入只做本地检查可以发生，但 markRunning 围栏拒绝，释放名额且绝不运行，durable
    * 保持 READY。
@@ -953,6 +989,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1005,6 +1042,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1100,6 +1138,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
         NullPointerException.class,
         () ->
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 null,
@@ -1109,6 +1148,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     assertEquals(
         FALLBACK_DELAY,
         new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1138,6 +1178,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 fixture.gateway,
                 fixture.sink,
                 new ModelProcessorConfig(
+                    ignoredTurn -> false,
                     () -> LEASE_CONFIG,
                     () -> NO_RETRY,
                     () -> FALLBACK_DELAY,
@@ -1157,6 +1198,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 fixture.gateway,
                 fixture.sink,
                 new ModelProcessorConfig(
+                    ignoredTurn -> false,
                     () -> LEASE_CONFIG,
                     () -> NO_RETRY,
                     () -> FALLBACK_DELAY,
@@ -1258,6 +1300,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             new FakeGateway(),
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> oneRetry,
                 () -> FALLBACK_DELAY,
@@ -1297,6 +1340,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             gateway,
             sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> new ProcessorLeaseConfig(Duration.ofMillis(400), Duration.ofMillis(100)),
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1355,6 +1399,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1468,6 +1513,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1511,6 +1557,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -1557,6 +1604,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,

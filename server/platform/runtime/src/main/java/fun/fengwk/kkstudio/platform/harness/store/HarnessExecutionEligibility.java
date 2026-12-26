@@ -7,10 +7,12 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionGrants.Check;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.HashSet;
 import java.util.List;
@@ -18,22 +20,19 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/** Account-only checks against the current committed state. These reads take no product locks. */
+/** Execution checks against the current committed state. These reads take no product locks. */
 @Repository
-public class HarnessAccountEligibility {
+public class HarnessExecutionEligibility {
   private final JdbcClient jdbc;
-  private final StudioUserLock users;
+  private final SpaceAccess access;
   private final List<DriverActivity> drivers;
   private final String pageDependenciesSql;
   private final String activeRootsSql;
 
-  public HarnessAccountEligibility(
-      JdbcClient jdbc,
-      StudioUserLock users,
-      List<DriverActivity> drivers,
-      LiveJobThreads liveJobs) {
+  public HarnessExecutionEligibility(
+      JdbcClient jdbc, SpaceAccess access, List<DriverActivity> drivers, LiveJobThreads liveJobs) {
     this.jdbc = jdbc;
-    this.users = users;
+    this.access = access;
     this.drivers = List.copyOf(drivers);
     this.pageDependenciesSql =
         PAGE_DEPENDENCIES_SQL.formatted(HarnessRevocationQuery.activeTurns(liveJobs));
@@ -42,7 +41,7 @@ public class HarnessAccountEligibility {
 
   public record Page(List<UUID> roots, Set<UUID> suspects) {}
 
-  /** The shortlist and account observations share a snapshot; no application locks are taken. */
+  /** The shortlist and grant observations share a snapshot; no application locks are taken. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Page pageAfter(UUID after, int limit) {
     var roots = activeRootsAfter(after, limit);
@@ -56,26 +55,34 @@ public class HarnessAccountEligibility {
                 (rs, row) ->
                     new Dependency(
                         rs.getObject("root_thread_id", UUID.class),
-                        rs.getObject("account_id", UUID.class),
-                        rs.getLong("epoch")))
+                        check(
+                            StrictJson.standard()
+                                .read(
+                                    rs.getString("identity"), TurnIdentity.class, "turn identity"),
+                            rs.getObject("destination_id", UUID.class),
+                            rs.getObject("source_id", UUID.class),
+                            rs.getObject("epoch", Long.class))))
             .list();
     if (dependencies.isEmpty()) {
       return new Page(roots, Set.of());
     }
-    Set<UUID> ids = new HashSet<>();
-    dependencies.forEach(dependency -> ids.add(dependency.account()));
-    var availability = users.availabilityByUser(ids);
+    var grants = access.executionGrants(dependencies.stream().map(Dependency::check).toList());
     Set<UUID> suspects = new HashSet<>();
     for (var dependency : dependencies) {
-      var account = availability.get(dependency.account());
-      if (account == null || account.revokes(dependency.epoch())) {
+      if (grants.revoked(dependency.check())) {
         suspects.add(dependency.root());
       }
     }
     return new Page(roots, Set.copyOf(suspects));
   }
 
-  private record Dependency(UUID root, UUID account, long epoch) {}
+  private record Dependency(UUID root, Check check) {}
+
+  private static Check check(TurnIdentity turn, UUID destination, UUID source, Long epoch) {
+    return destination == null
+        ? new Check(turn)
+        : new Check(turn, destination, source, epoch == null ? turn.authorizationEpoch() : epoch);
+  }
 
   // Follow only the page's head suffixes, stopping at the nearest turn boundary. Surviving
   // executions have their own immutable anchors, which can differ from the current head.
@@ -85,28 +92,18 @@ public class HarnessAccountEligibility {
           select id, root_thread_id, head_entry_id, execution_control
           from harness_thread where root_thread_id = any(:roots)
       ), %s, identities as (
-          select root_thread_id, identity, null::uuid as destination_id, null::uuid as source_id
+          select root_thread_id, identity, null::uuid as destination_id, null::uuid as source_id, null::bigint as epoch
           from active
           union all
           select t.root_thread_id, e.payload -> 'identity',
-                 case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id
+                 case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id, o.authorization_epoch
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
           join harness_entry e on e.id = x.turn_start_entry_id and e.kind = 'TURN_START'
               and e.payload ->> 'ownerThreadId' = t.id::text
           left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.execution_id = x.execution_id
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
       )
-      select i.root_thread_id, accounts.account_id,
-             min((i.identity ->> 'authorizationEpoch')::bigint) as epoch
-      from identities i
-      cross join lateral (
-          select (i.identity ->> 'actorId')::uuid as account_id
-          union all select (i.identity #>> '{agent,ownerId}')::uuid
-          union all select owner_user_id from environment
-              where id in ((i.identity #>> '{placement,environmentId}')::uuid, i.destination_id, i.source_id)
-      ) accounts
-      where i.identity is not null and accounts.account_id is not null
-      group by i.root_thread_id, accounts.account_id
+      select distinct * from identities where identity is not null and identity <> 'null'::jsonb
       """;
 
   private static final String ACTIVE_ROOTS_SQL =
@@ -156,45 +153,22 @@ public class HarnessAccountEligibility {
   }
 
   public boolean revoked(TurnIdentity turn) {
-    Set<UUID> ids = new HashSet<>();
-    ids.add(turn.actorId());
-    ids.add(turn.agent().ownerId());
-    if (turn.placement() != null) {
-      jdbc.sql("select owner_user_id from environment where id = :id")
-          .param("id", turn.placement().environmentId())
-          .query(UUID.class)
-          .optional()
-          .ifPresent(ids::add);
-    }
-    return revoked(ids, turn);
+    return access.revoked(turn);
   }
 
   public boolean revoked(TurnIdentity turn, ExecutionExitFact fact) {
     if (fact.kind() != ExecutionExitKind.REMOTE) {
       return false;
     }
-    Set<UUID> ids =
+    var destination = fact.environmentId().value();
+    var check =
         jdbc.sql(
-                """
-        select distinct owner_user_id from environment
-        where id in (:destination, (
-            select copy_from_environment_id from harness_env_operation_exit
-            where execution_id = :execution
-        ))
-        """)
-            .param("destination", fact.environmentId().value())
-            .param("execution", fact.executionId())
-            .query(UUID.class)
-            .set();
-    return !ids.isEmpty() && revoked(ids, turn);
-  }
-
-  /** The event is only a hint: it may be delivered after the account was restored. */
-  public boolean revoked(UUID account, TurnIdentity turn) {
-    return revoked(Set.of(account), turn);
-  }
-
-  private boolean revoked(Set<UUID> accounts, TurnIdentity turn) {
-    return users.availability(accounts, false).revokes(turn.authorizationEpoch());
+                "select copy_from_environment_id, authorization_epoch from harness_env_operation_exit where execution_id=:id")
+            .param("id", fact.executionId())
+            .query(
+                (rs, row) -> check(turn, destination, rs.getObject(1, UUID.class), rs.getLong(2)))
+            .optional()
+            .orElseGet(() -> check(turn, destination, null, null));
+    return access.revoked(check);
   }
 }

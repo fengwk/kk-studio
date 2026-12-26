@@ -459,6 +459,7 @@ class HarnessWorkDispatcherHandoffTest {
             modelGateway,
             sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> leaseConfig,
                 () -> noRetry,
                 () -> Duration.ofSeconds(5),
@@ -580,6 +581,7 @@ class HarnessWorkDispatcherHandoffTest {
             modelGateway,
             sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> leaseConfig,
                 () -> noRetry,
                 () -> Duration.ofSeconds(5),

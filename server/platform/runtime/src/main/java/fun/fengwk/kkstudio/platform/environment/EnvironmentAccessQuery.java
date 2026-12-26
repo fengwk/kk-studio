@@ -7,9 +7,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Reads Environment ownership and current availability for platform authorization. */
 @Component
@@ -19,6 +22,19 @@ public class EnvironmentAccessQuery {
 
   public EnvironmentAccessQuery(JdbcClient jdbcClient) {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
+  }
+
+  public Map<UUID, UUID> activeOwners(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return jdbcClient
+        .sql("select id, owner_user_id from environment where id in (:ids) and deleted_at is null")
+        .param("ids", ids)
+        .query((rs, row) -> Map.entry(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
   /** Reads the current Environment owner, deletion state, and owner account state. */

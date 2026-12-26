@@ -8,10 +8,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionGrants.Check;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
@@ -222,7 +224,7 @@ public class SpaceAccess implements TempScopeAccessChecker {
             .toList()) {
       if (!edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.parentAgentId())))
           || !edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.subagentId())))
-          || !edgeExists(edge, true)) {
+          || !agents.lockDelegation(edge.ownerId(), edge.parentAgentId(), edge.subagentId())) {
         throw notFound();
       }
     }
@@ -275,6 +277,20 @@ public class SpaceAccess implements TempScopeAccessChecker {
     return users.availability(ids, lock);
   }
 
+  public ExecutionGrants executionGrants(Collection<Check> checks) {
+    return new ExecutionGrants(checks, relations, users, environments, agents);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public boolean revoked(TurnIdentity turn) {
+    return revoked(new Check(turn));
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public boolean revoked(Check check) {
+    return executionGrants(List.of(check)).revoked(check);
+  }
+
   public static DomainException spaceArchived() {
     return DomainException.conflict("SPACE_ARCHIVED", "Archived ChatSpace is read-only");
   }
@@ -282,28 +298,6 @@ public class SpaceAccess implements TempScopeAccessChecker {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public boolean isMember(UUID actor, UUID space) {
     return enabled(actor) && relations.membership(space, actor).isPresent();
-  }
-
-  /** Read-only edge revalidation for an already admitted execution. */
-  public boolean canUseDelegations(List<Delegation> edges) {
-    return edges.stream()
-        .allMatch(
-            edge ->
-                activeOwnedAgent(edge.ownerId(), edge.parentAgentId())
-                    && activeOwnedAgent(edge.ownerId(), edge.subagentId())
-                    && edgeExists(edge, false));
-  }
-
-  private boolean activeOwnedAgent(UUID owner, UUID agent) {
-    return agents
-        .find(agent)
-        .filter(
-            state -> owner.equals(state.ownerUserId()) && !state.deleted() && state.ownerEnabled())
-        .isPresent();
-  }
-
-  private boolean edgeExists(Delegation edge, boolean lock) {
-    return agents.hasDelegation(edge.ownerId(), edge.parentAgentId(), edge.subagentId(), lock);
   }
 
   private boolean enabled(UUID user) {

@@ -148,7 +148,7 @@ public class AgentService {
     if (!removedSubagentIds.isEmpty()) {
       events.publishEvent(
           new PlatformAccessRevokedEvent.AgentDelegationRemoved(
-              owner, locked.id(), removedSubagentIds, repository.nextAuthorizationEpoch()));
+              owner, locked.id(), removedSubagentIds));
     }
     Set<UUID> updatedSkills = Set.copyOf(updated.skillIds());
     if (locked.skillIds().stream().anyMatch(skill -> !updatedSkills.contains(skill))) {

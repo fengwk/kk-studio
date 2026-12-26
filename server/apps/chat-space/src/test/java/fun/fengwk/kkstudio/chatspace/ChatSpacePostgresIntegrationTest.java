@@ -97,7 +97,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
@@ -175,7 +175,7 @@ class ChatSpacePostgresIntegrationTest {
         BuiltinActiveRoots.class,
         LocalActiveRoots.class,
         LiveJobThreads.class,
-        HarnessAccountEligibility.class,
+        HarnessExecutionEligibility.class,
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
         HarnessTurnAuthorization.class,
@@ -931,7 +931,7 @@ class ChatSpacePostgresIntegrationTest {
     transactions.executeWithoutResult(
         status ->
             context.publishEvent(
-                new AgentDelegationRemoved(assetOwner, agent, List.of(UUID.randomUUID()), 1L)));
+                new AgentDelegationRemoved(assetOwner, agent, List.of(UUID.randomUUID()))));
     awaitPostCommit();
     verify(notifications).publish("chat_space_access", "agent-delegation:" + agent);
     verify(notifications).publish(ChatSpaceService.CHANGED_TOPIC, space.toString());

@@ -449,6 +449,7 @@ abstract class ModelProcessorTestSupport {
               gateway,
               sink,
               new ModelProcessorConfig(
+                  ignoredTurn -> false,
                   () -> LEASE_CONFIG,
                   () -> retryPolicy,
                   () -> FALLBACK_DELAY,
@@ -535,6 +536,7 @@ abstract class ModelProcessorTestSupport {
         gateway,
         new RecordingSink(),
         new ModelProcessorConfig(
+            ignoredTurn -> false,
             () -> LEASE_CONFIG,
             () -> NO_RETRY,
             () -> FALLBACK_DELAY,

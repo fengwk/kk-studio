@@ -323,6 +323,7 @@ class ModelExecutionDecodeDurationTest {
               false,
               ThreadProcessorTestSupport.plainRequest().toolBindings(),
               new ModelProcessorConfig(
+                  ignoredTurn -> false,
                   () -> ThreadProcessorTestSupport.LEASE_CONFIG,
                   () -> retryPolicy,
                   () -> FALLBACK_DELAY,

@@ -2,9 +2,11 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -21,6 +23,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionGrants.Check;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -94,9 +98,11 @@ public final class PostgresqlEnvOperationLedger {
   private final HarnessStore store;
   private final Supplier<DriverRegistry> drivers;
   private final JdbcClient jdbc;
+  private final SpaceAccess access;
 
   public PostgresqlEnvOperationLedger(
-      HarnessStore store, JdbcClient jdbc, Supplier<DriverRegistry> drivers) {
+      HarnessStore store, JdbcClient jdbc, Supplier<DriverRegistry> drivers, SpaceAccess access) {
+    this.access = access;
     this.drivers = Objects.requireNonNull(drivers);
     this.store = store;
     this.jdbc = jdbc;
@@ -114,7 +120,10 @@ public final class PostgresqlEnvOperationLedger {
           }
           ExecutionExitLedger.lockAncestorChain(tx, source.threadId());
           if (ActiveExecutionQuery.find(tx, intent.source(), drivers.get())
-              .filter(active -> active.turn().turnId().equals(intent.turn()))
+              .filter(
+                  active ->
+                      active.turn().turnId().equals(intent.turn())
+                          && !access.revoked(active.turn()))
               .isEmpty()) {
             return false;
           }
@@ -170,30 +179,40 @@ public final class PostgresqlEnvOperationLedger {
   }
 
   public Optional<Operation> visible(UUID id) {
-    return jdbc.sql(
-            OPERATION_SELECT
-                + """
-        from harness_env_operation_exit o
-        join harness_execution_exit f on f.execution_id=o.execution_id
-         where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
-        """)
-        .param("id", id)
-        .query((rs, row) -> operation(rs))
-        .optional();
+    return permitted(id, false);
   }
 
   public Optional<Operation> authorized(UUID id) {
+    return permitted(id, true);
+  }
+
+  /** A re-grant can authorize a new operation, never the old one, even before a sweep. */
+  private Optional<Operation> permitted(UUID id, boolean requireActive) {
+    record Candidate(Operation operation, Check check) {}
     return jdbc.sql(
             OPERATION_SELECT
                 + """
+        , e.payload -> 'identity' as identity
         from harness_env_operation_exit o
         join harness_execution_exit f on f.execution_id=o.execution_id
-         where o.execution_id=:id and f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED')
-           and f.access_revoked_at is null and f.abandoned_at is null
+        join harness_entry e on e.id=f.turn_start_entry_id and e.kind='TURN_START'
+         where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
+           and (not :active or f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED'))
         """)
         .param("id", id)
-        .query((rs, row) -> operation(rs))
-        .optional();
+        .param("active", requireActive)
+        .query(
+            (rs, row) -> {
+              var op = operation(rs);
+              var turn =
+                  StrictJson.standard()
+                      .read(rs.getString("identity"), TurnIdentity.class, "turn identity");
+              return new Candidate(
+                  op, new Check(turn, op.host(), op.copyFrom(), rs.getLong("authorization_epoch")));
+            })
+        .optional()
+        .filter(candidate -> !access.revoked(candidate.check()))
+        .map(Candidate::operation);
   }
 
   /** Rechecks a local publisher under the execution fence, after both product grants are locked. */
@@ -207,7 +226,7 @@ public final class PostgresqlEnvOperationLedger {
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
           var fact = tx.exits().find(id).orElse(null);
-          var operation = find(id).orElse(null);
+          var operation = authorized(id).orElse(null);
           if (fact == null
               || fact.state() != ExecutionExitState.UNCONFIRMED
               || fact.accessRevokedAt() != null

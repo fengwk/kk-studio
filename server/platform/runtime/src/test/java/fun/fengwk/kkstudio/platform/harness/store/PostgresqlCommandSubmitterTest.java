@@ -611,7 +611,7 @@ class PostgresqlCommandSubmitterTest {
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,
-            thread -> new UserMessageCommandPayload(message("child"))));
+            (thread, epoch) -> new UserMessageCommandPayload(message("child"))));
     // 持有子 Work 的租约但不运行它；随后唤醒的父 Work 可以确定性地立即执行。
     var held =
         store

@@ -16,8 +16,6 @@ import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.account.AssetAccessState;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
@@ -54,7 +52,6 @@ class ExecutionOperationsTest {
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
-  private final AgentAccessQuery agents = mock(AgentAccessQuery.class);
   private final SpaceDirectoryInputs directory = mock(SpaceDirectoryInputs.class);
   private final SpaceRelations spaces = mock(SpaceRelations.class);
   private final EnvironmentService environmentService = mock(EnvironmentService.class);
@@ -65,8 +62,7 @@ class ExecutionOperationsTest {
   @BeforeEach
   void setUp() {
     when(runtimes.getObject()).thenReturn(runtime);
-    lookup =
-        new HarnessExecutionLookup(runtimes, access, agents, mock(HarnessPlacementQuery.class));
+    lookup = new HarnessExecutionLookup(runtimes, access, mock(HarnessPlacementQuery.class));
     operations =
         new ExecutionOperations(
             lookup,
@@ -74,10 +70,6 @@ class ExecutionOperationsTest {
     when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.of(activeExecution()));
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)));
-    when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
-    when(agents.find(AGENT))
-        .thenReturn(Optional.of(new AssetAccessState(AGENT_OWNER, false, true)));
-    when(access.canUseAgent(ACTOR, AGENT, SPACE)).thenReturn(true);
   }
 
   @Test

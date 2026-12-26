@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinModelBudget;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.MemberRuntime;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.SelectionSnapshot;
@@ -61,7 +62,10 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private final AgentRuntimeReader agentRuntimeReader;
   private final ModelRepository modelRepository;
 
+  private final SpaceAccess spaceAccess;
+
   public DatabaseTurnResolver(
+      SpaceAccess spaceAccess,
       AgentRuntimeReader agentRuntimeReader,
       AgentAccessQuery access,
       ModelRepository modelRepository,
@@ -71,6 +75,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
       DatabaseAgentTurnContextResolver contextResolver,
       RequestTokenEstimator requestTokenEstimator,
       SystemSettingsSnapshot systemSettings) {
+    this.spaceAccess = spaceAccess;
     this.agentRuntimeReader = Objects.requireNonNull(agentRuntimeReader, "agentRuntimeReader");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
     this.selectionResolver =
@@ -180,6 +185,9 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   private AgentRuntime currentAgent(EntryPath path, TurnIdentity identity) {
+    if (spaceAccess.revoked(identity)) {
+      throw TurnRejection.of("Turn authorization revoked");
+    }
     TurnStartPayload start = openStart(path);
     BranchSettings settings = start.settings();
     AgentRuntime runtime =

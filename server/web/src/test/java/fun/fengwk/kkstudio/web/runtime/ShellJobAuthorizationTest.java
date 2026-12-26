@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -26,7 +25,6 @@ class ShellJobAuthorizationTest {
     var tx = mock(HarnessStore.Transaction.class);
     var thread = mock(ThreadState.class);
     var identity = mock(TurnIdentity.class);
-    var accounts = mock(HarnessAccountEligibility.class);
     var authorization = mock(HarnessExecutionLookup.class);
     UUID session = UUID.randomUUID();
     UUID root = UUID.randomUUID();
@@ -47,8 +45,7 @@ class ShellJobAuthorizationTest {
             });
     assertNotEquals(root, turn);
     assertTrue(
-        HarnessRuntimeConfiguration.shellJobEligibility(authorization, accounts)
-            .test(tx, thread, identity));
+        HarnessRuntimeConfiguration.shellJobEligibility(authorization).test(tx, thread, identity));
     verifyNoInteractions(tx);
   }
 }

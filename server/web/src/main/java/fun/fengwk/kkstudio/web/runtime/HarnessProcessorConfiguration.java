@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -122,8 +123,10 @@ public class HarnessProcessorConfiguration {
       Supplier<InvocationRetryPolicy> retryPolicyProvider,
       Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider,
       SystemSettingsSnapshot systemSettingsSnapshot,
-      ToolHistoryActionResolver toolHistoryActionResolver) {
+      ToolHistoryActionResolver toolHistoryActionResolver,
+      SpaceAccess access) {
     return new ModelProcessorConfig(
+        access::revoked,
         leaseConfigProvider,
         retryPolicyProvider,
         () ->

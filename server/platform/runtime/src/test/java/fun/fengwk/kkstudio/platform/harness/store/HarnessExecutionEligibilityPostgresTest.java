@@ -52,27 +52,28 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
-import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-class HarnessAccountEligibilityPostgresTest {
+class HarnessExecutionEligibilityPostgresTest {
   private static final Instant SAME_MILLISECOND = Instant.parse("2025-01-02T00:00:00Z");
   private HarnessStore store;
   private HarnessRuntime runtime;
   private JdbcTemplate jdbc;
-  private HarnessAccountEligibility accounts;
+  private HarnessExecutionEligibility eligibility;
   private HarnessRevocationQuery revocations;
   private List<DriverActivity> drivers;
   private LiveJobThreads liveJobs;
@@ -94,7 +95,6 @@ class HarnessAccountEligibilityPostgresTest {
     var client = JdbcClient.create(jdbc);
     drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
     liveJobs = new LiveJobThreads(drivers);
-    accounts = new HarnessAccountEligibility(client, new StudioUserLock(client), drivers, liveJobs);
     revocations = new HarnessRevocationQuery(client, liveJobs);
     runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
@@ -102,6 +102,12 @@ class HarnessAccountEligibilityPostgresTest {
     agentOwner = user("agent_owner");
     environmentOwner = user("environment_owner");
     environment = environment(environmentOwner);
+    eligibility =
+        new HarnessExecutionEligibility(
+            client,
+            EligibilityFixture.access(client, EligibilityFixture.builtinAgents(agentOwner)),
+            drivers,
+            liveJobs);
   }
 
   private UUID environment(UUID owner) {
@@ -138,7 +144,7 @@ class HarnessAccountEligibilityPostgresTest {
         "update studio_user set disabled_at = statement_timestamp() where id = ?",
         account(dependency));
 
-    new HarnessAccountEligibilitySweep(runtime, accounts).sweep();
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
 
     assertTrue(
         runtime.findThreadState(root.threadId()).orElseThrow().executionControl().isStopped());
@@ -153,7 +159,7 @@ class HarnessAccountEligibilityPostgresTest {
     disableAndRestore(account(dependency));
     var restored = openTurn();
     var healthyCheck = mock(HarnessRuntime.class);
-    new HarnessAccountEligibilitySweep(healthyCheck, accounts).sweep();
+    new HarnessExecutionEligibilitySweep(healthyCheck, eligibility).sweep();
     verify(healthyCheck).stopRevokedTurns(eq(List.of(old)), any(), any());
     verifyNoMoreInteractions(healthyCheck);
     var claim =
@@ -168,7 +174,7 @@ class HarnessAccountEligibilityPostgresTest {
                     .orElseThrow());
     assertEquals(old, claim.target().id());
 
-    new HarnessAccountEligibilitySweep(runtime, accounts).sweep();
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
 
     var stopped = runtime.findThreadState(old).orElseThrow();
     assertTrue(stopped.executionControl().isStopped());
@@ -196,7 +202,8 @@ class HarnessAccountEligibilityPostgresTest {
             })
         .when(dispatcher)
         .submit(any(), any());
-    var listener = new HarnessAccessRevocationListener(runtime, revocations, accounts, dispatcher);
+    var listener =
+        new HarnessAccessRevocationListener(runtime, revocations, eligibility, dispatcher);
 
     listener.onAccessRevoked(new PlatformAccessRevokedEvent.UserDisabled(actor));
 
@@ -209,8 +216,43 @@ class HarnessAccountEligibilityPostgresTest {
     openTurn();
     disableAndRestore(user("other"));
     var healthyCheck = mock(HarnessRuntime.class);
-    new HarnessAccountEligibilitySweep(healthyCheck, accounts).sweep();
+    new HarnessExecutionEligibilitySweep(healthyCheck, eligibility).sweep();
     verifyNoMoreInteractions(healthyCheck);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void regrantFencesOldCopyBeforeSweepAndKeepsNewCopyOnSameTurn(boolean source) {
+    var client = JdbcClient.create(jdbc);
+    Map<UUID, Long> grants = new HashMap<>();
+    var access =
+        EligibilityFixture.access(client, EligibilityFixture.builtinAgents(agentOwner), grants);
+    var eligibility = new HarnessExecutionEligibility(client, access, drivers, liveJobs);
+    var ledger =
+        new PostgresqlEnvOperationLedger(
+            store, client, () -> new DriverRegistry(new FakeAgentDriver("builtin")), access);
+    UUID extra = environment(user("other_endpoint"));
+    UUID from = source ? extra : environment;
+    UUID to = source ? environment : extra;
+    UUID root = openTurn(false);
+    var old = registerCopy(root, to, from);
+    assertTrue(ledger.authorized(old.executionId()).isPresent());
+    grants.put(
+        extra, jdbc.queryForObject("select nextval('studio_authorization_epoch')", Long.class));
+    var fresh = registerCopy(root, to, from);
+    assertTrue(
+        ledger.authorized(old.executionId()).isEmpty(),
+        "a restored share must not renew the old grant");
+    assertTrue(ledger.visible(old.executionId()).isEmpty());
+    assertTrue(ledger.authorized(fresh.executionId()).isPresent());
+    assertTrue(ledger.visible(fresh.executionId()).isPresent());
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
+    assertNotNull(
+        store
+            .readSnapshot(tx -> tx.exits().find(old.executionId()).orElseThrow())
+            .accessRevokedAt());
+    assertTrue(ledger.authorized(fresh.executionId()).isPresent());
+    assertFalse(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
   }
 
   @Test
@@ -229,7 +271,7 @@ class HarnessAccountEligibilityPostgresTest {
         });
     disableAndRestore(copyOwner);
 
-    new HarnessAccountEligibilitySweep(runtime, accounts).sweep();
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
 
     assertNotNull(
         store

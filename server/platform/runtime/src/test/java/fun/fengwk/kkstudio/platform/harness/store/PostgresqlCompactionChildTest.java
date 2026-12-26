@@ -527,6 +527,7 @@ class PostgresqlCompactionChildTest {
             gateway,
             event -> {},
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(5)),
                 () -> retryPolicy,
                 () -> Duration.ofSeconds(5),
@@ -1395,6 +1396,7 @@ class PostgresqlCompactionChildTest {
               holdingGateway,
               event -> {},
               new ModelProcessorConfig(
+                  ignoredTurn -> false,
                   () -> new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(5)),
                   () -> NO_RETRY,
                   () -> Duration.ofSeconds(5),
@@ -1444,7 +1446,7 @@ class PostgresqlCompactionChildTest {
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
-              thread ->
+              (thread, epoch) ->
                   new UserMessageCommandPayload(
                       AgentMessage.user("outer task"), outer.identity(), null, null, null)));
 
@@ -1501,7 +1503,7 @@ class PostgresqlCompactionChildTest {
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
-              thread -> new UserMessageCommandPayload(AgentMessage.user("resume")));
+              (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("resume")));
       boolean resumeRejectedWhileHeld = false;
       boolean resumeAcceptedWhileHeld = false;
       try {

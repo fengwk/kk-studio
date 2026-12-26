@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +44,8 @@ class CatalogToolExecutionAuthorizationTest {
   @Test
   void rechecksConfiguredAndDerivedToolsWithoutResolvingModel() {
     AgentRuntimeReader reader = mock(AgentRuntimeReader.class);
-    CatalogToolExecutionAuthorization authorization = new CatalogToolExecutionAuthorization(reader);
+    SpaceAccess access = mock(SpaceAccess.class);
+    var authorization = new CatalogToolExecutionAuthorization(access, reader);
     when(reader.readCurrentAgent(AGENT_ID, OWNER_ID))
         .thenReturn(
             runtime(
@@ -60,12 +62,17 @@ class CatalogToolExecutionAuthorizationTest {
     ToolInvocationError removed = authorization.check(IDENTITY, request("read")).orElseThrow();
     assertEquals("TOOL_NOT_ALLOWED", removed.kind());
     assertTrue(removed.message().contains("read"));
+
+    when(access.revoked(IDENTITY)).thenReturn(true);
+    assertEquals(
+        "TOOL_NOT_ALLOWED", authorization.check(IDENTITY, request("shell")).orElseThrow().kind());
   }
 
   @Test
   void deniesToolRemovedOrSubagentRemovedOrAgentDeleted() {
     AgentRuntimeReader reader = mock(AgentRuntimeReader.class);
-    CatalogToolExecutionAuthorization authorization = new CatalogToolExecutionAuthorization(reader);
+    CatalogToolExecutionAuthorization authorization =
+        new CatalogToolExecutionAuthorization(mock(SpaceAccess.class), reader);
 
     when(reader.readCurrentAgent(AGENT_ID, OWNER_ID)).thenReturn(runtime(List.of(), List.of()));
     assertEquals(

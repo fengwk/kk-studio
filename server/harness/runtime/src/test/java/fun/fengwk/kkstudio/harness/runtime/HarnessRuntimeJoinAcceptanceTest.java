@@ -36,7 +36,7 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 class HarnessRuntimeJoinAcceptanceTest {
   private InMemoryHarnessStore store;
@@ -66,7 +66,7 @@ class HarnessRuntimeJoinAcceptanceTest {
       int maxDepth,
       int maxChildren,
       int maxThreads,
-      Function<ThreadState, UserMessageCommandPayload> input) {
+      BiFunction<ThreadState, Long, UserMessageCommandPayload> input) {
     BranchSettings settings = HarnessRuntimeTestSupport.settings();
     return new SubagentTaskStart(
         request,
@@ -78,7 +78,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         maxThreads,
         input != null
             ? input
-            : thread ->
+            : (thread, epoch) ->
                 new UserMessageCommandPayload(
                     AgentMessage.user(request.prompt()),
                     TurnControlCommands.identity(
@@ -115,7 +115,7 @@ class HarnessRuntimeJoinAcceptanceTest {
                     5,
                     5,
                     5,
-                    thread -> {
+                    (thread, epoch) -> {
                       throw new IllegalStateException("reject");
                     })));
     assertTrue(findJoin(store, secondRequest.invocationId()).isEmpty());

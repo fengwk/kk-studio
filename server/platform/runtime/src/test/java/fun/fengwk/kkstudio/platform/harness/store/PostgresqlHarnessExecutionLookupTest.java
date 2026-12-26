@@ -78,6 +78,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.HarnessToolGatewayConfiguration;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
@@ -365,7 +366,9 @@ class PostgresqlHarnessExecutionLookupTest {
             store.afterCommit(action);
           }
         };
-    var ledger = new PostgresqlEnvOperationLedger(cachingStore, jdbc, () -> lookupDrivers());
+    var ledger =
+        new PostgresqlEnvOperationLedger(
+            cachingStore, jdbc, () -> lookupDrivers(), mock(SpaceAccess.class));
 
     assertFalse(ledger.register(registration));
     assertTrue(ledger.find(operationId).isEmpty());
@@ -907,7 +910,11 @@ class PostgresqlHarnessExecutionLookupTest {
     var daemon =
         new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
     return new TargetFixture(
-        new PostgresqlEnvOperationLedger(store, jdbc, () -> lookupDrivers()), route, daemon, node);
+        new PostgresqlEnvOperationLedger(
+            store, jdbc, () -> lookupDrivers(), mock(SpaceAccess.class)),
+        route,
+        daemon,
+        node);
   }
 
   private static EnvOperationReceipt execReceipt(EnvOperationKey key, ExecOutcome.State state) {

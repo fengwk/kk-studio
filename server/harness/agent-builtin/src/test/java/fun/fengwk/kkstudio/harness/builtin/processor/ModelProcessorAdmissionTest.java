@@ -289,6 +289,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -789,6 +790,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> policy,
                 () -> FALLBACK_DELAY,

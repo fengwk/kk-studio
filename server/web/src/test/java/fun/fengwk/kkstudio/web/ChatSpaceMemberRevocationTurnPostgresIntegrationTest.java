@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
@@ -41,6 +42,8 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.sql.Connection;
@@ -79,6 +82,8 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
+  @Autowired private HarnessRuntime runtime;
+  @Autowired private HarnessExecutionEligibility eligibility;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private SkillRelay skills;
@@ -253,6 +258,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
 
   private enum ScopeRevocation {
     MEMBER,
+    AGENT_SHARE,
     ENVIRONMENT_SHARE
   }
 
@@ -280,22 +286,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     ThreadState newBefore;
     try {
       assertTrue(entered.await(10, TimeUnit.SECONDS), "Dispatcher barrier did not start");
-      UUID owner = WebAccountTestFixture.adminUserId(jdbc);
-      switch (revocation) {
-        case MEMBER -> {
-          mvc.perform(
-                  delete(memberPath(oldTurn.spaceId(), oldTurn.memberId()))
-                      .cookie(adminCookie)
-                      .header("Origin", ORIGIN))
-              .andExpect(status().isOk());
-          assertMembershipRemoved(oldTurn);
-          chatSpaces.putMember(owner, oldTurn.spaceId(), oldTurn.memberId(), Role.MEMBER);
-        }
-        case ENVIRONMENT_SHARE -> {
-          chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
-          chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
-        }
-      }
+      revokeAndRestore(revocation, oldTurn);
       newTurn =
           acceptSessionTurn(
               oldTurn.spaceId(), oldTurn.memberId(), oldTurn.memberCookie(), oldTurn.agentId());
@@ -316,6 +307,68 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         () ->
             assertEquals(
                 1, pendingUserMessages(newTurn.threadId()), "New command must remain pending"));
+  }
+
+  private void revokeAndRestore(ScopeRevocation revocation, Scenario oldTurn) throws Exception {
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    switch (revocation) {
+      case MEMBER -> {
+        mvc.perform(
+                delete(memberPath(oldTurn.spaceId(), oldTurn.memberId()))
+                    .cookie(adminCookie)
+                    .header("Origin", ORIGIN))
+            .andExpect(status().isOk());
+        assertMembershipRemoved(oldTurn);
+        chatSpaces.putMember(owner, oldTurn.spaceId(), oldTurn.memberId(), Role.MEMBER);
+      }
+      case AGENT_SHARE -> {
+        chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.AGENT, oldTurn.agentId());
+        chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.AGENT, oldTurn.agentId());
+      }
+      case ENVIRONMENT_SHARE -> {
+        chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+        chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+      }
+    }
+  }
+
+  @Test
+  void roleChangeAndRepeatedShareKeepTheOriginalGrant() throws Exception {
+    var turn = createScenario();
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    var before = threadState(turn.threadId());
+    chatSpaces.putMember(owner, turn.spaceId(), turn.memberId(), Role.OWNER);
+    chatSpaceShares.share(owner, turn.spaceId(), AssetKind.AGENT, turn.agentId());
+    chatSpaceShares.share(owner, turn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
+    assertEquals(before, threadState(turn.threadId()));
+    assertEquals(1, pendingUserMessages(turn.threadId()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(ScopeRevocation.class)
+  void lostHintAfterRestoration(ScopeRevocation revocation) throws Exception {
+    Scenario old = createScenario();
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    postCommitDispatcher.stop();
+    try {
+      revokeAndRestore(revocation, old);
+    } finally {
+      postCommitDispatcher.start();
+    }
+    Scenario fresh =
+        acceptSessionTurn(old.spaceId(), old.memberId(), old.memberCookie(), old.agentId());
+    chatSpaces.setArchived(
+        owner,
+        old.spaceId(),
+        jdbc.queryForObject("select version from chat_space where id=?", Long.class, old.spaceId()),
+        true);
+    var before = threadState(old.threadId());
+    assertEquals(1, pendingUserMessages(old.threadId()));
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
+    assertRevocationStoppedTurn(before, threadState(old.threadId()));
+    assertEquals(0, pendingUserMessages(old.threadId()));
+    assertEquals(1, pendingUserMessages(fresh.threadId()));
   }
 
   private int pendingUserMessages(UUID threadId) {

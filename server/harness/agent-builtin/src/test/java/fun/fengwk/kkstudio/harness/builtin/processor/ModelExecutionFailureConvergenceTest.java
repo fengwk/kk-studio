@@ -410,6 +410,7 @@ class ModelExecutionFailureConvergenceTest {
     final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     final ModelProcessorConfig config =
         new ModelProcessorConfig(
+            ignoredTurn -> false,
             () -> LEASE_CONFIG,
             () -> NO_RETRY,
             () -> FALLBACK_DELAY,

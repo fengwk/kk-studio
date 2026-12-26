@@ -1116,6 +1116,7 @@ comment on index idx_harness_execution_exit_unconfirmed_remote is '按 Environme
 comment on index idx_harness_exit_revocation_environment is '撤权时按 Environment 查询尚未标记撤权的未确认或已放弃 REMOTE 执行代次';
 
 create table harness_env_operation_exit (
+    authorization_epoch bigint not null default coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0),
     execution_id                uuid            not null,
     kind                        varchar(8)      not null,
     source_execution_id         uuid            not null,
@@ -1168,6 +1169,7 @@ create index idx_harness_env_operation_exit_copy_from
     on harness_env_operation_exit (copy_from_environment_id)
     where copy_from_environment_id is not null;
 
+comment on column harness_env_operation_exit.authorization_epoch is '跨环境操作接纳时的授权序号，用于复核操作额外依赖的环境';
 comment on table harness_env_operation_exit is '跨环境操作的冻结身份、目标回执及对账进度，退出结论与通用退出事实同事务提交';
 comment on column harness_env_operation_exit.execution_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
 comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
@@ -1507,6 +1509,7 @@ comment on column agent.created_at is '创建时间';
 comment on column agent.updated_at is '最近修改时间';
 
 create table agent_subagent (
+    authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     agent_id       uuid            not null,
     subagent_id    uuid            not null,
     owner_user_id  uuid            not null,
@@ -1521,7 +1524,8 @@ create table agent_subagent (
 
 create index idx_agent_subagent_subagent on agent_subagent (subagent_id);
 
-comment on table agent_subagent is '同一所有者的 Agent 委派关系；随父 Agent 配置更新而替换，随父 Agent 删除而清除';
+comment on column agent_subagent.authorization_epoch is '本次委派关系建立时的授权序号';
+comment on table agent_subagent is '同一所有者的 Agent 委派关系；随父 Agent 配置按差异更新，随父 Agent 删除而清除';
 comment on column agent_subagent.agent_id is '父 Agent ID';
 comment on column agent_subagent.subagent_id is '被委派子 Agent ID（禁止等于 agent_id）';
 comment on column agent_subagent.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
@@ -2008,6 +2012,7 @@ comment on column chat_space.created_at is '创建时间';
 comment on column chat_space.updated_at is '更新时间';
 
 create table chat_space_member (
+    authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     space_id    uuid            not null,
     user_id     uuid            not null,
     role        varchar(16)     not null,
@@ -2023,6 +2028,7 @@ create table chat_space_member (
 
 create index idx_chat_space_member_user on chat_space_member (user_id, space_id);
 
+comment on column chat_space_member.authorization_epoch is '本次加入时的授权序号，角色更新不改变序号';
 comment on table chat_space_member is 'ChatSpace 中的用户成员及角色；移除成员时级联清除该成员在空间中的分享关系';
 comment on column chat_space_member.space_id is '所属空间 ID';
 comment on column chat_space_member.user_id is '成员账号 ID';
@@ -2031,6 +2037,7 @@ comment on column chat_space_member.created_at is '创建时间';
 comment on column chat_space_member.updated_at is '更新时间';
 
 create table chat_space_environment (
+    authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     space_id           uuid            not null,
     environment_id     uuid            not null,
     shared_by_user_id  uuid            not null,
@@ -2046,6 +2053,7 @@ create index idx_chat_space_environment_asset
     on chat_space_environment (environment_id, space_id);
 create index idx_chat_space_environment_sharer on chat_space_environment (space_id, shared_by_user_id);
 
+comment on column chat_space_environment.authorization_epoch is '本次环境共享建立时的授权序号';
 comment on table chat_space_environment is '空间成员向 ChatSpace 分享自有 Environment 的关系；取消分享、移除成员或资产归档及删除时清除';
 comment on column chat_space_environment.space_id is '共享目标空间 ID';
 comment on column chat_space_environment.environment_id is '被共享的 Environment ID';
@@ -2053,6 +2061,7 @@ comment on column chat_space_environment.shared_by_user_id is '分享人账号 I
 comment on column chat_space_environment.created_at is '创建时间';
 
 create table chat_space_agent (
+    authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     space_id           uuid            not null,
     agent_id           uuid            not null,
     shared_by_user_id  uuid            not null,
@@ -2067,6 +2076,7 @@ create table chat_space_agent (
 create index idx_chat_space_agent_asset on chat_space_agent (agent_id, space_id);
 create index idx_chat_space_agent_sharer on chat_space_agent (space_id, shared_by_user_id);
 
+comment on column chat_space_agent.authorization_epoch is '本次 Agent 共享建立时的授权序号';
 comment on table chat_space_agent is '空间成员向 ChatSpace 分享自有 Agent 的关系；取消分享、移除成员或资产归档及删除时清除';
 comment on column chat_space_agent.space_id is '共享目标空间 ID';
 comment on column chat_space_agent.agent_id is '被共享的 Agent ID';

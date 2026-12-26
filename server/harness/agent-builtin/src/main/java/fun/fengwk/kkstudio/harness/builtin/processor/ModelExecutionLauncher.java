@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
@@ -152,6 +153,7 @@ final class ModelExecutionLauncher {
 
   private ModelProcessorConfig executionConfig(ProcessorLeaseConfig leaseConfig) {
     return new ModelProcessorConfig(
+        config.revoked(),
         () -> leaseConfig,
         config.retryPolicyProvider(),
         config.admitFailureDelayProvider(),
@@ -231,6 +233,13 @@ final class ModelExecutionLauncher {
               }
               return tx.loadPath(dispatched.requestHeadEntryId());
             });
+    var identity =
+        path.openTurnStart()
+            .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+            .orElseThrow(() -> new IllegalStateException("Missing model turn identity"));
+    if (config.revoked().test(identity)) {
+      throw new IllegalStateException("Turn authorization revoked");
+    }
     return materializer.materialize(path, request);
   }
 

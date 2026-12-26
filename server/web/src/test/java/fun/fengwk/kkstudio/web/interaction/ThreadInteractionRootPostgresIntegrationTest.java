@@ -926,8 +926,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void yoloEnabledRootNeverAutoAnswersAskUser() {
     jdbc.update("update agent set tools=array['ask_user','shell'] where id=?", SETTINGS.agentId());
-    Seed seed = seedStandaloneRoot(true, QUESTIONNAIRE, false, true, true);
-    UUID workspaceId = bindChatSpace(seed.sessionId());
+    UUID workspaceId = chatSpaces.create(PRINCIPAL.userId(), "ask-user").id();
+    Seed seed = seedStandaloneRoot(true, QUESTIONNAIRE, false, true, true, null, workspaceId);
+    place(PRINCIPAL, seed.sessionId(), workspaceId);
 
     // 前置事实：根 YOLO = ENABLE，问卷调用仍是 READY 且已有 TOOL Work（尚未被处理）。
     assertTrue(threadState(seed.threadId()).yoloEnabled());
@@ -1431,7 +1432,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 MAX_DEPTH,
                 MAX_CONCURRENT_CHILDREN,
                 MAX_CONCURRENT_THREADS,
-                thread -> new UserMessageCommandPayload(AgentMessage.user(prompt))))
+                (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user(prompt))))
         .threadId();
   }
 
@@ -1443,6 +1444,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private UUID bindChatSpace(StudioPrincipal principal, UUID sessionId) {
     String title = "space-" + UUID.randomUUID();
     ChatSpaceService.Space space = chatSpaces.create(principal.userId(), title);
+    place(principal, sessionId, space.id());
+    return space.id();
+  }
+
+  private void place(StudioPrincipal principal, UUID sessionId, UUID spaceId) {
     UUID environmentId = bindEnvironment("space-env-" + UUID.randomUUID());
     jdbc.update(
         """
@@ -1450,11 +1456,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             space_id, session_id, position, environment_id, cwd, created_by_user_id
         ) values (?, ?, 0, ?, '/work', ?)
         """,
-        space.id(),
+        spaceId,
         sessionId,
         environmentId,
         principal.userId());
-    return space.id();
   }
 
   /**
@@ -1511,6 +1516,24 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       boolean yoloEnabled,
       boolean requestToolWork,
       EnvironmentId requiredEnvironmentId) {
+    return seedStandaloneRoot(
+        humanInput,
+        argumentsJson,
+        freeze,
+        yoloEnabled,
+        requestToolWork,
+        requiredEnvironmentId,
+        new UUID(0L, 999L));
+  }
+
+  private Seed seedStandaloneRoot(
+      boolean humanInput,
+      String argumentsJson,
+      boolean freeze,
+      boolean yoloEnabled,
+      boolean requestToolWork,
+      EnvironmentId requiredEnvironmentId,
+      UUID spaceId) {
     return store.transaction(
         tx -> {
           Instant now = nextTime();
@@ -1543,12 +1566,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
               new TurnIdentity(
                   UUID.randomUUID(),
                   PRINCIPAL.userId(),
-                  new UUID(0L, 999L),
+                  spaceId,
                   new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
                   null,
                   List.of(),
                   rootEntryId,
-                  0);
+                  tx.freezeAuthorizationEpoch());
           UUID invocationId =
               attachWaiting(
                   tx,
@@ -1735,7 +1758,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         grant.placement(),
         List.of(),
         threadState(threadId).headEntryId(),
-        0);
+        store.readSnapshot(HarnessStore.Transaction::freezeAuthorizationEpoch));
   }
 
   private static TurnToolApprovalCommand approvalCommand(

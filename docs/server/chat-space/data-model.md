@@ -72,6 +72,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认由 `studio_authorization_epoch` 分配新序号 | 本次加入时的授权序号，角色更新不改变序号 |
 | `space_id` | `uuid` | 复合 PK，FK `chat_space` | 所属空间 ID |
 | `user_id` | `uuid` | 复合 PK，FK `studio_user` | 成员账号 ID |
 | `role` | `varchar(16)` | `NOT NULL` | 空间角色：`OWNER` 或 `MEMBER` |
@@ -82,6 +83,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认由 `studio_authorization_epoch` 分配新序号 | 本次环境共享建立时的授权序号 |
 | `space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
 | `environment_id` | `uuid` | 复合 PK | 被共享的 Environment ID |
 | `shared_by_user_id` | `uuid` | `NOT NULL` | 分享人账号 ID（复合外键同时校验成员身份与环境所有权） |
@@ -91,6 +93,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认由 `studio_authorization_epoch` 分配新序号 | 本次 Agent 共享建立时的授权序号 |
 | `space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
 | `agent_id` | `uuid` | 复合 PK | 被共享的 Agent ID |
 | `shared_by_user_id` | `uuid` | `NOT NULL` | 分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权） |

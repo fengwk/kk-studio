@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /** 真实 PostgreSQL 上任务创建入口的并发语义，使用闩门控制时序，不使用固定休眠。 */
 class PostgresqlTaskCreationConcurrencyTest {
@@ -89,7 +89,7 @@ class PostgresqlTaskCreationConcurrencyTest {
                       subagentStart(
                           request,
                           parent.rootEntryId(),
-                          thread -> {
+                          (thread, epoch) -> {
                             if (inputCalls.incrementAndGet() == 1) {
                               firstInputEntered.countDown();
                               await(releaseFirstInput);
@@ -106,7 +106,7 @@ class PostgresqlTaskCreationConcurrencyTest {
                       subagentStart(
                           request,
                           parent.rootEntryId(),
-                          thread -> {
+                          (thread, epoch) -> {
                             inputCalls.incrementAndGet();
                             return new UserMessageCommandPayload(
                                 AgentMessage.user(request.prompt()));
@@ -158,7 +158,7 @@ class PostgresqlTaskCreationConcurrencyTest {
                       subagentStart(
                           firstRequest,
                           parent.rootEntryId(),
-                          thread -> {
+                          (thread, epoch) -> {
                             firstInputEntered.countDown();
                             await(releaseFirstInput);
                             return new UserMessageCommandPayload(
@@ -181,7 +181,7 @@ class PostgresqlTaskCreationConcurrencyTest {
                       subagentStart(
                           secondRequest,
                           parent.rootEntryId(),
-                          thread ->
+                          (thread, epoch) ->
                               new UserMessageCommandPayload(AgentMessage.user("follow-up")))));
       releaseFirstInput.countDown();
 
@@ -242,7 +242,8 @@ class PostgresqlTaskCreationConcurrencyTest {
                       subagentStart(
                           request,
                           parent.rootEntryId(),
-                          thread -> new UserMessageCommandPayload(AgentMessage.user("late task"))));
+                          (thread, epoch) ->
+                              new UserMessageCommandPayload(AgentMessage.user("late task"))));
                   return null;
                 } catch (RuntimeException failure) {
                   return failure;
@@ -273,7 +274,7 @@ class PostgresqlTaskCreationConcurrencyTest {
   private SubagentTaskStart subagentStart(
       SubagentTaskRequest request,
       UUID parentHead,
-      Function<ThreadState, UserMessageCommandPayload> input) {
+      BiFunction<ThreadState, Long, UserMessageCommandPayload> input) {
     return new SubagentTaskStart(request, parentHead, AGENT_ID, request.maxTurns(), 5, 5, 5, input);
   }
 

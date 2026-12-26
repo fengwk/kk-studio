@@ -31,12 +31,13 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.EligibilityFixture;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 
@@ -654,9 +655,13 @@ class LocalStepChainPostgresqlTest {
         "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
     var drivers = List.of(new BuiltinActiveRoots(client), activeRoots);
     var liveJobs = new LiveJobThreads(drivers);
-    var accounts =
-        new HarnessAccountEligibility(client, new StudioUserLock(client), drivers, liveJobs);
-    assertTrue(accounts.pageAfter(new UUID(0, 0), 100).roots().contains(seed.threadId()));
+    var eligibility =
+        new HarnessExecutionEligibility(
+            client,
+            EligibilityFixture.access(client, new AgentAccessQuery(client)),
+            drivers,
+            liveJobs);
+    assertTrue(eligibility.pageAfter(new UUID(0, 0), 100).roots().contains(seed.threadId()));
     var selected =
         new HarnessRevocationQuery(client, liveJobs)
             .select(RevokedDependencies.account(seed.actor(), List.of()));

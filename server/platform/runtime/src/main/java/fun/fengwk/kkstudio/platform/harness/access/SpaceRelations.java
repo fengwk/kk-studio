@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Product facts. Lock methods require a transaction and the preceding locks in §5.4. */
@@ -28,6 +29,17 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   Optional<Role> membership(UUID spaceId, UUID userId);
 
   boolean isActive(UUID spaceId);
+
+  enum GrantKind {
+    MEMBER,
+    AGENT,
+    ENVIRONMENT
+  }
+
+  record GrantKey(GrantKind kind, UUID space, UUID subject) {}
+
+  /** Existing grants only, including archived spaces. */
+  Map<GrantKey, Long> grantEpochs(Set<GrantKey> keys);
 
   /** Display title of an already authorized space. */
   Optional<String> title(UUID spaceId);

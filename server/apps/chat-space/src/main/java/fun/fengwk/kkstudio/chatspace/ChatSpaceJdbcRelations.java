@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -29,6 +30,45 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
         .param("space", spaceId)
         .query(String.class)
         .optional();
+  }
+
+  @Override
+  public Map<GrantKey, Long> grantEpochs(Set<GrantKey> keys) {
+    var requested = List.copyOf(keys);
+    return jdbc
+        .sql(
+            """
+        with requested as (
+          select * from unnest(:kinds, :spaces, :subjects) as k(kind, space, subject)
+        )
+        select k.*, m.authorization_epoch from requested k join chat_space_member m
+          on k.kind='MEMBER' and (m.space_id,m.user_id)=(k.space,k.subject)
+        union all
+        select k.*, a.authorization_epoch from requested k join chat_space_agent a
+          on k.kind='AGENT' and (a.space_id,a.agent_id)=(k.space,k.subject)
+        union all
+        select k.*, e.authorization_epoch from requested k join chat_space_environment e
+          on k.kind='ENVIRONMENT' and (e.space_id,e.environment_id)=(k.space,k.subject)
+        """)
+        .param(
+            "kinds",
+            new SqlArrayValue("text", requested.stream().map(k -> k.kind().name()).toArray()))
+        .param(
+            "spaces", new SqlArrayValue("uuid", requested.stream().map(GrantKey::space).toArray()))
+        .param(
+            "subjects",
+            new SqlArrayValue("uuid", requested.stream().map(GrantKey::subject).toArray()))
+        .query(
+            (rs, row) ->
+                Map.entry(
+                    new GrantKey(
+                        GrantKind.valueOf(rs.getString(1)),
+                        rs.getObject(2, UUID.class),
+                        rs.getObject(3, UUID.class)),
+                    rs.getLong(4)))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
   @Override

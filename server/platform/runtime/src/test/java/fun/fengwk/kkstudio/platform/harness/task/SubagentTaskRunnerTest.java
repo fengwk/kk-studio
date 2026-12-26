@@ -341,10 +341,10 @@ class SubagentTaskRunnerTest {
     assertEquals(Integer.MAX_VALUE, start.maxConcurrentThreads());
 
     ThreadState locked = threadState(childId, UUID.randomUUID(), UUID.randomUUID());
-    UserMessageCommandPayload payload = start.input().apply(locked);
+    UserMessageCommandPayload payload = start.input().apply(locked, 9L);
     assertEquals(locked.headEntryId(), payload.identity().acceptedHeadEntryId());
     assertEquals(parentActorId, payload.identity().actorId());
-    assertEquals(5L, payload.identity().authorizationEpoch());
+    assertEquals(9L, payload.identity().authorizationEpoch());
     assertEquals(List.of(parentAgentId), payload.identity().delegationPath());
     assertEquals("{}", payload.preparationJson());
     assertEquals(TARGET_AGENT_ID, payload.settings().agentId());

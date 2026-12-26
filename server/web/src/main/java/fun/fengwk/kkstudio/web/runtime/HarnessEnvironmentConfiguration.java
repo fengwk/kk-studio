@@ -19,9 +19,9 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
-import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh;
 
 import java.util.Set;
@@ -83,12 +83,12 @@ public class HarnessEnvironmentConfiguration {
       prefix = "kk-studio.harness.runtime",
       name = "workers-enabled",
       havingValue = "true")
-  public ScheduledExecutorService harnessAccountEligibilityTimer(
-      HarnessRuntime harness, HarnessAccountEligibility accounts) {
-    var sweep = new HarnessAccountEligibilitySweep(harness, accounts);
+  public ScheduledExecutorService harnessExecutionEligibilityTimer(
+      HarnessRuntime harness, HarnessExecutionEligibility eligibility) {
+    var sweep = new HarnessExecutionEligibilitySweep(harness, eligibility);
     var timer =
         Executors.newSingleThreadScheduledExecutor(
-            Thread.ofPlatform().daemon().name("harness-account-eligibility").factory());
+            Thread.ofPlatform().daemon().name("harness-execution-eligibility").factory());
     timer.scheduleWithFixedDelay(sweep::sweep, 1, 1, TimeUnit.SECONDS);
     return timer;
   }

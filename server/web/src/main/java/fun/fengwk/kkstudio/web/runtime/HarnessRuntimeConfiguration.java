@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -47,7 +48,6 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalLaunchPreparation;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
@@ -252,8 +252,7 @@ public class HarnessRuntimeConfiguration {
       @Qualifier("harnessHeartbeatWorkerExecutor") Executor heartbeatWorker,
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer confirmer,
-      HarnessExecutionLookup authorization,
-      HarnessAccountEligibility accounts) {
+      HarnessExecutionLookup authorization) {
     return new ShellJobProcessor(
         store,
         transport,
@@ -262,21 +261,19 @@ public class HarnessRuntimeConfiguration {
         heartbeatWorker,
         lifecycle,
         confirmer,
-        shellJobEligibility(authorization, accounts));
+        shellJobEligibility(authorization));
   }
 
-  static ShellJobProcessor.Eligibility shellJobEligibility(
-      HarnessExecutionLookup authorization, HarnessAccountEligibility accounts) {
+  static ShellJobProcessor.Eligibility shellJobEligibility(HarnessExecutionLookup authorization) {
     return (tx, thread, identity) ->
-        !accounts.revoked(identity)
-            && authorization
-                .authorize(
-                    new ActiveExecution(
-                        identity,
-                        thread.sessionId(),
-                        thread.rootThreadId(),
-                        EnvironmentId.of(identity.placement().environmentId())))
-                .isPresent();
+        authorization
+            .authorize(
+                new ActiveExecution(
+                    identity,
+                    thread.sessionId(),
+                    thread.rootThreadId(),
+                    EnvironmentId.of(identity.placement().environmentId())))
+            .isPresent();
   }
 
   @Bean
@@ -331,7 +328,10 @@ public class HarnessRuntimeConfiguration {
 
   @Bean
   public PostgresqlEnvOperationLedger envOperationLedger(
-      HarnessStore store, JdbcClient jdbc, ObjectProvider<DriverRegistry> drivers) {
-    return new PostgresqlEnvOperationLedger(store, jdbc, drivers::getObject);
+      HarnessStore store,
+      JdbcClient jdbc,
+      ObjectProvider<DriverRegistry> drivers,
+      SpaceAccess access) {
+    return new PostgresqlEnvOperationLedger(store, jdbc, drivers::getObject, access);
   }
 }

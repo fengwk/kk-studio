@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.spi.ToolHistoryActionResolver;
@@ -8,6 +9,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -21,6 +23,7 @@ import java.util.function.Supplier;
  * null，表示全部回退）。ToolProcessor 的配置与之不同，因此本配置命名明确限定为 Model。
  */
 public record ModelProcessorConfig(
+    Predicate<TurnIdentity> revoked,
     Supplier<ProcessorLeaseConfig> leaseConfigProvider,
     Supplier<InvocationRetryPolicy> retryPolicyProvider,
     Supplier<Duration> admitFailureDelayProvider,
@@ -29,6 +32,7 @@ public record ModelProcessorConfig(
     Function<String, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
 
   public ModelProcessorConfig {
+    Objects.requireNonNull(revoked, "revoked");
     leaseConfigProvider = Objects.requireNonNull(leaseConfigProvider, "leaseConfigProvider");
     retryPolicyProvider = Objects.requireNonNull(retryPolicyProvider, "retryPolicyProvider");
     admitFailureDelayProvider =

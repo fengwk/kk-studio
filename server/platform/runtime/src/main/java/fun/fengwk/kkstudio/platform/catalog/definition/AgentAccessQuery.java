@@ -10,9 +10,11 @@ import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Reads Agent ownership and current availability for platform authorization. */
 @Component
@@ -113,13 +115,46 @@ public class AgentAccessQuery {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
+  /** Only nondeleted Agents can authorize execution; their owners are checked as a batch. */
+  public Map<UUID, UUID> activeOwners(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return jdbcClient
+        .sql("select id, owner_user_id from agent where id in (:ids) and deleted_at is null")
+        .param("ids", ids)
+        .query((rs, row) -> Map.entry(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  public record Edge(UUID parent, UUID child) {}
+
+  public Map<Edge, Long> delegationEpochs(Collection<UUID> parents) {
+    if (parents.isEmpty()) {
+      return Map.of();
+    }
+    return jdbcClient
+        .sql(
+            "select agent_id, subagent_id, authorization_epoch from agent_subagent where agent_id in (:parents)")
+        .param("parents", parents)
+        .query(
+            (rs, row) ->
+                Map.entry(
+                    new Edge(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
+                    rs.getLong(3)))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
   /** Check the exact owner-scoped edge; locking callers already hold both Agent rows. */
-  public boolean hasDelegation(UUID owner, UUID parent, UUID child, boolean lock) {
+  public boolean lockDelegation(UUID owner, UUID parent, UUID child) {
     return jdbcClient
         .sql(
             "select 1 from agent_subagent where owner_user_id=:owner and agent_id=:parent"
-                + " and subagent_id=:child"
-                + (lock ? " for share" : ""))
+                + " and subagent_id=:child for share")
         .param("owner", owner)
         .param("parent", parent)
         .param("child", child)

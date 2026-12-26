@@ -119,7 +119,7 @@ class ExecutionExitResumeTest {
         5,
         5,
         5,
-        thread -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
+        (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
   }
 
   private static UUID seedChild(

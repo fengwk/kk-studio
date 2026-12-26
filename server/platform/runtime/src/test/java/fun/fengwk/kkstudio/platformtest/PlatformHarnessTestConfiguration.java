@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
@@ -31,8 +32,11 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 public class PlatformHarnessTestConfiguration {
   @Bean
   public PostgresqlEnvOperationLedger envOperationLedger(
-      HarnessStore store, JdbcClient jdbc, ObjectProvider<DriverRegistry> drivers) {
-    return new PostgresqlEnvOperationLedger(store, jdbc, drivers::getObject);
+      HarnessStore store,
+      JdbcClient jdbc,
+      ObjectProvider<DriverRegistry> drivers,
+      SpaceAccess access) {
+    return new PostgresqlEnvOperationLedger(store, jdbc, drivers::getObject, access);
   }
 
   /** 目录测试使用真实 Builtin Driver 校验；测试宿主不执行其 turn 与存储端口。 */

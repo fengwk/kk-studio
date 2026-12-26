@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 
 import java.util.List;
 import java.util.UUID;
@@ -12,27 +12,27 @@ import java.util.UUID;
 /**
  * Used by one fixed-delay scheduler per node. The cursor wraps so newly active roots are revisited.
  */
-public final class HarnessAccountEligibilitySweep {
-  private static final Logger log = LoggerFactory.getLogger(HarnessAccountEligibilitySweep.class);
+public final class HarnessExecutionEligibilitySweep {
+  private static final Logger log = LoggerFactory.getLogger(HarnessExecutionEligibilitySweep.class);
   private static final int PAGE_SIZE = 32;
   private static final UUID FIRST = new UUID(0, 0);
 
   private final HarnessRuntime harness;
-  private final HarnessAccountEligibility accounts;
+  private final HarnessExecutionEligibility eligibility;
   private UUID after = FIRST;
 
-  public HarnessAccountEligibilitySweep(
-      HarnessRuntime harness, HarnessAccountEligibility accounts) {
+  public HarnessExecutionEligibilitySweep(
+      HarnessRuntime harness, HarnessExecutionEligibility eligibility) {
     this.harness = harness;
-    this.accounts = accounts;
+    this.eligibility = eligibility;
   }
 
   public void sweep() {
-    HarnessAccountEligibility.Page page;
+    HarnessExecutionEligibility.Page page;
     try {
-      page = accounts.pageAfter(after, PAGE_SIZE);
+      page = eligibility.pageAfter(after, PAGE_SIZE);
     } catch (RuntimeException error) {
-      log.warn("Failed to read the Harness account eligibility page", error);
+      log.warn("Failed to read the Harness execution eligibility page", error);
       return;
     }
     for (UUID root : page.roots()) {
@@ -46,9 +46,9 @@ public final class HarnessAccountEligibilitySweep {
       try {
         // Rediscover the current identity under the tree lock. The page only identifies roots;
         // it never gives authority to stop a turn that replaced the one seen when paging.
-        harness.stopRevokedTurns(List.of(root), accounts::revoked, accounts::revoked);
+        harness.stopRevokedTurns(List.of(root), eligibility::revoked, eligibility::revoked);
       } catch (RuntimeException error) {
-        log.warn("Failed to recheck Harness account eligibility for root {}", root, error);
+        log.warn("Failed to recheck Harness execution eligibility for root {}", root, error);
       }
     }
     if (page.roots().size() < PAGE_SIZE) {

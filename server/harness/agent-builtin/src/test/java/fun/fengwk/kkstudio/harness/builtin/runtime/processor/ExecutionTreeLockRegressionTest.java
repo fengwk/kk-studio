@@ -138,6 +138,7 @@ class ExecutionTreeLockRegressionTest {
             false,
             List.of(),
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -252,6 +253,7 @@ class ExecutionTreeLockRegressionTest {
             false,
             List.of(),
             new ModelProcessorConfig(
+                ignoredTurn -> false,
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.events;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.util.List;
 import java.util.Objects;
@@ -13,11 +12,6 @@ import java.util.UUID;
  * cross-module row locks during the primary state transition.
  */
 public sealed interface PlatformAccessRevokedEvent {
-  /** Allocate in the source transaction, after removing the relationship under its write lock. */
-  static long nextAuthorizationEpoch(JdbcClient jdbc) {
-    return jdbc.sql("select nextval('studio_authorization_epoch')").query(Long.class).single();
-  }
-
   enum AssetType {
     ENVIRONMENT,
     AGENT
@@ -43,8 +37,7 @@ public sealed interface PlatformAccessRevokedEvent {
     }
   }
 
-  record AgentDelegationRemoved(
-      UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds, long authorizationEpoch)
+  record AgentDelegationRemoved(UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds)
       implements PlatformAccessRevokedEvent {
     public AgentDelegationRemoved {
       Objects.requireNonNull(ownerId, "ownerId");
@@ -59,8 +52,7 @@ public sealed interface PlatformAccessRevokedEvent {
       @Nullable UUID removedMemberId,
       @Nullable UUID assetOwnerId,
       List<UUID> revokedAgentIds,
-      List<UUID> revokedEnvironmentIds,
-      long authorizationEpoch)
+      List<UUID> revokedEnvironmentIds)
       implements PlatformAccessRevokedEvent {
     public ScopeAccessChanged {
       Objects.requireNonNull(scopeId, "scopeId");

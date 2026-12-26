@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -109,6 +110,7 @@ class DatabaseTurnResolverImageTierTest {
 
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
+            mock(SpaceAccess.class),
             agentRuntimes,
             access,
             mock(ModelRepository.class),

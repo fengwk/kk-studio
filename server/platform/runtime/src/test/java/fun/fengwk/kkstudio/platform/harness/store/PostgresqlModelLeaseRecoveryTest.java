@@ -190,6 +190,7 @@ class PostgresqlModelLeaseRecoveryTest {
         modelGateway,
         event -> {},
         new ModelProcessorConfig(
+            ignoredTurn -> false,
             () -> new ProcessorLeaseConfig(LEASE, Duration.ofSeconds(5)),
             () -> policy,
             () -> Duration.ofSeconds(5),

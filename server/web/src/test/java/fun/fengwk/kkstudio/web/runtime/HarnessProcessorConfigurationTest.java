@@ -2,12 +2,14 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
 
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -42,7 +44,9 @@ class HarnessProcessorConfigurationTest {
     HarnessProcessorConfiguration processors = new HarnessProcessorConfiguration();
     Supplier<ProcessorLeaseConfig> lease = processors.processorLeaseConfigProvider(snapshot);
     var thread = processors.threadProcessorConfig((CompactionConfigProvider) () -> null, snapshot);
-    var model = processors.modelProcessorConfig(lease, () -> null, ignored -> null, snapshot, null);
+    var model =
+        processors.modelProcessorConfig(
+            lease, () -> null, ignored -> null, snapshot, null, mock(SpaceAccess.class));
     var tool = processors.toolProcessorConfig(lease, () -> null, snapshot);
     Supplier<ApplicationEventSettings> events =
         new ApplicationEventConfiguration().applicationEventSettingsProvider(snapshot);

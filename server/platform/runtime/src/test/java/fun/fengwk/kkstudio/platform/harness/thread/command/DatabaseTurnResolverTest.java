@@ -96,6 +96,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
@@ -287,6 +288,7 @@ class DatabaseTurnResolverTest {
             new HarnessCatalog(List.of()), new AgentPromptComposer(), environments);
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
+            mock(SpaceAccess.class),
             fixture.runtimes,
             fixture.access,
             fixture.modelRepository,
@@ -1252,6 +1254,7 @@ class DatabaseTurnResolverTest {
             internalCatalogWithInternalTool(), new AgentPromptComposer(), environments);
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
+            mock(SpaceAccess.class),
             base.runtimes,
             base.access,
             base.modelRepository,
@@ -2006,6 +2009,7 @@ class DatabaseTurnResolverTest {
           new DatabaseAgentTurnContextResolver(catalog(), new AgentPromptComposer(), environments);
       resolver =
           new DatabaseTurnResolver(
+              mock(SpaceAccess.class),
               runtimes,
               access,
               modelRepository,
