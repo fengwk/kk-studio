@@ -26,6 +26,8 @@ import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -49,6 +51,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
+import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -63,6 +66,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -91,6 +95,31 @@ public final class StoreTestSupport {
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
   private StoreTestSupport() {}
+
+  /** 按 invocationId 读取固定 join receipt（未匹配时 receipt 字段为空）。 */
+  public static Optional<ThreadJoin> findJoin(HarnessStore store, UUID invocationId) {
+    Objects.requireNonNull(invocationId, "invocationId");
+    return store.transaction(tx -> tx.joins().find(invocationId));
+  }
+
+  public static ThreadJoin requireJoin(HarnessStore store, UUID invocationId) {
+    return findJoin(store, invocationId).orElseThrow();
+  }
+
+  /** 从已匹配的固定结果 head 和原始源 command 投影回执，不读取子线程当前 head。 */
+  public static Optional<ThreadJoinReceipt> projectJoinReceipt(
+      HarnessStore store, UUID invocationId) {
+    Objects.requireNonNull(invocationId, "invocationId");
+    return store.transaction(
+        tx ->
+            tx.joins()
+                .find(invocationId)
+                .flatMap(join -> ThreadJoinProjector.INSTANCE.project(tx, join)));
+  }
+
+  public static ThreadJoinReceipt requireJoinReceipt(HarnessStore store, UUID invocationId) {
+    return projectJoinReceipt(store, invocationId).orElseThrow();
+  }
 
   /** 运行 void transaction 体，便于测试使用 statement lambda。 */
   public static void inTransaction(HarnessStore store, Consumer<HarnessStore.Transaction> body) {

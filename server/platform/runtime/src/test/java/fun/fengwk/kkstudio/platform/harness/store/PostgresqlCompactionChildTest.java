@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -162,7 +163,6 @@ class PostgresqlCompactionChildTest {
   private static final ModelUsage OVER_THRESHOLD_USAGE =
       new ModelUsage(90_000L, 2L, 0L, 0L, Map.of(), 0L, 90_002L);
   private static final int CONTEXT_WINDOW = 100_000;
-  private static final int MAX_OUTPUT_TOKENS = 16_384;
 
   private static final InvocationRetryPolicy NO_RETRY =
       new InvocationRetryPolicy(
@@ -370,29 +370,6 @@ class PostgresqlCompactionChildTest {
         identity.placement(),
         identity.spaceId(),
         null);
-  }
-
-  private boolean processThreadWorkUntil(UUID expectedThreadId) {
-    for (int i = 0; i < 8; i++) {
-      Optional<ClaimedWork> claim = claimNextThreadWork();
-      if (claim.isEmpty()) {
-        return false;
-      }
-      if (processor.process(claim.get()) != ThreadProcessResult.COMPLETED) {
-        return false;
-      }
-      if (expectedThreadId.equals(claim.get().target().id())) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private Optional<ClaimedWork> claimNextThreadWork() {
-    return store.transaction(
-        tx ->
-            tx.work()
-                .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null));
   }
 
   private List<ExecutionExitFact> loadUnconfirmedExecutions(UUID threadId) {
@@ -702,7 +679,7 @@ class PostgresqlCompactionChildTest {
     processNext(childThreadId);
 
     // 断言 COMPACTION join 已 matched（terminalEntryId/finalAnswerEntryId 非空）
-    ThreadJoin settledJoin = findJoin(joinInvocationId);
+    ThreadJoin settledJoin = requireJoin(store, joinInvocationId);
     assertTrue(settledJoin.matched());
     assertNotNull(settledJoin.terminalEntryId());
     assertNotNull(settledJoin.finalAnswerEntryId());
@@ -906,8 +883,8 @@ class PostgresqlCompactionChildTest {
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
     assertEquals(turnStartEntryId, result.turnStartEntryId());
     assertNotNull(childThreadId);
-    assertEquals(JoinDelivery.SETTLE_OWNER_TURN, findJoin(joinInvocationId).delivery());
-    assertFalse(findJoin(joinInvocationId).matched());
+    assertEquals(JoinDelivery.SETTLE_OWNER_TURN, requireJoin(store, joinInvocationId).delivery());
+    assertFalse(requireJoin(store, joinInvocationId).matched());
 
     // 父只有一个等待摘要的 Join：没有父 Work、没有父模型调用，执行控制也不因维护改变。
     assertEquals(expectedControl, snapshot(parentId).thread().executionControl());
@@ -922,7 +899,7 @@ class PostgresqlCompactionChildTest {
     String summary = "maintenance summary";
     runModelSuccess(childModelId, summary);
     processNext(childThreadId);
-    assertTrue(findJoin(joinInvocationId).matched());
+    assertTrue(requireJoin(store, joinInvocationId).matched());
     assertTrue(hasWork(WorkTargetType.THREAD, parentId));
     processNext(parentId);
 
@@ -1095,7 +1072,7 @@ class PostgresqlCompactionChildTest {
     assertFalse(hasWork(WorkTargetType.THREAD, child.childThreadId()));
 
     // JOIN 以失败回执冻结，父 THREAD 被唤醒。
-    assertTrue(findJoin(child.joinInvocationId()).matched());
+    assertTrue(requireJoin(store, child.joinInvocationId()).matched());
     assertTrue(hasWork(WorkTargetType.THREAD, parentId));
 
     // 父结算：COMPACTION FAILED，不交付任何摘要，原历史上下文保持不变。
@@ -1168,7 +1145,7 @@ class PostgresqlCompactionChildTest {
     assertEquals(2, afterSecondAttempt.attempt());
 
     processNext(child.childThreadId());
-    assertTrue(findJoin(child.joinInvocationId()).matched());
+    assertTrue(requireJoin(store, child.joinInvocationId()).matched());
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
@@ -1334,7 +1311,7 @@ class PostgresqlCompactionChildTest {
     assertEquals(ModelInvocationStatus.SUCCEEDED, findModel(childModelId).status());
 
     processNext(child.childThreadId());
-    assertTrue(findJoin(child.joinInvocationId()).matched());
+    assertTrue(requireJoin(store, child.joinInvocationId()).matched());
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
@@ -1495,8 +1472,8 @@ class PostgresqlCompactionChildTest {
 
       ThreadSnapshot childHeld = snapshot(child.childThreadId());
       ThreadSnapshot ownerHeld = snapshot(ownerThreadId);
-      ThreadJoin childJoinHeld = findJoin(child.joinInvocationId());
-      ThreadJoin outerJoinHeld = stoppingRuntime.findJoin(outerJoinId).orElseThrow();
+      ThreadJoin childJoinHeld = requireJoin(store, child.joinInvocationId());
+      ThreadJoin outerJoinHeld = requireJoin(store, outerJoinId);
       int outerNotificationsHeld = notificationCount(outerThreadId);
       int incompleteChildJoinsHeld = countIncompleteChildJoins(ownerThreadId);
       List<ExecutionExitFact> unconfirmedHeld = loadUnconfirmedExecutions(child.childThreadId());
@@ -1545,8 +1522,8 @@ class PostgresqlCompactionChildTest {
               ? null
               : store.transaction(tx -> tx.exits().find(childExecutionId).orElse(null));
       ThreadSnapshot childAfterExit = snapshot(child.childThreadId());
-      ThreadJoin childJoinAfter = findJoin(child.joinInvocationId());
-      ThreadJoin outerJoinAfter = stoppingRuntime.findJoin(outerJoinId).orElseThrow();
+      ThreadJoin childJoinAfter = requireJoin(store, child.joinInvocationId());
+      ThreadJoin outerJoinAfter = requireJoin(store, outerJoinId);
       int outerNotificationsAfter = notificationCount(outerThreadId);
       ThreadSnapshot ownerAfterExit = snapshot(ownerThreadId);
       long ownerVersionAfterExit = ownerAfterExit.thread().version();
@@ -2321,10 +2298,6 @@ class PostgresqlCompactionChildTest {
   private boolean hasWork(WorkTargetType type, UUID targetId) {
     return store.<Boolean>transaction(
         tx -> tx.work().find(new WorkTarget(type, targetId)).isPresent());
-  }
-
-  private ThreadJoin findJoin(UUID invocationId) {
-    return store.transaction(tx -> tx.joins().find(invocationId)).orElseThrow();
   }
 
   private Optional<ModelInvocation> findModelInvocationByTurn(UUID threadId, UUID turnStartId) {

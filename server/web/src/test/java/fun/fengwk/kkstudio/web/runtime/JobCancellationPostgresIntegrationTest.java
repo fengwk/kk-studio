@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,9 +33,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -67,7 +67,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,7 +101,6 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
-  @Autowired private Clock clock;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
@@ -232,7 +230,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
               "select invocation_id from harness_thread_join where parent_thread_id = ? order by tool_call_id limit 1",
               UUID.class,
               parentId);
-      var job = joinOf(jobId);
+      var job = requireJoin(store, jobId);
       if (mode.equals("NESTED")) {
         awaitTrue(
             () ->
@@ -253,7 +251,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
           () -> runtime.cancelJob(job.childThreadId(), jobId.toString(), owner, identity.turnId()));
       if (mode.equals("COMPLETED")) {
         echoGateway.release(heldPrompt);
-        awaitTrue(() -> joinOf(jobId).matched(), "completion wins");
+        awaitTrue(() -> requireJoin(store, jobId).matched(), "completion wins");
       }
       int calls = echoGateway.calls();
       if (mode.equals("SINGLE")) {
@@ -267,10 +265,11 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       }
       if (!mode.equals("COMPLETED")) {
         assertTrue(threadState(job.childThreadId()).executionControl().isStopped());
-        awaitTrue(() -> joinOf(jobId).matched(), "physical cancellation freezes the receipt");
-        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        awaitTrue(
+            () -> requireJoin(store, jobId).matched(), "physical cancellation freezes the receipt");
+        assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, jobId).outcome());
       } else {
-        assertEquals(ThreadJoinOutcome.COMPLETED, receiptOf(jobId).outcome());
+        assertEquals(ThreadJoinOutcome.COMPLETED, requireJoinReceipt(store, jobId).outcome());
       }
       assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentId).executionControl());
       long version = threadState(job.childThreadId()).version();
@@ -461,14 +460,6 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       thread.setDaemon(true);
       return thread;
     };
-  }
-
-  private ThreadJoin joinOf(UUID invocationId) {
-    return store.transaction(tx -> tx.joins().find(invocationId).orElseThrow());
-  }
-
-  private ThreadJoinReceipt receiptOf(UUID invocationId) {
-    return runtime.projectJoinReceipt(invocationId).orElseThrow();
   }
 
   private ThreadState threadState(UUID threadId) {

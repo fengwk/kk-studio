@@ -32,8 +32,6 @@ import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -46,7 +44,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment;
-import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
@@ -366,22 +363,6 @@ public final class HarnessRuntime implements JobOperations {
                 firstTurn,
                 preflight,
                 driverRegistry));
-  }
-
-  /** 按 invocationId 读取固定 join receipt（未匹配时 receipt 字段为空）。 */
-  public Optional<ThreadJoin> findJoin(UUID invocationId) {
-    Objects.requireNonNull(invocationId, "invocationId");
-    return store.transaction(tx -> tx.joins().find(invocationId));
-  }
-
-  /** 从已匹配的固定结果 head 和原始源 command 投影回执，不读取子线程当前 head。 */
-  public Optional<ThreadJoinReceipt> projectJoinReceipt(UUID invocationId) {
-    Objects.requireNonNull(invocationId, "invocationId");
-    return store.transaction(
-        tx ->
-            tx.joins()
-                .find(invocationId)
-                .flatMap(join -> ThreadJoinProjector.INSTANCE.project(tx, join)));
   }
 
   /** Thread 的不可变执行根；Thread 不存在时为空。 */
