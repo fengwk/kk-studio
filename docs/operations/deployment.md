@@ -32,7 +32,7 @@ flowchart TD
 - **产物与资源打包**：产物为 `server/web/target/kk-studio-web-<version>.jar`（由 [`server/web/pom.xml`](../../server/web/pom.xml) 装配）。[`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) 先独立完成两项静态资源准备，再通过 `-f server/pom.xml -Pdistribution` 传入显式目录属性打包：
   - 在 [`client/web`](../../client/web/package.json) 执行前端构建，并由 Maven 将产物打入 `BOOT-INF/classes/static`；
   - 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 摘要缓存并复用五平台共享 IDE 核心静态资源（`runtime/cache/ide-static/`），打入 `BOOT-INF/classes/ide-static/`；缺少任一输入目录时 `-Pdistribution` 直接失败退出。
-- **内置插件**：四个可选插件（`comfyui`、`media`、`minimax-mavis`、`opencli`）由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
+- **内置插件**：`minimax-mavis` 由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
 - **应用默认行为**：监听 `8080`，启用 gzip，Actuator 仅暴露 `/actuator/health`，SPA BrowserRouter 由应用自动 fallback 到 `index.html`；内置 Micrometer Tracing + OTel bridge（W3C `traceparent`，`baggage.enabled=false`、`otlp.enabled=false`，无需 javaagent）。
 
 ### 容器镜像（[`deploy/local/Dockerfile`](../../deploy/local/Dockerfile)）
@@ -48,7 +48,7 @@ flowchart TD
 
 ### Profile 与必填参数
 
-生产必须使用 `SPRING_PROFILES_ACTIVE=prod`（仅加载唯一 Flyway 基线 `classpath:db/migration`、`server.forward-headers-strategy=framework`，严禁与 `dev` / `e2e` / `canvas-test` 混用）。所有必填参数无默认值，缺失即拒绝启动：
+生产必须使用 `SPRING_PROFILES_ACTIVE=prod`（仅加载唯一 Flyway 基线 `classpath:db/migration`、`server.forward-headers-strategy=framework`，严禁与 `dev` / `e2e` 混用）。所有必填参数无默认值，缺失即拒绝启动：
 
 | 类别 | 环境变量 | 要求与默认值 |
 | --- | --- | --- |
@@ -57,21 +57,21 @@ flowchart TD
 | **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。仅唯一 Flyway owner 初始化 |
 | **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 可选，无默认值（留空即不使用 IDE）。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）；未配置或与当前主站 origin 不满足下述规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`：HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin |
 | **退出确认卷** | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` | 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`），**每节点独占持久卷**，归 UID `10001` 所有（`0700` / `.lock` `0600`） |
-| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s，画布函数与空间排期在此之前各最多再用 10s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
+| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s，空间排期在此之前最多再用 10s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
 | **并发与资源预算** | `MODEL_MAX_CONCURRENCY`（16）· `TOOL_MAX_CONCURRENCY`（64）· `PLUGINS_RESOURCE_*` | 均带 `KK_STUDIO_` 前缀；插件远端资源默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）；Subagent 并发归系统设置 `aiRuntime.subagent*` |
 | **多节点角色** | `SPRING_FLYWAY_ENABLED` · `WORKERS_ENABLED` · `DISPATCHER_*` | `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`；多节点部署时仅唯一节点开启 Flyway |
 
 ### 退出确认 Journal 运维守则
 
 - **严禁破坏证据**：若节点因退出确认卷故障告警或滞留退出记录，**禁止抢先重启容器、清空卷或删除 `.lock`**；后台按 `1/2/4/8/16/30s` 退避重试，遇不变量冲突每 30s 复核，待数据库恢复后自动完成。
-- **排空行为**：节点停止时先停止并移交画布函数与空间排期，再按总 deadline 依次停止新认领与执行准入 → 等待本地执行自然结束 → 移交仍在运行的模型调用、后台命令与可重挂接的远端工具，Daemon 发送 `GOAWAY` 并释放路由租约 → 持久化退出证据并反注册集群节点。
+- **排空行为**：节点停止时先停止并移交空间排期，再按总 deadline 依次停止新认领与执行准入 → 等待本地执行自然结束 → 移交仍在运行的模型调用、后台命令与可重挂接的远端工具，Daemon 发送 `GOAWAY` 并释放路由租约 → 持久化退出证据并反注册集群节点。
 
 ### 出站网络策略（在线设置）
 
 Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在线维护并按 `expectedVersion` CAS 保存，**不继承宿主机代理环境变量，也不被 Config Sync 覆盖**：
 
 - `allowedPrivateDestinations`：精确主机名或 CIDR 白名单；默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
-- `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider、ComfyUI、OpenCLI 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
+- `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
 - Environment Daemon 代理完全独立，在各自环境卡片中配置，不覆盖宿主机工具链环境变量。
 
 ## 生产部署与反向代理
@@ -112,7 +112,7 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 | 栈 | 配置与入口 | 端口与存储 | 用途 |
 | --- | --- | --- | --- |
 | **本地栈** (`kk-studio-local`) | [`deploy/local/README.md`](../../deploy/local/README.md) | App `8080`、IDE `8081`、PG `5432`（`kk_studio`）、MinIO `9000`（`kk-studio`），默认 `dev` | 本地试用与单机开发 |
-| **Canvas/Storage 栈** (`kk-studio-canvas-test`) | [`deploy/test/README.md`](../../deploy/test/README.md) | App `18088`（`dev,canvas-test` + Fake Function）、PG `15432`、MinIO `19000`、mock `18089` | Canvas、Storage 与性能基线隔离验收 |
+| **离线测试栈** (`kk-studio-offline-test`) | [`deploy/test/README.md`](../../deploy/test/README.md) | App `18088`、PG `15432`、MinIO `19000`、mock `18089` | 存储、会话 与性能基线隔离验收 |
 | **[`deploy/distributed`](../../deploy/distributed)：双节点零 App-to-App 网络栈** (`z0-distributed-stack`) | [`distributed.sh`](../../scripts/dev/verify/e2e/distributed.sh) | app-a/b `18082`/`18083`、HTTPS ingress `18482`/`18483`、PG `15433`、MinIO `19001`、mock `18090` | 验证多节点零直连网络、跨节点路由、Relay/P2P 与短排空（`drain=10s`/`lease=10s`）；`node-a-db`/`node-b-db`/`daemon-a/b/c` 均 `internal: true` |
 | **[`deploy/reliability`](../../deploy/reliability)：App + Environment Daemon** (`kk-studio-reliability`) | [`stack.sh`](../../scripts/dev/verify/reliability/stack.sh)（位于 [`deploy/test/compose.yaml`](../../deploy/test/compose.yaml) `reliability` profile） | App `18091`（`e2e`）、TLS ingress `18443`、MinIO `19002`，内部网 `internal: true` | 可靠性回归与真实 Agent 验收 |
 
@@ -154,7 +154,7 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 ```bash
 docker compose -p kk-studio-local -f deploy/local/compose.yaml down --volumes --remove-orphans
-COMPOSE_PROFILES=app docker compose -p kk-studio-canvas-test -f deploy/test/compose.yaml down --volumes --remove-orphans
+COMPOSE_PROFILES=app docker compose -p kk-studio-offline-test -f deploy/test/compose.yaml down --volumes --remove-orphans
 ./scripts/dev/verify/e2e/distributed.sh down --volumes
 ./scripts/dev/verify/reliability/stack.sh down --volumes
 ```

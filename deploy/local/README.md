@@ -56,7 +56,7 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 | --- | --- |
 | Web UI | <http://localhost:8080/> |
 | 独立 IDE Origin | <http://127.0.0.1:8081/>（映射到容器内 `8080`） |
-| Canvas / Catalog API | <http://localhost:8080/api/canvas/canvases>、<http://localhost:8080/api/platform/providers> 等 |
+| Catalog API | <http://localhost:8080/api/platform/providers> 等 |
 | Health | <http://localhost:8080/actuator/health> |
 | PostgreSQL | `jdbc:postgresql://localhost:5432/kk_studio`（用户 / 密码 `kk_studio`） |
 | MinIO S3 API | <http://localhost:9000> |
@@ -98,7 +98,7 @@ PostgreSQL 是唯一 durable 数据库。空库由 `app` 在 `dev` profile 下�
 `kk-studio-local_kk-studio-postgres`、`kk-studio-local_kk-studio-minio` 与
 `kk-studio-local_kk-studio-execution-exits`。
 普通启动与 `down` 都保留已有卷；启动不会重建健康的 PostgreSQL 或清空 S3 对象。
-`dev`/`e2e`/`canvas-test` 的 profile 与 seed 对应关系见
+`dev`/`e2e` 的 profile 与 seed 对应关系见
 [Schema 模块](../../docs/server/schema.md)，生产 profile 见[部署与运行](../../docs/operations/deployment.md)。
 
 ## 更新与数据保护
@@ -144,4 +144,4 @@ ss -ltnp | grep -E ':8080|:5432|:9000' || true
 | 改过 PostgreSQL 配置后连接失败 | 先看 `ps` 与 `logs postgres app`。`KK_STUDIO_PG_HOST/PORT` 仅改宿主映射；`DATABASE/USER/PASSWORD` 是空卷初始化值，不会修改已有数据库。先恢复匹配旧卷的连接配置；确需改库名、角色或密码时，由数据所有者按 PostgreSQL 管理流程处理，不用 `down -v` 排错 |
 | 需要真实 Provider 的 E2E | 不在本栈执行；从宿主运行 `./scripts/dev/verify/e2e/run.sh --real`，见[测试、E2E 与 CI](../../docs/dev/testing-and-ci.md) |
 
-隔离的 Canvas/Storage 测试栈见 [deploy/test](../test/README.md)。
+隔离的 存储与会话 测试栈见 [deploy/test](../test/README.md)。

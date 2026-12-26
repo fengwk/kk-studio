@@ -33,7 +33,7 @@ block-beta
 ## 任务唤醒与撤权事件
 
 - **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在写事务内通过 `NotificationBus` 登记唤醒提示，提交后才投递。监听重连时唤醒全部调度器，周期轮询也能发现漏掉的任务。执行前必须重读业务状态。
-- **跨层撤权与账号恢复**：账号只维护自身状态和登录会话，环境续租与排期派发根据账号资格决定是否继续。撤权事件在源事务内发布；提交后，`@Order(10)` 技能刷新在提交线程解析受影响环境并提交到本机有界队列，`@Order(20/30/40)` ChatSpace、Canvas、Harness 监听器按顺序把清理与停止失权任务放入同一有界队列，由专用线程执行短事务。处理失败或入队被拒会记录日志，不影响源事务或后续监听器，也不会自动重放。**严禁下层反向锁定上层空间**。
+- **跨层撤权与账号恢复**：账号只维护自身状态和登录会话，环境续租与排期派发根据账号资格决定是否继续。撤权事件在源事务内发布；提交后，`@Order(10)` 技能刷新在提交线程解析受影响环境并提交到本机有界队列，`@Order(20/40)` ChatSpace、Harness 监听器按顺序把清理与停止失权任务放入同一有界队列，由专用线程执行短事务。处理失败或入队被拒会记录日志，不影响源事务或后续监听器，也不会自动重放。**严禁下层反向锁定上层空间**。
 
 ## 关键跨模块边界清单
 
@@ -47,9 +47,8 @@ block-beta
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |
 | **Driver 私有表隔离** | 私有表 `builtin_model_*`、`local_*`、`login_session` 只允许各自归属包目录内访问，禁止任何跨包读取；其他表写入也只允许归属包。通用 Harness 存储按注册的 Driver 存储工厂分发私有表读写，Thread 深删通过 `DriverThreadDeletion` 生命周期清理私有行 |
 | **Harness 平台包分层** | `platform.harness.*` 除 `platform.harness.http` 外不得引用 `platform.orchestration` 与 `platform.interaction`；`platform.harness.store → platform.harness.access` 单向；`harness_*` 表写入只允许 `platform.harness.store`。访问规则集中在 `platform.harness.access`，Driver 活动根与等待线程 SQL 片段由 `DriverActivity` 提供并在同一条公共查询中拼接 |
-| **插件 SPI 隔离** | 插件通过 `contributions(Class<T>)` 按类型交付能力，仅允许依赖 `platform-plugin-api`、`canvas-spi`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
+| **插件 SPI 隔离** | 插件通过 `PluginInstance.tools()` 提供工具，仅允许依赖 `platform-plugin-api`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
 | **SQL 表归属门禁** | 每张表由单一归属包目录持有；写入只允许归属包目录内；跨包读表只允许 Platform 内读取方层 ≥ 归属包层的非私有表，依赖 Work 的模块只可额外读取 `durable_work`；私有表（`builtin_model_*`、`local_*`、`login_session`）不允许跨包读取；Platform 之外模块不得读取 Platform 表；`work` 不读取任何 Platform 表；Platform 在认领的同一事务内查询本节点可服务的环境集合，Work 仅据此过滤亲和性 |
-| **Canvas 领域纯洁性** | ChatSpace 仅通过 Canvas 公开文档入口创建与深删画布；Canvas 核心领域包保持纯 Java，不依赖 Spring 或 JDBC |
 | **生成物单一来源** | Server 接口生成前端 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)；[`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 等协议定义生成各端代码；[能力 Schema](../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas) 从 Java 资源同步到 Daemon。用 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 检查副本是否一致 |
 
 ## 客户端隐藏态与成员复核边界
