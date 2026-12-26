@@ -31,7 +31,10 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
   const labelId = useId()
   const promptId = useId()
   const userId = user!.id
-  const spaces = useQuery(chatSpacesQuery(userId))
+  const spaces = useQuery({
+    ...chatSpacesQuery(userId),
+    select: items => items.filter(item => item.archivedAt == null),
+  })
   const space = spaces.data?.find(item => item.id === selected)
   const sharing = useQuery({ ...chatSpaceAgentsQuery(selected), enabled: !!space })
   useResourceSync({ kind: 'chat-spaces' }, {
@@ -40,7 +43,7 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
   useResourceSync(space ? { kind: 'chat-space', id: space.id } : null, {
     sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.agents(selected) }), syncOn: name => name === 'changed',
   })
-  const shared = Boolean(sharing.data?.some(item => item.id === agent.id && item.sharedInSpace))
+  const shared = Boolean(space && sharing.data?.some(item => item.id === agent.id && item.sharedInSpace))
   const skills = useAgentSharingSkills(agent.id)
   const write = useMutation({
     mutationFn: ({ id, remove }: { id: string; remove: boolean }) =>

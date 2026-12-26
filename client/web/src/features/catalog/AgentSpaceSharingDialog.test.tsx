@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -12,11 +13,11 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
 
-function openSharing({ shared = false, conflict = false, driver = 'local', from = '/spaces/room', skillIds = [] as string[], subagentSkillIds = [] as string[] } = {}) {
+function openSharing({ shared = false, archived = false, conflict = false, driver = 'local', from = '/spaces/room', skillIds = [] as string[], subagentSkillIds = [] as string[] } = {}) {
   const agent = { id: 'mine', name: 'Build helper', driver, skillIds, subagentIds: ['child'] }
   const child = { id: 'child', name: 'Child', driver, skillIds: subagentSkillIds, subagentIds: ['mine'] }
   const spaceAgent = { ...agent, ownerId: 'alex', sharedInSpace: shared }
-  const spaces = [{ id: 'room', title: 'Research' }, { id: 'other', title: 'Other space' }]
+  const spaces = [{ id: 'room', title: 'Research', archivedAt: archived ? 1 : null }, { id: 'other', title: 'Other space' }]
   const writes = vi.fn()
   const agentReads = vi.fn()
   const onClose = vi.fn()
@@ -43,8 +44,34 @@ function openSharing({ shared = false, conflict = false, driver = 'local', from 
       <AgentSpaceSharingDialog agent={agent} onClose={onClose} />
     </MemoryRouter>
   </ApplicationEventProvider></QueryClientProvider>)
-  return { writes, onClose, agentReads }
+  return { writes, onClose, agentReads, archiveRoom: () => {
+    spaces[0].archivedAt = 1
+    return client.invalidateQueries({ queryKey: chatSpaceKeys.spaces('alex') })
+  } }
 }
+
+it('excludes an archived source space from preselection and the available choices', async () => {
+  const { writes } = openSharing({ archived: true })
+  const picker = screen.getByRole('button', { name: 'Space' })
+  await waitFor(() => expect(picker).toBeEnabled())
+  expect(picker).not.toHaveTextContent('Research')
+  expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
+  fireEvent.click(picker)
+  expect(await screen.findByRole('option', { name: 'Other space' })).toBeVisible()
+  expect(screen.queryByRole('option', { name: 'Research' })).not.toBeInTheDocument()
+  expect(writes).not.toHaveBeenCalled()
+})
+
+it('drops a shared destination when a refresh marks it archived', async () => {
+  const { writes, archiveRoom } = openSharing({ shared: true })
+  const action = await screen.findByRole('button', { name: 'Stop sharing' })
+  await waitFor(() => expect(action).toBeEnabled())
+  await archiveRoom()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Space' })).not.toHaveTextContent('Research'))
+  expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
+  fireEvent.click(action)
+  expect(writes).not.toHaveBeenCalled()
+})
 
 it('confirms Local Agent host access when the owned Agent is present but not shared', async () => {
   const { writes, onClose, agentReads } = openSharing({ from: '/spaces/room?pane=2#thread' })
