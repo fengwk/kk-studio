@@ -19,10 +19,10 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 
 | 契约 | 用途 | 核心约束 |
 | --- | --- | --- |
-| **插件定义与静态注册** | 声明插件身份与能力，启动期冻结 | 每个插件声明唯一 `pluginId`、展示名、版本、配置 Schema 与认证方式；启动期按 `pluginId` 升序冻结 classpath 全部插件（重名直接启动失败，无热插拔） |
-| **配置 Schema 与代次** | 严格隔离普通配置与敏感凭据 | 复用 Common 的 `InputSchema`，JSON 上限 **64 KiB** UTF-8，拒绝未知字段与重复键；人工更新配置、授权或断开会推进用户级配置 `version`（写入凭据或保留原凭据保存配置时切换 `generation`），常规后台凭据刷新仅递增凭据自身版本并保持原代次与配置版本不变 |
+| **插件定义与静态注册** | 声明插件身份与能力，启动期冻结 | `pluginId` 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`，最多 64 字符。展示名、版本非空白且无首尾空白，分别最多 128、64 字符。启动时按 `pluginId` 升序注册，ID 重复则启动失败，不支持热插拔 |
+| **配置 Schema 与代次** | 严格隔离普通配置与敏感凭据 | 复用 Common 的 `InputSchema`，JSON 上限 **64 KiB** UTF-8，拒绝未知字段与重复键；保存配置、完成授权、断开并删除已有凭据都会推进个人配置 `version`。保存时写入或保留凭据都会切换 `generation`；后台刷新仅递增凭据自身版本，不改变代次和配置版本 |
 | **认证模式（三选一）** | 覆盖无鉴权、静态密钥与外部授权 | 封闭三态：`None`（无凭据）、`StaticKey`（绑定 Schema 秘密字段）与 `DeepLink`（配合授权回调与可选的后台租约刷新器） |
-| **独立插件工具（`PluginTool`）** | 让插件提供 Agent 可调用的同步工具 | 不进入 Harness 内置工具目录，由平台按 `pluginId` 列出与执行；入参含 `(operationId, argumentsJson, sessionId)`，返回 `(contents, error)`。预期的调用失败以 `error=true` 结果返回，正文原样交给模型，因此不得包含凭据；工具调用抛出运行时异常或被中断时，结果标记为未知；Server 记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链 |
+| **独立插件工具（`PluginTool`）** | 让插件提供 Agent 可调用的同步工具 | 不进入 Harness 内置工具目录，由平台按 `pluginId` 列出与执行；定义包含非空白名称、非空白说明和 `InputSchema`；入参含 `(operationId, argumentsJson, sessionId)`，返回 `(contents, error)`。预期的调用失败以 `error=true` 结果返回，正文原样交给模型，因此不得包含凭据；工具调用抛出运行时异常或被中断时，结果标记为未知；Server 记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链 |
 | **实例能力** | 按实例列出工具和连接检查 | `PluginInstance.tools()` 返回 `List<PluginTool>`，默认 `List.of()`；`connectionCheck()` 返回 `Optional<PluginConnectionCheck>`，默认空 |
 
 ## 配置解析与出站请求
@@ -37,7 +37,9 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 
 ## 个人插件管理接口
 
-`GET /api/me/plugins` 列出本人的插件，`GET /api/me/plugins/{pluginId}` 返回单个 `PluginDTO`。响应使用 `Cache-Control: no-store`。下表中除标明可空的字段外均必填。
+[管理接口](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/http/PluginController.java)从浏览器会话取得当前用户，不接受指定其他所有者。`GET /api/me/plugins` 返回已安装插件的 `PluginDTO` 数组，`GET /api/me/plugins/{pluginId}` 返回单个对象。未安装的插件返回 404。带响应体的成功响应使用 `Cache-Control: no-store`。
+
+下表中可空字段无值时省略。**配置版本在 HTTP JSON 中是规范的非负十进制字符串**，包括请求中的 `expectedVersion`。尚无个人配置时，读取默认值和版本 `"1"`。
 
 | 字段 | 内容 |
 | --- | --- |
@@ -50,21 +52,38 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 | `connectionCheckSupported` | 实例是否提供只读连接检查 |
 | `appliedVersion`、`applicationError` | 已应用版本与应用错误，均可空 |
 
-以下路径以 `/api/me/plugins/{pluginId}` 为前缀：
+`configuration` 表示已保存的配置，工具列表和检查能力取自本节点的实例。实例未能应用或缓存繁忙时，仍返回配置和 `applicationError`，省略 `appliedVersion`，工具列表为空，检查能力为 `false`。
 
-- `PUT /configuration` 接收 `expectedVersion`、`valuesJson` 和可选的 `secretPatch`、`confirmCredentialReset`。例如 `{"expectedVersion":0,"valuesJson":"{\"enabled\":false}","secretPatch":{"apiKey":{"operation":"KEEP"}}}`。补丁只允许已声明的秘密字段，省略按 `KEEP` 处理；`SET` 必须带非空白 `value`（最多 4096 字节 UTF-8），`KEEP` 和 `CLEAR` 不带值。已有凭据且适用范围变化时须显式确认重置。接口返回更新后的 `PluginDTO`；应用成功返回 200，配置已保存但应用失败返回 202。
-- `POST /auth/prepare` 按深链插件声明的 `region` 准备授权，返回 `authAttemptId` 和 `loginUrl`。`POST /auth/complete` 接收 `authAttemptId` 和 `callbackUrl` 完成授权。`DELETE /auth` 断开授权。
+### 保存配置
+
+以下路径以 `/api/me/plugins/{pluginId}` 为前缀。`PUT /configuration` 必填 `expectedVersion` 和 `valuesJson`。例如首次保存 OpenCLI 配置：
+
+```json
+{"expectedVersion":"1","valuesJson":"{\"enabled\":false}","secretPatch":{"apiKey":{"operation":"KEEP"}}}
+```
+
+- `valuesJson` 是普通配置对象的 JSON **字符串**，未提供的字段按 Schema 补默认值，不与上次配置合并。版本缺失、使用数字版本、未知字段、配置或出站目标校验失败均返回 400。版本过期或校验期间凭据发生变化返回 409，须重新读取。
+- 可选 `secretPatch` 只接受已声明的秘密字段。省略按 `KEEP` 处理；`SET` 必须带非空白字符串 `value`（最多 4096 字节 UTF-8），`KEEP` 和 `CLEAR` 不带值。深链授权只允许 `KEEP`。
+- 已有凭据且适用范围变化时，未传 `confirmCredentialReset: true` 返回 409，`reason` 为 `PLUGIN_CREDENTIAL_RESET_CONFIRMATION`。确认后先丢弃原凭据，再应用补丁；`KEEP` 不会把旧值带到新地址。清空全部秘密字段会删除凭据。
+- 成功返回更新后的 `PluginDTO`。200 表示本节点已应用，202 表示已保存但尚未应用，应重新查询而非重复提交。
+
+### 授权和断开
+
+1. 仅深链插件支持 `POST /auth/prepare`。必填 `region`，须精确匹配候选区域。返回 `authAttemptId` 和 `loginUrl`。同一用户和插件仅最新一次有效，期限 10 分钟。
+2. `POST /auth/complete` 必填原 `authAttemptId` 和非空白 `callbackUrl`。过期、已认领、被替换、配置版本变化或回调校验失败返回 400。认领后不能重放，失败须重新准备。成功返回 200 和 `PluginDTO`。
+3. `DELETE /auth` 清除本人的授权尝试和凭据，保留普通配置，返回 204。没有配置行时返回 404；已有配置但没有凭据时不推进版本。
 
 ## 只读连接检查（`PluginConnectionCheck`）
 
 插件实例可按需声明只读连通性检查（由 `POST /api/me/plugins/{pluginId}/check-connection` 携带 `expectedVersion` 触发，响应强制 `no-store`）：
 
-- **安全边界**：只发一次有界只读请求，不改配置、不自动重试；若远端返回 401/403，立即作废本次使用的凭据快照。
-- **两项可证明结果**：只报告结构化状态，绝不回传异常堆栈、远端正文或明文凭据：
+- **版本与能力**：例如 `{"expectedVersion":"2"}`。缺版本或实例不支持检查返回 400；与本节点已应用版本不符返回 409。实例不可用返回 409，`code=unavailable`，`reason` 为 `PLUGIN_NOT_APPLIED` 或 `PLUGIN_CACHE_BUSY`。
+- **安全边界**：至多发一次有界只读请求，不改配置、不自动重试；若远端返回 401/403，立即作废本次使用的凭据快照。
+- **两项可证明结果**：200 响应包含 `pluginId`、`appliedVersion`、`checkedAt`、`reachability` 和 `authentication`。HTTP 成功只表示检查已完成，不代表远端可达或认证通过。不得回传异常堆栈、远端正文或明文凭据：
 
 | 检查项 | 合法取值 | 判定边界 |
 | --- | --- | --- |
-| `Reachability` | `REACHABLE` / `UNREACHABLE` / `NOT_CHECKED` / `INDETERMINATE` | 未启用或未发出探测时为 `NOT_CHECKED` |
+| `Reachability` | `REACHABLE` / `UNREACHABLE` / `NOT_CHECKED` / `INDETERMINATE` | 收到 HTTP 响应为 `REACHABLE`，确认未建立连接为 `UNREACHABLE`，未发起探测为 `NOT_CHECKED`，探测后仍无法判断为 `INDETERMINATE` |
 | `Authentication` | `ACCEPTED` / `REJECTED` / `UNAVAILABLE` / `NOT_CHECKED` | 仅远端明确拒凭据时为 `REJECTED`，本地缺有效凭据时为 `UNAVAILABLE` |
 
 ## 宿主受控端口（`PluginContext`）
@@ -72,7 +91,9 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 `PluginContext(PluginCredentialAccess, PluginResourceGateway)` 提供凭据与资源访问，插件不直接访问数据库和对象存储。`support` 包还提供禁止自动重定向的 HTTP 接口、带总截止时间的响应流和脱敏工具。
 
 - **凭据访问端口**：按当前用户和插件读取隔离存储的凭据快照或作废已用快照（凭据与普通配置分表隔离、不提供应用层加密保证，接口绝不回显），秘密材料默认隐藏 `toString` 输出。刷新与调用异常明确区分「认证被拒」「未发出续期」与「凭据不可用原因」。
-- **资源网关端口**：解析会话资源时校验会话持有并签发短期 HTTPS 下载地址；拉取远端媒体时按媒体类型有界流式暂存，强制执行出站策略且不跟随重定向。
+- **资源输入**：`resource://files/<blobId>` 必须是本次调用已验证的输入，或由调用会话持有。宿主核实后签发不含用户信息的短期 HTTPS 地址。仅知道文件 ID 不足以获得访问权。
+- **媒体输出**：远端地址必须是带主机、不含用户信息和片段的绝对 HTTPS 地址。按出站策略下载，不跟随重定向。声明长度或实际大小超限、无法确定媒体类型、类型与声明类别不符均拒绝。暂存上传达到 `READY` 后才返回资源引用。
+- **资源限额**：`kk-studio.plugins.resource` 下的 `max-bytes` 默认 256 MiB，须大于 0 且不超过 1 GiB。`connect-timeout`、`request-timeout`、`upload-timeout` 默认分别为 5 秒、30 秒、5 分钟。
 
 ## 参考文档
 
