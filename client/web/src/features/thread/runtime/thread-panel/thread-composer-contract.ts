@@ -45,9 +45,7 @@ export interface ThreadComposerProps {
   tempUpload?: TempAttachmentUpload | null
   /** 当前交互作用域是否允许全局 Escape 把焦点恢复到此 Composer。 */
   focusOnEscape?: boolean
-  /** 命令面板可见性变化轻量通知（只在 open 变化时回调，不发起网络请求）。 */
-  onCommandPaletteVisibilityChange?: (visible: boolean) => void
-  /** false 时由同一 Composer 区域的 interaction panel 接管；组件保持挂载以保留上传状态。 */
+  /** 停用时保留草稿与上传状态。 */
   active?: boolean
   restoreOnActivate?: boolean
   /** 双层 Composer 底栏的受控 Permission 与 Model/Variant 设置。 */

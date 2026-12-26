@@ -64,14 +64,10 @@ export function RootThreadControlArea({
     onSubmit,
     onCommand,
     commands,
-    onCommandPaletteVisibilityChange,
     focusOnEscape,
-    suspended,
     settings,
     scope,
-    interactionPanel,
   } = composer
-  const interactionOpen = interactionPanel != null
   const historicalUserMessages = useMemo(
     () => messages.flatMap((message) => {
       if (message.role !== 'user') {
@@ -116,17 +112,15 @@ export function RootThreadControlArea({
         onSubmit={onSubmit}
         onCommand={onCommand}
         commands={commands}
-        onCommandPaletteVisibilityChange={onCommandPaletteVisibilityChange}
-        focusOnEscape={focusOnEscape && !interactionOpen && !hidden && !suspended}
-        active={!interactionOpen && !suspended && !hidden}
-        restoreOnActivate={focusOnEscape !== false && !suspended}
+        focusOnEscape={focusOnEscape}
+        active={!hidden}
+        restoreOnActivate={focusOnEscape !== false}
         historicalUserMessages={historicalUserMessages}
         queuedUserMessages={queuedUserMessages}
         settings={settings}
         scope={scope}
         tempUpload={composer.tempUpload}
       />
-      {interactionPanel}
     </div>
   )
 }

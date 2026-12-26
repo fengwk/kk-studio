@@ -33,6 +33,7 @@ import {
   type ThreadCommand,
 } from '@/features/thread/runtime/thread-panel/thread-commands'
 import type { ComposerHistoryMessage } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
+import { ArchivedSpaceContext } from '../archived-space-context'
 import { ThreadCommandPalette } from '@/features/thread/runtime/thread-panel/ThreadCommandPalette'
 import { ThreadWidgetStack } from '@/features/thread/runtime/thread-panel/ThreadWidgetStack'
 import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
@@ -1025,7 +1026,38 @@ describe('ThreadComposer interactions', () => {
     expect(screen.getByLabelText('给 AI 发送消息')).not.toHaveFocus()
   })
 
-  it('keeps the Composer mounted and restores its ending caret after an interaction panel closes', async () => {
+  it('tracks slash palette focus after restoring an archived space', async () => {
+    const user = userEvent.setup()
+    const view = (archived: boolean) => (
+      <ArchivedSpaceContext.Provider value={archived}>
+        <button>outside</button>
+        <ThreadComposer
+          parts={[createTextPart('/stop')]}
+          pending={false}
+          disabled={false}
+          restoreOnActivate={false}
+          onPartsChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onCommand={vi.fn()}
+        />
+      </ArchivedSpaceContext.Provider>
+    )
+    const { rerender } = render(view(false))
+    rerender(view(true))
+    expect(screen.queryByLabelText('给 AI 发送消息')).not.toBeInTheDocument()
+    rerender(view(false))
+    const editor = screen.getByLabelText('给 AI 发送消息')
+    expect(editor).toHaveTextContent('/stop')
+    await user.click(editor)
+    expect(editor).toHaveFocus()
+    expect(screen.getByRole('listbox')).toBeVisible()
+    await user.click(screen.getByText('outside'))
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    await user.click(editor)
+    expect(screen.getByRole('listbox')).toBeVisible()
+  })
+
+  it('keeps the Composer mounted and restores its ending caret after leaving Debug', async () => {
     const props = {
       parts: [createTextPart('preserved draft')],
       pending: false,
@@ -1044,7 +1076,7 @@ describe('ThreadComposer interactions', () => {
 
     rerender(<ThreadComposer {...props} active />)
     await waitFor(() => expect(editor).toHaveFocus())
-    // 隐藏只切换交互槽位，不卸载草稿；回来后直接从末尾继续输入。
+    // Debug 隐藏编辑器，不卸载草稿；回来后直接从末尾继续输入。
     expect(editor).toHaveTextContent('preserved draft')
     const selection = document.getSelection()
     const caret = selection?.getRangeAt(0)
