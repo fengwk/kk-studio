@@ -60,7 +60,7 @@ const webForbiddenPomArtifacts = ['kk-studio-common']
 const webRequiredPomArtifacts = [
   'kk-studio-platform-plugin-api',
   'kk-studio-platform-runtime',
-  'kk-studio-canvas-runtime',
+  'kk-studio-chat-space',
   'kk-studio-harness-environment',
   'kk-studio-harness-runtime',
   'kk-studio-harness-agent-builtin',

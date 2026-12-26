@@ -160,8 +160,8 @@ import "${environmentModule}/internal/config"
 
 const schema = `
 create table harness_thread (id uuid primary key);
-create table durable_work (id uuid primary key);
-create table canvas_node (id uuid primary key);
+create table durable_work (target_kind text, target_id uuid, available_at timestamptz, primary key (target_kind, target_id));
+create table chat_space_session (session_id uuid primary key);
 create table chat_space (id uuid primary key);
 `
 
@@ -252,9 +252,9 @@ test('table ownership guard rejects cross-module SQL and accepts the owner table
   // Test intent: SQL is checked by the single table prefix map, not by file-local allowlists.
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
-    'server/apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatLeak.java':
-      `package fun.fengwk.kkstudio.chat;
-class ChatLeak {
+    'server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeLeak.java':
+      `package fun.fengwk.kkstudio.ide.browser;
+class IdeLeak {
   static final String SQL = """
       select * from harness_thread
       """;
@@ -273,7 +273,7 @@ class ChatOwnTable {
     const messages = diagnostics(root)
     assert.equal(
       messages.some((message) =>
-        message.includes('ChatLeak.java:4: harness_thread is owned by'),
+        message.includes('IdeLeak.java:4: harness_thread is owned by'),
       ),
       true,
     )
@@ -290,25 +290,25 @@ test('table ownership guard allows only work-dependent read-only durable_work ac
   // Test intent: durable_work is the documented read-only exception for modules depending on work.
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
-    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasWorkRead.java':
-      `package fun.fengwk.kkstudio.canvas;
-class CanvasWorkRead {
+    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceWorkRead.java':
+      `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
+class ChatSpaceWorkRead {
   static final String SQL = """
-      select 1 from durable_work w join canvas_node n on n.id = w.target_id
+      select 1 from durable_work w join chat_space_session s on s.session_id = w.target_id
       """;
 }
 `,
-    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasWorkWrite.java':
-      `package fun.fengwk.kkstudio.canvas;
-class CanvasWorkWrite {
+    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWorkWrite.java':
+      `package fun.fengwk.kkstudio.chatspace;
+class ChatSpaceWorkWrite {
   static final String SQL = """
       update durable_work set available_at = statement_timestamp()
       """;
 }
 `,
-    'server/apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatWorkRead.java':
-      `package fun.fengwk.kkstudio.chat;
-class ChatWorkRead {
+    'server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeWorkRead.java':
+      `package fun.fengwk.kkstudio.ide.browser;
+class IdeWorkRead {
   static final String SQL = """
       select 1 from durable_work
       """;
@@ -318,17 +318,17 @@ class ChatWorkRead {
   try {
     const messages = diagnostics(root)
     assert.equal(
-      messages.some((message) => message.includes('CanvasWorkRead.java')),
+      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
       false,
     )
     assert.equal(
       messages.some((message) =>
-        message.includes('CanvasWorkWrite.java:4: durable_work is owned by'),
+        message.includes('ChatSpaceWorkWrite.java:4: durable_work is owned by'),
       ),
       true,
     )
     assert.equal(
-      messages.some((message) => message.includes('ChatWorkRead.java:4: durable_work is owned by')),
+      messages.some((message) => message.includes('IdeWorkRead.java:4: durable_work is owned by')),
       true,
     )
   } finally {
@@ -545,8 +545,8 @@ class AccessWritesEnvironment {
   static final String SQL = "insert into environment (id) values (:id)";
 }
 `,
-    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasReadsHarness.java': `package fun.fengwk.kkstudio.canvas.infra.postgresql;
-class CanvasReadsHarness {
+    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceReadsHarness.java': `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
+class ChatSpaceReadsHarness {
   static final String SQL = "select 1 from harness_thread";
 }
 `,
@@ -587,7 +587,7 @@ class CanvasReadsHarness {
     )
     assert.equal(
       messages.includes(
-        'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasReadsHarness.java:3: harness_thread is owned by ' +
+        'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceReadsHarness.java:3: harness_thread is owned by ' +
           `${owner}/harness/store and cannot be used here (from)`,
       ),
       true,

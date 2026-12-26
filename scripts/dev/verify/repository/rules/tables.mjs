@@ -15,7 +15,6 @@ const tableOwners = [
   ['agent', `${platformRoot}/catalog/definition`],
   ['skill', `${platformRoot}/catalog/skill`],
   ['builtin_model_', `${platformRoot}/harness/builtin/store`],
-  ['canvas_', 'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas'],
   ['chat_space', 'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace'],
   ['cluster_', `${platformRoot}/cluster`],
   ['durable_work', 'server/work/src/main/java/fun/fengwk/kkstudio/work'],

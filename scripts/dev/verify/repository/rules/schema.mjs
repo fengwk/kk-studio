@@ -17,12 +17,6 @@ const schemaModules = [
     doc: 'docs/server/platform/data-model.md',
   },
   {
-    root: 'server/apps/canvas',
-    module: 'server/apps/canvas/runtime',
-    artifact: 'canvas-runtime',
-    doc: 'docs/server/canvas/spec.md',
-  },
-  {
     root: 'server/apps/chat-space',
     module: 'server/apps/chat-space',
     artifact: 'chat-space',
