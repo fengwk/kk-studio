@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 /** Locks schedule targets and resolves their agent authorization for editing and execution. */
@@ -86,12 +85,10 @@ class ChatSpaceScheduleTargets {
             : authorization.lockStart(actor, threadId, agentId, spaceId);
     var locked =
         relations.lockPlacement(spaceId, sessionId).orElseThrow(ChatSpaceScheduleRules::notFound);
+    var placement = grant.placement();
     if (!spaceId.equals(locked.spaceId())
-        || !Objects.equals(
-            locked.environmentId(),
-            grant.placement() == null ? null : grant.placement().environmentId())
-        || !Objects.equals(
-            locked.cwd(), grant.placement() == null ? null : grant.placement().cwd())) {
+        || !placement.environmentId().equals(locked.environmentId())
+        || !placement.cwd().equals(locked.cwd())) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Schedule placement changed");
     }
     return grant;

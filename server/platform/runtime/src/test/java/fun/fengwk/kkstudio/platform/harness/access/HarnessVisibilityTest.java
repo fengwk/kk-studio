@@ -50,7 +50,7 @@ class HarnessVisibilityTest {
   void childThreadUsesExecutionRootSessionForVisibility() {
     when(harness.threadRoots(List.of(CHILD)))
         .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.USER)));
-    Placement placement = new Placement(SPACE, null, null);
+    Placement placement = new Placement(SPACE, new UUID(0, 6), "/workspace");
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
 
     visibility.requireThread(PRINCIPAL, CHILD);
@@ -75,7 +75,7 @@ class HarnessVisibilityTest {
     var threads = roots.stream().map(ThreadRoot::threadId).toList();
     var sessions = roots.stream().map(ThreadRoot::sessionId).toList();
     when(harness.threadRoots(threads)).thenReturn(roots);
-    Placement placement = new Placement(SPACE, null, null);
+    Placement placement = new Placement(SPACE, new UUID(0, 6), "/workspace");
     when(relations.visiblePlacements(ACTOR, sessions))
         .thenReturn(Map.of(sessions.getFirst(), placement));
 

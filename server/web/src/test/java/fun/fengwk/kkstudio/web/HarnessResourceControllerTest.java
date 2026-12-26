@@ -66,7 +66,7 @@ class HarnessResourceControllerTest {
     blobManager = Mockito.mock(StorageBlobManager.class);
     chatSpaceAccess = Mockito.mock(SpaceAccess.class);
     when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), SESSION_ID))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), UUID.randomUUID(), "/workspace")));
     SessionBlobAccess sessionBlobAccess =
         new SessionBlobAccess(chatSpaceAccess, refManager, blobRepository);
     when(blobRepository.getById(RESOURCE_ID)).thenReturn(activeBlob());
