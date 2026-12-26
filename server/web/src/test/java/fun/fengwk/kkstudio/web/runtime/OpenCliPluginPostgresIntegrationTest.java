@@ -1154,7 +1154,7 @@ class OpenCliPluginPostgresIntegrationTest {
       PluginConfigurationService configuration) {
     return new PluginManagementService(
         registry,
-        () -> runtime,
+        runtime,
         configurationRepository,
         credentialRepository,
         configuration,

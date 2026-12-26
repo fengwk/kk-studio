@@ -17,6 +17,7 @@ import java.util.UUID;
 /** Joins the frozen Harness identity with current space authorization in one read snapshot. */
 @Component
 public class HarnessExecutionLookup implements ExecutionLookup {
+  // HarnessRuntime 通过 Shell 作业处理器依赖执行查询。
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
   private final AgentAccessQuery agents;
@@ -36,10 +37,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   @Override
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<Execution> find(UUID executionId) {
-    var runtime = runtimes.getIfAvailable();
-    return runtime == null
-        ? Optional.empty()
-        : runtime.findActiveExecution(executionId).flatMap(this::authorize);
+    return runtimes.getObject().findActiveExecution(executionId).flatMap(this::authorize);
   }
 
   public Optional<Execution> authorize(ActiveExecution active) {

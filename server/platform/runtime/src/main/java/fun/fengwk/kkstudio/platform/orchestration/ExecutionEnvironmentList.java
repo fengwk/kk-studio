@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -28,7 +27,7 @@ class ExecutionEnvironmentList implements ExecutionOperations.Operation {
   ExecutionEnvironmentList(
       SpaceDirectoryInputs directory,
       SpaceRelations spaces,
-      @Lazy EnvironmentService environments,
+      EnvironmentService environments,
       ObjectMapper json) {
     this.directory = directory;
     this.spaces = spaces;

@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
-import org.springframework.context.annotation.Lazy;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -20,14 +20,15 @@ import java.util.function.BiFunction;
 @Component
 public class SubagentTurnAdmission {
   private final HarnessTurnAuthorization authorization;
-  private final AgentRuntimeReader agents;
+  // Agent 快照读取依赖工具目录，目录中的 task 工具通过准入服务读取 Agent。
+  private final ObjectProvider<AgentRuntimeReader> agents;
   private final TurnPreparation turnPreparation;
   private final TransactionTemplate transactions;
 
   public SubagentTurnAdmission(
       HarnessTurnAuthorization authorization,
-      @Lazy AgentRuntimeReader agents,
-      @Lazy TurnPreparation turnPreparation,
+      ObjectProvider<AgentRuntimeReader> agents,
+      TurnPreparation turnPreparation,
       PlatformTransactionManager transactions) {
     this.authorization = authorization;
     this.agents = agents;
@@ -81,7 +82,7 @@ public class SubagentTurnAdmission {
   private Selection select(
       UUID root, TurnIdentity parent, UUID id, String name, TurnPreparation.Target target) {
     authorization.lockDelegation(root, parent, id);
-    AgentRuntime agent = agents.resolve(id, null);
+    AgentRuntime agent = agents.getObject().resolve(id, null);
     if (!agent.ownerId().equals(parent.agent().ownerId())) {
       throw new SubagentTaskRejectedException("Subagent owner changed");
     }
@@ -98,6 +99,6 @@ public class SubagentTurnAdmission {
   }
 
   AgentRuntime currentAgent(UUID agentId, UUID ownerId) {
-    return transactions.execute(status -> agents.readCurrentAgent(agentId, ownerId));
+    return transactions.execute(status -> agents.getObject().readCurrentAgent(agentId, ownerId));
   }
 }

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -29,6 +30,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedThreadHistory;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
@@ -153,25 +155,27 @@ class ExecutionSessionExportOperationTest {
             execution.session(),
             execution.environment(),
             execution.cwd());
-    var materializer =
-        new HistoryTempMaterializer(
-            null,
-            (placement, name, content, size, sha256, mediaType) -> {
-              assertThat(placement).isEqualTo(target);
-              assertThat(name).isEqualTo("session-" + session + "-history.md");
-              assertThat(new String(readAll(content), StandardCharsets.UTF_8))
-                  .contains(
-                      "visible text",
-                      "reply",
-                      "Tool: Bash",
-                      "{\"command\":\"pwd\"}",
-                      "shared tool result")
-                  .doesNotContain("private SYSTEM text", "private tool reasoning");
-              assertThat(size).isGreaterThan(0);
-              assertThat(sha256).hasSize(64);
-              assertThat(mediaType).isEqualTo("application/octet-stream");
-              return new Publication(UUID.randomUUID(), name, path);
-            });
+    ExecutionTempPublisher publisher =
+        (placement, name, content, size, sha256, mediaType) -> {
+          assertThat(placement).isEqualTo(target);
+          assertThat(name).isEqualTo("session-" + session + "-history.md");
+          assertThat(new String(readAll(content), StandardCharsets.UTF_8))
+              .contains(
+                  "visible text",
+                  "reply",
+                  "Tool: Bash",
+                  "{\"command\":\"pwd\"}",
+                  "shared tool result")
+              .doesNotContain("private SYSTEM text", "private tool reasoning");
+          assertThat(size).isGreaterThan(0);
+          assertThat(sha256).hasSize(64);
+          assertThat(mediaType).isEqualTo("application/octet-stream");
+          return new Publication(UUID.randomUUID(), name, path);
+        };
+    @SuppressWarnings("unchecked")
+    ObjectProvider<ExecutionTempPublisher> publishers = mock(ObjectProvider.class);
+    when(publishers.getObject()).thenReturn(publisher);
+    var materializer = new HistoryTempMaterializer(mock(ObjectProvider.class), publishers);
     var json = JsonMapper.builder().build();
     var result =
         new ExecutionSessionExportOperation(histories, materializer, json)

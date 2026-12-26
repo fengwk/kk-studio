@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.temp;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
@@ -25,11 +24,12 @@ import java.util.UUID;
 /** Publishes only the Markdown projection, never the raw Harness ledger. */
 @Component
 public class HistoryTempMaterializer {
+  // HarnessRuntime 通过本地启动准备依赖历史物化，发布器通过文件授权和 Daemon 依赖历史导出。
   private final ObjectProvider<HarnessRuntime> runtimes;
-  private final ExecutionTempPublisher temp;
+  private final ObjectProvider<ExecutionTempPublisher> temp;
 
   public HistoryTempMaterializer(
-      ObjectProvider<HarnessRuntime> runtimes, @Lazy ExecutionTempPublisher temp) {
+      ObjectProvider<HarnessRuntime> runtimes, ObjectProvider<ExecutionTempPublisher> temp) {
     this.runtimes = runtimes;
     this.temp = temp;
   }
@@ -42,7 +42,8 @@ public class HistoryTempMaterializer {
 
   /** Call only with fixed cuts whose source read access has already been checked. */
   public Publication publish(TempExecutionTarget execution, String name, List<Section> sections) {
-    return temp.publish(execution, name, render(sections).getBytes(StandardCharsets.UTF_8));
+    return temp.getObject()
+        .publish(execution, name, render(sections).getBytes(StandardCharsets.UTF_8));
   }
 
   public record Section(String title, List<Entry> entries) {

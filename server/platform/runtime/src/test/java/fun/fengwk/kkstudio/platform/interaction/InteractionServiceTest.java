@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -39,7 +38,6 @@ class InteractionServiceTest {
 
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(id(1), StudioRole.USER);
 
-  private ObjectProvider<HarnessRuntime> runtimes;
   private HarnessRuntime runtime;
   private HarnessTurnAuthorization authorization;
   private InteractionService service;
@@ -48,17 +46,17 @@ class InteractionServiceTest {
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    runtimes = mock(ObjectProvider.class);
+
     runtime = mock(HarnessRuntime.class);
     authorization = mock(HarnessTurnAuthorization.class);
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
+
     when(runtime.findRootThreadId(any()))
         .thenAnswer(invocation -> Optional.of(invocation.getArgument(0)));
     identity = mock(TurnIdentity.class);
     when(identity.turnId()).thenReturn(id(103));
     when(runtime.findActiveTurn(id(100))).thenReturn(Optional.of(identity));
     service =
-        new InteractionService(runtimes, authorization, mock(PlatformTransactionManager.class));
+        new InteractionService(runtime, authorization, mock(PlatformTransactionManager.class));
   }
 
   /** The HTTP answer preserves its question ID and actor while Runtime enforces its owning turn. */

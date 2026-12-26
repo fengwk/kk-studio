@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -104,7 +103,7 @@ class InteractionQueryServiceTest {
   private HarnessVisibility access;
   private EnvironmentService environmentService;
   private HarnessPlacementQuery placements;
-  private ObjectProvider<HarnessRuntime> runtimes;
+
   private HarnessRuntime runtime;
   private InteractionQueryService service;
   private final Map<UUID, VisibleThread> visibleThreads = new HashMap<>();
@@ -115,9 +114,9 @@ class InteractionQueryServiceTest {
     access = mock(HarnessVisibility.class);
     environmentService = mock(EnvironmentService.class);
     placements = mock(HarnessPlacementQuery.class);
-    runtimes = mock(ObjectProvider.class);
+
     runtime = mock(HarnessRuntime.class);
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
+
     when(runtime.listPendingInteractions(any(), any(), anyInt()))
         .thenReturn(new PendingInteractionPage(List.of(), false));
     when(runtime.listEnvironmentWaitCandidates(any(), any(), anyInt()))
@@ -140,11 +139,7 @@ class InteractionQueryServiceTest {
             });
     service =
         new InteractionQueryService(
-            access,
-            environmentService,
-            runtimes,
-            placements,
-            mock(LocalPendingQuestionQuery.class));
+            access, environmentService, runtime, placements, mock(LocalPendingQuestionQuery.class));
   }
 
   private void visibleWorkspace(UUID source, UUID root, UUID session) {

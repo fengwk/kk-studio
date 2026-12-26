@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
@@ -1181,12 +1180,12 @@ class PluginPersistencePostgresIntegrationTest {
       service =
           new PluginManagementService(
               registry,
-              () -> catalog,
+              catalog,
               configurations,
               credentials,
               writes,
               mock(PluginHttpClient.class),
-              PluginFunctionNamesProjection.NONE,
+              (snapshot, configured) -> List.of(),
               clock);
     }
 

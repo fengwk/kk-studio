@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,20 +36,20 @@ import java.util.function.Function;
 @Service
 public class HarnessCommandAcceptanceOrchestrator {
 
-  private final ObjectProvider<HarnessRuntime> runtimes;
+  private final HarnessRuntime runtime;
   private final TempUploadReceiptService tempReceipts;
   private final SessionBlobRefManager refManager;
   private final StorageBlobManager blobManager;
   private final UserMessageContentPreparer contentPreparer;
 
   public HarnessCommandAcceptanceOrchestrator(
-      ObjectProvider<HarnessRuntime> runtimes,
+      HarnessRuntime runtime,
       StorageUploadService uploadService,
       SessionBlobRefManager refManager,
       StorageBlobManager blobManager,
       SystemSettingsSnapshot settingsSnapshot,
       TempUploadReceiptService tempReceipts) {
-    this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
+    this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.tempReceipts = tempReceipts;
     this.refManager = Objects.requireNonNull(refManager, "refManager");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
@@ -109,17 +108,16 @@ public class HarnessCommandAcceptanceOrchestrator {
               placement.cwd());
     }
     final Binding openingBinding = binding;
-    return requireRuntime()
-        .createSession(
-            sessionId,
-            threadId,
-            name,
-            initialSettings,
-            firstTurn,
-            insertPlacement,
-            firstTurn == null
-                ? AcceptancePreflight.IDENTITY
-                : preflight(firstTurn.actorId(), ignored -> openingBinding, protocolMaxImages));
+    return runtime.createSession(
+        sessionId,
+        threadId,
+        name,
+        initialSettings,
+        firstTurn,
+        insertPlacement,
+        firstTurn == null
+            ? AcceptancePreflight.IDENTITY
+            : preflight(firstTurn.actorId(), ignored -> openingBinding, protocolMaxImages));
   }
 
   /** Joins the product transaction and copies only visible history into the new session. */
@@ -132,7 +130,7 @@ public class HarnessCommandAcceptanceOrchestrator {
       UUID sourceThreadId,
       UUID turnEndEntryId,
       Consumer<UUID> insertPlacement) {
-    var runtime = requireRuntime();
+
     runtime
         .findThreadState(sourceThreadId)
         .filter(source -> sourceSessionId.equals(source.sessionId()))
@@ -159,20 +157,19 @@ public class HarnessCommandAcceptanceOrchestrator {
       String name,
       OpeningTurn firstTurn,
       Integer protocolMaxImages) {
-    return requireRuntime()
-        .createExecutionBranch(
-            sourceThreadId,
-            expectedHeadEntryId,
-            turnEndEntryId,
-            threadId,
-            name,
-            firstTurn,
-            preflight(
-                firstTurn.actorId(),
-                sid ->
-                    sessionBinding(
-                        firstTurn.actorId(), sid, firstTurn.placement(), firstTurn.spaceId()),
-                protocolMaxImages));
+    return runtime.createExecutionBranch(
+        sourceThreadId,
+        expectedHeadEntryId,
+        turnEndEntryId,
+        threadId,
+        name,
+        firstTurn,
+        preflight(
+            firstTurn.actorId(),
+            sid ->
+                sessionBinding(
+                    firstTurn.actorId(), sid, firstTurn.placement(), firstTurn.spaceId()),
+            protocolMaxImages));
   }
 
   /**
@@ -182,13 +179,10 @@ public class HarnessCommandAcceptanceOrchestrator {
   @Transactional(propagation = Propagation.MANDATORY)
   public TurnReceipt submitTurn(
       TurnCommand command, Integer protocolMaxImages, TurnIdentity appendTarget) {
-    return requireRuntime()
-        .submitTurn(
-            command,
-            preflight(
-                command.actorId(),
-                sid -> turnBinding(command, sid, appendTarget),
-                protocolMaxImages));
+    return runtime.submitTurn(
+        command,
+        preflight(
+            command.actorId(), sid -> turnBinding(command, sid, appendTarget), protocolMaxImages));
   }
 
   private AcceptancePreflight preflight(
@@ -220,13 +214,5 @@ public class HarnessCommandAcceptanceOrchestrator {
     return placement == null
         ? null
         : new Binding(actor, spaceId, sessionId, null, placement.environmentId(), placement.cwd());
-  }
-
-  private HarnessRuntime requireRuntime() {
-    HarnessRuntime runtime = runtimes.getIfAvailable();
-    if (runtime == null) {
-      throw new IllegalStateException("harness runtime is not available in this deployment");
-    }
-    return runtime;
   }
 }

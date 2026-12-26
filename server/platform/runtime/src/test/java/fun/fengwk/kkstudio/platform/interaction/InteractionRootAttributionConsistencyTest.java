@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
@@ -56,7 +55,7 @@ class InteractionRootAttributionConsistencyTest {
   private HarnessTurnAuthorization turnAuthorization;
   private HarnessVisibility visibility;
   private EnvironmentService environmentService;
-  private ObjectProvider<HarnessRuntime> runtimes;
+
   private HarnessRuntime runtime;
   private HarnessPlacementQuery placementQuery;
   private InteractionQueryService queryService;
@@ -66,10 +65,9 @@ class InteractionRootAttributionConsistencyTest {
   @SuppressWarnings("unchecked")
   void setUp() {
     environmentService = mock(EnvironmentService.class);
-    runtimes = mock(ObjectProvider.class);
+
     runtime = mock(HarnessRuntime.class);
 
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
     when(runtime.listEnvironmentWaitCandidates(any(), any(), anyInt()))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(), false));
     turnAuthorization = mock(HarnessTurnAuthorization.class);
@@ -79,11 +77,11 @@ class InteractionRootAttributionConsistencyTest {
         new InteractionQueryService(
             visibility,
             environmentService,
-            runtimes,
+            runtime,
             placementQuery,
             mock(LocalPendingQuestionQuery.class));
     interactionService =
-        new InteractionService(runtimes, turnAuthorization, mock(PlatformTransactionManager.class));
+        new InteractionService(runtime, turnAuthorization, mock(PlatformTransactionManager.class));
   }
 
   /** 测试意图：查询只做一次可见 Thread 批量解析；提交独立验证同一后代来源的真实根。 */

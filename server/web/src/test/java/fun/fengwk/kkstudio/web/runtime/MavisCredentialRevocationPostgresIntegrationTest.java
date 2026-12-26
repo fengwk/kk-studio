@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -175,12 +174,12 @@ class MavisCredentialRevocationPostgresIntegrationTest {
       PluginConfigurationService configuration) {
     return new PluginManagementService(
         registry,
-        () -> runtime,
+        runtime,
         configurationRepository,
         credentialRepository,
         configuration,
         mock(PluginHttpClient.class),
-        PluginFunctionNamesProjection.NONE,
+        (snapshot, configured) -> List.of(),
         Clock.systemUTC());
   }
 

@@ -124,7 +124,7 @@ class PluginManagementServiceTest {
     service =
         new PluginManagementService(
             registry,
-            () -> runtime,
+            runtime,
             configurations,
             credentials,
             configurationService,
@@ -198,7 +198,7 @@ class PluginManagementServiceTest {
         new PluginManagementService(
             new PluginRegistry(
                 List.of(new StaticKeyPlugin(), new DeepLinkPlugin(), new NonePlugin())),
-            () -> unavailableRuntime,
+            unavailableRuntime,
             configurations,
             credentials,
             configurationService,
@@ -224,7 +224,7 @@ class PluginManagementServiceTest {
     PluginManagementService defaultsService =
         new PluginManagementService(
             new PluginRegistry(List.of(new StaticKeyPlugin())),
-            () -> unavailableRuntime,
+            unavailableRuntime,
             configurations,
             credentials,
             configurationService,
@@ -285,7 +285,7 @@ class PluginManagementServiceTest {
     PluginManagementService unavailableService =
         new PluginManagementService(
             new PluginRegistry(List.of(new StaticKeyPlugin())),
-            () -> unavailableRuntime,
+            unavailableRuntime,
             configurations,
             credentials,
             configurationService,
@@ -317,7 +317,7 @@ class PluginManagementServiceTest {
     PluginManagementService brokenService =
         new PluginManagementService(
             new PluginRegistry(List.of(new StaticKeyPlugin())),
-            () -> brokenRuntime,
+            brokenRuntime,
             configurations,
             credentials,
             configurationService,
@@ -559,7 +559,7 @@ class PluginManagementServiceTest {
       PluginManagementService notAppliedService =
           new PluginManagementService(
               installed,
-              () -> notApplied,
+              notApplied,
               configurations,
               credentials,
               configurationService,

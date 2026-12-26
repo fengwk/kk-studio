@@ -21,6 +21,7 @@ import java.util.UUID;
 /** Reads user-visible Thread paths within the execution's visible Chat Space. */
 @Component
 class ExecutionSessionHistory {
+  // HarnessRuntime 通过 Shell 作业处理器、Daemon 与历史导出依赖会话历史。
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
 

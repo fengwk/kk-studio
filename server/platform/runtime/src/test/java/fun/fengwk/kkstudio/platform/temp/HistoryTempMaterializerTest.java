@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -29,7 +30,10 @@ class HistoryTempMaterializerTest {
   @SuppressWarnings("unchecked")
   void rendersJobResultNotificationAsModelInputText() {
     var publisher = mock(ExecutionTempPublisher.class);
-    var materializer = new HistoryTempMaterializer(mock(ObjectProvider.class), publisher);
+    @SuppressWarnings("unchecked")
+    ObjectProvider<ExecutionTempPublisher> publishers = mock(ObjectProvider.class);
+    when(publishers.getObject()).thenReturn(publisher);
+    var materializer = new HistoryTempMaterializer(mock(ObjectProvider.class), publishers);
     var notification =
         new NotificationPayload(
             UUID.randomUUID(),

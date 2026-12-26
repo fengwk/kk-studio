@@ -52,8 +52,8 @@ public class BuiltinToolCatalogConfiguration {
       ObjectProvider<HarnessRuntime> runtimeProvider,
       SubagentTurnAdmission admission,
       SubagentConfigProvider subagentConfigProvider) {
-    return new SubagentTaskRunner(
-        runtimeProvider::getIfAvailable, admission, subagentConfigProvider);
+    // HarnessRuntime 依赖工具目录，task 工具在接受委派时解析 Runtime。
+    return new SubagentTaskRunner(runtimeProvider::getObject, admission, subagentConfigProvider);
   }
 
   @Bean

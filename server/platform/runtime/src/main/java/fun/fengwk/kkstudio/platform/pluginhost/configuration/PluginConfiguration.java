@@ -84,20 +84,20 @@ public class PluginConfiguration {
   @Bean
   public PluginManagementService pluginManagementService(
       PluginRegistry registry,
-      ObjectProvider<PluginCatalogRuntime> catalogRuntime,
+      PluginCatalogRuntime catalogRuntime,
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
       PluginHttpClient httpClient,
-      ObjectProvider<PluginFunctionNamesProjection> functionNamesProjections) {
+      PluginFunctionNamesProjection functionNamesProjection) {
     return new PluginManagementService(
         registry,
-        catalogRuntime::getObject,
+        catalogRuntime,
         configurations,
         credentials,
         configurationService,
         httpClient,
-        functionNamesProjections.getIfAvailable(() -> PluginFunctionNamesProjection.NONE),
+        functionNamesProjection,
         Clock.systemUTC());
   }
 

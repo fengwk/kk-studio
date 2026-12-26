@@ -10,7 +10,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -24,7 +23,6 @@ import java.util.function.Consumer;
 /** Runtime tree/session 深删除与 Session blob 引用释放的协调契约。 */
 class SessionDeletionOrchestratorTest {
 
-  private ObjectProvider<HarnessRuntime> runtimes;
   private HarnessRuntime runtime;
   private SessionBlobRefManager refManager;
   private StorageBlobManager blobManager;
@@ -33,12 +31,12 @@ class SessionDeletionOrchestratorTest {
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    runtimes = mock(ObjectProvider.class);
+
     runtime = mock(HarnessRuntime.class);
     refManager = mock(SessionBlobRefManager.class);
     blobManager = mock(StorageBlobManager.class);
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
-    service = new SessionDeletionOrchestrator(runtimes, refManager, blobManager);
+
+    service = new SessionDeletionOrchestrator(runtime, refManager, blobManager);
   }
 
   /** 一次深删可释放多个 Session 的引用：必须先一次锁定全部 Blob，再逐 Session 释放。 */

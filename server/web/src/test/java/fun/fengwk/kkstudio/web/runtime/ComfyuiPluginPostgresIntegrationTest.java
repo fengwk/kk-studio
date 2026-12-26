@@ -340,7 +340,7 @@ class ComfyuiPluginPostgresIntegrationTest {
               PluginManagementService management =
                   new PluginManagementService(
                       registry,
-                      () -> runtime,
+                      runtime,
                       repository,
                       new PluginCredentialRepository(jdbcClient),
                       configurationService(context),
