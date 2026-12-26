@@ -67,26 +67,31 @@ Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`
 
 ## 原生启动参数与追加提示词
 
-`launchArgs` 是参数数组，不经过 shell 展开。当前 OAR 0.157.0 的提示词通道与参数限制如下；平台不额外禁止未经证实会覆盖追加文本的参数。OAR 的参数拒绝发生在启动时，不等同于保存配置时校验。
+`launchArgs` 是传给原生程序的参数数组，不经过 shell 展开。保存配置成功不代表原生会话一定能启动，检查分三个阶段：
 
-| 运行时 | 平台追加文本通道 | 用户参数位置与现有限制 |
+1. **保存 Agent**：Platform 的 `AgentService.validateLocalRuntime` 校验运行时选项。只有 Claude 支持 `nativeAgent`；pi、dsh、bottega 禁止非空 `launchArgs`；CodeBuddy 和 Devin 不支持绑定技能或使用项目技能。
+2. **接纳执行**：Server 通过 `DriverRegistry.validate` 调用驱动的 `validateSettings`，检查本次执行设置。
+3. **启动会话**：[Bridge](../../../environment/localagent-bridge/runtime.mjs) 按实际安装版本检查能力。设置了 `nativeAgent` 时，Bridge 拒绝用户同时传入 `--agent` 或 `--agent=…`，并在参数末尾追加所选角色。OAR 0.157.0 在启动时拒绝与其管理的参数冲突的选项。
+
+下表列出平台追加文本的传递方式和相关限制。提示词参数的拒绝规则也适用于 `--参数名=值`。
+
+| 运行时 | 平台追加文本通道 | 用户参数位置与提示词限制 |
 | --- | --- | --- |
-| Claude | 私有文件 `--append-system-prompt-file` | 用户参数在提示词参数之后；OAR 已拒绝 `--system-prompt`、`--system-prompt-file`、`--append-system-prompt`、`--append-system-prompt-file`，包括等号赋值形式 |
-| Qwen | `--append-system-prompt` | 用户参数在其后；OAR 已拒绝 `--system-prompt`、`--append-system-prompt`，包括等号和 camelCase 形式 |
-| Qoder | 私有文件 `--append-system-prompt-file` | 用户参数在其后；OAR 已拒绝与 Claude 相同的四项提示词参数，包括等号和 camelCase 形式 |
-| Codex | `thread/start`、`thread/resume` 的 `developerInstructions`；读取有效配置中的 `developer_instructions` 后与平台文本拼接 | 参数在 `app-server` 的默认配置参数之后、`--listen` 之前；配置项不是用来替换该请求字段的重复命令行参数 |
-| OpenCode | 私有 instructions 文件，追加到 `OPENCODE_CONFIG_CONTENT.instructions` | 用户参数在 `acp` 之后；不是重复提示词参数；已有 instructions 保留 |
+| Claude | 私有文件 `--append-system-prompt-file` | 用户参数在提示词参数之后；拒绝 `--system-prompt`、`--system-prompt-file`、`--append-system-prompt`、`--append-system-prompt-file` |
+| Qwen | `--append-system-prompt` | 用户参数在其后；拒绝 `--system-prompt`、`--append-system-prompt` 及其 camelCase 形式 |
+| Qoder | 私有文件 `--append-system-prompt-file` | 用户参数在其后；拒绝与 Claude 相同的四项提示词参数及其 camelCase 形式 |
+| Codex | `thread/start`、`thread/resume` 的 `developerInstructions`；读取有效配置中的 `developer_instructions` 后与平台文本拼接 | 参数在 `app-server` 的默认配置参数之后、`--listen` 之前；`config/read` 缺少有效配置或已有指令不是文本时拒绝追加 |
+| OpenCode | 私有 instructions 文件，追加到 `OPENCODE_CONFIG_CONTENT.instructions` | 用户参数在 `acp` 之后；已有 `instructions` 必须为数组，原条目保留。2.x 需至少 2.0.30 才支持追加 |
 | Antigravity | ACP 会话元数据 `antigravity.systemPrompt.append` | 用户参数在 ACP 启动参数之后；原生握手未声明追加能力时明确拒绝 |
-| Kimi | KAP 创建及恢复请求的 `append_system_prompt` | 用户参数在 `web --json --host … --port …` 之后；ACP 回退不支持追加时明确拒绝 |
-| Factory | `droid.initialize_session` 的 `systemPrompt` preset append | 用户参数在 exec 协议参数之后；恢复请求不支持写入提示词时明确拒绝 |
-| Grok | ACP initialize 元数据 `rules` | 用户参数位于 `stdio` 前；仅追加提示词的恢复请求明确拒绝 |
+| Kimi | KAP 创建及恢复请求的 `append_system_prompt` | 用户参数在 `web --json --host … --port …` 之后；2.7.3 起或符合要求的 Botiverse 版本先探测 KAP。回退到 ACP 时拒绝追加请求 |
+| Factory | `droid.initialize_session` 的 `systemPrompt.append`（`preset=droid`） | 用户参数在 `exec` 协议参数之后；`droid.load_session` 不接受提示词，恢复时 Bridge 省略追加选项，沿用原提示词 |
+| Grok | ACP initialize 元数据 `rules` | 用户参数位于 `stdio` 前；恢复时不能单独追加，Bridge 省略追加选项，沿用已保存的文本 |
 | Muse | MSP 会话 `config.developerPrompt` | 用户参数追加到 serve 启动参数；fork 不接受提示词变更时明确拒绝 |
-| CodeBuddy、Devin | 不支持 OAR 追加通道，平台使用新会话输入前缀 | 用户参数追加到 ACP 参数；不存在待覆盖的追加提示词启动参数 |
-| pi、dsh、bottega | 不属于自定义启动参数范围 | 保存时禁止非空 `launchArgs` |
-
-这些实现未显示尚未拦截的重复提示词参数覆盖路径，因此不新增保存时参数黑名单。协议字段通道不能据此推断所有未来原生版本、第三方配置开关或插件的优先级；未经原生源码或公开文档确认的组合不作保证，也不预防性拒绝。Claude、Qwen、Qoder 的冲突参数在 OAR 启动前已被拒绝，不会执行到原生重复参数解析，因此不依赖其合并或后者覆盖规则。
-
-保存 Agent 的运行时选项由平台 `AgentService.validateLocalRuntime` 检查；驱动的 `validateSettings` 经 `DriverRegistry.validate` 用于执行接纳，并非当前保存链路。若新增保存时限制，不能只修改驱动校验而遗漏保存入口。
+| CodeBuddy | 新会话输入前缀 | 用户参数在 ACP 参数之后；拒绝与 Claude 相同的四项提示词参数及其 camelCase 形式 |
+| Devin | 新会话输入前缀 | 用户参数在 ACP 参数之后；不支持 `appendSystemPrompt` |
+| pi | `--append-system-prompt` 指向私有提示词文件 | 不接受用户启动参数 |
+| dsh | 当前 Agent 作用域内的 `oar:system-prompt` 段落 | 不接受用户启动参数 |
+| bottega | 会话的 `instructions` 字段 | 不接受用户启动参数 |
 
 ## 参考文档
 
