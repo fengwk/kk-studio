@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +37,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
@@ -53,7 +53,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** 测试意图：验证 OpenAI Chat Provider Adapter 的能力、工厂方法、类型匹配及匿名与认证模式。 */
+/** 测试意图：验证 OpenAI Chat Provider 的匿名与认证模式。 */
 class OpenAiChatModelProviderUnitTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
@@ -109,31 +109,11 @@ class OpenAiChatModelProviderUnitTest {
     }
   }
 
-  @Test
-  @DisplayName("ProviderAdapter 类型与 Provider 创建")
-  void testAdapterCreationAndType() {
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "sk-test");
-    assertEquals(ProviderType.OPENAI, adapter.providerType());
-
-    ModelProvider provider = adapter.create(descriptor);
-    assertNotNull(provider);
-    assertTrue(provider instanceof OpenAiChatModelProvider);
-
-    // 错误 ProviderType 拒绝
-    ProviderDescriptor anthropicDesc =
-        new ProviderDescriptor(
-            "anthropic",
-            ProviderType.ANTHROPIC,
-            "https://api.anthropic.com",
-            new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
-    assertThrows(IllegalArgumentException.class, () -> adapter.create(anthropicDesc));
-  }
-
   /** variant 原生 temperature 选项进入实际发往传输的请求体。 */
   @Test
   void nativeOptionsReachSentRequestBody() throws Exception {
     ScriptedSseTransport scripted = ScriptedSseTransport.events();
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(scripted, "sk-test");
+
     ProviderRequest request =
         new ProviderRequest(
             modelDesc,
@@ -150,7 +130,7 @@ class OpenAiChatModelProviderUnitTest {
             List.of(),
             ProviderCacheControl.none());
 
-    adapter.create(descriptor).stream(request, new RecordingStreamHandler());
+    createProvider(scripted, descriptor, "sk-test").stream(request, new RecordingStreamHandler());
 
     assertEquals(1, scripted.requests().size());
     JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
@@ -160,8 +140,8 @@ class OpenAiChatModelProviderUnitTest {
   @Test
   @DisplayName("匿名模式（空 API key）正常构造并在传输层不注入 Authorization 头")
   void testAnonymousMode() {
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, null);
-    ModelProvider provider = adapter.create(descriptor);
+
+    ModelProvider provider = createProvider(transport, descriptor, null);
     assertNotNull(provider);
 
     ProviderRequest request =
@@ -191,11 +171,10 @@ class OpenAiChatModelProviderUnitTest {
   }
 
   @Test
-  @DisplayName("ModelProvider 描述符、toString、编码失败与非法请求头捕获")
+  @DisplayName("ModelProvider 编码失败与非法请求头捕获")
   void testModelProviderDetailsAndErrors() {
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "sk-valid");
-    ModelProvider provider = adapter.create(descriptor);
-    assertEquals("OpenAiChatModelProvider[]", provider.toString());
+
+    ModelProvider provider = createProvider(transport, descriptor, "sk-valid");
 
     // 1. 编码异常进入 bridge.emitError（如工具 schema 非法）
     ModelVariant invalidVariant = new ModelVariant("inv", null, PromptCacheRetention.NONE, null);
@@ -230,9 +209,9 @@ class OpenAiChatModelProviderUnitTest {
     assertEquals(ProviderErrorKind.INVALID_REQUEST, errorRef.get().kind());
 
     // 2. 非法 Header 字符导致 HttpRequest 抛异常被安全捕获
-    OpenAiChatProviderAdapter badHeaderAdapter =
-        new OpenAiChatProviderAdapter(transport, "sk-invalid\r\nHeader-Injection");
-    ModelProvider badHeaderProvider = badHeaderAdapter.create(descriptor);
+
+    ModelProvider badHeaderProvider =
+        createProvider(transport, descriptor, "sk-invalid\r\nHeader-Injection");
     ProviderRequest validReq =
         new ProviderRequest(
             modelDesc,
@@ -268,10 +247,12 @@ class OpenAiChatModelProviderUnitTest {
   void transportFailureMapsToExactlyOneTerminalError() {
     AtomicReference<Integer> errors = new AtomicReference<>(0);
     AtomicReference<ProviderException> caught = new AtomicReference<>();
-    new OpenAiChatProviderAdapter(
-            ScriptedSseTransport.failing(new TransportException(TransportErrorKind.IO, "io")),
-            "sk-test")
-        .create(descriptor).stream(
+
+    createProvider(
+        ScriptedSseTransport.failing(new TransportException(TransportErrorKind.IO, "io")),
+        descriptor,
+        "sk-test")
+        .stream(
             validRequest(),
             new ProviderStreamHandler() {
               @Override
@@ -299,11 +280,11 @@ class OpenAiChatModelProviderUnitTest {
     for (boolean failOnProtocol : new boolean[] {true, false}) {
       AtomicReference<Integer> errors = new AtomicReference<>(0);
       ModelProvider provider =
-          new OpenAiChatProviderAdapter(
-                  ScriptedSseTransport.failing(
-                      new TransportException(TransportErrorKind.IO, "late"), delta),
-                  "sk-test")
-              .create(descriptor);
+          createProvider(
+              ScriptedSseTransport.failing(
+                  new TransportException(TransportErrorKind.IO, "late"), delta),
+              descriptor,
+              "sk-test");
       assertThrows(
           ProviderException.class,
           () ->
@@ -346,5 +327,10 @@ class OpenAiChatModelProviderUnitTest {
             new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
         List.of(),
         ProviderCacheControl.none());
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

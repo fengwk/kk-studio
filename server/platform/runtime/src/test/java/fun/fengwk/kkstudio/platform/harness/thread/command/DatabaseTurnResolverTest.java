@@ -61,7 +61,6 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
@@ -106,7 +105,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -295,7 +293,6 @@ class DatabaseTurnResolverTest {
             fixture.modelRepository,
             fixture.parser,
             fixture.groupCodec,
-            fixture.factories,
             () -> new CompactionConfig(20_000),
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
@@ -1181,19 +1178,13 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void resolvesProviderTypeFromProviderAndMatchesFactory() {
+  void resolvesProviderTypeFromProvider() {
     Fixture fixture = new Fixture(List.of());
     for (ProviderType providerType : ProviderType.values()) {
       fixture.setProviderType(providerType);
       assertEquals(
           providerType, fixture.resolved(fixture.path()).providerType(), providerType.toString());
     }
-
-    Fixture missingFactory = new Fixture(List.of(), false);
-    TurnResolver.Rejected rejected = missingFactory.rejected(missingFactory.path());
-    assertTrue(
-        rejected.error().message().startsWith("provider factory not found for provider "),
-        rejected.error().message());
   }
 
   @Test
@@ -1267,7 +1258,6 @@ class DatabaseTurnResolverTest {
             base.modelRepository,
             base.parser,
             base.groupCodec,
-            base.factories,
             () -> new CompactionConfig(20_000),
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
@@ -1933,7 +1923,6 @@ class DatabaseTurnResolverTest {
     private final Map<String, ParsedAgentModelConfig> parsedByConfig = new HashMap<>();
     private final Map<UUID, String> providerKinds = new HashMap<>();
     private final Map<UUID, Model> modelsById = new HashMap<>();
-    private final Map<ProviderType, ProviderFactory> factories = new EnumMap<>(ProviderType.class);
     private final DatabaseAgentTurnContextResolver contextResolver;
     private final DatabaseTurnResolver resolver;
     private final List<SubagentRuntime> subagents = new ArrayList<>();
@@ -1964,10 +1953,7 @@ class DatabaseTurnResolverTest {
     private List<String> estimatedSystemMessages = List.of();
 
     private Fixture(List<String> tools) {
-      this(tools, true);
-    }
 
-    private Fixture(List<String> tools, boolean registerFactories) {
       this.tools = new ArrayList<>(tools);
       parsedByConfig.put("model-config", defaultParsed);
       when(parser.parse(anyString()))
@@ -2015,13 +2001,7 @@ class DatabaseTurnResolverTest {
                 }
                 return null;
               });
-      if (registerFactories) {
-        for (ProviderType type : ProviderType.values()) {
-          ProviderFactory factory = mock(ProviderFactory.class);
-          when(factory.providerType()).thenReturn(type);
-          factories.put(type, factory);
-        }
-      }
+
       EnvironmentRepository environments = mock(EnvironmentRepository.class);
       Environment environment = mock(Environment.class);
       when(environment.getName()).thenReturn("Work environment");
@@ -2035,7 +2015,6 @@ class DatabaseTurnResolverTest {
               modelRepository,
               parser,
               groupCodec,
-              factories,
               () -> new CompactionConfig(20_000),
               contextResolver,
               (path, messages) -> {
@@ -2195,10 +2174,6 @@ class DatabaseTurnResolverTest {
     private void clearProviderId() {
       currentProviderId = null;
       reload();
-    }
-
-    private void clearFactories() {
-      factories.clear();
     }
 
     private void failParse(RuntimeException error) {

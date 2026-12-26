@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -72,18 +73,14 @@ class OpenAiChatSecurityTest {
   }
 
   @Test
-  @DisplayName("ProviderAdapter 与 ModelProvider 的 toString 绝不泄漏 apiKey 与敏感配置")
+  @DisplayName("ModelProvider 的 toString 绝不泄漏 apiKey 与敏感配置")
   void testToStringDoesNotLeakSecrets() {
     String sensitiveKey = "sk-super-sensitive-secret-token-xyz-123456789";
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, sensitiveKey);
-    ModelProvider provider = adapter.create(descriptor);
 
-    String adapterStr = adapter.toString();
+    ModelProvider provider =
+        new SseModelProviderFactory(transport).create(descriptor, sensitiveKey);
+
     String providerStr = provider.toString();
-
-    assertNotNull(adapterStr);
-    assertFalse(adapterStr.contains(sensitiveKey));
-    assertFalse(adapterStr.contains("super-sensitive"));
 
     assertNotNull(providerStr);
     assertFalse(providerStr.contains(sensitiveKey));

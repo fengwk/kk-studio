@@ -24,8 +24,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
@@ -69,7 +67,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
       ModelRepository modelRepository,
       ModelRuntimeConfigParser modelConfigParser,
       ModelGroupConfigCodec groupConfigCodec,
-      Map<ProviderType, ProviderFactory> providerFactories,
       CompactionConfigProvider compactionConfigProvider,
       DatabaseAgentTurnContextResolver contextResolver,
       RequestTokenEstimator requestTokenEstimator,
@@ -77,8 +74,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
     this.agentRuntimeReader = Objects.requireNonNull(agentRuntimeReader, "agentRuntimeReader");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
     this.selectionResolver =
-        new TurnModelSelectionResolver(
-            modelConfigParser, groupConfigCodec, providerFactories, access);
+        new TurnModelSelectionResolver(modelConfigParser, groupConfigCodec, access);
     this.compactionConfigProvider =
         Objects.requireNonNull(compactionConfigProvider, "compactionConfigProvider");
     this.contextResolver = Objects.requireNonNull(contextResolver, "contextResolver");

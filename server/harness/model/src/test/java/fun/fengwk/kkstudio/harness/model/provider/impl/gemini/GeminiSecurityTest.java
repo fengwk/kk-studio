@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -66,10 +68,6 @@ class GeminiSecurityTest {
     HttpSseTransport transport =
         new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
-    GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, sensitiveKey);
-    assertFalse(adapter.toString().contains(sensitiveKey));
-    assertFalse(adapter.toString().contains("AIzaSy"));
-
     ProviderDescriptor descriptor =
         new ProviderDescriptor(
             "p1",
@@ -77,7 +75,7 @@ class GeminiSecurityTest {
             "https://generativelanguage.googleapis.com",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(5)));
 
-    GeminiModelProvider modelProvider = (GeminiModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider = createProvider(transport, descriptor, sensitiveKey);
     assertFalse(modelProvider.toString().contains(sensitiveKey));
     assertFalse(modelProvider.toString().contains("AIzaSy"));
 
@@ -88,28 +86,9 @@ class GeminiSecurityTest {
     assertFalse(encoded.toString().contains("super_confidential"));
   }
 
-  @Test
-  void rejectsNonGoogleDescriptor() {
-    httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
-    workerExecutor = Executors.newSingleThreadExecutor();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-    HttpSseTransport transport =
-        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
-
-    GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
-    ProviderDescriptor anthropicDescriptor =
-        new ProviderDescriptor(
-            "p2",
-            ProviderType.ANTHROPIC,
-            "https://api.anthropic.com/v1",
-            new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(5)));
-
-    assertThrows(IllegalArgumentException.class, () -> adapter.create(anthropicDescriptor));
-  }
-
   /**
-   * 意图：畸形 endpoint（携带 query、非 http/https 协议）在 ModelProvider 创建期即确定性失败，与其它协议 adapter
-   * 同契约；失败信息固定脱敏，不回显 endpoint 原始内容。合法 endpoint 正常创建，Provider 只持有 descriptor。
+   * 意图：畸形 endpoint（携带 query、非 http/https 协议）在 ModelProvider 创建期即确定性失败，与其它协议同契约；失败信息固定脱敏，不回显
+   * endpoint 原始内容。合法 endpoint 正常创建，Provider 只持有 descriptor。
    */
   @Test
   void rejectsMalformedEndpointAtModelProviderCreation() {
@@ -118,19 +97,22 @@ class GeminiSecurityTest {
     scheduler = Executors.newSingleThreadScheduledExecutor();
     HttpSseTransport transport =
         new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
-    GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
 
-    assertNotNull(adapter.create(descriptor("https://generativelanguage.googleapis.com/v1beta")));
+    assertNotNull(
+        createProvider(
+            transport, descriptor("https://generativelanguage.googleapis.com/v1beta"), "key"));
 
     String sensitiveEndpoint = "https://secret-host.example/v1?key=SECRET_QUERY_VALUE";
     IllegalArgumentException queryFailure =
         assertThrows(
-            IllegalArgumentException.class, () -> adapter.create(descriptor(sensitiveEndpoint)));
+            IllegalArgumentException.class,
+            () -> createProvider(transport, descriptor(sensitiveEndpoint), "key"));
     assertEquals("endpoint must not contain query", queryFailure.getMessage());
     assertFalse(queryFailure.getMessage().contains("SECRET_QUERY_VALUE"));
 
     assertThrows(
-        IllegalArgumentException.class, () -> adapter.create(descriptor("ftp://example.com")));
+        IllegalArgumentException.class,
+        () -> createProvider(transport, descriptor("ftp://example.com"), "key"));
   }
 
   private static ProviderDescriptor descriptor(String endpoint) {
@@ -139,19 +121,6 @@ class GeminiSecurityTest {
         ProviderType.GOOGLE,
         endpoint,
         new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(5)));
-  }
-
-  @Test
-  void reportsProviderTypeAndStableToString() {
-    httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
-    workerExecutor = Executors.newSingleThreadExecutor();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-    HttpSseTransport transport =
-        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
-
-    GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
-    assertEquals(ProviderType.GOOGLE, adapter.providerType());
-    assertEquals("GeminiProviderAdapter[providerType=GOOGLE]", adapter.toString());
   }
 
   private static ModelDescriptor dummyModel() {
@@ -237,5 +206,10 @@ class GeminiSecurityTest {
         assertThrows(ProviderException.class, () -> encoder.encode(reqInvalidMedia, desc));
     assertEquals("media fileUri scheme must be http, https or gs", mediaEx.getMessage());
     assertFalse(mediaEx.getMessage().contains(sensitiveData));
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

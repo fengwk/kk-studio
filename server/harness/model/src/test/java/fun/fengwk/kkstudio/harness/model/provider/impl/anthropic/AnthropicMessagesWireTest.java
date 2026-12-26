@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl.PrefixReuse;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -49,6 +50,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RequestBodySizeGuard;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -98,7 +100,7 @@ class AnthropicMessagesWireTest {
   private ScheduledExecutorService scheduler;
   private HttpClient client;
   private HttpSseTransport transport;
-  private AnthropicProviderAdapter adapter;
+
   private final ObjectMapper mapper = JsonMapper.builder().build();
   private final AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
 
@@ -117,7 +119,6 @@ class AnthropicMessagesWireTest {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
     transport = new HttpSseTransport(new JdkHttpRequestSender(client), scheduler);
-    adapter = new AnthropicProviderAdapter(transport, TEST_API_KEY);
   }
 
   @AfterEach
@@ -158,7 +159,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("ping")), null, null);
 
@@ -191,7 +192,7 @@ class AnthropicMessagesWireTest {
         "/v1/messages", exchange -> respondSseText(exchange, "msg_create_1", "Hello, world!"));
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -203,7 +204,7 @@ class AnthropicMessagesWireTest {
     assertEquals(GenerationStopReason.COMPLETE, handler.completion.get().response().stopReason());
   }
 
-  /** 验证当没有提供 API Key 时适配器发送请求时不包含认证请求头，且服务端鉴权失败时正确映射为 AUTHENTICATION 错误。 */
+  /** 验证当没有提供 API Key 时协议实现发送请求时不包含认证请求头，且服务端鉴权失败时正确映射为 AUTHENTICATION 错误。 */
   @Test
   void should_omit_auth_headers_and_map_server_authentication_failure_when_credential_absent()
       throws Exception {
@@ -222,10 +223,8 @@ class AnthropicMessagesWireTest {
           }
         });
 
-    AnthropicProviderAdapter unauthenticatedAdapter = new AnthropicProviderAdapter(transport, null);
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider =
-        (AnthropicModelProvider) unauthenticatedAdapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, null);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -258,7 +257,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("test")), null, null);
 
@@ -286,7 +285,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
 
     ModelDescriptor reasoningModel = createReasoningModelDescriptor("MiniMax-M3");
     ModelVariant variant =
@@ -339,7 +338,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
 
     ModelDescriptor reasoningModel = createReasoningModelDescriptor("claude-3-7-sonnet");
     ModelVariant variant = new ModelVariant("adaptive-v", "low", PromptCacheRetention.NONE, null);
@@ -386,7 +385,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
 
     ModelDescriptor reasoningModel = createReasoningModelDescriptor("MiniMax-M3");
     ModelVariant variantNone = new ModelVariant("none-v", "off", PromptCacheRetention.NONE, null);
@@ -773,7 +772,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
 
     ProviderToolDefinition weatherTool =
         new ProviderToolDefinition(
@@ -1282,7 +1281,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1335,7 +1334,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1390,7 +1389,7 @@ class AnthropicMessagesWireTest {
     ModelCallTimeoutPolicy tightTimeout =
         new ModelCallTimeoutPolicy(Duration.ofMillis(300), Duration.ofMillis(300));
     ProviderDescriptor descriptor = createDescriptor(tightTimeout);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1418,7 +1417,7 @@ class AnthropicMessagesWireTest {
     ModelCallTimeoutPolicy customPolicy =
         new ModelCallTimeoutPolicy(Duration.ofSeconds(2), Duration.ofMillis(250));
     ProviderDescriptor descriptor = createDescriptor(customPolicy);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1436,7 +1435,7 @@ class AnthropicMessagesWireTest {
         "/v1/messages", exchange -> respondSseText(exchange, "msg_blocking", "blocking reply"));
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1470,7 +1469,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1512,7 +1511,7 @@ class AnthropicMessagesWireTest {
         "/v1/messages", exchange -> respondSseText(exchange, "msg_complete_ex", "done"));
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1560,7 +1559,7 @@ class AnthropicMessagesWireTest {
         });
 
     ProviderDescriptor descriptor = createDescriptor(null);
-    AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, TEST_API_KEY);
     ProviderRequest request =
         createRequest("claude-3-5-sonnet", null, List.of(userTextMsg("hi")), null, null);
 
@@ -1759,5 +1758,10 @@ class AnthropicMessagesWireTest {
       callbackThreads.add(Thread.currentThread());
       this.error.set(error);
     }
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

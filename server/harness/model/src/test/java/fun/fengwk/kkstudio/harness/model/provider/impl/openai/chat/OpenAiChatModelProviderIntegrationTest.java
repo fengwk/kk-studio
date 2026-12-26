@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -161,8 +162,7 @@ class OpenAiChatModelProviderIntegrationTest {
           }
         });
 
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "sk-test");
-    ModelProvider provider = adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "sk-test");
 
     // Turn 1
     ProviderToolDefinition tool =
@@ -238,8 +238,7 @@ class OpenAiChatModelProviderIntegrationTest {
           }
         });
 
-    OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "sk-invalid");
-    ModelProvider provider = adapter.create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "sk-invalid");
     ProviderRequest request =
         new ProviderRequest(
             modelDesc,
@@ -281,7 +280,7 @@ class OpenAiChatModelProviderIntegrationTest {
           }
         });
 
-    ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "sk-test");
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
     provider.stream(simpleRequest(), recordingHandler);
 
@@ -308,7 +307,7 @@ class OpenAiChatModelProviderIntegrationTest {
           }
         });
 
-    ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "sk-test");
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
     provider.stream(simpleRequest(), recordingHandler);
 
@@ -366,8 +365,7 @@ class OpenAiChatModelProviderIntegrationTest {
                 });
           }
         };
-    ModelProvider provider =
-        new OpenAiChatProviderAdapter(crashingTransport, "sk-test").create(descriptor);
+    ModelProvider provider = createProvider(crashingTransport, descriptor, "sk-test");
 
     AtomicInteger terminals = new AtomicInteger(0);
     List<ProviderStreamEvent> deltas = new ArrayList<>();
@@ -438,28 +436,28 @@ class OpenAiChatModelProviderIntegrationTest {
 
     List<ProviderStreamEvent> deltas = new ArrayList<>();
     AtomicInteger terminals = new AtomicInteger();
-    new OpenAiChatProviderAdapter(transport, "sk-test")
-        .create(descriptor).stream(
-            simpleRequest(),
-            new ProviderStreamHandler() {
-              @Override
-              public void onEvent(ProviderStreamEvent event) {
-                deltas.add(event);
-                // 取消即中断调用线程：传输器关闭连接并以 CANCELLED 静默返回。
-                Thread.currentThread().interrupt();
-                clientCancelled.countDown();
-              }
 
-              @Override
-              public void onComplete(ProviderCompletion completion) {
-                terminals.incrementAndGet();
-              }
+    createProvider(transport, descriptor, "sk-test").stream(
+        simpleRequest(),
+        new ProviderStreamHandler() {
+          @Override
+          public void onEvent(ProviderStreamEvent event) {
+            deltas.add(event);
+            // 取消即中断调用线程：传输器关闭连接并以 CANCELLED 静默返回。
+            Thread.currentThread().interrupt();
+            clientCancelled.countDown();
+          }
 
-              @Override
-              public void onError(ProviderException error) {
-                terminals.incrementAndGet();
-              }
-            });
+          @Override
+          public void onComplete(ProviderCompletion completion) {
+            terminals.incrementAndGet();
+          }
+
+          @Override
+          public void onError(ProviderException error) {
+            terminals.incrementAndGet();
+          }
+        });
 
     assertTrue(Thread.interrupted(), "cancellation must leave the interrupt flag for the caller");
     assertTrue(clientCancelled.await(5, TimeUnit.SECONDS));
@@ -527,7 +525,7 @@ class OpenAiChatModelProviderIntegrationTest {
           }
         });
 
-    ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
+    ModelProvider provider = createProvider(transport, descriptor, "sk-test");
 
     List<ProviderToolDefinition> tools =
         List.of(
@@ -706,5 +704,10 @@ class OpenAiChatModelProviderIntegrationTest {
     }
     assertFalse(recordingHandler.completions().isEmpty(), "completion must not be null");
     return recordingHandler.completions().get(0);
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

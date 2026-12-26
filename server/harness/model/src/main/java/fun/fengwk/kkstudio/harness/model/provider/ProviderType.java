@@ -10,8 +10,8 @@ import java.util.Set;
 /**
  * Provider 实现类型及其 Catalog 持久化 wire 值。
  *
- * <p>每个类型同时声明其协议编码器实际可编码的内联媒体模态（用户内容与工具结果分别声明）。这是协议事实：具体模型是否接受仍由模型输入模态约束， 具体连接配置是否允许仍由 adapter
- * 决定。Adapter 的 {@link ProviderAdapter#mediaCapabilities()} 必须与本声明一致，因此这里作为唯一事实源。
+ * <p>这里分别声明用户内容与工具结果的媒体能力。协议编码器必须与声明一致，由 {@code ProviderToolResultMediaMatrixWireTest}
+ * 锁定。具体模型还受输入模态约束。
  */
 public enum ProviderType {
   /** OpenAI Chat Completions：用户内容支持 IMAGE/AUDIO/DOCUMENT；tool message 只接受文本，不支持任何工具结果媒体。 */

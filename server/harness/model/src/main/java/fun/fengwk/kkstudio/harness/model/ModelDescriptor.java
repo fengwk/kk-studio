@@ -12,7 +12,7 @@ import java.util.Set;
  * effort 三个 primitive 布尔直接表达。本 turn 选中的有效 variant 与输出预算存放在 ephemeral 执行值与 durable invocation
  * request 中，与该 descriptor 并列。
  *
- * <p>Provider 类型与 prompt-cache 留存档位不随本 descriptor 冻结，由调用方按需从当前 ProviderFactory
+ * <p>Provider 类型与 prompt-cache 留存档位不随本 descriptor 冻结，由调用方按需从当前供应商配置
  * 解析并显式传入；成本（pricing）不属于执行期描述，读取投影阶段按当前 catalog 价格计算。
  */
 public record ModelDescriptor(

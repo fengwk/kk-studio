@@ -13,18 +13,18 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * 测试意图：验证 {@link ProviderMediaCapabilities} 的不可变集合语义、{@code NONE} 默认值与 {@code supports}
- * 查询真值表，确保能力声明不会被外部可变集合篡改。
+ * 测试意图：验证 {@link ProviderMediaCapabilities} 的不可变集合语义、空集合与 {@code supports} 查询真值表，确保能力声明不会被外部可变集合篡改。
  */
 class ProviderMediaCapabilitiesTest {
 
   @Test
-  void noneDeclaresNoMediaAtAll() {
-    assertTrue(ProviderMediaCapabilities.NONE.userModalities().isEmpty());
-    assertTrue(ProviderMediaCapabilities.NONE.toolResultModalities().isEmpty());
+  void emptySetsDeclareNoMedia() {
+    var empty = new ProviderMediaCapabilities(Set.of(), Set.of());
+    assertTrue(empty.userModalities().isEmpty());
+    assertTrue(empty.toolResultModalities().isEmpty());
     for (ModelInputModality modality : ModelInputModality.values()) {
-      assertFalse(ProviderMediaCapabilities.NONE.supports(modality, false));
-      assertFalse(ProviderMediaCapabilities.NONE.supports(modality, true));
+      assertFalse(empty.supports(modality, false));
+      assertFalse(empty.supports(modality, true));
     }
   }
 

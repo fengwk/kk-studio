@@ -12,9 +12,6 @@ import java.util.Set;
 public record ProviderMediaCapabilities(
     Set<ModelInputModality> userModalities, Set<ModelInputModality> toolResultModalities) {
 
-  public static final ProviderMediaCapabilities NONE =
-      new ProviderMediaCapabilities(Set.of(), Set.of());
-
   public ProviderMediaCapabilities {
     userModalities = Set.copyOf(userModalities);
     toolResultModalities = Set.copyOf(toolResultModalities);

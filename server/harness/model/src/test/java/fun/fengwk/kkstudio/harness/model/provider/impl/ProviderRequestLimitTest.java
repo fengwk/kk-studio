@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -21,8 +20,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 
 import java.time.Duration;
 import java.util.Collections;
@@ -65,12 +63,7 @@ class ProviderRequestLimitTest {
   @EnumSource(Protocol.class)
   void rejectsRequestsOverAKnownEndpointLimitBeforeSending(Protocol protocol) {
     ScriptedSseTransport transport = ScriptedSseTransport.events();
-    ProviderAdapter adapter =
-        switch (protocol.providerType) {
-          case OPENAI -> new OpenAiChatProviderAdapter(transport, "sk-limit-test");
-          case ANTHROPIC -> new AnthropicProviderAdapter(transport, "sk-limit-test");
-          default -> throw new IllegalArgumentException("unsupported protocol");
-        };
+
     ProviderDescriptor official =
         new ProviderDescriptor(
             protocol.label,
@@ -100,7 +93,8 @@ class ProviderRequestLimitTest {
             ProviderCacheControl.none());
     RecordingStreamHandler handler = new RecordingStreamHandler();
 
-    adapter.create(official).stream(request, handler);
+    new SseModelProviderFactory(transport)
+        .create(official, "sk-limit-test").stream(request, handler);
 
     assertEquals(1, handler.errors().size(), protocol.toString());
     assertEquals(

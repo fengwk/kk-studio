@@ -47,7 +47,7 @@ final class ProviderInlineMediaReader {
   }
 
   /**
-   * 仅在 model 模态与 adapter 位置能力同时支持时才读取内容并构造媒体块。
+   * 仅在 model 模态与协议位置能力同时支持时才读取内容并构造媒体块。
    *
    * <p>调用方已完成位置能力判定；本方法只做单文件大小与 request 预算校验、有界读取与块构造。
    */

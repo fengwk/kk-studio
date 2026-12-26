@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider;
 
 import java.util.Objects;
 
-/** Provider 连接的非敏感描述；凭据由上层安全存储并在创建 adapter 时注入。 */
+/** Provider 连接的非敏感描述；凭据由上层安全存储并在创建 ModelProvider 时注入。 */
 public record ProviderDescriptor(
     String providerName,
     ProviderType type,

@@ -31,12 +31,10 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
@@ -48,8 +46,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -60,14 +56,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
-/**
- * {@link DatabaseProviderResolutionService} 的单元测试：不依赖 PostgreSQL，mock {@link ProviderRepository}，
- * 覆盖 resolve 全部分支——Provider 行缺失 / 类型非法 / factory 未注册 / 空白 endpoint / adapter 构造失败， opener 的
- * ModelProvider 构造失败，以及规划期冻结的 cache control 原样透传。
- */
 class DatabaseProviderResolutionServiceTest {
 
   private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -78,6 +67,7 @@ class DatabaseProviderResolutionServiceTest {
       new FrozenModelIdentity(OWNER_ID, PROVIDER_ID).encode();
   private static final String MODEL_NAME = new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode();
   private static final String ENDPOINT = "https://example/v1";
+  private final ModelProviderFactory factory = mock(ModelProviderFactory.class);
   private final ProviderRepository repository = mock(ProviderRepository.class);
 
   // ---------- resolve 失败路径 ----------
@@ -134,34 +124,17 @@ class DatabaseProviderResolutionServiceTest {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
 
-    resolution(openAiFactory(PromptCacheRetention.NONE))
-        .resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+    resolution().resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
 
     verify(repository).getById(OWNER_ID, PROVIDER_ID);
     verify(repository, never()).getByName(any(), anyString());
   }
 
   @Test
-  void resolveRejectsNullProviderType() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID)).thenReturn(provider(null, ENDPOINT));
-    DatabaseProviderResolutionService resolution = resolution();
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
-    assertEquals("provider type must not be null", failure.getMessage());
-  }
-
-  @Test
   void resolveRejectsFrozenProviderTypeDrift() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.ANTHROPIC, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.ANTHROPIC,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.ANTHROPIC, mock(ModelProvider.class))));
+    DatabaseProviderResolutionService resolution = resolution();
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
@@ -170,28 +143,9 @@ class DatabaseProviderResolutionServiceTest {
   }
 
   @Test
-  void resolveRejectsUnregisteredFactoryType() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID))
-        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    // 只注册了 ANTHROPIC factory，OPENAI 行没有对应 factory：resolve 必须确定性失败。
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.ANTHROPIC,
-                PromptCacheRetention.NONE,
-                adapter(ProviderType.ANTHROPIC, mock(ModelProvider.class))));
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
-    assertEquals("ProviderFactory is not registered for OPENAI", failure.getMessage());
-  }
-
-  @Test
   void resolveRejectsBlankBaseUrlAtAdmission() {
     when(repository.getById(OWNER_ID, PROVIDER_ID)).thenReturn(provider(ProviderType.OPENAI, "  "));
-    DatabaseProviderResolutionService resolution =
-        resolution(openAiFactory(PromptCacheRetention.SHORT));
+    DatabaseProviderResolutionService resolution = resolution();
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
@@ -199,67 +153,15 @@ class DatabaseProviderResolutionServiceTest {
     assertEquals("endpoint must not be blank", failure.getMessage());
   }
 
-  @Test
-  void resolveWrapsFactoryCreateFailure() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID))
-        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    ProviderFactory factory = factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, null);
-    when(factory.create(anyString())).thenThrow(new IllegalStateException("factory boom"));
-    DatabaseProviderResolutionService resolution = resolution(factory);
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
-    assertEquals(
-        "cannot create provider adapter for " + PROVIDER_DISPLAY_NAME, failure.getMessage());
-    assertNull(failure.getCause());
-  }
-
-  @Test
-  void resolveRejectsNullAdapterFromFactory() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID))
-        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, null));
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
-    assertEquals(
-        "ProviderFactory returned null adapter for " + PROVIDER_DISPLAY_NAME, failure.getMessage());
-  }
-
-  @Test
-  void resolveRejectsAdapterTypeMismatch() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID))
-        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    // OPENAI factory 返回 GOOGLE adapter：类型不一致必须确定性失败，不能静默使用错误协议。
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.OPENAI,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.GOOGLE, mock(ModelProvider.class))));
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
-    assertEquals("ProviderFactory returned adapter type GOOGLE for OPENAI", failure.getMessage());
-  }
-
   // ---------- resolve 成功路径与 opener ----------
 
   @Test
   void resolveAcceptsAllCatalogProviderTypes() {
+    when(factory.create(any(), any())).thenReturn(mock(ModelProvider.class));
     // 四个 ProviderType 都必须直接从当前 catalog 领域对象解析并成功 open。
     for (ProviderType providerType : ProviderType.values()) {
       when(repository.getById(OWNER_ID, PROVIDER_ID)).thenReturn(provider(providerType, ENDPOINT));
-      DatabaseProviderResolutionService resolution =
-          resolution(
-              factory(
-                  providerType,
-                  PromptCacheRetention.SHORT,
-                  adapter(providerType, mock(ModelProvider.class))));
+      DatabaseProviderResolutionService resolution = resolution();
       resolution
           .resolve(providerType, request(ProviderCacheControl.none()))
           .openProvider(ModelCallTimeoutPolicy.DEFAULT);
@@ -271,9 +173,9 @@ class DatabaseProviderResolutionServiceTest {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     ModelProvider modelProvider = mock(ModelProvider.class);
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, modelProvider);
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter));
+    when(factory.create(any(), any())).thenReturn(modelProvider);
+
+    DatabaseProviderResolutionService resolution = resolution();
 
     ProviderRequest persisted =
         request(ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc-key"));
@@ -290,9 +192,9 @@ class DatabaseProviderResolutionServiceTest {
         resolved.effectiveRequest().cacheControl());
     assertEquals(ModelCallTimeoutPolicy.DEFAULT, resolved.timeoutPolicy(), "config 未配置超时字段时使用默认策略");
 
-    // opener 用冻结的连接事实构造 descriptor，并返回 adapter 创建的 ModelProvider。
+    // opener 用冻结的连接事实构造 descriptor，并返回 factory 创建的 ModelProvider。
     assertSame(modelProvider, resolved.openProvider(resolved.timeoutPolicy()));
-    verify(adapter)
+    verify(factory)
         .create(
             argThat(
                 descriptor ->
@@ -301,19 +203,15 @@ class DatabaseProviderResolutionServiceTest {
                         && descriptor.endpoint().equals(ENDPOINT)
                         && descriptor
                             .modelCallTimeoutPolicy()
-                            .equals(ModelCallTimeoutPolicy.DEFAULT)));
+                            .equals(ModelCallTimeoutPolicy.DEFAULT)),
+            eq("secret"));
   }
 
   @Test
   void resolveMaterializesNestedToolResultResourcesInEffectiveRequest() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.OPENAI,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.OPENAI, mock(ModelProvider.class))));
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderTextBlock sibling = new ProviderTextBlock("before");
     ProviderToolResultBlock persistedResult =
         new ProviderToolResultBlock(
@@ -354,7 +252,7 @@ class DatabaseProviderResolutionServiceTest {
     assertInstanceOf(ProviderTextBlock.class, effectiveResult.contents().get(1));
     assertTrue(
         effectiveResult.contents().stream().noneMatch(ProviderResourceBlock.class::isInstance),
-        "effectiveRequest must not expose nested ProviderResourceBlock to the adapter");
+        "effectiveRequest must not expose nested ProviderResourceBlock to the provider");
   }
 
   /** Resource conversion preserves assistant block metadata unchanged for every provider format. */
@@ -364,12 +262,7 @@ class DatabaseProviderResolutionServiceTest {
       ProviderReplayFormat format) {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.OPENAI,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.OPENAI, mock(ModelProvider.class))));
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderType providerType =
         switch (format) {
           case OPENAI_RESPONSES, OPENAI_CHAT -> ProviderType.OPENAI;
@@ -426,34 +319,13 @@ class DatabaseProviderResolutionServiceTest {
   }
 
   @Test
-  void openProviderRejectsNullModelProvider() {
+  void openProviderWrapsFactoryCreateFailure() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.OPENAI,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.OPENAI, null)));
-    ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class, () -> resolved.openProvider(resolved.timeoutPolicy()));
-    assertEquals(
-        "cannot create ModelProvider for " + PROVIDER_DISPLAY_NAME + ": null provider",
-        failure.getMessage());
-  }
 
-  @Test
-  void openProviderWrapsAdapterCreateFailure() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID))
-        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, mock(ModelProvider.class));
-    when(adapter.create(any(ProviderDescriptor.class)))
-        .thenThrow(new IllegalStateException("adapter boom"));
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter));
+    when(factory.create(any(ProviderDescriptor.class), anyString()))
+        .thenThrow(new IllegalStateException("factory boom"));
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
@@ -467,10 +339,10 @@ class DatabaseProviderResolutionServiceTest {
   void openProviderWrapsIllegalArgumentExceptionWithoutMessage() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, mock(ModelProvider.class));
-    when(adapter.create(any(ProviderDescriptor.class))).thenThrow(new IllegalArgumentException());
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter));
+
+    when(factory.create(any(ProviderDescriptor.class), anyString()))
+        .thenThrow(new IllegalArgumentException());
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
@@ -484,12 +356,11 @@ class DatabaseProviderResolutionServiceTest {
   void openProviderWrapsIllegalArgumentExceptionWithUnrelatedMessage() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, mock(ModelProvider.class));
-    // 任意 adapter 异常都必须转换为无 cause 的稳定错误，不能透传实现细节。
-    when(adapter.create(any(ProviderDescriptor.class)))
-        .thenThrow(new IllegalArgumentException("broken adapter"));
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter));
+
+    // 任意 factory 异常都必须转换为无 cause 的稳定错误，不能透传实现细节。
+    when(factory.create(any(ProviderDescriptor.class), anyString()))
+        .thenThrow(new IllegalArgumentException("broken factory"));
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
@@ -500,16 +371,15 @@ class DatabaseProviderResolutionServiceTest {
   }
 
   @Test
-  void openProviderDoesNotTrustPrefixedAdapterError() {
+  void openProviderDoesNotTrustPrefixedFactoryError() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, mock(ModelProvider.class));
-    // 不可信 adapter 即使伪造约定前缀，也不能绕过脱敏边界。
+
+    // 不可信 factory 即使伪造约定前缀，也不能绕过脱敏边界。
     IllegalArgumentException original =
         new IllegalArgumentException("cannot create ModelProvider for x: sensitive-value");
-    when(adapter.create(any(ProviderDescriptor.class))).thenThrow(original);
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter));
+    when(factory.create(any(ProviderDescriptor.class), anyString())).thenThrow(original);
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
@@ -526,12 +396,7 @@ class DatabaseProviderResolutionServiceTest {
   void resolveKeepsNoneCacheControlUnchanged() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.OPENAI,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.OPENAI, mock(ModelProvider.class))));
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
     assertEquals(ProviderCacheControl.none(), resolved.effectiveRequest().cacheControl());
@@ -542,12 +407,7 @@ class DatabaseProviderResolutionServiceTest {
   void resolvePassesFrozenCacheControlThroughUnchanged() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            factory(
-                ProviderType.OPENAI,
-                PromptCacheRetention.SHORT,
-                adapter(ProviderType.OPENAI, mock(ModelProvider.class))));
+    DatabaseProviderResolutionService resolution = resolution();
     ProviderCacheControl frozen =
         ProviderCacheControl.session(PromptCacheRetention.LONG, "session-key");
 
@@ -557,11 +417,11 @@ class DatabaseProviderResolutionServiceTest {
     assertSame(frozen, resolved.effectiveRequest().cacheControl());
   }
 
-  // ---------- adapter 内联媒体能力 ----------
+  // ---------- 协议内联媒体能力 ----------
 
-  /** 意图：resolve 必须把当前 adapter 声明的内联媒体能力传入物化边界，让模型模态与位置能力共同决定是否内联；否则资源 只能在文本回退与媒体块之间做出与协议无关的错误选择。 */
+  /** 意图：resolve 必须把当前协议声明的内联媒体能力传入物化边界，让模型模态与位置能力共同决定是否内联；否则资源 只能在文本回退与媒体块之间做出与协议无关的错误选择。 */
   @Test
-  void resolveMaterializesUserResourceUsingAdapterMediaCapabilities() {
+  void resolveMaterializesUserResourceUsingProtocolMediaCapabilities() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
@@ -578,15 +438,8 @@ class DatabaseProviderResolutionServiceTest {
     when(contentService.readBlobContent(
             eq(blobId), eq(ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(blobId, new byte[] {0, 1, 2}, "image/png", 3L));
-    ProviderMediaCapabilities capabilities =
-        new ProviderMediaCapabilities(
-            Set.of(ModelInputModality.IMAGE), Set.of(ModelInputModality.IMAGE));
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, mock(ModelProvider.class), capabilities);
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            blobManager,
-            contentService,
-            List.of(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter)));
+
+    DatabaseProviderResolutionService resolution = resolution(blobManager, contentService);
     ProviderRequest persisted =
         request(
             ProviderCacheControl.none(),
@@ -623,10 +476,8 @@ class DatabaseProviderResolutionServiceTest {
   void resolvePreservesBaselineClientToolFactThroughResourceMaterialization() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.ANTHROPIC, ENDPOINT));
-    ProviderAdapter adapter =
-        new AnthropicProviderAdapter(mock(HttpSseTransport.class), "test-key");
-    DatabaseProviderResolutionService resolution =
-        resolution(factory(ProviderType.ANTHROPIC, PromptCacheRetention.NONE, adapter));
+
+    DatabaseProviderResolutionService resolution = resolution();
     ModelDescriptor model =
         new ModelDescriptor(
             PROVIDER_NAME,
@@ -678,66 +529,12 @@ class DatabaseProviderResolutionServiceTest {
     }
   }
 
-  /** 意图：adapter 未声明能力时图片不得被降级成文本描述，必须在读取任何存储内容之前显式失败。 */
-  @Test
-  void resolveFailsExplicitlyWhenAdapterDeclaresNoMediaCapabilityForImage() {
-    when(repository.getById(OWNER_ID, PROVIDER_ID))
-        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
-    StorageBlobManager blobManager = mock(StorageBlobManager.class);
-    StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    UUID blobId = new UUID(0L, 1L);
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setMediaType("image/png");
-    blob.setSizeBytes(3L);
-    blob.setRefCount(1);
-    when(blobManager.getBlob(blobId)).thenReturn(blob);
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            blobManager,
-            contentService,
-            List.of(
-                factory(
-                    ProviderType.OPENAI,
-                    PromptCacheRetention.SHORT,
-                    adapter(ProviderType.OPENAI, mock(ModelProvider.class)))));
-    ProviderRequest persisted =
-        request(
-            ProviderCacheControl.none(),
-            List.of(
-                new ProviderMessage(
-                    ProviderMessageRole.USER,
-                    List.of(
-                        new ProviderResourceBlock(
-                            blobId,
-                            "scan.png",
-                            null,
-                            null,
-                            "tiny",
-                            ImageInputTier.ORIGINAL,
-                            null,
-                            null,
-                            null,
-                            null)))),
-            List.of(),
-            Set.of(ModelInputModality.IMAGE));
-
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, persisted));
-
-    assertTrue(error.getMessage().contains("cannot be sent"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
-    verify(blobManager, never()).presignOriginalUrl(any());
-  }
-
   /**
-   * 意图：media 投影只由冻结请求的模型模态决定；冻结模型未声明 IMAGE 时，即使当前 adapter 声明了 USER IMAGE 能力也不得内联，
+   * 意图：media 投影只由冻结请求的模型模态决定；冻结模型未声明 IMAGE 时，即使当前协议声明了 USER IMAGE 能力也不得内联，
    * 必须在读取任何存储内容之前显式失败（不使用任何实时模型能力）。
    */
   @Test
-  void resolveGatesMediaOnFrozenModelModalitiesNotAdapterCapabilityAlone() {
+  void resolveGatesMediaOnFrozenModelModalitiesNotProtocolCapabilityAlone() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
@@ -749,15 +546,8 @@ class DatabaseProviderResolutionServiceTest {
     blob.setSizeBytes(3L);
     blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
-    ProviderMediaCapabilities capabilities =
-        new ProviderMediaCapabilities(
-            Set.of(ModelInputModality.IMAGE), Set.of(ModelInputModality.IMAGE));
-    ProviderAdapter adapter = adapter(ProviderType.OPENAI, mock(ModelProvider.class), capabilities);
-    DatabaseProviderResolutionService resolution =
-        resolution(
-            blobManager,
-            contentService,
-            List.of(factory(ProviderType.OPENAI, PromptCacheRetention.SHORT, adapter)));
+
+    DatabaseProviderResolutionService resolution = resolution(blobManager, contentService);
     ProviderRequest persisted =
         request(
             ProviderCacheControl.none(),
@@ -790,55 +580,20 @@ class DatabaseProviderResolutionServiceTest {
 
   // ---------- 测试基座 ----------
 
-  private DatabaseProviderResolutionService resolution(ProviderFactory... factories) {
-    return resolution(
-        mock(StorageBlobManager.class), mock(StorageBlobContentService.class), List.of(factories));
+  private DatabaseProviderResolutionService resolution() {
+    return resolution(mock(StorageBlobManager.class), mock(StorageBlobContentService.class));
   }
 
   private DatabaseProviderResolutionService resolution(
-      StorageBlobManager blobManager,
-      StorageBlobContentService contentService,
-      List<ProviderFactory> factories) {
+      StorageBlobManager blobManager, StorageBlobContentService contentService) {
     return new DatabaseProviderResolutionService(
         repository,
-        factories.stream()
-            .collect(
-                Collectors.toUnmodifiableMap(ProviderFactory::providerType, Function.identity())),
+        factory,
         new ProviderResourceMaterializer(
             blobManager,
             contentService,
             () -> ImageInputTier.P720,
             TestImageModelViews.of(contentService)));
-  }
-
-  private static ProviderFactory openAiFactory(PromptCacheRetention retention) {
-    return factory(
-        ProviderType.OPENAI, retention, adapter(ProviderType.OPENAI, mock(ModelProvider.class)));
-  }
-
-  private static ProviderFactory factory(
-      ProviderType type, PromptCacheRetention retention, ProviderAdapter adapter) {
-    ProviderFactory factory = mock(ProviderFactory.class);
-    when(factory.providerType()).thenReturn(type);
-    when(factory.create(anyString())).thenReturn(adapter);
-    return factory;
-  }
-
-  private static ProviderAdapter adapter(ProviderType type, ModelProvider modelProvider) {
-    return adapter(type, modelProvider, ProviderMediaCapabilities.NONE);
-  }
-
-  /**
-   * 测试意图：显式声明 adapter 的内联媒体能力，避免 mock 默认返回 {@link ProviderMediaCapabilities#NONE}
-   * 造成物化路径静默退化为文本，从而掩盖真实断言。
-   */
-  private static ProviderAdapter adapter(
-      ProviderType type, ModelProvider modelProvider, ProviderMediaCapabilities mediaCapabilities) {
-    ProviderAdapter adapter = mock(ProviderAdapter.class);
-    when(adapter.providerType()).thenReturn(type);
-    when(adapter.mediaCapabilities()).thenReturn(mediaCapabilities);
-    when(adapter.create(any(ProviderDescriptor.class))).thenReturn(modelProvider);
-    return adapter;
   }
 
   private static Provider provider(ProviderType type, String baseUrl) {

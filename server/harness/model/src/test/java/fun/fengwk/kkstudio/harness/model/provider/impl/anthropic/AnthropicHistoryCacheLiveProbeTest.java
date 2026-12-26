@@ -103,9 +103,7 @@ class AnthropicHistoryCacheLiveProbeTest {
       try {
         ProbeTransport transport = new ProbeTransport(client, scheduler);
         ProviderDescriptor descriptor = descriptor(base);
-        AnthropicModelProvider provider =
-            new AnthropicModelProvider(
-                transport, descriptor, key, AnthropicEndpoints.resolveMessagesUri(base));
+        AnthropicModelProvider provider = new AnthropicModelProvider(transport, descriptor, key);
         for (boolean old : List.of(false, true)) {
           transport.old = false;
           transport.warm = true;

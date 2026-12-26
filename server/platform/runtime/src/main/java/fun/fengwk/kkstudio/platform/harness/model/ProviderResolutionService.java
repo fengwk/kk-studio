@@ -14,10 +14,8 @@ import java.util.function.Function;
  *
  * <p>实现必须在每次 Model attempt 开始时从 {@code request.model().providerName()} 解码冻结的 owner/provider
  * UUID，并仅按 owner 和 Provider UUID 读取当前 {@code provider} 行；必须确认 Model owner 与 Provider owner 一致，校验当前
- * {@code ProviderType} 等于冻结值，确认有对应的 Harness {@code ProviderFactory} 注册，并冻结一个短生命周期 Provider adapter
- * 资源。 endpoint、credential、timeout 与 Resource URL 保持 attempt-time live。有效 request 按当前 factory
- * capability 重新派生 {@code ProviderCacheControl}；adapter 只在 Provider I/O executor 上、持久 deadline
- * 封顶传输超时之后创建 SDK 绑定的 {@link ModelProvider}。
+ * {@code ProviderType} 等于冻结值。每次尝试使用当前端点、凭据和超时配置，沿用规划期冻结的缓存策略。在持久 deadline 封顶传输超时之后创建 {@link
+ * ModelProvider}。
  */
 public interface ProviderResolutionService {
 

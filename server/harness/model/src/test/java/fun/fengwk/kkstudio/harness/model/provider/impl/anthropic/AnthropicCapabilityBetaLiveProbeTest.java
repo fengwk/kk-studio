@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderSystemToolAdditionBloc
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -124,9 +125,9 @@ class AnthropicCapabilityBetaLiveProbeTest {
     try {
       // 付费路径完全走生产 provider：同一份编码请求、同一套 header 与流式解析。
       ModelProvider provider =
-          new AnthropicProviderAdapter(
-                  new HttpSseTransport(new JdkHttpRequestSender(client), scheduler), key)
-              .create(descriptor);
+          new SseModelProviderFactory(
+                  new HttpSseTransport(new JdkHttpRequestSender(client), scheduler))
+              .create(descriptor, key);
       provider.stream(
           request(),
           new ProviderStreamHandler() {

@@ -26,7 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** OpenAI Chat Completions 流式模型提供商实现。 */
-final class OpenAiChatModelProvider implements ModelProvider {
+public final class OpenAiChatModelProvider implements ModelProvider {
 
   private static final String AUTHORIZATION_HEADER = "Authorization";
   private static final String CHUNK_EVENT_TYPE = "chat.completion.chunk";
@@ -41,12 +41,12 @@ final class OpenAiChatModelProvider implements ModelProvider {
   private final URI chatUri;
   private final OpenAiChatRequestEncoder encoder;
 
-  OpenAiChatModelProvider(
-      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey, URI chatUri) {
+  public OpenAiChatModelProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;
-    this.chatUri = Objects.requireNonNull(chatUri, "chatUri");
+    this.chatUri = OpenAiChatEndpoints.resolveChatCompletionsUri(descriptor.endpoint());
     this.encoder = new OpenAiChatRequestEncoder();
   }
 
@@ -110,11 +110,6 @@ final class OpenAiChatModelProvider implements ModelProvider {
         },
         accumulator::finish,
         OpenAiChatErrorMapper::mapTransportException);
-  }
-
-  @Override
-  public String toString() {
-    return "OpenAiChatModelProvider[]";
   }
 
   /**

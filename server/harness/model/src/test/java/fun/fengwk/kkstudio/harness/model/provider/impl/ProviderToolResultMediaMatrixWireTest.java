@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAudioBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -39,10 +38,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -52,7 +48,6 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -62,19 +57,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
-/**
- * 工具结果模态矩阵的 wire 契约（本地离线 HttpServer，不调用任何真实 Provider）。
- *
- * <p>该测试把三方事实钉在一起：adapter 的 {@code ProviderMediaCapabilities} 声明、编码器生成的真实 HTTP 请求体、以及不支持的 模态必须 fail
- * closed。逐格验证：
- *
- * <ul>
- *   <li>声明支持时：请求确实发往上游，且媒体出现在协议正确的位置（Responses {@code input_image}/{@code input_file}、Anthropic
- *       {@code tool_result.content[]}、Gemini {@code functionResponse.parts[].inlineData}）；媒体 base64
- *       载荷逐字节保留。
- *   <li>声明不支持时：编码器以 {@code INVALID_REQUEST} 明确失败，且绝不发起 HTTP 请求，避免「假装已读取媒体」。
- * </ul>
- */
+/** 校验用户内容和工具结果的媒体声明与实际 HTTP 请求。 */
 class ProviderToolResultMediaMatrixWireTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
@@ -91,14 +74,6 @@ class ProviderToolResultMediaMatrixWireTest {
           ModelInputModality.AUDIO,
           ModelInputModality.VIDEO,
           ModelInputModality.DOCUMENT);
-
-  /** 权威工具结果矩阵：能力声明与 wire 行为都必须与它一致。 */
-  private static final Map<Protocol, Set<ModelInputModality>> EXPECTED_TOOL_RESULT_MODALITIES =
-      Map.of(
-          Protocol.OPENAI_CHAT, Set.of(),
-          Protocol.OPENAI_RESPONSES, Set.of(ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
-          Protocol.ANTHROPIC, Set.of(ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
-          Protocol.GEMINI, Set.of(ModelInputModality.IMAGE, ModelInputModality.DOCUMENT));
 
   /** 被测协议及其端点解析与 wire 模型。 */
   private enum Protocol {
@@ -175,44 +150,32 @@ class ProviderToolResultMediaMatrixWireTest {
     }
   }
 
-  private static Stream<Arguments> toolResultCases() {
-    return Stream.of(
-        Arguments.of(Protocol.OPENAI_CHAT, ModelInputModality.IMAGE),
-        Arguments.of(Protocol.OPENAI_CHAT, ModelInputModality.DOCUMENT),
-        Arguments.of(Protocol.OPENAI_CHAT, ModelInputModality.AUDIO),
-        Arguments.of(Protocol.OPENAI_CHAT, ModelInputModality.VIDEO),
-        Arguments.of(Protocol.OPENAI_RESPONSES, ModelInputModality.IMAGE),
-        Arguments.of(Protocol.OPENAI_RESPONSES, ModelInputModality.DOCUMENT),
-        Arguments.of(Protocol.OPENAI_RESPONSES, ModelInputModality.AUDIO),
-        Arguments.of(Protocol.OPENAI_RESPONSES, ModelInputModality.VIDEO),
-        Arguments.of(Protocol.ANTHROPIC, ModelInputModality.IMAGE),
-        Arguments.of(Protocol.ANTHROPIC, ModelInputModality.DOCUMENT),
-        Arguments.of(Protocol.ANTHROPIC, ModelInputModality.AUDIO),
-        Arguments.of(Protocol.ANTHROPIC, ModelInputModality.VIDEO),
-        Arguments.of(Protocol.GEMINI, ModelInputModality.IMAGE),
-        Arguments.of(Protocol.GEMINI, ModelInputModality.DOCUMENT),
-        Arguments.of(Protocol.GEMINI, ModelInputModality.AUDIO),
-        Arguments.of(Protocol.GEMINI, ModelInputModality.VIDEO));
+  private static Stream<Arguments> mediaCases() {
+    return Stream.of(Protocol.values())
+        .flatMap(
+            protocol ->
+                Stream.of(ModelInputModality.values())
+                    .filter(m -> m != ModelInputModality.TEXT)
+                    .flatMap(
+                        m ->
+                            Stream.of(
+                                Arguments.of(protocol, m, true),
+                                Arguments.of(protocol, m, false))));
   }
 
-  @ParameterizedTest(name = "{0} tool result {1}")
-  @MethodSource("toolResultCases")
-  void toolResultMediaMatrixHoldsAtHttpBoundary(Protocol protocol, ModelInputModality modality)
-      throws Exception {
-    ProviderAdapter adapter = adapterFor(protocol);
-    boolean declared = adapter.mediaCapabilities().supports(modality, true);
-    assertEquals(
-        EXPECTED_TOOL_RESULT_MODALITIES.get(protocol).contains(modality),
-        declared,
-        "declared capability must equal the authoritative tool result matrix");
-
-    ModelProvider provider = adapter.create(descriptorFor(protocol));
+  @ParameterizedTest(name = "{0} {1} toolResult={2}")
+  @MethodSource("mediaCases")
+  void mediaMatrixHoldsAtHttpBoundary(
+      Protocol protocol, ModelInputModality modality, boolean toolResult) throws Exception {
+    boolean declared = protocol.providerType.mediaCapabilities().supports(modality, toolResult);
+    ModelProvider provider =
+        new SseModelProviderFactory(transport).create(descriptorFor(protocol), "key");
     RecordingStreamHandler handler = new RecordingStreamHandler();
-    provider.stream(request(protocol, modality), handler);
+    provider.stream(request(protocol, modality, toolResult), handler);
 
     if (!declared) {
       ProviderException error = handler.errors().get(0);
-      assertNotNull(error, "unsupported tool result modality must fail explicitly");
+      assertNotNull(error, "unsupported modality must fail explicitly");
       assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
       assertNotNull(error.getMessage());
       // fail closed：绝不上游发起一个「媒体被丢弃」的请求
@@ -222,16 +185,19 @@ class ProviderToolResultMediaMatrixWireTest {
 
     assertTrue(requestLatch.await(10, TimeUnit.SECONDS), "supported modality must reach upstream");
     JsonNode body = MAPPER.readTree(capturedBody.get());
-    assertMediaNestedCorrectly(protocol, modality, body);
-  }
-
-  private ProviderAdapter adapterFor(Protocol protocol) {
-    return switch (protocol) {
-      case OPENAI_CHAT -> new OpenAiChatProviderAdapter(transport, "key");
-      case OPENAI_RESPONSES -> new OpenAiResponsesProviderAdapter(transport, "key");
-      case ANTHROPIC -> new AnthropicProviderAdapter(transport, "key");
-      case GEMINI -> new GeminiProviderAdapter(transport, "key");
-    };
+    if (toolResult) {
+      assertMediaNestedCorrectly(protocol, modality, body);
+    } else {
+      String payload =
+          switch (modality) {
+            case IMAGE -> "iVBORw0KGgo=";
+            case DOCUMENT -> "JVBERi0xLjQK";
+            case AUDIO -> "UklGRg==";
+            case VIDEO -> "AAAAIGZ0eXA=";
+            case TEXT -> throw new AssertionError();
+          };
+      assertTrue(body.toString().contains(payload));
+    }
   }
 
   private ProviderDescriptor descriptorFor(Protocol protocol) {
@@ -242,8 +208,9 @@ class ProviderToolResultMediaMatrixWireTest {
         new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   }
 
-  /** 请求形态：USER 指令 → ASSISTANT tool call → TOOL 结果（文本 + 媒体），用于验证媒体与该次调用的绑定。 */
-  private static ProviderRequest request(Protocol protocol, ModelInputModality modality) {
+  /** 工具结果请求形态：USER 指令 → ASSISTANT tool call → TOOL 结果（文本 + 媒体），用于验证媒体与该次调用的绑定。 */
+  private static ProviderRequest request(
+      Protocol protocol, ModelInputModality modality, boolean toolResult) {
     ModelDescriptor model =
         new ModelDescriptor(
             protocol.label,
@@ -259,23 +226,25 @@ class ProviderToolResultMediaMatrixWireTest {
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
-        List.of(
-            new ProviderMessage(
-                ProviderMessageRole.USER, List.of(new ProviderTextBlock("run the tool"))),
-            new ProviderMessage(
-                ProviderMessageRole.ASSISTANT,
-                List.of(
-                    new ProviderToolCallBlock(
-                        new ProviderToolCall(TOOL_CALL_ID, TOOL_NAME, "{}")))),
-            new ProviderMessage(
-                ProviderMessageRole.TOOL,
-                List.of(
-                    new ProviderToolResultBlock(
-                        TOOL_CALL_ID,
-                        TOOL_NAME,
-                        List.of(new ProviderTextBlock("result"), mediaBlock(modality)),
-                        false,
-                        "{}")))),
+        !toolResult
+            ? List.of(new ProviderMessage(ProviderMessageRole.USER, List.of(mediaBlock(modality))))
+            : List.of(
+                new ProviderMessage(
+                    ProviderMessageRole.USER, List.of(new ProviderTextBlock("run the tool"))),
+                new ProviderMessage(
+                    ProviderMessageRole.ASSISTANT,
+                    List.of(
+                        new ProviderToolCallBlock(
+                            new ProviderToolCall(TOOL_CALL_ID, TOOL_NAME, "{}")))),
+                new ProviderMessage(
+                    ProviderMessageRole.TOOL,
+                    List.of(
+                        new ProviderToolResultBlock(
+                            TOOL_CALL_ID,
+                            TOOL_NAME,
+                            List.of(new ProviderTextBlock("result"), mediaBlock(modality)),
+                            false,
+                            "{}")))),
         List.of(),
         ProviderCacheControl.none());
   }

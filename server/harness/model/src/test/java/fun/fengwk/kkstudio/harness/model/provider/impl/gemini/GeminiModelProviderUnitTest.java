@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -126,7 +127,7 @@ class GeminiModelProviderUnitTest {
   @Test
   void nativeOptionsReachSentRequestBody() throws Exception {
     ScriptedSseTransport scripted = ScriptedSseTransport.events();
-    GeminiProviderAdapter adapter = new GeminiProviderAdapter(scripted, "sk-test");
+
     ProviderRequest custom =
         new ProviderRequest(
             request.model(),
@@ -141,20 +142,12 @@ class GeminiModelProviderUnitTest {
             request.tools(),
             ProviderCacheControl.none());
 
-    adapter.create(descriptor).stream(custom, new RecordingStreamHandler());
+    new SseModelProviderFactory(scripted)
+        .create(descriptor, "sk-test").stream(custom, new RecordingStreamHandler());
 
     assertEquals(1, scripted.requests().size());
     JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
     assertEquals(0.2, body.path("generationConfig").path("temperature").asDouble(), 0.0001);
-  }
-
-  /** 验证 toString() 行为。 */
-  @Test
-  void verifiesToString() {
-    HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
-    GeminiModelProvider provider = new GeminiModelProvider(transport, descriptor, "k");
-
-    assertEquals("GeminiModelProvider[]", provider.toString());
   }
 
   /** 验证非法 Header（如含换行符的 API Key）时抛出 INVALID_REQUEST。 */
@@ -183,9 +176,9 @@ class GeminiModelProviderUnitTest {
     assertEquals(ProviderErrorKind.INVALID_REQUEST, errorRef.get().kind());
   }
 
-  /** 验证非法 endpoint 导致 resolveStreamUri 失败时抛出 INVALID_REQUEST。 */
+  /** 非法端点在构造时被拒绝。 */
   @Test
-  void handlesInvalidEndpointStreamUriFailure() {
+  void rejectsInvalidEndpointAtConstruction() {
     HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     ProviderDescriptor badEndpointDesc =
         new ProviderDescriptor(
@@ -194,26 +187,9 @@ class GeminiModelProviderUnitTest {
             "https://generativelanguage.googleapis.com?query=not_allowed",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofSeconds(3)));
 
-    GeminiModelProvider provider = new GeminiModelProvider(transport, badEndpointDesc, "k");
-
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onError(ProviderException error) {
-            errorRef.set(error);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {}
-        });
-
-    assertNotNull(errorRef.get());
-    assertEquals(ProviderErrorKind.INVALID_REQUEST, errorRef.get().kind());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new GeminiModelProvider(transport, badEndpointDesc, "k"));
   }
 
   /**

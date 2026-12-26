@@ -14,7 +14,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Predicate;
 
 /**
- * 协议适配器测试用的传输替身：不发网络请求，在调用线程上按序把脚本中的 SSE 事件交给适配器（适配器返回 false 时停止），随后按脚本正常结束或抛出给定的 {@link
+ * 协议实现测试用的传输替身：不发网络请求，在调用线程上按序把脚本中的 SSE 事件交给协议实现（协议实现返回 false 时停止），随后按脚本正常结束或抛出给定的 {@link
  * TransportException}，与真实阻塞传输器的交付契约一致。
  */
 public final class ScriptedSseTransport extends HttpSseTransport {
@@ -77,7 +77,7 @@ public final class ScriptedSseTransport extends HttpSseTransport {
     return requests;
   }
 
-  /** 实际交付给适配器的事件数：适配器提前停止时小于脚本长度。 */
+  /** 实际交付给协议实现的事件数：协议实现提前停止时小于脚本长度。 */
   public int delivered() {
     return delivered;
   }

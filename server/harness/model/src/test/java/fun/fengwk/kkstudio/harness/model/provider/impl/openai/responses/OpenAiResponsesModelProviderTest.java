@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -70,7 +71,7 @@ class OpenAiResponsesModelProviderTest {
     void execute(HttpRequest request, Frames frames) throws Exception;
   }
 
-  /** 在调用线程上逐帧驱动适配器：onEvent 交付一帧，onFailure 以传输失败结束，onComplete 无动作（返回即流结束）。 */
+  /** 在调用线程上逐帧驱动协议实现：onEvent 交付一帧，onFailure 以传输失败结束，onComplete 无动作（返回即流结束）。 */
   private record Frames(Predicate<ServerSentEvent> sink) {
     void onEvent(ServerSentEvent event) {
       sink.test(event);
@@ -199,8 +200,7 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void nativeOptionsAndCacheKeyReachSentRequestBody() throws Exception {
     ScriptedSseTransport scripted = ScriptedSseTransport.events();
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(scripted, "sk-test");
+
     String cacheKey = "00000000-0000-0000-0000-000000000001";
     ProviderDescriptor descriptor = createDescriptor();
     ProviderRequest base = createRequest();
@@ -218,7 +218,7 @@ class OpenAiResponsesModelProviderTest {
             base.tools(),
             ProviderCacheControl.session(PromptCacheRetention.SHORT, cacheKey));
 
-    adapter.create(descriptor).stream(request, new RecordingStreamHandler());
+    createProvider(scripted, descriptor, "sk-test").stream(request, new RecordingStreamHandler());
 
     assertEquals(1, scripted.requests().size());
     JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
@@ -229,12 +229,12 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void test_authenticatedRequestAssembly() {
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(
-            stubTransport((req, cb) -> capturedRequest.set(req)), "sk-valid-key");
-    assertEquals(ProviderType.OPENAI_RESPONSES, adapter.providerType());
 
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider =
+        createProvider(
+            stubTransport((req, cb) -> capturedRequest.set(req)),
+            createDescriptor(),
+            "sk-valid-key");
     provider.stream(createRequest(), new RecordingHandler());
     HttpRequest req = capturedRequest.get();
     assertNotNull(req);
@@ -262,10 +262,9 @@ class OpenAiResponsesModelProviderTest {
             base.tools(),
             ProviderCacheControl.session(PromptCacheRetention.SHORT, sessionId));
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(
-            stubTransport((req, cb) -> capturedRequest.set(req)), null);
-    adapter.create(createDescriptor()).stream(request, new RecordingHandler());
+
+    createProvider(stubTransport((req, cb) -> capturedRequest.set(req)), createDescriptor(), null)
+        .stream(request, new RecordingHandler());
 
     HttpRequest req = capturedRequest.get();
     assertNotNull(req);
@@ -300,10 +299,9 @@ class OpenAiResponsesModelProviderTest {
             base.tools(),
             ProviderCacheControl.session(PromptCacheRetention.LONG, "long-session"));
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(
-            stubTransport((req, cb) -> capturedRequest.set(req)), null);
-    adapter.create(createDescriptor()).stream(request, new RecordingHandler());
+
+    createProvider(stubTransport((req, cb) -> capturedRequest.set(req)), createDescriptor(), null)
+        .stream(request, new RecordingHandler());
 
     HttpRequest req = capturedRequest.get();
     assertNotNull(req);
@@ -322,9 +320,12 @@ class OpenAiResponsesModelProviderTest {
             createDescriptor().modelCallTimeoutPolicy());
     AtomicReference<HttpRequest> proxyRequest = new AtomicReference<>();
     RecordingHandler proxyHandler = new RecordingHandler();
-    new OpenAiResponsesProviderAdapter(
-            stubTransport((proxyHttpRequest, cb) -> proxyRequest.set(proxyHttpRequest)), null)
-        .create(proxyDescriptor).stream(request, proxyHandler);
+
+    createProvider(
+        stubTransport((proxyHttpRequest, cb) -> proxyRequest.set(proxyHttpRequest)),
+        proxyDescriptor,
+        null)
+        .stream(request, proxyHandler);
     assertNull(proxyRequest.get());
     assertEquals(ProviderErrorKind.INVALID_REQUEST, proxyHandler.error.kind());
   }
@@ -333,10 +334,10 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void test_anonymousRequestAssembly() {
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(
-            stubTransport((req, cb) -> capturedRequest.set(req)), "   ");
-    ModelProvider provider = adapter.create(createDescriptor());
+
+    ModelProvider provider =
+        createProvider(
+            stubTransport((req, cb) -> capturedRequest.set(req)), createDescriptor(), "   ");
 
     provider.stream(createRequest(), new RecordingHandler());
 
@@ -364,8 +365,7 @@ class OpenAiResponsesModelProviderTest {
               cb.onComplete();
             });
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -401,8 +401,7 @@ class OpenAiResponsesModelProviderTest {
               cb.onComplete();
             });
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -438,8 +437,7 @@ class OpenAiResponsesModelProviderTest {
     HttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent("response.failed", failed)));
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -476,10 +474,10 @@ class OpenAiResponsesModelProviderTest {
                         "{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}"));
                 cb.onComplete();
               });
-      OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
+
       RecordingHandler handler = new RecordingHandler();
 
-      adapter.create(createDescriptor()).stream(createRequest(), handler);
+      createProvider(transport, createDescriptor(), "key").stream(createRequest(), handler);
 
       assertEquals(List.of("protocol:error", "error"), handler.callbackOrder);
       assertEquals(1, handler.protocolEvents.size());
@@ -513,8 +511,7 @@ class OpenAiResponsesModelProviderTest {
     HttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent(null, "this-is-not-valid-json")));
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -533,8 +530,7 @@ class OpenAiResponsesModelProviderTest {
                 cb.onFailure(
                     new TransportException(TransportErrorKind.TIMEOUT, "connect timed out")));
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -543,63 +539,26 @@ class OpenAiResponsesModelProviderTest {
     assertEquals(ProviderErrorKind.TRANSIENT, handler.error.kind());
   }
 
-  /** 验证 adapter 元数据及流关闭等生命周期路径。 */
+  /** 验证流关闭等生命周期路径。 */
   @Test
-  void test_adapterMetadataAndLifecycleBranches() {
+  void test_streamLifecycleBranches() {
     HttpSseTransport transport =
         stubTransport(
             (req, cb) -> {
               cb.onComplete();
             });
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    assertEquals(ProviderType.OPENAI_RESPONSES, adapter.providerType());
-
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     assertNotNull(provider);
     provider.stream(createRequest(), new RecordingHandler());
-  }
-
-  /** 验证 Adapter.toString() 输出格式。 */
-  @Test
-  void test_providerToString() {
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> {}), "key");
-    ProviderDescriptor desc = createDescriptor();
-    ModelProvider provider = adapter.create(desc);
-
-    assertNotNull(provider);
-    assertTrue(provider instanceof OpenAiResponsesModelProvider);
-    assertEquals(
-        "OpenAiResponsesProviderAdapter[providerType=OPENAI_RESPONSES]", adapter.toString());
-  }
-
-  /** 验证 Adapter 的 null 边界校验及非匹配 ProviderType 拒绝。 */
-  @Test
-  void test_adapterBoundaries() {
-    HttpSseTransport transport = stubTransport((req, cb) -> {});
-
-    // 1. 构造器 transport 为空抛出 NullPointerException
-    assertThrows(NullPointerException.class, () -> new OpenAiResponsesProviderAdapter(null, "key"));
-
-    // descriptor 为空或 ProviderType 不匹配时抛出异常
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    assertThrows(NullPointerException.class, () -> adapter.create(null));
-    ProviderDescriptor anthropicDesc =
-        new ProviderDescriptor(
-            "anthropic",
-            ProviderType.ANTHROPIC,
-            "https://api.anthropic.com",
-            new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
-    assertThrows(IllegalArgumentException.class, () -> adapter.create(anthropicDesc));
   }
 
   /** 验证 ModelProvider.stream 方法对 request 与 handler 的 null 参数边界校验。 */
   @Test
   void test_streamNullArgumentBoundaries() {
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> {}), "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+
+    ModelProvider provider =
+        createProvider(stubTransport((req, cb) -> {}), createDescriptor(), "key");
 
     assertThrows(NullPointerException.class, () -> provider.stream(null, new RecordingHandler()));
     assertThrows(NullPointerException.class, () -> provider.stream(createRequest(), null));
@@ -608,9 +567,9 @@ class OpenAiResponsesModelProviderTest {
   /** 验证请求编码失败（如工具 schema 非法）时，错误安全路由至 handler.onError 而不抛出未捕获异常。 */
   @Test
   void test_encoderFailureRoutedToHandler() {
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> {}), "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+
+    ModelProvider provider =
+        createProvider(stubTransport((req, cb) -> {}), createDescriptor(), "key");
 
     ModelVariant invalidVariant =
         new ModelVariant("invalid-variant", null, PromptCacheRetention.NONE, null);
@@ -637,9 +596,9 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void test_maliciousHeaderRejection() {
     String sensitiveMaliciousKey = "sk-secret-key\r\nInjected-Header: malicious";
-    OpenAiResponsesProviderAdapter adapter =
-        new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> {}), sensitiveMaliciousKey);
-    ModelProvider provider = adapter.create(createDescriptor());
+
+    ModelProvider provider =
+        createProvider(stubTransport((req, cb) -> {}), createDescriptor(), sensitiveMaliciousKey);
 
     RecordingHandler handler = new RecordingHandler();
     provider.stream(createRequest(), handler);
@@ -655,8 +614,7 @@ class OpenAiResponsesModelProviderTest {
     HttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent(null, "this-is-not-valid-json")));
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -677,8 +635,7 @@ class OpenAiResponsesModelProviderTest {
               cb.onComplete();
             });
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(transport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -695,8 +652,7 @@ class OpenAiResponsesModelProviderTest {
               throw new TransportException(TransportErrorKind.IO, "synchronous io failed");
             });
 
-    OpenAiResponsesProviderAdapter adapter = new OpenAiResponsesProviderAdapter(ioTransport, "key");
-    ModelProvider provider = adapter.create(createDescriptor());
+    ModelProvider provider = createProvider(ioTransport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
@@ -711,9 +667,7 @@ class OpenAiResponsesModelProviderTest {
               throw new TransportException(TransportErrorKind.CANCELLED, "cancelled");
             });
 
-    OpenAiResponsesProviderAdapter cancelledAdapter =
-        new OpenAiResponsesProviderAdapter(cancelledTransport, "key");
-    ModelProvider cancelledProvider = cancelledAdapter.create(createDescriptor());
+    ModelProvider cancelledProvider = createProvider(cancelledTransport, createDescriptor(), "key");
     RecordingHandler cancelledHandler = new RecordingHandler();
 
     cancelledProvider.stream(createRequest(), cancelledHandler);
@@ -725,13 +679,13 @@ class OpenAiResponsesModelProviderTest {
   void test_unclassifiedTransportExceptionPropagates() {
     IllegalStateException crash = new IllegalStateException("fatal crash");
     ModelProvider provider =
-        new OpenAiResponsesProviderAdapter(
-                stubTransport(
-                    (req, frames) -> {
-                      throw crash;
-                    }),
-                "key")
-            .create(createDescriptor());
+        createProvider(
+            stubTransport(
+                (req, frames) -> {
+                  throw crash;
+                }),
+            createDescriptor(),
+            "key");
 
     assertSame(
         crash,
@@ -744,17 +698,17 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void test_handlerFailureIsTerminalAndPropagates() {
     ModelProvider provider =
-        new OpenAiResponsesProviderAdapter(
-                stubTransport(
-                    (req, frames) -> {
-                      frames.onEvent(
-                          new ServerSentEvent(
-                              "response.output_text.delta",
-                              "{\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}"));
-                      frames.onFailure(new TransportException(TransportErrorKind.IO, "late"));
-                    }),
-                "key")
-            .create(createDescriptor());
+        createProvider(
+            stubTransport(
+                (req, frames) -> {
+                  frames.onEvent(
+                      new ServerSentEvent(
+                          "response.output_text.delta",
+                          "{\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}"));
+                  frames.onFailure(new TransportException(TransportErrorKind.IO, "late"));
+                }),
+            createDescriptor(),
+            "key");
     AtomicReference<Integer> errors = new AtomicReference<>(0);
 
     assertThrows(
@@ -777,5 +731,10 @@ class OpenAiResponsesModelProviderTest {
                   }
                 }));
     assertEquals(0, errors.get());
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

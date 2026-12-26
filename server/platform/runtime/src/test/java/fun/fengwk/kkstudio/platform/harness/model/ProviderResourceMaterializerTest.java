@@ -52,7 +52,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Provider attempt 的 Resource 物化契约：只有用户普通内容与 TOOL 结果内容中的、model 与 adapter 同时支持的媒体才内联为
+ * Provider attempt 的 Resource 物化契约：只有用户普通内容与 TOOL 结果内容中的、model 与协议同时支持的媒体才内联为
  * Base64；其余一律确定性文本回退，且任何路径都不产生 URL、不读取未授权内容。
  *
  * <p>测试意图涵盖：四类媒体块与模态/能力交集、DOCUMENT 仅 PDF、SYSTEM/ASSISTANT 与非支持媒体类型的免读取回退、缺失或转 DELETING 的 Blob
@@ -63,6 +63,8 @@ import java.util.UUID;
  * 显式失败而不是退回原图。
  */
 class ProviderResourceMaterializerTest {
+  private static final ProviderMediaCapabilities NO_MEDIA =
+      new ProviderMediaCapabilities(Set.of(), Set.of());
 
   private static final UUID BLOB_ID = new UUID(0L, 1L);
   private static final UUID OTHER_BLOB_ID = new UUID(0L, 2L);
@@ -292,6 +294,26 @@ class ProviderResourceMaterializerTest {
     assertTrue(userError.getMessage().contains("user messages"), userError.getMessage());
   }
 
+  @Test
+  void userImageWithoutCapabilityFailsBeforeReadingContent() {
+    StorageBlobManager blobManager = mock(StorageBlobManager.class);
+    StorageBlobContentService contentService = mock(StorageBlobContentService.class);
+    when(blobManager.getBlob(BLOB_ID)).thenReturn(activeBlob("image/png", BYTES.length));
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                materializer(blobManager, contentService)
+                    .materialize(
+                        List.of(
+                            new ProviderMessage(ProviderMessageRole.USER, List.of(IMAGE_RESOURCE))),
+                        Set.of(ModelInputModality.IMAGE),
+                        NO_MEDIA));
+    assertTrue(error.getMessage().contains("cannot be sent"), error.getMessage());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
+    verify(blobManager, never()).presignOriginalUrl(any());
+  }
+
   /** 意图：工具结果图片在两个位置都不可用时显式失败，而不是被静默降级成文本描述。 */
   @Test
   void toolResultMediaWithoutAnyLegalPositionFailsExplicitly() {
@@ -309,7 +331,7 @@ class ProviderResourceMaterializerTest {
                     .materialize(
                         List.of(new ProviderMessage(ProviderMessageRole.TOOL, List.of(toolResult))),
                         Set.of(ModelInputModality.IMAGE),
-                        ProviderMediaCapabilities.NONE));
+                        NO_MEDIA));
     assertTrue(
         error.getMessage().contains("neither user messages nor tool results"), error.getMessage());
     verify(contentService, never()).readBlobContent(any(), anyLong(), any());
@@ -342,7 +364,7 @@ class ProviderResourceMaterializerTest {
                         List.of(
                             new ProviderMessage(ProviderMessageRole.USER, List.of(IMAGE_RESOURCE))),
                         Set.of(ModelInputModality.IMAGE),
-                        ProviderMediaCapabilities.NONE));
+                        NO_MEDIA));
 
     assertTrue(error.getMessage().contains("scan.png"), error.getMessage());
     assertTrue(error.getMessage().contains("image/png"), error.getMessage());
@@ -385,7 +407,7 @@ class ProviderResourceMaterializerTest {
             .materialize(
                 List.of(new ProviderMessage(ProviderMessageRole.USER, List.of(IMAGE_RESOURCE))),
                 Set.of(ModelInputModality.AUDIO),
-                ProviderMediaCapabilities.NONE);
+                NO_MEDIA);
 
     ProviderTextBlock fallback =
         assertInstanceOf(ProviderTextBlock.class, materialized.get(0).contents().get(0));
@@ -1186,7 +1208,7 @@ class ProviderResourceMaterializerTest {
             .materialize(
                 List.of(new ProviderMessage(ProviderMessageRole.USER, List.of(original))),
                 Set.of(),
-                ProviderMediaCapabilities.NONE);
+                NO_MEDIA);
 
     assertSame(original, materialized.get(0).contents().get(0));
   }
@@ -1249,7 +1271,7 @@ class ProviderResourceMaterializerTest {
                 .materialize(
                     List.of(new ProviderMessage(ProviderMessageRole.TOOL, List.of(original))),
                     Set.of(),
-                    ProviderMediaCapabilities.NONE)
+                    NO_MEDIA)
                 .get(0)
                 .contents()
                 .get(0));
@@ -1271,8 +1293,7 @@ class ProviderResourceMaterializerTest {
     ProviderMessage assistant =
         new ProviderMessage(ProviderMessageRole.ASSISTANT, List.of(text, thinking));
 
-    ProviderMessage materialized =
-        materialize(List.of(assistant), Set.of(), ProviderMediaCapabilities.NONE).get(0);
+    ProviderMessage materialized = materialize(List.of(assistant), Set.of(), NO_MEDIA).get(0);
 
     assertSame(text, materialized.contents().get(0));
     assertSame(thinking, materialized.contents().get(1));
@@ -1349,12 +1370,10 @@ class ProviderResourceMaterializerTest {
                     defaultReaderLimits(),
                     Ticker.systemTicker(),
                     1L)
-                .materialize(null, Set.of(), ProviderMediaCapabilities.NONE));
+                .materialize(null, Set.of(), NO_MEDIA));
     assertThrows(
         NullPointerException.class,
-        () ->
-            materializer(blobManager, contentService)
-                .materialize(List.of(), null, ProviderMediaCapabilities.NONE));
+        () -> materializer(blobManager, contentService).materialize(List.of(), null, NO_MEDIA));
     assertThrows(
         NullPointerException.class,
         () -> materializer(blobManager, contentService).materialize(List.of(), Set.of(), null));

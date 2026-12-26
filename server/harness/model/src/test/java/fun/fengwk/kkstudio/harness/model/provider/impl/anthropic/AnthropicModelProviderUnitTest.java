@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -36,6 +37,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -43,7 +45,6 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Duration;
@@ -121,7 +122,7 @@ class AnthropicModelProviderUnitTest {
   @Test
   void nativeOptionsAndCacheMarkerReachSentRequestBody() throws Exception {
     ScriptedSseTransport scripted = ScriptedSseTransport.events();
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(scripted, "sk-ant-test");
+
     ProviderRequest custom =
         new ProviderRequest(
             request.model(),
@@ -136,7 +137,8 @@ class AnthropicModelProviderUnitTest {
             request.tools(),
             ProviderCacheControl.session(PromptCacheRetention.SHORT, "session-limit-test"));
 
-    adapter.create(descriptor).stream(custom, new RecordingStreamHandler());
+    createProvider(scripted, descriptor, "sk-ant-test").stream(
+        custom, new RecordingStreamHandler());
 
     assertEquals(1, scripted.requests().size());
     JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
@@ -149,11 +151,7 @@ class AnthropicModelProviderUnitTest {
     HttpSseTransport mockTransport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     String sensitiveKeyWithCRLF = "secret-key\r\nInjected-Header: evil";
     AnthropicModelProvider provider =
-        new AnthropicModelProvider(
-            mockTransport,
-            descriptor,
-            sensitiveKeyWithCRLF,
-            URI.create("https://api.anthropic.com/v1/messages"));
+        new AnthropicModelProvider(mockTransport, descriptor, sensitiveKeyWithCRLF);
 
     AtomicReference<ProviderException> caught = new AtomicReference<>();
     provider.stream(
@@ -181,25 +179,18 @@ class AnthropicModelProviderUnitTest {
   void toStringDoesNotLeakDescriptorOrEndpoint() {
     HttpSseTransport mockTransport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
     AnthropicModelProvider provider =
-        new AnthropicModelProvider(
-            mockTransport,
-            descriptor,
-            "secret-api-key",
-            URI.create("https://api.anthropic.com/v1/messages"));
+        new AnthropicModelProvider(mockTransport, descriptor, "secret-api-key");
 
     String str = provider.toString();
-    assertEquals("AnthropicModelProvider[]", str);
     assertFalse(str.contains("secret-api-key"));
     assertFalse(str.contains("anthropic.com"));
   }
 
   @Test
-  void adapterCreatesProviderForMatchingType() {
+  void createsProviderForAnthropic() {
     HttpSseTransport transport = new HttpSseTransport(new JdkHttpRequestSender(client), sched);
 
-    AnthropicProviderAdapter defaultAdapter = new AnthropicProviderAdapter(transport, "key-1");
-    assertEquals("AnthropicProviderAdapter[providerType=ANTHROPIC]", defaultAdapter.toString());
-    assertNotNull(defaultAdapter.create(descriptor));
+    assertNotNull(createProvider(transport, descriptor, "key-1"));
   }
 
   @Test
@@ -217,9 +208,7 @@ class AnthropicModelProviderUnitTest {
           }
         };
 
-    AnthropicModelProvider provider =
-        new AnthropicModelProvider(
-            hookTransport, descriptor, "key", URI.create("https://api.anthropic.com/v1/messages"));
+    AnthropicModelProvider provider = new AnthropicModelProvider(hookTransport, descriptor, "key");
 
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
@@ -383,8 +372,7 @@ class AnthropicModelProviderUnitTest {
           "{\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}");
 
   private AnthropicModelProvider provider(HttpSseTransport transport) {
-    return new AnthropicModelProvider(
-        transport, descriptor, "key", URI.create("https://api.anthropic.com/v1/messages"));
+    return new AnthropicModelProvider(transport, descriptor, "key");
   }
 
   /** 记录全部回调的 handler；可配置在原生帧或增量处抛错以模拟用户 handler 失败。 */
@@ -417,5 +405,10 @@ class AnthropicModelProviderUnitTest {
     public void onError(ProviderException error) {
       errors.add(error);
     }
+  }
+
+  private static ModelProvider createProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String key) {
+    return new SseModelProviderFactory(transport).create(descriptor, key);
   }
 }

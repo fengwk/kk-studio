@@ -28,9 +28,9 @@ import java.util.function.Supplier;
  *
  * <p>{@link ModelGateway.Admitted#run} 在调用线程（Processor 的虚拟线程）上阻塞执行 {@link
  * ModelProvider#stream}，本类不拥有任何线程池或回调桥： 增量同步转交 Runtime sink，分类过的 {@link ProviderException} 连同 kind
- * 以 {@link Failed} 返回；null 的 provider payload 与 adapter 装配错误是确定性 {@code INVALID_REQUEST} 失败；未分类异常（含
- * sink 抛出的异常）或 Provider 在没有终态时返回，以 {@link Unknown} 返回，因为结果无法确认。线程被中断即取消：Provider 关闭连接并无终态返回，此时返回
- * {@code CANCELLED} 失败，调用方通常已 abandon 并忽略它。名额在 {@code run} 返回或 {@code close} 时释放。
+ * 以 {@link Failed} 返回；null 的 provider payload 与协议装配错误是确定性 {@code INVALID_REQUEST} 失败；未分类异常（含 sink
+ * 抛出的异常）或 Provider 在没有终态时返回，以 {@link Unknown} 返回，因为结果无法确认。线程被中断即取消：Provider 关闭连接并无终态返回，此时返回 {@code
+ * CANCELLED} 失败，调用方通常已 abandon 并忽略它。名额在 {@code run} 返回或 {@code close} 时释放。
  *
  * <p>模型定价只参与用量读取时投影；调用准入、请求体观察与 Provider 执行均不计算定价条件。
  */

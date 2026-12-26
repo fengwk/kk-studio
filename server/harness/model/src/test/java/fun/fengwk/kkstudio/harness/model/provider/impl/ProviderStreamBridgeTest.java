@@ -38,8 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * {@link ProviderStreamBridge} 权威生命周期契约测试。
  *
- * <p>四个协议适配器共用同一个桥接器，所以它的 terminal-once 与 handler 回调封口语义只在这里锁定一次；各协议自己的原生事件次序与
- * 端到端取消语义由对应协议包的集成测试覆盖。
+ * <p>四个协议实现共用同一个桥接器，所以它的 terminal-once 与 handler 回调封口语义只在这里锁定一次；各协议自己的原生事件次序与 端到端取消语义由对应协议包的集成测试覆盖。
  */
 class ProviderStreamBridgeTest {
 

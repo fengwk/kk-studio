@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** OpenAI Responses 消息流式模型提供商实现。 */
-final class OpenAiResponsesModelProvider implements ModelProvider {
+public final class OpenAiResponsesModelProvider implements ModelProvider {
 
   private static final String AUTHORIZATION_HEADER = "Authorization";
 
@@ -30,12 +30,12 @@ final class OpenAiResponsesModelProvider implements ModelProvider {
   private final URI responsesUri;
   private final OpenAiResponsesRequestEncoder encoder;
 
-  OpenAiResponsesModelProvider(
-      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey, URI responsesUri) {
+  public OpenAiResponsesModelProvider(
+      HttpSseTransport transport, ProviderDescriptor descriptor, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.apiKey = apiKey;
-    this.responsesUri = Objects.requireNonNull(responsesUri, "responsesUri");
+    this.responsesUri = OpenAiResponsesEndpoints.resolveResponsesUri(descriptor.endpoint());
     this.encoder = new OpenAiResponsesRequestEncoder();
   }
 

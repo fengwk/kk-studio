@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
@@ -11,9 +10,11 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -57,10 +58,6 @@ class AnthropicSecurityTest {
     HttpSseTransport transport =
         new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, sensitiveKey);
-    assertFalse(adapter.toString().contains(sensitiveKey));
-    assertFalse(adapter.toString().contains("sk-ant"));
-
     ProviderDescriptor descriptor =
         new ProviderDescriptor(
             "p1",
@@ -68,7 +65,8 @@ class AnthropicSecurityTest {
             "https://api.anthropic.com/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(5)));
 
-    AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
+    ModelProvider modelProvider =
+        new SseModelProviderFactory(transport).create(descriptor, sensitiveKey);
     assertFalse(modelProvider.toString().contains(sensitiveKey));
     assertFalse(modelProvider.toString().contains("sk-ant"));
 
@@ -79,25 +77,6 @@ class AnthropicSecurityTest {
     assertFalse(encoded.toString().contains("secret"));
     assertFalse(encoded.toString().contains("payload_content"));
     assertTrue(encoded.toString().contains("betaFeatureCount=1"));
-  }
-
-  @Test
-  void rejectsNonAnthropicDescriptor() {
-    httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
-    workerExecutor = Executors.newSingleThreadExecutor();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-    HttpSseTransport transport =
-        new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
-
-    AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "key");
-    ProviderDescriptor openAiDescriptor =
-        new ProviderDescriptor(
-            "p2",
-            ProviderType.OPENAI,
-            "https://api.openai.com/v1",
-            new ModelCallTimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(5)));
-
-    assertThrows(IllegalArgumentException.class, () -> adapter.create(openAiDescriptor));
   }
 
   @Test
