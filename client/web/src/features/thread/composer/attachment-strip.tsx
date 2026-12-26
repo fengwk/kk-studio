@@ -5,21 +5,12 @@ import {
   uploadOccurrence,
   type AttachmentUpload,
 } from '@/features/thread/composer/attachment-uploads'
-import type {
-  ComposerPart,
-  ImageInputTier,
-} from '@/features/thread/composer/composer-parts'
+import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import { useI18n } from '@/shared/i18n'
-import { Select } from '@/shared/ui/controls/Select'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Button } from '@/shared/ui/controls/Button'
 import { AttachmentReferencePreview } from '@/features/thread/composer/AttachmentReferencePreview'
 import './attachment-strip.css'
-
-const IMAGE_TIER_OPTIONS = [
-  { value: '720P', label: '720P' },
-  { value: '1080P', label: '1080P' },
-]
 
 /** 附件注册表：图片/视频展示本地缩略图，其它文件按类型展示通用图标。 */
 export function AttachmentStrip({
@@ -28,22 +19,16 @@ export function AttachmentStrip({
   disabled,
   onRemove,
   onRetry,
-  onTierChange,
 }: {
   uploads: AttachmentUpload[]
   parts: ComposerPart[]
   disabled: boolean
   onRemove: (upload: AttachmentUpload) => void
   onRetry?: (upload: AttachmentUpload) => void
-  onTierChange?: (upload: AttachmentUpload, tier: ImageInputTier) => void
 }) {
   const { t } = useI18n()
-  const tierOptions = [
-    ...IMAGE_TIER_OPTIONS,
-    { value: 'ORIGINAL', label: t('ai.runtime.composer.tierOriginal') },
-  ]
   const visible = uploads.filter((upload) => !upload.detached)
-  // 同名文件按顺序派生展示后缀：身份始终由 uploadId 决定。
+  // 同名文件按顺序派生展示后缀：身份始终由 localId 决定。
   const nameCounts = new Map<string, number>()
   for (const upload of visible) {
     nameCounts.set(upload.filename, (nameCounts.get(upload.filename) ?? 0) + 1)
@@ -68,21 +53,17 @@ export function AttachmentStrip({
         const status =
           upload.status === 'uploading'
             ? `${t('ai.runtime.composer.uploading')} ${progress}%`
-            : upload.status === 'complete_unknown'
-              ? t('ai.runtime.composer.completeUnknown')
-              : upload.status === 'failed'
-                ? upload.temp?.error === 'OFFLINE' ? t('chatSpace.offline')
-                  : ['EXPIRED', 'REMOVED', 'UNAVAILABLE'].includes(upload.temp?.error ?? '')
-                    ? t('ai.runtime.message.resourceUnavailable') : t('ai.runtime.composer.uploadFailed')
-                : formatByteCount(upload.sizeBytes)
-        const isImage = !upload.temp && mediaKindOf(upload.mediaType) === 'image'
+            : upload.status === 'failed'
+              ? upload.error === 'OFFLINE' ? t('chatSpace.offline')
+                : ['EXPIRED', 'REMOVED', 'UNAVAILABLE'].includes(upload.error ?? '')
+                  ? t('ai.runtime.message.resourceUnavailable') : t('ai.runtime.composer.uploadFailed')
+              : formatByteCount(upload.sizeBytes)
         return (
           <div
             key={upload.localId}
             role="listitem"
             data-filename={upload.filename}
             data-media-kind={mediaKindOf(upload.mediaType)}
-            data-image-tier={upload.imageTier}
             className={[
               'attachment-reference',
               `is-${upload.status}`,
@@ -96,40 +77,26 @@ export function AttachmentStrip({
               </span>
               <span className="attachment-reference-status-row">
                 <span className="attachment-reference-status">{status}</span>
-                {(upload.status === 'complete_unknown' || upload.status === 'failed') && onRetry ? (
+                {upload.status === 'failed' && onRetry ? (
                   <Button
                     variant="secondary"
                     className="attachment-reference-retry"
-                    aria-label={t(upload.status === 'failed'
-                      ? 'ai.runtime.composer.retryUpload'
-                      : 'ai.runtime.composer.retryComplete', { name: displayName })}
+                    aria-label={t('ai.runtime.composer.retryUpload', { name: displayName })}
                     disabled={disabled}
                     onClick={() => onRetry(upload)}
                   >
                     <RotateCw size={12} aria-hidden="true" />
                   </Button>
                 ) : null}
-                {isImage && onTierChange && (
-                  <span title={t('ai.runtime.composer.imageTierHelp')}>
-                    <Select
-                      compact
-                      className="attachment-reference-tier-select"
-                      aria-label={t('ai.runtime.composer.imageTier', { name: displayName })}
-                      value={upload.imageTier ?? ''}
-                      placeholder={t('ai.runtime.composer.imageTierLoading')}
-                      disabled={disabled}
-                      options={tierOptions}
-                      onChange={(tier) => onTierChange(upload, tier as ImageInputTier)}
-                    />
-                  </span>
-                )}
               </span>
-              {upload.temp?.route && <span className="attachment-reference-route">
-                {t('ai.runtime.composer.transferRoute', {
-                  route: t(upload.temp.route === 'P2P'
-                    ? 'ai.runtime.composer.transferRouteP2P' : 'ai.runtime.composer.transferRouteRelay'),
-                })}
-              </span>}
+              {upload.route ? (
+                <span className="attachment-reference-route">
+                  {t('ai.runtime.composer.transferRoute', {
+                    route: t(upload.route === 'P2P'
+                      ? 'ai.runtime.composer.transferRouteP2P' : 'ai.runtime.composer.transferRouteRelay'),
+                  })}
+                </span>
+              ) : null}
             </span>
             <IconButton
               className="attachment-reference-remove"

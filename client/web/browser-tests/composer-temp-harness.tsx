@@ -9,15 +9,35 @@ import { ThreadComposer } from '@/features/thread/runtime/thread-panel/ThreadCom
 
 setLocale('en-US')
 
+interface UploadCallRecord {
+  operationId: string
+  filename: string
+  reconcile: boolean
+  aborted: boolean
+}
+
 declare global {
   interface Window {
     completeProgressTempUpload: (() => void) | null
+    tempUploadCalls: UploadCallRecord[]
   }
 }
 
 window.completeProgressTempUpload = null
+window.tempUploadCalls = []
 
-const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress, _signal, _reconcile, onRoute) => {
+const tempUpload: TempAttachmentUpload = async (operationId, file, onProgress, signal, reconcile, onRoute) => {
+  const entry: UploadCallRecord = {
+    operationId,
+    filename: file.name,
+    reconcile,
+    aborted: signal.aborted,
+  }
+  window.tempUploadCalls.push(entry)
+  signal.addEventListener('abort', () => {
+    entry.aborted = true
+  }, { once: true })
+
   if (file.name === 'progress.txt') {
     onProgress(0.42)
     onRoute?.('P2P')
@@ -27,6 +47,11 @@ const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress, 
     return { receiptId: '00000000-0000-0000-0000-000000000001', route: 'P2P' }
   }
   if (file.name === 'offline.txt') {
+    if (reconcile) {
+      onRoute?.('Relay')
+      onProgress(1)
+      return { receiptId: '00000000-0000-0000-0000-000000000003', route: 'Relay' }
+    }
     throw new TempFileError('OFFLINE')
   }
   if (file.name === 'expired.txt') {
@@ -40,19 +65,48 @@ const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress, 
 }
 
 export function ComposerTempHarness() {
-  const [parts, setParts] = useState<ComposerPart[]>([])
+  const [scope, setScope] = useState<'session-a' | 'session-b'>('session-a')
+  const [drafts, setDrafts] = useState<Record<'session-a' | 'session-b', ComposerPart[]>>({
+    'session-a': [],
+    'session-b': [],
+  })
+  const [placementAvailable, setPlacementAvailable] = useState(true)
+  const parts = drafts[scope]
+
+  const setParts = (next: ComposerPart[]) => {
+    setDrafts((current) => ({ ...current, [scope]: next }))
+  }
 
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', padding: 16 }}>
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <button
+          id="switch-session-btn"
+          type="button"
+          onClick={() => setScope((current) => (current === 'session-a' ? 'session-b' : 'session-a'))}
+        >
+          Switch session ({scope})
+        </button>
+        <label>
+          <input
+            id="placement-toggle"
+            type="checkbox"
+            checked={placementAvailable}
+            onChange={(event) => setPlacementAvailable(event.currentTarget.checked)}
+          />
+          Placement available
+        </label>
+      </div>
       <div style={{ flex: 1 }} />
       <ThreadComposer
         parts={parts}
         pending={false}
         disabled={false}
+        scope={scope}
         onPartsChange={setParts}
         onSubmit={() => undefined}
         onCommand={() => undefined}
-        tempUpload={tempUpload}
+        tempUpload={placementAvailable ? tempUpload : null}
       />
     </div>
   )

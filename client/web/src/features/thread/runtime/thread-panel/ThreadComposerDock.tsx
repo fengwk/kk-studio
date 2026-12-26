@@ -11,7 +11,7 @@ import type {
   ThreadComposerControlMenu,
   ThreadComposerSettingsInput,
 } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
-import type { ComposerPart, ImageInputTier } from '@/features/thread/composer/composer-parts'
+import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { AttachmentUpload } from '@/features/thread/composer'
 import { useI18n } from '@/shared/i18n'
 
@@ -42,7 +42,6 @@ export function ThreadComposerDock({
   onFiles,
   onRemoveUpload,
   onRetryUpload,
-  onTierChange,
   onTogglePalette,
   onSend,
   onMenuChange,
@@ -70,7 +69,6 @@ export function ThreadComposerDock({
   onFiles: (files: File[]) => void
   onRemoveUpload: (upload: AttachmentUpload) => void
   onRetryUpload: (upload: AttachmentUpload) => void
-  onTierChange: (upload: AttachmentUpload, tier: ImageInputTier) => void
   onTogglePalette: () => void
   onSend: () => void
   onMenuChange: (menu: ThreadComposerControlMenu, restoreComposerFocus?: boolean) => void
@@ -84,7 +82,6 @@ export function ThreadComposerDock({
         disabled={disabled}
         onRemove={onRemoveUpload}
         onRetry={onRetryUpload}
-        onTierChange={settings?.showImageTiers === false ? undefined : onTierChange}
       />
       <ComposerEditor
         ref={editorApiRef}

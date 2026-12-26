@@ -608,22 +608,24 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
     const localPart = createAttachmentPart('local-1', 'a.png')
-    act(() => result.current.setDraft([createTextPart('hello'), localPart]))
+    const resolvedPart = { ...localPart, tempReceiptId: 'receipt-1' }
+    const textPart = createTextPart('hello')
+    act(() => result.current.setDraft([textPart, localPart]))
     await act(async () => {
-      await result.current.submitMessage()
+      await result.current.submitMessage([textPart, resolvedPart], [textPart, localPart])
     })
 
     await waitFor(() => expect(result.current.actionError).toBeTruthy())
-    // 恢复的是本地草稿（客户端 localId），而不是提交 payload 中的服务端句柄。
+    // 恢复的是本地草稿（客户端 localId），而不是提交 payload 中的 tempReceiptId。
     expect(result.current.draft).toEqual([
       expect.objectContaining({ type: 'text', text: 'hello' }) as Record<string, string>,
-      expect.objectContaining({ type: 'attachment', uploadId: 'local-1', filename: 'a.png' }) as Record<string, string>,
+      expect.objectContaining({ type: 'attachment', localId: 'local-1', filename: 'a.png' }) as Record<string, string>,
     ])
-    // Turn payload preserves content ordering and attachment upload handles.
+    expect((result.current.draft[1] as { tempReceiptId?: unknown }).tempReceiptId).toBeUndefined()
     const turnRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
     expect(turnRequest?.contents).toEqual([
       { type: 'TEXT', text: 'hello' },
-      { type: 'ATTACHMENT', uploadId: 'local-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
     ])
   })
 

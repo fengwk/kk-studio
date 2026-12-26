@@ -90,21 +90,11 @@ test.describe('ComposerEditor real contenteditable regression', () => {
         dimensions,
         mediaType: uploaded.type,
         bytes: Array.from(new Uint8Array(await uploaded.arrayBuffer())),
-        request: window.imageUploadTestResult.request,
       }
     })
     expect(result.dimensions).toEqual({ width: 1000, height: 2000 })
     expect(result.mediaType).toBe('image/jpeg')
     expect(result.bytes).toEqual(jpegDataUrl)
-    expect(result.request).toMatchObject({
-      mediaType: 'image/jpeg',
-      sizeBytes: String(jpegDataUrl.length),
-      originalWidth: 1000,
-      originalHeight: 2000,
-      storedWidth: 1000,
-      storedHeight: 2000,
-    })
-    expect(result.request).not.toHaveProperty('format')
   })
 
   test('真实输入回流 ordered parts，Enter 提交一次并清空草稿', async ({ page }) => {
@@ -246,7 +236,7 @@ test.describe('ComposerEditor real contenteditable regression', () => {
     await expect.poll(() => partsText(page)).toBe('ab tail')
   })
 
-  test('上传失败与 IME 组合并发时保留组合态，组合结束才回滚 pill', async ({ page }) => {
+  test('临时附件上传失败与 IME 组合并发时保留组合态，组合结束后可重试成功', async ({ page }) => {
     const editor = page.locator('.composer-editor')
     const client = await page.context().newCDPSession(page)
     await editor.click()
@@ -267,17 +257,19 @@ test.describe('ComposerEditor real contenteditable regression', () => {
     })
     await expect(editor).toContainText('ceshi')
 
-    // 失败到达：错误提示出现，但组合态 DOM 与 pill 都保持原状。
-    await expect(page.getByRole('alert')).toContainText('failing.bin')
+    // 失败到达：附件条转为失败态，但组合态 DOM 与 pill 保持原状。
+    const item = page.locator('[role="listitem"][data-filename="failing.bin"]')
+    await expect(item).toHaveClass(/is-failed/)
     await expect(editor).toContainText('ceshi')
     await expect(page.locator('.composer-pill')).toHaveCount(1)
-    expect(await partsText(page)).toBe('[attachment]')
 
-    // 组合结束：汉字上屏，失败的 pill 此时才被清理。
+    // 组合结束：汉字上屏，随后点击重试完成上传。
     await client.send('Input.insertText', { text: '测试' })
-    await expect(page.locator('.composer-pill')).toHaveCount(0)
-    await expect.poll(() => partsText(page)).toBe('测试')
-    expect(await editor.textContent()).toBe('测试')
+    await expect.poll(() => partsText(page)).toBe('[attachment]测试')
+    expect(visibleText(await editor.textContent())).toBe('[failing.bin]测试')
+
+    await item.getByRole('button', { name: '重试上传 failing.bin' }).click()
+    await expect(item).toHaveClass(/is-ready/)
   })
 
   test('选区删除跨 pill 后仍保留可编辑边界，可继续输入并提交', async ({ page }) => {

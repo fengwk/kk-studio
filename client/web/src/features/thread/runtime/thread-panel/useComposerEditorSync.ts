@@ -9,7 +9,7 @@ import {
   placeCaretAtEnd,
   renderPartsToEditor,
 } from '@/features/thread/composer/composer-dom'
-import { mergeTextParts, partsKey, type ComposerPart, type ImageInputTier } from '@/features/thread/composer/composer-parts'
+import { mergeTextParts, partsKey, type ComposerPart } from '@/features/thread/composer/composer-parts'
 
 export interface ComposerEditorHandle {
   /**
@@ -20,12 +20,10 @@ export interface ComposerEditorHandle {
   /** 在光标处插入非文本 parts（attachment/resource pill），随后回流草稿。 */
   insertParts: (parts: ComposerPart[]) => void
   /**
-   * 移除引用指定上传句柄的 attachment pill 并强制回流草稿（上传失败的 DOM 回滚）。
+   * 移除引用指定 localId 的 attachment pill 并强制回流草稿。
    * IME 组合期间延后到 compositionend，避免重建组合态 DOM。
    */
-  removeAttachmentPills: (uploadIds: readonly string[]) => void
-  /** 就地更新已渲染 attachment pill 的 imageTier，避免整树重建丢失光标与选区。 */
-  updateAttachmentImageTier: (uploadIds: readonly string[], tier: ImageInputTier) => void
+  removeAttachmentPills: (localIds: readonly string[]) => void
 }
 
 /**
@@ -73,16 +71,16 @@ export function useComposerEditorSync({
     return next
   }
 
-  /** 移除引用指定 uploadId 的 attachment pill；返回是否真的移除了节点。 */
-  function removePills(uploadIds: readonly string[]): boolean {
+  /** 移除引用指定 localId 的 attachment pill；返回是否真的移除了节点。 */
+  function removePills(localIds: readonly string[]): boolean {
     const el = editorRef.current
     if (!el) {
       return false
     }
     let removed = false
-    for (const uploadId of uploadIds) {
+    for (const localId of localIds) {
       const pills = el.querySelectorAll<HTMLElement>(
-        `span[data-part-type="attachment"][data-upload-id="${uploadId}"]`,
+        `span[data-part-type="attachment"][data-local-id="${localId}"]`,
       )
       pills.forEach((pill) => {
         pill.remove()
@@ -105,7 +103,7 @@ export function useComposerEditorSync({
     }
     // parts 状态保持相邻 text 已合并的规范形态；比较/渲染前先规范化，
     // 避免「重建 -> 提取合并 -> 键不一致」的循环。
-    // partsKey 含 attachment 的客户端 uploadId：同名但不同上传会触发重建，
+    // partsKey 含 attachment 的客户端 localId：同名但不同上传会触发重建，
     // 确保 DOM pill 的 partId 永远来自当前 parts（不留过期 partId）。
     const expectedParts = mergeTextParts(parts)
     const expected = partsKey(expectedParts)
@@ -176,31 +174,17 @@ export function useComposerEditorSync({
       insertPillsAtCaret(el, pillParts)
       syncFromDom()
     },
-    removeAttachmentPills: (uploadIds) => {
+    removeAttachmentPills: (localIds) => {
       if (isComposingRef.current) {
-        for (const uploadId of uploadIds) {
-          pendingFailedUploadIdsRef.current.add(uploadId)
+        for (const localId of localIds) {
+          pendingFailedUploadIdsRef.current.add(localId)
         }
         return
       }
       // 上传可能在最新 parts effect 生效前失败；以当前 DOM 强制覆盖受控草稿，
       // 避免旧闭包误判相等后把失败 pill 重新插回。
-      if (removePills(uploadIds)) {
+      if (removePills(localIds)) {
         syncFromDom(true)
-      }
-    },
-    updateAttachmentImageTier: (uploadIds, tier) => {
-      const el = editorRef.current
-      if (!el) {
-        return
-      }
-      for (const uploadId of uploadIds) {
-        const pills = el.querySelectorAll<HTMLElement>(
-          `span[data-part-type="attachment"][data-upload-id="${uploadId}"]`,
-        )
-        pills.forEach((pill) => {
-          pill.dataset.imageTier = tier
-        })
       }
     },
   }))

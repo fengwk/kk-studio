@@ -1,8 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import { expect, vi } from 'vitest'
-import type { ComposerPart, StorageService } from '@/features/thread/composer'
-
-type StorageUploadDTO = Awaited<ReturnType<StorageService['reserveUpload']>>
+import type { ComposerPart } from '@/features/thread/composer'
+import type { TempAttachmentUpload } from '@/platform/app-events/temp-attachments'
+import { TempFileError, type TempFileRoute } from '@/platform/mux/tempFile'
 
 export function draftText(parts: ComposerPart[]): string {
   return parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
@@ -12,77 +12,32 @@ export function fileOf(name: string, type: string, size = 128): File {
   return new File([new Uint8Array(size)], name, { type })
 }
 
-/** 模拟预留、直传和完成的存储契约，失败次数可供测试控制。 */
-export function fakeStorage(overrides: {
-  reserve?: (request: Parameters<StorageService['reserveUpload']>[0]) => Promise<StorageUploadDTO> | StorageUploadDTO
-  failReserveTimes?: number
-  failUploadTimes?: number
-  failCompleteTimes?: number
+/** 模拟临时附件上传契约，失败次数与路由可供测试控制。 */
+export function fakeTempUpload(overrides: {
+  upload?: TempAttachmentUpload
+  failTimes?: number
+  failError?: Error
+  route?: TempFileRoute
 } = {}) {
   let counter = 0
-  let reserveFailures = overrides.failReserveTimes ?? 0
-  let uploadFailures = overrides.failUploadTimes ?? 0
-  let completeFailures = overrides.failCompleteTimes ?? 0
-  const reserveUpload = vi.fn(
-    async (request: Parameters<StorageService['reserveUpload']>[0]): Promise<StorageUploadDTO> => {
-      if (reserveFailures > 0) {
-        reserveFailures -= 1
-        throw new Error('reserve unavailable')
+  let failures = overrides.failTimes ?? 0
+  const tempUpload = vi.fn<TempAttachmentUpload>(
+    async (operationId, file, onProgress, signal, reconcile, onRoute) => {
+      if (overrides.upload) {
+        return await overrides.upload(operationId, file, onProgress, signal, reconcile, onRoute)
+      }
+      if (failures > 0) {
+        failures -= 1
+        throw overrides.failError ?? new TempFileError('OFFLINE')
       }
       counter += 1
-      const id = `up-${counter}`
-      return overrides.reserve
-        ? await overrides.reserve(request)
-        : {
-            type: 'PENDING' as const,
-            id,
-            originalWidth: null,
-            originalHeight: null,
-            storedWidth: null,
-            storedHeight: null,
-            presignedPut: {
-              method: 'PUT' as const,
-              url: `https://s3.test/${id}`,
-              headers: {},
-              expiresAt: 0,
-              mediaType: null,
-              sizeBytes: null,
-            },
-            expiresAt: 0,
-          }
+      const route = overrides.route ?? 'P2P'
+      onRoute?.(route)
+      onProgress(1)
+      return { receiptId: `receipt-${counter}`, route }
     },
   )
-  const completeUpload = vi.fn(async (uploadId: string): Promise<StorageUploadDTO> => {
-    if (completeFailures > 0) {
-      completeFailures -= 1
-      throw new Error('complete failed')
-    }
-    return {
-      type: 'READY',
-      id: uploadId,
-      blobId: `blob-${uploadId}`,
-      originalWidth: null,
-      originalHeight: null,
-      storedWidth: null,
-      storedHeight: null,
-      expiresAt: 0,
-    }
-  })
-  const deleteUpload = vi.fn(async () => undefined)
-  const uploadFile = vi.fn(async () => {
-    if (uploadFailures > 0) {
-      uploadFailures -= 1
-      throw new Error('upload failed')
-    }
-    return undefined
-  })
-  const service = {
-    reserveUpload,
-    completeUpload,
-    deleteUpload,
-    uploadFile,
-  } as unknown as StorageService
-  return { service, reserveUpload, completeUpload, deleteUpload, uploadFile }
+  return { tempUpload }
 }
 
 export function partsSnapshot(): Array<Record<string, unknown>> {
@@ -92,7 +47,7 @@ export function partsSnapshot(): Array<Record<string, unknown>> {
       return { type: 'text', text: part.text }
     }
     if (part.type === 'attachment') {
-      return { type: 'attachment', uploadId: part.uploadId, filename: part.filename }
+      return { type: 'attachment', localId: part.localId, filename: part.filename }
     }
     return { type: 'resource', blobId: part.blobId, name: part.name }
   })

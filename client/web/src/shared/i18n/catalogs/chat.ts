@@ -226,14 +226,6 @@ export const chatCatalog = {
     'en-US': 'P2P',
     'zh-CN': 'P2P',
   },
-  'ai.runtime.composer.completeUnknown': {
-    'en-US': 'Status unknown, retry',
-    'zh-CN': '状态未知，可重试',
-  },
-  'ai.runtime.composer.retryComplete': {
-    'en-US': 'Retry complete {{name}}',
-    'zh-CN': '重试完成 {{name}}',
-  },
   'ai.runtime.composer.retryUpload': {
     'en-US': 'Retry uploading {{name}}',
     'zh-CN': '重试上传 {{name}}',
@@ -269,26 +261,6 @@ export const chatCatalog = {
   'ai.runtime.composer.imageBudgetExceeded': {
     'en-US': 'This message can include up to {{limit}} images. Images beyond the limit will be omitted on send.',
     'zh-CN': '这条消息最多可包含 {{limit}} 张图片。发送时将省略超出的图片。',
-  },
-  'ai.runtime.composer.imageTier': {
-    'en-US': 'Image resolution for {{name}}',
-    'zh-CN': '{{name}} 图片清晰度',
-  },
-  'ai.runtime.composer.imageTierHelp': {
-    'en-US': 'Choose how the server handles this image. Leave unchanged to use the system default.',
-    'zh-CN': '选择服务端处理此图片的清晰度；不作选择时使用系统默认值。',
-  },
-  'ai.runtime.composer.imageTierLoading': {
-    'en-US': 'System default',
-    'zh-CN': '系统默认',
-  },
-  'ai.runtime.composer.tierOriginal': {
-    'en-US': 'Original',
-    'zh-CN': '原图',
-  },
-  'ai.runtime.composer.fileTooLarge': {
-    'en-US': '{{name}} exceeds the {{limit}} upload limit',
-    'zh-CN': '{{name}} 超过 {{limit}} 上传限制',
   },
   'ai.runtime.command.palette': {
     'en-US': 'Command palette',

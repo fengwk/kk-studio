@@ -1,10 +1,8 @@
 import type { Ref } from 'react'
 import type { TempAttachmentUpload } from '@/platform/app-events/temp-attachments'
-import type { StorageService } from '@/features/thread/composer'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import type { ThreadCommand } from '@/features/thread/runtime/thread-panel/thread-commands'
-import type { HashFile } from '@/shared/lib/upload-file'
 
 /** 命令式入口：调用方通过 ref 请求编辑器聚焦（快捷键、命令完成之后）。 */
 export interface ThreadComposerHandle {
@@ -21,7 +19,7 @@ export interface ComposerHistoryMessage {
  * Composer 的输入契约。
  *
  * `parts` 是唯一草稿事实源，全部编辑经 `onPartsChange` 回流（受控组件）；
- * 上传注册表在组件内部，`storageService`/`hashFile` 让宿主导入自己的传输实现。
+ * 上传注册表在组件内部，由 `tempUpload` 传入执行环境临时附件通道。
  */
 export interface ThreadComposerProps {
   parts: ComposerPart[]
@@ -34,9 +32,8 @@ export interface ThreadComposerProps {
   onHistoryPartsChange?: (parts: ComposerPart[]) => void
   /**
    * 提交载荷（payload, localDraft）：
-   * - payload：attachment parts 的 uploadId 已解析为服务端 upload 句柄，
-   *   用于构建 command batch / HTTP 发送；
-   * - localDraft：客户端 localId 的草稿快照（trim 后），用于失败恢复与
+   * - payload：attachment parts 已关联执行环境返回的 tempReceiptId，用于构建提交请求；
+   * - localDraft：仅含客户端 localId 的草稿快照（trim 后），用于失败恢复与
    *   PendingAcceptance——恢复比对只命中本地 id 草稿。
    */
   onSubmit: (payload: ComposerPart[], localDraft: ComposerPart[]) => void
@@ -44,9 +41,7 @@ export interface ThreadComposerProps {
   commands?: ThreadCommand[]
   historicalUserMessages?: readonly (string | ComposerHistoryMessage)[]
   queuedUserMessages?: readonly (string | ComposerHistoryMessage)[]
-  /** 仅显式注入共享存储时启用直传；会话 Composer 不注入。 */
-  storageService?: StorageService
-  hashFile?: HashFile
+  /** 执行环境临时附件上传通道；null 或缺省表示当前没有可用执行环境。 */
   tempUpload?: TempAttachmentUpload | null
   /** 当前交互作用域是否允许全局 Escape 把焦点恢复到此 Composer。 */
   focusOnEscape?: boolean

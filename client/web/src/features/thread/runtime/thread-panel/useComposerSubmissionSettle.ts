@@ -13,11 +13,11 @@ export interface SubmissionSettleOptions {
   parts: ComposerPart[]
   /** 提交在途标记：true -> false 表示上一轮提交结果确定。 */
   pending: boolean
-  /** 上传注册表；settle 与恢复决策按条目 localId/uploadId 匹配。 */
+  /** 上传注册表；settle 与恢复决策按条目 localId 匹配。 */
   uploads: AttachmentUpload[]
   /** 挂起/恢复条目的 detached 标记。 */
   markDetached: (localIds: ReadonlySet<string>, detached: boolean) => void
-  /** 释放上传句柄（调用方确认不再引用后 best-effort DELETE）。 */
+  /** 释放本地上传条目与预览资源。 */
   releaseUpload: (localId: string) => void
 }
 
@@ -64,7 +64,7 @@ export function useComposerSubmissionSettle({
 }: SubmissionSettleOptions): SubmissionSettle {
   // 提交时的本地草稿快照（客户端 localId parts，trim 后）：发送失败恢复（相同
   // partsKey）时重新挂载上传条目；其余任何 parts 变化都视为上一轮提交已 settle
-  // （条目隐藏，等待结果）。与提交 payload（server uploadId）分开保存——恢复
+  // （条目隐藏，等待结果）。与提交 payload（附带 tempReceiptId）分开保存——恢复
   // 比对只可能命中本地草稿。
   const submittedDraftRef = useRef<ComposerPart[] | null>(null)
   const settleTransitionRef = useRef(false)

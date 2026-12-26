@@ -4,6 +4,7 @@
  * composer-parts，避免维护第二套无人使用的转发路径。
  */
 export type { ComposerPart } from '@/features/thread/composer/composer-parts'
+export { loadImageInputSettings } from '@/features/thread/composer/image-input-settings'
 export {
   canSubmitParts,
   partForUpload,
@@ -13,5 +14,3 @@ export {
   type AttachmentUpload,
   type AttachmentUploadError,
 } from '@/features/thread/composer/useAttachmentUploads'
-// 存储面类型经 composer 包中转：portable thread-panel 只允许依赖 composer 契约。
-export type { StorageService } from '@/shared/api/storage-service'

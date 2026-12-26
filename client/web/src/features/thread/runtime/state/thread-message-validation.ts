@@ -44,8 +44,12 @@ export function isBranchDraft(value: unknown): value is BranchDraft {
 export function isComposerPart(value: unknown): value is ComposerPart {
   if (!isRecord(value) || !nonBlank(value.partId)) return false
   if (value.type === 'text') return typeof value.text === 'string'
+  if (value.type === 'attachment') {
+    return nonBlank(value.localId)
+      && typeof value.filename === 'string'
+      && (value.tempReceiptId === undefined || nonBlank(value.tempReceiptId))
+  }
   if (value.imageTier !== undefined && !isImageTier(value.imageTier)) return false
-  if (value.type === 'attachment') return nonBlank(value.uploadId) && typeof value.filename === 'string'
   return value.type === 'resource' && nonBlank(value.blobId) && nonBlank(value.name)
     && (value.preview === undefined || typeof value.preview === 'string')
 }

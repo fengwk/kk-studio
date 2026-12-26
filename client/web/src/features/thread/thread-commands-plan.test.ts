@@ -149,13 +149,13 @@ describe('turn content serialization', () => {
     const result = plan({
       parts: partsOf(
         createTextPart('before'),
-        createAttachmentPart('upload-1', 'a.png'),
+        createAttachmentPart('local-1', 'a.png', 'receipt-1'),
         createTextPart('after'),
       ),
     })
     expect(result.turnRequest.contents).toEqual([
       { type: 'TEXT', text: 'before' },
-      { type: 'ATTACHMENT', uploadId: 'upload-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
       { type: 'TEXT', text: 'after' },
     ])
     expect(result.turnRequest).not.toHaveProperty('content')
@@ -167,20 +167,24 @@ describe('turn content serialization', () => {
       parts: partsOf(
         createTextPart('  '),
         createTextPart('hello\n'),
-        createAttachmentPart('upload-1', 'a.png'),
+        createAttachmentPart('local-1', 'a.png', 'receipt-1'),
         createTextPart('   '),
       ),
     })
     expect(result.turnRequest.contents).toEqual([
       { type: 'TEXT', text: 'hello\n' },
-      { type: 'ATTACHMENT', uploadId: 'upload-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
     ])
   })
 
   it('supports attachment-only messages', () => {
-    const result = plan({ parts: partsOf(createAttachmentPart('upload-9', 'clip.mp4')) })
+    const result = plan({ parts: partsOf(createAttachmentPart('local-9', 'clip.mp4', 'receipt-9')) })
     expect(result.turnRequest.contents).toEqual([
-      { type: 'ATTACHMENT', uploadId: 'upload-9' },
+      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-9' },
     ])
+  })
+
+  it('throws when an attachment part has no temp receipt id', () => {
+    expect(() => plan({ parts: partsOf(createAttachmentPart('local-1', 'a.png')) })).toThrow(/tempReceiptId/)
   })
 })

@@ -11,11 +11,10 @@ import type { AttachmentUpload } from '@/features/thread/composer'
 function upload(localId: string, overrides: Partial<AttachmentUpload> = {}): AttachmentUpload {
   return {
     localId,
-    uploadId: null,
+    receiptId: `receipt-${localId}`,
     filename: `${localId}.txt`,
     mediaType: 'text/plain',
     sizeBytes: 1,
-    sha256: null,
     status: 'ready',
     progress: 1,
     previewUrl: null,
@@ -54,15 +53,14 @@ describe('useComposerSubmissionSettle', () => {
   it('detaches only the uploads referenced by the submitted draft', () => {
     const { result, rerender, markDetached } = renderSettle()
     const uploads = [
-      upload('local-1', { uploadId: 'up-1' }),
+      upload('local-1'),
       upload('local-2'),
-      upload('local-3', { uploadId: 'up-3' }),
+      upload('local-3'),
     ]
     const draft = [
       createTextPart('keep'),
       createAttachmentPart('local-1', 'a.txt'),
-      // 服务端句柄同样命中（提交 payload 恢复比对前的本地快照也可按句柄匹配）。
-      createAttachmentPart('up-3', 'c.txt'),
+      createAttachmentPart('local-3', 'c.txt'),
     ]
 
     act(() => result.current.commit(draft))
@@ -74,7 +72,7 @@ describe('useComposerSubmissionSettle', () => {
   it('detaches submitted uploads while waiting for the send result', () => {
     const { result, rerender, markDetached, releaseUpload } = renderSettle()
     const draft = [createTextPart('hello'), createAttachmentPart('local-1', 'a.txt')]
-    const uploads = [upload('local-1', { uploadId: 'up-1' })]
+    const uploads = [upload('local-1')]
 
     act(() => result.current.commit(draft))
     rerender({ parts: [], pending: false, uploads })
@@ -86,7 +84,7 @@ describe('useComposerSubmissionSettle', () => {
   it('keeps uploads detached while the draft is edited instead of restored', () => {
     const { result, rerender, markDetached, releaseUpload } = renderSettle()
     const draft = [createTextPart('hello'), createAttachmentPart('local-1', 'a.txt')]
-    const uploads = [upload('local-1', { uploadId: 'up-1' })]
+    const uploads = [upload('local-1')]
 
     act(() => result.current.commit(draft))
     rerender({ parts: [], pending: false, uploads })
@@ -99,13 +97,13 @@ describe('useComposerSubmissionSettle', () => {
   it('re-mounts submitted uploads when a failed send restores the local draft', () => {
     const { result, rerender, markDetached, releaseUpload } = renderSettle()
     const draft = [createTextPart('keep'), createAttachmentPart('local-1', 'a.txt')]
-    const uploads = [upload('local-1', { uploadId: 'up-1' })]
+    const uploads = [upload('local-1')]
 
     act(() => result.current.commit(draft))
     rerender({ parts: [], pending: false, uploads })
     expect(markDetached).toHaveBeenLastCalledWith(new Set(['local-1']), true)
 
-    // 失败恢复：parts 回到提交快照 => 上传条目重新挂载（绝不 DELETE）。
+    // 失败恢复：parts 回到提交快照 => 上传条目重新挂载。
     rerender({ parts: draft, pending: false, uploads })
     expect(markDetached).toHaveBeenLastCalledWith(new Set(['local-1']), false)
     expect(releaseUpload).not.toHaveBeenCalled()
@@ -114,7 +112,7 @@ describe('useComposerSubmissionSettle', () => {
   it('releases detached uploads when the pending submission settles successfully', () => {
     const { result, rerender, markDetached, releaseUpload } = renderSettle()
     const draft = [createTextPart('hello'), createAttachmentPart('local-1', 'a.txt')]
-    const detachedUploads = [upload('local-1', { uploadId: 'up-1', detached: true })]
+    const detachedUploads = [upload('local-1', { detached: true })]
 
     act(() => result.current.commit(draft))
     rerender({ parts: [], pending: true, uploads: detachedUploads })
@@ -128,7 +126,7 @@ describe('useComposerSubmissionSettle', () => {
   it('releases leftover detached uploads when a new message is committed', () => {
     const { result, rerender, releaseUpload } = renderSettle()
     const firstDraft = [createAttachmentPart('local-1', 'a.txt')]
-    const leftover = [upload('local-1', { uploadId: 'up-1', detached: true })]
+    const leftover = [upload('local-1', { detached: true })]
 
     act(() => result.current.commit(firstDraft))
     rerender({ parts: [], pending: false, uploads: leftover })
@@ -141,16 +139,15 @@ describe('useComposerSubmissionSettle', () => {
   it('releases only unreferenced non-detached uploads outside a submission cycle', () => {
     const { rerender, markDetached, releaseUpload } = renderSettle()
     const uploads = [
-      upload('keep-referenced', { uploadId: 'up-1' }),
+      upload('keep-referenced'),
       upload('remove-me'),
       upload('keep-detached', { detached: true }),
-      // 已挂起但草稿仍按服务端句柄引用：既不算可回收，也不再重复挂起。
-      upload('keep-detached-referenced', { uploadId: 'up-2', detached: true }),
+      upload('keep-detached-referenced', { detached: true }),
     ]
     rerender({
       parts: [
         createAttachmentPart('keep-referenced', 'a.txt'),
-        createAttachmentPart('up-2', 'b.txt'),
+        createAttachmentPart('keep-detached-referenced', 'b.txt'),
       ],
       pending: false,
       uploads,

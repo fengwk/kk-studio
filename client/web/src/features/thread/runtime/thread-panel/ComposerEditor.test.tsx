@@ -547,14 +547,13 @@ describe('ComposerEditor', () => {
     placeCaretInText(editor, 1)
 
     await act(async () => {
-      apiRef.current?.insertParts([createAttachmentPart('local-1', 'mid.png', '720P')])
+      apiRef.current?.insertParts([createAttachmentPart('local-1', 'mid.png')])
     })
 
     expect(partsSnapshot().map((part) => part.type)).toEqual(['text', 'attachment', 'text'])
     expect(textSnapshot()).toBe('a[attachment]b')
     const pill = editor.querySelector('.composer-pill')
-    expect(pill).toHaveAttribute('data-upload-id', 'local-1')
-    expect(pill).toHaveAttribute('data-image-tier', '720P')
+    expect(pill).toHaveAttribute('data-local-id', 'local-1')
   })
 
   it('rolls back failed upload pills and defers the DOM teardown during composition', async () => {
@@ -654,23 +653,5 @@ describe('ComposerEditor', () => {
     expect(setData).toHaveBeenCalledWith('text/plain', 'ab[a.txt]')
     expect(editor.querySelectorAll('.composer-pill')).toHaveLength(0)
     expect(onPartsChange).toHaveBeenLastCalledWith([])
-  })
-
-  it('patches the image tier of rendered attachment pills without rebuilding the draft', () => {
-    const apiRef = createRef<ComposerEditorHandle>()
-    const onPartsChange = vi.fn()
-    render(
-      <Harness
-        apiRef={apiRef}
-        initialParts={[createAttachmentPart('local-3', 'shot.png', '720P')]}
-        onPartsChange={onPartsChange}
-      />,
-    )
-    const pill = editorOf().querySelector('.composer-pill')
-    expect(pill).toHaveAttribute('data-image-tier', '720P')
-
-    act(() => apiRef.current?.updateAttachmentImageTier(['local-3', 'up-3'], '1080P'))
-    expect(pill).toHaveAttribute('data-image-tier', '1080P')
-    expect(onPartsChange).not.toHaveBeenCalled()
   })
 })

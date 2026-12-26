@@ -37,23 +37,21 @@ export function extractPartsFromEditor(root: HTMLElement): ComposerPart[] {
     }
     if (isPillElement(node)) {
       const partId = node.getAttribute('data-part-id') ?? createPartId()
-      const rawTier = node.getAttribute('data-image-tier')
-      const imageTier = parseImageTier(rawTier)
       if (node.getAttribute('data-part-type') === 'attachment') {
-        const uploadId = node.getAttribute('data-upload-id') ?? ''
+        const localId = node.getAttribute('data-local-id') ?? ''
         const filename = node.getAttribute('data-filename') ?? ''
-        if (!uploadId) {
+        if (!localId) {
           continue
         }
         parts.push({
           type: 'attachment',
           partId,
-          uploadId,
+          localId,
           filename,
-          ...(imageTier ? { imageTier } : {}),
         })
         continue
       }
+      const imageTier = parseImageTier(node.getAttribute('data-image-tier'))
       const blobId = node.getAttribute('data-blob-id') ?? ''
       const name = node.getAttribute('data-name') ?? ''
       if (blobId && name) {
@@ -94,11 +92,8 @@ export function createPillElement(root: HTMLElement, part: PillPart): HTMLSpanEl
   pill.dataset.partId = part.partId
   pill.dataset.partType = part.type
   if (part.type === 'attachment') {
-    pill.dataset.uploadId = part.uploadId
+    pill.dataset.localId = part.localId
     pill.dataset.filename = part.filename
-    if (part.imageTier) {
-      pill.dataset.imageTier = part.imageTier
-    }
     pill.textContent = `[${part.filename}]`
   } else {
     pill.dataset.blobId = part.blobId

@@ -10,19 +10,17 @@ import { createUuid } from '@/shared/lib/uuid'
  * Composer 草稿的 ordered parts 模型。
  *
  * 每个 part 都携带客户端 UUID（partId）；text part 持有纯文本，attachment part
- * 引用共享存储的上传（uploadId），resource part 引用当前 Session 已拥有的 durable
- * blob。typed '@filename' 永远保持为文本，只有文件粘贴/拖放/选择（或显式附件选择）
- * 才会创建 attachment part。
+ * 引用本地临时上传（localId），resource part 引用当前 Session 已拥有的 durable
+ * blob。typed '@filename' 永远保持为文本，只有文件粘贴/拖放/选择才会创建 attachment part。
  */
 export type ComposerPart =
   | { type: 'text'; partId: string; text: string }
   | {
       type: 'attachment'
       partId: string
-      uploadId: string
+      localId: string
       tempReceiptId?: string
       filename: string
-      imageTier?: ImageInputTier
     }
   | {
       type: 'resource'
@@ -42,16 +40,16 @@ export function createTextPart(text: string): ComposerPart {
 }
 
 export function createAttachmentPart(
-  uploadId: string,
+  localId: string,
   filename: string,
-  imageTier?: ImageInputTier,
+  tempReceiptId?: string,
 ): ComposerPart {
   return {
     type: 'attachment',
     partId: createPartId(),
-    uploadId,
+    localId,
     filename,
-    ...(imageTier ? { imageTier } : {}),
+    ...(tempReceiptId ? { tempReceiptId } : {}),
   }
 }
 
@@ -161,7 +159,7 @@ export function partsKey(parts: ComposerPart[]): string {
         return ['t', part.text]
       }
       if (part.type === 'attachment') {
-        return ['a', part.uploadId, part.filename, part.imageTier ?? null, part.partId]
+        return ['a', part.localId, part.filename, part.partId]
       }
       return ['r', part.blobId, part.name, part.preview ?? null, part.imageTier ?? null, part.partId]
     }),
@@ -173,18 +171,19 @@ export function removePartsByIds(parts: ComposerPart[], partIds: ReadonlySet<str
   return parts.filter((part) => !partIds.has(part.partId))
 }
 
-/** 移除引用指定上传（localId 或服务端 upload 句柄）的全部 attachment parts。 */
+/** 移除引用指定上传（localId）的全部 attachment parts。 */
 export function removePartsByUpload(
   parts: ComposerPart[],
-  uploadIds: ReadonlySet<string>,
+  localIds: ReadonlySet<string>,
 ): ComposerPart[] {
   return parts.filter(
-    (part) => part.type !== 'attachment' || !uploadIds.has(part.uploadId),
+    (part) => part.type !== 'attachment' || !localIds.has(part.localId),
   )
 }
 
 /**
- * 序列化为 USER_MESSAGE contents：TEXT / ATTACHMENT / RESOURCE，保持 ordered 语义。
+ * 序列化为 USER_MESSAGE contents：TEXT / TEMP_ATTACHMENT / RESOURCE，保持 ordered 语义。
+ * attachment 必须先由上传注册表补齐 tempReceiptId，缺失视为程序错误直接抛出。
  */
 export function partsToMessageContents(parts: ComposerPart[]): HarnessUserMessageContentDTO[] {
   return parts.map((part) => {
@@ -192,12 +191,10 @@ export function partsToMessageContents(parts: ComposerPart[]): HarnessUserMessag
       return { type: 'TEXT', text: part.text }
     }
     if (part.type === 'attachment') {
-      if (part.tempReceiptId) return { type: 'TEMP_ATTACHMENT', receiptId: part.tempReceiptId }
-      return {
-        type: 'ATTACHMENT',
-        uploadId: part.uploadId,
-        ...(part.imageTier ? { imageTier: part.imageTier } : {}),
+      if (!part.tempReceiptId) {
+        throw new Error(`Attachment part ${part.localId} is missing tempReceiptId`)
       }
+      return { type: 'TEMP_ATTACHMENT', receiptId: part.tempReceiptId }
     }
     return {
       type: 'RESOURCE',

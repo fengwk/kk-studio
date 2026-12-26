@@ -15,9 +15,10 @@ import type { ComposerEditorHandle } from '@/features/thread/runtime/thread-pane
 import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import { ThreadComposerDock } from '@/features/thread/runtime/thread-panel/ThreadComposerDock'
 import { THREAD_COMMANDS } from '@/features/thread/runtime/thread-panel/thread-commands'
-import { slashQueryOf } from '@/features/thread/composer/composer-parts'
+import { slashQueryOf, trimMessageParts } from '@/features/thread/composer/composer-parts'
 import {
   canSubmitParts,
+  loadImageInputSettings,
   partForUpload,
   removePartsForUpload,
   useAttachmentUploads,
@@ -26,14 +27,12 @@ import {
 } from '@/features/thread/composer'
 import {
   countKnownImages,
-  localDraftSnapshot,
   resolveSubmissionPayload,
 } from '@/features/thread/runtime/thread-panel/composer-submission'
 import type {
   ThreadComposerHandle,
   ThreadComposerProps,
 } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
-import { useAttachmentImageTiers } from '@/features/thread/runtime/thread-panel/useAttachmentImageTiers'
 import { useComposerFocus } from '@/features/thread/runtime/thread-panel/useComposerFocus'
 import { useComposerMessageHistory } from '@/features/thread/runtime/thread-panel/useComposerMessageHistory'
 import { useComposerOverlays } from '@/features/thread/runtime/thread-panel/useComposerOverlays'
@@ -56,8 +55,8 @@ export type { ThreadComposerHandle, ThreadComposerProps }
  * `data-part-id`、`data-part-type` 与对应引用字段。只有文件粘贴/拖放/选择会创建
  * attachment pill，typed '@filename' 始终是文本。
  *
- * 上传注册表（strip）由组件内部持有；storageService/hashFile 可注入，使组件不依赖
- * 任何 Thread 身份或 AI 状态。本组件只做编排：焦点、覆盖层、命令表、上传与提交
+ * 上传注册表（strip）由组件内部持有；`tempUpload` 传入执行环境临时附件通道，使组件
+ * 不依赖任何 Thread 身份或 AI 状态。本组件只做编排：焦点、覆盖层、命令表、上传与提交
  * settle 各自在专属 hook 里，dock 与提示条的渲染在同目录的展示组件里。
  */
 export function ThreadComposer({
@@ -75,8 +74,6 @@ export function ThreadComposer({
   commands = THREAD_COMMANDS,
   historicalUserMessages = EMPTY_USER_MESSAGES,
   queuedUserMessages = EMPTY_USER_MESSAGES,
-  storageService,
-  hashFile,
   tempUpload,
   focusOnEscape = false,
   onCommandPaletteVisibilityChange,
@@ -118,12 +115,10 @@ export function ThreadComposer({
     uploads,
     addFiles,
     releaseUpload,
-    retryComplete,
+    retryUpload,
     markDetached,
-    updateImageTier,
-    loadImageInputSettings,
-  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, tempUpload })
-  const imageCount = settings?.showImageTiers === false ? 0 : countKnownImages(parts, uploads)
+  } = useAttachmentUploads({ tempUpload, scope, onError: handleUploadError })
+  const imageCount = settings?.showImageTiers === false ? 0 : countKnownImages(parts)
   const [imageLimit, setImageLimit] = useState<number>()
 
   useEffect(() => {
@@ -142,15 +137,7 @@ export function ThreadComposer({
       }
     })
     return () => { current = false }
-  }, [active, imageCount, loadImageInputSettings])
-
-  const { handleTierChange } = useAttachmentImageTiers({
-    parts,
-    uploads,
-    updateImageTier,
-    changeDraft,
-    editorApiRef,
-  })
+  }, [active, imageCount])
 
   const slashQuery = slashQueryOf(parts)
   const composerCommands = useMemo(() => attachmentsDisabled
@@ -223,11 +210,11 @@ export function ThreadComposer({
       return
     }
     setPlusMenuOpen(false)
-    // 草稿始终引用客户端 localId；提交 payload 在序列化前解析为服务端 upload
-    // 句柄（避免「上传完成异步改写 parts」与用户编辑竞态）。恢复快照必须保存
+    // 草稿始终引用客户端 localId；提交 payload 在序列化前补齐执行环境返回的
+    // tempReceiptId（避免「上传完成异步改写 parts」与用户编辑竞态）。恢复快照必须保存
     // 本地草稿（trim 后），与 payload 分开——恢复比对只命中本地 id 草稿。
     const resolved = resolveSubmissionPayload(parts, uploads)
-    const localDraft = localDraftSnapshot(parts, uploads)
+    const localDraft = trimMessageParts(parts)
     commit(localDraft)
     onSubmit(resolved, localDraft)
   }, [canSend, commit, onSubmit, parts, setPlusMenuOpen, uploads])
@@ -375,8 +362,7 @@ export function ThreadComposer({
         onNavigateHistory={navigateMessageHistory}
         onFiles={addFilesToDraft}
         onRemoveUpload={handleRemoveUpload}
-        onRetryUpload={upload => void retryComplete(upload.localId)}
-        onTierChange={handleTierChange}
+        onRetryUpload={upload => void retryUpload(upload.localId)}
         onTogglePalette={togglePalette}
         onSend={handleSend}
         onMenuChange={changeControlMenu}
