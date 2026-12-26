@@ -1,5 +1,3 @@
-Stop one or more background tasks you started.
+Request cancellation of one or more background jobs owned by the current thread. The reply reports the outcome for each Job ID; acceptance is not confirmation that the job has stopped.
 
-- Pass `ids` with Job IDs from the start confirmation or `job_list`.
-- Stopping a subagent also stops the tasks it started. Other tasks keep running.
-- A cancelled task is recorded but does not resume your work. If a task finished before the request, its original result stands.
+Stopping a subagent also stops its child jobs. A cancelled job does not deliver a separate result to resume work. If a job finished first, its original result still stands.

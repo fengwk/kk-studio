@@ -1,6 +1,6 @@
 {
   "type": "object",
-  "description": "The questionnaire to ask the user: one or more questions whose answers the runtime freezes at acceptance time.",
+  "description": "The questionnaire shown to the user.",
   "properties": {
     "questions": {
       "type": "array",
@@ -11,26 +11,26 @@
         "properties": {
           "question": {
             "type": "string",
-            "description": "The question text shown to the user."
+            "description": "Nonblank question text without leading or trailing whitespace."
           },
           "multiple": {
             "type": "boolean",
-            "description": "true allows more than one answer; omit it or send false for a single choice question."
+            "description": "In multiple-choice mode, the user can select several options and add one free-form answer. Omit or use false for exactly one answer."
           },
           "options": {
             "type": "array",
-            "description": "Optional answer choices; omit when the question has no meaningful choices, because every question also accepts one free-form answer.",
+            "description": "Optional answer choices. Every question already accepts one free-form answer, so no catch-all option is needed.",
             "items": {
               "type": "object",
               "description": "One answer choice of a question.",
               "properties": {
                 "label": {
                   "type": "string",
-                  "description": "The answer label; it must be unique within its question and answers match it verbatim."
+                  "description": "Nonblank answer label without leading or trailing whitespace. Labels are unique within a question and matched verbatim."
                 },
                 "description": {
                   "type": "string",
-                  "description": "Optional elaboration of what the choice means."
+                  "description": "Optional nonblank explanation of the choice without leading or trailing whitespace."
                 },
                 "recommended": {
                   "type": "boolean",
