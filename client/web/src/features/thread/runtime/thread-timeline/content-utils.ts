@@ -1,6 +1,7 @@
 import { translate } from '@/shared/i18n'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { getString, stringifyJson } from '@/shared/lib/value'
+import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
 import type {
   DialogueContent,
   ToolAttachment,
@@ -19,7 +20,12 @@ export function toDialogueContents(
     if (content.type === 'temp_file' && isCanonicalUuid(content.receiptId) && typeof content.name === 'string') {
       return [{ type: 'temp_file', name: content.name, receiptId: content.receiptId }]
     }
-    return []
+    const { imageTier } = content
+    return toResourceAttachment(content).map((attachment) => ({
+      type: 'resource',
+      attachment,
+      ...(isImageTier(imageTier) ? { imageTier } : {}),
+    }))
   })
 }
 

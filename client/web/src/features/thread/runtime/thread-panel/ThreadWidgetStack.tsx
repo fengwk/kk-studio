@@ -1,10 +1,24 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ThreadWorkingStatus } from '@/features/thread/runtime/thread-panel/ThreadWorkingStatus'
-import type { QueuedThreadMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import type {
+  DialogueContent,
+  QueuedThreadMessage,
+} from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
 import { useI18n } from '@/shared/i18n'
+import { ResourceAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/ResourceAttachmentChip'
 import { TempAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
 import '@/features/thread/runtime/thread-panel/thread-widgets.css'
+
+function renderQueuedContent(content: DialogueContent, index: number) {
+  if (content.type === 'text') {
+    return <span key={index}>{content.text}</span>
+  }
+  if (content.type === 'temp_file') {
+    return <TempAttachmentChip key={`${content.receiptId}-${index}`} name={content.name} receiptId={content.receiptId} />
+  }
+  return <ResourceAttachmentChip key={index} attachment={content.attachment} />
+}
 
 /**
  * 对话 transcript 下方的小部件区域。
@@ -64,9 +78,7 @@ export function ThreadWidgetStack({
             <li key={message.idempotencyKey} className="thread-input-queue-item">
               <span className="thread-input-queue-label">{t('ai.runtime.thread.queued')}</span>
               <span className="thread-input-queue-content">
-                {(message.contents ?? [{ type: 'text', text: message.text }]).map((content, index) => content.type === 'text'
-                  ? <span key={index}>{content.text}</span>
-                  : <TempAttachmentChip key={`${content.receiptId}-${index}`} name={content.name} receiptId={content.receiptId} />)}
+                {(message.contents ?? [{ type: 'text', text: message.text }]).map(renderQueuedContent)}
               </span>
             </li>
           ))}
@@ -84,9 +96,7 @@ export function ThreadWidgetStack({
                 {t('ai.runtime.thread.queuedCustomMessage')}
               </span>
               <span className="thread-input-queue-content">
-                {(message.contents ?? [{ type: 'text', text: message.text }]).map((content, index) => content.type === 'text'
-                  ? <span key={index}>{content.text}</span>
-                  : <TempAttachmentChip key={`${content.receiptId}-${index}`} name={content.name} receiptId={content.receiptId} />)}
+                {(message.contents ?? [{ type: 'text', text: message.text }]).map(renderQueuedContent)}
               </span>
             </li>
           ))}

@@ -82,8 +82,8 @@ describe('toResourceAttachment', () => {
         name: '',
       }),
     ).toEqual([])
-    // Content type 由 codec 写为小写 `resource`；大小写不匹配时按未知类型丢弃。
-    expect(toResourceAttachment({ type: 'Resource', blobId: 'blob-1', name: 'x.png' })).toEqual([])
+    // Content type 由 codec 写为小写 `resource`；大写变体不是合法投影，按未知类型丢弃。
+    expect(toResourceAttachment({ type: 'RESOURCE', blobId: 'blob-1', name: 'x.png' })).toEqual([])
     expect(toResourceAttachment({ type: 'unknown', uri: 'https://example.test/x' })).toEqual([])
     expect(toResourceAttachment({ type: 'resource', uri: '' })).toEqual([])
   })

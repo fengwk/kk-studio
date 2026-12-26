@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { UserMessageBlock } from '@/features/thread/runtime/thread-panel/messages/UserMessageBlock'
+import { ResourceBlobUrlContext } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
 
 import { TempAttachmentContext } from './TempAttachmentChip'
 import type { ApplicationEventManager } from '@/platform/app-events/manager'
@@ -11,14 +12,7 @@ import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-c
 import type { MuxStream } from '@/platform/mux/session'
 
 const text = (value: string) => ({ type: 'text' as const, text: value })
-const tempFile = (name: string, receiptId: string) => ({
-  type: 'temp_file' as const,
-  receiptId,
-  name,
-  relativePath: `.kk-studio/temp/a/${name}`,
-})
-const RECEIPT_A = '77777777-7777-4777-8777-777777777771'
-const RECEIPT_B = '77777777-7777-4777-8777-777777777772'
+const image = (name: string) => ({ type: 'resource' as const, blobId: name, name, mediaType: 'image/png' })
 
 function message(contents: Record<string, unknown>[]) {
   const timeline = buildThreadTimeline([{
@@ -40,47 +34,72 @@ function message(contents: Record<string, unknown>[]) {
 describe('UserMessageBlock ordered contents', () => {
   // 从持久消息投影到实际 DOM，确保不是只在组件 mock 中保留顺序。
   it.each([
-    [text('这是啥'), tempFile('a.png', RECEIPT_A), text('老鼠么')],
-    [tempFile('a.png', RECEIPT_A), text('中间'), tempFile('b.png', RECEIPT_B)],
-    [text('前'), tempFile('a.png', RECEIPT_A), tempFile('b.png', RECEIPT_B), text('后')],
-    [tempFile('a.png', RECEIPT_A)],
+    [text('这是啥'), image('a.png'), text('老鼠么')],
+    [image('a.png'), text('中间'), image('b.png')],
+    [text('前'), image('a.png'), image('a.png'), text('后')],
+    [image('a.png')],
     [text('第一行\n第二行'), text('另一段')],
-  ])('preserves content order for %j', (...contents) => {
+  ])('preserves content order for %j', async (...contents) => {
     const projected = message(contents)
-    const events = { requestFileGrant: vi.fn(), maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     const { container, unmount } = render(
-      <TempAttachmentContext.Provider value={{
-        chatSpaceId: 'space',
-        events,
-        archive: vi.fn(),
-        readArchive: async () => null,
-      }}>
+      <ResourceBlobUrlContext.Provider value={async (blobId) => ({
+        original: `https://media.test/${blobId}`,
+        preview: `https://media.test/preview/${blobId}`,
+        mediaType: 'image/png',
+      })}>
         <UserMessageBlock message={projected} />
-      </TempAttachmentContext.Provider>,
+      </ResourceBlobUrlContext.Provider>,
     )
+    const imageCount = contents.filter((content) => content.type === 'resource').length
+    if (imageCount > 0) {
+      expect(await screen.findAllByRole('img')).toHaveLength(imageCount)
+    }
     const section = container.querySelector('.thread-block-user')!
     const actual = [...section.children].map((child) => {
-      const download = child.querySelector('button.resource-attachment-download')
-      return download ? { type: 'temp_file', name: download.textContent } : { type: 'text', text: child.textContent }
+      const img = child.querySelector('img')
+      return img ? { type: 'resource', name: img.alt } : { type: 'text', text: child.textContent }
     })
     expect(actual).toEqual(contents.map((content) =>
-      content.type === 'temp_file'
-        ? { type: 'temp_file', name: content.name }
+      content.type === 'resource'
+        ? { type: 'resource', name: content.name }
         : { type: 'text', text: content.text },
     ))
+    // 图片依然使用缩略图，点击打开原图，不因顺序修复改变资源解析行为。
+    if (imageCount > 0) {
+      const preview = screen.getAllByRole('img')[0]!
+      expect(preview.getAttribute('src')).toContain('/preview/')
+      fireEvent.click(preview.closest('button')!)
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByRole('img').getAttribute('src')).not.toContain('/preview/')
+    }
     unmount()
   })
 
-  // 附件上下文不可用时，错误占位也必须保留在原位置。
-  it('keeps an unavailable temp attachment between text blocks', () => {
-    const { container } = render(
-      <UserMessageBlock message={message([text('前'), tempFile('gone.png', RECEIPT_A), text('后')])} />,
+  it('shows the accepted image and the server omission note from history', async () => {
+    const note = 'Image limit: kept the first 1 images and omitted 1 additional image(s) from this message before saving it to history.'
+    const projected = message([{ ...image('kept.png'), imageTier: '720P' }, text(note)])
+    // 召回到 Composer 时仍可用冻结的档位，不按文件名猜测图片。
+    expect(projected.contents?.[0]).toMatchObject({ type: 'resource', imageTier: '720P' })
+    render(
+      <ResourceBlobUrlContext.Provider value={async () => ({
+        original: 'https://media.test/kept.png', preview: null, mediaType: 'image/png',
+      })}>
+        <UserMessageBlock message={projected} />
+      </ResourceBlobUrlContext.Provider>,
     )
-    expect(screen.getByText('资源不可用')).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'kept.png' })).toBeInTheDocument()
+    expect(screen.getByText(note)).toBeInTheDocument()
+  })
+
+  // 资源无法解析时，错误占位也必须保留在原位置。
+  it('keeps an unavailable resource between text blocks', async () => {
+    const { container } = render(
+      <UserMessageBlock message={message([text('前'), image('gone.png'), text('后')])} />,
+    )
+    await screen.findByText('资源不可用')
     const blocks = container.querySelector('.thread-block-user')!.children
     expect(blocks[0]).toHaveTextContent('前')
-    expect(blocks[1]).toHaveTextContent('gone.png')
-    expect(blocks[1]).toHaveTextContent('资源不可用')
+    expect(blocks[1]).toHaveTextContent('[gone.png]')
     expect(blocks[2]).toHaveTextContent('后')
   })
 

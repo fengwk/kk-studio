@@ -851,7 +851,7 @@ describe('useAgentThreadController', () => {
     expect(secondStopArg?.expectedVersion).toBe('0')
   })
 
-  it('restores cancelled text and temp attachment paths once after an ambiguous Stop retry', async () => {
+  it('restores cancelled text and resources once after an ambiguous Stop retry', async () => {
     vi.mocked(harnessService.stopThread)
       .mockRejectedValueOnce(new Error('response lost'))
       .mockResolvedValueOnce({
@@ -880,10 +880,10 @@ describe('useAgentThreadController', () => {
                   message: {
                     role: 'USER',
                     contents: [{
-                      type: 'temp_file',
-                      receiptId: '77777777-7777-4777-8777-777777777777',
-                      name: 'photo.png',
-                      relativePath: '.kk-studio/temp/e/7/photo.png',
+                      type: 'resource',
+                      blobId: '00000000-0000-0000-0000-000000000001',
+                      name: 'a.txt',
+                      preview: 'p',
                     }],
                   },
                 },
@@ -905,10 +905,14 @@ describe('useAgentThreadController', () => {
       await result.current.stopThread()
     })
     expect(partsToMessageContents(result.current.draft)).toEqual([
+      { type: 'TEXT', text: 'cancelled\n\n' },
       {
-        type: 'TEXT',
-        text: 'cancelled\n\nAttachment path: .kk-studio/temp/e/7/photo.png\n\ncurrent',
+        type: 'RESOURCE',
+        blobId: '00000000-0000-0000-0000-000000000001',
+        name: 'a.txt',
+        preview: 'p',
       },
+      { type: 'TEXT', text: '\n\ncurrent' },
     ])
     expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).toBeNull()
   })

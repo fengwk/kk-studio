@@ -5,6 +5,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
   type ChangeEvent,
 } from 'react'
 import { X } from 'lucide-react'
@@ -17,13 +18,17 @@ import { THREAD_COMMANDS } from '@/features/thread/runtime/thread-panel/thread-c
 import { slashQueryOf, trimMessageParts } from '@/features/thread/composer/composer-parts'
 import {
   canSubmitParts,
+  loadImageInputSettings,
   partForUpload,
   removePartsForUpload,
   useAttachmentUploads,
   type AttachmentUpload,
   type AttachmentUploadError,
 } from '@/features/thread/composer'
-import { resolveSubmissionPayload } from '@/features/thread/runtime/thread-panel/composer-submission'
+import {
+  countKnownImages,
+  resolveSubmissionPayload,
+} from '@/features/thread/runtime/thread-panel/composer-submission'
 import type {
   ThreadComposerHandle,
   ThreadComposerProps,
@@ -45,8 +50,8 @@ export type { ThreadComposerHandle, ThreadComposerProps }
 /**
  * Composer 底层的 ordered Pill 输入区。
  *
- * 原生 contenteditable editor + `contenteditable=false` attachment pill；draft 是
- * ordered {@link ComposerPart}（TEXT/ATTACHMENT），DOM pill 携带
+ * 原生 contenteditable editor + `contenteditable=false` attachment/resource pill；draft 是
+ * ordered {@link ComposerPart}（TEXT/ATTACHMENT/RESOURCE），DOM pill 携带
  * `data-part-id`、`data-part-type` 与对应引用字段。只有文件粘贴/拖放/选择会创建
  * attachment pill，typed '@filename' 始终是文本。
  *
@@ -110,6 +115,26 @@ export function ThreadComposer({
     retryUpload,
     markDetached,
   } = useAttachmentUploads({ tempUpload, scope, onError: handleUploadError })
+  const imageCount = settings?.showImageTiers === false ? 0 : countKnownImages(parts)
+  const [imageLimit, setImageLimit] = useState<number>()
+
+  useEffect(() => {
+    if (!active || imageCount === 0) {
+      return
+    }
+    let current = true
+    void loadImageInputSettings().then(({ maxImagesPerRequest }) => {
+      if (current) {
+        setImageLimit(maxImagesPerRequest)
+      }
+    }, () => {
+      // 无法读取预算时不报估计值；发送后的结果仍由服务端决定。
+      if (current) {
+        setImageLimit(undefined)
+      }
+    })
+    return () => { current = false }
+  }, [active, imageCount])
 
   const slashQuery = slashQueryOf(parts)
   const composerCommands = useMemo(() => attachmentsDisabled
@@ -309,6 +334,11 @@ export function ThreadComposer({
         onActiveIndexChange={setActiveIndex}
         onSelect={selectCommand}
       />
+      {imageCount > 0 && imageLimit !== undefined && imageCount > imageLimit ? (
+        <p className="composer-image-budget" role="status">
+          {t('ai.runtime.composer.imageBudgetExceeded', { limit: imageLimit })}
+        </p>
+      ) : null}
       <ThreadComposerDock
         editorRef={editorRef}
         editorApiRef={editorApiRef}

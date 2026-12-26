@@ -42,11 +42,15 @@ export function fakeTempUpload(overrides: {
 
 export function partsSnapshot(): Array<Record<string, unknown>> {
   const raw = JSON.parse(screen.getByTestId('parts').textContent ?? '[]') as ComposerPart[]
-  return raw.map((part) => (
-    part.type === 'text'
-      ? { type: 'text', text: part.text }
-      : { type: 'attachment', localId: part.localId, filename: part.filename }
-  ))
+  return raw.map((part) => {
+    if (part.type === 'text') {
+      return { type: 'text', text: part.text }
+    }
+    if (part.type === 'attachment') {
+      return { type: 'attachment', localId: part.localId, filename: part.filename }
+    }
+    return { type: 'resource', blobId: part.blobId, name: part.name }
+  })
 }
 
 export async function waitForIdleUploads() {

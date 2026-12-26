@@ -4,6 +4,7 @@ import { draftText } from '@/test-support/composer-fixtures'
 import { createMockIDBFactory, type MockIDBFactory } from '@/test-support/mock-idb'
 import {
   createAttachmentPart,
+  createResourcePart,
   createTextPart,
 } from '@/features/thread/composer/composer-parts'
 import {
@@ -26,6 +27,7 @@ import type {
  * 全部用例使用 test-setup 注入的 Mock IndexedDB（每个用例都是全新 factory，因此连接与写链都是空的）。
  */
 
+const BLOB_ID = '00000000-0000-0000-0000-000000000001'
 const TEMP_RECEIPT_ID = '77777777-7777-4777-8777-777777777777'
 const USER_A = 'u-alice'
 const USER_B = 'u-bob'
@@ -50,6 +52,21 @@ function cancelledUserMessage(sequence: number, text: string): HarnessCancelledI
     type: 'USER_MESSAGE',
     payload: {
       message: { role: 'USER', contents: [{ type: 'text', text }] },
+    },
+  }
+}
+
+/** durable USER 内容的 resource 形态：回填后必须仍可再次发送。 */
+function cancelledUserResource(sequence: number, name: string): HarnessCancelledInputDTO {
+  return {
+    sequence: String(sequence),
+    idempotencyKey: `idempotency-${sequence}`,
+    type: 'USER_MESSAGE',
+    payload: {
+      message: {
+        role: 'USER',
+        contents: [{ type: 'resource', blobId: BLOB_ID, name, preview: 'preview' }],
+      },
     },
   }
 }
@@ -108,11 +125,12 @@ describe('thread draft store', () => {
     expect(await loadThreadDraft(USER_A, threadId)).toBeNull()
 
     const text = createTextPart('hello')
+    const resource = createResourcePart(BLOB_ID, 'report.pdf', 'preview')
     const attachment = createAttachmentPart('upload-1', 'local.png')
-    await saveThreadDraftParts(USER_A, threadId, [text, attachment], [])
+    await saveThreadDraftParts(USER_A, threadId, [text, attachment, resource], [])
 
     const record = await readRecord(threadId)
-    expect(record.parts).toEqual([text])
+    expect(record.parts).toEqual([text, resource])
     expect(record.parts.some((part) => part.type === 'attachment')).toBe(false)
     expect(record.appliedStopRequestIds).toEqual([])
     expect(await loadThreadDraft(USER_B, threadId)).toBeNull()
@@ -160,6 +178,23 @@ describe('thread draft store', () => {
     const record = await readRecord(threadId)
     expect(draftText(record.parts)).toBe('cancelled message\n\ndraft')
     expect(record.appliedStopRequestIds).toEqual(['stop-1'])
+  })
+
+  it('restores durable resource content from a cancelled message as a resource part', async () => {
+    // 测试意图：取消消息携带的 durable resource 回填后仍是可再次发送的 resource part，不降级成文本。
+    const merged = await applyStopReceipt(
+      USER_A,
+      stopReceipt(threadId, 'stop-resource', [cancelledUserResource(1, 'report.pdf')]),
+    )
+
+    expect(merged.parts).toEqual([
+      expect.objectContaining({
+        type: 'resource',
+        blobId: BLOB_ID,
+        name: 'report.pdf',
+        preview: 'preview',
+      }),
+    ])
   })
 
   it('restores temp_file content from a cancelled message as an attachment path line', async () => {

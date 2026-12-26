@@ -1,4 +1,5 @@
 import {
+  createResourcePart,
   createTextPart,
   mergeTextParts,
   type ComposerPart,
@@ -60,20 +61,33 @@ function payloadMessageToParts(message: unknown): ComposerPart[] {
   if (!isRecord(message) || !Array.isArray(message.contents)) {
     return [createTextPart(stableText(message))]
   }
-  const segments = message.contents.map(contentToText).filter((text) => text.length > 0)
-  return segments.length === 0 ? [] : [createTextPart(segments.join('\n'))]
+  const parts: ComposerPart[] = []
+  for (const content of message.contents) {
+    const part = contentToPart(content)
+    if (part == null) {
+      continue
+    }
+    const previous = parts[parts.length - 1]
+    if (part.type === 'text' && previous?.type === 'text') {
+      parts[parts.length - 1] = { ...previous, text: `${previous.text}\n${part.text}` }
+    } else {
+      parts.push(part)
+    }
+  }
+  return parts
 }
 
-function contentToText(content: unknown): string {
+function contentToPart(content: unknown): ComposerPart | null {
   if (!isRecord(content) || typeof content.type !== 'string') {
-    return stableText(content)
+    return createTextPart(stableText(content))
   }
   if (content.type === 'text' || content.type === 'thinking') {
-    return typeof content.text === 'string' ? content.text : stableText(content)
+    const text = typeof content.text === 'string' ? content.text : stableText(content)
+    return text.length > 0 ? createTextPart(text) : null
   }
   if (content.type === 'json' && typeof content.json === 'string') {
     // 契约中 json 内容就是 JSON 原文，直接作为文本回填，不做二次序列化。
-    return content.json
+    return content.json.length > 0 ? createTextPart(content.json) : null
   }
   if (
     content.type === 'temp_file'
@@ -81,10 +95,29 @@ function contentToText(content: unknown): string {
     && content.relativePath.trim()
   ) {
     // 回执已被原消息消费，改为回填执行环境中的相对路径供模型读取。
-    return `Attachment path: ${content.relativePath}`
+    return createTextPart(`Attachment path: ${content.relativePath}`)
+  }
+  if (
+    content.type === 'resource'
+    && typeof content.blobId === 'string'
+    && content.blobId.trim()
+    && typeof content.name === 'string'
+    && content.name.trim()
+    && (content.preview == null || typeof content.preview === 'string')
+    && (content.imageTier == null
+      || content.imageTier === '720P'
+      || content.imageTier === '1080P'
+      || content.imageTier === 'ORIGINAL')
+  ) {
+    return createResourcePart(
+      content.blobId,
+      content.name,
+      typeof content.preview === 'string' ? content.preview : undefined,
+      typeof content.imageTier === 'string' ? content.imageTier : undefined,
+    )
   }
   // USER role 的未知 durable content 不应静默丢失；保留 canonical object 文本供用户检查/编辑。
-  return stableText(content)
+  return createTextPart(stableText(content))
 }
 
 function stableText(value: unknown): string {

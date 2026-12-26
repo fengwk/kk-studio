@@ -109,6 +109,43 @@ describe('extractQueuedCustomMessages', () => {
     expect(result[0]?.sequence).toBe('4')
   })
 
+  it('keeps resource-only and mixed CUSTOM_MESSAGE content in stable order', () => {
+    const blobId = 'blob-stable-1'
+    const result = extractQueuedCustomMessages([
+      createCommand({
+        payload: {
+          message: {
+            role: 'USER',
+            contents: [
+              { type: 'text', text: 'before' },
+              { type: 'resource', blobId, name: 'asset.png', mediaType: 'image/png' },
+              { type: 'text', text: 'after' },
+            ],
+          },
+        },
+      }),
+      createCommand({
+        idempotencyKey: 'resource-only',
+        sequence: '2',
+        payload: {
+          message: {
+            role: 'USER',
+            contents: [{ type: 'resource', blobId, name: 'asset.png', mediaType: 'image/png' }],
+          },
+        },
+      }),
+    ])
+
+    expect(result.map((message) => message.contents)).toEqual([
+      [
+        { type: 'text', text: 'before' },
+        { type: 'resource', attachment: expect.objectContaining({ blobId, name: 'asset.png' }) },
+        { type: 'text', text: 'after' },
+      ],
+      [{ type: 'resource', attachment: expect.objectContaining({ blobId, name: 'asset.png' }) }],
+    ])
+  })
+
   it('忽略空文本或空 contents，不生成空项', () => {
     const commands: HarnessThreadCommandDTO[] = [
       createCommand({

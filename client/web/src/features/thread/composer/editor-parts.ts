@@ -2,6 +2,7 @@ import {
   createPartId,
   partsKey,
   type ComposerPart,
+  type ImageInputTier,
 } from '@/features/thread/composer/composer-parts'
 import {
   ensureCaretSlots,
@@ -10,7 +11,7 @@ import {
   slotLogicalText,
 } from '@/features/thread/composer/caret-space'
 
-/** 从 DOM 提取 ordered parts：text 节点 -> text part，pill span -> attachment part。 */
+/** 从 DOM 提取 ordered parts：text 节点 -> text part，pill span -> attachment/resource part。 */
 export function extractPartsFromEditor(root: HTMLElement): ComposerPart[] {
   const parts: ComposerPart[] = []
   const pushText = (text: string): void => {
@@ -36,20 +37,45 @@ export function extractPartsFromEditor(root: HTMLElement): ComposerPart[] {
     }
     if (isPillElement(node)) {
       const partId = node.getAttribute('data-part-id') ?? createPartId()
-      const localId = node.getAttribute('data-local-id') ?? ''
-      const filename = node.getAttribute('data-filename') ?? ''
-      if (!localId) {
+      if (node.getAttribute('data-part-type') === 'attachment') {
+        const localId = node.getAttribute('data-local-id') ?? ''
+        const filename = node.getAttribute('data-filename') ?? ''
+        if (!localId) {
+          continue
+        }
+        parts.push({
+          type: 'attachment',
+          partId,
+          localId,
+          filename,
+        })
         continue
       }
-      parts.push({
-        type: 'attachment',
-        partId,
-        localId,
-        filename,
-      })
+      const imageTier = parseImageTier(node.getAttribute('data-image-tier'))
+      const blobId = node.getAttribute('data-blob-id') ?? ''
+      const name = node.getAttribute('data-name') ?? ''
+      if (blobId && name) {
+        parts.push({
+          type: 'resource',
+          partId,
+          blobId,
+          name,
+          ...(node.hasAttribute('data-preview')
+            ? { preview: node.getAttribute('data-preview') ?? '' }
+            : {}),
+          ...(imageTier ? { imageTier } : {}),
+        })
+      }
     }
   }
   return parts
+}
+
+function parseImageTier(value: string | null | undefined): ImageInputTier | undefined {
+  if (value === '720P' || value === '1080P' || value === 'ORIGINAL') {
+    return value
+  }
+  return undefined
 }
 
 export function extractPartsKeyFromEditor(root: HTMLElement): string {
@@ -65,9 +91,21 @@ export function createPillElement(root: HTMLElement, part: PillPart): HTMLSpanEl
   pill.contentEditable = 'false'
   pill.dataset.partId = part.partId
   pill.dataset.partType = part.type
-  pill.dataset.localId = part.localId
-  pill.dataset.filename = part.filename
-  pill.textContent = `[${part.filename}]`
+  if (part.type === 'attachment') {
+    pill.dataset.localId = part.localId
+    pill.dataset.filename = part.filename
+    pill.textContent = `[${part.filename}]`
+  } else {
+    pill.dataset.blobId = part.blobId
+    pill.dataset.name = part.name
+    if (part.preview !== undefined) {
+      pill.dataset.preview = part.preview
+    }
+    if (part.imageTier) {
+      pill.dataset.imageTier = part.imageTier
+    }
+    pill.textContent = `[${part.name}]`
+  }
   return pill
 }
 

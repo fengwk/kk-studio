@@ -24,25 +24,29 @@ function cancelledMessage(
 }
 
 describe('cancelled message composer recovery', () => {
-  it('prepends ordered messages with exact boundaries and attachment paths', () => {
+  it('prepends ordered messages with exact boundaries and resubmittable resources', () => {
     const restored = prependCancelledMessages(
       [
         cancelledMessage('1', [{ type: 'text', text: 'first' }]),
         cancelledMessage('2', [{
-          type: 'temp_file',
-          receiptId: '77777777-7777-4777-8777-777777777777',
-          name: 'photo.png',
-          relativePath: '.kk-studio/temp/e/7/photo.png',
+          type: 'resource',
+          blobId: '00000000-0000-0000-0000-000000000001',
+          name: 'a.txt',
+          preview: 'p',
         }]),
       ],
       [createTextPart('current')],
     )
 
     expect(partsToMessageContents(restored)).toEqual([
+      { type: 'TEXT', text: 'first\n\n' },
       {
-        type: 'TEXT',
-        text: 'first\n\nAttachment path: .kk-studio/temp/e/7/photo.png\n\ncurrent',
+        type: 'RESOURCE',
+        blobId: '00000000-0000-0000-0000-000000000001',
+        name: 'a.txt',
+        preview: 'p',
       },
+      { type: 'TEXT', text: '\n\ncurrent' },
     ])
   })
 
@@ -77,6 +81,48 @@ describe('cancelled message composer recovery', () => {
       {
         type: 'TEXT',
         text: 'Attachment path: .kk-studio/temp/e/7/photo.png',
+      },
+    ])
+  })
+
+  it('keeps resource pills independent while joining adjacent text and temp_file paths with newlines', () => {
+    const parts = cancelledInputMessageParts(cancelledMessage('1', [
+      { type: 'text', text: 'look at this' },
+      {
+        type: 'temp_file',
+        receiptId: '77777777-7777-4777-8777-777777777777',
+        name: 'photo.png',
+        relativePath: '.kk-studio/temp/e/7/photo.png',
+      },
+      {
+        type: 'resource',
+        blobId: '00000000-0000-0000-0000-000000000001',
+        name: 'ref.png',
+        imageTier: '720P',
+      },
+      { type: 'text', text: 'also check' },
+      {
+        type: 'temp_file',
+        receiptId: '88888888-8888-4888-8888-888888888888',
+        name: 'log.txt',
+        relativePath: '.kk-studio/temp/e/8/log.txt',
+      },
+    ]))
+
+    expect(partsToMessageContents(parts)).toEqual([
+      {
+        type: 'TEXT',
+        text: 'look at this\nAttachment path: .kk-studio/temp/e/7/photo.png',
+      },
+      {
+        type: 'RESOURCE',
+        blobId: '00000000-0000-0000-0000-000000000001',
+        name: 'ref.png',
+        imageTier: '720P',
+      },
+      {
+        type: 'TEXT',
+        text: 'also check\nAttachment path: .kk-studio/temp/e/8/log.txt',
       },
     ])
   })

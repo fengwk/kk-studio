@@ -1,4 +1,5 @@
 import type { TextDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import { ResourceAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/ResourceAttachmentChip'
 import { TempAttachmentChip } from './TempAttachmentChip'
 import './resource-attachments.css'
 
@@ -6,15 +7,23 @@ import './resource-attachments.css'
 export function UserMessageBlock({ message }: { message: TextDialogueMessage }) {
   return (
     <section className="thread-block thread-block-user">
-      {(message.contents ?? [{ type: 'text', text: message.text }]).map((content, index) =>
-        content.type === 'text' ? (
-          content.text ? <div className="thread-block-body" key={index}>{content.text}</div> : null
-        ) : (
+      {(message.contents ?? [{ type: 'text', text: message.text }]).map((content, index) => {
+        if (content.type === 'text') {
+          return content.text ? <div className="thread-block-body" key={index}>{content.text}</div> : null
+        }
+        if (content.type === 'temp_file') {
+          return (
+            <div className="thread-user-attachments" key={index}>
+              <TempAttachmentChip key={content.receiptId} name={content.name} receiptId={content.receiptId} />
+            </div>
+          )
+        }
+        return (
           <div className="thread-user-attachments" key={index}>
-            <TempAttachmentChip key={content.receiptId} name={content.name} receiptId={content.receiptId} />
+            <ResourceAttachmentChip attachment={content.attachment} />
           </div>
-        ),
-      )}
+        )
+      })}
     </section>
   )
 }

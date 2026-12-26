@@ -12,7 +12,7 @@ import type {
   DialogueMessage,
   QueuedThreadMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { createTextPart } from '@/features/thread/composer/composer-parts'
+import { createResourcePart, createTextPart } from '@/features/thread/composer/composer-parts'
 import '@/features/thread/runtime/panes/root-thread-control-area.css'
 
 /**
@@ -131,11 +131,22 @@ export function RootThreadControlArea({
   )
 }
 
-/** 历史草稿重建：只回填文本内容。 */
+/** 历史草稿重建：文本仍走文本 part，只有具备持久资源 id 的资源才参与回填，跳过一次性临时附件。 */
 function composerParts(contents: DialogueContent[]) {
-  return contents.flatMap((content) => (
-    content.type === 'text' ? [createTextPart(content.text)] : []
-  ))
+  return contents.flatMap((content) => {
+    if (content.type === 'text') {
+      return [createTextPart(content.text)]
+    }
+    if (content.type === 'resource' && content.attachment.blobId) {
+      return [createResourcePart(
+        content.attachment.blobId,
+        content.attachment.name,
+        content.attachment.preview,
+        content.imageTier,
+      )]
+    }
+    return []
+  })
 }
 
 /**

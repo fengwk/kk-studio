@@ -2,11 +2,26 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+
+const imageInput = vi.hoisted(() => ({ maxImagesPerRequest: 20 }))
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>()
+  return {
+    ...actual,
+    request: vi.fn((route: string) => {
+      if (route === 'GET /api/platform/settings/image-input') {
+        return Promise.resolve({ ...imageInput })
+      }
+      return actual.request(route as never, {} as never)
+    }),
+  }
+})
 import {
   ThreadComposer,
 } from '@/features/thread/runtime/thread-panel/ThreadComposer'
 import {
   createAttachmentPart,
+  createResourcePart,
   createTextPart,
   partsToMessageContents,
   slashQueryOf,
@@ -774,6 +789,33 @@ describe('ThreadComposer interactions', () => {
     expect(editor.textContent).toBe('current draft')
     await user.keyboard('{ArrowDown}')
     expect(editor.textContent).toBe('current draft')
+  })
+
+  it('recalls a queued resource-only message and resubmits its stable resource identity', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    const blobId = 'f2000000-0000-4000-8000-000000000001'
+    render(
+      <InteractionComposer
+        queuedUserMessages={[{
+          text: '',
+          parts: [createResourcePart(blobId, 'queued.png')],
+        }]}
+        onSubmit={onSubmit}
+        onCommand={vi.fn()}
+      />,
+    )
+    const editor = screen.getByLabelText('给 AI 发送消息')
+    await user.click(editor)
+    await user.keyboard('{ArrowUp}')
+    expect(editor.querySelector('[data-part-type="resource"]')).not.toBeNull()
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    const submitted = onSubmit.mock.calls[0]?.[0] as ComposerPart[]
+    expect(partsToMessageContents(submitted)).toEqual([
+      { type: 'RESOURCE', blobId, name: 'queued.png' },
+    ])
   })
 
   it('promotes an edited recalled message to the new draft slot', async () => {
@@ -2527,5 +2569,38 @@ describe('ThreadComposer attachment pills', () => {
     ])
     expect(partsSnapshot()[1]?.localId).toBe(localId)
     expect(document.querySelector('.composer-pill')?.getAttribute('data-local-id')).toBe(localId)
+  })
+
+  it('warns at the configured image limit for image resources without counting Temp attachments', async () => {
+    imageInput.maxImagesPerRequest = 1
+    onTestFinished(() => { imageInput.maxImagesPerRequest = 20 })
+    const { tempUpload } = fakeTempUpload()
+    const onSubmit = vi.fn()
+    const firstImage = createResourcePart('00000000-0000-0000-0000-000000000001', 'first.png', undefined, 'ORIGINAL')
+    const secondImage = createResourcePart('00000000-0000-0000-0000-000000000002', 'second.png', undefined, '720P')
+    const { rerender } = render(
+      <Harness tempUpload={tempUpload} onSubmit={onSubmit} initialParts={[firstImage]} settings={MODEL_SETTINGS} />,
+    )
+    const editor = editorOf()
+    const warning = '这条消息最多可包含 1 张图片。发送时将省略超出的图片。'
+    fireEvent.paste(editor, { clipboardData: { files: [fileOf('temp.png', 'image/png')], getData: () => '' } })
+    await waitForIdleUploads()
+    expect(screen.queryByText(warning)).not.toBeInTheDocument()
+
+    rerender(
+      <Harness
+        tempUpload={tempUpload}
+        onSubmit={onSubmit}
+        initialParts={[firstImage, secondImage]}
+        settings={MODEL_SETTINGS}
+      />,
+    )
+    expect(await screen.findByText(warning)).toHaveAttribute('role', 'status')
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    const [payload] = onSubmit.mock.calls[0]!
+    expect(payload).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'resource', name: 'first.png', imageTier: 'ORIGINAL' }),
+      expect.objectContaining({ type: 'resource', name: 'second.png', imageTier: '720P' }),
+    ]))
   })
 })

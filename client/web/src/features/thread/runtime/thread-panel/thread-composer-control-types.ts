@@ -63,6 +63,7 @@ export interface ThreadComposerSettingsInput {
   /** 清除显式覆盖，回到跟随 Agent 默认模型。 */
   onUseAgentDefault?: () => void
   showModel?: boolean
+  showImageTiers?: boolean
   onModelChange: (model: ThreadComposerModelSelection) => void
 }
 

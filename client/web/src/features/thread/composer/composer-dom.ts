@@ -2,7 +2,7 @@
  * contenteditable editor 的最小 DOM parts 契约。
  *
  * Editor 的 DOM 只包含三类节点：纯文本节点（text part）、`contenteditable=false`
- * 的 pill span（attachment part），以及仅存在于 DOM 的 caret slot。
+ * 的 pill span（attachment/resource part），以及仅存在于 DOM 的 caret slot。
  * Pill 携带 `data-part-id`、`data-part-type` 与对应引用字段；caret slot 携带
  * `data-caret-slot`，初始时内部只有一个 U+200B 占位。
  *

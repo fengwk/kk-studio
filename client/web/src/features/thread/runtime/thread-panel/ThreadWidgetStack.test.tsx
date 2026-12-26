@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ThreadWidgetStack } from '@/features/thread/runtime/thread-panel/ThreadWidgetStack'
+import { ResourceBlobUrlContext } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
 import { TempAttachmentContext } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
 import { formatThreadStatusLabel } from '@/features/thread/runtime/thread-panel/thread-status-format'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
@@ -25,6 +26,59 @@ describe('ThreadWidgetStack', () => {
     expect(workingBox).not.toBeNull()
     expect(workingBox?.parentElement?.nextElementSibling).toBe(queueBox)
     expect(workingBox).not.toContainElement(queueBox)
+  })
+
+  it('renders pure and mixed queued resources in their original order', async () => {
+    const blobId = 'f2000000-0000-4000-8000-000000000001'
+    const timeline = buildThreadTimeline(
+      [],
+      [{
+        threadId: 'thread-1',
+        sequence: '1',
+        type: 'USER_MESSAGE',
+        state: 'QUEUED',
+        idempotencyKey: 'input-resource',
+        payload: {
+          message: {
+            role: 'USER',
+            contents: [
+              { type: 'text', text: 'before' },
+              {
+                type: 'resource',
+                blobId,
+                name: 'asset.png',
+                mediaType: 'image/png',
+              },
+              { type: 'text', text: 'after' },
+            ],
+          },
+        },
+        cancelledAt: null,
+        createdAt: 1,
+      }],
+      [],
+    )
+
+    render(
+      <ResourceBlobUrlContext.Provider value={async (id) => ({
+        original: `https://media.test/${id}`,
+        preview: `https://media.test/preview/${id}`,
+        mediaType: 'image/png',
+      })}>
+        <ThreadWidgetStack working={false} queuedMessages={timeline.queuedMessages} />
+      </ResourceBlobUrlContext.Provider>,
+    )
+
+    expect(await screen.findByRole('img', { name: 'asset.png' })).toHaveAttribute(
+      'src',
+      `https://media.test/preview/${blobId}`,
+    )
+    expect(screen.queryByText('资源不可用')).toBeNull()
+    const content = screen.getByText('排队中').closest('li')?.querySelector('.thread-input-queue-content')
+    expect(content?.children).toHaveLength(3)
+    expect(content?.children[0]).toHaveTextContent('before')
+    expect(content?.children[1]?.querySelector('img')).toHaveAttribute('alt', 'asset.png')
+    expect(content?.children[2]).toHaveTextContent('after')
   })
 
   it('renders pure and mixed queued temp attachments in their original order', () => {

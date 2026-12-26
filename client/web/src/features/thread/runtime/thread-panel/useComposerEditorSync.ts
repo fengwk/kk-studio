@@ -17,7 +17,7 @@ export interface ComposerEditorHandle {
    * 供提交/预览前校验 DOM 与受控草稿是否一致。
    */
   syncDraft: () => ComposerPart[] | null
-  /** 在光标处插入非文本 parts（attachment pill），随后回流草稿。 */
+  /** 在光标处插入非文本 parts（attachment/resource pill），随后回流草稿。 */
   insertParts: (parts: ComposerPart[]) => void
 }
 
