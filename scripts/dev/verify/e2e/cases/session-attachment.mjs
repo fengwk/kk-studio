@@ -11,10 +11,11 @@ import {
   requireReadImageResource,
   submitTurn,
   waitForQuiescentAllowingTool,
+  waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { assert, cid, expectHttpError, listResults } from '../lib/http.mjs'
 import { uploadPng } from '../lib/image-attachment.mjs'
-import { cleanupMockCatalog, provisionMockCatalog, sseFrame } from '../lib/mock-catalog.mjs'
+import { cleanupMockCatalog, provisionMockCatalog, requireReadyEnvironment, sseFrame } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -81,11 +82,57 @@ registerCase({
 })
 
 registerCase({
+  id: 'session.attachment_image_model_input',
+  level: 'L1',
+  requires: ['host-mock', 'tools'],
+  title: '无工具 Agent 首轮直接收到用户上传的图片',
+  docs: '上传 TINY_PNG 并作为 ATTACHMENT 发送，验证本机 OpenAI mock 的第一条请求包含原图字节。',
+  async run(ctx) {
+    const environment = await requireReadyEnvironment(ctx)
+    const upload = await uploadPng(ctx)
+    const marker = `attachment-${cid().slice(0, 8)}`
+    const mock = new ImageMock({ marker, finalText: 'Image received.' })
+    const catalog = {}
+    const cleanup = {}
+    let primaryError
+    try {
+      await provisionMockCatalog(ctx, catalog, mock, {
+        name: marker,
+        systemPrompt: 'Confirm receipt of the image.',
+        tools: [],
+        abilities: { inputModalities: ['TEXT', 'IMAGE'] },
+      })
+      cleanup.spaceId = await ctx.createSpace(`e2e-${marker}`)
+      const session = await createChatSpaceSession(ctx, cleanup.spaceId, {
+        environmentId: environment.id,
+        cwd: environment.homeDirectory,
+        agentId: catalog.agent.id,
+        idempotencyKey: cid(),
+        title: 'Uploaded image',
+      })
+      cleanup.sessionId = session.sessionId
+      cleanup.threadId = session.threadId
+      cleanup.turnId = await submitImageTurn(ctx, session.threadId, catalog.agent.id, [
+        { type: 'TEXT', text: marker }, { type: 'ATTACHMENT', uploadId: upload.id },
+      ])
+      await waitForQuiescentThread(ctx, session.threadId)
+      assertModelPng(mock.requests[0])
+    } catch (error) {
+      primaryError = error
+    } finally {
+      const cleanupError = await cleanupMockCatalog(ctx, catalog, cleanup)
+      primaryError ??= cleanupError
+    }
+    if (primaryError) throw primaryError
+  },
+})
+
+registerCase({
   id: 'session.tool_read_image_sign_and_stream',
   level: 'L1',
   requires: ['host-mock', 'tools'],
   title: '模型 read 工具读图后的持有关系、下载签名、预览签名与同源流',
-  docs: '把 TINY_PNG 写入 DAEMON_ENV_ROOT，用本机 OpenAI SSE mock（声明 IMAGE 输入）触发一次 read 读取该图片，按需批准 WAITING_APPROVAL 后从工具结果取得 blobId；验证下载签名逐字节一致、预览签名返回 WebP、同源流返回 PNG，并验证非成员与无持有关系的会话访问三个入口均返回 404 not_found。',
+  docs: '把 TINY_PNG 写入 DAEMON_ENV_ROOT，用本机 OpenAI SSE mock（声明 IMAGE 输入）触发一次 read 读取该图片，按需批准 WAITING_APPROVAL 后从工具结果取得 blobId，验证后续模型请求包含原图字节；验证下载签名逐字节一致、预览签名返回 WebP、同源流返回 PNG，并验证非成员与无持有关系的会话访问三个入口均返回 404 not_found。',
   async run(ctx) {
     const envRoot = process.env.DAEMON_ENV_ROOT
     assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
@@ -96,7 +143,7 @@ registerCase({
 
     const marker = `SESSION-ATTACHMENT-${suffix}`
     const finalText = `E2E_SESSION_ATTACHMENT_READ ${suffix}`
-    const mock = new ReadImageMock({ marker, filePath: fixturePath, finalText })
+    const mock = new ImageMock({ marker, filePath: fixturePath, finalText })
     const catalog = {}
     let spaceId = null
     let held = null
@@ -134,14 +181,7 @@ registerCase({
         contents: null,
       })
       threadId = String(held.threadId)
-      const emptyThread = await getThreadSnapshot(ctx, threadId)
-      const startReceipt = await submitTurn(ctx, threadId, {
-        idempotencyKey: cid(),
-        expectedHeadEntryId: emptyThread.thread.headEntryId,
-        agentId: catalog.agent.id,
-        contents: [{ type: 'TEXT', text: marker }],
-      })
-      activeTurnId = startReceipt.turnId
+      activeTurnId = await submitImageTurn(ctx, threadId, catalog.agent.id, [{ type: 'TEXT', text: marker }])
 
       const finalThread = await waitForQuiescentAllowingTool(ctx, threadId, 'read', {
         timeoutMs: 60_000,
@@ -156,6 +196,7 @@ registerCase({
         `unexpected ASSISTANT_ERROR during image read: ${JSON.stringify(entries)}`,
       )
       const { blobId } = requireReadImageResource(entries)
+      assertModelPng(mock.requests[1], 'call_1')
       const session = `/api/harness/sessions/${held.sessionId}`
 
       await assertSessionPngAccess(ctx, session, blobId, 'read PNG')
@@ -189,6 +230,28 @@ registerCase({
     if (primaryError != null) throw primaryError
   },
 })
+
+async function submitImageTurn(ctx, threadId, agentId, contents) {
+  const { thread } = await getThreadSnapshot(ctx, threadId)
+  const receipt = await submitTurn(ctx, threadId, {
+    idempotencyKey: cid(), expectedHeadEntryId: thread.headEntryId, agentId, contents,
+  })
+  return receipt.turnId
+}
+
+export function assertModelPng(request, toolCallId) {
+  assert(request?.outcome === 'final', 'expected image model request')
+  const { messages } = request.body
+  const after = toolCallId
+    ? messages.findIndex((message) => message.role === 'tool' && message.tool_call_id === toolCallId)
+    : -1
+  if (toolCallId) assert(after >= 0, 'missing read tool result in model request')
+  const url = `data:image/png;base64,${TINY_PNG.toString('base64')}`
+  assert(messages.slice(after + 1).some(({ role, content }) =>
+    role === 'user' && Array.isArray(content)
+      && content.some((part) => part.type === 'image_url' && part.image_url?.url === url),
+  ), 'expected TINY_PNG image_url in model request')
+}
 
 async function assertSessionPngAccess(ctx, session, blobId, sourceLabel) {
   for (const operation of ['download-url', 'preview-url']) {
@@ -236,8 +299,8 @@ async function expectAttachmentNotFound(ctx, session, blobId) {
   })
 }
 
-/** 监听 127.0.0.1 的 OpenAI SSE mock：首轮返回一次 read 工具调用，收到结果后返回终态文本。 */
-class ReadImageMock {
+/** 仅指定文件路径时，首轮返回一次 read 工具调用。 */
+class ImageMock {
   constructor({ marker, filePath, finalText }) {
     this.marker = marker
     this.filePath = filePath
@@ -291,7 +354,7 @@ class ReadImageMock {
       response.end(JSON.stringify({ error: { message: 'expected E2E marker in messages' } }))
       return
     }
-    if (!this.toolCallSent) {
+    if (this.filePath && !this.toolCallSent) {
       this.toolCallSent = true
       record.outcome = 'tool-call'
       this.sendToolCall(response, body, record.index)

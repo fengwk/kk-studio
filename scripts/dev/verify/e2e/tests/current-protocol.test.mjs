@@ -218,12 +218,28 @@ test('only cases creating a session require a READY Environment for the attachme
     ['session.attachment_missing_session', []],
     ['thread.request_summary_missing_thread', []],
     ['session.attachment_sign_and_stream', ['tools']],
+    ['session.attachment_image_model_input', ['host-mock', 'tools']],
     ['session.tool_read_image_sign_and_stream', ['host-mock', 'tools']],
     ['thread.request_summary_contract', ['host-mock', 'tools']],
   ]) {
     const entry = getCase(id)
     assert.equal(entry.level, 'L1')
     assert.deepEqual([...entry.requires], requires)
+  }
+})
+
+test('model image checks reject missing images, paths and different bytes', async () => {
+  const { assertModelPng } = await import('../cases/session-attachment.mjs')
+  for (const content of [
+    'ok',
+    [{ type: 'text', text: '/tmp/tiny.png' }],
+    [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }],
+  ]) {
+    const messages = [{ role: 'user', content }]
+    const request = { outcome: 'final', body: { messages } }
+    assert.throws(() => assertModelPng(request), /expected TINY_PNG image_url/)
+    messages.unshift({ role: 'tool', tool_call_id: 'call_1', content: 'ok' })
+    assert.throws(() => assertModelPng(request, 'call_1'), /expected TINY_PNG image_url/)
   }
 })
 
@@ -340,7 +356,13 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
       const secondSse = await (await fetch(`${createdProvider.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: createdModel.modelId, messages: [{ role: 'user', content: markerText }, { role: 'tool', content: 'ok' }] }),
+        body: JSON.stringify({ model: createdModel.modelId, messages: [
+          { role: 'user', content: markerText },
+          { role: 'tool', tool_call_id: 'call_1', content: 'ok' },
+          { role: 'user', content: [
+            { type: 'image_url', image_url: { url: `data:image/png;base64,${writtenBytes.toString('base64')}` } },
+          ] },
+        ] }),
       })).text()
       mockFinalChunk = JSON.parse(secondSse.split('\n\n')[0].replace(/^data: /, ''))
       return { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId, turnId, commandSequence: '1' } }
