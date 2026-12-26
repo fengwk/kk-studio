@@ -17,7 +17,7 @@ export interface ComposerFocusOptions {
   containerRef: RefObject<HTMLElement | null>
   /** disabled（不可编辑）期间不调度/不恢复焦点；active 恢复会推迟到重新 enabled。 */
   disabled: boolean
-  /** false 时由同一 Composer 区域的 interaction panel 接管；组件保持挂载以保留上传状态。 */
+  /** 停用时保留草稿与上传状态。 */
   active: boolean
   /** 当前交互作用域是否允许全局 Escape 把焦点恢复到此 Composer。 */
   focusOnEscape: boolean
@@ -137,7 +137,7 @@ export function useComposerFocus({
   // 区域内的 focusin / focusout 原生监听（仅负责区域焦点状态检测与防抢焦清理）：
   useEffect(() => {
     const container = containerRef.current
-    if (!container) {
+    if (!active || !container) {
       return
     }
 
@@ -163,7 +163,7 @@ export function useComposerFocus({
         if (!mountedRef.current) {
           return
         }
-        // 面板接管期间保留返回 Composer 的焦点意图。
+        // 停用期间保留返回 Composer 的焦点意图。
         if (!activeRef.current) {
           return
         }
@@ -207,8 +207,7 @@ export function useComposerFocus({
       document.removeEventListener('focus', handleDocumentFocusIn, true)
       document.removeEventListener('focusin', handleDocumentFocusIn, true)
     }
-    // focusTimerRef 是稳定的 ref 对象：列出它不改变重跑时机（仍只在容器变化时重挂监听）。
-  }, [clearFocusTimer, containerRef, focusTimerRef])
+  }, [active, clearFocusTimer, containerRef, focusTimerRef])
 
   // 区域内 React 键盘事件处理器：挂载在 Composer 最外层容器上。
   // React 合成事件自下而上冒泡，子组件（如 Controls 下拉菜单）可优先拦截 Escape。
@@ -256,7 +255,7 @@ export function useComposerFocus({
     wasPendingRef.current = pending
   }, [active, disabled, editorRef, focusComposer, pending, restoreOnActivate])
 
-  // interaction panel 接管（active=false）后清掉焦点恢复请求与定时器；重新
+  // 停用时取消定时器并保留焦点恢复请求；重新
   // active 且可编辑时恢复焦点到编辑器末尾。pending 降沿若遭遇 disabled 暂为 true，
   // 也在 disabled 降为 false 时在此处消费 restoreFocusRef。
   useEffect(() => {

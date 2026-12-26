@@ -252,7 +252,7 @@ describe('useComposerFocus', () => {
     expect(editor).not.toHaveFocus()
   })
 
-  it('restores the ending caret when reactivated after an interaction panel takeover', async () => {
+  it('restores the ending caret when reactivated after being hidden', async () => {
     const { rerender } = render(<Harness />)
     const editor = screen.getByLabelText('给 AI 发送消息')
 
@@ -284,7 +284,7 @@ describe('useComposerFocus', () => {
     await user.click(outside)
     expect(outside).toHaveFocus()
 
-    // pending 完成时 interaction panel 仍在接管：隐藏 editor 不抢焦点，只保留意图。
+    // pending 完成时编辑器仍隐藏，只保留恢复焦点的意图。
     rerender(<Harness pending={false} active={false} />)
     expect(editor).not.toHaveFocus()
     expect(outside).toHaveFocus()
@@ -579,7 +579,7 @@ describe('useComposerFocus', () => {
     }
   })
 
-  // 测试意图：验证当 active 处于 false 期间（例如 interactionPanel 打开），节点失焦不会冲刷 restoreFocus 意图；
+  // 测试意图：验证当 active 处于 false 期间，节点失焦不会冲刷 restoreFocus 意图；
   // 重新切回 active=true 时能够基于最新的 active 状态恢复焦点，不受旧闭包捕获的影响。
   it('preserves restoreFocus when inactive and safely focuses upon reactivation', async () => {
     vi.useFakeTimers()
@@ -588,7 +588,7 @@ describe('useComposerFocus', () => {
       const { rerender } = render(<Harness active onLeaveRegion={onLeaveRegion} />)
       const editor = screen.getByLabelText('给 AI 发送消息')
 
-      // 切换为 inactive（由 interactionPanel 接管）
+      // 切换为 inactive
       rerender(<Harness active={false} onLeaveRegion={onLeaveRegion} />)
 
       // 模拟 inactive 导致的 focusout，relatedTarget 为 null

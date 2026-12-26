@@ -6,7 +6,7 @@ import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread
  *
  * 二者互斥：打开任一都先关另一个。{@link closeOverlay} 供焦点状态机在 Escape 时
  * 调用，并报告是否真的关掉了设置菜单——它是上层覆盖层，处理完 Escape 后外层不应
- * 继续 blur。interaction panel 接管（active=false）时清空设置菜单；slash 命令开始
+ * 继续 blur。停用时清空设置菜单；slash 命令开始
  * 输入时也收起它，让命令表独占覆盖层。
  */
 export function useComposerOverlays({
@@ -29,7 +29,7 @@ export function useComposerOverlays({
     return false
   }, [controlMenu])
 
-  /** 编辑器编辑交互：关闭命令表与底栏设置菜单。 */
+  /** 编辑或失焦时关闭命令表与底栏设置菜单。 */
   const dismissOverlays = useCallback(() => {
     setPlusMenuOpen(false)
     setControlMenu(null)
@@ -37,11 +37,6 @@ export function useComposerOverlays({
 
   /** 只关设置菜单：plus 按钮打开命令表前同步收起它，不依赖外部 mousedown。 */
   const closeControlMenu = useCallback(() => {
-    setControlMenu(null)
-  }, [])
-
-  const handleLeaveRegion = useCallback(() => {
-    setPlusMenuOpen(false)
     setControlMenu(null)
   }, [])
 
@@ -68,6 +63,5 @@ export function useComposerOverlays({
     closeControlMenu,
     closeOverlay,
     dismissOverlays,
-    handleLeaveRegion,
   }
 }

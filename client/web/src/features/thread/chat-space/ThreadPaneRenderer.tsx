@@ -354,7 +354,7 @@ function RootPane({
     }
     if (id === 'tree') focusTree?.()
   }
-  /** 退出 Debug 后把焦点交回 Composer；交互面板接管输入或弹窗打开时 Composer 自行放弃聚焦。 */
+  /** 退出 Debug 后把焦点交回 Composer；归档或弹窗打开时 Composer 自行放弃聚焦。 */
   function closeDebug() {
     views.switchMode('conversation')
     composerRef.current?.focus()
@@ -436,8 +436,7 @@ function RootPane({
                   composerRef,
                   parts: controller.draft,
                   pending: controller.pending,
-                  disabled: archived || composerDisabled,
-                  suspended: archived,
+                  disabled: composerDisabled,
                   sendDisabled: localAgentSendBlocked || (!canAppend && (!canStart || (!settings.selectedAgent && !controller.pendingMessage?.unknownOutcome))),
                   attachmentsDisabled: fileCapabilityUnavailable,
                   attachmentsUnavailableShared: fileCapabilityUnavailable && !isEnvironmentOwner,
