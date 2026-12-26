@@ -67,7 +67,14 @@ class ConfigSyncServiceTest {
 
   private final ConfigSyncService service =
       new ConfigSyncService(
-          snapshotReader, graph, exporter, parser, planner, applier, outboundValidation);
+          snapshotReader,
+          graph,
+          exporter,
+          parser,
+          planner,
+          applier,
+          ConfigSyncFixtures.registry(),
+          outboundValidation);
 
   private ConfigSyncSnapshot richSnapshot() {
     return snapshot(

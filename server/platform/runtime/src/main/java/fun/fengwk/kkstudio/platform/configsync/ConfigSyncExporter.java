@@ -16,9 +16,11 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -115,11 +117,17 @@ public final class ConfigSyncExporter {
     map.put("pluginId", plugin.pluginId());
     Plugin installed = pluginRegistry.find(plugin.pluginId()).orElseThrow();
     String portableValues;
+    Set<URI> destinations;
     try {
       portableValues = installed.configurationSchema().resolveValues(plugin.valuesJson());
+      destinations =
+          installed.outboundDestinations(new PluginConfig(plugin.version(), portableValues));
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(
           "config_sync", "plugins entry is invalid: " + plugin.pluginId());
+    }
+    for (URI destination : destinations) {
+      ConfigSyncOutboundValidation.portableUrl(destination.toString());
     }
     map.put("valuesJson", portableValues);
     return map;

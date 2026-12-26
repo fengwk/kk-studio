@@ -80,7 +80,12 @@ public class ConfigSyncApplier {
     applyAgents(ownerUserId, plan.agents());
     for (var plugin : plan.plugins()) {
       pluginConfigurationService.configure(
-          ownerUserId, plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson());
+          ownerUserId,
+          plugin.pluginId(),
+          plugin.expectedVersion(),
+          plugin.valuesJson(),
+          Map.of(),
+          false);
     }
   }
 

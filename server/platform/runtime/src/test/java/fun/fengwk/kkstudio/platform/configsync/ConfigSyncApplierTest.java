@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -205,7 +206,13 @@ class ConfigSyncApplierTest {
     assertEquals(List.of(skillA), updateCaptor.getValue().getSkillIds());
     assertTrue(updateCaptor.getValue().isUseProjectSkills());
     verify(plugins)
-        .configure(ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}");
+        .configure(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            "portable.plugin",
+            3L,
+            "{\"enabled\":true}",
+            Map.of(),
+            false);
   }
 
   // Single Models lock their existing Provider; Groups need no Provider lookup.
@@ -332,7 +339,8 @@ class ConfigSyncApplierTest {
     verify(modelService, never()).createModel(any(), any());
     verify(agentService, never()).createAgent(any(), any());
     verify(environments, never()).create(any(), any());
-    verify(plugins, never()).configure(any(), anyString(), anyLong(), anyString());
+    verify(plugins, never())
+        .configure(any(), anyString(), anyLong(), anyString(), any(), anyBoolean());
   }
 
   private static ConfigSyncPlan plan(

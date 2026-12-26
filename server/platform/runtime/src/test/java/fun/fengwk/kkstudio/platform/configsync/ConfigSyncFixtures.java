@@ -3,9 +3,11 @@ package fun.fengwk.kkstudio.platform.configsync;
 import static org.mockito.Mockito.mock;
 
 import org.springframework.context.ApplicationEventPublisher;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -43,12 +45,10 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialRefresher;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -59,6 +59,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -290,12 +291,23 @@ final class ConfigSyncFixtures {
 
   static final class LabelPlugin implements Plugin {
 
+    static final String LABEL_FIELD = "label";
+    static final String DESTINATION_FIELD = "serviceTarget";
+
     private static final PluginConfigSchema SCHEMA =
         new PluginConfigSchema(
-            new InputSchema("config", Map.of("label", new StringSchema("label")), Set.of(), false),
-            "{}");
+            new InputSchema(
+                "config",
+                Map.of(
+                    LABEL_FIELD, new StringSchema("label"),
+                    DESTINATION_FIELD, new StringSchema("outbound service URL")),
+                Set.of(),
+                false),
+            "{}",
+            Map.of());
 
     private final String pluginId;
+    private String lastOutboundValuesJson;
 
     LabelPlugin(String pluginId) {
       this.pluginId = pluginId;
@@ -313,7 +325,7 @@ final class ConfigSyncFixtures {
 
     @Override
     public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec(List.of("cn"));
+      return new PluginAuthSpec.None();
     }
 
     @Override
@@ -322,13 +334,17 @@ final class ConfigSyncFixtures {
     }
 
     @Override
-    public PluginAuthHandler authHandler() {
-      return mock(PluginAuthHandler.class);
+    public Set<URI> outboundDestinations(PluginConfig config) {
+      lastOutboundValuesJson = config.valuesJson();
+      JsonNode destination = JsonValues.readTree(config.valuesJson()).get(DESTINATION_FIELD);
+      if (destination == null || !destination.isTextual()) {
+        return Set.of();
+      }
+      return Set.of(URI.create(destination.textValue()));
     }
 
-    @Override
-    public PluginCredentialRefresher refresher() {
-      return mock(PluginCredentialRefresher.class);
+    String lastOutboundValuesJson() {
+      return lastOutboundValuesJson;
     }
   }
 

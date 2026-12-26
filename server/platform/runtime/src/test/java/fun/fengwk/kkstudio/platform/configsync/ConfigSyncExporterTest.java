@@ -42,6 +42,34 @@ class ConfigSyncExporterTest {
           ConfigSyncFixtures.registry());
 
   @Test
+  void rejectsNonPortablePluginDestinationWithoutEchoingItsQuery() {
+    String id = "custom.outbound.plugin";
+    var plugin = new ConfigSyncFixtures.LabelPlugin(id);
+    var pluginExporter =
+        new ConfigSyncExporter(
+            ConfigSyncFixtures.MODEL_CONFIG_PARSER,
+            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+            yaml,
+            ConfigSyncFixtures.registry(plugin));
+    String values = "{\"serviceTarget\":\"https://service.example?token=marker\"}";
+    var snapshot =
+        ConfigSyncFixtures.snapshotWithPlugins(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(ConfigSyncFixtures.pluginRow(id, 3L, values)));
+    var error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                pluginExporter.export(
+                    snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, id))));
+    assertEquals(values, plugin.lastOutboundValuesJson());
+    assertFalse(error.getMessage().contains("marker"));
+  }
+
+  @Test
   void localAgentWithDeletedEnvironmentRequiresRebindBeforeExport() {
     var deletedEnvironment = ConfigSyncFixtures.environment("deleted-env");
     deletedEnvironment.setDeletedAt(Instant.now());

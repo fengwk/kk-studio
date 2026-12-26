@@ -3,6 +3,11 @@ package fun.fengwk.kkstudio.platform.configsync;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan.PluginImport;
+import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -10,25 +15,53 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Locale;
+import java.util.Set;
 
-/** Preflight checks portable Provider destinations without sending requests. */
+/** Preflight checks portable Provider and plugin destinations without sending requests. */
 @Component
 public final class ConfigSyncOutboundValidation {
 
   private static final String RESOURCE = "config_sync";
   private final SystemSettingsSnapshot settingsSnapshot;
+  private final PluginRegistry pluginRegistry;
+  private final PluginHttpClient pluginHttpClient;
 
-  public ConfigSyncOutboundValidation(SystemSettingsSnapshot settingsSnapshot) {
+  public ConfigSyncOutboundValidation(
+      SystemSettingsSnapshot settingsSnapshot,
+      PluginRegistry pluginRegistry,
+      PluginHttpClient pluginHttpClient) {
     this.settingsSnapshot = settingsSnapshot;
+    this.pluginRegistry = pluginRegistry;
+    this.pluginHttpClient = pluginHttpClient;
   }
 
-  /** Check imported Provider destinations without performing HTTP requests. */
+  /** Check imported Provider and plugin destinations without performing HTTP requests. */
   public void validate(ConfigSyncPlan plan) {
     OutboundDestinationPolicy policy =
         new OutboundDestinationPolicy(
             settingsSnapshot.get().backendNetwork().allowedPrivateDestinations());
     for (ConfigSyncParser.ProviderSpec provider : plan.providers()) {
       validateProvider(provider, policy);
+    }
+    for (PluginImport plugin : plan.plugins()) {
+      Plugin installed = pluginRegistry.find(plugin.pluginId()).orElseThrow();
+      Set<URI> destinations;
+      try {
+        destinations =
+            installed.outboundDestinations(
+                new PluginConfig(plugin.expectedVersion(), plugin.valuesJson()));
+      } catch (IllegalArgumentException error) {
+        throw DomainException.validation(
+            RESOURCE, "plugins entry is invalid: " + plugin.pluginId());
+      }
+      for (URI destination : destinations) {
+        URI uri = portableUrl(destination.toString());
+        try {
+          pluginHttpClient.validate(uri);
+        } catch (PluginHttpClient.DestinationException error) {
+          throw DomainException.validation(RESOURCE, plugin.pluginId() + ": " + error.getMessage());
+        }
+      }
     }
   }
 
