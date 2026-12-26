@@ -22,6 +22,9 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 class ProviderModelDiscoveryTest {
@@ -137,23 +140,39 @@ class ProviderModelDiscoveryTest {
     assertEquals("Provider model list returned HTTP 401", failure.getMessage());
   }
 
-  /** 即使错误正文在声明的长度前中断，也不尝试完整读取。 */
+  /** 服务端保持错误正文未完成，模型发现应直接报告状态码。 */
   @Test
-  void reportsHttpStatusWithIncompleteErrorBody() {
+  void reportsHttpStatusWithIncompleteErrorBody() throws Exception {
+    CountDownLatch discoveryFinished = new CountDownLatch(1);
+    CompletableFuture<Boolean> heldOpen = new CompletableFuture<>();
     server.createContext(
         "/incomplete/models",
         exchange -> {
           try (exchange) {
             exchange.sendResponseHeaders(401, 10);
+            OutputStream out = exchange.getResponseBody();
+            out.write('!');
+            out.flush();
+            heldOpen.complete(discoveryFinished.await(10, TimeUnit.SECONDS));
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            heldOpen.completeExceptionally(interrupted);
+          } catch (IOException failure) {
+            heldOpen.completeExceptionally(failure);
           }
         });
 
-    ProviderModelDiscovery.Failure failure =
-        assertThrows(
-            ProviderModelDiscovery.Failure.class,
-            () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/incomplete"), null));
+    try {
+      ProviderModelDiscovery.Failure failure =
+          assertThrows(
+              ProviderModelDiscovery.Failure.class,
+              () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/incomplete"), null));
 
-    assertEquals("Provider model list returned HTTP 401", failure.getMessage());
+      assertEquals("Provider model list returned HTTP 401", failure.getMessage());
+    } finally {
+      discoveryFinished.countDown();
+    }
+    assertTrue(heldOpen.get(5, TimeUnit.SECONDS), "服务端等待模型发现结束超时");
   }
 
   @Test
