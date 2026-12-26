@@ -20,20 +20,25 @@ var (
 	zoneRegionPattern = regexp.MustCompile(`^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$`)
 )
 
-func validateHost(h *HostInfo) error {
+// ValidateHostInfo enforces the same required fields and syntax as ControlProtocolValidator.validateHostInfo.
+func ValidateHostInfo(h *HostInfo) error {
+	if h == nil {
+		return invalid("ready.hostInfo is required")
+	}
 	if h.OperatingSystem < OperatingSystem_WINDOWS || h.OperatingSystem > OperatingSystem_MACOS {
 		return invalid("ready.hostInfo.operatingSystem is required")
 	}
 	if h.Architecture < Architecture_AMD64 || h.Architecture > Architecture_ARM64 {
 		return invalid("ready.hostInfo.architecture is required")
 	}
-	if h.TimeZone != nil {
-		if len(*h.TimeZone) == 0 || len(*h.TimeZone) > 128 {
-			return invalid("ready.hostInfo.timeZone has invalid syntax")
-		}
-		if !validZoneID(*h.TimeZone) {
-			return invalid("ready.hostInfo.timeZone must be a valid ZoneId")
-		}
+	if h.TimeZone == nil {
+		return invalid("ready.hostInfo.timeZone is required")
+	}
+	if len(*h.TimeZone) == 0 || len(*h.TimeZone) > 128 {
+		return invalid("ready.hostInfo.timeZone has invalid syntax")
+	}
+	if !validZoneID(*h.TimeZone) {
+		return invalid("ready.hostInfo.timeZone must be a valid ZoneId")
 	}
 	for _, field := range []struct {
 		name  string
@@ -44,7 +49,7 @@ func validateHost(h *HostInfo) error {
 		{"tempDirectory", h.TempDirectory},
 	} {
 		if field.value == nil {
-			continue
+			return invalid("ready.hostInfo." + field.name + " is required")
 		}
 		if strings.TrimSpace(*field.value) == "" {
 			return invalid("ready.hostInfo." + field.name + " must not be blank")
@@ -200,7 +205,7 @@ func validateReady(r *Ready) error {
 	if r.HostInfo == nil {
 		return invalid("ready.hostInfo is required")
 	}
-	if err := validateHost(r.HostInfo); err != nil {
+	if err := ValidateHostInfo(r.HostInfo); err != nil {
 		return err
 	}
 	if r.RuntimeStatus == nil {

@@ -12,7 +12,14 @@ import (
 func readyWithZone(zone string) *Envelope {
 	return testEnvelope(MessageType_READY, "", &Envelope_Ready{Ready: &Ready{
 		DaemonVersion: proto.String("1.0.0"),
-		HostInfo:      &HostInfo{OperatingSystem: OperatingSystem_LINUX, Architecture: Architecture_AMD64, TimeZone: proto.String(zone)},
+		HostInfo: &HostInfo{
+			OperatingSystem: OperatingSystem_LINUX,
+			Architecture:    Architecture_AMD64,
+			TimeZone:        proto.String(zone),
+			UserName:        proto.String("daemon"),
+			HomeDirectory:   proto.String("/home/daemon"),
+			TempDirectory:   proto.String("/tmp"),
+		},
 		RuntimeStatus: &RuntimeSnapshot{Revision: proto.Int64(1), Status: &RuntimeBody{DaemonVersion: proto.String("1.0.0"), Configuration: &ConfigurationStatus{AppliedVersion: proto.Int64(0)}}},
 	}})
 }
@@ -69,9 +76,6 @@ func TestValidateHostAcceptsExactlyJavaZoneIDs(t *testing.T) {
 			t.Errorf("time zone %q accepted", zone)
 		}
 	}
-	if err := validateHost(&HostInfo{OperatingSystem: OperatingSystem_LINUX, Architecture: Architecture_AMD64}); err != nil {
-		t.Fatalf("omitted time zone rejected: %v", err)
-	}
 }
 
 // Empty host identity strings are rejected before READY reaches the control server.
@@ -86,7 +90,7 @@ func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
 			TempDirectory:   proto.String("/tmp"),
 		}
 	}
-	if err := validateHost(valid()); err != nil {
+	if err := ValidateHostInfo(valid()); err != nil {
 		t.Fatalf("valid host info rejected: %v", err)
 	}
 	for _, tc := range []struct {
@@ -94,6 +98,26 @@ func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
 		mutate func(*HostInfo)
 		want   string
 	}{
+		{
+			name:   "nil timeZone",
+			mutate: func(h *HostInfo) { h.TimeZone = nil },
+			want:   "ready.hostInfo.timeZone is required",
+		},
+		{
+			name:   "nil userName",
+			mutate: func(h *HostInfo) { h.UserName = nil },
+			want:   "ready.hostInfo.userName is required",
+		},
+		{
+			name:   "nil homeDirectory",
+			mutate: func(h *HostInfo) { h.HomeDirectory = nil },
+			want:   "ready.hostInfo.homeDirectory is required",
+		},
+		{
+			name:   "nil tempDirectory",
+			mutate: func(h *HostInfo) { h.TempDirectory = nil },
+			want:   "ready.hostInfo.tempDirectory is required",
+		},
 		{
 			name:   "empty userName",
 			mutate: func(h *HostInfo) { h.UserName = proto.String("") },
@@ -123,12 +147,12 @@ func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			info := valid()
 			tc.mutate(info)
-			err := validateHost(info)
+			err := ValidateHostInfo(info)
 			if err == nil {
-				t.Fatalf("validateHost accepted %s, want error %q", tc.name, tc.want)
+				t.Fatalf("ValidateHostInfo accepted %s, want error %q", tc.name, tc.want)
 			}
 			if err.Error() != tc.want {
-				t.Fatalf("validateHost error = %q, want %q", err.Error(), tc.want)
+				t.Fatalf("ValidateHostInfo error = %q, want %q", err.Error(), tc.want)
 			}
 		})
 	}

@@ -38,6 +38,9 @@ func localHostInfo(goos, goarch string, wsl bool, timeZone, userName, home, temp
 		return nil, errors.New("unsupported architecture")
 	}
 	info := &protocol.HostInfo{OperatingSystem: operatingSystem, Architecture: architecture, TimeZone: &timeZone, UserName: &userName, HomeDirectory: &home, TempDirectory: &temp}
+	if err := protocol.ValidateHostInfo(info); err != nil {
+		return nil, err
+	}
 	return info, nil
 }
 
@@ -148,6 +151,9 @@ func detectHostInfo(currentUser func() (*user.User, error)) (*protocol.HostInfo,
 	identity, err := currentUser()
 	if err != nil {
 		return nil, err
+	}
+	if identity == nil {
+		return nil, errors.New("current user is unavailable")
 	}
 	wsl := runtime.GOOS == "linux" && isWSL(os.Getenv, os.ReadFile)
 	timeZone := detectTimeZone(runtime.GOOS, os.LookupEnv, os.Readlink, currentZoneOffset)

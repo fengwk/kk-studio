@@ -19,8 +19,7 @@ public interface DaemonResourceTicketService {
   /**
    * 为一次上传申请票据。
    *
-   * <p>内容已命中 ACTIVE blob 时直接返回 {@link Ticket.Ready}，Daemon 无需上传任何字节；否则返回 {@link Ticket.Pending}
-   * 与预签名 PUT。
+   * <p>成功时返回 {@link Ticket.Pending} 与预签名 PUT；存储不可用时返回 {@link Ticket.Failed}。
    *
    * @param environmentId 目标环境（传输必须绑定到该环境）
    * @param invocationId 调用 id（传输必须绑定到该在途调用）
@@ -80,7 +79,7 @@ public interface DaemonResourceTicketService {
       }
     }
 
-    /** 内容已就绪（去重命中或提交完成）。 */
+    /** 内容已就绪（续签已完成上传或提交完成）。 */
     record Ready(UUID uploadId) implements Ticket {
 
       public Ready {

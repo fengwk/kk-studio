@@ -183,7 +183,18 @@ func TestCodec_CapabilityConfig(t *testing.T) {
 }
 
 func TestCodec_Ready(t *testing.T) {
-	e := testEnvelope(MessageType_READY, "", &Envelope_Ready{Ready: &Ready{DaemonVersion: proto.String("1.0.0"), HostInfo: &HostInfo{OperatingSystem: OperatingSystem_LINUX, Architecture: Architecture_AMD64}, RuntimeStatus: &RuntimeSnapshot{Revision: proto.Int64(1), Status: &RuntimeBody{DaemonVersion: proto.String("1.0.0"), Configuration: &ConfigurationStatus{AppliedVersion: proto.Int64(0)}}}}})
+	e := testEnvelope(MessageType_READY, "", &Envelope_Ready{Ready: &Ready{
+		DaemonVersion: proto.String("1.0.0"),
+		HostInfo: &HostInfo{
+			OperatingSystem: OperatingSystem_LINUX,
+			Architecture:    Architecture_AMD64,
+			TimeZone:        proto.String("UTC"),
+			UserName:        proto.String("daemon"),
+			HomeDirectory:   proto.String("/home/daemon"),
+			TempDirectory:   proto.String("/tmp"),
+		},
+		RuntimeStatus: &RuntimeSnapshot{Revision: proto.Int64(1), Status: &RuntimeBody{DaemonVersion: proto.String("1.0.0"), Configuration: &ConfigurationStatus{AppliedVersion: proto.Int64(0)}}},
+	}})
 	if _, err := MarshalEnvelope(e); err != nil {
 		t.Fatal(err)
 	}

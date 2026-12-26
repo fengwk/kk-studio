@@ -219,4 +219,25 @@ func TestDetectHostInfoReturnsCurrentUserError(t *testing.T) {
 	if resolved.GetUserName() != "daemon" || resolved.GetHomeDirectory() != "/home/daemon" {
 		t.Fatalf("detectHostInfo identity = (%q, %q), want (%q, %q)", resolved.GetUserName(), resolved.GetHomeDirectory(), "daemon", "/home/daemon")
 	}
+
+	for _, tc := range []struct {
+		name     string
+		identity *user.User
+	}{
+		{name: "nil identity", identity: nil},
+		{name: "blank username", identity: &user.User{Username: "  ", HomeDir: "/home/daemon"}},
+		{name: "blank home directory", identity: &user.User{Username: "daemon", HomeDir: ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := detectHostInfo(func() (*user.User, error) {
+				return tc.identity, nil
+			})
+			if err == nil || got != nil {
+				t.Fatalf("detectHostInfo(%s) = (%+v, %v), want (nil, error)", tc.name, got, err)
+			}
+		})
+	}
+	if got, err := localHostInfo("linux", "amd64", false, "UTC", "daemon", "/home/daemon", " "); err == nil || got != nil {
+		t.Fatalf("localHostInfo(blank temp) = (%+v, %v), want (nil, error)", got, err)
+	}
 }
