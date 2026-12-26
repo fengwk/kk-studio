@@ -1,6 +1,6 @@
-# 离线工作区 隔离测试栈
+# 离线工作区隔离测试栈
 
-[compose.yaml](compose.yaml) 与 [scripts/dev/verify/smoke/offline-workspace.sh](../../scripts/dev/verify/smoke/offline-workspace.sh) 提供不依赖远端服务的容器测试底座：PostgreSQL、
+[compose.yaml](compose.yaml) 与 [scripts/dev/verify/smoke/offline-workspace.sh](../../scripts/dev/verify/smoke/offline-workspace.sh) 提供不依赖真实模型服务的容器测试环境：PostgreSQL、
 MinIO 与 bucket 初始化、一个可配置 HTTP mock，以及可选的当前 App 镜像。它用于验证 Blob 存储和离线会话。
 
 这个文件同时也是可靠性栈唯一的 Compose 定义，`offline-test` / `app` profile 服务于本页的离线
@@ -28,7 +28,7 @@ project 名：
 
 | profile | 服务 | 用途 |
 | --- | --- | --- |
-| `offline-test` | `postgres`、`minio`、`minio-init`、`http-mock` | 基础 smoke 基础设施 |
+| `offline-test` | `postgres`、`minio`、`minio-init`、`http-mock` | 基础测试服务 |
 | `app` | 上述基础设施 + `app` | 基础栈加当前 App 镜像 |
 | `reliability` | `reliability-postgres`、`reliability-minio`、`reliability-minio-init`、`reliability-app`、`daemon-ingress`、`workspace-init`、`daemon` | 与离线 smoke 完全隔离的可靠性栈 |
 
@@ -43,8 +43,7 @@ project 名：
 否则会落进离线 smoke 的 project 或混入不属于可靠性栈的服务，
 并可能被 `down --volumes` 连同 smoke 数据一起删除。可靠性栈的卷名前缀是
 `kk-studio-reliability_*`，与本页的 `kk-studio-offline-test_*` 互不影响，两套清理命令不要混用。
-如果该 project 已有旧的 `postgres`、`minio`、`minio-init` 或 `app` 容器，
-启动前先检查并停止这些旧服务，同时保留所需卷，避免新旧服务同时访问同一份数据。
+启动前确认同一项目内没有其他容器占用数据库或存储卷。下方 `down --volumes` 会删除可靠性项目的数据，确认可丢弃后再执行。
 
 ```bash
 ./scripts/dev/verify/reliability/stack.sh up
@@ -53,6 +52,8 @@ project 名：
 ```
 
 ## 一键验证
+
+**脚本会在启动和退出时无提示删除 `kk-studio-offline-test` 项目的卷，包括手动验证留下的数据。** 只在隔离环境执行，不要接入共享数据库或存储桶。
 
 ```bash
 ./scripts/dev/verify/smoke/offline-workspace.sh
@@ -69,10 +70,8 @@ project 名：
 6. 执行 PostgreSQL `SELECT 1`，检查 MinIO bucket 与 HTTP mock（health、确定性 OpenAI SSE）；
 7. 无论成功或失败，都执行 `down --volumes --remove-orphans`，失败时先输出 compose 诊断。
 
-所有执行模式都会在开始和退出时删除 `kk-studio-offline-test` project 的数据卷，
-不能用于保留中的开发数据，更不能把生产凭据或健康的共享 PG/S3 接入该栈。
 默认应用镜像 tag 为 `kk-studio-app:offline-test`；同名旧镜像 tag 会被本次构建更新。
-脚本接受 `--with-app`、`--with-session` 与 `-h` / `--help`；`--with-session` 同时启用应用，并额外运行依赖 READY Environment 的会话 smoke；其它参数报错退出。
+脚本接受 `--with-app`、`--with-session` 与 `-h` / `--help`；`--with-session` 同时启用应用，并额外运行会话检查；其它参数报错退出。离线栈不启动 Daemon，检查会选取当前账号可见的第一个 `READY` 环境，以 `/workspace` 为工作目录；没有就绪环境会失败，不会跳过。
 
 `--with-app` 在步骤 6 之后用仓库内极小 PNG fixture（[`server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png`](../../server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png)）检查应用契约：
 
@@ -81,7 +80,7 @@ project 名：
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
 这条 smoke 使用容器内 mock，不需要浏览器登录或真实 Provider 凭据，也不提交付费请求。
-它定义要检查的范围，不是某次执行的通过记录；检查失败即非零退出并输出诊断。
+检查失败即非零退出并输出诊断。
 
 ## 手动使用
 
@@ -98,11 +97,11 @@ COMPOSE_PROFILES=app docker compose -p kk-studio-offline-test -f deploy/test/com
 # 停止容器和网络，保留手动验证的数据
 COMPOSE_PROFILES=app docker compose -p kk-studio-offline-test -f deploy/test/compose.yaml down --remove-orphans
 
-# 确认测试数据可丢弃后才执行：额外删除 PostgreSQL 与 MinIO volumes，无确认提示
+# 确认测试数据可丢弃后才执行：删除数据库、对象存储及退出确认卷，无确认提示
 COMPOSE_PROFILES=app docker compose -p kk-studio-offline-test -f deploy/test/compose.yaml down -v --remove-orphans
 ```
 
-每条命令都要显式给出 profile：`COMPOSE_PROFILES=offline-test` 只启用基础 smoke 基础设施，
+每条命令都要显式给出 profile：`COMPOSE_PROFILES=offline-test` 只启用基础测试服务，
 `COMPOSE_PROFILES=app` 同时启用基础设施和 app。不要在这些命令里启用 `reliability`，可靠性栈
 始终通过 `stack.sh` 在 `kk-studio-reliability` project 中运行（见上节）。
 
@@ -124,8 +123,7 @@ COMPOSE_PROFILES=app docker compose -p kk-studio-offline-test -f deploy/test/com
 `OFFLINE_TEST_APP_PORT` 覆盖，应用镜像 tag 用 `OFFLINE_TEST_APP_IMAGE` 覆盖；容器内端口固定。
 `KK_STUDIO_STORAGE_S3_*` 指向容器内 `minio:9000`，public endpoint 指向
 `http://127.0.0.1:19000`，媒体进程使用容器内 `ffprobe`/`ffmpeg`/`kk-studio-heif-probe`，临时目录 `/tmp`。
-Compose 卷键为 `minio-data` 与 `postgres-data`；默认 Docker 卷名为
-`kk-studio-offline-test_minio-data` 与 `kk-studio-offline-test_postgres-data`。
+离线栈使用 `minio-data`、`postgres-data` 和应用独占的 `execution-exits` 卷，默认 Docker 卷名以 `kk-studio-offline-test_` 开头。
 
 本栈不预置 Catalog。离线对话 smoke 通过 Catalog API 创建 `stub` Provider
 （`base_url` 为 `http://stub.local:8080/v1`）、`acceptance-stub` Model 和指向它的

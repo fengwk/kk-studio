@@ -25,13 +25,13 @@ flowchart TD
 ### 构建可运行产物
 
 ```bash
-# 需确保 JAVA_HOME 指向 JDK 21，且本机具备 Node 24
-./scripts/dev/package-distribution.sh --clean
+# 需 Maven、Node 24、npm 和 JDK 21
+JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 ```
 
 - **产物与资源打包**：产物为 `server/web/target/kk-studio-web-<version>.jar`（由 [`server/web/pom.xml`](../../server/web/pom.xml) 装配）。[`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) 先独立完成两项静态资源准备，再通过 `-f server/pom.xml -Pdistribution` 传入显式目录属性打包：
   - 在 [`client/web`](../../client/web/package.json) 执行前端构建，并由 Maven 将产物打入 `BOOT-INF/classes/static`；
-  - 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 摘要缓存并复用五平台共享 IDE 核心静态资源（`runtime/cache/ide-static/`），打入 `BOOT-INF/classes/ide-static/`；缺少任一输入目录时 `-Pdistribution` 直接失败退出。
+  - 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 与暂存脚本的联合摘要缓存并复用五平台共享 IDE 核心静态资源（`runtime/cache/ide-static/`），打入 `BOOT-INF/classes/ide-static/`；缺少任一输入目录时 `-Pdistribution` 直接失败退出。
 - **内置插件**：`minimax-mavis` 和 `opencli` 由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
 - **应用默认行为**：监听 `8080`，启用 gzip，Actuator 仅暴露 `/actuator/health`，SPA BrowserRouter 由应用自动 fallback 到 `index.html`；内置 Micrometer Tracing + OTel bridge（W3C `traceparent`，`baggage.enabled=false`、`otlp.enabled=false`，无需 javaagent）。
 
@@ -54,12 +54,14 @@ flowchart TD
 | --- | --- | --- |
 | **数据库** | `KK_STUDIO_DB_URL`、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD` | 必填，PostgreSQL 17 |
 | **对象存储（S3）** | `KK_STUDIO_STORAGE_S3_`：`ENDPOINT` / `REGION` / `BUCKET` / `ACCESS_KEY` / `SECRET_KEY` | 必填；桶须事先建好并保持私有，Studio 不会自动创建，启动时访问不到桶会直接失败；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint） |
-| **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。仅唯一 Flyway owner 初始化 |
+| **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。每个 prod 实例在数据库初始化后加锁检查：有启用的管理员即跳过；已有账号却无启用的管理员则拒绝启动。初始化成功后撤下首次密码，不能用它重置账号 |
 | **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 可选，无默认值（留空即不使用 IDE）。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）；未配置或与当前主站 origin 不满足下述规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`：HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin |
 | **退出确认卷** | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` | 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`），**每节点独占持久卷**，归 UID `10001` 所有（`0700` / `.lock` `0600`） |
-| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s，空间排期在此之前最多再用 10s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
+| **优雅停止预算** | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（60s）+ `KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION`（30s） | 默认合计 90s，空间排期在此之前最多再用 10s；调整时一并核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
 | **并发与资源预算** | `MODEL_MAX_CONCURRENCY`（16）· `TOOL_MAX_CONCURRENCY`（64）· `PLUGINS_RESOURCE_*` | 均带 `KK_STUDIO_` 前缀；插件远端资源默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）；Subagent 并发归系统设置 `aiRuntime.subagent*` |
-| **多节点角色** | `SPRING_FLYWAY_ENABLED` · `WORKERS_ENABLED` · `DISPATCHER_*` | `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`；多节点部署时仅唯一节点开启 Flyway |
+| **多节点角色** | `SPRING_FLYWAY_ENABLED`、`KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`（均默认开启） | 先启动唯一开启 Flyway 的节点完成初始化，再启动其余关闭 Flyway 的节点。关闭 Harness Worker 不等于只读 |
+
+启动时的 `HeadBucket` 只检查桶是否可访问，不验证浏览器直传。`PUBLIC_ENDPOINT` 应能从浏览器访问，HTTPS 主站应使用 HTTPS 存储入口。跨域时为主站配置桶 CORS，允许预签名上传、下载及所需请求头。代理须保留签名中的主机、路径、查询参数和请求头；验收时验证带 SHA-256 校验和与 `If-None-Match: *` 的上传成功且重复写入被拒绝。不要记录完整预签名 URL。`kk-studio.storage.s3.write-timeout` 默认 2 分钟，至少 1 毫秒。
 
 ### 退出确认 Journal 运维守则
 
@@ -68,7 +70,7 @@ flowchart TD
 
 ### 出站网络策略（在线设置）
 
-Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在线维护并按 `expectedVersion` CAS 保存，**不继承宿主机代理环境变量，也不被 Config Sync 覆盖**：
+管理员在 **系统设置 → 网络**（`backendNetwork`）中维护服务端出站策略，保存时用 `expectedVersion` 检查并发修改。该策略**不继承宿主机代理环境变量，也不被 Config Sync 覆盖**：
 
 - `allowedPrivateDestinations`：精确主机名或 CIDR 白名单；默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
 - `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider、OpenCLI Hub 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
@@ -93,27 +95,28 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 | 入口路径 | 协议要求 | 关键代理配置 |
 | --- | --- | --- |
 | 主站 UI / `/api/**` / SPA | HTTP/HTTPS | 正常反代；禁止缓存 `/index.html` 与 API 响应，`/assets/**` 可长缓存 |
-| `/ws/client` | WebSocket Upgrade | 透传 Upgrade 并设置长连接读写超时 |
+| `/ws/client?build=<version>` | WebSocket Upgrade | 保留版本参数，转发 Upgrade 并设置长连接读写超时 |
 | `/ws/daemon?environmentId=<UUID>` | WebSocket Upgrade | 原样转发 `upgrade` 与 `connection` 头，建议适当放宽读/写空闲超时 |
 | `/ide-static/<codeServerVersion>/lib/vscode/...` | HTTP GET / HEAD | 强缓存版本化静态资源（`immutable`），由 IDE Origin 提供 |
-| `/ide/{environmentId}/{viewId}/...` | 普通 HTTP/HTTPS | **无需 WebSocket Upgrade**（VS Code 数据连接走浏览器↔Daemon 端到端 `ide-data` Mux 流）；`/__ide/session` 依赖精确 `Origin` 与单源 CORS |
+| `/ide/{environmentId}/{viewId}/...` | 普通 HTTP/HTTPS | **无需 WebSocket Upgrade**（VS Code 数据连接走浏览器↔Daemon 端到端 `ide-data` Mux 流）；视图路径下的 `__ide/session` 依赖精确 `Origin` 与单源 CORS |
 
 ### 多节点内部 TLS
 
 多节点共享同一 PostgreSQL 与 S3 时，配置 `kk-studio.cluster.internal-url`（**强制 `https://` origin**，非 HTTPS 启动失败）、`kk-studio.cluster.secret` 与 `kk-studio.cluster.ssl-bundle`（发起端信任材料，与 `server.ssl.bundle` 独立）：
 
+- 每个节点填写其他节点可访问的本机内部地址，所有节点使用同一非空秘密；两项缺一就不能参与跨节点路由。`ssl-bundle` 留空使用 JVM 默认信任。仅向集群开放内部入口，不向公网转发 `/ws/cluster`。
 - 节点间直连 `wss://<内部主机[:端口]>/ws/cluster`（不经后端 HTTP 代理），使用 **TLS 保障机密性/完整性 + HMAC-SHA256 保障节点身份与防重放**，且要求双方运行完全相同的 Studio 发行版本。
-- 集群心跳默认 15s、租约默认 45s（`heartbeat-interval` ≥ 1ms 且严格小于 `node-lease`）。
+- 保持各节点时钟同步，内部认证时间窗口 `auth-window` 默认 30s。集群心跳默认 15s、租约默认 45s（`heartbeat-interval` ≥ 1ms 且严格小于 `node-lease`）。
 - 支持两条 TLS 路径：**应用直接终结**（`spring.ssl.bundle.pem.*` + `server.ssl.bundle`）或 **本机反向代理终结**（保留有效 HTTPS 源与 WebSocket 升级）。
 
 ## 隔离栈与测试拓扑
 
-仓库内置四套可复用的隔离 Compose 栈（E2E 入口另按次创建一个临时依赖栈），全部绑定 loopback 端口、隔离数据卷，互不干扰：
+仓库内置四套可复用的隔离 Compose 栈（E2E 入口另按次创建一个临时依赖栈），默认只发布到回环地址，按 Compose 项目隔离数据卷：
 
 | 栈 | 配置与入口 | 端口与存储 | 用途 |
 | --- | --- | --- | --- |
 | **本地栈** (`kk-studio-local`) | [`deploy/local/README.md`](../../deploy/local/README.md) | App `8080`、IDE `8081`、PG `5432`（`kk_studio`）、MinIO `9000`（`kk-studio`），默认 `dev` | 本地试用与单机开发 |
-| **离线测试栈** (`kk-studio-offline-test`) | [`deploy/test/README.md`](../../deploy/test/README.md) | App `18088`、PG `15432`、MinIO `19000`、mock `18089` | 存储、会话 与性能基线隔离验收 |
+| **离线测试栈** (`kk-studio-offline-test`) | [`deploy/test/README.md`](../../deploy/test/README.md) | App `18088`、PG `15432`、MinIO `19000`、mock `18089` | 存储、会话与性能基线隔离验收 |
 | **[`deploy/distributed`](../../deploy/distributed)：双节点零 App-to-App 网络栈** (`z0-distributed-stack`) | [`distributed.sh`](../../scripts/dev/verify/e2e/distributed.sh) | app-a/b `18082`/`18083`、HTTPS ingress `18482`/`18483`、PG `15433`、MinIO `19001`、mock `18090` | 验证多节点零直连网络、跨节点路由、Relay/P2P 与短排空（`drain=10s`/`lease=10s`）；`node-a-db`/`node-b-db`/`daemon-a/b/c` 均 `internal: true` |
 | **[`deploy/reliability`](../../deploy/reliability)：App + Environment Daemon** (`kk-studio-reliability`) | [`stack.sh`](../../scripts/dev/verify/reliability/stack.sh)（位于 [`deploy/test/compose.yaml`](../../deploy/test/compose.yaml) `reliability` profile） | App `18091`（`e2e`）、TLS ingress `18443`、MinIO `19002`，内部网 `internal: true` | 可靠性回归与真实 Agent 验收 |
 
@@ -132,16 +135,24 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 ### 恢复与重建
 
-当需要从空库按当前唯一基线 `V1__schema.sql` 重建（如大版本结构变更或灾备恢复）时，**必须先获得数据所有者明确授权**：
+**先获得数据所有者授权，确认目标库、桶和恢复点。** 恢复业务数据与重建空库是两种不同操作。需要保留账号、会话或附件时，不要执行重置脚本。
 
-1. **导出配置**：登录用户通过 Config Sync 导出个人 YAML（`kk-studio-user-config-v1`），管理员导出系统设置 YAML（`kk-studio-system-settings-v1`）；导出不包含明文凭据、会话历史、Environment token 与 `allowedPrivateDestinations`。
-2. **停写并全量备份**：停止所有应用与 Worker 实例，同步备份 PostgreSQL 与 S3 数据及部署密钥。
-3. **冻结旧库并初始化空库**：执行 [`reset-database.sh`](../../scripts/ops/reset-database.sh)（先 `--dry-run` 预演）在仓库外完成逻辑备份与校验，将旧库原子重命名为 `<db>_pre_<UTCstamp>` 并新建空库；仅启动唯一 Flyway owner 节点完成 V1 初始化与管理员 bootstrap。
+- **备份**：阻断新写入，排空并停止所有实例（包括共享预览），确认没有进行中的对象上传。保存同一停写时段的 PostgreSQL 全库备份、角色与授权、私有桶对象和部署配置；单独保护密钥与每节点退出确认卷。宿主工作目录和 IDE 草稿需在对应主机另行备份。
+- **恢复**：核验备份摘要，在隔离环境还原数据库及对应的对象存储，恢复必要权限，用匹配版本启动单节点。避免测试实例接入生产桶、Daemon 或外部任务。检查健康、管理员登录、会话记录、附件读写和退出确认记录，再开放流量。校验备份目录不能替代实际还原演练。
 
-   脚本在连接数据库前拒绝解析后的 `PGHOST`、`PGHOSTADDR` 或 `PGPORT` 中的逗号，避免备份和重建连接到不同服务器。使用 `PGSERVICE` 时，所选服务条目必须只指定一台主机，脚本不检查服务文件。
+**仅重建空库时**，先由各用户导出个人 YAML（`kk-studio-user-config-v1`），管理员导出系统设置 YAML（`kk-studio-system-settings-v1`），再按上述要求停写备份。Config Sync 不包含凭据、会话历史或整个 `backendNetwork` 配置。
 
-4. **导入配置与补录凭据**：导入个人与系统设置 YAML，重新补录 Provider/Plugin 凭据、在系统设置核对 `allowedPrivateDestinations`，并为各主机重新绑定 Environment 卡片。
-5. **验收与清理快照**：验证业务正常后，使用 `reset-database.sh --cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库。
+1. 断开目标库其他连接，全程禁止并发维护。准备 Node、`psql`、`pg_dump`、`pg_restore` 和 `createdb`。使用能读取全部数据并有 `CREATEDB` 的库所有者或超级用户，维护库（默认 `postgres`）须与目标库不同。模板库、禁连库、有自定义数据库 ACL 或库级角色设置的库不能重置。
+2. 配置单主机连接。`--host`、`--port`、`--username`、`--database` 优先于对应 `VPS_POSTGRES_*` 变量，后者优先于 libpq 设置。用私有 `PGPASSFILE` 提供密码，工具不交互询问。解析后的 `PGHOST`、`PGHOSTADDR`、`PGPORT` 不得含逗号；使用 `PGSERVICE` 须自行检查服务文件。
+3. 从仓库根目录预演（先设置 `TARGET_DB` 为实际库名），核对计划后才去掉 `--dry-run`，按提示输入目标库名确认。
+
+   ```bash
+   ./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --dry-run
+   ```
+
+   [重置脚本](../../scripts/ops/reset-database.sh) 在仓库外的私有目录（可用 `--work-dir` 指定，至少预留数据库大小加 64 MiB）生成 custom 格式 `.dump` 和 `.dump.sha256`，检查 `pg_restore --list` 与摘要后才改库。旧库改名为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁止连接，新库按原元数据用临时名创建后再改名。**切换不是单个事务**：完成前出错会尝试移除未完成的新库并恢复原库；完成后即使清理暂存目录失败也不回滚。失败时保持停写，核实库名和连接状态，不要直接重跑。
+4. 用独立私有桶和新的节点卷启动唯一开启 Flyway 的实例，初始化 `V1__schema.sql` 与首个管理员。重建账号，核对网络策略，导入配置，补录凭据并重新绑定各环境。验证后再启动其余节点。
+5. **单独清理快照**：先运行 `./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --cleanup-snapshots --dry-run`。去掉 `--dry-run` 并确认会删除列表中全部符合命名规则的禁连快照，包括最新一份。须有快照所有权或超级用户权限；不强断连接，失败即停，已删除的库不能回滚。此操作不删除备份文件或桶对象。
 
 ### 发布产物与凭据边界
 
