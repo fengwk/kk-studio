@@ -77,7 +77,7 @@ block-beta
 
 ### L4 · `kk-cli` 入口与装配层
 
-[`environment/`](../../environment/README.md) 的 Go 入口 `cmd/kk-cli` 生成同一个跨平台程序 `kk-cli`。服务启动时由它组装宿主能力和传输会话。管理员用它绑定、维护卡片，Agent 子进程用它调用执行期工具。参数与退出码见 [kk-cli 命令参考](kk-cli.md)。
+[`environment/`](../../environment/README.md) 的 Go 入口 `cmd/kk-cli` 生成同一个跨平台程序 `kk-cli`。服务启动时由它组装宿主能力和传输会话。管理员用它绑定、维护卡片和安装语言服务器。Builtin 与 Local Agent 子进程用它调用执行期工具，其中语言服务查询由当前 Daemon 在本机处理。参数与退出码见 [kk-cli 命令参考](kk-cli.md)。
 
 ### L3 · 传输路由与宿主能力层
 

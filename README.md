@@ -13,7 +13,7 @@ KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览
 | 协作空间（ChatSpace） | 成员共用会话，可以从历史对话另开分支、设置定时任务，也能共享个人 Agent 和执行环境 |
 | 模型目录 | 设置模型服务商（Provider）、模型 ID、上下文限制、能力、变体和价格。模型组可在请求失败时按规则切换模型 |
 | Agent | 内置 Agent 由 Server 调用模型，可配置提示词、工具、技能和子代理；本地 Agent 使用执行环境上的原生程序 |
-| 执行环境（Environment） | 通过守护进程（Daemon）在指定机器上读写和搜索文件、执行命令、使用语言服务和托管 IDE |
+| 执行环境（Environment） | 通过守护进程（Daemon）在指定机器上读写和搜索文件、执行命令和托管 IDE；内置与本地 Agent 在活跃执行中通过 `kk-cli lsp` 使用该机器的语言服务 |
 
 当前内置模型协议包括 OpenAI Chat Completions、OpenAI Responses、Anthropic
 Messages 和 Google Gemini。

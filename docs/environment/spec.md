@@ -16,6 +16,7 @@
 | 子系统 | 关键限额与超时参数 |
 | --- | --- |
 | **Execution IPC** | 256 位随机内存 bearer；`POST /v1/call` 请求 ≤ **1 MiB**、响应 ≤ **4 MiB**、断连授权宽限 **15 秒** |
+| **本机 LSP** | 单次查询最多 **180 秒**，父调用可提前取消；共享语言服务器默认空闲 **5 分钟**后回收 |
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | 写/编前 review ≤ **1 MiB**（超限落盘前拒绝）；工具内联输出 ≤ **50 KiB**（preview head 4 KiB / tail 8 KiB）；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
 | **文件读取与检索** | 目录响应 ≤ **48 KiB**；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；多行 `grep` 单文件 ≤ **64 MiB** |
@@ -26,7 +27,7 @@
 
 ## 技能同步与发现
 
-`agent.context` 与 `file` 的能力版本为 2，`local-agent` 为 3。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
+`agent.context` 与 `file` 的能力版本为 2。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
 2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
@@ -80,13 +81,11 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 `fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`，不接受旧参数名。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
 
-## 文件修改与 LSP 位置
+## 文件修改
 
 `edit` 的每个替换针对调用前原文；无匹配、重复匹配（未启用 `replace_all`）、重叠或任一校验失败均整批不写，全部无有效变化也报错。匹配时 CRLF、CR、LF 统一为 LF，未修改字节保持原样；混合换行文件按顺序复用被替换区域消耗的换行符，额外插入的换行使用 LF。编码和 BOM 不变，替换文本保留解码丢失时附警示。
 
 `write` 接收完整正文并保持传入换行；原 BOM 及其编码优先，否则内容声明决定编码，无声明为 UTF-8。已有非 UTF-8 声明必须保留或显式替换。末段符号链接拒绝；`edit` 修改解析后的真实文件。两者审批展示真实差异并校验 SHA-256，独立调用顺序执行，不构成跨调用事务。
-
-LSP 工具的模型路径可相对 `workdir`，内部能力只收 Server 解析后的绝对路径。定义查询的 `line`、`character` 都从 1 开始，后者按 Unicode 码点计数并默认 1；传输给语言服务器时按协商的位置编码转换。工作区符号查询默认显示 50 项，上限 500，0 不显示结果。
 
 ## 本地日志持久化与背压
 
