@@ -169,13 +169,16 @@ if (fenced) {
     selectedLabels: [locale === 'zh-CN' ? '本周日 01:00' : 'Sunday 01:00'],
     customText: '',
   }))
-  interactionDraftStore.freezeSubmission(
+  const submission = interactionDraftStore.startSubmission(fencedInteractionId, {
+    id: 'rejected-questionnaire-submission',
+    answers: [[locale === 'zh-CN' ? '本周日 01:00' : 'Sunday 01:00']],
+  })
+  interactionDraftStore.finishSubmission(
     fencedInteractionId,
-    'rejected-questionnaire-submission',
-    [[locale === 'zh-CN' ? '本周日 01:00' : 'Sunday 01:00']],
-    false,
+    submission,
+    'readonly',
+    translate('ai.interaction.questionnaireReloadRequired'),
   )
-  interactionDraftStore.setSubmissionError(fencedInteractionId, translate('ai.interaction.questionnaireReloadRequired'), true)
 }
 
 const queryClient = new QueryClient({
