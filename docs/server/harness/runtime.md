@@ -64,20 +64,22 @@
 
 ```mermaid
 ---
-title: ToolInvocation 状态流转
+title: 工具状态
 ---
 flowchart TD
-  Ready["READY（待派发）"] --> Gate{"权限与前置检查"}
-  Gate -- "前置拒绝" --> Term["SUCCEEDED / FAILED<br>CANCELLED / UNKNOWN"]
-  Gate -- "需审批" --> WApp["WAITING_APPROVAL"]
-  Gate -- "需问卷" --> WIn["WAITING_INPUT"]
-  Gate -- "放行或免审批" --> Run["RUNNING（执行中）"]
+  Ready["待派发"] --> Gate{"派发检查"}
+  Gate -- "拒绝" --> Term["调用结束"]
+  Gate -- "需审批" --> WApp["等待审批"]
+  Gate -- "问卷" --> WIn["等待作答"]
+  Gate -- "放行" --> Run["执行中"]
   WApp -- "批准" --> Ready
-  WApp -- "拒绝 / 取消" --> Term
-  WIn -- "作答 / 取消" --> Term
-  Run -- "可重试失败" --> Ready
-  Run --> Term
+  WApp -- "拒绝或取消" --> Term
+  WIn -- "作答或取消" --> Term
+  Run -- "允许重试" --> Ready
+  Run -- "不再重试" --> Term
 ```
+
+箭头表示一次工具调用的状态变化。待派发（`READY`）不代表已经获准执行。只有进入执行中（`RUNNING`）才开始执行工具；问卷可以直接由用户作答结束。终态区分成功（`SUCCEEDED`）、失败（`FAILED`）、取消（`CANCELLED`）和结果未知（`UNKNOWN`）。
 
 同一条助手回复可以请求多个工具。同批调用可并行，但同一环境中按词法路径判定为同一文件的 `write` / `edit` 串行。工具批结算后，Runtime 将结果写入历史，再决定是否续写。
 
