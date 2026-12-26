@@ -2430,7 +2430,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(List.of(MessageType.SETTINGS, MessageType.INVOKE), channel.messageTypes());
   }
 
-  /** 文件/LSP 能力的路径约定必须穿透发送前门禁，不能只在 Daemon 直调用时成立。 */
+  /** 文件能力的路径约定必须穿透发送前门禁，不能只在 Daemon 直调用时成立。 */
   @Test
   void forwardsAbsolutePathsWithoutWorkdirForEveryPathCapability() {
     for (EnvironmentCapabilityDescriptor descriptor :
@@ -2447,9 +2447,6 @@ class EnvironmentDaemonServerTest {
                 "fs.edit.preview" -> ",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]";
             case "fs.find-files" -> ",\"pattern\":\"*.ts\"";
             case "fs.grep" -> ",\"pattern\":\"text\"";
-            case "lsp.goto-definition" -> ",\"line\":1";
-            case "lsp.workspace-symbols" -> ",\"query\":\"Symbol\"";
-            case "lsp.java-decompile" -> ",\"target\":\"jdt://contents/library/Foo.class\"";
             default -> "";
           };
       // 携带未定义的 extra 属性在发送前被 Schema 校验拒绝

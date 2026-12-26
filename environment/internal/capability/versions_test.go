@@ -12,6 +12,14 @@ func TestVersionReadsEmbeddedRegistry(t *testing.T) {
 	}
 }
 
+func TestLocalExecutionFeatureVersions(t *testing.T) {
+	for name, want := range map[string]int32{"local-agent": 4, "lsp": 2} {
+		if got := Version(name); got != want {
+			t.Errorf("Version(%q) = %d, want %d", name, got, want)
+		}
+	}
+}
+
 func TestVersionPanicsForUnregisteredCapability(t *testing.T) {
 	defer func() {
 		if recover() == nil {

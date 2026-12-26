@@ -54,9 +54,6 @@ public final class EnvironmentCapabilityCatalog {
         descriptor(EnvironmentCapabilityIds.PROCESS_EXEC, Duration.ofSeconds(120)),
         descriptor(EnvironmentCapabilityIds.FS_GREP, Duration.ofSeconds(15)),
         descriptor(EnvironmentCapabilityIds.FS_FIND_FILES, Duration.ofSeconds(15)),
-        descriptor(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION, Duration.ofSeconds(180)),
-        descriptor(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS, Duration.ofSeconds(180)),
-        descriptor(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE, Duration.ofSeconds(180)),
         descriptor(EnvironmentCapabilityIds.AGENT_CONTEXT, Duration.ofSeconds(15)),
         descriptor(EnvironmentCapabilityIds.HOST_DIRECTORIES, Duration.ofSeconds(15)));
   }

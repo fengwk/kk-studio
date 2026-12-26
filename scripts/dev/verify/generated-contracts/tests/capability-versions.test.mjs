@@ -18,8 +18,7 @@ const PROTOCOL_CODEC = 'server/platform/daemon-server/src/main/java/fun/fengwk/k
 const REQUIRED_PROTOS = ['host.proto', 'host_configuration.proto', 'exec.proto', 'file.proto', 'ide.proto', 'local_agent.proto', 'lsp.proto', 'mcp.proto']
 const SCHEMA_IDS = [
   'agent.context', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep', 'fs.read',
-  'fs.write', 'fs.write.preview', 'host.directories', 'lsp.goto-definition',
-  'lsp.java-decompile', 'lsp.workspace-symbols', 'process.exec',
+  'fs.write', 'fs.write.preview', 'host.directories', 'process.exec',
 ]
 
 function writeProtocolVersion(root, version) {

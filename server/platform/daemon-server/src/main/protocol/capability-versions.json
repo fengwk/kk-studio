@@ -85,7 +85,7 @@
     }
   },
   "local-agent": {
-    "version": 3,
+    "version": 4,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
@@ -93,32 +93,11 @@
     }
   },
   "lsp": {
-    "version": 1,
+    "version": 2,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
       "server/platform/daemon-server/src/main/protocol/lsp.proto": "f135027d95917dac63f7d26bdf1716a6deedd27a965d81f05d9d62a29502bebf"
-    }
-  },
-  "lsp.goto-definition": {
-    "version": 1,
-    "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.goto-definition.schema.json": "c82cf27de87868171976b28291b6825b9d85c49b23f4dfa6b60b1ac7428a49e2",
-      "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
-    }
-  },
-  "lsp.java-decompile": {
-    "version": 1,
-    "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.java-decompile.schema.json": "5d4ca2e911a26c6204ee07cf0cd92dd61b40f5f3efa8f5c3fec92382a9a9e97c",
-      "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
-    }
-  },
-  "lsp.workspace-symbols": {
-    "version": 1,
-    "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.workspace-symbols.schema.json": "fcd3e7a4c941a928954880948cd330236c38fdfadbe7eaecbb88149b1f85ada2",
-      "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "mcp": {

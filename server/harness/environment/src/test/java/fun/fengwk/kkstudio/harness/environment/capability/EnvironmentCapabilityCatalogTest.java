@@ -40,9 +40,6 @@ class EnvironmentCapabilityCatalogTest {
             "process.exec",
             "fs.grep",
             "fs.find-files",
-            "lsp.goto-definition",
-            "lsp.workspace-symbols",
-            "lsp.java-decompile",
             "agent.context",
             "host.directories"),
         expected.stream().map(EnvironmentCapabilityId::value).toList());
@@ -109,21 +106,6 @@ class EnvironmentCapabilityCatalogTest {
             .inputSchema()
             .required());
     assertEquals(
-        Set.of("path", "line"),
-        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION)
-            .inputSchema()
-            .required());
-    assertEquals(
-        Set.of("path", "query"),
-        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS)
-            .inputSchema()
-            .required());
-    assertEquals(
-        Set.of("path", "target"),
-        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE)
-            .inputSchema()
-            .required());
-    assertEquals(
         Set.of("command", "workdir"),
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC)
             .inputSchema()
@@ -133,17 +115,14 @@ class EnvironmentCapabilityCatalogTest {
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT)
             .inputSchema()
             .required());
-    List<EnvironmentCapabilityId> fileAndLspCapabilities =
+    List<EnvironmentCapabilityId> fileCapabilities =
         List.of(
             EnvironmentCapabilityIds.FS_READ,
             EnvironmentCapabilityIds.FS_WRITE,
             EnvironmentCapabilityIds.FS_EDIT,
             EnvironmentCapabilityIds.FS_GREP,
-            EnvironmentCapabilityIds.FS_FIND_FILES,
-            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
-    for (EnvironmentCapabilityId id : fileAndLspCapabilities) {
+            EnvironmentCapabilityIds.FS_FIND_FILES);
+    for (EnvironmentCapabilityId id : fileCapabilities) {
       EnvironmentCapabilityDescriptor descriptor = EnvironmentCapabilityCatalog.require(id);
       assertFalse(
           descriptor.inputSchema().properties().containsKey("workdir"),
@@ -231,10 +210,10 @@ class EnvironmentCapabilityCatalogTest {
     assertTrue(error.getMessage().contains("workdir is required"), error.getMessage());
   }
 
-  /** 文件与 LSP 能力不接受 workdir；携带 workdir 时在调用参数校验边界抛出异常。 */
+  /** 文件能力不接受 workdir；携带 workdir 时在调用参数校验边界抛出异常。 */
   @Test
-  void fileAndLspCapabilitiesRejectWorkdirAtValidationBoundary() {
-    List<EnvironmentCapabilityId> fileAndLspCapabilities =
+  void fileCapabilitiesRejectWorkdirAtValidationBoundary() {
+    List<EnvironmentCapabilityId> fileCapabilities =
         List.of(
             EnvironmentCapabilityIds.FS_READ,
             EnvironmentCapabilityIds.FS_WRITE,
@@ -242,11 +221,8 @@ class EnvironmentCapabilityCatalogTest {
             EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
             EnvironmentCapabilityIds.FS_WRITE_PREVIEW,
             EnvironmentCapabilityIds.FS_GREP,
-            EnvironmentCapabilityIds.FS_FIND_FILES,
-            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
-    for (EnvironmentCapabilityId id : fileAndLspCapabilities) {
+            EnvironmentCapabilityIds.FS_FIND_FILES);
+    for (EnvironmentCapabilityId id : fileCapabilities) {
       EnvironmentCapabilityDescriptor descriptor = EnvironmentCapabilityCatalog.require(id);
       String validArgs =
           switch (id.value()) {
@@ -257,9 +233,6 @@ class EnvironmentCapabilityCatalogTest {
                 "fs.edit.preview" -> "{\"path\":\"/app/file.txt\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"}]}";
             case "fs.grep" -> "{\"pattern\":\"foo\",\"path\":\"/app\"}";
             case "fs.find-files" -> "{\"pattern\":\"*.java\",\"path\":\"/app\"}";
-            case "lsp.goto-definition" -> "{\"path\":\"/app/file.ts\",\"line\":1}";
-            case "lsp.workspace-symbols" -> "{\"path\":\"/app/file.ts\",\"query\":\"sym\"}";
-            case "lsp.java-decompile" -> "{\"path\":\"/app/A.java\",\"target\":\"cls\"}";
             default -> throw new AssertionError("unexpected id: " + id);
           };
       new EnvironmentCapabilityCall("call-ok", validArgs).validateFor(descriptor);
@@ -304,18 +277,6 @@ class EnvironmentCapabilityCatalogTest {
     assertEquals(
         Duration.ofSeconds(15),
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_FIND_FILES)
-            .defaultTimeout());
-    assertEquals(
-        Duration.ofSeconds(180),
-        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION)
-            .defaultTimeout());
-    assertEquals(
-        Duration.ofSeconds(180),
-        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS)
-            .defaultTimeout());
-    assertEquals(
-        Duration.ofSeconds(180),
-        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE)
             .defaultTimeout());
   }
 
