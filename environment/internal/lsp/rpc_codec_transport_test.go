@@ -29,7 +29,12 @@ func TestLSPTransport_OversizedResponseTerminatesAndRebuilds(t *testing.T) {
 	if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
 		t.Fatal(err)
 	}
-	firstClient := facade.current.service.Pool.Client(source)
+	// Query resolves the source path before the pool selects a workspace root.
+	resolved, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstClient := facade.current.service.Pool.Client(resolved)
 	if firstClient == nil {
 		t.Fatal("query did not start a language server")
 	}

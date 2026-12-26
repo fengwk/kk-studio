@@ -217,7 +217,7 @@ func parseQuery(op executionipc.Operation, args []string) (func(context.Context,
 			return s.JavaDecompile(ctx, path, target)
 		}, nil
 	default:
-		return nil, errors.New("Unknown LSP operation")
+		return nil, &LspError{Message: "Unknown LSP operation"}
 	}
 }
 
@@ -227,9 +227,9 @@ func queryError(err error) error {
 	var bootstrap *LspBootstrapError
 	switch {
 	case errors.As(err, &timeout), errors.Is(err, context.DeadlineExceeded):
-		return errors.New("Operation timed out")
+		return &LspError{Message: "Operation timed out"}
 	case errors.Is(err, context.Canceled):
-		return errors.New("Operation cancelled")
+		return &LspError{Message: "Operation cancelled"}
 	case errors.As(err, &lspErr):
 		return errors.New(lspErr.Error())
 	case errors.As(err, &bootstrap):
