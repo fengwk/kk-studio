@@ -4,10 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -366,25 +364,20 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
             runStateCodec,
             tx,
             blobAccess.access(),
-            materializers(),
+            materializer(),
             workStore,
             new CanvasFunctionRuntimeProperties(),
             scheduler);
 
-    private ObjectProvider<CanvasBlobResourceMaterializer> materializers() {
-      @SuppressWarnings("unchecked")
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-      when(materializers.getIfAvailable())
-          .thenReturn(
-              new CanvasBlobResourceMaterializer(
-                  mock(StorageUploadService.class),
-                  mock(StorageBlobManager.class),
-                  canvasStore,
-                  runRepository,
-                  pinRepository,
-                  resourceRepository,
-                  transactions));
-      return materializers;
+    private CanvasBlobResourceMaterializer materializer() {
+      return new CanvasBlobResourceMaterializer(
+          mock(StorageUploadService.class),
+          mock(StorageBlobManager.class),
+          canvasStore,
+          runRepository,
+          pinRepository,
+          resourceRepository,
+          transactions);
     }
 
     @Override

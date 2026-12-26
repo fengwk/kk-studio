@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.canvas.infra.postgresql;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,7 +49,7 @@ public class CanvasCommandService {
   private final PostgresqlCanvasFunctionRunRepository runRepository;
   private final CanvasResourceLifecycle resourceLifecycle;
   private final CanvasCommandPlanner planner;
-  private final ObjectProvider<CanvasUploadOwnership> uploadOwnership;
+  private final CanvasUploadOwnership uploadOwnership;
   private final SpaceAccess chatSpaceAccess;
 
   public CanvasCommandService(
@@ -60,7 +59,7 @@ public class CanvasCommandService {
       PostgresqlCanvasFunctionRunRepository runRepository,
       CanvasResourceLifecycle resourceLifecycle,
       CanvasCommandPlanner planner,
-      ObjectProvider<CanvasUploadOwnership> uploadOwnership,
+      CanvasUploadOwnership uploadOwnership,
       SpaceAccess chatSpaceAccess) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
@@ -96,14 +95,14 @@ public class CanvasCommandService {
     }
     List<UUID> uploadIds = uploadIds(commands);
     if (!uploadIds.isEmpty()) {
-      requireUploadOwnership().lockUploads(uploadIds);
+      uploadOwnership.lockUploads(uploadIds);
     }
     List<CanvasCommand> resolved = new ArrayList<>(commands.size());
     Map<UUID, CanvasUploadOwnership.ReadyUpload> uploads = new LinkedHashMap<>();
     for (CanvasCommand command : commands) {
       resolved.add(resolveUploads(command, userId, uploads));
     }
-    CanvasUploadOwnership owner = uploads.isEmpty() ? null : requireUploadOwnership();
+
     CanvasCommandPlan plan = planner.plan(loadGraph(canvasId), resolved);
     if (plan.isRejected()) {
       return new Conflicted(plan.conflicts());
@@ -113,7 +112,7 @@ public class CanvasCommandService {
       Set<UUID> blobIds = reclaimableBlobIds(canvasId, plan.mutations());
       uploads.values().forEach(upload -> blobIds.add(upload.blobId()));
       resourceLifecycle.lockBlobs(blobIds);
-      applyMutations(canvasId, plan.mutations(), owner);
+      applyMutations(canvasId, plan.mutations(), !uploads.isEmpty());
       acceptedRevision++;
       if (!canvasStore.advanceRevision(canvasId, document.revision(), acceptedRevision)) {
         throw new IllegalStateException("canvas revision CAS failed under document row lock");
@@ -122,9 +121,9 @@ public class CanvasCommandService {
     canvasStore.addCommandDedup(
         new CommandDedup(canvasId, idempotencyKey, requestHash, acceptedRevision));
     CanvasPatch patch = plan.toPatch(acceptedRevision);
-    if (owner != null && !patch.isEmpty()) {
+    if (!uploads.isEmpty() && !patch.isEmpty()) {
       for (UUID uploadId : uploads.keySet()) {
-        owner.delete(uploadId, userId);
+        uploadOwnership.delete(uploadId, userId);
       }
     }
     return new Accepted(patch);
@@ -189,23 +188,16 @@ public class CanvasCommandService {
     List<CanvasResourceInput> resolved = new ArrayList<>(inputs.size());
     for (CanvasResourceInput input : inputs) {
       if (input instanceof CanvasResourceInput.Blob blob) {
-        CanvasUploadOwnership owner = requireUploadOwnership();
+
         CanvasUploadOwnership.ReadyUpload ready =
-            uploads.computeIfAbsent(blob.blobId(), uploadId -> owner.lockReady(uploadId, userId));
+            uploads.computeIfAbsent(
+                blob.blobId(), uploadId -> uploadOwnership.lockReady(uploadId, userId));
         resolved.add(new CanvasResourceInput.Blob(ready.filename(), ready.blobId()));
       } else {
         resolved.add(input);
       }
     }
     return List.copyOf(resolved);
-  }
-
-  private CanvasUploadOwnership requireUploadOwnership() {
-    CanvasUploadOwnership owner = uploadOwnership.getIfAvailable();
-    if (owner == null) {
-      throw new IllegalStateException("Canvas upload references require platform Storage");
-    }
-    return owner;
   }
 
   /** 读取 document 行锁内的权威快照，作为命令前沿的判定基础。 */
@@ -223,8 +215,7 @@ public class CanvasCommandService {
   }
 
   /** 按规划顺序执行行级步骤；任何一步不满足都抛出，使整个事务回滚。 */
-  private void applyMutations(
-      UUID canvasId, List<CanvasMutation> mutations, CanvasUploadOwnership uploadOwner) {
+  private void applyMutations(UUID canvasId, List<CanvasMutation> mutations, boolean hasUploads) {
     for (CanvasMutation mutation : mutations) {
       switch (mutation) {
         case CanvasMutation.InsertNode insert -> canvasStore.addNode(toRecord(canvasId, insert));
@@ -239,8 +230,8 @@ public class CanvasCommandService {
           }
         }
         case CanvasMutation.InsertResource insert -> {
-          if (uploadOwner != null && insert.resource().blobId() != null) {
-            uploadOwner.retain(insert.resource().blobId());
+          if (hasUploads && insert.resource().blobId() != null) {
+            uploadOwnership.retain(insert.resource().blobId());
           }
           resourceRepository.add(insert.resource());
         }

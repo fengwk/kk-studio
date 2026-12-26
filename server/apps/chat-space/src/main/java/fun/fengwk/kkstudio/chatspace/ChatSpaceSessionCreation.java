@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -48,11 +47,11 @@ public class ChatSpaceSessionCreation {
   private final SessionCwdProbe probe;
   private final SpaceAccess access;
   private final HarnessTurnAuthorization authorization;
-  private final ObjectProvider<AgentRuntimeReader> agentRuntimes;
-  private final ObjectProvider<TurnPreparation> turnPreparation;
-  private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
-  private final ObjectProvider<HarnessRuntime> harness;
-  private final ObjectProvider<ModelImageCountLimitResolver> limits;
+  private final AgentRuntimeReader agentRuntimes;
+  private final TurnPreparation turnPreparation;
+  private final HarnessCommandAcceptanceOrchestrator acceptance;
+  private final HarnessRuntime harness;
+  private final ModelImageCountLimitResolver limits;
   private final JdbcClient jdbc;
   private final TransactionTemplate writes;
 
@@ -61,11 +60,11 @@ public class ChatSpaceSessionCreation {
       SessionCwdProbe probe,
       SpaceAccess access,
       HarnessTurnAuthorization authorization,
-      ObjectProvider<AgentRuntimeReader> agentRuntimes,
-      ObjectProvider<TurnPreparation> turnPreparation,
-      ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
-      ObjectProvider<HarnessRuntime> harness,
-      ObjectProvider<ModelImageCountLimitResolver> limits,
+      AgentRuntimeReader agentRuntimes,
+      TurnPreparation turnPreparation,
+      HarnessCommandAcceptanceOrchestrator acceptance,
+      HarnessRuntime harness,
+      ModelImageCountLimitResolver limits,
       JdbcClient jdbc,
       PlatformTransactionManager transactions) {
     this.spaces = spaces;
@@ -139,23 +138,19 @@ public class ChatSpaceSessionCreation {
                   var selection =
                       message == null
                           ? null
-                          : turnPreparation
-                              .getObject()
-                              .select(
-                                  Purpose.MESSAGE,
-                                  actor,
-                                  new Target(sessionId, threadId),
-                                  grant.spaceId(),
-                                  grant.placement(),
-                                  agent);
+                          : turnPreparation.select(
+                              Purpose.MESSAGE,
+                              actor,
+                              new Target(sessionId, threadId),
+                              grant.spaceId(),
+                              grant.placement(),
+                              agent);
                   return new Preparation(grant, agent, selection);
                 }));
     var prepared =
         message == null
             ? null
-            : turnPreparation
-                .getObject()
-                .prepare(Objects.requireNonNull(initial.selection()), cwdStamp);
+            : turnPreparation.prepare(Objects.requireNonNull(initial.selection()), cwdStamp);
     return Objects.requireNonNull(
         writes.execute(
             status -> {
@@ -172,16 +167,14 @@ public class ChatSpaceSessionCreation {
                       "TURN_SELECTION_CHANGED", "Agent or authorization changed");
                 }
                 var currentSelection =
-                    turnPreparation
-                        .getObject()
-                        .select(
-                            Purpose.MESSAGE,
-                            actor,
-                            new Target(sessionId, threadId),
-                            grant.spaceId(),
-                            grant.placement(),
-                            currentAgent);
-                preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
+                    turnPreparation.select(
+                        Purpose.MESSAGE,
+                        actor,
+                        new Target(sessionId, threadId),
+                        grant.spaceId(),
+                        grant.placement(),
+                        currentAgent);
+                preparation = turnPreparation.freeze(prepared, currentSelection);
               } else if (!initial.grant().equals(grant) || !initial.agent().equals(currentAgent)) {
                 throw DomainException.conflict(
                     "TURN_SELECTION_CHANGED", "Agent or authorization changed");
@@ -214,7 +207,7 @@ public class ChatSpaceSessionCreation {
                   opening,
                   opening == null
                       ? null
-                      : limits.getObject().resolve(currentAgent.ownerId(), currentAgent.model()));
+                      : limits.resolve(currentAgent.ownerId(), currentAgent.model()));
             }));
   }
 
@@ -237,20 +230,18 @@ public class ChatSpaceSessionCreation {
                 status -> {
                   var grant = authorization.lockStart(actor, source, request.agentId(), space);
                   var agent = resolveAgent(request.agentId(), grant);
-                  var sourceState = harness.getObject().findThreadState(source).orElseThrow();
+                  var sourceState = harness.findThreadState(source).orElseThrow();
                   var selection =
-                      turnPreparation
-                          .getObject()
-                          .select(
-                              Purpose.MESSAGE,
-                              actor,
-                              new Target(sourceState.sessionId(), branchThread),
-                              grant.spaceId(),
-                              grant.placement(),
-                              agent);
+                      turnPreparation.select(
+                          Purpose.MESSAGE,
+                          actor,
+                          new Target(sourceState.sessionId(), branchThread),
+                          grant.spaceId(),
+                          grant.placement(),
+                          agent);
                   return new Preparation(grant, agent, selection);
                 }));
-    var prepared = turnPreparation.getObject().prepare(Objects.requireNonNull(initial.selection()));
+    var prepared = turnPreparation.prepare(Objects.requireNonNull(initial.selection()));
     return Objects.requireNonNull(
         writes.execute(
             status -> {
@@ -260,18 +251,16 @@ public class ChatSpaceSessionCreation {
                     "TURN_SELECTION_CHANGED", "Agent or authorization changed");
               }
               var currentAgent = resolveAgent(request.agentId(), grant);
-              var sourceState = harness.getObject().findThreadState(source).orElseThrow();
+              var sourceState = harness.findThreadState(source).orElseThrow();
               var currentSelection =
-                  turnPreparation
-                      .getObject()
-                      .select(
-                          Purpose.MESSAGE,
-                          actor,
-                          new Target(sourceState.sessionId(), branchThread),
-                          grant.spaceId(),
-                          grant.placement(),
-                          currentAgent);
-              var preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
+                  turnPreparation.select(
+                      Purpose.MESSAGE,
+                      actor,
+                      new Target(sourceState.sessionId(), branchThread),
+                      grant.spaceId(),
+                      grant.placement(),
+                      currentAgent);
+              var preparation = turnPreparation.freeze(prepared, currentSelection);
               var opening =
                   new OpeningTurn(
                       actor,
@@ -282,18 +271,16 @@ public class ChatSpaceSessionCreation {
                       grant.placement(),
                       grant.spaceId(),
                       preparation);
-              boolean replay = harness.getObject().findThreadState(branchThread).isPresent();
+              boolean replay = harness.findThreadState(branchThread).isPresent();
               var receipt =
-                  acceptance
-                      .getObject()
-                      .createExecutionBranch(
-                          source,
-                          request.expectedHeadEntryId(),
-                          request.turnEndEntryId(),
-                          branchThread,
-                          title,
-                          opening,
-                          limits.getObject().resolve(currentAgent.ownerId(), currentAgent.model()));
+                  acceptance.createExecutionBranch(
+                      source,
+                      request.expectedHeadEntryId(),
+                      request.turnEndEntryId(),
+                      branchThread,
+                      title,
+                      opening,
+                      limits.resolve(currentAgent.ownerId(), currentAgent.model()));
               if (!replay) {
                 spaces.advanceTree(space);
               }
@@ -331,34 +318,32 @@ public class ChatSpaceSessionCreation {
             .single();
     long version = spaces.advanceTree(space);
     UUID commandId = opening == null ? null : opening.idempotencyKey();
-    acceptance
-        .getObject()
-        .createSession(
-            sessionId,
-            threadId,
-            title,
-            settings,
-            opening,
-            id ->
-                jdbc.sql(
-                        """
+    acceptance.createSession(
+        sessionId,
+        threadId,
+        title,
+        settings,
+        opening,
+        id ->
+            jdbc.sql(
+                    """
             insert into chat_space_item (space_id, group_id, position, session_id,
               environment_id, cwd, created_by_user_id, request_hash,
               created_tree_version)
             values (:space,:group,:position,:session,:environment,:cwd,:actor,:hash,:version)
             """)
-                    .param("space", space)
-                    .param("group", group)
-                    .param("position", position)
-                    .param("session", id)
-                    .param("environment", placement.environmentId())
-                    .param("cwd", placement.cwd())
-                    .param("actor", actor)
-                    .param("hash", hash)
-                    .param("version", version)
-                    .update(),
-            imageLimit,
-            space);
+                .param("space", space)
+                .param("group", group)
+                .param("position", position)
+                .param("session", id)
+                .param("environment", placement.environmentId())
+                .param("cwd", placement.cwd())
+                .param("actor", actor)
+                .param("hash", hash)
+                .param("version", version)
+                .update(),
+        imageLimit,
+        space);
     return new ChatSpaceSessionCreatedDTO(sessionId, threadId, Long.toString(version), commandId);
   }
 
@@ -420,7 +405,7 @@ public class ChatSpaceSessionCreation {
   private record Receipt(String requestHash, long createdTreeVersion) {}
 
   private AgentRuntime resolveAgent(UUID agentId, HarnessTurnAuthorization.Grant grant) {
-    AgentRuntime agent = agentRuntimes.getObject().resolve(agentId, null);
+    AgentRuntime agent = agentRuntimes.resolve(agentId, null);
     if (!agent.ownerId().equals(grant.agentOwnerId())) {
       throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
     }

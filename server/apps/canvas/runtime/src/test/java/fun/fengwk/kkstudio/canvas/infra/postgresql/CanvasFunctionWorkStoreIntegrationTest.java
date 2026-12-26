@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.postgresql.PGNotification;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -440,8 +439,8 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     when(stateCodec.decode(claim.run().stateJson())).thenReturn(frozen);
     CanvasFunctionRunTransactions runTransactions = mock(CanvasFunctionRunTransactions.class);
     when(runTransactions.actorEligible(any(), any())).thenReturn(true);
-    ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-    when(materializers.getIfAvailable()).thenReturn(mock(CanvasBlobResourceMaterializer.class));
+    CanvasBlobResourceMaterializer materializer = mock(CanvasBlobResourceMaterializer.class);
+
     CanvasFunctionRuntimeProperties properties = new CanvasFunctionRuntimeProperties();
     properties.setLeaseDurationMillis(5_000);
     properties.setHeartbeatIntervalMillis(50);
@@ -453,7 +452,7 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
             stateCodec,
             runTransactions,
             mock(PlatformCanvasFunctionBlobAccess.class),
-            materializers,
+            materializer,
             observedWorkStore,
             properties,
             heartbeat);

@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasDocument;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
@@ -44,8 +43,7 @@ class CanvasFunctionRunTransactionsLockOrderTest {
     PostgresqlCanvasStore canvasStore = mock(PostgresqlCanvasStore.class);
     PostgresqlCanvasFunctionRunRepository runRepository =
         mock(PostgresqlCanvasFunctionRunRepository.class);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<PluginPromptTasks> promptTasks = mock(ObjectProvider.class);
+    PluginPromptTasks promptTasks = mock(PluginPromptTasks.class);
     CanvasFunctionRunTransactions transactions =
         new CanvasFunctionRunTransactions(
             canvasStore,

@@ -23,7 +23,6 @@ import org.eclipse.jetty.server.ServerConnector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
@@ -186,11 +185,9 @@ class IdeGatewayJettyIntegrationTest {
           }
         };
 
-    ObjectProvider<IdeGatewayDataPlane> ownerProvider = mock(ObjectProvider.class);
-    when(ownerProvider.getIfAvailable()).thenReturn(ownerPlane);
     ClusterEnvironmentIdeInternalDataPlaneController controller =
         new ClusterEnvironmentIdeInternalDataPlaneController(
-            ownerProvider, ownerRoutes, muxBridge.ownerConnections());
+            ownerPlane, ownerRoutes, muxBridge.ownerConnections());
     controller.registerHandler();
 
     ingressRoutes = mock(EnvironmentOwnerRoutes.class);

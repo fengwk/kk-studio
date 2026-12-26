@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -25,16 +24,16 @@ import java.util.UUID;
 @Slf4j
 @Component
 public class ClusterEnvironmentIdeInternalDataPlaneController {
-  private final ObjectProvider<IdeGatewayDataPlane> dataPlaneProvider;
+  private final IdeGatewayDataPlane dataPlane;
   private final EnvironmentOwnerRoutes clusterNodeRegistry;
   private final NodeMuxConnections nodeMuxConnections;
 
   @Autowired
   public ClusterEnvironmentIdeInternalDataPlaneController(
-      ObjectProvider<IdeGatewayDataPlane> dataPlaneProvider,
+      IdeGatewayDataPlane dataPlane,
       EnvironmentOwnerRoutes clusterNodeRegistry,
       NodeMuxConnections nodeMuxConnections) {
-    this.dataPlaneProvider = Objects.requireNonNull(dataPlaneProvider, "dataPlaneProvider");
+    this.dataPlane = Objects.requireNonNull(dataPlane, "dataPlane");
     this.clusterNodeRegistry = Objects.requireNonNull(clusterNodeRegistry, "clusterNodeRegistry");
     this.nodeMuxConnections = Objects.requireNonNull(nodeMuxConnections, "nodeMuxConnections");
   }
@@ -52,10 +51,7 @@ public class ClusterEnvironmentIdeInternalDataPlaneController {
     if (clusterNodeRegistry.route(envId).filter(ClusterOwnerRoute::local).isEmpty()) {
       throw new IOException("IDE Mux request reached a node that is not the READY owner");
     }
-    IdeGatewayDataPlane dataPlane = dataPlaneProvider.getIfAvailable();
-    if (dataPlane == null) {
-      throw new IOException("IDE data plane is unavailable on the owner");
-    }
+
     stream.mux().acknowledge(new byte[0]);
 
     IdeMuxHttpServletRequest request = new IdeMuxHttpServletRequest(metadata, stream.mux().input());

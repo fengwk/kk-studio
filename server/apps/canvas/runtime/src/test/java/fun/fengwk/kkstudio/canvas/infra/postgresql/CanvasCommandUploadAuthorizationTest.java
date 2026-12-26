@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasCommand;
 import fun.fengwk.kkstudio.canvas.CanvasCommandPlanner;
@@ -48,9 +47,7 @@ class CanvasCommandUploadAuthorizationTest {
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
     SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
     StudioPrincipal principal = new StudioPrincipal(userId, StudioRole.USER);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
-    when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);
+
     when(canvasStore.requireLockedDocument(canvasId))
         .thenReturn(new CanvasDocument(canvasId, "canvas", 0L, Instant.EPOCH, Instant.EPOCH));
     when(uploadOwnership.lockReady(uploadId, userId)).thenThrow(DomainException.notFound("upload"));
@@ -62,7 +59,7 @@ class CanvasCommandUploadAuthorizationTest {
             mock(PostgresqlCanvasFunctionRunRepository.class),
             mock(CanvasResourceLifecycle.class),
             mock(CanvasCommandPlanner.class),
-            ownershipProvider,
+            uploadOwnership,
             chatSpaceAccess);
 
     assertThrows(
@@ -104,9 +101,7 @@ class CanvasCommandUploadAuthorizationTest {
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
     SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
     StudioPrincipal principal = new StudioPrincipal(userId, StudioRole.USER);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
-    when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);
+
     when(canvasStore.requireLockedDocument(canvasId))
         .thenReturn(new CanvasDocument(canvasId, "canvas", 0L, Instant.EPOCH, Instant.EPOCH));
     when(canvasStore.findCommandDedup(canvasId, idempotencyKey)).thenReturn(Optional.empty());
@@ -126,7 +121,7 @@ class CanvasCommandUploadAuthorizationTest {
             runRepository,
             mock(CanvasResourceLifecycle.class),
             new CanvasCommandPlanner(Clock.systemUTC(), UUID::randomUUID),
-            ownershipProvider,
+            uploadOwnership,
             chatSpaceAccess);
 
     var result =

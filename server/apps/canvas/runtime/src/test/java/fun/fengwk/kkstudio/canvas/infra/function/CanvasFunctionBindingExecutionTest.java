@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
@@ -217,9 +216,8 @@ class CanvasFunctionBindingExecutionTest {
       ScheduledThreadPoolExecutor scheduler) {
     CanvasFunctionWorkStore workStore = mock(CanvasFunctionWorkStore.class);
     when(workStore.renew(any(), any())).thenReturn(true);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-    when(materializers.getIfAvailable()).thenReturn(mock(CanvasBlobResourceMaterializer.class));
+    CanvasBlobResourceMaterializer materializer = mock(CanvasBlobResourceMaterializer.class);
+
     CanvasFunctionRuntimeProperties properties = new CanvasFunctionRuntimeProperties();
     properties.setLeaseDurationMillis(100);
     properties.setHeartbeatIntervalMillis(10);
@@ -232,7 +230,7 @@ class CanvasFunctionBindingExecutionTest {
         stateCodec,
         transactions,
         mock(PlatformCanvasFunctionBlobAccess.class),
-        materializers,
+        materializer,
         workStore,
         properties,
         scheduler);

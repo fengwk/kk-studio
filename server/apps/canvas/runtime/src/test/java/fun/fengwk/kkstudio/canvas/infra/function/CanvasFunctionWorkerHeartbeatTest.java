@@ -18,7 +18,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
@@ -797,8 +796,8 @@ class CanvasFunctionWorkerHeartbeatTest {
 
       when(stateCodec.decode(run.stateJson())).thenReturn(frozen);
 
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-      when(materializers.getIfAvailable()).thenReturn(mock(CanvasBlobResourceMaterializer.class));
+      CanvasBlobResourceMaterializer materializer = mock(CanvasBlobResourceMaterializer.class);
+
       CanvasFunctionRuntimeProperties properties = new CanvasFunctionRuntimeProperties();
       properties.setLeaseDurationMillis(100);
       properties.setHeartbeatIntervalMillis(10);
@@ -809,7 +808,7 @@ class CanvasFunctionWorkerHeartbeatTest {
               stateCodec,
               transactions,
               blobAccess,
-              materializers,
+              materializer,
               workStore,
               properties,
               scheduler);
