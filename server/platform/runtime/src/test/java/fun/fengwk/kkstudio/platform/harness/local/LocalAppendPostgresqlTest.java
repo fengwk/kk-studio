@@ -600,7 +600,7 @@ class LocalAppendPostgresqlTest {
     var child = seedLocalTurn(store, environment, childRun);
     jdbc()
         .update(
-            "update harness_thread set kind = 'SUBAGENT', parent_thread_id = ?, root_thread_id = ? where id = ?",
+            "update harness_thread set kind = 'SUBAGENT', request_hash = null, parent_thread_id = ?, root_thread_id = ? where id = ?",
             seed.threadId(),
             seed.threadId(),
             child.threadId());

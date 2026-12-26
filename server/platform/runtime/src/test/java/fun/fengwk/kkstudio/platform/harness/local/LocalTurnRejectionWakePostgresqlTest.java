@@ -99,7 +99,7 @@ class LocalTurnRejectionWakePostgresqlTest {
     parentThread = seedThreadBaseline(store).threadId();
     jdbc()
         .update(
-            "update harness_thread set kind = 'SUBAGENT', parent_thread_id = ?, root_thread_id = ?,"
+            "update harness_thread set kind = 'SUBAGENT', request_hash = null, parent_thread_id = ?, root_thread_id = ?,"
                 + " next_command_sequence = 2 where id = ?",
             parentThread,
             parentThread,
