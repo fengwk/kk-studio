@@ -50,16 +50,14 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 生产必须使用 `SPRING_PROFILES_ACTIVE=prod`（仅加载唯一 Flyway 基线 `classpath:db/migration`、`server.forward-headers-strategy=framework`，严禁与 `dev` / `e2e` 混用）。所有必填参数无默认值，缺失即拒绝启动：
 
-| 类别 | 环境变量 | 要求与默认值 |
-| --- | --- | --- |
-| **数据库** | `KK_STUDIO_DB_URL`、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD` | 必填，PostgreSQL 17 |
-| **对象存储（S3）** | `KK_STUDIO_STORAGE_S3_`：`ENDPOINT` / `REGION` / `BUCKET` / `ACCESS_KEY` / `SECRET_KEY` | 必填；桶须事先建好并保持私有，Studio 不会自动创建，启动时访问不到桶会直接失败；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint） |
-| **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。每个 prod 实例在数据库初始化后加锁检查：有启用的管理员即跳过；已有账号却无启用的管理员则拒绝启动。初始化成功后撤下首次密码，不能用它重置账号 |
-| **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 可选，无默认值（留空即不使用 IDE）。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）；未配置或与当前主站 origin 不满足下述规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`：HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin |
-| **退出确认卷** | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` | 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`），**每节点独占持久卷**，归 UID `10001` 所有（`0700` / `.lock` `0600`） |
-| **优雅停止预算** | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（60s）+ `KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION`（30s） | 默认合计 90s，空间排期在此之前最多再用 10s；调整时一并核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
-| **并发与资源预算** | `MODEL_MAX_CONCURRENCY`（16）· `TOOL_MAX_CONCURRENCY`（64）· `PLUGINS_RESOURCE_*` | 均带 `KK_STUDIO_` 前缀；插件远端资源默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）；Subagent 并发归系统设置 `aiRuntime.subagent*` |
-| **多节点角色** | `SPRING_FLYWAY_ENABLED`、`KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`（均默认开启） | 先启动唯一开启 Flyway 的节点完成初始化，再启动其余关闭 Flyway 的节点。关闭 Harness Worker 不等于只读 |
+- **数据库**：PostgreSQL 17 必填 `KK_STUDIO_DB_URL`、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD`。
+- **对象存储（S3）**：环境变量以 `KK_STUDIO_STORAGE_S3_` 开头。必填 `ENDPOINT`、`REGION`、`BUCKET`、`ACCESS_KEY`、`SECRET_KEY`；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint）。桶须事先建好并保持私有，Studio 不会自动创建，启动时访问不到桶会直接失败。
+- **首次管理员**：空库首次启动必填 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD`（8–128 字符，非全空白且禁止 `kkstudio`）。`KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 默认 `kkstudio`（1–32 字符，匹配 `^[a-z0-9][a-z0-9._-]*$`）。每个 prod 实例在数据库初始化后加锁检查：有启用的管理员即跳过；已有账号却无启用的管理员则拒绝启动。初始化成功后撤下首次密码，不能用它重置账号。
+- **IDE Origin**：`KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`）可选，无默认值，留空即不使用 IDE。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）。HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin。未配置或不满足规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`。
+- **退出确认卷**：`KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`）。**每节点独占持久卷**，归 UID `10001` 所有，目录权限 `0700`，`.lock` 权限 `0600`。
+- **优雅停止预算**：`KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（60s）与 `KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION`（30s）默认合计 90s，空间排期在此之前最多再用 10s。调整时一并核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 和容器 `stop_grace_period: 120s`。
+- **并发与资源预算**：`KK_STUDIO_MODEL_MAX_CONCURRENCY` 默认 16，`KK_STUDIO_TOOL_MAX_CONCURRENCY` 默认 64。`KK_STUDIO_PLUGINS_RESOURCE_*` 控制插件远端资源，默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）。Subagent 并发归系统设置 `aiRuntime.subagent*`。
+- **多节点角色**：`SPRING_FLYWAY_ENABLED` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED` 均默认开启。先启动唯一开启 Flyway 的节点完成初始化，再启动其余关闭 Flyway 的节点。关闭 Harness Worker 不等于只读。
 
 启动时的 `HeadBucket` 只检查桶是否可访问，不验证浏览器直传。`PUBLIC_ENDPOINT` 应能从浏览器访问，HTTPS 主站应使用 HTTPS 存储入口。跨域时为主站配置桶 CORS，允许预签名上传、下载及所需请求头。代理须保留签名中的主机、路径、查询参数和请求头；验收时验证带 SHA-256 校验和与 `If-None-Match: *` 的上传成功且重复写入被拒绝。不要记录完整预签名 URL。`kk-studio.storage.s3.write-timeout` 默认 2 分钟，至少 1 毫秒。
 
