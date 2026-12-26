@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
 
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -43,7 +42,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
   private final DriverRegistry drivers;
   private final ToolProcessor toolProcessor;
   private final ShellJobProcessor shellJobProcessor;
-  private final ObjectProvider<EnvironmentDaemonServer> daemonServerProvider;
+  private final EnvironmentDaemonServer daemonServer;
   private final Duration drainTimeout;
   private final Supplier<Duration> leaseDurationProvider;
 
@@ -59,7 +58,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
       DriverRegistry drivers,
       ToolProcessor toolProcessor,
       ShellJobProcessor shellJobProcessor,
-      ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
+      EnvironmentDaemonServer daemonServer,
       Duration drainTimeout,
       Supplier<Duration> leaseDurationProvider) {
     this.workersEnabled = workersEnabled;
@@ -68,8 +67,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
     this.drivers = Objects.requireNonNull(drivers, "drivers");
     this.toolProcessor = Objects.requireNonNull(toolProcessor, "toolProcessor");
     this.shellJobProcessor = Objects.requireNonNull(shellJobProcessor);
-    this.daemonServerProvider =
-        Objects.requireNonNull(daemonServerProvider, "daemonServerProvider");
+    this.daemonServer = Objects.requireNonNull(daemonServer, "daemonServer");
     Objects.requireNonNull(drainTimeout, "drainTimeout");
     this.leaseDurationProvider =
         Objects.requireNonNull(leaseDurationProvider, "leaseDurationProvider");
@@ -140,7 +138,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
                   () -> {
                     try {
                       drivers.handoverWork();
-                      daemonServerProvider.ifAvailable(EnvironmentDaemonServer::drain);
+                      daemonServer.drain();
                       shellJobProcessor.close();
                       toolProcessor.drain(remainingUntil(deadlineNanos));
                     } catch (Throwable failure) {

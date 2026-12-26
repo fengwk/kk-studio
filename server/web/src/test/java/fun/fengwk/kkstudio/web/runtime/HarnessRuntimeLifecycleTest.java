@@ -24,7 +24,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
@@ -38,7 +37,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 
 /** {@link HarnessRuntimeLifecycle} 的 dispatcher 启停、单一停机 deadline、失败回滚与 workers 开关语义。 */
 class HarnessRuntimeLifecycleTest {
@@ -53,7 +51,7 @@ class HarnessRuntimeLifecycleTest {
       HarnessWorkDispatcher dispatcher,
       LocalExecutionLifecycle executionLifecycle,
       ToolProcessor toolProcessor,
-      ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
+      EnvironmentDaemonServer daemonServer,
       Duration drainTimeout) {
     return new HarnessRuntimeLifecycle(
         workersEnabled,
@@ -62,7 +60,7 @@ class HarnessRuntimeLifecycleTest {
         drivers,
         toolProcessor,
         shellJobs,
-        daemonServerProvider,
+        daemonServer,
         drainTimeout,
         () -> LEASE_DURATION);
   }
@@ -77,7 +75,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
     lifecycle.start();
@@ -104,7 +102,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
     assertThrows(IllegalStateException.class, lifecycle::start);
@@ -128,7 +126,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
     IllegalStateException thrown = assertThrows(IllegalStateException.class, lifecycle::start);
@@ -159,7 +157,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
     lifecycle.start();
@@ -187,7 +185,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
     AtomicBoolean callbackRan = new AtomicBoolean();
 
@@ -208,7 +206,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
     lifecycle.start();
@@ -228,7 +226,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
     lifecycle.start();
@@ -253,7 +251,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
     AtomicBoolean callbackRan = new AtomicBoolean();
 
@@ -269,32 +267,20 @@ class HarnessRuntimeLifecycleTest {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
     ToolProcessor toolProcessor = mock(ToolProcessor.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServerProvider =
-        provider(mock(EnvironmentDaemonServer.class));
+    EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
     HarnessRuntimeLifecycle lifecycle =
         defaultLifecycle(
-            true,
-            dispatcher,
-            executionLifecycle,
-            toolProcessor,
-            daemonServerProvider,
-            DRAIN_TIMEOUT);
+            true, dispatcher, executionLifecycle, toolProcessor, daemonServer, DRAIN_TIMEOUT);
 
     lifecycle.start();
     lifecycle.stop();
 
     InOrder inOrder =
-        inOrder(
-            dispatcher,
-            executionLifecycle,
-            drivers,
-            daemonServerProvider,
-            shellJobs,
-            toolProcessor);
+        inOrder(dispatcher, executionLifecycle, drivers, daemonServer, shellJobs, toolProcessor);
     inOrder.verify(dispatcher).stop();
     inOrder.verify(executionLifecycle).awaitDrain(DRAIN_TIMEOUT);
     inOrder.verify(drivers).handoverWork();
-    inOrder.verify(daemonServerProvider).ifAvailable(any());
+    inOrder.verify(daemonServer).drain();
     inOrder.verify(shellJobs).close();
     inOrder.verify(toolProcessor).drain(any());
     inOrder.verify(executionLifecycle).awaitDrain(any());
@@ -341,7 +327,7 @@ class HarnessRuntimeLifecycleTest {
             drivers,
             toolProcessor,
             shellJobs,
-            provider(daemonServer),
+            daemonServer,
             Duration.ZERO,
             () -> Duration.ofMillis(200));
     lifecycle.start();
@@ -387,7 +373,12 @@ class HarnessRuntimeLifecycleTest {
     LocalExecutionLifecycle physical = mock(LocalExecutionLifecycle.class);
     HarnessRuntimeLifecycle lifecycle =
         defaultLifecycle(
-            true, dispatcher, physical, mock(ToolProcessor.class), provider(null), Duration.ZERO);
+            true,
+            dispatcher,
+            physical,
+            mock(ToolProcessor.class),
+            mock(EnvironmentDaemonServer.class),
+            Duration.ZERO);
     IllegalStateException failure = new IllegalStateException("local lifecycle failure");
     switch (failingStage) {
       case 1 -> when(physical.awaitDrain(any())).thenThrow(failure);
@@ -419,7 +410,7 @@ class HarnessRuntimeLifecycleTest {
             drivers,
             toolProcessor,
             shellJobs,
-            provider(daemonServer),
+            daemonServer,
             DRAIN_TIMEOUT,
             () -> LEASE_DURATION);
 
@@ -438,7 +429,12 @@ class HarnessRuntimeLifecycleTest {
     ToolProcessor toolProcessor = mock(ToolProcessor.class);
     HarnessRuntimeLifecycle lifecycle =
         defaultLifecycle(
-            true, dispatcher, executionLifecycle, toolProcessor, provider(null), DRAIN_TIMEOUT);
+            true,
+            dispatcher,
+            executionLifecycle,
+            toolProcessor,
+            mock(EnvironmentDaemonServer.class),
+            DRAIN_TIMEOUT);
 
     lifecycle.start();
     lifecycle.stop();
@@ -461,43 +457,14 @@ class HarnessRuntimeLifecycleTest {
   }
 
   @Test
-  void unconfiguredEnvironmentDaemonServerSkipsServerDrain() {
-    HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
-    LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
-    ToolProcessor toolProcessor = mock(ToolProcessor.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServerProvider = provider(null);
-    HarnessRuntimeLifecycle lifecycle =
-        defaultLifecycle(
-            true,
-            dispatcher,
-            executionLifecycle,
-            toolProcessor,
-            daemonServerProvider,
-            DRAIN_TIMEOUT);
-
-    lifecycle.start();
-    lifecycle.stop();
-
-    verify(dispatcher).stop();
-    verify(toolProcessor).drain(any());
-    verify(daemonServerProvider).ifAvailable(any());
-    assertFalse(lifecycle.isRunning());
-  }
-
-  @Test
   void drainTimeoutZeroDoesNotWaitAndStillUsesOneTotalBudget() {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
     ToolProcessor toolProcessor = mock(ToolProcessor.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServerProvider = provider(null);
+    EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
     HarnessRuntimeLifecycle lifecycle =
         defaultLifecycle(
-            true,
-            dispatcher,
-            executionLifecycle,
-            toolProcessor,
-            daemonServerProvider,
-            Duration.ZERO);
+            true, dispatcher, executionLifecycle, toolProcessor, daemonServer, Duration.ZERO);
 
     lifecycle.start();
     lifecycle.stop();
@@ -516,7 +483,7 @@ class HarnessRuntimeLifecycleTest {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
     ToolProcessor toolProcessor = mock(ToolProcessor.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServerProvider = provider(null);
+    EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
 
     assertThrows(
         IllegalArgumentException.class,
@@ -528,7 +495,7 @@ class HarnessRuntimeLifecycleTest {
                 drivers,
                 toolProcessor,
                 shellJobs,
-                daemonServerProvider,
+                daemonServer,
                 Duration.ofSeconds(-1),
                 () -> LEASE_DURATION));
     HarnessRuntimeLifecycle lifecycle =
@@ -539,7 +506,7 @@ class HarnessRuntimeLifecycleTest {
             drivers,
             toolProcessor,
             shellJobs,
-            daemonServerProvider,
+            daemonServer,
             DRAIN_TIMEOUT,
             () -> Duration.ofSeconds(-1));
     lifecycle.start();
@@ -556,25 +523,9 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             mock(LocalExecutionLifecycle.class),
             mock(ToolProcessor.class),
-            provider(null),
+            mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
     assertEquals(Integer.MAX_VALUE - 1, lifecycle.getPhase());
-  }
-
-  @SuppressWarnings("unchecked")
-  private static ObjectProvider<EnvironmentDaemonServer> provider(EnvironmentDaemonServer server) {
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    doAnswer(
-            invocation -> {
-              Consumer<EnvironmentDaemonServer> consumer = invocation.getArgument(0);
-              if (server != null) {
-                consumer.accept(server);
-              }
-              return null;
-            })
-        .when(provider)
-        .ifAvailable(any());
-    return provider;
   }
 
   /** 模拟忽略中断的阻塞 JDBC 移交；只有测试显式 release 才继续。 */

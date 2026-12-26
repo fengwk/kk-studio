@@ -91,7 +91,7 @@ class BrowserGrantsTest {
     when(registry.revoke(any(), any(), any()))
         .thenThrow(new IllegalStateException("route gone"))
         .thenReturn(CompletableFuture.completedFuture(null));
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var grants = new BrowserGrants(accounts, provider);
     if ("periodic".equals(trigger)) {
       grants.reconcile(

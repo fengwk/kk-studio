@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.orchestration.relay;
 import com.google.protobuf.ByteString;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -114,7 +113,7 @@ public final class FileGrants {
   private final NodeRpc rpc;
   private final TempRelayAuthorization authorization;
   private final BrowserGrants browserGrants;
-  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
+  private final EnvironmentDaemonServer daemonServer;
   private final SystemSettingsSnapshot settings;
   private final Map<FileKey, Metadata> metadata = new ConcurrentHashMap<>();
   private final Map<HolderKey, Set<HolderRoute>> holderRoutes = new ConcurrentHashMap<>();
@@ -133,7 +132,7 @@ public final class FileGrants {
       NodeRpc rpc,
       TempRelayAuthorization authorization,
       BrowserGrants browserGrants,
-      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      EnvironmentDaemonServer daemonServer,
       SystemSettingsSnapshot settings,
       NotificationBus notifications) {
     this(
@@ -155,7 +154,7 @@ public final class FileGrants {
       NodeRpc rpc,
       TempRelayAuthorization authorization,
       BrowserGrants browserGrants,
-      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      EnvironmentDaemonServer daemonServer,
       SystemSettingsSnapshot settings,
       NotificationBus notifications,
       ScheduledExecutorService lifecycleWorker) {
@@ -323,7 +322,7 @@ public final class FileGrants {
       streamGrant = makeGrant(subjectKey, request.request().operationId(), file);
     }
 
-    var registry = daemonServer.getObject().grantRegistry();
+    var registry = daemonServer.grantRegistry();
     observe(registry);
     var key =
         new FileKey(
@@ -456,13 +455,8 @@ public final class FileGrants {
       if (owner == null || !owner.local()) {
         throw DomainException.unavailable("ENVIRONMENT_UNAVAILABLE", "Target owner route changed");
       }
-      EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-      if (server == null) {
-        throw DomainException.unavailable(
-            "ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
-      }
       var holder = new HolderKey(request.userId(), request.loginSessionId(), request.holderId());
-      var registry = server.grantRegistry();
+      var registry = daemonServer.grantRegistry();
       metadata.forEach(
           (key, item) -> {
             if (key.environmentId().equals(environment)
@@ -496,30 +490,28 @@ public final class FileGrants {
 
   void expireDormantHolders() {
     long now = nowNanos();
-    daemonServer.ifAvailable(
-        server -> {
-          var registry = server.grantRegistry();
-          metadata.forEach(
-              (key, item) -> {
-                if (lifecycleWorker.isShutdown()) {
-                  return;
-                }
-                long age = now - item.lastActivity();
-                if (item.absentSince() != null) {
-                  if (age >= HOLDER_ABSENT_NANOS + GRANT_LEASE_NANOS
-                      && now - item.absentSince() >= GRANT_LEASE_NANOS) {
-                    metadata.remove(key, item);
-                  }
-                } else if (age >= HOLDER_ABSENT_NANOS) {
-                  try {
-                    markHolderAbsent(registry, key, item);
-                  } catch (RuntimeException failed) {
-                    log.warn(
-                        "Could not lapse dormant file grant holder: {}",
-                        failed.getClass().getSimpleName());
-                  }
-                }
-              });
+
+    var registry = daemonServer.grantRegistry();
+    metadata.forEach(
+        (key, item) -> {
+          if (lifecycleWorker.isShutdown()) {
+            return;
+          }
+          long age = now - item.lastActivity();
+          if (item.absentSince() != null) {
+            if (age >= HOLDER_ABSENT_NANOS + GRANT_LEASE_NANOS
+                && now - item.absentSince() >= GRANT_LEASE_NANOS) {
+              metadata.remove(key, item);
+            }
+          } else if (age >= HOLDER_ABSENT_NANOS) {
+            try {
+              markHolderAbsent(registry, key, item);
+            } catch (RuntimeException failed) {
+              log.warn(
+                  "Could not lapse dormant file grant holder: {}",
+                  failed.getClass().getSimpleName());
+            }
+          }
         });
   }
 
@@ -630,7 +622,7 @@ public final class FileGrants {
         recheckAccess(item.owner().userId(), item.spaceId(), item.daemon(), item.request());
       } catch (RuntimeException denied) {
         if (!lifecycleWorker.isShutdown() && metadata.get(key) == item) {
-          daemonServer.ifAvailable(server -> revoke(server.grantRegistry(), key, item.owner()));
+          revoke(daemonServer.grantRegistry(), key, item.owner());
         }
       }
     }

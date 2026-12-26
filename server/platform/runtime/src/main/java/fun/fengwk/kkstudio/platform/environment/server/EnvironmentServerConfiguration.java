@@ -76,12 +76,9 @@ public class EnvironmentServerConfiguration {
             environmentRegistry,
             environmentConfigSource,
             environmentSessionListener,
-            (environmentId, result) -> {
-              EnvironmentUpdateListener listener = updateListenerProvider.getIfAvailable();
-              if (listener != null) {
-                listener.onUpdateResult(environmentId, result);
-              }
-            },
+            // 更新服务通过 Daemon 网关依赖本服务器，收到更新结果时解析监听器。
+            (environmentId, result) ->
+                updateListenerProvider.getObject().onUpdateResult(environmentId, result),
             ticketService,
             () -> toSettings(snapshot.get()),
             environmentConfigExecutor,

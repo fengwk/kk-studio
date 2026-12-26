@@ -136,15 +136,13 @@ public class HarnessRuntimeConfiguration {
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       RealtimeEventSink realtime,
       LocalLaunchPreparation preparation,
-      ObjectProvider<EnvironmentDaemonServer> daemon,
+      EnvironmentDaemonServer daemon,
       ObjectProvider<DriverRegistry> drivers) {
     return PostgresqlLocalTurnJournal.driver(
         store,
         nodeInstanceId,
         realtime,
-        new DaemonLocalTurnGateway(
-            environment ->
-                daemon.stream().findFirst().flatMap(server -> server.localTurn(environment))),
+        new DaemonLocalTurnGateway(daemon::localTurn),
         preparation,
         drivers::getObject);
   }
@@ -326,7 +324,7 @@ public class HarnessRuntimeConfiguration {
       ToolProcessor toolProcessor,
       ShellJobProcessor shellJobProcessor,
       Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
-      ObjectProvider<EnvironmentDaemonServer> daemonServerProvider) {
+      EnvironmentDaemonServer daemonServer) {
     return new HarnessRuntimeLifecycle(
         properties.isWorkersEnabled(),
         dispatcher,
@@ -334,7 +332,7 @@ public class HarnessRuntimeConfiguration {
         driverRegistry,
         toolProcessor,
         shellJobProcessor,
-        daemonServerProvider,
+        daemonServer,
         properties.getDrainTimeout(),
         () -> processorLeaseConfigProvider.get().leaseDuration());
   }

@@ -12,7 +12,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -159,7 +158,7 @@ class EnvironmentHostInventoryTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             mock(EnvironmentOwnerRoutes.class),
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             hostRoutes,
             host);
     var stamp = new HostStamp(STAMP.environmentId(), STAMP.daemonInstanceId());

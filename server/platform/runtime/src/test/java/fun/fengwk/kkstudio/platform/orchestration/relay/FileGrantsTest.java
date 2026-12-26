@@ -96,6 +96,7 @@ class FileGrantsTest {
     when(clusterNodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.remote(remoteNode)));
     when(rpc.call(eq(remoteNode), any(), any(), eq(Duration.ofSeconds(15)))).thenReturn(expected);
+    var server = mock(EnvironmentDaemonServer.class);
     var provider = mock(ObjectProvider.class);
     var grants =
         new FileGrants(
@@ -104,7 +105,7 @@ class FileGrantsTest {
             rpc,
             authorization,
             new BrowserGrants(mock(StudioAccountService.class), provider),
-            provider,
+            server,
             mock(SystemSettingsSnapshot.class),
             mock(NotificationBus.class),
             mock(ScheduledExecutorService.class));
@@ -139,6 +140,7 @@ class FileGrantsTest {
     assertEquals(holder, request.getValue().holderId());
     assertEquals(operation, request.getValue().request().operationId());
     verify(provider, never()).getObject();
+    verify(server, never()).grantRegistry();
     var absent =
         new FileGrants.HolderRequest(
             environment, expected.daemonInstanceId(), user, loginSession, holder);
@@ -187,14 +189,7 @@ class FileGrantsTest {
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
     when(provider.getObject()).thenReturn(server);
-    doAnswer(
-            invocation -> {
-              Consumer<EnvironmentDaemonServer> consumer = invocation.getArgument(0);
-              consumer.accept(server);
-              return null;
-            })
-        .when(provider)
-        .ifAvailable(any());
+
     when(server.grantRegistry()).thenReturn(registry);
     when(registry.upsert(any(EnvironmentId.class), any(String.class), any(), any()))
         .thenReturn(CompletableFuture.completedFuture(null));
@@ -226,7 +221,7 @@ class FileGrantsTest {
             rpc,
             authorization,
             new BrowserGrants(accounts, provider),
-            provider,
+            server,
             settings,
             notifications,
             manualWorker(pending));
@@ -368,7 +363,7 @@ class FileGrantsTest {
             rpc,
             authorization,
             new BrowserGrants(accounts, provider),
-            provider,
+            server,
             snapshot,
             mock(NotificationBus.class),
             mock(ScheduledExecutorService.class));
@@ -498,7 +493,7 @@ class FileGrantsTest {
     var server = mock(EnvironmentDaemonServer.class);
     var registry = mock(DaemonGrantRegistry.class);
     when(provider.getObject()).thenReturn(server);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     doAnswer(
             invocation -> {
               Consumer<EnvironmentDaemonServer> callback = invocation.getArgument(0);
@@ -521,7 +516,7 @@ class FileGrantsTest {
                 mock(NodeRpc.class),
                 authorization,
                 new BrowserGrants(accounts, provider),
-                provider,
+                server,
                 snapshot,
                 bus,
                 worker));
@@ -815,7 +810,7 @@ class FileGrantsTest {
             mock(NodeRpc.class),
             authorization,
             new BrowserGrants(accounts, provider),
-            provider,
+            server,
             snapshot,
             mock(NotificationBus.class),
             mock(ScheduledExecutorService.class));

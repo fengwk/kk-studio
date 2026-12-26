@@ -7,11 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -33,7 +33,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
-import java.util.function.Consumer;
 
 /**
  * 意图：验证 compositeEnvironmentSessionListener 在 READY 事件上唤醒 HarnessWorkDispatcher 并对账远端退出；
@@ -55,47 +54,19 @@ class CompositeEnvironmentSessionListenerTest {
   void setUp() {
     workDispatcher = mock(HarnessWorkDispatcher.class);
     dispatcherProvider = mock(ObjectProvider.class);
-    doAnswer(
-            invocation -> {
-              Consumer<HarnessWorkDispatcher> consumer = invocation.getArgument(0);
-              consumer.accept(workDispatcher);
-              return null;
-            })
-        .when(dispatcherProvider)
-        .ifAvailable(any());
+    when(dispatcherProvider.getObject()).thenReturn(workDispatcher);
 
     HarnessEnvironmentConfiguration config = new HarnessEnvironmentConfiguration();
     leaseCoordinator = mock(IdeLeaseCoordinator.class);
     leaseCoordinatorProvider = mock(ObjectProvider.class);
-    doAnswer(
-            invocation -> {
-              Consumer<IdeLeaseCoordinator> consumer = invocation.getArgument(0);
-              consumer.accept(leaseCoordinator);
-              return null;
-            })
-        .when(leaseCoordinatorProvider)
-        .ifAvailable(any());
+    when(leaseCoordinatorProvider.getObject()).thenReturn(leaseCoordinator);
 
     reconciler = mock(RemoteExitReconciler.class);
     reconcilerProvider = mock(ObjectProvider.class);
-    doAnswer(
-            invocation -> {
-              Consumer<RemoteExitReconciler> consumer = invocation.getArgument(0);
-              consumer.accept(reconciler);
-              return null;
-            })
-        .when(reconcilerProvider)
-        .ifAvailable(any());
+    when(reconcilerProvider.getObject()).thenReturn(reconciler);
 
     ObjectProvider<EnvironmentSkillRefresh> skillProvider = mock(ObjectProvider.class);
-    doAnswer(
-            invocation -> {
-              Consumer<EnvironmentSkillRefresh> consumer = invocation.getArgument(0);
-              consumer.accept(skills);
-              return null;
-            })
-        .when(skillProvider)
-        .ifAvailable(any());
+    when(skillProvider.getObject()).thenReturn(skills);
     listener =
         config.compositeEnvironmentSessionListener(
             dispatcherProvider, leaseCoordinatorProvider, reconcilerProvider, skillProvider);
