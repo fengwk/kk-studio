@@ -338,6 +338,27 @@ describe('PluginConfigModal', () => {
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
   })
 
+  it('omits an optional integer after it is set and explicitly unset', async () => {
+    const user = userEvent.setup()
+    vi.mocked(request).mockResolvedValue(samplePlugin)
+    renderModal({
+      ...samplePlugin,
+      configuration: { ...samplePlugin.configuration, valuesJson: '{}' },
+    })
+    const input = screen.getByRole('textbox', { name: 'bigInt' })
+    const unset = { name: '未设置 bigInt' }
+    expect(input).toHaveValue('')
+    expect(screen.queryByRole('button', unset)).not.toBeInTheDocument()
+    await user.type(input, '25')
+    expect(input).toHaveValue('25')
+    await user.click(screen.getByRole('button', unset))
+    expect(input).toHaveValue('')
+    expect(screen.queryByRole('button', unset)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    expect(JSON.parse(savedPayload().valuesJson)).not.toHaveProperty('bigInt')
+  })
+
   it('strictly validates integer fields and rejects decimals', async () => {
     const user = userEvent.setup()
     renderModal()

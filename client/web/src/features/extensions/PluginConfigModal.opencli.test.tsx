@@ -63,18 +63,8 @@ describe('PluginConfigModal OpenCLI', () => {
     expect(screen.queryByRole('textbox', { name: 'instanceId' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'apiKey' })).not.toBeInTheDocument()
 
-    // 嵌套结构 gptImage2 渲染为 fieldset，并包含其子字段
-    const gptFieldset = screen.getByRole('group', { name: 'gptImage2' })
-    expect(gptFieldset).toBeInTheDocument()
-    expect(within(gptFieldset).getByRole('switch', { name: 'paidEnabled' })).not.toBeChecked()
-    expect(within(gptFieldset).getByRole('textbox', { name: 'askTimeoutSeconds' })).toHaveValue('900')
-
-    // 嵌套结构 seedance 渲染为 fieldset，并包含其子字段
-    const seedanceFieldset = screen.getByRole('group', { name: 'seedance' })
-    expect(seedanceFieldset).toBeInTheDocument()
-    expect(within(seedanceFieldset).getByRole('switch', { name: 'enabled' })).not.toBeChecked()
-    expect(within(seedanceFieldset).getByRole('textbox', { name: 'workspaceId' })).toHaveValue('workspace-main')
-    expect(within(seedanceFieldset).getByRole('textbox', { name: 'retry' })).toHaveValue('0')
+    expect(screen.getByRole('switch', { name: 'enabled' })).not.toBeChecked()
+    expect(screen.getByRole('textbox', { name: 'longPollTimeoutMillis' })).toHaveValue('130000')
 
     // 秘密区域：apiKey（认证密钥）与 instanceId（受保护的私有路由身份）安全展示，不回显明文
     const secretItemApiKey = screen.getByTestId('secret-item-apiKey')
@@ -90,33 +80,7 @@ describe('PluginConfigModal OpenCLI', () => {
     expect(within(secretItemInstanceId).getByText('已配置')).toBeInTheDocument()
   })
 
-  it('keeps optional seedance maxCredits unset when blank and removes it again through the unset control', async () => {
-    const user = userEvent.setup()
-    vi.mocked(request).mockResolvedValue(opencliPluginFixture)
-    renderModal()
-
-    const seedanceFieldset = screen.getByRole('group', { name: 'seedance' })
-    const maxCredits = within(seedanceFieldset).getByRole('textbox', { name: 'maxCredits' })
-    expect(maxCredits).toHaveValue('')
-    expect(within(seedanceFieldset).queryByRole('button', { name: '未设置 maxCredits' }))
-      .not.toBeInTheDocument()
-
-    await user.type(maxCredits, '25')
-    expect(maxCredits).toHaveValue('25')
-    await user.click(within(seedanceFieldset).getByRole('button', { name: '未设置 maxCredits' }))
-    expect(maxCredits).toHaveValue('')
-    expect(within(seedanceFieldset).queryByRole('button', { name: '未设置 maxCredits' }))
-      .not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '保存配置' }))
-    await waitFor(() => expect(request).toHaveBeenCalled())
-    const parsedValues = JSON.parse(savedPayload().valuesJson) as {
-      seedance: Record<string, unknown>
-    }
-    expect(parsedValues.seedance).not.toHaveProperty('maxCredits')
-  })
-
-  it('edits nested schema properties and saves with expected coordinates and KEEP secret operations', async () => {
+  it('edits Hub settings and saves with expected coordinates and KEEP secret operations', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(opencliPluginFixture)
     renderModal()
@@ -126,17 +90,13 @@ describe('PluginConfigModal OpenCLI', () => {
     await user.clear(baseUrlInput)
     await user.type(baseUrlInput, 'https://hub.example.com')
 
-    // 编辑嵌套 gptImage2 的 paidEnabled
-    const gptFieldset = screen.getByRole('group', { name: 'gptImage2' })
-    const paidSwitch = within(gptFieldset).getByRole('switch', { name: 'paidEnabled' })
-    await user.click(paidSwitch)
-    expect(paidSwitch).toBeChecked()
+    const enabled = screen.getByRole('switch', { name: 'enabled' })
+    await user.click(enabled)
+    expect(enabled).toBeChecked()
 
-    // 编辑嵌套 seedance 的 retry
-    const seedanceFieldset = screen.getByRole('group', { name: 'seedance' })
-    const retryInput = within(seedanceFieldset).getByRole('textbox', { name: 'retry' })
-    await user.clear(retryInput)
-    await user.type(retryInput, '3')
+    const longPollTimeout = screen.getByRole('textbox', { name: 'longPollTimeoutMillis' })
+    await user.clear(longPollTimeout)
+    await user.type(longPollTimeout, '150000')
 
     const saveBtn = screen.getByRole('button', { name: '保存配置' })
     expect(saveBtn).toBeDisabled()
@@ -160,16 +120,13 @@ describe('PluginConfigModal OpenCLI', () => {
     })
 
     expect(savedPayload().confirmCredentialReset).toBe(true)
-    const parsedValues = JSON.parse(savedPayload().valuesJson) as {
-      baseUrl: string
-      gptImage2: { paidEnabled: boolean }
-      seedance: { retry: number }
-    }
-    expect(parsedValues.baseUrl).toBe('https://hub.example.com')
-    expect(parsedValues.gptImage2.paidEnabled).toBe(true)
-    expect(parsedValues.seedance.retry).toBe(3)
-    // 确保 instanceId 不进入 valuesJson
-    expect(parsedValues).not.toHaveProperty('instanceId')
+    expect(JSON.parse(savedPayload().valuesJson)).toEqual({
+      enabled: true,
+      baseUrl: 'https://hub.example.com',
+      connectTimeoutMillis: 5000,
+      requestTimeoutMillis: 120000,
+      longPollTimeoutMillis: 150000,
+    })
   })
 
   it('sets the authentication key and private identity without adding either to ordinary values', async () => {
