@@ -98,12 +98,11 @@ class PostgresqlSubagentJobsTest {
   }
 
   @Test
-  void waitingAndStoppingJobsAreProjectedWithoutCompactionOrRootJoins() {
+  void waitingAndStoppingJobsAreProjectedWithoutCompaction() {
     var child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
     seed(child.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
     var stopping = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, true);
     seed(root.threadId(), JoinDelivery.SETTLE_OWNER_TURN, false);
-    seed(null, JoinDelivery.RECEIPT_ONLY, false);
     var jobs =
         store.transaction(
             tx -> SubagentJobs.read(tx, tx.threads().find(root.threadId()).orElseThrow()));
@@ -184,9 +183,7 @@ class PostgresqlSubagentJobsTest {
     return store.transaction(
         tx -> {
           tx.threads().lockTree(root.threadId());
-          if (parent != null) {
-            tx.threads().lock(parent);
-          }
+          tx.threads().lock(parent);
           UUID child = tx.nextId();
           UUID start = tx.nextId();
           var settings = new BranchSettings(CHILD_AGENT, null);
@@ -234,7 +231,7 @@ class PostgresqlSubagentJobsTest {
                       end,
                       null,
                       "job-" + child,
-                      parent == null ? child : root.threadId(),
+                      root.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
                       null,

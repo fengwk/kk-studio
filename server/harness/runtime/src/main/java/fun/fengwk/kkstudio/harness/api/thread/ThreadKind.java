@@ -7,7 +7,5 @@ public enum ThreadKind {
   /** task 工具派生的子代理。 */
   SUBAGENT,
   /** 压缩分支。 */
-  COMPACTION,
-  /** 插件 Prompt 任务。 */
-  PLUGIN_TASK
+  COMPACTION
 }

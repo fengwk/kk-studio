@@ -616,8 +616,11 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID sessionId = createSession(fixture.store);
     UUID rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID childId =
+    UUID parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
+    UUID childId =
+        createThread(
+            fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
     UUID turnStart1 = UUID.randomUUID();
     UUID userEntry = UUID.randomUUID();
@@ -755,7 +758,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     ThreadJoin join =
         new ThreadJoin(
             UUID.randomUUID(),
-            null,
+            parentId,
             childId,
             1L,
             3,
@@ -765,7 +768,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
             null,
             NOW,
             NOW,
-            JoinDelivery.RECEIPT_ONLY,
+            JoinDelivery.NOTIFY_PARENT,
             "Agent task",
             null);
 

@@ -44,7 +44,7 @@ class ThreadJoinMetadataTest {
   private static ThreadJoin join(String title, String toolCallId) {
     return new ThreadJoin(
         new UUID(0, 1),
-        null,
+        new UUID(0, 3),
         new UUID(0, 2),
         1,
         null,
@@ -54,7 +54,7 @@ class ThreadJoinMetadataTest {
         null,
         Instant.EPOCH,
         Instant.EPOCH,
-        JoinDelivery.RECEIPT_ONLY,
+        JoinDelivery.NOTIFY_PARENT,
         title,
         toolCallId);
   }

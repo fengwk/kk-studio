@@ -554,9 +554,7 @@ class HarnessAccountEligibilityPostgresTest {
                   space, null, environmentOwner, List.of(), List.of(environment));
             });
 
-    assertEquals(
-        new HarnessRevocationQuery.Selection(Set.of(root), Set.of(space), Set.of(root), Set.of()),
-        selection);
+    assertEquals(new HarnessRevocationQuery.Selection(Set.of(root), Set.of()), selection);
   }
 
   /** 已放弃等待的执行可能仍在运行；即使同一会话已由他人开始新回合，原回合失权时仍要选中它。 */
@@ -594,7 +592,7 @@ class HarnessAccountEligibilityPostgresTest {
         });
 
     assertEquals(
-        new HarnessRevocationQuery.Selection(Set.of(root), Set.of(space), Set.of(), Set.of()),
+        new HarnessRevocationQuery.Selection(Set.of(root), Set.of()),
         revocations.select(RevokedDependencies.account(actor, List.of())));
   }
 
@@ -607,12 +605,11 @@ class HarnessAccountEligibilityPostgresTest {
     var source = environment(user("source"));
     var copy = registerCopy(root, destination, source).executionId();
 
-    var selected =
-        new HarnessRevocationQuery.Selection(Set.of(root), Set.of(space), Set.of(), Set.of(copy));
+    var selected = new HarnessRevocationQuery.Selection(Set.of(root), Set.of(copy));
     assertEquals(selected, revocations.select(RevokedDependencies.asset(true, destination)));
     assertEquals(selected, revocations.select(RevokedDependencies.asset(true, source)));
     assertEquals(
-        new HarnessRevocationQuery.Selection(Set.of(), Set.of(), Set.of(), Set.of()),
+        new HarnessRevocationQuery.Selection(Set.of(), Set.of()),
         revocations.select(RevokedDependencies.asset(true, UUID.randomUUID())));
   }
 

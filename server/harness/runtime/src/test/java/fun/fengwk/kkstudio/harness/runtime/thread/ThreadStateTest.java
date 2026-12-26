@@ -69,7 +69,6 @@ class ThreadStateTest {
     assertFalse(compaction.allowsAutoCompaction());
     assertTrue(withKindAndCap(ThreadKind.USER, null).allowsAutoCompaction());
     assertTrue(withKindAndCap(ThreadKind.SUBAGENT, null).allowsAutoCompaction());
-    assertTrue(withKindAndCap(ThreadKind.PLUGIN_TASK, null).allowsAutoCompaction());
 
     assertThrows(IllegalArgumentException.class, () -> withKindAndCap(ThreadKind.COMPACTION, null));
     assertThrows(
@@ -1063,8 +1062,8 @@ class ThreadStateTest {
                     "main",
                     id(100),
                     null,
-                    ThreadKind.PLUGIN_TASK,
-                    null,
+                    ThreadKind.COMPACTION,
+                    1024,
                     ThreadExecutionControl.RUNNABLE,
                     0L,
                     3L,

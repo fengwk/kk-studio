@@ -40,10 +40,8 @@ public record ThreadJoin(
     Objects.requireNonNull(createdAt, "createdAt");
     Objects.requireNonNull(updatedAt, "updatedAt");
     Objects.requireNonNull(delivery, "delivery");
-    if ((delivery == JoinDelivery.RECEIPT_ONLY) != (parentThreadId == null)) {
-      throw new IllegalArgumentException("only a parentless join is receipt-only");
-    }
-    if (parentThreadId != null && parentThreadId.equals(childThreadId)) {
+    Objects.requireNonNull(parentThreadId, "parentThreadId");
+    if (parentThreadId.equals(childThreadId)) {
       throw new IllegalArgumentException("join parent and child must differ");
     }
     if (sourceCommandSequence <= 0 || reminderTurn < 0) {
@@ -56,7 +54,7 @@ public record ThreadJoin(
       throw new IllegalArgumentException("a final answer entry requires a frozen terminal entry");
     }
     if (deliveryCommandSequence != null
-        && (parentThreadId == null || terminalEntryId == null || deliveryCommandSequence <= 0)) {
+        && (terminalEntryId == null || deliveryCommandSequence <= 0)) {
       throw new IllegalArgumentException("delivery requires a matched parent join");
     }
   }

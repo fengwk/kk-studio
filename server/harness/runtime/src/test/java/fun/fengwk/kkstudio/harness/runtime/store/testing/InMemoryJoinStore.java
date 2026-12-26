@@ -60,7 +60,7 @@ final class InMemoryJoinStore implements JoinStore {
       throw new IllegalArgumentException(
           "child thread " + join.childThreadId() + " does not exist");
     }
-    if (join.parentThreadId() != null && !state.threads.containsKey(join.parentThreadId())) {
+    if (!state.threads.containsKey(join.parentThreadId())) {
       throw new IllegalArgumentException(
           "parent thread " + join.parentThreadId() + " does not exist");
     }
@@ -208,11 +208,7 @@ final class InMemoryJoinStore implements JoinStore {
     tx.checkOpen();
     return (int)
         state.joins.values().stream()
-            .filter(
-                join ->
-                    join.parentThreadId() != null
-                        && isSubagentDelivery(join.delivery())
-                        && !join.matched())
+            .filter(join -> isSubagentDelivery(join.delivery()) && !join.matched())
             .count();
   }
 
@@ -236,9 +232,6 @@ final class InMemoryJoinStore implements JoinStore {
       tx.requireExistingEntry(join.finalAnswerEntryId());
     }
     if (join.deliveryCommandSequence() != null) {
-      if (join.parentThreadId() == null) {
-        throw new IllegalArgumentException("delivery requires a parent thread");
-      }
       InMemoryState.CommandKey deliveryKey =
           new InMemoryState.CommandKey(join.parentThreadId(), join.deliveryCommandSequence());
       if (!state.commands.containsKey(deliveryKey)) {
@@ -344,8 +337,7 @@ final class InMemoryJoinStore implements JoinStore {
       if (!deleting.contains(join.childThreadId())) {
         continue;
       }
-      boolean parentAlsoDeleted =
-          join.parentThreadId() == null || deleting.contains(join.parentThreadId());
+      boolean parentAlsoDeleted = deleting.contains(join.parentThreadId());
       if (!parentAlsoDeleted
           && (!join.matched()
               || (join.delivery() == JoinDelivery.NOTIFY_PARENT

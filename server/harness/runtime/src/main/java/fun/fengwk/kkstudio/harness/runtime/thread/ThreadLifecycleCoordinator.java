@@ -151,7 +151,6 @@ public final class ThreadLifecycleCoordinator {
           tx.joins().update(current);
           settleMatches.add(current);
         }
-        case RECEIPT_ONLY -> tx.joins().update(current);
       }
     }
     if (!notifyMatches.isEmpty()) {

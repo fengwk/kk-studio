@@ -143,12 +143,11 @@ class InteractionQueryServiceTest {
   }
 
   private void visibleWorkspace(UUID source, UUID root, UUID session) {
-    visible(source, root, session, ThreadKind.USER, new Placement(SPACE, null, null));
-  }
-
-  private void visible(UUID source, UUID root, UUID session, ThreadKind kind, Placement placement) {
     visibleThreads.put(
-        source, new VisibleThread(new ThreadRoot(source, root, session, kind), placement));
+        source,
+        new VisibleThread(
+            new ThreadRoot(source, root, session, ThreadKind.USER),
+            new Placement(SPACE, id(501), "/workspace")));
   }
 
   private void manualPage(List<PendingInteraction> rows, boolean hasMore) {
@@ -403,18 +402,19 @@ class InteractionQueryServiceTest {
     verify(environmentService, never()).findReadyLeaseUntil(EnvironmentId.of(id(65)));
   }
 
-  /** Plugin-task roots without a Chat Space placement are not exposed through Harness reads. */
   @Test
-  void excludesPluginTaskWithoutSpacePlacement() {
+  void excludesPendingInputFromInaccessibleSession() {
     UUID root = id(70);
     UUID session = id(71);
-    PendingInteraction row = waiting(id(72), root, session, Instant.EPOCH.plusSeconds(1));
-    manualPage(List.of(row), false);
+    UUID child = id(72);
+    PendingInteraction row = waiting(id(73), child, session, Instant.EPOCH.plusSeconds(1));
+    manualPage(List.of(waiting(id(74), root, id(75), Instant.EPOCH), row), false);
 
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 5);
 
     assertEquals(0, page.getItems().size());
     assertEquals(0, page.getTotal());
+    verify(access).visibleThreads(ACTOR, List.of(root, child));
     verifyNoInteractions(environmentService);
   }
 
