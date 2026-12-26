@@ -543,7 +543,8 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           forkPlan.getHandoffTempEntriesList().stream()
               .noneMatch(entry -> receiptId.toString().equals(entry.getEntryId())));
       assertTrue(
-          (forkPlan.getFreshSessionPrefix() + forkPlan.getFreshSessionPrefix())
+          forkPlan
+              .getFreshSessionPrefix()
               .contains("[Unavailable attachment: attachment " + receiptId + "]"));
     }
   }
