@@ -1,31 +1,20 @@
 package fun.fengwk.kkstudio.web.runtime;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.convert.DurationStyle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
-import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
-import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.List;
 
-/**
- * 插件能力的组合根：{@link PluginCatalogRuntime} 拥有宿主产品目录快照与有界的用户插件实例缓存。
- *
- * <p>每次租用根据数据库中的当前配置复用或构建实例，并冻结插件工具与 Canvas 产品目录投影；{@link PluginCanvasFunctionCatalogSource}
- * 与插件管理面的函数名投影读取同一份已冻结视图。轻量生命周期任务只回收超时空闲的内存实例。
- */
+/** 插件能力的组合根：{@link PluginCatalogRuntime} 拥有有界的用户插件实例缓存。 */
 @Configuration(proxyBeanMethods = false)
 public class PluginCatalogConfiguration {
 
@@ -43,30 +32,15 @@ public class PluginCatalogConfiguration {
       PluginRegistry registry,
       PluginConfigurationRepository repository,
       PluginContextFactory contextFactory,
-      ObjectProvider<CanvasFunctionAdapter> adapters,
       @Value("${kk-studio.plugins.cache.max-entries:128}") int maxEntries,
       @Value("${kk-studio.plugins.cache.idle-timeout:PT5M}") String idleTimeout) {
-    List<CanvasFunctionAdapter> builtinAdapters = adapters.orderedStream().toList();
     return new PluginCatalogRuntime(
         registry,
         repository,
         contextFactory::create,
-        snapshot -> PluginCanvasFunctionCatalog.from(snapshot, builtinAdapters),
         maxEntries,
         DurationStyle.detectAndParse(idleTimeout),
         Clock.systemUTC());
-  }
-
-  @Bean
-  public PluginCanvasFunctionCatalogSource pluginCanvasFunctionCatalogSource(
-      PluginCatalogRuntime runtime) {
-    return new PluginCanvasFunctionCatalogSource(runtime);
-  }
-
-  /** 管理面只看已冻结目录中该插件贡献的函数名；平台不解释 Canvas 类型。 */
-  @Bean
-  public PluginFunctionNamesProjection canvasFunctionNamesProjection() {
-    return PluginCanvasFunctionCatalog::functionNames;
   }
 
   @Bean(destroyMethod = "close")

@@ -62,9 +62,6 @@ public class PluginDTO {
   /** 本节点已应用快照中该 Plugin 冻结的独立插件工具名；没有贡献时为空列表。 */
   private List<String> pluginToolNames;
 
-  /** 本节点已应用快照中该 Plugin 真实冻结的 Canvas 函数名；没有贡献时为空列表。 */
-  private List<String> canvasFunctionNames;
-
   /** 已保存但尚未在本节点应用时的固定去敏说明；已应用时为 null。 */
   private @Nullable String applicationError;
 }

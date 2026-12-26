@@ -11,8 +11,8 @@ import java.util.Set;
  * classloader， 因此没有对应 JAR 就没有 descriptor、管理动作、后台任务与 Tool。
  *
  * <p>本接口区分「安装期定义」与「运行期实例」：{@link #configure(PluginConfig, PluginContext)} 按一次配置产出一个由 Plugin 拥有、可关闭的
- * {@link PluginInstance}，它是 Plugin 的工具、产品贡献与实例资源的唯一所有者。Plugin 通过 {@link PluginContext} 接触
- * Platform：只能读取本 Plugin 的凭据快照与调用期作废，不持有 repository、lease 或任何 DTO。
+ * {@link PluginInstance}，它是 Plugin 的工具与实例资源的唯一所有者。Plugin 通过 {@link PluginContext} 接触 Platform：只能读取本
+ * Plugin 的凭据快照与调用期作废，不持有 repository、lease 或任何 DTO。
  */
 public interface Plugin {
 
@@ -31,22 +31,11 @@ public interface Plugin {
   /**
    * Returns the configured URLs an enabled plugin sends requests to.
    *
-   * <p>Must depend only on the configuration values and perform no network I/O. Accepts portable
-   * values, which may contain Agent names in Agent ID fields.
+   * <p>Must depend only on the configuration values and perform no network I/O.
    *
    * @throws IllegalArgumentException if a destination field is invalid
    */
   default Set<URI> outboundDestinations(PluginConfig config) {
-    return Set.of();
-  }
-
-  /**
-   * Ordinary configuration fields that contain owner-scoped Agent UUIDs; default has no references.
-   *
-   * <p>The host validates these IDs against the configuring owner's Catalog. Config sync exports
-   * and imports these fields by Agent name, remapping to the destination owner's UUID on apply.
-   */
-  default Set<String> agentIdFields(PluginConfig config) {
     return Set.of();
   }
 

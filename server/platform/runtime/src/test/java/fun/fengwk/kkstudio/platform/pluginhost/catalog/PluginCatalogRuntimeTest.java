@@ -28,8 +28,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
@@ -63,21 +62,11 @@ class PluginCatalogRuntimeTest {
   private static final Duration IDLE_TIMEOUT = Duration.ofMinutes(5);
   private static final Instant INITIAL_TIME = Instant.parse("2025-01-01T00:00:00Z");
 
-  /** 平台不解释的产品贡献，仅用于校验租用快照中的插件实例视图。 */
-  private record FakeAdapter(String functionName) {}
-
-  private record FakeProductCatalog(List<String> functionNames) {
-    private FakeProductCatalog {
-      functionNames = List.copyOf(functionNames);
-    }
-  }
-
   private final PluginConfigurationRepository repository =
       mock(PluginConfigurationRepository.class);
   private final Map<ConfigKey, PluginConfigurationRow> configurations = new HashMap<>();
   private final List<UUID> contextOwners = new ArrayList<>();
   private final MutableClock clock = new MutableClock(INITIAL_TIME);
-  private final AtomicBoolean productCatalogRejects = new AtomicBoolean();
 
   private TestPlugin plugin;
   private PluginCatalogRuntime runtime;
@@ -94,15 +83,9 @@ class PluginCatalogRuntimeTest {
     runtime = runtime(List.of(plugin), 4);
   }
 
-  /** 启动和宿主目录租用不读取任何用户配置，也不创建插件实例。 */
+  /** 启动不读取任何用户配置，也不创建插件实例。 */
   @Test
-  void constructionAndHostAcquireDoNotReadPluginConfigurations() {
-    try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
-      assertEquals(List.of(), lease.snapshot().configuredPlugins());
-      assertEquals(
-          List.of(), lease.snapshot().productCatalog(FakeProductCatalog.class).functionNames());
-    }
-
+  void constructionDoesNotReadPluginConfigurations() {
     verifyNoInteractions(repository);
     assertEquals(0, plugin.instances.size());
   }
@@ -153,9 +136,11 @@ class PluginCatalogRuntimeTest {
           lease.snapshot().configuredPlugins().stream()
               .map(configured -> configured.descriptor().pluginId())
               .toList());
-      assertEquals(
-          List.of("product.run", "product.run"),
-          lease.snapshot().productCatalog(FakeProductCatalog.class).functionNames());
+      assertSame(
+          plugin.instances.getFirst(), lease.snapshot().configuredPlugins().getFirst().instance());
+      assertSame(
+          secondPlugin.instances.getFirst(),
+          lease.snapshot().configuredPlugins().getLast().instance());
       assertEquals(List.of(owner, owner), contextOwners);
       assertEquals(1, plugin.instances.size());
       assertEquals(1, secondPlugin.instances.size());
@@ -274,12 +259,12 @@ class PluginCatalogRuntimeTest {
     }
   }
 
-  /** 产品目录校验失败会回收候选实例，不影响后续同一配置的重试。 */
+  /** 读取工具失败会回收候选实例，不影响后续同一配置的重试。 */
   @Test
-  void productCatalogValidationFailureDiscardsCandidate() {
+  void toolReadFailureDiscardsCandidate() {
     UUID owner = UUID.randomUUID();
     stored(owner, PLUGIN_ID, 1L);
-    productCatalogRejects.set(true);
+    plugin.failTools = true;
 
     DomainException failure =
         assertThrows(DomainException.class, () -> runtime.acquire(owner, PLUGIN_ID));
@@ -287,11 +272,10 @@ class PluginCatalogRuntimeTest {
     assertEquals("PLUGIN_NOT_APPLIED", failure.reason());
     assertEquals(1, plugin.instances.size());
     assertEquals(1, plugin.instances.get(0).closeCount);
-    productCatalogRejects.set(false);
+    plugin.failTools = false;
     try (PluginCatalogRuntime.Lease lease = runtime.acquire(owner, PLUGIN_ID)) {
-      assertEquals(
-          List.of("product.run"),
-          lease.snapshot().productCatalog(FakeProductCatalog.class).functionNames());
+      assertSame(
+          plugin.instances.getLast(), lease.snapshot().configuredPlugins().getFirst().instance());
     }
   }
 
@@ -311,7 +295,7 @@ class PluginCatalogRuntimeTest {
     plugin.failure = null;
     PluginCatalogRuntime.Lease lease = runtime.acquire(owner, PLUGIN_ID);
     runtime.close();
-    assertThrows(IllegalStateException.class, runtime::acquire);
+    assertThrows(IllegalStateException.class, () -> runtime.acquire(owner));
     assertEquals(0, plugin.instances.get(0).closeCount);
     lease.close();
     lease.close();
@@ -724,25 +708,13 @@ class PluginCatalogRuntimeTest {
   private PluginCatalogRuntime runtime(
       List<Plugin> plugins, int maxEntries, PluginCatalogRuntime.Contexts pluginContexts) {
     return new PluginCatalogRuntime(
-        new PluginRegistry(plugins),
-        repository,
-        pluginContexts,
-        this::productCatalog,
-        maxEntries,
-        IDLE_TIMEOUT,
-        clock);
+        new PluginRegistry(plugins), repository, pluginContexts, maxEntries, IDLE_TIMEOUT, clock);
   }
 
   private PluginCatalogRuntime boundedRuntime(
       PluginRegistry registry, int maxEntries, Duration idleTimeout) {
     return new PluginCatalogRuntime(
-        registry,
-        repository,
-        this::createContext,
-        this::productCatalog,
-        maxEntries,
-        idleTimeout,
-        clock);
+        registry, repository, this::createContext, maxEntries, idleTimeout, clock);
   }
 
   private PluginContext createContext(UUID ownerUserId, Plugin definition, PluginConfig config) {
@@ -751,24 +723,7 @@ class PluginCatalogRuntimeTest {
   }
 
   private static PluginContext context() {
-    return new PluginContext(
-        mock(PluginCredentialAccess.class),
-        mock(PluginResourceGateway.class),
-        mock(PluginPromptTasks.class),
-        mock(PluginPromptResources.class));
-  }
-
-  private FakeProductCatalog productCatalog(PluginCatalogSnapshot snapshot) {
-    if (productCatalogRejects.get()) {
-      throw new IllegalArgumentException("duplicate product function name");
-    }
-    List<String> names = new ArrayList<>();
-    for (PluginCatalogSnapshot.ConfiguredPlugin configured : snapshot.configuredPlugins()) {
-      for (FakeAdapter adapter : configured.instance().contributions(FakeAdapter.class)) {
-        names.add(adapter.functionName());
-      }
-    }
-    return new FakeProductCatalog(names);
+    return new PluginContext(mock(PluginCredentialAccess.class), mock(PluginResourceGateway.class));
   }
 
   private void stored(UUID owner, String pluginId, long revision) {
@@ -782,6 +737,7 @@ class PluginCatalogRuntimeTest {
     private final String pluginId;
     private final List<CountingInstance> instances = new CopyOnWriteArrayList<>();
     private RuntimeException failure;
+    private boolean failTools;
     private Error closeFailure;
 
     private TestPlugin(String pluginId) {
@@ -808,24 +764,29 @@ class PluginCatalogRuntimeTest {
       if (failure != null) {
         throw failure;
       }
-      CountingInstance instance = new CountingInstance(closeFailure);
+      CountingInstance instance = new CountingInstance(closeFailure, failTools);
       instances.add(instance);
       return instance;
     }
   }
 
   private static final class CountingInstance implements PluginInstance {
-    private static final List<Object> CONTRIBUTIONS = List.of(new FakeAdapter("product.run"));
     private final Error closeFailure;
     private int closeCount;
 
-    private CountingInstance(Error closeFailure) {
+    private final boolean failTools;
+
+    private CountingInstance(Error closeFailure, boolean failTools) {
+      this.failTools = failTools;
       this.closeFailure = closeFailure;
     }
 
     @Override
-    public <T> List<T> contributions(Class<T> type) {
-      return PluginInstance.contributionsOf(type, CONTRIBUTIONS);
+    public List<PluginTool> tools() {
+      if (failTools) {
+        throw new IllegalStateException("tool discovery failed");
+      }
+      return List.of();
     }
 
     @Override

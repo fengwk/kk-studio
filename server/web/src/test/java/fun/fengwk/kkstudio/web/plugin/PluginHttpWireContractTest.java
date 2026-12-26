@@ -208,8 +208,6 @@ class PluginHttpWireContractTest {
     }
     assertTrue(none.get("pluginToolNames").isArray());
     assertEquals(0, none.get("pluginToolNames").size());
-    assertTrue(none.get("canvasFunctionNames").isArray());
-    assertEquals(0, none.get("canvasFunctionNames").size());
   }
 
   /** 测试意图：Instant 元数据是 epoch 毫秒整数 token，坐标是 canonical 十进制字符串 token。 */
@@ -650,7 +648,6 @@ class PluginHttpWireContractTest {
     dto.setAuthKind(new PluginAuthKindDTO.StaticKey(SECRET_FIELD));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
     dto.setPluginToolNames(List.of("alpha-static-tool"));
-    dto.setCanvasFunctionNames(List.of("alpha-static-fn"));
     dto.setConfiguration(
         configuration(
             3L,
@@ -673,7 +670,6 @@ class PluginHttpWireContractTest {
     dto.setStatus(PluginCredentialStatus.REAUTH_REQUIRED);
     dto.setLastRefreshError("provider rejected the stored static key");
     dto.setPluginToolNames(List.of("alpha-static-reauth-tool"));
-    dto.setCanvasFunctionNames(List.of());
     dto.setConfiguration(
         configuration(
             5L,
@@ -699,7 +695,6 @@ class PluginHttpWireContractTest {
     dto.setNextRefreshAt(DEEP_PENDING_NEXT_REFRESH_AT);
     dto.setLastRefreshedAt(DEEP_PENDING_LAST_REFRESHED_AT);
     dto.setPluginToolNames(List.of("beta-deep-pending-tool"));
-    dto.setCanvasFunctionNames(List.of("beta-deep-pending-fn"));
     dto.setConfiguration(
         configuration(
             2L,
@@ -727,7 +722,6 @@ class PluginHttpWireContractTest {
     dto.setNextRefreshAt(DEEP_CONNECTED_NEXT_REFRESH_AT);
     dto.setLastRefreshedAt(DEEP_CONNECTED_LAST_REFRESHED_AT);
     dto.setPluginToolNames(List.of("beta-deep-connected-tool", "beta-deep-connected-extra"));
-    dto.setCanvasFunctionNames(List.of("beta-deep-connected-fn"));
     dto.setConfiguration(configuration(8L, PROBE_VALUES_JSON, true));
     dto.setConnectionCheckSupported(true);
     dto.setAppliedVersion(8L);
@@ -751,7 +745,6 @@ class PluginHttpWireContractTest {
     dto.setName(name);
     dto.setPluginVersion(version);
     dto.setPluginToolNames(List.of());
-    dto.setCanvasFunctionNames(List.of());
     return dto;
   }
 

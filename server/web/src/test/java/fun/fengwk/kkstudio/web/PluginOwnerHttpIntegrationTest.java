@@ -233,8 +233,8 @@ class PluginOwnerHttpIntegrationTest extends WebPostgresTestSupport {
           };
       return new PluginInstance() {
         @Override
-        public <T> List<T> contributions(Class<T> type) {
-          return PluginInstance.contributionsOf(type, List.of(tool));
+        public List<PluginTool> tools() {
+          return List.of(tool);
         }
 
         @Override

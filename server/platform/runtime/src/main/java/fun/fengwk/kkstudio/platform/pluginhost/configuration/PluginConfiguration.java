@@ -11,19 +11,15 @@ import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshService;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
@@ -52,12 +48,8 @@ public class PluginConfiguration {
 
   @Bean
   public PluginContextFactory pluginContextFactory(
-      PluginCredentialStore credentials,
-      PluginResourceGateway resourceGateway,
-      ObjectProvider<PluginPromptTasks> promptTasks,
-      PluginPromptResources promptResources) {
-    return new PluginContextFactory(
-        credentials, resourceGateway, promptTasks::getObject, promptResources);
+      PluginCredentialStore credentials, PluginResourceGateway resourceGateway) {
+    return new PluginContextFactory(credentials, resourceGateway);
   }
 
   @Bean
@@ -67,7 +59,6 @@ public class PluginConfiguration {
       PluginCredentialRepository credentials,
       PluginAuthAttemptRepository authAttempts,
       PluginContextFactory contextFactory,
-      PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
       NotificationBus notificationBus) {
     return new PluginConfigurationService(
@@ -76,7 +67,6 @@ public class PluginConfiguration {
         credentials,
         authAttempts,
         contextFactory,
-        agentDependencies,
         transactionManager,
         notificationBus);
   }
@@ -88,8 +78,7 @@ public class PluginConfiguration {
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
-      PluginHttpClient httpClient,
-      PluginFunctionNamesProjection functionNamesProjection) {
+      PluginHttpClient httpClient) {
     return new PluginManagementService(
         registry,
         catalogRuntime,
@@ -97,7 +86,6 @@ public class PluginConfiguration {
         credentials,
         configurationService,
         httpClient,
-        functionNamesProjection,
         Clock.systemUTC());
   }
 

@@ -18,14 +18,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
-import java.util.function.Function;
 
 /**
- * 一次 configure 出的 Plugin 快照：每个已安装 Plugin 的实例与工具，以及冻结的产品目录视图。
- *
- * <p>平台只拥有宿主快照中的 Harness 目录；插件配置快照与聚合插件视图不复制它。产品目录（例如 Canvas 的函数目录）由对应产品模块提供的 {@link Function}
- * 构建并冻结，平台随后只用 {@link #productCatalog(Class)} 按类型读取，不 import
- * 也不解释产品类型。因此每个产品只有一份已构建好的目录视图，租用快照的执行路径不会重复读取 adapter 定义。
+ * 一次 configure 出的 Plugin 快照：每个已安装 Plugin 的实例与工具。
  *
  * <p>快照是插件实例的唯一所有者：构建失败时回收已创建的实例，{@link #close()} 幂等且按逆序释放；单个实例关闭失败不阻断其它实例回收。
  */
@@ -34,9 +29,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
 
   private final List<ConfiguredPlugin> configuredPlugins;
   private final Map<String, List<PluginTool>> toolsByPlugin;
-
-  /** 构建期由产品目录投影一次性冻结，快照发布前完成赋值，此后只读。 */
-  private Object productCatalog;
 
   private final Object lifecycleLock = new Object();
   private boolean closed;
@@ -53,15 +45,12 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
    *
    * @param configurations 必须覆盖全部已安装 pluginId
    * @param contexts 按插件及解析后的配置提供 scoped {@link PluginContext}
-   * @param productCatalog 由产品模块提供的目录投影：输入是本次已配置好的快照，输出是该产品唯一冻结的目录视图
-   * @throws IllegalStateException 配置缺失、configure 失败或任一目录（含产品目录）校验失败时（只带 stage 与 pluginId）
+   * @throws IllegalStateException 配置缺失、configure 失败或工具校验失败时（只带 stage 与 pluginId）
    */
   public static PluginCatalogSnapshot build(
       PluginRegistry registry,
       Map<String, PluginConfig> configurations,
-      BiFunction<Plugin, PluginConfig, PluginContext> contexts,
-      Function<PluginCatalogSnapshot, ?> productCatalog) {
-    Objects.requireNonNull(productCatalog, "productCatalog");
+      BiFunction<Plugin, PluginConfig, PluginContext> contexts) {
     List<ConfiguredPlugin> configured = new ArrayList<>();
     Map<String, List<PluginTool>> toolsByPlugin = new LinkedHashMap<>();
     String stage = "configure";
@@ -85,8 +74,8 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
                 "plugin configure result");
         ConfiguredPlugin entry = new ConfiguredPlugin(plugin.descriptor(), config, instance);
         configured.add(entry);
-        stage = "collect-contributions";
-        List<PluginTool> tools = List.copyOf(instance.contributions(PluginTool.class));
+        stage = "collect-tools";
+        List<PluginTool> tools = List.copyOf(instance.tools());
         Set<String> names = new LinkedHashSet<>();
         for (PluginTool tool : tools) {
           if (!names.add(tool.definition().name())) {
@@ -97,11 +86,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       }
       stage = "catalog";
       activeId = null;
-      PluginCatalogSnapshot candidate =
-          new PluginCatalogSnapshot(List.copyOf(configured), toolsByPlugin);
-      candidate.productCatalog =
-          Objects.requireNonNull(productCatalog.apply(candidate), "product catalog view");
-      return candidate;
+      return new PluginCatalogSnapshot(List.copyOf(configured), toolsByPlugin);
     } catch (RuntimeException error) {
       log.warn(
           "Plugin catalog snapshot build failed at stage {} for plugin {}: {}",
@@ -124,8 +109,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   }
 
   /** 组合只读目录；实例由调用方持有的各插件租约管理。 */
-  static PluginCatalogSnapshot combine(
-      List<PluginCatalogSnapshot> plugins, Function<PluginCatalogSnapshot, ?> productCatalog) {
+  static PluginCatalogSnapshot combine(List<PluginCatalogSnapshot> plugins) {
     List<ConfiguredPlugin> configured = new ArrayList<>();
     Map<String, List<PluginTool>> tools = new LinkedHashMap<>();
     for (PluginCatalogSnapshot plugin : plugins) {
@@ -134,7 +118,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
     }
     var view = new PluginCatalogSnapshot(List.copyOf(configured), tools);
     view.borrowed = true;
-    view.productCatalog = Objects.requireNonNull(productCatalog.apply(view));
     return view;
   }
 
@@ -146,22 +129,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   /** 按声明顺序读取某插件冻结的工具；实例只在当前快照的租用期间可执行。 */
   public List<PluginTool> pluginTools(String pluginId) {
     return toolsByPlugin.getOrDefault(pluginId, List.of());
-  }
-
-  /**
-   * 读取本次快照冻结的产品目录视图。
-   *
-   * @param type 产品目录视图类型
-   * @throws IllegalStateException 本次快照的产品目录视图不是该类型时（装配错误，不是运行期分支）
-   */
-  public <T> T productCatalog(Class<T> type) {
-    Objects.requireNonNull(type, "type");
-    Object view = productCatalog;
-    if (!type.isInstance(view)) {
-      throw new IllegalStateException(
-          "plugin catalog snapshot has no " + type.getSimpleName() + " product catalog");
-    }
-    return type.cast(view);
   }
 
   @Override

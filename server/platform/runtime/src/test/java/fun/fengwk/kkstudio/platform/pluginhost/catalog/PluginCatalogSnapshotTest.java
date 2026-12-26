@@ -27,8 +27,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
 import java.util.ArrayList;
@@ -36,15 +34,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** PluginCatalogSnapshot builds plugin-scoped frozen tools and owns configured instances. */
 class PluginCatalogSnapshotTest {
 
   private static final PluginConfigSchema SCHEMA = TestPluginFixtures.EMPTY_SCHEMA;
-
-  private record FakeProductCatalog(String value) {}
 
   @Test
   void freezesPluginToolsInInstallOrderAndScopesNamesToEachPlugin() {
@@ -81,29 +76,11 @@ class PluginCatalogSnapshotTest {
     IllegalStateException failure =
         assertThrows(IllegalStateException.class, () -> build(registry));
 
-    assertTrue(failure.getMessage().contains("stage=collect-contributions"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("stage=collect-tools"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
     assertNull(failure.getCause());
     assertEquals(1, firstInstance.closeCount);
     assertEquals(1, secondInstance.closeCount);
-  }
-
-  @Test
-  void productCatalogIsReadableOnlyThroughItsOwnType() {
-    PluginRegistry registry = new PluginRegistry(List.of(new TestPlugin("alpha.plugin")));
-    try (PluginCatalogSnapshot snapshot =
-        PluginCatalogSnapshot.build(
-            registry,
-            Map.of("alpha.plugin", new PluginConfig(0, SCHEMA.defaultsJson())),
-            PluginCatalogSnapshotTest::contexts,
-            candidate -> new FakeProductCatalog("snapshot"))) {
-      assertSame(
-          FakeProductCatalog.class, snapshot.productCatalog(FakeProductCatalog.class).getClass());
-      IllegalStateException mismatch =
-          assertThrows(IllegalStateException.class, () -> snapshot.productCatalog(String.class));
-      assertTrue(mismatch.getMessage().contains("String"), mismatch.getMessage());
-      assertThrows(NullPointerException.class, () -> snapshot.productCatalog(null));
-    }
   }
 
   @Test
@@ -120,10 +97,7 @@ class PluginCatalogSnapshotTest {
 
     try (PluginCatalogSnapshot snapshot =
         PluginCatalogSnapshot.build(
-            registry,
-            Map.of("alpha.plugin", stored),
-            PluginCatalogSnapshotTest::contexts,
-            candidate -> candidate)) {
+            registry, Map.of("alpha.plugin", stored), PluginCatalogSnapshotTest::contexts)) {
       PluginConfig normalized = new PluginConfig(7, "{\"enabled\":true}");
       assertEquals(normalized, plugin.receivedConfig);
       assertEquals(normalized, snapshot.configuredPlugins().get(0).config());
@@ -142,17 +116,16 @@ class PluginCatalogSnapshotTest {
                 PluginCatalogSnapshot.build(
                     registry,
                     Map.of("alpha.plugin", new PluginConfig(0, SCHEMA.defaultsJson())),
-                    PluginCatalogSnapshotTest::contexts,
-                    snapshot -> snapshot));
+                    PluginCatalogSnapshotTest::contexts));
 
     assertTrue(missing.getMessage().contains("stage=configure"), missing.getMessage());
   }
 
   @Test
-  void buildReapsAllInstancesWhenContributionReadingFails() {
+  void buildReapsAllInstancesWhenToolReadingFails() {
     RecordingInstance firstInstance = new RecordingInstance(List.of());
     RecordingInstance failingInstance = new RecordingInstance(List.of());
-    failingInstance.contributionsFailure = new IllegalStateException("raw contribution failure");
+    failingInstance.toolsFailure = new IllegalStateException("raw tool failure");
     PluginRegistry registry =
         new PluginRegistry(
             List.of(
@@ -162,37 +135,11 @@ class PluginCatalogSnapshotTest {
     IllegalStateException failure =
         assertThrows(IllegalStateException.class, () -> build(registry));
 
-    assertTrue(failure.getMessage().contains("stage=collect-contributions"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("stage=collect-tools"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
     assertNull(failure.getCause());
     assertEquals(1, firstInstance.closeCount);
     assertEquals(1, failingInstance.closeCount);
-  }
-
-  @Test
-  void buildReapsAllInstancesWhenProductCatalogBuildFails() {
-    RecordingInstance firstInstance = new RecordingInstance(List.of());
-    RecordingInstance secondInstance = new RecordingInstance(List.of());
-    PluginRegistry registry =
-        new PluginRegistry(
-            List.of(
-                new TestPlugin("alpha.plugin", () -> firstInstance),
-                new TestPlugin("beta.plugin", () -> secondInstance)));
-
-    IllegalStateException failure =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                build(
-                    registry,
-                    candidate -> {
-                      throw new IllegalStateException("product catalog conflict");
-                    }));
-
-    assertTrue(failure.getMessage().contains("stage=catalog"), failure.getMessage());
-    assertNull(failure.getCause());
-    assertEquals(1, firstInstance.closeCount);
-    assertEquals(1, secondInstance.closeCount);
   }
 
   @Test
@@ -288,11 +235,6 @@ class PluginCatalogSnapshotTest {
   }
 
   private static PluginCatalogSnapshot build(PluginRegistry registry) {
-    return build(registry, snapshot -> snapshot);
-  }
-
-  private static PluginCatalogSnapshot build(
-      PluginRegistry registry, Function<PluginCatalogSnapshot, ?> productCatalog) {
     Map<String, PluginConfig> configurations = new LinkedHashMap<>();
     for (Plugin plugin : registry.plugins()) {
       configurations.put(
@@ -300,7 +242,7 @@ class PluginCatalogSnapshotTest {
           new PluginConfig(0, plugin.configurationSchema().defaultsJson()));
     }
     return PluginCatalogSnapshot.build(
-        registry, configurations, PluginCatalogSnapshotTest::contexts, productCatalog);
+        registry, configurations, PluginCatalogSnapshotTest::contexts);
   }
 
   private static PluginTool tool(String name) {
@@ -334,9 +276,7 @@ class PluginCatalogSnapshotTest {
             return false;
           }
         },
-        mock(PluginResourceGateway.class),
-        mock(PluginPromptTasks.class),
-        mock(PluginPromptResources.class));
+        mock(PluginResourceGateway.class));
   }
 
   private static final class TestPlugin implements Plugin {
@@ -393,7 +333,7 @@ class PluginCatalogSnapshotTest {
     private final List<PluginTool> tools;
     private final List<String> closeOrder;
     private final String label;
-    private RuntimeException contributionsFailure;
+    private RuntimeException toolsFailure;
     private RuntimeException closeRuntime;
     private Error closeError;
     private int closeCount;
@@ -409,11 +349,11 @@ class PluginCatalogSnapshotTest {
     }
 
     @Override
-    public <T> List<T> contributions(Class<T> type) {
-      if (contributionsFailure != null) {
-        throw contributionsFailure;
+    public List<PluginTool> tools() {
+      if (toolsFailure != null) {
+        throw toolsFailure;
       }
-      return PluginInstance.contributionsOf(type, tools);
+      return tools;
     }
 
     @Override

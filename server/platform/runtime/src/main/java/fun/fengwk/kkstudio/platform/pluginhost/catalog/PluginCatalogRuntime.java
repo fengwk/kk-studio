@@ -17,16 +17,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Function;
 
-/** Owns the node's bounded, versioned instances. Only the host catalog has no user. */
+/** Owns the node's bounded, versioned instances. */
 public final class PluginCatalogRuntime implements AutoCloseable {
 
   private final PluginRegistry registry;
   private final PluginConfigurationRepository repository;
   private final Contexts contexts;
-  private final Function<PluginCatalogSnapshot, ?> productCatalog;
-  private final PluginCatalogSnapshot host;
   private final int maxEntries;
   private final Duration idleTimeout;
   private final Clock clock;
@@ -44,42 +41,21 @@ public final class PluginCatalogRuntime implements AutoCloseable {
       PluginRegistry registry,
       PluginConfigurationRepository repository,
       Contexts contexts,
-      Function<PluginCatalogSnapshot, ?> productCatalog,
       int maxEntries,
       Duration idleTimeout,
       Clock clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.repository = Objects.requireNonNull(repository, "repository");
     this.contexts = Objects.requireNonNull(contexts, "contexts");
-    this.productCatalog = Objects.requireNonNull(productCatalog, "productCatalog");
     if (maxEntries <= 0 || idleTimeout.isNegative() || idleTimeout.isZero()) {
       throw new IllegalArgumentException("plugin cache requires a positive bound and idle timeout");
     }
     this.maxEntries = maxEntries;
     this.idleTimeout = idleTimeout;
     this.clock = Objects.requireNonNull(clock, "clock");
-    this.host =
-        PluginCatalogSnapshot.build(
-            new PluginRegistry(List.of()),
-            Map.of(),
-            (plugin, config) -> {
-              throw new AssertionError("no instance in host catalog");
-            },
-            productCatalog);
   }
 
-  /** Host product catalog snapshot only, without user plugin instances. */
-  public Lease acquire() {
-    lock.lock();
-    try {
-      requireOpenLocked();
-      return new Lease(host, List.of());
-    } finally {
-      lock.unlock();
-    }
-  }
-
-  /** Lease all of the actor's installed plugins for product discovery. */
+  /** Lease all of the actor's installed plugins for tool discovery. */
   public Lease acquire(UUID ownerUserId) {
     requireOpen();
     Objects.requireNonNull(ownerUserId, "ownerUserId");
@@ -89,8 +65,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
         entries.add(acquireEntry(ownerUserId, plugin));
       }
       return new Lease(
-          PluginCatalogSnapshot.combine(
-              entries.stream().map(entry -> entry.snapshot).toList(), productCatalog),
+          PluginCatalogSnapshot.combine(entries.stream().map(entry -> entry.snapshot).toList()),
           entries);
     } catch (RuntimeException | Error failure) {
       entries.forEach(this::release);
@@ -129,8 +104,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
           PluginCatalogSnapshot.build(
               new PluginRegistry(List.of(plugin)),
               Map.of(pluginId, desired),
-              (definition, config) -> contexts.create(ownerUserId, definition, config),
-              productCatalog);
+              (definition, config) -> contexts.create(ownerUserId, definition, config));
     } catch (IllegalStateException failure) {
       throw DomainException.unavailable(
           "PLUGIN_NOT_APPLIED", "plugin configuration could not be applied on this node");
@@ -333,7 +307,6 @@ public final class PluginCatalogRuntime implements AutoCloseable {
       }
       closed = true;
       clearLocked(closing);
-      closing.add(host);
     } finally {
       lock.unlock();
     }

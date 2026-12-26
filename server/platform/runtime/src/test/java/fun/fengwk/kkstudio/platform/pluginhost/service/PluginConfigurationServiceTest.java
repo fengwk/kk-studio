@@ -42,8 +42,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -75,7 +73,6 @@ class PluginConfigurationServiceTest {
       mock(PluginConfigurationRepository.class);
   private final PluginCredentialRepository credentials = mock(PluginCredentialRepository.class);
   private final PluginAuthAttemptRepository authAttempts = mock(PluginAuthAttemptRepository.class);
-  private final PluginAgentDependencies agentDependencies = mock(PluginAgentDependencies.class);
   private final NotificationBus notificationBus = mock(NotificationBus.class);
   private final StaticKeyPlugin staticPlugin = new StaticKeyPlugin();
   private PluginConfigurationService service;
@@ -89,11 +86,7 @@ class PluginConfigurationServiceTest {
             credentials,
             authAttempts,
             new PluginContextFactory(
-                mock(PluginCredentialStore.class),
-                mock(PluginResourceGateway.class),
-                () -> mock(PluginPromptTasks.class),
-                mock(PluginPromptResources.class)),
-            agentDependencies,
+                mock(PluginCredentialStore.class), mock(PluginResourceGateway.class)),
             new InMemoryTransactionManager(),
             notificationBus);
     when(configurations.lock(OWNER_USER_ID, STATIC_ID))
@@ -114,7 +107,6 @@ class PluginConfigurationServiceTest {
   void savesOrdinaryValuesWithoutTouchingCredentials() {
     assertEquals(4L, service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
 
-    verify(agentDependencies).requireDeclaredAgents(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A);
     verify(configurations).update(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A);
     verify(notificationBus).publish("plugin_changed", OWNER_USER_ID.toString());
     verify(credentials, never()).delete(any(), anyString());

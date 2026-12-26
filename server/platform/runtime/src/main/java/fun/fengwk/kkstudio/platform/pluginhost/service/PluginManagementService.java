@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationDTO;
@@ -73,7 +72,6 @@ public final class PluginManagementService {
   private final PluginCredentialRepository credentials;
   private final PluginConfigurationService configurationService;
   private final PluginHttpClient httpClient;
-  private final PluginFunctionNamesProjection functionNamesProjection;
   private final Clock clock;
 
   public PluginManagementService(
@@ -83,7 +81,6 @@ public final class PluginManagementService {
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
       PluginHttpClient httpClient,
-      PluginFunctionNamesProjection functionNamesProjection,
       Clock clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.catalogRuntime = Objects.requireNonNull(catalogRuntime, "catalogRuntime");
@@ -92,8 +89,6 @@ public final class PluginManagementService {
     this.configurationService =
         Objects.requireNonNull(configurationService, "configurationService");
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
-    this.functionNamesProjection =
-        Objects.requireNonNull(functionNamesProjection, "functionNamesProjection");
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
@@ -340,12 +335,6 @@ public final class PluginManagementService {
                 .map(PluginTool::definition)
                 .map(PluginTool.Definition::name)
                 .toList());
-    dto.setCanvasFunctionNames(
-        snapshot != null
-            ? applied
-                .map(entry -> functionNamesProjection.functionNames(snapshot, entry))
-                .orElse(List.of())
-            : List.of());
     return dto;
   }
 
