@@ -47,7 +47,7 @@ block-beta
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |
 | **Driver 私有表隔离** | 私有表 `builtin_model_*`、`local_*`、`login_session` 只允许各自归属包目录内访问，禁止任何跨包读取；其他表写入也只允许归属包。通用 Harness 存储按注册的 Driver 存储工厂分发私有表读写，Thread 深删通过 `DriverThreadDeletion` 生命周期清理私有行 |
 | **Harness 平台包分层** | `platform.harness.*` 除 `platform.harness.http` 外不得引用 `platform.orchestration` 与 `platform.interaction`；`platform.harness.store → platform.harness.access` 单向；`harness_*` 表写入只允许 `platform.harness.store`。访问规则集中在 `platform.harness.access`，Driver 活动根与等待线程 SQL 片段由 `DriverActivity` 提供并在同一条公共查询中拼接 |
-| **插件 SPI 隔离** | 插件通过 `PluginInstance.tools()` 提供工具，仅允许依赖 `platform-plugin-api`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
+| **插件 SPI 隔离** | 插件通过公开 SPI 提供工具或连接检查，仅允许依赖 `platform-plugin-api`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
 | **SQL 表归属门禁** | 每张表由单一归属包目录持有；写入只允许归属包目录内；跨包读表只允许 Platform 内读取方层 ≥ 归属包层的非私有表，依赖 Work 的模块只可额外读取 `durable_work`；私有表（`builtin_model_*`、`local_*`、`login_session`）不允许跨包读取；Platform 之外模块不得读取 Platform 表；`work` 不读取任何 Platform 表；Platform 在认领的同一事务内查询本节点可服务的环境集合，Work 仅据此过滤亲和性 |
 | **生成物单一来源** | Server 接口生成前端 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)；[`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 等协议定义生成各端代码；[能力 Schema](../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas) 从 Java 资源同步到 Daemon。用 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 检查副本是否一致 |
 

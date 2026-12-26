@@ -32,7 +32,7 @@ flowchart TD
 - **产物与资源打包**：产物为 `server/web/target/kk-studio-web-<version>.jar`（由 [`server/web/pom.xml`](../../server/web/pom.xml) 装配）。[`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) 先独立完成两项静态资源准备，再通过 `-f server/pom.xml -Pdistribution` 传入显式目录属性打包：
   - 在 [`client/web`](../../client/web/package.json) 执行前端构建，并由 Maven 将产物打入 `BOOT-INF/classes/static`；
   - 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 摘要缓存并复用五平台共享 IDE 核心静态资源（`runtime/cache/ide-static/`），打入 `BOOT-INF/classes/ide-static/`；缺少任一输入目录时 `-Pdistribution` 直接失败退出。
-- **内置插件**：`minimax-mavis` 由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
+- **内置插件**：`minimax-mavis` 和 `opencli` 由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
 - **应用默认行为**：监听 `8080`，启用 gzip，Actuator 仅暴露 `/actuator/health`，SPA BrowserRouter 由应用自动 fallback 到 `index.html`；内置 Micrometer Tracing + OTel bridge（W3C `traceparent`，`baggage.enabled=false`、`otlp.enabled=false`，无需 javaagent）。
 
 ### 容器镜像（[`deploy/local/Dockerfile`](../../deploy/local/Dockerfile)）
@@ -71,7 +71,8 @@ flowchart TD
 Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在线维护并按 `expectedVersion` CAS 保存，**不继承宿主机代理环境变量，也不被 Config Sync 覆盖**：
 
 - `allowedPrivateDestinations`：精确主机名或 CIDR 白名单；默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
-- `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
+- `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider、OpenCLI Hub 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
+- **OpenCLI Hub**：在插件配置中指定 `baseUrl`，通过 Secret API 管理静态密钥 `apiKey` 和可选的 `instanceId`。修改 `baseUrl` 时须清除旧凭据。可先执行只读连接检查，确认连通性后再向 Hub 提交执行请求。
 - Environment Daemon 代理完全独立，在各自环境卡片中配置，不覆盖宿主机工具链环境变量。
 
 ## 生产部署与反向代理

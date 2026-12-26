@@ -99,7 +99,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 - **返回结构**：JSON 包含 `space`（`{id, title}`）、当前冻结的 `environmentId` 与 `cwd`、`parentId`、`entries` 与 `nextCursor`。
 - **资源排序与钻取**：
   - 目录视图按 `GROUP → SESSION` 顺序返回（各 `Entry` 含 `kind`、`id`、`title`、`position` 与 `childrenCursor`）。
-  - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "BRANCH"`）。
+  - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "BRANCH"`）。分支条目的 `position` 与 `childrenCursor` 均为 `null`。
 - **游标与防越权**：游标格式为 `<spaceId>:<scope>:<parentId>:<afterKind>:<afterId>`（空位用 `-`），长度不超过 128 字符。游标只是分页偏移，不能访问当前空间之外的资源。
 
 ### 1.2 `session` — 读取与导出会话历史
