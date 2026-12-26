@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -38,6 +39,15 @@ public interface LockedDriverState {
    */
   default WorkTarget workTarget() {
     return null;
+  }
+
+  /**
+   * Stop 期间需按规范顺序预先锁定但不得在此阶段无条件删除的 Driver Work 目标（如本地受管执行）。
+   *
+   * <p>由 {@link AgentDriver#stop} 根据物理执行事实在已持锁状态下决定立即删除或唤醒，避免跨线程 Stop 破坏 Work 锁序。
+   */
+  default List<WorkTarget> retainedWorkTargets() {
+    return List.of();
   }
 
   /** head 是否恰为 request basis 且尚无结果。 */

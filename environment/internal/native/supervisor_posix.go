@@ -27,13 +27,12 @@ const (
 
 // PosixSupervisor supervises each command in a private process session.
 type PosixSupervisor struct {
-	mu                     sync.Mutex
-	admission              admissionGate
-	processes              map[int]*posixProcess
-	snapshotDirectChildren func(int, []int) ([]sessionMember, error)
-	startAPI               posixStartAPI
-	publishLaunch          func(string, string, []byte) error
-	startHelper            func(*exec.Cmd) error
+	mu            sync.Mutex
+	admission     admissionGate
+	processes     map[int]*posixProcess
+	startAPI      posixStartAPI
+	publishLaunch func(string, string, []byte) error
+	startHelper   func(*exec.Cmd) error
 }
 
 type posixStartAPI struct {
@@ -78,9 +77,8 @@ func newPOSIXSupervisor(enableSubreaper func() error) (UpdateSupervisor, error) 
 		}
 	}
 	return &PosixSupervisor{
-		processes:              make(map[int]*posixProcess),
-		snapshotDirectChildren: directChildren,
-		startAPI:               nativePOSIXStartAPI(),
+		processes: make(map[int]*posixProcess),
+		startAPI:  nativePOSIXStartAPI(),
 	}, nil
 }
 
@@ -96,33 +94,21 @@ func validateProcessSpec(spec ProcessSpec) error {
 	return nil
 }
 
-func (s *PosixSupervisor) preparePOSIXStartState(spec ProcessSpec) (string, posixStartAPI, launchSpec, []int, bool, error) {
+func (s *PosixSupervisor) preparePOSIXStartState(spec ProcessSpec) (string, posixStartAPI, launchSpec, error) {
 	api := s.startAPI
 	if api.createStateDir == nil {
 		api = nativePOSIXStartAPI()
 	}
-	var baselinePIDs []int
-	baselineKnown := false
-	if runtime.GOOS == "linux" {
-		baseline, err := s.snapshotDirectChildren(os.Getpid(), nil)
-		if err != nil {
-			return "", api, launchSpec{}, nil, false, fmt.Errorf("cannot snapshot pre-existing process children: %w", err)
-		}
-		baselineKnown = true
-		for _, child := range baseline {
-			baselinePIDs = append(baselinePIDs, child.PID)
-		}
-	}
 	dir, err := api.createStateDir()
 	if err != nil {
-		return "", api, launchSpec{}, nil, false, err
+		return "", api, launchSpec{}, err
 	}
 	cwd := spec.Directory
 	if cwd == "" {
 		cwd, err = os.Getwd()
 		if err != nil {
 			_ = removeStateDir(dir)
-			return "", api, launchSpec{}, nil, false, err
+			return "", api, launchSpec{}, err
 		}
 	}
 	launch := launchSpec{Cwd: cwd, Args: append([]string{spec.Executable}, spec.Args...),
@@ -138,9 +124,9 @@ func (s *PosixSupervisor) preparePOSIXStartState(spec ProcessSpec) (string, posi
 	}
 	if err != nil {
 		_ = removeStateDir(dir)
-		return "", api, launchSpec{}, nil, false, err
+		return "", api, launchSpec{}, err
 	}
-	return dir, api, launch, baselinePIDs, baselineKnown, nil
+	return dir, api, launch, nil
 }
 
 func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedProcess, error) {
@@ -154,7 +140,7 @@ func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedP
 		return nil, err
 	}
 	defer s.admission.finish()
-	dir, api, launch, baselinePIDs, baselineKnown, err := s.preparePOSIXStartState(spec)
+	dir, api, launch, err := s.preparePOSIXStartState(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +163,13 @@ func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedP
 	cmd := exec.Command(executable, "__native-helper", dir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{ownerReader}
-	cmd.Env = mergeEnvironment(os.Environ(), spec.Env)
+	env := mergeEnvironment(os.Environ(), spec.Env)
+	scopeToken := ""
+	if runtime.GOOS == "linux" {
+		scopeToken = randomSuffix()
+		env = mergeEnvironment(env, []string{ProcessScopeEnvVar + "=" + scopeToken})
+	}
+	cmd.Env = env
 	stdinReader, stdin, err := api.pipe()
 	if err != nil {
 		cleanupStart(ownerReader, ownerWriter)
@@ -211,13 +203,12 @@ func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedP
 		cmd:                     cmd,
 		pid:                     cmd.Process.Pid,
 		sid:                     cmd.Process.Pid,
+		scopeToken:              scopeToken,
 		stateDir:                dir,
 		owner:                   ownerWriter,
 		stdin:                   stdin,
 		stdout:                  stdout,
 		stderr:                  stderr,
-		baselinePIDs:            baselinePIDs,
-		baselineKnown:           baselineKnown,
 		helperTracksDescendants: launch.TrackDetachedDescendants,
 		processGroupID:          syscall.Getpgid,
 		done:                    make(chan struct{}),

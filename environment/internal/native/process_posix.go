@@ -21,13 +21,14 @@ type posixProcess struct {
 	cmd                     *exec.Cmd
 	pid                     int
 	sid                     int
+	helperIdentity          string
+	scopeToken              string
+	ownedScope              *linuxOwnedScope
 	stateDir                string
 	owner                   *os.File
 	stdin                   io.WriteCloser
 	stdout                  io.ReadCloser
 	stderr                  io.ReadCloser
-	baselinePIDs            []int
-	baselineKnown           bool
 	helperTracksDescendants bool
 	processGroupID          func(int) (int, error)
 	scopeConfirmed          bool
@@ -103,7 +104,7 @@ func (p *posixProcess) helperCleanupError() error {
 	return nil
 }
 
-func (p *posixProcess) closeStreams() error {
+func (p *posixProcess) closeIOStreams() error {
 	streams := []struct {
 		name string
 		file io.Closer
@@ -111,10 +112,12 @@ func (p *posixProcess) closeStreams() error {
 		{name: "stdin", file: p.stdin},
 		{name: "stdout", file: p.stdout},
 		{name: "stderr", file: p.stderr},
-		{name: "owner", file: p.owner},
 	}
 	var failures []error
 	for _, stream := range streams {
+		if stream.file == nil {
+			continue
+		}
 		if err := stream.file.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 			failures = append(failures, fmt.Errorf("cannot close process %s: %w", stream.name, err))
 		}
@@ -122,17 +125,18 @@ func (p *posixProcess) closeStreams() error {
 	return errors.Join(failures...)
 }
 
-func (p *posixProcess) convergeAdoptedChildren(ctx context.Context, grace time.Duration) error {
-	if runtime.GOOS != "linux" || !p.baselineKnown {
+func (p *posixProcess) closeOwnerStream() error {
+	if p.owner == nil {
 		return nil
 	}
-	excluded := append([]int(nil), p.baselinePIDs...)
-	p.supervisor.mu.Lock()
-	for pid := range p.supervisor.processes {
-		excluded = append(excluded, pid)
+	if err := p.owner.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+		return fmt.Errorf("cannot close process owner: %w", err)
 	}
-	p.supervisor.mu.Unlock()
-	return convergeAdoptedChildren(ctx, os.Getpid(), grace, excluded)
+	return nil
+}
+
+func (p *posixProcess) closeStreams() error {
+	return errors.Join(p.closeIOStreams(), p.closeOwnerStream())
 }
 
 func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error {
@@ -148,14 +152,21 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 		return &ProcessScopeNotConvergedError{Cause: errors.Join(p.streamErr, err)}
 	}
 	p.terminateInterrupted = true
-	p.streamErr = errors.Join(p.streamErr, p.closeStreams())
 	if grace < 0 {
 		grace = 0
 	}
 	started := time.Now()
-	// Closing the owner pipe asks the sampling helper to stop the scope.
-	// Killing the helper with the original session would lose its registry.
-	if !p.helperTracksDescendants {
+	if p.helperTracksDescendants {
+		// Closing the owner pipe asks the sampling helper to stop the scope.
+		// Killing the helper with the original session would lose its registry.
+		p.streamErr = errors.Join(p.streamErr, p.closeStreams())
+	} else if runtime.GOOS == "linux" && p.convergeScope == nil && p.scopeToken != "" {
+		p.streamErr = errors.Join(p.streamErr, p.closeIOStreams())
+		if err := p.convergeLinuxScope(ctx, grace); err != nil {
+			return p.failTerminateLocked(ctx, err)
+		}
+	} else {
+		p.streamErr = errors.Join(p.streamErr, p.closeStreams())
 		if err := p.converge(ctx, p.sid, grace); err != nil {
 			return p.failTerminateLocked(ctx, err)
 		}
@@ -165,12 +176,13 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 		return p.failTerminateLocked(ctx, ctx.Err())
 	case <-p.done:
 	}
+	p.streamErr = errors.Join(p.streamErr, p.closeOwnerStream())
 	if p.helperTracksDescendants {
 		if err := p.helperCleanupError(); err != nil {
 			return p.failTerminateLocked(ctx, err)
 		}
 	}
-	if err := p.convergeAdoptedChildren(ctx, remainingGrace(started, grace)); err != nil {
+	if err := p.convergeOwnedAdoptedChildren(ctx, remainingGrace(started, grace)); err != nil {
 		return p.failTerminateLocked(ctx, err)
 	}
 	if p.streamErr != nil {
@@ -190,11 +202,11 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 }
 
 func (p *posixProcess) failTerminateLocked(ctx context.Context, err error) error {
-	failure := &ProcessScopeNotConvergedError{Cause: errors.Join(p.streamErr, err)}
 	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		return failure
+		return &ProcessScopeNotConvergedError{Cause: errors.Join(p.streamErr, err)}
 	}
-	p.termErr = failure
+	p.streamErr = errors.Join(p.streamErr, p.closeOwnerStream())
+	p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(p.streamErr, err)}
 	return p.termErr
 }
 
@@ -243,6 +255,7 @@ func (p *posixProcess) awaitScopeWithMembers(ctx context.Context, membersForSess
 					if pgid != p.pid {
 						return errors.New("the process scope helper is not the process group leader")
 					}
+					p.helperIdentity = member.Identity
 					return nil
 				}
 			}
@@ -290,7 +303,11 @@ func (p *posixProcess) cleanupFailedStart(cause error) error {
 		// A sampling helper may already have launched the command. Let it
 		// converge its recorded descendants on owner-pipe EOF.
 		if !p.helperTracksDescendants {
-			if err := p.converge(ctx, p.sid, 0); err != nil {
+			if runtime.GOOS == "linux" && p.convergeScope == nil && p.scopeToken != "" {
+				if err := p.convergeLinuxScope(ctx, 0); err != nil {
+					return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
+				}
+			} else if err := p.converge(ctx, p.sid, 0); err != nil {
 				return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
 			}
 		}
@@ -311,7 +328,7 @@ func (p *posixProcess) cleanupFailedStart(cause error) error {
 			return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
 		}
 	}
-	if err := p.convergeAdoptedChildren(ctx, 0); err != nil {
+	if err := p.convergeOwnedAdoptedChildren(ctx, 0); err != nil {
 		return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
 	}
 	_ = removeStateDir(p.stateDir)

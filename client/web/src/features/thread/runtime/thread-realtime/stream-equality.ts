@@ -9,6 +9,9 @@ export function sameToolStreamMap(
   left: ReadonlyMap<string, RealtimeToolStream>,
   right: ReadonlyMap<string, RealtimeToolStream>,
 ): boolean {
+  if (left === right) {
+    return true
+  }
   if (left.size !== right.size) {
     return false
   }
@@ -21,7 +24,7 @@ export function sameToolStreamMap(
   return true
 }
 
-function sameToolStream(left: RealtimeToolStream, right: RealtimeToolStream): boolean {
+export function sameToolStream(left: RealtimeToolStream, right: RealtimeToolStream): boolean {
   return left.threadId === right.threadId
     && left.invocationId === right.invocationId
     && left.attempt === right.attempt

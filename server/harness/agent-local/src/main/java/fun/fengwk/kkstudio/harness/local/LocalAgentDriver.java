@@ -48,10 +48,12 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -138,6 +140,11 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public List<DriverWork> works() {
     return List.of(new DriverWork(LocalTurnWorker.TYPE, worker));
+  }
+
+  @Override
+  public void handoverWork() {
+    worker.close();
   }
 
   @Override
@@ -602,15 +609,26 @@ public final class LocalAgentDriver implements AgentDriver {
       DriverStorage storage, ThreadState thread, EntryCurrentState state, boolean lock) {
     var turns = storage.privateStorage(LocalTurnStore.class);
     var runs = turns.openTurns(thread.id());
+    List<WorkTarget> retainedTargets = List.of();
     if (lock) {
       // WAITING has no open history step, but Stop still mutates the live native run.
-      runs = runs.stream().map(run -> turns.lock(run.id()).orElseThrow()).toList();
+      runs =
+          runs.stream()
+              .sorted(Comparator.comparing(LocalTurnStore.Turn::id, UuidOrder.COMPARATOR))
+              .map(run -> turns.lock(run.id()).orElseThrow())
+              .toList();
+      retainedTargets =
+          turns.forThread(thread.id()).stream()
+              .map(LocalTurnStore.Turn::id)
+              .sorted(UuidOrder.COMPARATOR)
+              .map(id -> new WorkTarget(LocalTurnWorker.TYPE, id))
+              .toList();
     }
     Entry anchor = state.openTurnStartEntry();
     if (anchor == null
         || !(anchor.payload() instanceof TurnStartPayload start)
         || !thread.id().equals(start.ownerThreadId())) {
-      return new State(null);
+      return new State(null, retainedTargets);
     }
     for (var run : runs) {
       var journal = JSON.readTree(run.journal());
@@ -659,9 +677,10 @@ public final class LocalAgentDriver implements AgentDriver {
               anchor.createdAt(),
               thread.updatedAt(),
               List.of(),
-              tools));
+              tools),
+          retainedTargets);
     }
-    return new State(null);
+    return new State(null, retainedTargets);
   }
 
   private static LocalStepCheckpoint checkpoint(
@@ -694,12 +713,21 @@ public final class LocalAgentDriver implements AgentDriver {
     var tx = DriverCommits.transactionOf(commit);
     var local = commit.privateStorage(LocalTurnStore.class);
     local.unbind(thread.id());
-    for (var run : local.openTurns(thread.id())) {
+    var turns =
+        local.forThread(thread.id()).stream()
+            .sorted(Comparator.comparing(LocalTurnStore.Turn::id, UuidOrder.COMPARATOR))
+            .toList();
+    for (var run : turns) {
+      WorkTarget workTarget = new WorkTarget(LocalTurnWorker.TYPE, run.id());
       var journal = (ObjectNode) JSON.readTree(run.journal());
-      if (journal.path("stop").asBoolean()) {
+      if (run.terminalStatus() != null || journal.path("stop").asBoolean()) {
+        if (hasUnconfirmedExit(tx, run.id())) {
+          tx.work().request(workTarget, EnvironmentId.of(run.environmentId()));
+        }
         continue;
       }
-      var checkpoint = checkpoint(journal, run.terminalStatus() != null, run.nativeSessionId());
+      var checkpoint = checkpoint(journal, false, run.nativeSessionId());
+      boolean unstarted = provablyNeverStarted(tx, run, journal, checkpoint);
       var projector = new LocalStepProjector(run.id(), decodePlan(run.plan()).runtime());
       var queued = tx.commands().listQueued(thread.id());
       checkpoint =
@@ -721,14 +749,46 @@ public final class LocalAgentDriver implements AgentDriver {
                       .orElseThrow(),
               stopRequestId,
               reason);
+      if (unstarted) {
+        tx.work().delete(workTarget);
+        local.delete(run.id());
+        continue;
+      }
       projection.checkpoint().writeTo(journal);
       journal.remove("jobStops");
       journal.remove("jobStopAttempts");
       journal.put("stop", true);
       journal.remove("question");
       local.journal(run.id(), journal.toString());
+      tx.work().request(workTarget, EnvironmentId.of(run.environmentId()));
     }
     return new DriverStopResult(null, List.of());
+  }
+
+  private static boolean hasUnconfirmedExit(HarnessStore.Transaction tx, UUID runId) {
+    return tx.exits().find(runId).filter(fact -> !fact.state().confirmed()).isPresent();
+  }
+
+  /** 仅当执行从未获得路由授权、未登记退出事实且没有任何启动/事件/检查点证据时，才可证明宿主机上不可能存在物理进程。 */
+  private static boolean provablyNeverStarted(
+      HarnessStore.Transaction tx,
+      LocalTurnStore.Turn run,
+      ObjectNode journal,
+      LocalStepCheckpoint checkpoint) {
+    return run.daemonInstanceId() == null
+        && run.routeGeneration() == null
+        && !run.accepted()
+        && run.epoch() == null
+        && run.cursor() == 0
+        && run.nativeSessionId() == null
+        && run.lastStepEntryId() == null
+        && !journal.path("offered").asBoolean(false)
+        && !journal.has("preparedPlan")
+        && checkpoint.lastSeq() == 0
+        && checkpoint.nativeSession() == null
+        && checkpoint.liveJobs().isEmpty()
+        && !checkpoint.waiting()
+        && tx.exits().find(run.id()).isEmpty();
   }
 
   @Override
@@ -766,7 +826,12 @@ public final class LocalAgentDriver implements AgentDriver {
   private record Settings(
       String runtime, String model, String effort, String nativeAgent, List<String> launchArgs) {}
 
-  private record State(GenerationProjection projection) implements LockedDriverState {
+  private record State(GenerationProjection projection, List<WorkTarget> retainedWorkTargets)
+      implements LockedDriverState {
+    private State {
+      retainedWorkTargets = List.copyOf(Objects.requireNonNull(retainedWorkTargets));
+    }
+
     @Override
     public DriverActivity activity() {
       return projection == null ? DriverActivity.NONE : DriverActivity.ACTIVE;
@@ -785,6 +850,11 @@ public final class LocalAgentDriver implements AgentDriver {
     @Override
     public UUID resultEntryId() {
       return null;
+    }
+
+    @Override
+    public List<WorkTarget> retainedWorkTargets() {
+      return retainedWorkTargets;
     }
   }
 

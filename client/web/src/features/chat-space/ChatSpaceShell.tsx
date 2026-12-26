@@ -25,7 +25,7 @@ import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SchedulesPanel } from './SchedulesPanel'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
-import { useApplicationEventConnectionState, useApplicationEvents } from '@/platform/app-events'
+import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useChatSpacePanes, type OpenTarget } from './useChatSpacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './ChatSpaceSidebar'
 import { ChatSpaceTree } from './ChatSpaceTree'
@@ -114,7 +114,6 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const { t } = useI18n()
   const query = useQueryClient()
   const navigate = useNavigate()
-  const events = useApplicationEvents()
   const roots = useMemo(() => adaptChatSpaceTree(tree, t('chatSpace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
   const key = `chat-space-sidebar:${JSON.stringify([userId, space.id])}`
@@ -256,7 +255,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     try {
       return await run()
     } catch (error) {
-      if (isVersionConflict(error)) events.restartResource({ kind: 'chat-space-tree', id: space.id })
+      if (isVersionConflict(error)) realtime.restartTree()
       throw new Error(errorText(error), { cause: error })
     }
   }
@@ -319,14 +318,13 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   }
   async function confirmRename(row: TreeRow, name: string) {
     const treeKey = chatSpaceKeys.tree(space.id)
-    const resource = { kind: 'chat-space-tree', id: space.id } as const
     let snapshot = query.getQueryData<ChatSpaceTreeDTO>(treeKey) ?? tree
     for (const retry of [false, true]) {
       if (activeRename.current !== row) return
       const rows = snapshot === tree ? index : indexRows(adaptChatSpaceTree(snapshot, t('chatSpace.session')))
       const currentRow = rows.get(row.id)
       if (!currentRow || currentRow.kind !== row.kind) {
-        events.restartResource(resource)
+        realtime.restartTree()
         throw new Error(t('chatSpace.unavailable'))
       }
       if (currentRow.name === name) {
@@ -347,7 +345,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       } catch (error) {
         if (!isVersionConflict(error)) throw new Error(errorText(error), { cause: error })
         if (retry) {
-          events.restartResource(resource)
+          realtime.restartTree()
           throw new Error(errorText(error), { cause: error })
         }
       }
@@ -355,7 +353,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       try {
         snapshot = await getChatSpaceTree(space.id)
       } catch (error) {
-        events.restartResource(resource)
+        realtime.restartTree()
         throw new Error(errorText(error), { cause: error })
       }
     }

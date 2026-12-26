@@ -9,8 +9,6 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/charlievieth/fastwalk"
 )
 
 func TestNoFilesReadAfterLimit(t *testing.T) {
@@ -119,23 +117,22 @@ func TestFindCollectsUnreadablePathsAsSkipped(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "readable.txt"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	walker := func(config *fastwalk.Config, walkRoot string, callback fs.WalkDirFunc) error {
-		return fastwalk.Walk(config, walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-			if filepath.Base(filepath.FromSlash(path)) == "blocked" {
-				if err := callback(path, nil, os.ErrPermission); err != nil {
-					return err
-				}
-				return filepath.SkipDir
-			}
-			return callback(path, entry, walkErr)
-		})
+	reader := func(ctx context.Context, dirPath string, onBatch func([]fs.DirEntry) error) error {
+		if filepath.Base(dirPath) == "blocked" {
+			return os.ErrPermission
+		}
+		return defaultDirReader(ctx, dirPath, onBatch)
 	}
-	result, err := findWithWalker(context.Background(), root, "", 0, 1, walker)
+	var files []string
+	result, err := findStreamWithReader(context.Background(), root, "", 0, reader, func(rel string) error {
+		files = append(files, rel)
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(result.files, []string{"readable.txt"}) || !reflect.DeepEqual(result.skipped, []string{"blocked"}) {
-		t.Fatalf("find result=%#v", result)
+	if !reflect.DeepEqual(files, []string{"readable.txt"}) || !reflect.DeepEqual(result.Skipped, []string{"blocked"}) || result.SkippedCount != 1 {
+		t.Fatalf("find result=%#v files=%v", result, files)
 	}
 }
 

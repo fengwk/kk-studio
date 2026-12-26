@@ -137,7 +137,7 @@ func TestHostMCPUsesCurrentCardProxy(t *testing.T) {
 	}
 
 	networks := networkStoreForTest(t, "")
-	manager := hostmcp.New(ctx, networks)
+	manager := hostmcp.New(ctx, networks, nil)
 	t.Cleanup(manager.Close)
 	manager.SetAuthority(func() hostmcp.AuthorityStatus { return hostmcp.AuthorityStatus{Ready: true, Epoch: 1} })
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: endpoint.String()}}}})

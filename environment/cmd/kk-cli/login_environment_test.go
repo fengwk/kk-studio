@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -113,7 +116,7 @@ func TestLoginEnvironmentIgnoresProfileOutputAndFiltersShellVariables(t *testing
 	for _, entry := range environment {
 		key, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(key) {
-		case "PWD", "OLDPWD", "SHLVL", "_":
+		case "PWD", "OLDPWD", "SHLVL", "_", native.ProcessScopeEnvVar:
 			t.Fatalf("unexpected shell key %s", key)
 		}
 	}
@@ -244,4 +247,173 @@ func loginTestSupervisor(t *testing.T) native.Supervisor {
 		}
 	})
 	return processes
+}
+
+func TestLoginEnvironmentRejectsOversizedStdout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	bash := loginTestBash(t)
+	// Emit > 4 MiB of profile noise to stdout before exec'ing the helper.
+	setLoginTestProfile(t, `dd if=/dev/zero bs=65536 count=70 2>/dev/null`)
+	_, err := loadLoginEnvironment(context.Background(), loginTestSupervisor(t), bash)
+	if err == nil || !strings.Contains(err.Error(), "stdout") || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("oversized stdout error = %v, want explicit stdout size limit error", err)
+	}
+}
+
+func TestLoginEnvironmentRejectsOversizedStderr(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	bash := loginTestBash(t)
+	// Redirect dd's stdout to the profile's stderr first, then discard dd's own status stderr.
+	setLoginTestProfile(t, `dd if=/dev/zero bs=65536 count=20 >&2 2>/dev/null`)
+	_, err := loadLoginEnvironment(context.Background(), loginTestSupervisor(t), bash)
+	if err == nil || !strings.Contains(err.Error(), "stderr") || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("oversized stderr error = %v, want explicit stderr size limit error", err)
+	}
+}
+
+func TestLoginEnvironmentReadBoundedBoundary(t *testing.T) {
+	data, exceeded, err := readBounded(strings.NewReader("12345"), 5)
+	if err != nil || exceeded || string(data) != "12345" {
+		t.Fatalf("exact stdout boundary = %q, exceeded=%t, err=%v; want exact 5 bytes", data, exceeded, err)
+	}
+	data, exceeded, err = readBounded(strings.NewReader("123456"), 5)
+	if err != nil || !exceeded || data != nil {
+		t.Fatalf("exceeded stdout boundary = %q, exceeded=%t, err=%v; want exceeded", data, exceeded, err)
+	}
+	exceeded, err = discardBounded(strings.NewReader("12345"), 5)
+	if err != nil || exceeded {
+		t.Fatalf("exact stderr boundary = exceeded=%t, err=%v; want false, nil", exceeded, err)
+	}
+	exceeded, err = discardBounded(strings.NewReader("123456"), 5)
+	if err != nil || !exceeded {
+		t.Fatalf("exceeded stderr boundary = exceeded=%t, err=%v; want true, nil", exceeded, err)
+	}
+}
+
+// Verifies oversized stdout aborts immediately, terminates the process, and joins the sibling stderr reader.
+func TestLoginEnvironmentOversizedOutputJoinsSiblingReader(t *testing.T) {
+	var exitedReaders atomic.Int32
+	var closedPipes atomic.Int32
+	proc := &blockingLoginTestProcess{
+		stdin:  nopTestWriteCloser{},
+		stdout: newBlockingTestReadCloser(&exitedReaders, &closedPipes),
+		stderr: newBlockingTestReadCloser(&exitedReaders, &closedPipes),
+	}
+	proc.stdout.payload = []byte(strings.Repeat("x", 17))
+	supervisor := &stubLoginSupervisor{process: proc}
+
+	_, err := probeLoginEnvironmentWithLimits(context.Background(), supervisor, "/bin/sh", 5*time.Second, 16, 16)
+	if err == nil || !strings.Contains(err.Error(), "stdout") || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("oversized stdout error = %v, want stdout limit error", err)
+	}
+	if got := exitedReaders.Load(); got != 2 {
+		t.Fatalf("exited reader goroutines on return = %d, want 2", got)
+	}
+}
+
+// Verifies timeout closes pipes and joins both reader goroutines before returning.
+func TestLoginEnvironmentTimeoutJoinsReaderGoroutines(t *testing.T) {
+	var exitedReaders atomic.Int32
+	var closedPipes atomic.Int32
+	proc := newBlockingLoginTestProcess(&exitedReaders, &closedPipes)
+	supervisor := &stubLoginSupervisor{process: proc}
+
+	_, err := probeLoginEnvironment(context.Background(), supervisor, "/bin/sh", 25*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("timeout error = %v, want timed out", err)
+	}
+	if got := exitedReaders.Load(); got != 2 {
+		t.Fatalf("exited reader goroutines on return = %d, want 2 (goroutine leak)", got)
+	}
+	if got := closedPipes.Load(); got < 2 {
+		t.Fatalf("closed output pipes on return = %d, want at least 2", got)
+	}
+}
+
+type stubLoginSupervisor struct {
+	process native.ManagedProcess
+}
+
+func (s *stubLoginSupervisor) Start(context.Context, native.ProcessSpec) (native.ManagedProcess, error) {
+	return s.process, nil
+}
+
+func (s *stubLoginSupervisor) Close(context.Context) error { return nil }
+
+type blockingLoginTestProcess struct {
+	stdin  io.WriteCloser
+	stdout *blockingTestReadCloser
+	stderr *blockingTestReadCloser
+}
+
+func newBlockingLoginTestProcess(exitedReaders, closedPipes *atomic.Int32) *blockingLoginTestProcess {
+	return &blockingLoginTestProcess{
+		stdin:  nopTestWriteCloser{},
+		stdout: newBlockingTestReadCloser(exitedReaders, closedPipes),
+		stderr: newBlockingTestReadCloser(exitedReaders, closedPipes),
+	}
+}
+
+func (p *blockingLoginTestProcess) PID() int              { return 1 }
+func (p *blockingLoginTestProcess) Stdin() io.WriteCloser { return p.stdin }
+func (p *blockingLoginTestProcess) Stdout() io.ReadCloser { return p.stdout }
+func (p *blockingLoginTestProcess) Stderr() io.ReadCloser { return p.stderr }
+func (p *blockingLoginTestProcess) Wait(ctx context.Context) (native.ProcessExit, error) {
+	<-ctx.Done()
+	return native.ProcessExit{}, ctx.Err()
+}
+func (p *blockingLoginTestProcess) Terminate(context.Context, time.Duration) error {
+	_ = p.stdout.Close()
+	_ = p.stderr.Close()
+	return nil
+}
+
+type nopTestWriteCloser struct{}
+
+func (nopTestWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopTestWriteCloser) Close() error                { return nil }
+
+type blockingTestReadCloser struct {
+	closeOnce     sync.Once
+	closed        chan struct{}
+	payload       []byte
+	offset        int
+	exitedReaders *atomic.Int32
+	closedPipes   *atomic.Int32
+}
+
+func newBlockingTestReadCloser(exitedReaders, closedPipes *atomic.Int32) *blockingTestReadCloser {
+	return &blockingTestReadCloser{
+		closed:        make(chan struct{}),
+		exitedReaders: exitedReaders,
+		closedPipes:   closedPipes,
+	}
+}
+
+func (r *blockingTestReadCloser) Read(p []byte) (int, error) {
+	if r.offset < len(r.payload) {
+		n := copy(p, r.payload[r.offset:])
+		r.offset += n
+		if r.offset >= len(r.payload) {
+			r.exitedReaders.Add(1)
+		}
+		return n, nil
+	}
+	<-r.closed
+	// Delay slightly after pipe close so returning without Wait() deterministically catches leaked readers.
+	time.Sleep(30 * time.Millisecond)
+	r.exitedReaders.Add(1)
+	return 0, io.ErrClosedPipe
+}
+
+func (r *blockingTestReadCloser) Close() error {
+	r.closeOnce.Do(func() {
+		r.closedPipes.Add(1)
+		close(r.closed)
+	})
+	return nil
 }

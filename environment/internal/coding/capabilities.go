@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -85,31 +86,105 @@ func confirmExecutionExit(handler runtime.CapabilityExecutor) runtime.Capability
 func limitOutput(handler runtime.CapabilityExecutor) runtime.CapabilityExecutor {
 	return func(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 		result, err := handler(ctx, call, capability)
-		if err != nil || result.Error || call.MaxOutputBytes <= 0 {
+		if err != nil || call.MaxOutputBytes <= 0 {
 			return result, err
 		}
-		var size int64
-		for _, content := range result.Contents {
-			contentSize := int64(0)
-			switch content.Type {
-			case "text":
-				contentSize = int64(len(content.Text))
-			case "json":
-				contentSize = int64(len(content.JSON))
-			case "binary":
-				contentSize = int64(len(content.Bytes))
-			}
-			if content.Size > contentSize {
-				contentSize = content.Size
-			}
-			size += contentSize
-		}
+		size, hasNonText := resultContentPayloadBytes(result.Contents)
 		if size > call.MaxOutputBytes {
-			message := fmt.Sprintf("Tool output is %s MiB, which exceeds the tool output size limit of %d MiB. The tool ran but its output was discarded; side effects may have occurred. Request a smaller result, for example a narrower read range or filtered command output, or ask the user to raise the limit in system settings.", formatMiB(size, call.MaxOutputBytes), call.MaxOutputBytes/(1<<20))
-			return codedErrorResult(call.InvocationID, "FAILED", message), nil
+			return outputLimitExceededResult(call, result, size, hasNonText), nil
 		}
 		return result, nil
 	}
+}
+
+func resultContentPayloadBytes(contents []runtime.ResultContent) (int64, bool) {
+	var total int64
+	hasNonText := false
+	for _, content := range contents {
+		var contentSize int64
+		switch content.Type {
+		case "text":
+			contentSize = int64(len(content.Text))
+		case "json":
+			hasNonText = true
+			contentSize = int64(len(content.JSON))
+		case "binary":
+			hasNonText = true
+			contentSize = int64(len(content.Bytes))
+			if content.Size > contentSize {
+				contentSize = content.Size
+			}
+		case "resource":
+			hasNonText = true
+			if content.Size > 0 {
+				contentSize = content.Size
+			}
+		}
+		if contentSize > math.MaxInt64-total {
+			return math.MaxInt64, hasNonText
+		}
+		total += contentSize
+	}
+	return total, hasNonText
+}
+
+func outputLimitExceededResult(call runtime.CapabilityCall, result runtime.CapabilityResult, size int64, hasNonText bool) runtime.CapabilityResult {
+	message := fmt.Sprintf("Tool output is %s MiB, which exceeds the tool output size limit of %d MiB. The tool ran but its output was discarded; side effects may have occurred. Request a smaller result, for example a narrower read range or filtered command output, or ask the user to raise the limit in system settings.", formatMiB(size, call.MaxOutputBytes), call.MaxOutputBytes/(1<<20))
+	if !result.Error {
+		return codedErrorResult(call.InvocationID, "FAILED", message)
+	}
+	details := preservedErrorDetails(result.Details)
+	text := appendPreservedFailureContext(message, details)
+	// Never replace a short text-only error diagnostic with a longer exceeded message
+	// (e.g. when a test configures a tiny sub-KiB budget and a preflight check fails).
+	if !hasNonText && size <= int64(len(text)) {
+		return result
+	}
+	return runtime.CapabilityResult{
+		CallID:   call.InvocationID,
+		Error:    true,
+		Details:  mustJSON(details),
+		Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}},
+	}
+}
+
+func preservedErrorDetails(raw json.RawMessage) map[string]any {
+	var parsed map[string]any
+	if len(raw) > 0 && len(raw) <= maxReviewBytes {
+		_ = json.Unmarshal(raw, &parsed)
+	}
+	if parsed == nil {
+		parsed = make(map[string]any)
+	}
+	if code, ok := parsed["code"].(string); !ok || code == "" {
+		parsed["code"] = "FAILED"
+	}
+	return parsed
+}
+
+func appendPreservedFailureContext(message string, details map[string]any) string {
+	var notes []string
+	if proc, ok := details["process"].(map[string]any); ok {
+		switch {
+		case proc["outcome"] == "TIMED_OUT":
+			notes = append(notes, "[Command timed out and was terminated.]")
+		case proc["outcome"] == "CANCELLED":
+			notes = append(notes, "[Operation cancelled by the caller.]")
+		case proc["signal"] != nil:
+			notes = append(notes, fmt.Sprintf("[Command was terminated by signal %v.]", proc["signal"]))
+		case proc["exitCode"] != nil:
+			notes = append(notes, fmt.Sprintf("[Command exited with code %v.]", proc["exitCode"]))
+		}
+	}
+	if textOutput, ok := details["textOutput"].(map[string]any); ok {
+		if path, ok := textOutput["path"].(string); ok && path != "" {
+			notes = append(notes, fmt.Sprintf("[Full output saved to: %s]", path))
+		}
+	}
+	if len(notes) == 0 {
+		return message
+	}
+	return message + "\n" + strings.Join(notes, "\n")
 }
 
 func formatMiB(sizeBytes, limitBytes int64) string {
@@ -285,6 +360,8 @@ func previewWriteCapability(ctx context.Context, call runtime.CapabilityCall, _ 
 	return runtime.CapabilityResult{CallID: call.InvocationID, Details: json.RawMessage(`{}`), Contents: []runtime.ResultContent{{Type: "json", JSON: mustJSON(review)}}}, nil
 }
 
+var errTempStorageUnavailable = errors.New("temporary output storage is unavailable")
+
 func (p Provider) findCapability(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	args, err := decodeArguments(call)
 	if err != nil {
@@ -309,16 +386,13 @@ func (p Provider) findCapability(ctx context.Context, call runtime.CapabilityCal
 	if !info.IsDir() {
 		return errorResult(call.InvocationID, rejectInput("path must be a directory")), nil
 	}
-	outcome, err := search.FindContext(ctx, args.Path, args.Pattern, args.Limit)
+	writer := newSearchOutputWriter(p.Temp, args.Path, call.InvocationID)
+	defer writer.Close()
+	outcome, err := search.FindStream(ctx, args.Path, args.Pattern, args.Limit, writer.WriteRecord)
 	if err != nil {
-		result := errorResult(call.InvocationID, classifySearchError(err))
-		if errors.Is(err, context.Canceled) {
-			result.Details = mustJSON(map[string]any{"code": "CANCELLED", "search": map[string]any{"outcome": "CANCELLED", "incomplete": true}})
-			result.Contents = []runtime.ResultContent{{Type: "text", Text: "[Search cancelled; results are incomplete.]"}}
-		}
-		return result, nil
+		return searchCapabilityError(call.InvocationID, err), nil
 	}
-	return p.formatSearchResult(call, args.Path, outcome, args.Limit, "No files matched the pattern", "results"), nil
+	return writer.Finish(call, outcome, args.Limit, "No files matched the pattern", "results"), nil
 }
 
 func (p Provider) grepCapability(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
@@ -338,16 +412,26 @@ func (p Provider) grepCapability(ctx context.Context, call runtime.CapabilityCal
 	if strings.ContainsRune(args.Include, '\u0000') {
 		return errorResult(call.InvocationID, rejectInput("include must not contain NUL")), nil
 	}
-	outcome, err := search.GrepContextWithReadLease(ctx, args.Path, args.Pattern, args.Literal, args.IgnoreCase, args.Include, args.Limit, p.acquireReadPath)
+	writer := newSearchOutputWriter(p.Temp, p.searchWorkspace(args.Path), call.InvocationID)
+	defer writer.Close()
+	outcome, err := search.GrepStreamWithReadLease(ctx, args.Path, args.Pattern, args.Literal, args.IgnoreCase, args.Include, args.Limit, p.acquireReadPath, writer.WriteRecord)
 	if err != nil {
-		result := errorResult(call.InvocationID, classifySearchError(err))
-		if errors.Is(err, context.Canceled) {
-			result.Details = mustJSON(map[string]any{"code": "CANCELLED", "search": map[string]any{"outcome": "CANCELLED", "incomplete": true}})
-			result.Contents = []runtime.ResultContent{{Type: "text", Text: "[Search cancelled; results are incomplete.]"}}
-		}
-		return result, nil
+		return searchCapabilityError(call.InvocationID, err), nil
 	}
-	return p.formatSearchResult(call, p.searchWorkspace(args.Path), outcome, args.Limit, "No matches found", "matches"), nil
+	return writer.Finish(call, outcome, args.Limit, "No matches found", "matches"), nil
+}
+
+func searchCapabilityError(callID string, err error) runtime.CapabilityResult {
+	if errors.Is(err, errTempStorageUnavailable) {
+		return errorResult(callID, failService("temporary output storage is unavailable"))
+	}
+	result := errorResult(callID, classifySearchError(err))
+	if errors.Is(err, context.Canceled) {
+		const cancelledText = "[Search cancelled; results are incomplete.]"
+		result.Details = mustJSON(map[string]any{"code": "CANCELLED", "search": map[string]any{"outcome": "CANCELLED", "incomplete": true}})
+		result.Contents = []runtime.ResultContent{{Type: "text", Text: cancelledText, Size: int64(len(cancelledText))}}
+	}
+	return result
 }
 
 func (p Provider) searchWorkspace(path string) string {
@@ -365,46 +449,137 @@ func (p Provider) searchWorkspace(path string) string {
 	return path
 }
 
-func (p Provider) formatSearchResult(call runtime.CapabilityCall, cwd string, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) runtime.CapabilityResult {
-	text := searchResultText(call, outcome, limit, emptyText, limitUnit)
-	result := textResult(call.InvocationID, text)
-	if exceedsInlineOutput(text) {
-		if p.Temp == nil {
-			return errorResult(call.InvocationID, failService("temporary output storage is unavailable"))
-		}
-		capture := newOutputCapture(p.Temp, cwd, call.InvocationID)
-		defer capture.Close()
-		capture.Write([]byte(text))
-		result = capture.Finish(false, "")
+type searchOutputWriter struct {
+	capture    *outputCapture
+	hasContent bool
+}
+
+func newSearchOutputWriter(manager *temp.Manager, cwd, callID string) *searchOutputWriter {
+	return &searchOutputWriter{capture: newOutputCapture(manager, cwd, callID)}
+}
+
+func (w *searchOutputWriter) Close() {
+	if w.capture != nil {
+		w.capture.Close()
 	}
-	if outcome.StopReason == "TIMED_OUT" {
+}
+
+func (w *searchOutputWriter) WriteRecord(record string) error {
+	if w.hasContent {
+		w.capture.Write([]byte("\n"))
+	}
+	w.capture.Write([]byte(record))
+	if w.capture.IsTempUnavailable() {
+		return errTempStorageUnavailable
+	}
+	w.hasContent = true
+	return nil
+}
+
+func (w *searchOutputWriter) writeChunk(chunk string) error {
+	if chunk == "" {
+		return nil
+	}
+	w.capture.Write([]byte(chunk))
+	if w.capture.IsTempUnavailable() {
+		return errTempStorageUnavailable
+	}
+	w.hasContent = true
+	return nil
+}
+
+func (w *searchOutputWriter) Finish(call runtime.CapabilityCall, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) runtime.CapabilityResult {
+	if err := writeSearchNotices(call, outcome, limit, emptyText, limitUnit, w.hasContent, w.writeChunk); err != nil {
+		return searchCapabilityError(call.InvocationID, err)
+	}
+	result := w.capture.Finish(false, "")
+	if outcome.StopReason == "TIMED_OUT" || outcome.StopReason == "BUDGET_EXCEEDED" {
 		var details map[string]any
 		if err := json.Unmarshal(result.Details, &details); err != nil {
 			details = make(map[string]any)
 		}
-		details["search"] = map[string]any{"outcome": "TIMED_OUT", "incomplete": true}
+		details["search"] = map[string]any{"outcome": outcome.StopReason, "incomplete": true}
 		result.Details = mustJSON(details)
 	}
 	return result
 }
 
-// searchResultText joins the records with the notices that describe the outcome. Records and
-// the notices about them are separated by a blank line; the two hint lines that explain why
-// nothing matched follow on the next line, the way read reports them.
+func (p Provider) formatSearchResult(call runtime.CapabilityCall, cwd string, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) runtime.CapabilityResult {
+	writer := newSearchOutputWriter(p.Temp, cwd, call.InvocationID)
+	defer writer.Close()
+	for _, record := range outcome.Results {
+		if err := writer.WriteRecord(record); err != nil {
+			return searchCapabilityError(call.InvocationID, err)
+		}
+	}
+	return writer.Finish(call, outcome, limit, emptyText, limitUnit)
+}
+
+// searchResultText renders records and notices into one string for small unit-test assertions.
 func searchResultText(call runtime.CapabilityCall, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) string {
-	text := strings.Join(outcome.Results, "\n")
-	if text == "" && len(outcome.Skipped) == 0 && !outcome.Incomplete && !outcome.LimitReached {
-		text = emptyText
+	var out strings.Builder
+	for i, record := range outcome.Results {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		out.WriteString(record)
+	}
+	_ = writeSearchNotices(call, outcome, limit, emptyText, limitUnit, out.Len() > 0, func(chunk string) error {
+		out.WriteString(chunk)
+		return nil
+	})
+	return out.String()
+}
+
+// writeSearchNotices streams the notices that describe a search outcome directly to emit without
+// joining all search records in memory first.
+func writeSearchNotices(call runtime.CapabilityCall, outcome search.SearchOutcome, limit int, emptyText, limitUnit string, hasContent bool, emit func(string) error) error {
+	appendPart := func(separator, notice string) error {
+		if notice == "" {
+			return nil
+		}
+		if hasContent {
+			if err := emit(separator); err != nil {
+				return err
+			}
+		}
+		hasContent = true
+		return emit(notice)
+	}
+	resultCount := max(len(outcome.Results), outcome.ResultCount)
+	skippedCount := max(len(outcome.Skipped), outcome.SkippedCount)
+	tooLargeCount := max(len(outcome.TooLarge), outcome.TooLargeCount)
+	rejectedCount := max(len(outcome.Rejected), outcome.RejectedCount)
+
+	if !hasContent && skippedCount == 0 && !outcome.Incomplete && !outcome.LimitReached {
+		if err := appendPart("", emptyText); err != nil {
+			return err
+		}
 	}
 	if outcome.LimitReached {
-		text = appendNotice(text, "\n\n", fmt.Sprintf("[%d %s limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]", limit, limitUnit))
+		if err := appendPart("\n\n", fmt.Sprintf("[%d %s limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]", limit, limitUnit)); err != nil {
+			return err
+		}
 	}
 	if outcome.StopReason == "TIMED_OUT" {
 		seconds := strconv.FormatFloat(float64(call.TimeoutMillis)/1000, 'f', -1, 64)
-		text = appendNotice(text, "\n\n", "[Search timed out after "+seconds+"s; results are incomplete. Narrow the path or pattern, or raise timeout_seconds.]")
+		if err := appendPart("\n\n", "[Search timed out after "+seconds+"s; results are incomplete. Narrow the path or pattern, or raise timeout_seconds.]"); err != nil {
+			return err
+		}
 	}
-	if len(outcome.Results) == 0 && outcome.IgnoreSkippedCount > 0 {
-		text = appendNotice(text, "\n", formatHintList("No matches. Not searched because of ignore rules: ", outcome.IgnoreSkipped, outcome.IgnoreSkippedCount))
+	if outcome.StopReason == "BUDGET_EXCEEDED" {
+		reason := outcome.BudgetReason
+		if reason == "" {
+			reason = "search discovery budget was exceeded"
+		}
+		if err := appendPart("\n\n", "[Search stopped because "+reason+"; results are incomplete. Narrow the path or refine the pattern.]"); err != nil {
+			return err
+		}
+	}
+	if resultCount == 0 && outcome.IgnoreSkippedCount > 0 {
+		if err := appendPart("\n", formatHintList("No matches. Not searched because of ignore rules: ", outcome.IgnoreSkipped, outcome.IgnoreSkippedCount)); err != nil {
+			return err
+		}
 	}
 	var groups []string
 	if outcome.BinaryCount > 0 {
@@ -415,26 +590,20 @@ func searchResultText(call runtime.CapabilityCall, outcome search.SearchOutcome,
 		paths  []string
 		count  int
 	}{
-		{"unreadable", outcome.Skipped, len(outcome.Skipped)},
-		{"size limit", outcome.TooLarge, len(outcome.TooLarge)},
-		{"declared encoding unavailable", outcome.Rejected, outcome.RejectedCount},
+		{"unreadable", outcome.Skipped, skippedCount},
+		{"size limit", outcome.TooLarge, tooLargeCount},
+		{"declared encoding unavailable", outcome.Rejected, rejectedCount},
 	} {
 		if group.count > 0 {
 			groups = append(groups, fmt.Sprintf("%s: %d (%s)", group.reason, group.count, strings.Join(group.paths[:min(len(group.paths), 10)], ", ")))
 		}
 	}
 	if len(groups) > 0 {
-		text = appendNotice(text, "\n\n", "Not searched:\n"+strings.Join(groups, "\n"))
+		if err := appendPart("\n\n", "Not searched:\n"+strings.Join(groups, "\n")); err != nil {
+			return err
+		}
 	}
-	return text
-}
-
-// appendNotice adds notice after separator unless nothing precedes it yet.
-func appendNotice(text, separator, notice string) string {
-	if text == "" {
-		return notice
-	}
-	return text + separator + notice
+	return nil
 }
 
 // formatHintList renders one bracketed notice that names at most the first ten paths.
@@ -448,24 +617,6 @@ func formatHintList(lead string, paths []string, count int) string {
 		entries += fmt.Sprintf("… and %d more", count-len(shown))
 	}
 	return "[" + lead + entries + "]"
-}
-
-func exceedsInlineOutput(text string) bool {
-	if len(text) > inlineOutputBytes {
-		return true
-	}
-	var breaks int64
-	var last byte
-	for i := 0; i < len(text); i++ {
-		if text[i] == '\r' || text[i] == '\n' && last != '\r' {
-			breaks++
-		}
-		last = text[i]
-	}
-	if len(text) > 0 && last != '\r' && last != '\n' {
-		breaks++
-	}
-	return breaks > inlineOutputLines
 }
 
 func (p Provider) processCapability(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
@@ -509,7 +660,7 @@ func (p Provider) processCapability(ctx context.Context, call runtime.Capability
 }
 
 func textResult(id, text string) runtime.CapabilityResult {
-	return runtime.CapabilityResult{CallID: id, Contents: []runtime.ResultContent{{Type: "text", Text: text}}}
+	return runtime.CapabilityResult{CallID: id, Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}}}
 }
 
 func errorResult(id string, err error) runtime.CapabilityResult {
@@ -517,7 +668,7 @@ func errorResult(id string, err error) runtime.CapabilityResult {
 }
 
 func codedErrorResult(id, code, message string) runtime.CapabilityResult {
-	return runtime.CapabilityResult{CallID: id, Error: true, Details: mustJSON(map[string]string{"code": code}), Contents: []runtime.ResultContent{{Type: "text", Text: message}}}
+	return runtime.CapabilityResult{CallID: id, Error: true, Details: mustJSON(map[string]string{"code": code}), Contents: []runtime.ResultContent{{Type: "text", Text: message, Size: int64(len(message))}}}
 }
 
 func mustJSON(v any) json.RawMessage {

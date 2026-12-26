@@ -16,6 +16,10 @@ func toolOutputExceededMessage(actualBytes, limitBytes int64) string {
 	return fmt.Sprintf("Tool output is %s MiB, which exceeds the tool output size limit of %s MiB. The tool ran but its output was discarded; side effects may have occurred. Request a smaller result, for example a narrower read range or filtered command output, or ask the user to raise the limit in system settings.", formatActualMiB(actualBytes, limitBytes), strconv.FormatInt(limitBytes/bytesPerMiB, 10))
 }
 
+func isToolOutputExceededMessage(message string) bool {
+	return strings.HasPrefix(message, "Tool output is ") && strings.Contains(message, "exceeds the tool output size limit of ")
+}
+
 func formatActualMiB(actualBytes, limitBytes int64) string {
 	actual := big.NewInt(actualBytes)
 	limitMiB := limitBytes / bytesPerMiB

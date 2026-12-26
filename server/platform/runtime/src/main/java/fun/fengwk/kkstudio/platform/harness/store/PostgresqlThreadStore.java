@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
@@ -289,10 +290,13 @@ final class PostgresqlThreadStore implements ThreadStore {
     lockCommands(targets);
     List<WorkTarget> driverTargets = lockDriverFacts(targets, driverDeletion);
     List<ToolInvocation> lockedTools = lockTools(targets);
-    List<WorkTarget> lockedWorkTargets = lockWorkTargets(targets, driverTargets, lockedTools);
+    List<UUID> lockedShellJobIds = lockSettledShellJobs(targets);
+    List<WorkTarget> lockedWorkTargets =
+        lockWorkTargets(targets, driverTargets, lockedTools, lockedShellJobIds);
     // 删除前读取受影响执行根：行一旦删除就无法再解析根身份。
     Set<UUID> executionRoots = executionRoots(targets);
-    deleteDependentRows(targets, lockedWorkTargets, lockedTools, driverDeletion, driverTargets);
+    deleteDependentRows(
+        targets, lockedWorkTargets, lockedTools, lockedShellJobIds, driverDeletion, driverTargets);
     deleteThreadRows(targets);
     targets.forEach(tx::notifyThreadSnapshotChanged);
     executionRoots.forEach(tx::notifyExecutionTree);
@@ -428,9 +432,46 @@ final class PostgresqlThreadStore implements ThreadStore {
     return lockedTools;
   }
 
-  /** 按稳定 Work 锁序锁定受影响的 Work（Thread、Driver 与 Tool 目标）。 */
+  /**
+   * 按稳定 id 升序锁定目标 Thread 的全部 ShellJob，并显式拒绝任何未结束任务。
+   *
+   * <p>正常收敛路径下已交付且退出已确认的 ShellJob 已被删除，此处单次索引扫描直接返回空，不增加多余查询。
+   */
+  private List<UUID> lockSettledShellJobs(List<UUID> targets) {
+    List<ShellJobStateRow> jobs =
+        tx.queryList(
+            "select id, status from harness_shell_job where thread_id in ("
+                + PostgresqlHarnessTransaction.placeholders(targets.size())
+                + ") order by id for update",
+            (rs, rowNum) ->
+                new ShellJobStateRow(
+                    rs.getObject("id", UUID.class), ShellJobStatus.valueOf(rs.getString("status"))),
+            targets.toArray());
+    if (jobs.isEmpty()) {
+      return List.of();
+    }
+    List<UUID> lockedIds = new ArrayList<>(jobs.size());
+    for (ShellJobStateRow job : jobs) {
+      tx.lockResource(LockKey.shellJob(job.id()));
+      if (!job.status().terminal()) {
+        throw new IllegalStateException(
+            "cannot delete thread while unfinished shell job "
+                + job.id()
+                + " ("
+                + job.status()
+                + ") still exists");
+      }
+      lockedIds.add(job.id());
+    }
+    return lockedIds;
+  }
+
+  /** 按稳定 Work 锁序锁定受影响的 Work（Thread、Driver、Tool 与 ShellJob 目标），显式拒绝活动 JOB Work。 */
   private List<WorkTarget> lockWorkTargets(
-      List<UUID> targets, List<WorkTarget> driverTargets, List<ToolInvocation> lockedTools) {
+      List<UUID> targets,
+      List<WorkTarget> driverTargets,
+      List<ToolInvocation> lockedTools,
+      List<UUID> lockedShellJobIds) {
     List<WorkTarget> workTargets = new ArrayList<>();
     for (UUID threadId : targets) {
       workTargets.add(new WorkTarget(WorkTargetType.THREAD, threadId));
@@ -439,15 +480,24 @@ final class PostgresqlThreadStore implements ThreadStore {
     for (ToolInvocation tool : lockedTools) {
       workTargets.add(new WorkTarget(WorkTargetType.TOOL, tool.id()));
     }
+    for (UUID jobId : lockedShellJobIds) {
+      workTargets.add(new WorkTarget(WorkTargetType.JOB, jobId));
+    }
     workTargets.sort(PostgresqlHarnessTransaction.WORK_LOCK_ORDER);
     List<WorkTarget> lockedWorkTargets = new ArrayList<>();
     for (WorkTarget target : workTargets) {
       if (tx.work().lock(target).isPresent()) {
+        if (WorkTargetType.JOB.equals(target.type())) {
+          throw new IllegalStateException(
+              "cannot delete thread while active JOB work " + target.id() + " still exists");
+        }
         lockedWorkTargets.add(target);
       }
     }
     return lockedWorkTargets;
   }
+
+  private record ShellJobStateRow(UUID id, ShellJobStatus status) {}
 
   /** 同一执行根只发一次失效：先按根聚合，再在删除成功后按根定点通知。 */
   private Set<UUID> executionRoots(List<UUID> targets) {
@@ -458,11 +508,12 @@ final class PostgresqlThreadStore implements ThreadStore {
     return executionRoots;
   }
 
-  /** 先删依赖事实再删 Thread：Work、命令、停止回执、Tool、Driver 事实与执行退出都不能留下孤儿行。 */
+  /** 先删依赖事实再删 Thread：Work、命令、停止回执、Tool、ShellJob、Driver 事实与执行退出都不能留下孤儿行。 */
   private void deleteDependentRows(
       List<UUID> targets,
       List<WorkTarget> lockedWorkTargets,
       List<ToolInvocation> lockedTools,
+      List<UUID> lockedShellJobIds,
       DriverThreadDeletion driverDeletion,
       List<WorkTarget> driverTargets) {
     for (WorkTarget target : lockedWorkTargets) {
@@ -479,6 +530,21 @@ final class PostgresqlThreadStore implements ThreadStore {
         targets.toArray());
     if (!lockedTools.isEmpty()) {
       tx.tools().deleteByIds(lockedTools.stream().map(ToolInvocation::id).toList());
+    }
+    if (!lockedShellJobIds.isEmpty()) {
+      int deletedShellJobs =
+          tx.updateJdbc(
+              "delete from harness_shell_job where id in ("
+                  + PostgresqlHarnessTransaction.placeholders(lockedShellJobIds.size())
+                  + ")",
+              lockedShellJobIds.toArray());
+      if (deletedShellJobs != lockedShellJobIds.size()) {
+        throw new IllegalStateException(
+            "expected to delete "
+                + lockedShellJobIds.size()
+                + " shell jobs but deleted "
+                + deletedShellJobs);
+      }
     }
     driverDeletion.deleteLocked(tx, targets, driverTargets);
     // 自引用 parent FK 为 NO ACTION（语句级校验）：同一条 DELETE 可同时包含父与子执行事实。

@@ -125,7 +125,7 @@ export function useInteractionsController(
             return
           }
           const changedRootThreadId = readInteractionsChangedRoot(data)
-          if (rootThreadId != null && changedRootThreadId !== rootThreadId) {
+          if (rootThreadId != null && changedRootThreadId != null && changedRootThreadId !== rootThreadId) {
             return
           }
           invalidateScoped()

@@ -49,6 +49,8 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /** Durable background process.exec worker. Remote execution identity survives every claim. */
@@ -104,12 +106,26 @@ public final class ShellJobProcessor implements AutoCloseable {
       if (!ticket.attach(execution)) {
         return ProcessResult.LOST_OWNERSHIP;
       }
+      if (!execution.heartbeat.start(claim)) {
+        ProcessResult result = execution.rescheduleBeforePrepare(ticket);
+        execution.abandon();
+        return result;
+      }
+      if (execution.isAbandoned() || ticket.isSuperseded()) {
+        execution.abandon();
+        return ProcessResult.LOST_OWNERSHIP;
+      }
       ShellJob snapshot =
           store.transaction(tx -> tx.shellJobs().find(claim.target().id()).orElse(null));
       if (snapshot == null) {
         execution.abandon();
         return ProcessResult.LOST_OWNERSHIP;
       }
+      if (!execution.beginPrepare(ticket)) {
+        execution.abandon();
+        return ProcessResult.LOST_OWNERSHIP;
+      }
+      boolean prepareSettled = false;
       try {
         UUID localId = UUID.randomUUID();
         var local =
@@ -128,6 +144,9 @@ public final class ShellJobProcessor implements AutoCloseable {
                 () ->
                     store.transaction(
                         tx -> {
+                          if (execution.isAbandoned() || ticket.isSuperseded()) {
+                            return null;
+                          }
                           execution.prepared = prepare(tx, claim, config);
                           if (execution.prepared == null
                               || execution.prepared.job().status().terminal()) {
@@ -146,24 +165,39 @@ public final class ShellJobProcessor implements AutoCloseable {
                               snapshot.turnStartEntryId());
                         }));
         if (!local.registered()) {
+          ProcessResult result;
+          if (execution.prepared != null && execution.prepared.launch()) {
+            result = execution.revertUnsentBeforeDispatch(ticket);
+          } else {
+            result =
+                execution.prepared != null && execution.prepared.job().status().terminal()
+                    ? ProcessResult.TERMINATED
+                    : ProcessResult.LOST_OWNERSHIP;
+          }
+          execution.finishPrepare();
+          prepareSettled = true;
           local.provenExit(ExecutionExitState.NOT_STARTED);
           execution.abandon();
-          return execution.prepared != null && execution.prepared.job().status().terminal()
-              ? ProcessResult.TERMINATED
-              : ProcessResult.LOST_OWNERSHIP;
+          return result;
         }
-        execution.local = local;
+        execution.bindLocal(local);
         boolean entered = false;
         try {
-          if (!execution.heartbeat.start(claim)
-              || execution.abandoned.get()
-              || !local.attachBody(Thread.currentThread())) {
+          EnvironmentCapabilityExecutionRequest request =
+              execution.prepared.launch() ? buildRequest(execution.prepared) : null;
+          if (!execution.tryEnterDispatch(local, ticket)) {
+            ProcessResult result =
+                execution.prepared.launch()
+                    ? execution.revertUnsentBeforeDispatch(ticket)
+                    : execution.deferAttachAbortedBeforeDispatch(ticket);
+            execution.finishPrepare();
+            prepareSettled = true;
             execution.abandon();
-            return ProcessResult.LOST_OWNERSHIP;
+            return result;
           }
+          prepareSettled = true;
           entered = true;
-          execution.send();
-          return execution.deferred ? ProcessResult.RESCHEDULED : ProcessResult.STARTED;
+          return execution.send(request);
         } finally {
           local.detachBody();
           // 确认退出要访问数据库，先清除失权时可能已投递的中断。
@@ -172,10 +206,31 @@ public final class ShellJobProcessor implements AutoCloseable {
               entered ? ExecutionExitState.STUDIO_EXITED : ExecutionExitState.NOT_STARTED);
         }
       } catch (RuntimeException | Error failure) {
+        if (!prepareSettled) {
+          if (execution.prepared != null && execution.prepared.launch()) {
+            try {
+              execution.revertUnsentBeforeDispatch(ticket);
+            } catch (RuntimeException | Error suppressed) {
+              failure.addSuppressed(suppressed);
+            }
+          }
+          execution.finishPrepare();
+        }
         execution.abandon();
         throw failure;
       }
     }
+  }
+
+  private static EnvironmentCapabilityExecutionRequest buildRequest(Prepared prepared) {
+    return new EnvironmentCapabilityExecutionRequest(
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
+        new EnvironmentCapabilityCall(prepared.job().id().toString(), prepared.job().request()),
+        prepared.remaining(),
+        new EnvironmentCapabilityExecutionRequest.Execution(
+            prepared.job().id(),
+            prepared.identity().turnId(),
+            prepared.identity().placement().cwd()));
   }
 
   private record Prepared(
@@ -298,18 +353,28 @@ public final class ShellJobProcessor implements AutoCloseable {
     executions.handover();
   }
 
+  private enum ExecutionPhase {
+    INIT,
+    PREPARING,
+    DISPATCHED,
+    CLOSED
+  }
+
   private final class Execution
       implements ClaimAdmissionGuard.GuardedExecution, EnvironmentCapabilityExecutionListener {
     private final ClaimedWork claim;
     private final WorkHeartbeat heartbeat;
+    private final ReentrantLock stateLock = new ReentrantLock();
+    private final Condition prepareSettled = stateLock.newCondition();
     private final AtomicBoolean abandoned = new AtomicBoolean();
     private final AtomicBoolean ended = new AtomicBoolean();
+    private ExecutionPhase phase = ExecutionPhase.INIT;
+    private Thread prepareThread;
     private volatile Prepared prepared;
     private volatile LocalExecutionHandle local;
     private volatile EnvironmentCapabilityExecutionHandle handle;
     private volatile boolean stopping;
     private volatile boolean overdue;
-    private volatile boolean deferred;
 
     Execution(ClaimedWork claim, ProcessorLeaseConfig config) {
       this.claim = claim;
@@ -329,14 +394,169 @@ public final class ShellJobProcessor implements AutoCloseable {
       return claim;
     }
 
-    /** 失去所有权：不再写任务结果，并中断仍在发送的线程。 */
+    boolean isAbandoned() {
+      return abandoned.get();
+    }
+
+    boolean beginPrepare(ClaimAdmissionGuard.Ticket<Execution> ticket) {
+      stateLock.lock();
+      try {
+        if (abandoned.get() || ended.get() || ticket.isSuperseded()) {
+          phase = ExecutionPhase.CLOSED;
+          return false;
+        }
+        phase = ExecutionPhase.PREPARING;
+        prepareThread = Thread.currentThread();
+        return true;
+      } finally {
+        stateLock.unlock();
+      }
+    }
+
+    void bindLocal(LocalExecutionHandle handle) {
+      stateLock.lock();
+      try {
+        this.local = handle;
+      } finally {
+        stateLock.unlock();
+      }
+    }
+
+    boolean tryEnterDispatch(
+        LocalExecutionHandle handle, ClaimAdmissionGuard.Ticket<Execution> ticket) {
+      stateLock.lock();
+      try {
+        if (abandoned.get() || ended.get() || ticket.isSuperseded()) {
+          return false;
+        }
+        if (!handle.attachBody(Thread.currentThread())) {
+          return false;
+        }
+        phase = ExecutionPhase.DISPATCHED;
+        prepareThread = null;
+        prepareSettled.signalAll();
+        return true;
+      } finally {
+        stateLock.unlock();
+      }
+    }
+
+    void finishPrepare() {
+      stateLock.lock();
+      try {
+        if (phase == ExecutionPhase.PREPARING) {
+          phase = ExecutionPhase.CLOSED;
+          prepareThread = null;
+          prepareSettled.signalAll();
+        }
+      } finally {
+        stateLock.unlock();
+      }
+    }
+
+    private void awaitPrepareSettled() {
+      stateLock.lock();
+      try {
+        if (Thread.currentThread() == prepareThread) {
+          return;
+        }
+        boolean interrupted = false;
+        while (phase == ExecutionPhase.PREPARING) {
+          try {
+            prepareSettled.await();
+          } catch (InterruptedException e) {
+            interrupted = true;
+            break;
+          }
+        }
+        if (interrupted) {
+          Thread.currentThread().interrupt();
+        }
+      } finally {
+        stateLock.unlock();
+      }
+    }
+
+    ProcessResult rescheduleBeforePrepare(ClaimAdmissionGuard.Ticket<Execution> ticket) {
+      if (executions.isClosed() || ticket.isSuperseded() || !ended.compareAndSet(false, true)) {
+        return ProcessResult.LOST_OWNERSHIP;
+      }
+      boolean rescheduled =
+          Boolean.TRUE.equals(
+              store.transaction(
+                  tx -> {
+                    if (tx.work().lockClaimed(claim).isEmpty()) {
+                      return false;
+                    }
+                    tx.work().reschedule(claim, RETRY_DELAY);
+                    return true;
+                  }));
+      return rescheduled ? ProcessResult.RESCHEDULED : ProcessResult.LOST_OWNERSHIP;
+    }
+
+    ProcessResult revertUnsentBeforeDispatch(ClaimAdmissionGuard.Ticket<Execution> ticket) {
+      if (!ended.compareAndSet(false, true)) {
+        return ProcessResult.LOST_OWNERSHIP;
+      }
+      boolean shouldReschedule = !executions.isClosed() && !ticket.isSuperseded();
+      return store.transaction(
+          tx -> {
+            ShellJob job = lock(tx, claim.target().id());
+            if (job == null || tx.work().lockClaimed(claim).isEmpty()) {
+              return ProcessResult.LOST_OWNERSHIP;
+            }
+            if (job.status().terminal()) {
+              tx.work().complete(claim);
+              return ProcessResult.TERMINATED;
+            }
+            return settleUnsent(tx, job, shouldReschedule);
+          });
+    }
+
+    ProcessResult deferAttachAbortedBeforeDispatch(ClaimAdmissionGuard.Ticket<Execution> ticket) {
+      if (executions.isClosed() || ticket.isSuperseded() || !ended.compareAndSet(false, true)) {
+        return ProcessResult.LOST_OWNERSHIP;
+      }
+      return store.transaction(
+          tx -> {
+            ShellJob job = lock(tx, claim.target().id());
+            if (job == null || tx.work().lockClaimed(claim).isEmpty()) {
+              return ProcessResult.LOST_OWNERSHIP;
+            }
+            if (job.status().terminal()) {
+              tx.work().complete(claim);
+              return ProcessResult.TERMINATED;
+            }
+            return settleUncertainOrAttach(tx, job);
+          });
+    }
+
+    /** 失去所有权：不再写任务结果，等待 prepare/未发送回退收尾并中断仍在发送的线程。 */
     @Override
     public void abandon() {
-      release();
-      LocalExecutionHandle current = local;
+      LocalExecutionHandle current;
+      stateLock.lock();
+      try {
+        abandoned.set(true);
+        current = local;
+      } finally {
+        stateLock.unlock();
+      }
       if (current != null) {
         current.requestCancel();
       }
+      awaitPrepareSettled();
+      stateLock.lock();
+      try {
+        current = local;
+      } finally {
+        stateLock.unlock();
+      }
+      if (current != null) {
+        current.requestCancel();
+      }
+      heartbeat.stop();
+      executions.release(this);
     }
 
     /** 本节点已处理完这个 claim；发送线程可能还在收尾，不中断它。 */
@@ -347,6 +567,9 @@ public final class ShellJobProcessor implements AutoCloseable {
     }
 
     void inspect(HarnessStore.Transaction tx) {
+      if (abandoned.get() || ended.get()) {
+        return;
+      }
       ShellJob job = lock(tx, claim.target().id());
       if (job != null && !job.status().terminal()) {
         job = recheck(tx, job);
@@ -356,12 +579,19 @@ public final class ShellJobProcessor implements AutoCloseable {
     }
 
     void refresh() {
-      store.transaction(
-          tx -> {
-            inspect(tx);
-            return null;
-          });
-      applyIntent();
+      if (abandoned.get() || ended.get()) {
+        return;
+      }
+      boolean owned =
+          Boolean.TRUE.equals(
+              store.transaction(
+                  tx -> {
+                    inspect(tx);
+                    return tx.work().lockClaimed(claim).isPresent();
+                  }));
+      if (owned) {
+        applyIntent();
+      }
     }
 
     void applyIntent() {
@@ -370,34 +600,29 @@ public final class ShellJobProcessor implements AutoCloseable {
         return;
       }
       if (overdue) {
-        current.terminate(EnvironmentCapabilityTerminationCause.TIMED_OUT);
-        complete(
-            ShellJobStatus.UNKNOWN,
-            ToolResultJsonCodec.encode(
-                ToolResult.error(
-                    claim.target().id().toString(),
-                    "No terminal result before deadline and exit grace")));
+        if (abandoned.get() || !ended.compareAndSet(false, true)) {
+          return;
+        }
+        try {
+          current.terminate(EnvironmentCapabilityTerminationCause.TIMED_OUT);
+          commitTerminal(
+              ShellJobStatus.UNKNOWN,
+              ToolResultJsonCodec.encode(
+                  ToolResult.error(
+                      claim.target().id().toString(),
+                      "No terminal result before deadline and exit grace")),
+              false);
+        } finally {
+          release();
+        }
       } else if (stopping) {
         current.cancel();
       }
     }
 
-    void send() {
-      if (abandoned.get()) {
-        return;
-      }
+    ProcessResult send(EnvironmentCapabilityExecutionRequest request) {
       try {
         if (prepared.launch()) {
-          var request =
-              new EnvironmentCapabilityExecutionRequest(
-                  EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
-                  new EnvironmentCapabilityCall(
-                      prepared.job().id().toString(), prepared.job().request()),
-                  prepared.remaining(),
-                  new EnvironmentCapabilityExecutionRequest.Execution(
-                      prepared.job().id(),
-                      prepared.identity().turnId(),
-                      prepared.identity().placement().cwd()));
           handle = transport.invoke(prepared.job().environmentId(), request, this);
         } else {
           handle =
@@ -405,46 +630,86 @@ public final class ShellJobProcessor implements AutoCloseable {
                   prepared.job().environmentId(), prepared.job().id(), "process.exec", this);
         }
         refresh();
+        return ProcessResult.STARTED;
       } catch (EnvironmentCapabilityBusyException busy) {
-        confirmer.confirm(prepared.fact(), ExecutionExitState.NOT_STARTED);
-        fail(ShellJobStatus.FAILED, busy);
+        if (prepared.launch()) {
+          return fail(ShellJobStatus.FAILED, busy, true);
+        }
+        return defer(false);
       } catch (EnvironmentCapabilityUnavailableException unavailable) {
-        defer(prepared.launch());
+        return defer(prepared.launch());
       } catch (EnvironmentCapabilitySendUncertainException uncertain) {
-        defer(false);
+        return defer(false);
       }
     }
 
-    void defer(boolean unsent) {
-      deferred = true;
-      store.transaction(
-          tx -> {
-            ShellJob job = lock(tx, claim.target().id());
-            if (job != null
-                && tx.work().lockClaimed(claim).isPresent()
-                && !job.status().terminal()) {
-              if (!job.deadlineAt().plus(EXIT_GRACE).isAfter(tx.now())) {
-                ShellJobs.finish(
-                    tx,
-                    job,
-                    ShellJobStatus.UNKNOWN,
-                    ToolResultJsonCodec.encode(
-                        ToolResult.error(
-                            job.id().toString(), "Environment unavailable beyond exit grace")));
-              } else {
-                if (unsent) {
-                  tx.shellJobs().update(job.notSent(tx.now()));
-                }
-                tx.work().reschedule(claim, RETRY_DELAY);
+    ProcessResult defer(boolean unsent) {
+      if (abandoned.get() || !ended.compareAndSet(false, true)) {
+        return ProcessResult.LOST_OWNERSHIP;
+      }
+      try {
+        return store.transaction(
+            tx -> {
+              ShellJob job = lock(tx, claim.target().id());
+              if (job == null || tx.work().lockClaimed(claim).isEmpty()) {
+                return ProcessResult.LOST_OWNERSHIP;
               }
-            }
-            return null;
-          });
-      release();
+              if (job.status().terminal()) {
+                tx.work().complete(claim);
+                return ProcessResult.TERMINATED;
+              }
+              return unsent ? settleUnsent(tx, job, true) : settleUncertainOrAttach(tx, job);
+            });
+      } finally {
+        release();
+      }
+    }
+
+    /** 确定未发送的统一收敛：先恢复 READY；已取消或过 deadline 则立即终结并确认 NOT_STARTED。 */
+    private ProcessResult settleUnsent(
+        HarnessStore.Transaction tx, ShellJob job, boolean reschedule) {
+      job = recheck(tx, job);
+      if (job.status() == ShellJobStatus.RUNNING) {
+        job = job.notSent(tx.now());
+        tx.shellJobs().update(job);
+      }
+      if (job.cancelReason() != null || !job.deadlineAt().isAfter(tx.now())) {
+        ShellJobs.finish(
+            tx,
+            job,
+            job.cancelReason() == null ? ShellJobStatus.TIMED_OUT : ShellJobStatus.CANCELLED,
+            null);
+        return ProcessResult.TERMINATED;
+      }
+      if (reschedule) {
+        tx.work().reschedule(claim, RETRY_DELAY);
+        return ProcessResult.RESCHEDULED;
+      }
+      return ProcessResult.LOST_OWNERSHIP;
+    }
+
+    /** 发送不确定或重新 attach 失败：绝不恢复 READY、绝不伪造 NOT_STARTED。 */
+    private ProcessResult settleUncertainOrAttach(HarnessStore.Transaction tx, ShellJob job) {
+      job = recheck(tx, job);
+      if (!job.deadlineAt().plus(EXIT_GRACE).isAfter(tx.now())) {
+        ShellJobs.finish(
+            tx,
+            job,
+            ShellJobStatus.UNKNOWN,
+            ToolResultJsonCodec.encode(
+                ToolResult.error(
+                    job.id().toString(), "Environment unavailable beyond exit grace")));
+        return ProcessResult.TERMINATED;
+      }
+      tx.work().reschedule(claim, RETRY_DELAY);
+      return ProcessResult.RESCHEDULED;
     }
 
     @Override
     public void onComplete(EnvironmentCapabilityResult result) {
+      if (abandoned.get() || ended.get()) {
+        return;
+      }
       var details = JsonValues.readTree(result.detailsJson());
       String outcome = details.path("process").path("outcome").asText();
       ShellJobStatus status =
@@ -465,28 +730,33 @@ public final class ShellJobProcessor implements AutoCloseable {
       if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(value, MAX_RESULT_BYTES)) {
         fail(
             ShellJobStatus.FAILED,
-            new IllegalArgumentException("process.exec result exceeds 1 MiB"));
+            new IllegalArgumentException("process.exec result exceeds 1 MiB"),
+            false);
       } else {
-        complete(status, ToolResultJsonCodec.encode(value));
+        complete(status, ToolResultJsonCodec.encode(value), false);
       }
     }
 
     @Override
     public void onError(Throwable error) {
+      if (abandoned.get() || ended.get()) {
+        return;
+      }
       if (error instanceof EnvironmentCapabilityUnavailableException) {
         defer(false);
       } else if (error instanceof EnvironmentCapabilitySendUncertainException) {
-        fail(ShellJobStatus.UNKNOWN, error);
+        fail(ShellJobStatus.UNKNOWN, error, false);
       } else {
         fail(
             error instanceof EnvironmentCapabilityCancelledException
                 ? ShellJobStatus.CANCELLED
                 : ShellJobStatus.FAILED,
-            error);
+            error,
+            false);
       }
     }
 
-    void fail(ShellJobStatus status, Throwable failure) {
+    ProcessResult fail(ShellJobStatus status, Throwable failure, boolean confirmNotStarted) {
       String text =
           NullCharacters.replace(
               failure.getMessage() == null
@@ -495,29 +765,43 @@ public final class ShellJobProcessor implements AutoCloseable {
       if (text.length() > 16384) {
         text = text.substring(0, 16384);
       }
-      complete(
+      return complete(
           status,
-          ToolResultJsonCodec.encode(ToolResult.error(prepared.job().id().toString(), text)));
+          ToolResultJsonCodec.encode(ToolResult.error(prepared.job().id().toString(), text)),
+          confirmNotStarted);
     }
 
-    void complete(ShellJobStatus status, String result) {
+    ProcessResult complete(ShellJobStatus status, String result, boolean confirmNotStarted) {
       if (abandoned.get() || !ended.compareAndSet(false, true)) {
-        return;
+        return ProcessResult.LOST_OWNERSHIP;
       }
       try {
-        store.transaction(
-            tx -> {
-              ShellJob job = lock(tx, claim.target().id());
-              if (job != null
-                  && tx.work().lockClaimed(claim).isPresent()
-                  && !job.status().terminal()) {
-                ShellJobs.finish(tx, recheck(tx, job), status, result);
-              }
-              return null;
-            });
+        return commitTerminal(status, result, confirmNotStarted);
       } finally {
         release();
       }
+    }
+
+    private ProcessResult commitTerminal(
+        ShellJobStatus status, String result, boolean confirmNotStarted) {
+      return store.transaction(
+          tx -> {
+            ShellJob job = lock(tx, claim.target().id());
+            if (job != null
+                && tx.work().lockClaimed(claim).isPresent()
+                && !job.status().terminal()) {
+              if (confirmNotStarted) {
+                tx.exits()
+                    .find(job.id())
+                    .filter(fact -> !fact.state().confirmed())
+                    .ifPresent(
+                        fact -> tx.exits().confirm(fact, ExecutionExitState.NOT_STARTED, tx.now()));
+              }
+              ShellJobs.finish(tx, recheck(tx, job), status, result);
+              return ProcessResult.TERMINATED;
+            }
+            return ProcessResult.LOST_OWNERSHIP;
+          });
     }
 
     @Override
