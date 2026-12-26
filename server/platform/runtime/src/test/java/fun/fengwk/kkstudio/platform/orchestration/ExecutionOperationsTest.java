@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -83,7 +82,7 @@ class ExecutionOperationsTest {
 
   @Test
   void looksUpSameExecutionAndDispatchesOnlyForMatchingSourceAndTurn() {
-    ExecutionCall request = call(TURN, ENVIRONMENT.toString(), "env.list");
+    ExecutionCall request = call(TURN, "env.list");
     when(directory.environmentCandidates()).thenReturn(List.of());
 
     var result = operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request);
@@ -97,8 +96,7 @@ class ExecutionOperationsTest {
 
     var wrongTurn =
         operations.handle(
-            EnvironmentId.parse(ENVIRONMENT.toString()),
-            call(UUID.randomUUID(), ENVIRONMENT.toString(), "env.list"));
+            EnvironmentId.parse(ENVIRONMENT.toString()), call(UUID.randomUUID(), "env.list"));
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
 
     ExecutionCall wrongCwd =
@@ -138,9 +136,7 @@ class ExecutionOperationsTest {
                 }));
 
     handler.handle(
-        EnvironmentId.parse(ENVIRONMENT.toString()),
-        "daemon-message-id",
-        call(TURN, ENVIRONMENT.toString(), "test"));
+        EnvironmentId.parse(ENVIRONMENT.toString()), "daemon-message-id", call(TURN, "test"));
 
     assertEquals("daemon-message-id", seenOperationId.get());
   }
@@ -187,12 +183,7 @@ class ExecutionOperationsTest {
     var result =
         receiptOperations.handle(
             EnvironmentId.parse(ENVIRONMENT.toString()),
-            call(
-                TURN,
-                ENVIRONMENT.toString(),
-                "env.exec",
-                "not-started",
-                UUID.randomUUID().toString()));
+            call(TURN, "env.exec", "not-started", UUID.randomUUID().toString()));
 
     assertTrue(result.hasResultJson());
     assertEquals(ENVIRONMENT + ":" + EXECUTION + ":" + TURN + ":not-started", observed.get());
@@ -202,7 +193,7 @@ class ExecutionOperationsTest {
   void actorLosingVisibilityOnTheNextLookupIsDenied() {
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)), Optional.empty());
-    ExecutionCall request = call(TURN, ENVIRONMENT.toString(), "env.list");
+    ExecutionCall request = call(TURN, "env.list");
     when(directory.environmentCandidates()).thenReturn(List.of());
 
     assertTrue(
@@ -214,12 +205,12 @@ class ExecutionOperationsTest {
 
   @Test
   void rejectsUnavailableOperationsAndInvalidArgumentsAfterAuthorization() {
-    ExecutionCall unavailable = call(TURN, ENVIRONMENT.toString(), "space.inspect");
+    ExecutionCall unavailable = call(TURN, "space.inspect");
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), unavailable).getErrorCode());
 
-    ExecutionCall invalid = call(TURN, ENVIRONMENT.toString(), "env.list", "unexpected");
+    ExecutionCall invalid = call(TURN, "env.list", "unexpected");
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), invalid).getErrorCode());
@@ -247,9 +238,7 @@ class ExecutionOperationsTest {
         .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, null));
 
     var result =
-        operations.handle(
-            EnvironmentId.parse(ENVIRONMENT.toString()),
-            call(TURN, ENVIRONMENT.toString(), "env.list"));
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), call(TURN, "env.list"));
     var values = json.readTree(result.getResultJson()).get("environments");
 
     assertEquals(2, values.size());
@@ -263,7 +252,6 @@ class ExecutionOperationsTest {
   }
 
   private static ActiveExecution activeExecution() {
-    var settings = StoreTestSupport.branchSettings();
     var identity =
         new TurnIdentity(
             TURN,
@@ -278,8 +266,7 @@ class ExecutionOperationsTest {
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));
   }
 
-  private static ExecutionCall call(
-      UUID turn, String environment, String operation, String... args) {
+  private static ExecutionCall call(UUID turn, String operation, String... args) {
     return ExecutionCall.newBuilder()
         .setExecution(
             ExecutionIdentity.newBuilder()

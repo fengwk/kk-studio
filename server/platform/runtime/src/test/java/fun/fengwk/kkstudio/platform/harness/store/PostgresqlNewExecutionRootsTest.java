@@ -282,7 +282,6 @@ class PostgresqlNewExecutionRootsTest {
   }
 
   private static OpeningTurn opening(UUID key, String text) {
-    var settings = branchSettings();
     var agent = new TurnIdentity.AgentRef(new UUID(4, 1), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(

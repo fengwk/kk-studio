@@ -440,7 +440,7 @@ final class DaemonConnectionSession implements DaemonSession {
           }
           switch (envelope.getMessageType()) {
             case READY -> handleReady(envelope, deferred);
-            case HEARTBEAT -> handleHeartbeat(envelope, deferred);
+            case HEARTBEAT -> handleHeartbeat(envelope);
             case RUNTIME_STATUS -> handleRuntimeStatus(envelope);
             case CAPABILITY_CONFIG_RESULT -> capabilityConfig.handleCapabilityConfigResult(
                 envelope.getCapabilityConfigResult(), deferred);
@@ -723,7 +723,7 @@ final class DaemonConnectionSession implements DaemonSession {
     return latest;
   }
 
-  private void handleHeartbeat(Envelope envelope, List<Runnable> deferred) {
+  private void handleHeartbeat(Envelope envelope) {
     requireBound();
     boolean ok = leaseStore.heartbeat(environmentId, leaseToken, timeout());
     if (!ok) {

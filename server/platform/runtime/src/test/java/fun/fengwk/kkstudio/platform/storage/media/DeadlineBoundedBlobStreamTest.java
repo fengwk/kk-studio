@@ -102,8 +102,7 @@ class DeadlineBoundedBlobStreamTest {
     try (DeadlineBoundedBlobStream stream =
         DeadlineBoundedBlobStream.open(s3StorageService, KEY, freshDeadline(5_000L))) {
       assertEquals(3L, stream.contentLength());
-      int read;
-      while ((read = stream.read()) != -1) {
+      while (stream.read() != -1) {
         total++;
       }
     }

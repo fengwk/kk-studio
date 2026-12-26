@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,15 +47,14 @@ class PostgresqlThreadNameTest {
     UUID createdId = UUID.randomUUID();
     runtime.stopRoot(baseline.threadId());
     UUID cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
-    var created =
-        runtime.createExecutionBranch(
-            baseline.threadId(),
-            cut,
-            null,
-            createdId,
-            "branch",
-            opening("branch"),
-            AcceptancePreflight.IDENTITY);
+    runtime.createExecutionBranch(
+        baseline.threadId(),
+        cut,
+        null,
+        createdId,
+        "branch",
+        opening("branch"),
+        AcceptancePreflight.IDENTITY);
     UUID rejectedId = UUID.randomUUID();
     var conflict =
         assertThrows(
@@ -86,7 +84,6 @@ class PostgresqlThreadNameTest {
   }
 
   private static OpeningTurn opening(String text) {
-    var settings = branchSettings();
     var agent = new TurnIdentity.AgentRef(new UUID(4, 2), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(

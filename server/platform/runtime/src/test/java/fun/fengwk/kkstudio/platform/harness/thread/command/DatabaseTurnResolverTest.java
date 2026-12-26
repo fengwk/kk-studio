@@ -1913,8 +1913,6 @@ class DatabaseTurnResolverTest {
 
   private static final class Fixture {
 
-    private static final UUID NO_MODEL = new UUID(0L, 0L);
-
     private final AgentRuntimeReader runtimes = mock(AgentRuntimeReader.class);
     private final AgentAccessQuery access = mock(AgentAccessQuery.class);
     private final ModelRepository modelRepository = mock(ModelRepository.class);

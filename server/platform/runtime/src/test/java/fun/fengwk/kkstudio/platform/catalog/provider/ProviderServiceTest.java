@@ -291,9 +291,4 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
         credential == null ? null : new SecretUpdate(SecretUpdate.Operation.SET, credential));
     return dto;
   }
-
-  private boolean hasProperty(ProviderDTO provider, String property) {
-    return Arrays.stream(provider.getClass().getDeclaredFields())
-        .anyMatch(field -> field.getName().equals(property));
-  }
 }

@@ -1453,9 +1453,4 @@ class PostgresqlLocalTurnStorageTest {
         daemon,
         route);
   }
-
-  private static LocalTurnPlan testPlan() {
-    return new LocalTurnPlan(
-        "claude", "", "", "", List.of(), "/fixture", "", "", "", List.of(), false);
-  }
 }

@@ -1007,7 +1007,6 @@ final class EnvironmentDaemonServerTestSupport {
 
   private static final class TestAgentTurnSubscription implements AgentTurnSubscription {
     private final AgentTurnEvent event;
-    private long acknowledgedCursor;
     private boolean closed;
 
     private TestAgentTurnSubscription(AgentTurnOpen open) {
@@ -1018,7 +1017,6 @@ final class EnvironmentDaemonServerTestSupport {
               .setCursor(open.getCommittedCursor() + 1)
               .setRuntimeEventJson("{}")
               .build();
-      acknowledgedCursor = open.getCommittedCursor();
     }
 
     @Override
@@ -1030,9 +1028,7 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     @Override
-    public void acknowledge(long committedCursor) {
-      acknowledgedCursor = committedCursor;
-    }
+    public void acknowledge(long committedCursor) {}
 
     @Override
     public void finish() {

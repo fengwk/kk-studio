@@ -231,14 +231,13 @@ class EnvironmentNodeRpcHandlerTest {
     EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
-    var handler =
-        new EnvironmentNodeRpcHandler(
-            rpc,
-            mock(EnvironmentUpdateService.class),
-            nodes,
-            server,
-            mock(EnvironmentHostRoutes.class),
-            mock(EnvironmentHostPreparationAdapter.class));
+    new EnvironmentNodeRpcHandler(
+        rpc,
+        mock(EnvironmentUpdateService.class),
+        nodes,
+        server,
+        mock(EnvironmentHostRoutes.class),
+        mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
     var owner =
         new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
@@ -323,14 +322,13 @@ class EnvironmentNodeRpcHandlerTest {
     NodeRpc rpc = mock(NodeRpc.class);
     EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
-    var handler =
-        new EnvironmentNodeRpcHandler(
-            rpc,
-            mock(EnvironmentUpdateService.class),
-            nodes,
-            daemonServer,
-            mock(EnvironmentHostRoutes.class),
-            mock(EnvironmentHostPreparationAdapter.class));
+    new EnvironmentNodeRpcHandler(
+        rpc,
+        mock(EnvironmentUpdateService.class),
+        nodes,
+        daemonServer,
+        mock(EnvironmentHostRoutes.class),
+        mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
     var owner =
         new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());

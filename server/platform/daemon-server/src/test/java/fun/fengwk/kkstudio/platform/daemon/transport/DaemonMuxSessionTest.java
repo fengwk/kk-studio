@@ -79,7 +79,6 @@ class DaemonMuxSessionTest {
   private static final UUID GENERATION = UUID.randomUUID();
   private static final UUID RECEIPT = UUID.randomUUID();
   private static final byte[] EMPTY = new byte[0];
-  private static final String REF = RelayTypes.encodePublicKey(new byte[32]);
 
   // A short bulk read must not turn the remaining header bytes into scalar Mux reads.
   @Test

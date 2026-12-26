@@ -246,7 +246,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     assertEquals(node1, env.ownerNodeId());
     assertNotNull(env.leaseToken());
 
-    FakeControlChannel conn1 = new FakeControlChannel("conn-1");
+    FakeControlChannel conn1 = new FakeControlChannel();
     DaemonSession session = serverNode1.open(admitted, conn1, null);
 
     // 检查是否回复 SETTINGS
@@ -291,7 +291,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     var admitted =
         assertInstanceOf(
             DaemonAdmission.Admitted.class, admit(serverNode1, registryNode1, REGISTRATION_TOKEN));
-    FakeControlChannel oldControl = new FakeControlChannel("original");
+    FakeControlChannel oldControl = new FakeControlChannel();
     DaemonSession oldSession = serverNode1.open(admitted, oldControl, null);
     oldSession.receive(readyEnvelope(DEV));
     assertTrue(registryNode2.findReadyRoute(DEV).isPresent());
@@ -323,7 +323,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     assertNotEquals(admitted.routeGeneration(), replacement.routeGeneration());
     serverNode1.resyncInvalidRoutes();
     assertTrue(oldControl.closed);
-    FakeControlChannel newControl = new FakeControlChannel("replacement");
+    FakeControlChannel newControl = new FakeControlChannel();
     DaemonSession newSession = serverNode2.open(replacement, newControl, null);
     newSession.receive(readyEnvelope(DEV));
     serverNode2.revokeInvalidRoutes(List.of(DEV)); // delayed notification from first disable
@@ -373,7 +373,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
-    FakeControlChannel conn1 = new FakeControlChannel("conn-1");
+    FakeControlChannel conn1 = new FakeControlChannel();
     DaemonSession session1 = serverNode1.open(admitted1, conn1, null);
     session1.receive(readyEnvelope(DEV));
 
@@ -392,7 +392,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
-    FakeControlChannel conn1 = new FakeControlChannel("conn-1");
+    FakeControlChannel conn1 = new FakeControlChannel();
     DaemonSession session1 = serverNode1.open(admitted1, conn1, null);
     session1.receive(readyEnvelope(DEV));
 
@@ -405,8 +405,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonAdmission admission2 = admit(serverNode2, registryNode2, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission2);
     DaemonAdmission.Admitted admitted2 = (DaemonAdmission.Admitted) admission2;
-    FakeControlChannel conn2 = new FakeControlChannel("conn-2");
-    DaemonSession session2 = serverNode2.open(admitted2, conn2, null);
+    FakeControlChannel conn2 = new FakeControlChannel();
+    serverNode2.open(admitted2, conn2, null);
 
     EnvironmentConnection env = registryNode2.find(DEV).orElseThrow();
     assertEquals(node2, env.ownerNodeId());
@@ -423,7 +423,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
-    FakeControlChannel conn1 = new FakeControlChannel("conn-1");
+    FakeControlChannel conn1 = new FakeControlChannel();
     DaemonSession session1 = serverNode1.open(admitted1, conn1, null);
 
     // 在数据库中篡改 lease_token
@@ -447,7 +447,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
-    FakeControlChannel conn1 = new FakeControlChannel("conn-1");
+    FakeControlChannel conn1 = new FakeControlChannel();
     DaemonSession session1 = serverNode1.open(admitted1, conn1, null);
     session1.receive(readyEnvelope(DEV));
 
@@ -470,7 +470,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
-    FakeControlChannel conn1 = new FakeControlChannel("conn-1");
+    FakeControlChannel conn1 = new FakeControlChannel();
     DaemonSession session1 = serverNode1.open(admitted1, conn1, null);
     session1.receive(readyEnvelope(DEV));
 
@@ -603,17 +603,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   private static final class FakeControlChannel implements DaemonControlChannel {
-    private final String connectionId;
     private final List<Envelope> envelopes = new ArrayList<>();
     private boolean closed;
-
-    private FakeControlChannel(String connectionId) {
-      this.connectionId = connectionId;
-    }
-
-    public String connectionId() {
-      return connectionId;
-    }
 
     @Override
     public synchronized DaemonOfferResult offer(Envelope envelope) {

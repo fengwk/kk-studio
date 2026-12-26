@@ -60,8 +60,6 @@ class ProviderInlineBlobReaderTest {
   private static final long GENEROUS_CHARS = 1024L;
 
   /** 真实图片 scene 的 data URI 远大于 1 KiB，档位相关用例使用独立预算以免混淆两类上限。 */
-  private static final long IMAGE_CHARS = 1L << 22;
-
   private final StorageBlobContentService contentService = mock(StorageBlobContentService.class);
 
   @Test

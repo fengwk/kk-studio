@@ -35,11 +35,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -60,7 +56,6 @@ class PostgresqlAssistantErrorSettlementTest {
             store,
             builtinRegistry(store, (threadId, rootSessionId, path, preparation, prep) -> null),
             "assistant error fixture");
-    Instant now = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     String message =
         "HTTP 404\n\n<!DOCTYPE html>\n<html>\n<body>\n  "
@@ -129,7 +124,6 @@ class PostgresqlAssistantErrorSettlementTest {
         };
     ThreadProcessorConfig config =
         new ThreadProcessorConfig(() -> Duration.ofSeconds(5), () -> new CompactionConfig(20_000));
-    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     try {
       ThreadProcessor processor =

@@ -44,14 +44,13 @@ public class SubagentTurnAdmission {
 
   public void validate(
       UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
-    transactions.executeWithoutResult(status -> select(root, parent, agent, name, target));
+    transactions.executeWithoutResult(status -> select(root, parent, agent, target));
   }
 
   public Prepared prepare(
       UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
     var selection =
-        Objects.requireNonNull(
-            transactions.execute(status -> select(root, parent, agent, name, target)));
+        Objects.requireNonNull(transactions.execute(status -> select(root, parent, agent, target)));
     return new Prepared(selection, turnPreparation.prepare(selection.candidate()));
   }
 
@@ -63,13 +62,7 @@ public class SubagentTurnAdmission {
     var expected = prepared.selection();
     return transactions.execute(
         status -> {
-          var actual =
-              select(
-                  root,
-                  parent,
-                  expected.snapshot().agentId(),
-                  expected.snapshot().name(),
-                  expected.target());
+          var actual = select(root, parent, expected.snapshot().agentId(), expected.target());
           if (!expected.equals(actual)) {
             throw new SubagentTaskRejectedException(
                 "Subagent selection or authorization changed while preparing the task");
@@ -79,8 +72,7 @@ public class SubagentTurnAdmission {
         });
   }
 
-  private Selection select(
-      UUID root, TurnIdentity parent, UUID id, String name, TurnPreparation.Target target) {
+  private Selection select(UUID root, TurnIdentity parent, UUID id, TurnPreparation.Target target) {
     authorization.lockDelegation(root, parent, id);
     AgentRuntime agent = agents.getObject().resolve(id, null);
     if (!agent.ownerId().equals(parent.agent().ownerId())) {

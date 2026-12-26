@@ -81,7 +81,7 @@ class PostgresqlRemoteExitReconcilerTest {
     UUID execUnconfirmedA = registerRemoteFact(turn.threadId(), toolId1, ENV_A);
     UUID execConfirmedA = registerRemoteFact(turn.threadId(), toolId2, ENV_A);
     UUID execOtherEnv = registerRemoteFact(turn.threadId(), toolId1, ENV_B);
-    UUID execLocal = registerLocalFact(turn.threadId(), toolId2);
+    registerLocalFact(turn.threadId(), toolId2);
 
     // 把 execConfirmedA 置为 REMOTE_ACKNOWLEDGED
     ExecutionExitFact confirmedFact =

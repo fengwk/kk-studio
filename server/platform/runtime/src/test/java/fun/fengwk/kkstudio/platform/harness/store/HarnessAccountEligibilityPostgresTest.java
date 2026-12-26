@@ -121,7 +121,7 @@ class HarnessAccountEligibilityPostgresTest {
   @EnumSource(Dependency.class)
   void stopsQueuedTurnWithoutDisableEvent(Dependency dependency) {
     var root = seedThreadBaseline(store);
-    var agent = agent(root.rootEntryId());
+    var agent = agent();
     runtime.submitTurn(
         new TurnCommand.Start(
             root.threadId(),
@@ -635,7 +635,7 @@ class HarnessAccountEligibilityPostgresTest {
 
   private UUID openTurn(boolean work, UUID space) {
     var root = seedThreadBaseline(store);
-    var agent = agent(root.rootEntryId());
+    var agent = agent();
     store.transaction(
         tx -> {
           tx.threads().lockTree(root.threadId());
@@ -754,7 +754,7 @@ class HarnessAccountEligibilityPostgresTest {
     return copy;
   }
 
-  private TurnIdentity.AgentRef agent(UUID root) {
+  private TurnIdentity.AgentRef agent() {
     return store.transaction(
         tx -> new TurnIdentity.AgentRef(UUID.randomUUID(), agentOwner, "builtin"));
   }

@@ -282,8 +282,6 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     SeededTool toolSeed4 = seedTool(store);
     SeededTool toolSeed5 = seedTool(store);
 
-    Instant current = now();
-    Instant due = current.minusSeconds(10);
     inTransaction(
         store,
         tx -> {

@@ -314,8 +314,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         return CompletableFuture.completedFuture(null);
       }
       pruneExpired(state);
-      return revokeLocked(
-          environmentId, daemonInstanceId, state, entry -> entry.owner().equals(owner), false);
+      return revokeLocked(environmentId, state, entry -> entry.owner().equals(owner), false);
     } finally {
       state.lock.unlock();
     }
@@ -328,7 +327,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     InstanceState state = lockRequired(environmentId, daemonInstanceId);
     try {
       pruneExpired(state);
-      return revokeLocked(environmentId, daemonInstanceId, state, predicate, true);
+      return revokeLocked(environmentId, state, predicate, true);
     } finally {
       state.lock.unlock();
     }
@@ -348,7 +347,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
             pruneExpired(state);
             revokeLocked(
                     key.environmentId(),
-                    key.daemonInstanceId(),
                     state,
                     entry -> userId.equals(entry.owner().userId()),
                     false)
@@ -385,7 +383,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
 
   private CompletionStage<Void> revokeLocked(
       EnvironmentId environmentId,
-      String daemonInstanceId,
       InstanceState state,
       Predicate<Entry> predicate,
       boolean includePending) {

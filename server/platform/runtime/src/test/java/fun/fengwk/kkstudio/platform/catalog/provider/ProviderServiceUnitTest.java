@@ -410,10 +410,6 @@ public class ProviderServiceUnitTest {
     return existing(credential, baseUrl, 0L);
   }
 
-  private static Provider existing(String credential, Long version) {
-    return existing(credential, null, version);
-  }
-
   private static Provider existing(String credential, String baseUrl, long version) {
     return new Provider(
         UUID.randomUUID(),

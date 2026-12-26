@@ -57,8 +57,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -260,7 +258,6 @@ class PostgresqlThreadProcessorReplayTest {
   void toolSiblingBatchAdvancesAndWakesContinuation() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline = seedAdmittedRoot(store);
-    Instant now = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     UUID userId =
         store.transaction(
