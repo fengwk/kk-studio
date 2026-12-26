@@ -8,7 +8,7 @@ KK Studio 是一个让团队一起使用 AI 助手（Agent）的工作台。成�
 
 ```mermaid
 ---
-title: 系统协作架构
+title: 三端协作
 ---
 block-beta
   columns 3
@@ -33,7 +33,7 @@ block-beta
 
   block:envs["Environment · 执行环境"]
     columns 1
-    LA["Local Agent"]:::ok
+    LA["Local · 原生程序"]:::ok
     E1["Environment 1"]
     E2["Environment 2"]
     E1 --- E2
@@ -47,7 +47,7 @@ block-beta
   end
   space
 
-  mux["Mux · 文件与 IDE 实时数据通道"]:3
+  mux["文件与 IDE 数据流 · 经 Server 中继或 P2P 直连"]:3
 
   Harness --> Cloud
   LA --> Cloud
@@ -64,9 +64,12 @@ block-beta
 - **服务端（Server）**：检查你能否用选定的 Agent 和机器，保存请求和对话历史，安排执行，向正在查看的成员推送进度。
 - **执行环境（Environment）**：目标机器上的守护进程（Daemon）主动连接 Server，在这台机器上读写代码、运行测试，也能托管原生 Agent 和 IDE。
 
-Server 可以单节点运行，也可像图中这样由多个节点共享数据库和对象存储。内置 Agent（Builtin）由 Server 调用模型，本地 Agent（Local）由执行环境中的原生程序调用模型。
+Server 可以单节点运行，也可像图中这样由多个节点共享数据库和对象存储。两种 Agent 都由 Server 调度，区别在于谁调用模型：
 
-浏览器用 HTTP 提交操作，通过长连接订阅进度。Mux 让一条连接同时传输多条独立的数据流。图底部是浏览器与执行环境之间的加密数据通道，用于临时附件和 IDE 实时数据。浏览器先向 Server 申请授权，新连接先由 Server 中继，条件允许时再尝试 P2P 直连。授权和调度始终由 Server 负责。
+- **内置 Agent（Builtin）**：Server 上的驱动直接调用模型服务，需要操作宿主机时再把工具请求交给 Daemon。
+- **本地 Agent（Local）**：Server 上的驱动负责安排回合和记录进度。Daemon 在执行环境中启动原生程序，由该程序调用模型服务。这里的「本地」指执行环境，不一定是你打开浏览器的那台机器。
+
+浏览器用 HTTP 提交操作，通过长连接订阅进度。Mux 是三端都实现的连接复用协议，让一条连接同时传输多条独立的数据流，无需部署额外服务。图底部是浏览器与执行环境之间的加密数据通道，用于临时附件和 IDE 实时数据。浏览器先向 Server 申请授权，新连接先由 Server 中继，条件允许时再尝试 P2P 直连。授权和调度始终由 Server 负责。
 
 ## 协作空间与资源共享
 
