@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -37,20 +38,6 @@ const MULTI_ARGUMENTS = JSON.stringify({
     },
   ],
 })
-
-const FENCED_ITEM = 'int-fenced'
-const fencedInput: InteractionDTO = {
-  type: 'INPUT',
-  toolInvocationId: FENCED_ITEM,
-  threadId: 'thread-1',
-  sessionId: 'session-1',
-  rootThreadId: 'thread-1',
-  spaceId: 'thread-1',
-  toolCallId: 'call-1',
-  toolName: 'ask',
-  argumentsJson: SINGLE_ARGUMENTS,
-  createdAt: 1,
-}
 
 function ActiveInteractionList({ read }: { read: () => Promise<InteractionPageDTO> }) {
   useQuery({ queryKey: queryKeys.interactions.list('thread-1', null, 50), queryFn: read })
@@ -103,6 +90,96 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     vi.spyOn(harnessService, 'getThreadSnapshot').mockImplementation(async (threadId) => ({
       activeTurnId: `turn-${threadId}`,
     } as never))
+  })
+
+  it('纯渲染不创建草稿', () => {
+    renderCard({ argumentsJson: SINGLE_ARGUMENTS })
+    expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
+  })
+
+  it('跨面板共享输入，首交只发布一次，重挂后精确重试，修改后新交', async () => {
+    const submit = vi.spyOn(interactionService, 'submitToolInput').mockRejectedValue(new Error('offline'))
+    const first = renderCard({ argumentsJson: SINGLE_ARGUMENTS })
+    const second = renderCard({ argumentsJson: SINGLE_ARGUMENTS })
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'A' } })
+    expect(screen.getAllByRole('textbox')[1]).toHaveValue('A')
+    const notify = vi.fn()
+    const unsubscribe = interactionDraftStore.subscribe(notify)
+    fireEvent.click(screen.getAllByRole('button', { name: '提交回答' })[1])
+    unsubscribe()
+    expect(notify).toHaveBeenCalledTimes(1)
+    await screen.findAllByText('offline')
+    first.unmount()
+    second.unmount()
+    renderCard({ argumentsJson: SINGLE_ARGUMENTS })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2))
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'B' } })
+    fireEvent.click(screen.getByRole('button', { name: '提交回答' }))
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(3))
+    expect(submit.mock.calls[2][2]).toMatchObject({ answers: [['B']] })
+    expect(submit.mock.calls[2][2].submissionId).not.toBe(submit.mock.calls[0][2].submissionId)
+  })
+
+  it('409 后手动回读确认已解决，清除仍挂载的草稿', async () => {
+    vi.spyOn(interactionService, 'submitToolInput').mockRejectedValue(new ApiError('conflict', 409))
+    const onSuccess = vi.fn()
+    render(<QuestionnaireCard interactionId={interactionId} threadId="thread-1"
+      argumentsJson={SINGLE_ARGUMENTS} onSuccess={onSuccess} />, { wrapper })
+    fireEvent.click(screen.getAllByRole('radio')[0])
+    fireEvent.click(screen.getByRole('button', { name: '提交回答' }))
+    const reload = await screen.findByRole('button', { name: '重新载入' })
+    render(<ActiveInteractionList read={async () => ({ items: [], nextCursor: null, total: 0 })} />, { wrapper })
+    fireEvent.click(reload)
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
+  })
+
+  it.each(['PENDING', 'ACCEPTED'] as const)('Local 投递后刷新失败不可重提 (%s)', async (status) => {
+    vi.spyOn(queryClient, 'invalidateQueries').mockRejectedValue(new Error('offline'))
+    vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(async (_, __, body) => ({
+      requestId: body.requestId, questionId: body.questionId, status, resultCode: null,
+    }))
+    render(<QuestionnaireCard interactionId={interactionId} threadId="thread-1"
+      argumentsJson={JSON.stringify({ questions: [{ id: 'choice', question: 'Pick', allowOther: true }] })}
+      localQuestion={{ runId: 'run', questionId: 'q', answerStatus: 'UNANSWERED', answerRequestId: null }} />,
+    { wrapper })
+    await userEvent.click(screen.getByRole('button', { name: '拒绝回答' }))
+    expect(screen.queryAllByRole('button', { name: '重试' })).toHaveLength(0)
+    expect(screen.getByRole('button', { name: '拒绝回答' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '重新载入' })).toBeEnabled()
+  })
+
+  it('投影拒绝后允许新交，旧请求的迟到回执不能解锁新交', async () => {
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion')
+      .mockImplementationOnce(async (_, __, body) => {
+        await pending
+        return { questionId: body.questionId, requestId: body.requestId, status: 'REJECTED' }
+      })
+      .mockImplementationOnce(() => new Promise(() => {}))
+    const card = (answerRequestId: string | null) => (
+      <QuestionnaireCard
+        interactionId={interactionId}
+        threadId="thread-1"
+        argumentsJson={JSON.stringify({ questions: [{ id: 'choice', question: 'Pick', allowOther: true }] })}
+        localQuestion={{
+          runId: 'run', questionId: 'q', answerStatus: answerRequestId ? 'REJECTED' : 'UNANSWERED', answerRequestId,
+        }}
+      />
+    )
+    const { rerender } = render(card(null), { wrapper })
+    const decline = screen.getByRole('button', { name: '拒绝回答' })
+    fireEvent.click(decline)
+    const firstId = submit.mock.calls[0][2].requestId
+    rerender(card(firstId))
+    expect(decline).toBeEnabled()
+    fireEvent.click(decline)
+    expect(submit.mock.calls[1][2].requestId).not.toBe(firstId)
+    await act(async () => release())
+    expect(decline).toBeDisabled()
   })
 
   it.each(['PENDING', 'ACCEPTED'] as const)('submits Local answers and refreshes the pending list for a %s receipt', async (status) => {
@@ -394,23 +471,28 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
   })
 
   it('只读围栏可 Reload 权威待处理列表并保留问卷草稿', async () => {
+    const fencedInput: InteractionDTO = {
+      type: 'INPUT', toolInvocationId: interactionId, threadId: 'thread-1', sessionId: 'session-1',
+      rootThreadId: 'thread-1', spaceId: 'thread-1', toolCallId: 'call-1', toolName: 'ask',
+      argumentsJson: SINGLE_ARGUMENTS, createdAt: 1,
+    }
     const read = vi.fn(async () => ({ items: [fencedInput], nextCursor: null, total: 1 }))
     queryClient.setQueryData<InteractionPageDTO>(queryKeys.interactions.list('thread-1', null, 50), {
       items: [fencedInput],
       nextCursor: null,
       total: 1,
     })
-    interactionDraftStore.updateQuestionDraft(FENCED_ITEM, 0, () => ({
+    interactionDraftStore.updateQuestionDraft(interactionId, 0, () => ({
       selectedLabels: ['本周日凌晨'],
       customText: '',
     }))
-    interactionDraftStore.freezeSubmission(FENCED_ITEM, 'rejected-submission', [['本周日凌晨']], false)
-    interactionDraftStore.setSubmissionError(FENCED_ITEM, 'This item has changed.', true)
+    const submission = interactionDraftStore.startSubmission(interactionId, { id: createUuid(), answers: [['本周日凌晨']] })
+    interactionDraftStore.finishSubmission(interactionId, submission, 'readonly', 'This item has changed.')
     const user = userEvent.setup()
     render(
       <>
         <ActiveInteractionList read={read} />
-        <QuestionnaireCard interactionId={FENCED_ITEM} threadId="thread-1" argumentsJson={SINGLE_ARGUMENTS} />
+        <QuestionnaireCard interactionId={interactionId} threadId="thread-1" argumentsJson={SINGLE_ARGUMENTS} />
       </>,
       { wrapper },
     )

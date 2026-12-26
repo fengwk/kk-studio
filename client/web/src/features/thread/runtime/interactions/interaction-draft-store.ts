@@ -1,86 +1,57 @@
 import { useSyncExternalStore } from 'react'
-import type { InteractionDraft, QuestionDraft, QuestionnaireAnswers } from './questionnaire-types'
+import type { InteractionDraft, QuestionDraft, Submission } from './questionnaire-types'
 
 const drafts = new Map<string, InteractionDraft>()
 const listeners = new Set<() => void>()
+const emptyDraft: InteractionDraft = { questionDrafts: {} }
 
-function notifyListeners() {
-  for (const listener of listeners) {
-    listener()
-  }
-}
-
-function getDraft(interactionId: string): InteractionDraft {
-  let draft = drafts.get(interactionId)
-  if (!draft) {
-    draft = { interactionId, questionDrafts: {} }
-    drafts.set(interactionId, draft)
-  }
-  return draft
-}
-
-function patchDraft(interactionId: string, patch: Partial<InteractionDraft>) {
-  drafts.set(interactionId, { ...getDraft(interactionId), ...patch })
-  notifyListeners()
+function publish(interactionId: string, draft: InteractionDraft | undefined) {
+  if (draft) drafts.set(interactionId, draft)
+  else drafts.delete(interactionId)
+  for (const listener of listeners) listener()
 }
 
 export const interactionDraftStore = {
-  getDraft,
+  getDraft(interactionId: string) {
+    return drafts.get(interactionId)
+  },
 
   updateQuestionDraft(
     interactionId: string,
     questionIndex: number,
     updater: (prev: QuestionDraft) => QuestionDraft,
   ) {
-    const { questionDrafts } = getDraft(interactionId)
+    const { questionDrafts } = drafts.get(interactionId) ?? emptyDraft
     const previous = questionDrafts[questionIndex] ?? { selectedLabels: [], customText: '' }
-    patchDraft(interactionId, {
-      questionDrafts: { ...questionDrafts, [questionIndex]: updater(previous) },
-      // 修改选项后，上一次提交的错误提示不再适用。
-      error: null,
-    })
+    const next = updater(previous)
+    if (next === previous) return
+    publish(interactionId, { questionDrafts: { ...questionDrafts, [questionIndex]: next } })
   },
 
-  /** 冻结提交身份与内容：失败后按同一身份精确重试。 */
-  freezeSubmission(
+  startSubmission(interactionId: string, { id, answers }: Pick<Submission, 'id' | 'answers'>) {
+    const { questionDrafts } = drafts.get(interactionId) ?? emptyDraft
+    const submission: Submission = { id, answers, status: 'submitting' }
+    publish(interactionId, { questionDrafts, submission })
+    return submission
+  },
+
+  finishSubmission(
     interactionId: string,
-    submissionId: string,
-    answers?: QuestionnaireAnswers,
-    declined?: boolean,
+    submission: Submission,
+    outcome: 'retryable' | 'readonly' | 'discard' | 'resolved',
+    error?: string,
   ) {
-    patchDraft(interactionId, {
-      frozenSubmissionId: submissionId,
-      frozenAnswers: answers,
-      frozenDeclined: declined,
-      isSubmitting: true,
-      error: null,
-    })
-  },
-
-  markSubmitting(interactionId: string) {
-    patchDraft(interactionId, { isSubmitting: true })
-  },
-
-  /** 提交失败：保留冻结的身份；`isNonRecoverable` 时只能查看，不能再次提交。 */
-  setSubmissionError(interactionId: string, error: string, isNonRecoverable: boolean) {
-    patchDraft(interactionId, { isSubmitting: false, error, isNonRecoverable })
-  },
-
-  /** 提交被明确拒绝而事项仍待处理：作废这次提交身份并解除只读，已填内容保留供重新确认。 */
-  discardSubmission(interactionId: string, error: string | null) {
-    patchDraft(interactionId, {
-      isSubmitting: false,
-      error,
-      isNonRecoverable: false,
-      frozenSubmissionId: undefined,
-      frozenAnswers: undefined,
-      frozenDeclined: undefined,
-    })
-  },
-
-  clearDraft(interactionId: string) {
-    drafts.delete(interactionId)
-    notifyListeners()
+    const draft = drafts.get(interactionId)
+    // 精确重试复用 id，但每次请求和回读只可更新自己看到的提交。
+    if (draft?.submission !== submission) return false
+    if (outcome === 'resolved') {
+      publish(interactionId, undefined)
+    } else if (outcome === 'discard') {
+      publish(interactionId, { questionDrafts: draft.questionDrafts, error })
+    } else {
+      publish(interactionId, { ...draft, submission: { ...submission, status: outcome }, error })
+    }
+    return true
   },
 
   subscribe(listener: () => void) {
@@ -92,5 +63,5 @@ export const interactionDraftStore = {
 }
 
 export function useInteractionDraft(interactionId: string): InteractionDraft {
-  return useSyncExternalStore(interactionDraftStore.subscribe, () => getDraft(interactionId))
+  return useSyncExternalStore(interactionDraftStore.subscribe, () => drafts.get(interactionId)) ?? emptyDraft
 }

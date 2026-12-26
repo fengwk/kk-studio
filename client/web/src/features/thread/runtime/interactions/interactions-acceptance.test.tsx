@@ -1,3 +1,4 @@
+import { createUuid } from '@/shared/lib/uuid'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -18,7 +19,9 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     </ApplicationEventTestProvider>
   )
 
+  let interactionId: string
   beforeEach(() => {
+    interactionId = createUuid()
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -53,7 +56,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
   it('Scenario 1: 多题 custom — 支持单选、多选+custom、无选项纯custom并正确组装 answers', async () => {
     const submitSpy = vi.spyOn(interactionService, 'submitToolInput').mockResolvedValue({
       threadId: 'th-1',
-      toolInvocationId: 'int-multi',
+      toolInvocationId: interactionId,
       submissionId: 'sub-1',
       actor: 'local-user',
       acceptedAt: 1790467200000,
@@ -62,7 +65,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     render(
       <QuestionnaireCard
-        interactionId="int-multi"
+        interactionId={interactionId}
         threadId="th-1"
         argumentsJson={multiQuestionArguments}
       />,
@@ -102,10 +105,10 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     const [submittedThreadId, submittedInvocationId, submittedBody] = submitSpy.mock.calls[0]!
     expect(submittedThreadId).toBe('th-1')
-    expect(submittedInvocationId).toBe('int-multi')
+    expect(submittedInvocationId).toBe(interactionId)
     expect(submittedBody).toMatchObject({
       type: 'ANSWER', submissionId: expect.any(String),
-      questionId: 'int-multi', turnId: 'turn-th-1',
+      questionId: interactionId, turnId: 'turn-th-1',
     })
     // 验证后端禁止的 actor 绝对不存在
     expect('actor' in submittedBody).toBe(false)
@@ -152,7 +155,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     render(
       <QuestionnaireCard
-        interactionId="int-freeze"
+        interactionId={interactionId}
         threadId="th-freeze"
         argumentsJson={simpleArg}
       />,
@@ -180,7 +183,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     // 核心断言：第二次调用的 submissionId 与 answers 必须与第一次完全一致（冻结复用）
     const secondCallBody = submitSpy.mock.calls[1]![2]
     expect(secondCallBody.submissionId).toBe(firstSubmissionId)
-    expect(secondCallBody).toMatchObject({ questionId: 'int-freeze', turnId: 'turn-th-freeze' })
+    expect(secondCallBody).toMatchObject({ questionId: interactionId, turnId: 'turn-th-freeze' })
     expect(secondCallBody.type === 'ANSWER' ? secondCallBody.answers : null).toEqual([['快速']])
   })
 
@@ -201,7 +204,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     render(
       <QuestionnaireCard
-        interactionId="int-409"
+        interactionId={interactionId}
         threadId="th-409"
         argumentsJson={simpleArg}
       />,
@@ -216,11 +219,11 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('请选择“重新载入”，查看最新状态后再继续。')
     })
-    expect(interactionService.submitToolInput).toHaveBeenCalledWith('th-409', 'int-409', {
+    expect(interactionService.submitToolInput).toHaveBeenCalledWith('th-409', interactionId, {
       type: 'ANSWER',
       submissionId: expect.any(String),
       turnId: 'turn-th-409',
-      questionId: 'int-409',
+      questionId: interactionId,
       answers: [['方案A']],
     })
 
@@ -293,7 +296,6 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
   // 场景 5: 草稿保留
   it('Scenario 5: 草稿保留 — 用户输入草稿不因外部快照刷新或组件重挂载被清除', () => {
-    const intId = 'int-preserve'
     const qArg = JSON.stringify({
       questions: [
         {
@@ -306,7 +308,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     // 第一次挂载渲染并输入
     const { unmount } = render(
       <QuestionnaireCard
-        interactionId={intId}
+        interactionId={interactionId}
         threadId="th-preserve"
         argumentsJson={qArg}
       />,
@@ -326,7 +328,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     // 重新挂载组件（使用相同 interactionId 模拟刷新到达）
     render(
       <QuestionnaireCard
-        interactionId={intId}
+        interactionId={interactionId}
         threadId="th-preserve"
         argumentsJson={qArg}
       />,
@@ -361,7 +363,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     render(
       <QuestionnaireCard
-        interactionId="int-decline"
+        interactionId={interactionId}
         threadId="th-dec"
         argumentsJson={multiQuestionArguments}
       />,

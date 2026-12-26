@@ -1,13 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useApplicationEvents } from '@/platform/app-events'
-import { reconcileInteractionConflict } from './interaction-conflict'
 import { Check, RotateCw } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
-import { queryKeys } from '@/shared/lib/query-keys'
-import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { Button } from '@/shared/ui/controls/Button'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import {
@@ -22,6 +19,7 @@ import {
 } from './questionnaire-parser'
 import {
   applyCustomText,
+  reloadQuestionnaire,
   submitQuestionnaireAnswer,
   toggleSingleOrMultiOption,
 } from './questionnaire-submission'
@@ -30,7 +28,6 @@ import {
   QuestionnaireErrorBanner,
   QuestionnaireInvalidView,
 } from './questionnaire-views'
-import type { QuestionnaireAnswers } from './questionnaire-types'
 import './interaction-cards.css'
 import './interaction-card-content.css'
 import type { HarnessToolInputResultDTO, InteractionLocalQuestion } from '@/shared/api/generated/contracts'
@@ -79,91 +76,49 @@ export function QuestionnaireCard({
 
   const localReadOnly = localQuestion?.answerStatus === 'PENDING' ||
     localQuestion?.answerStatus === 'UNKNOWN'
-  const localAdmissionUnconfirmed = Boolean(
-    localQuestion && draft.error && draft.frozenSubmissionId,
-  )
-  const locked = Boolean(
-    draft.isSubmitting || draft.isNonRecoverable || localReadOnly || localAdmissionUnconfirmed,
-  )
+  const { submission } = draft
+  const submitting = submission?.status === 'submitting'
+  const readonly = submission?.status === 'readonly'
+  const locked = submitting || readonly || localReadOnly || Boolean(localQuestion && submission)
 
   useEffect(() => {
-    if (
-      localQuestion?.answerStatus === 'REJECTED' &&
-      localQuestion.answerRequestId === draft.frozenSubmissionId
-    ) {
-      interactionDraftStore.discardSubmission(interactionId, null)
+    if (submission && localQuestion?.answerStatus === 'REJECTED' && localQuestion.answerRequestId === submission.id) {
+      interactionDraftStore.finishSubmission(interactionId, submission, 'discard')
     }
-  }, [draft.frozenSubmissionId, interactionId, localQuestion?.answerRequestId, localQuestion?.answerStatus])
+  }, [submission, interactionId, localQuestion?.answerRequestId, localQuestion?.answerStatus])
 
   if (completed) {
     return <QuestionnaireCompletedView completed={completed} questionnaire={questionnaire} t={t} />
   }
 
-  const submit = (
-    submissionId: string,
-    answers?: QuestionnaireAnswers,
-    declined?: boolean,
-  ) => {
-    void submitQuestionnaireAnswer({
-      interactionId,
-      threadId,
-      submissionId,
-      answers,
-      declined,
-      localQuestion,
-      queryClient,
-      applicationEvents,
-      conflictErrorText: t('ai.interaction.questionnaireReloadRequired'),
-      conflictStillPendingText: t('ai.interaction.conflictStillPending'),
-      fallbackErrorText: t('ai.common.operationFailed'),
-      onSuccess,
-    })
+  const context = {
+    interactionId,
+    threadId,
+    localQuestion,
+    queryClient,
+    applicationEvents,
+    conflictErrorText: t('ai.interaction.questionnaireReloadRequired'),
+    conflictStillPendingText: t('ai.interaction.conflictStillPending'),
+    fallbackErrorText: t('ai.common.operationFailed'),
+    onSuccess,
   }
 
   const handleReload = async () => {
     if (reloading) return
     setReloading(true)
     try {
-      if (localQuestion) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),
-          requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId),
-        ])
-        return
-      }
-      const outcome = await reconcileInteractionConflict({
-        queryClient,
-        applicationEvents,
-        threadId,
-        toolInvocationId: interactionId,
-      })
-      if (outcome === 'resolved') {
-        onSuccess?.()
-      } else if (outcome === 'pending') {
-        interactionDraftStore.discardSubmission(interactionId, t('ai.interaction.conflictStillPending'))
-      }
-    } catch {
-      // Keep the read-only fence when the authoritative reload fails.
+      await reloadQuestionnaire(context, submission)
     } finally {
       setReloading(false)
     }
   }
 
   const handleDecline = () => {
-    if (locked) {
-      return
-    }
-    // 失败重试沿用已冻结的拒答身份，避免重复决定。
-    if (
-      draft.frozenSubmissionId && draft.frozenDeclined &&
-      (!localQuestion || (draft.error && localQuestion.answerStatus !== 'REJECTED'))
-    ) {
-      submit(draft.frozenSubmissionId, undefined, true)
-      return
-    }
-    const submissionId = createUuid()
-    interactionDraftStore.freezeSubmission(interactionId, submissionId, undefined, true)
-    submit(submissionId, undefined, true)
+    if (locked) return
+    void submitQuestionnaireAnswer(
+      context,
+      submission?.answers === null ? submission : { id: createUuid(), answers: null },
+    )
   }
 
   if (!questionnaire) {
@@ -173,7 +128,7 @@ export function QuestionnaireCard({
         onDecline={handleDecline}
         disabled={locked}
         error={draft.error}
-        nonRecoverable={Boolean(draft.isNonRecoverable)}
+        nonRecoverable={readonly}
         t={t}
       />
     )
@@ -235,16 +190,7 @@ export function QuestionnaireCard({
     if (!validAnswers) {
       return
     }
-    const submissionId = createUuid()
-    interactionDraftStore.freezeSubmission(interactionId, submissionId, validAnswers, false)
-    submit(submissionId, validAnswers, false)
-  }
-
-  const handleRetry = () => {
-    if (draft.isNonRecoverable || !draft.frozenSubmissionId) {
-      return
-    }
-    submit(draft.frozenSubmissionId, draft.frozenAnswers, draft.frozenDeclined)
+    void submitQuestionnaireAnswer(context, { id: createUuid(), answers: validAnswers })
   }
 
   return (
@@ -378,7 +324,7 @@ export function QuestionnaireCard({
       </div>
 
       {draft.error ? (
-        <QuestionnaireErrorBanner error={draft.error} nonRecoverable={Boolean(draft.isNonRecoverable)} />
+        <QuestionnaireErrorBanner error={draft.error} nonRecoverable={readonly} />
       ) : null}
 
       <div className="interaction-actions-bar">
@@ -394,23 +340,17 @@ export function QuestionnaireCard({
         )}
 
         <div className="interaction-actions-right">
-          {localQuestion && (localQuestion.answerStatus === 'PENDING' || localQuestion.answerStatus === 'UNKNOWN') ? (
+          {localReadOnly || readonly ? (
             <Button variant="secondary" loading={reloading} onClick={() => void handleReload()}>
               <RotateCw size={14} />
               <span>{t('ai.interaction.reload')}</span>
             </Button>
-          ) : draft.isNonRecoverable ? (
-            <Button variant="secondary" loading={reloading} onClick={() => void handleReload()}>
-              <RotateCw size={14} />
-              <span>{t('ai.interaction.reload')}</span>
-            </Button>
-          ) : draft.error && draft.frozenSubmissionId ? (
+          ) : submission?.status === 'retryable' ? (
             <Button
               className="interaction-retry-btn"
-              disabled={draft.isSubmitting}
-              onClick={handleRetry}
+              onClick={() => void submitQuestionnaireAnswer(context, submission)}
             >
-              <RotateCw size={14} className={draft.isSubmitting ? 'animate-spin' : ''} />
+              <RotateCw size={14} />
               <span>{t('ai.interaction.retry')}</span>
             </Button>
           ) : (
@@ -419,7 +359,7 @@ export function QuestionnaireCard({
               disabled={!canSubmit}
               onClick={handleSubmit}
             >
-              {draft.isSubmitting ? t('ai.interaction.submitting') : t('ai.interaction.submit')}
+              {submitting ? t('ai.interaction.submitting') : t('ai.interaction.submit')}
             </Button>
           )}
         </div>
