@@ -32,6 +32,15 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
+  public boolean isActive(UUID spaceId) {
+    return jdbc.sql("select archived_at is null from chat_space where id = :space")
+        .param("space", spaceId)
+        .query(Boolean.class)
+        .optional()
+        .orElse(false);
+  }
+
+  @Override
   public Optional<Role> membership(UUID spaceId, UUID userId) {
     return member(spaceId, userId, "");
   }

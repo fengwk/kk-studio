@@ -590,6 +590,23 @@ class ChatSpacePostgresIntegrationTest {
             .single());
   }
 
+  @Test
+  void tempUploadRequiresActiveSpaceAndUsableEnvironment() {
+    UUID owner = user("upload-owner", false);
+    UUID member = user("upload-member", false);
+    UUID space = spaces.create(owner, "Uploads").id();
+    UUID env = environment(owner, "upload");
+    assertFalse(access.canUploadTemp(member, env, space));
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    assertFalse(access.canUploadTemp(member, env, space));
+    shares.share(owner, space, AssetKind.ENVIRONMENT, env);
+    assertTrue(access.canUploadTemp(member, env, space));
+    spaces.setArchived(owner, space, 0, true);
+    assertTrue(access.canUseEnv(member, env, space));
+    assertFalse(access.canUploadTemp(member, env, space));
+    assertFalse(access.canUploadTemp(owner, env, space));
+  }
+
   /** Membership alone does not confer personal or shared-asset access. */
   @Test
   void assetsAreUsableOnlyByOwnerOrMemberThroughActiveShare() {

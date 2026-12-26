@@ -71,6 +71,11 @@ public class SpaceAccess implements TempScopeAccessChecker {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public boolean canUploadTemp(UUID actor, UUID environment, UUID space) {
+    return relations.isActive(space) && canUseEnv(actor, environment, space);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public boolean canUseAgent(UUID actor, UUID agent, @Nullable UUID space) {
     return canUse(actor, new Asset(AssetKind.AGENT, agent), space);
   }
