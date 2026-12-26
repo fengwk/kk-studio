@@ -368,13 +368,13 @@ test('module boundary guard rejects a plugin depending on the platform runtime i
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
-    const mirrorMavisPom = path.join(mirrorPlugins, 'minimax-mavis/pom.xml')
-    const original = readFileSync(mirrorMavisPom, 'utf8')
+    const mirrorOpencliPom = path.join(mirrorPlugins, 'opencli/pom.xml')
+    const original = readFileSync(mirrorOpencliPom, 'utf8')
     const corrupted = original.replace(
       '</dependencies>',
       '    <dependency><groupId>fun.fengwk.kk-studio</groupId><artifactId>kk-studio-platform-runtime</artifactId></dependency>\n    </dependencies>',
     )
-    writeFileSync(mirrorMavisPom, corrupted)
+    writeFileSync(mirrorOpencliPom, corrupted)
     assert.throws(
       () => {
         execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
@@ -385,7 +385,7 @@ test('module boundary guard rejects a plugin depending on the platform runtime i
       },
       (error) => {
         const stderr = error.stderr || ''
-        return stderr.includes('server/plugins/minimax-mavis must not depend on kk-studio-platform-runtime')
+        return stderr.includes('server/plugins/opencli must not depend on kk-studio-platform-runtime')
       },
     )
   } finally {
@@ -409,7 +409,7 @@ test('web plugin import guard rejects forbidden static import in isolation', () 
     const mainFile = path.join(mirrorWebMainDir, 'StaticImportGuard.java')
     writeFileSync(
       mainFile,
-      'package fun.fengwk.kkstudio.web.plugin;\nimport static fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisPlugin.*;\npublic class StaticImportGuard {}\n',
+      'package fun.fengwk.kkstudio.web.plugin;\nimport static fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus.*;\npublic class StaticImportGuard {}\n',
     )
     assert.throws(
       () => {

@@ -37,6 +37,7 @@ export const moduleDependencies = {
   'server/apps/chat-space': ['common', 'platform-runtime', 'work'],
   'server/apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
   'server/plugins/minimax-mavis': ['common', 'platform-plugin-api'],
+  'server/plugins/opencli': ['common', 'platform-plugin-api'],
   'server/web': null,
 }
 

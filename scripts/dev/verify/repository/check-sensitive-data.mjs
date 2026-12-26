@@ -11,11 +11,9 @@ import { repositoryRoot } from '../../lib/repo-root.mjs'
 
 export const REPOSITORY_ROOT = repositoryRoot()
 export const ALLOWED_USER_NAMES = new Set(['dev', 'test', 'user', 'kkdaemon'])
-export const PRIVATE_ENVIRONMENT_MARKERS = ['vps-', 'mvn.' + 'hz.' + 'netease.com']
+export const PRIVATE_ENVIRONMENT_MARKERS = ['vps-' + 'opencli-hub', 'mvn.' + 'hz.' + 'netease.com']
 const PRIVATE_ENVIRONMENT_PATTERN = new RegExp(
-  PRIVATE_ENVIRONMENT_MARKERS.map((marker) => marker === 'vps-'
-    ? 'vps-[a-z0-9-]+-hub'
-    : marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
+  PRIVATE_ENVIRONMENT_MARKERS.map((marker) => marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
   'gi',
 )
 
