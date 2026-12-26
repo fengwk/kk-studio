@@ -89,17 +89,6 @@ final class EnvironmentCapabilityRenderer implements ToolHistoryRenderer {
       }
       return path == null ? "find files matching " + glob : "find " + glob + " under " + path;
     }
-    if (capabilityId.equals(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION)) {
-      return path == null ? null : "go to the definition at " + path;
-    }
-    if (capabilityId.equals(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS)) {
-      String query = ToolArguments.text(args, "query");
-      return query == null ? null : "search workspace symbols for " + query;
-    }
-    if (capabilityId.equals(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE)) {
-      String target = ToolArguments.text(args, "target");
-      return target == null ? null : "decompile " + target;
-    }
     return null;
   }
 

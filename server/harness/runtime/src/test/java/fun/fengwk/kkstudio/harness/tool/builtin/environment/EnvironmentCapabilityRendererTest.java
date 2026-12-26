@@ -225,69 +225,9 @@ class EnvironmentCapabilityRendererTest {
                 "{\"pattern\":\"*.ts\",\"path\":\"src\",\"limit\":200,\"timeout_seconds\":10}")));
   }
 
-  /**
-   * 验证 LSP_GOTO_DEFINITION 动作渲染：以 "go to the definition at " 为前缀，保留 path，并省略 line、character 等位置细节。
-   */
+  /** 验证所有文件能力渲染时绝不追加任何 workdir 后缀，即使 arguments 中包含 workdir。 */
   @Test
-  void lspGotoDefinitionRendersPathAndOmitsPositionParameters() {
-    EnvironmentCapabilityRenderer renderer =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION);
-
-    assertEquals(
-        Optional.of("go to the definition at src/App.java"),
-        renderer.render(request("lsp_goto_definition", "{\"path\":\"src/App.java\"}")));
-
-    assertEquals(
-        Optional.of("go to the definition at src/App.java"),
-        renderer.render(
-            request(
-                "lsp_goto_definition",
-                "{\"path\":\"src/App.java\",\"line\":42,\"character\":10}")));
-  }
-
-  /**
-   * 验证 LSP_WORKSPACE_SYMBOLS 动作渲染：以 "search workspace symbols for " 为前缀，保留 query，并省略 path、limit
-   * 等参数。
-   */
-  @Test
-  void lspWorkspaceSymbolsRendersQueryAndOmitsExecutionControlParameters() {
-    EnvironmentCapabilityRenderer renderer =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS);
-
-    assertEquals(
-        Optional.of("search workspace symbols for UserService"),
-        renderer.render(request("lsp_workspace_symbols", "{\"query\":\"UserService\"}")));
-
-    assertEquals(
-        Optional.of("search workspace symbols for UserService"),
-        renderer.render(
-            request(
-                "lsp_workspace_symbols",
-                "{\"query\":\"UserService\",\"path\":\"src/App.java\",\"limit\":20}")));
-  }
-
-  /** 验证 LSP_JAVA_DECOMPILE 动作渲染：以 "decompile " 为前缀，保留 target，并省略 path 等定位宿主参数。 */
-  @Test
-  void lspJavaDecompileRendersTargetAndOmitsPath() {
-    EnvironmentCapabilityRenderer renderer =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
-
-    String target = "jdt://contents/demo/MyClass.class";
-    assertEquals(
-        Optional.of("decompile " + target),
-        renderer.render(request("lsp_java_decompile", "{\"target\":\"" + target + "\"}")));
-
-    assertEquals(
-        Optional.of("decompile " + target),
-        renderer.render(
-            request(
-                "lsp_java_decompile",
-                "{\"target\":\"" + target + "\",\"path\":\"src/App.java\"}")));
-  }
-
-  /** 验证所有文件与 LSP 能力渲染时绝不追加任何 workdir 后缀，即使 arguments 中包含 workdir。 */
-  @Test
-  void fileAndLspRenderersOmitWorkdirEvenWhenPresentInArguments() {
+  void fileRenderersOmitWorkdirEvenWhenPresentInArguments() {
     EnvironmentCapabilityRenderer edit =
         EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.FS_EDIT);
     assertEquals(
@@ -309,29 +249,6 @@ class EnvironmentCapabilityRendererTest {
         Optional.of("find *.ts under src"),
         find.render(
             request("fs_find", "{\"pattern\":\"*.ts\",\"path\":\"src\",\"workdir\":\"/tmp\"}")));
-
-    EnvironmentCapabilityRenderer gotoDef =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION);
-    assertEquals(
-        Optional.of("go to the definition at src/App.java"),
-        gotoDef.render(
-            request("lsp_goto_definition", "{\"path\":\"src/App.java\",\"workdir\":\"/tmp\"}")));
-
-    EnvironmentCapabilityRenderer sym =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS);
-    assertEquals(
-        Optional.of("search workspace symbols for UserService"),
-        sym.render(
-            request("lsp_workspace_symbols", "{\"query\":\"UserService\",\"workdir\":\"/tmp\"}")));
-
-    EnvironmentCapabilityRenderer decompile =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
-    assertEquals(
-        Optional.of("decompile jdt://contents/demo/MyClass.class"),
-        decompile.render(
-            request(
-                "lsp_java_decompile",
-                "{\"target\":\"jdt://contents/demo/MyClass.class\",\"workdir\":\"/tmp\"}")));
   }
 
   /** 验证在非 null environmentName 存在时，动作末尾必须追加 " in environment " + environmentName；为 null 时不追加。 */
@@ -433,27 +350,6 @@ class EnvironmentCapabilityRendererTest {
     assertEquals(
         Optional.empty(),
         find.render(request("fs_find", "{\"path\":\"/repo\",\"glob\":\"*.ts\"}")));
-
-    // LSP_GOTO_DEFINITION: 缺失 path
-    EnvironmentCapabilityRenderer gotoDef =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION);
-    assertEquals(Optional.empty(), gotoDef.render(request("lsp_goto_definition", "{}")));
-    assertEquals(
-        Optional.empty(), gotoDef.render(request("lsp_goto_definition", "{\"path\":\"  \"}")));
-
-    // LSP_WORKSPACE_SYMBOLS: 缺失 query
-    EnvironmentCapabilityRenderer sym =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS);
-    assertEquals(Optional.empty(), sym.render(request("lsp_workspace_symbols", "{}")));
-    assertEquals(
-        Optional.empty(), sym.render(request("lsp_workspace_symbols", "{\"query\":\"  \"}")));
-
-    // LSP_JAVA_DECOMPILE: 缺失 target
-    EnvironmentCapabilityRenderer decompile =
-        EnvironmentCapabilityRenderer.of(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
-    assertEquals(Optional.empty(), decompile.render(request("lsp_java_decompile", "{}")));
-    assertEquals(
-        Optional.empty(), decompile.render(request("lsp_java_decompile", "{\"target\":\"  \"}")));
   }
 
   /** 验证当 arguments 文本是畸形 JSON、非 JSON 对象（数组/标量）或 null 时，渲染器安全返回 Optional.empty()。 */

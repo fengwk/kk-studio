@@ -6,9 +6,8 @@
  * fun.fengwk.kkstudio.harness.tool.ToolRequirements#routed()}，{@code resource://} 路径由平台读取，本地路径交给绑定的
  * {@link fun.fengwk.kkstudio.harness.tool.BoundEnvironment}；{@code write}、{@code edit}、{@code
  * grep}、{@code find} 声明 {@link
- * fun.fengwk.kkstudio.harness.tool.ToolRequirements#environment()}（REQUIRED）。其余宿主环境工具（{@code bash}
- * 与 3 个 LSP 工具）基于 {@link
- * fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool}，同样声明
+ * fun.fengwk.kkstudio.harness.tool.ToolRequirements#environment()}（REQUIRED）。{@code shell} 基于
+ * {@link fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool}，同样声明
  * REQUIRED，只能在绑定环境上执行。{@link
  * fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentPrompts} 提供对应工具描述 prompt 的严格加载。
  *

@@ -47,18 +47,6 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
       names.add(entry.path("name").asText());
     }
     assertEquals(
-        List.of(
-            "ask_user",
-            "edit",
-            "lsp_goto_definition",
-            "lsp_java_decompile",
-            "lsp_workspace_symbols",
-            "shell",
-            "find",
-            "grep",
-            "read",
-            "task",
-            "write"),
-        names);
+        List.of("ask_user", "edit", "shell", "find", "grep", "read", "task", "write"), names);
   }
 }

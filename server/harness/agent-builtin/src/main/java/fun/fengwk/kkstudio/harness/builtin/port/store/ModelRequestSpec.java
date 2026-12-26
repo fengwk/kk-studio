@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.port.store;
 
+import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
@@ -7,7 +8,9 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -37,6 +40,8 @@ public record ModelRequestSpec(
     ModelGroupExecution groupExecution,
     Map<String, String> systemSections,
     ImageInputTier imageInputTier) {
+
+  private static final SchemaJsonCodec SCHEMA_CODEC = new SchemaJsonCodec();
 
   public ModelRequestSpec {
     providerType = Objects.requireNonNull(providerType, "providerType");
@@ -92,6 +97,19 @@ public record ModelRequestSpec(
         groupExecution,
         systemSections,
         imageInputTier);
+  }
+
+  public List<ProviderToolDefinition> providerTools() {
+    return toolBindings.stream()
+        .map(
+            binding -> {
+              ToolDescriptor descriptor = binding.descriptor();
+              return new ProviderToolDefinition(
+                  descriptor.name(),
+                  descriptor.description(),
+                  SCHEMA_CODEC.encode(descriptor.inputSchema()));
+            })
+        .toList();
   }
 
   private static void requireUniqueToolBindings(List<ToolBinding> toolBindings) {

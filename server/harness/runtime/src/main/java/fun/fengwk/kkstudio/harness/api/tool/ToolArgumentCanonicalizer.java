@@ -26,10 +26,7 @@ public final class ToolArgumentCanonicalizer {
           BuiltinTools.WRITE,
           BuiltinTools.EDIT,
           BuiltinTools.GREP,
-          BuiltinTools.FIND,
-          BuiltinTools.LSP_GOTO_DEFINITION,
-          BuiltinTools.LSP_WORKSPACE_SYMBOLS,
-          BuiltinTools.LSP_JAVA_DECOMPILE);
+          BuiltinTools.FIND);
 
   private ToolArgumentCanonicalizer() {}
 
@@ -45,12 +42,6 @@ public final class ToolArgumentCanonicalizer {
     if (properties.containsKey("path")) {
       properties.put(
           "path", new StringSchema("File or directory path, absolute or relative to workdir."));
-    }
-    if (BuiltinTools.LSP_JAVA_DECOMPILE.equals(name)) {
-      properties.put(
-          "target",
-          new StringSchema(
-              "A jdt:// URI or output line containing one, a file:// URI, or an absolute or workdir-relative .class path."));
     }
     if (BuiltinTools.SHELL.equals(name)) {
       properties.put(
@@ -128,12 +119,6 @@ public final class ToolArgumentCanonicalizer {
                 || BuiltinTools.FIND.equals(raw.toolName()))
             && cwd != null) {
           args.put("path", cwd);
-        }
-        if (BuiltinTools.LSP_JAVA_DECOMPILE.equals(raw.toolName()) && args.has("target")) {
-          String target = args.path("target").asText();
-          if (!target.contains("jdt://")) {
-            args.put("target", resolve(cwd, target));
-          }
         }
         args.remove("workdir");
       } else if (cwd != null) {

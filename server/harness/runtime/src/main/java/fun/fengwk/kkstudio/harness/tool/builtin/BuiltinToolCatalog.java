@@ -27,8 +27,8 @@ import java.util.function.Supplier;
 /**
  * 生成进程内固定内置工具目录的工厂。
  *
- * <p>集中产出 13 个工具：5 个文件工具、{@code shell}、3 个 LSP 宿主工具、可选择的 {@code task} 工具、{@code ask_user}，以及内部工具
- * {@code job_list} 与 {@code job_cancel}。列表顺序固定，工具目录 HTTP 接口按它返回可选工具。
+ * <p>集中产出 10 个工具：5 个文件工具、{@code shell}、可选择的 {@code task} 工具、{@code ask_user}，以及内部工具 {@code
+ * job_list} 与 {@code job_cancel}。列表顺序固定，工具目录 HTTP 接口按它返回可选工具。
  */
 public final class BuiltinToolCatalog {
 
@@ -39,24 +39,9 @@ public final class BuiltinToolCatalog {
       Tool taskTool,
       Supplier<? extends JobOperations> runtime) {
     Objects.requireNonNull(runtime, "runtime");
-    List<ToolContribution> tools = new ArrayList<>(13);
+    List<ToolContribution> tools = new ArrayList<>(10);
     tools.add(ToolContribution.of(new AskUserTool(), ToolVisibility.SELECTABLE));
     tools.add(fileTool(FileTool.Operation.EDIT, resourceReadGateway));
-    tools.add(
-        environmentTool(
-            BuiltinTools.LSP_GOTO_DEFINITION,
-            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-            ToolSideEffect.READ_ONLY));
-    tools.add(
-        environmentTool(
-            BuiltinTools.LSP_JAVA_DECOMPILE,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-            ToolSideEffect.READ_ONLY));
-    tools.add(
-        environmentTool(
-            BuiltinTools.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            ToolSideEffect.READ_ONLY));
     tools.add(
         environmentTool(
             BuiltinTools.SHELL,

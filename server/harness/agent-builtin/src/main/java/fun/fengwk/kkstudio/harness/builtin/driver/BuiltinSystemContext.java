@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
-import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -10,13 +9,11 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
-import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
 import java.util.List;
 
@@ -27,8 +24,6 @@ import java.util.List;
  */
 final class BuiltinSystemContext {
 
-  private static final SchemaJsonCodec SCHEMA_CODEC = new SchemaJsonCodec();
-
   private BuiltinSystemContext() {}
 
   /**
@@ -38,7 +33,7 @@ final class BuiltinSystemContext {
    * 暂停后只通知文本变更， 不改变工具集合。
    */
   static SystemPayload change(ThreadState thread, EntryPath path, ModelRequestSpec spec) {
-    List<ProviderToolDefinition> clientTools = modelToolDefinitions(spec.toolBindings());
+    List<ProviderToolDefinition> clientTools = spec.providerTools();
     SystemContext resolved =
         new SystemContext(spec.systemSections(), clientTools, hostedTools(spec));
     if (thread.kind() == ThreadKind.COMPACTION) {
@@ -97,18 +92,5 @@ final class BuiltinSystemContext {
         hostedTools(spec),
         List.of(),
         true);
-  }
-
-  private static List<ProviderToolDefinition> modelToolDefinitions(List<ToolBinding> bindings) {
-    return bindings.stream()
-        .map(
-            binding -> {
-              ToolDescriptor descriptor = binding.descriptor();
-              return new ProviderToolDefinition(
-                  descriptor.name(),
-                  descriptor.description(),
-                  SCHEMA_CODEC.encode(descriptor.inputSchema()));
-            })
-        .toList();
   }
 }

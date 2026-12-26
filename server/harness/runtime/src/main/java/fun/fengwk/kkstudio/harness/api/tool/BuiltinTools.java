@@ -22,15 +22,6 @@ public final class BuiltinTools {
   /** 路径查找工具。 */
   public static final String FIND = "find";
 
-  /** 跳转定义 LSP 工具。 */
-  public static final String LSP_GOTO_DEFINITION = "lsp_goto_definition";
-
-  /** 工作区符号搜索 LSP 工具。 */
-  public static final String LSP_WORKSPACE_SYMBOLS = "lsp_workspace_symbols";
-
-  /** Java 反编译 LSP 工具。 */
-  public static final String LSP_JAVA_DECOMPILE = "lsp_java_decompile";
-
   /** 人工输入工具。 */
   public static final String ASK_USER = "ask_user";
 

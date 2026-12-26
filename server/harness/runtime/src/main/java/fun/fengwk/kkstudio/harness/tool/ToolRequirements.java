@@ -7,7 +7,7 @@ import java.util.Objects;
  *
  * <p>只声明 Tool 与 Environment 的关系级别：{@code read} 声明 {@link
  * EnvironmentSupport#ROUTED}，每次调用的执行位置由调用参数决定；{@code write}、{@code edit}、{@code grep}、{@code
- * find}、{@code bash} 与 LSP 等只能在环境上运行的工具声明 {@link EnvironmentSupport#REQUIRED}。
+ * find}、{@code shell} 等只能在环境上运行的工具声明 {@link EnvironmentSupport#REQUIRED}。
  *
  * @param environmentSupport 该工具与 Environment 的关系级别
  */

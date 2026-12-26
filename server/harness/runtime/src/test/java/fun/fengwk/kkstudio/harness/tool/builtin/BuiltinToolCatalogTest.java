@@ -44,7 +44,7 @@ import java.util.stream.Collectors;
 /**
  * {@link BuiltinToolCatalog} 工厂产出的固定目录测试。
  *
- * <p>验证精确 13 个工具清单（5 文件 + 4 环境能力 + task + ask_user + 2 内部 job 工具）、顺序、可见性、环境需求与能力映射。
+ * <p>验证精确 10 个工具清单（5 文件 + shell + task + ask_user + 2 内部 job 工具）、顺序、可见性、环境需求与能力映射。
  */
 class BuiltinToolCatalogTest {
 
@@ -52,15 +52,12 @@ class BuiltinToolCatalogTest {
   void createProducesExactInventoryInFixedOrder() {
     HarnessCatalog catalog = catalog();
     List<ToolContribution> tools = catalog.tools();
-    assertEquals(13, tools.size());
+    assertEquals(10, tools.size());
 
     assertEquals(
         List.of(
             "ask_user",
             "edit",
-            "lsp_goto_definition",
-            "lsp_java_decompile",
-            "lsp_workspace_symbols",
             "shell",
             "find",
             "grep",
@@ -71,20 +68,9 @@ class BuiltinToolCatalogTest {
             "write"),
         names(tools));
     assertEquals(
-        List.of(
-            "ask_user",
-            "edit",
-            "lsp_goto_definition",
-            "lsp_java_decompile",
-            "lsp_workspace_symbols",
-            "shell",
-            "find",
-            "grep",
-            "read",
-            "task",
-            "write"),
+        List.of("ask_user", "edit", "shell", "find", "grep", "read", "task", "write"),
         names(catalog.selectableTools()));
-    assertEquals(11, catalog.selectableTools().size());
+    assertEquals(8, catalog.selectableTools().size());
 
     assertFileTool(
         catalog,
@@ -128,24 +114,6 @@ class BuiltinToolCatalogTest {
         EnvironmentCapabilityIds.PROCESS_EXEC,
         ToolSideEffect.NON_IDEMPOTENT,
         Duration.ofSeconds(120));
-    assertEnvironmentTool(
-        catalog,
-        "lsp_goto_definition",
-        EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-        ToolSideEffect.READ_ONLY,
-        Duration.ofMinutes(3));
-    assertEnvironmentTool(
-        catalog,
-        "lsp_workspace_symbols",
-        EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-        ToolSideEffect.READ_ONLY,
-        Duration.ofMinutes(3));
-    assertEnvironmentTool(
-        catalog,
-        "lsp_java_decompile",
-        EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-        ToolSideEffect.READ_ONLY,
-        Duration.ofMinutes(3));
 
     assertVisibilityAndRequirements(
         catalog, "task", ToolVisibility.SELECTABLE, ToolRequirements.none());
@@ -173,14 +141,10 @@ class BuiltinToolCatalogTest {
   }
 
   @Test
-  void builtinToolsAreExactlyTheFiveFileToolsPlusFourHostCapabilities() {
+  void builtinToolsAreExactlyTheFiveFileToolsPlusShell() {
     HarnessCatalog catalog = catalog();
     Set<EnvironmentCapabilityId> expectedHostCapabilityIds =
-        Set.of(
-            EnvironmentCapabilityIds.PROCESS_EXEC,
-            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
+        Set.of(EnvironmentCapabilityIds.PROCESS_EXEC);
 
     List<EnvironmentCapabilityTool> envTools =
         catalog.tools().stream()
@@ -188,7 +152,7 @@ class BuiltinToolCatalogTest {
             .filter(EnvironmentCapabilityTool.class::isInstance)
             .map(EnvironmentCapabilityTool.class::cast)
             .toList();
-    assertEquals(4, envTools.size());
+    assertEquals(1, envTools.size());
     assertEquals(
         expectedHostCapabilityIds,
         envTools.stream().map(tool -> tool.capability().id()).collect(Collectors.toSet()));
@@ -201,17 +165,7 @@ class BuiltinToolCatalogTest {
             .map(t -> t.definition().descriptor().name())
             .collect(Collectors.toSet()));
 
-    Set<String> expectedToolNames =
-        Set.of(
-            "read",
-            "write",
-            "edit",
-            "shell",
-            "grep",
-            "find",
-            "lsp_goto_definition",
-            "lsp_workspace_symbols",
-            "lsp_java_decompile");
+    Set<String> expectedToolNames = Set.of("read", "write", "edit", "shell", "grep", "find");
     assertEquals(
         expectedToolNames,
         catalog.tools().stream()
@@ -295,18 +249,9 @@ class BuiltinToolCatalogTest {
     assertEquals(sideEffect, descriptor.sideEffect());
     assertEquals(defaultTimeout, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
-    if ("shell".equals(toolName)) {
-      assertTrue(capability.inputSchema().required().contains("workdir"));
-      assertFalse(descriptor.inputSchema().required().contains("workdir"));
-      assertTrue(descriptor.description().contains("frozen execution directory"));
-    } else {
-      assertTrue(descriptor.description().contains("workdir"));
-      assertTrue(descriptor.inputSchema().properties().containsKey("workdir"));
-      assertFalse(descriptor.inputSchema().required().contains("workdir"));
-      assertEquals(
-          ToolArgumentCanonicalizer.modelSchema(toolName, capability.inputSchema()),
-          descriptor.inputSchema());
-    }
+    assertTrue(capability.inputSchema().required().contains("workdir"));
+    assertFalse(descriptor.inputSchema().required().contains("workdir"));
+    assertTrue(descriptor.description().contains("frozen execution directory"));
     assertEquals(capability, envCapabilityTool.capability());
   }
 
