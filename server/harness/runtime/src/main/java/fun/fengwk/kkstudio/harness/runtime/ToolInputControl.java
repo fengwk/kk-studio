@@ -122,7 +122,6 @@ final class ToolInputControl {
           if (tool.status() != ToolInvocationStatus.WAITING_INPUT) {
             throw notApplicable("tool invocation " + tool.id() + " is not waiting for user input");
           }
-          tx.entries().loadPath(thread.headEntryId());
           return acceptInput(tx, thread, tool, command);
         });
   }

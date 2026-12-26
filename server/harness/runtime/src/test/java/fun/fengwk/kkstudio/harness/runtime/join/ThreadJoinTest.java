@@ -817,7 +817,7 @@ class ThreadJoinTest {
 
   @Test
   void validateTransitionRejectsReminderRegressions() {
-    // 测试意图：验证 validateTransition 拒绝 updatedAt 回退以及 reminderTurn 倒退。
+    // 测试意图：验证 validateTransition 允许 updatedAt 变化但拒绝 reminderTurn 倒退。
     ThreadJoin old = initialJoin(id(1), id(2), id(3));
     ThreadJoin oldAdvancedTime =
         new ThreadJoin(
@@ -835,8 +835,6 @@ class ThreadJoinTest {
             JoinDelivery.NOTIFY_PARENT,
             "Agent task",
             null);
-
-    // updatedAt 回退（T1 早于 oldAdvancedTime 的 updatedAt T2）
     ThreadJoin timeRegression =
         new ThreadJoin(
             old.invocationId(),
@@ -853,6 +851,8 @@ class ThreadJoinTest {
             JoinDelivery.NOTIFY_PARENT,
             "Agent task",
             null);
+    assertDoesNotThrow(() -> ThreadJoin.validateTransition(old, oldAdvancedTime));
+    assertDoesNotThrow(() -> ThreadJoin.validateTransition(oldAdvancedTime, timeRegression));
 
     // reminderTurn 倒退（从 5 变 4）
     ThreadJoin oldReminded = old.remind(5L, T1);
