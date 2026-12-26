@@ -110,3 +110,134 @@ it('notifies changed execution ends, suppresses recovery, and shares simultaneou
   mocks.show.mock.calls[1][4]()
   expect(mocks.navigate).toHaveBeenCalledWith('/spaces/space?thread=root')
 })
+
+it('does not trigger HTTP baseline reads while disconnected and rebuilds independently on reconnect', async () => {
+  render(<BrowserNotifications />)
+  act(() => { mocks.listeners.onSubscribed(); mocks.executions.onSubscribed() })
+  await act(async () => {})
+  mocks.list.mockClear()
+  mocks.request.mockClear()
+
+  await act(async () => {
+    mocks.connection({ status: 'backoff' })
+    mocks.connection({ status: 'connecting' })
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:notifications:me' }))
+  })
+  expect(mocks.list).not.toHaveBeenCalled()
+  expect(mocks.request).not.toHaveBeenCalled()
+
+  // Reconnecting rebuilds each resource independently without cancelling the other's baseline
+  let resolveInteractions!: (value: { items: []; freshnessAt: number }) => void
+  let resolveThreads!: (value: unknown[]) => void
+  mocks.list.mockReturnValueOnce(new Promise(resolve => { resolveInteractions = resolve }))
+  mocks.request.mockReturnValueOnce(new Promise(resolve => { resolveThreads = resolve }))
+
+  act(() => {
+    mocks.connection({ status: 'ready' })
+    mocks.listeners.onSubscribed()
+  })
+  await act(async () => {})
+  expect(mocks.list).toHaveBeenCalledOnce()
+
+  act(() => {
+    mocks.executions.onSubscribed()
+  })
+  await act(async () => {
+    resolveInteractions({ items: [], freshnessAt: 20 })
+    resolveThreads([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null }])
+  })
+  mocks.list.mockResolvedValueOnce({
+    items: [{ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'after-reconnect', toolName: 'read' }],
+  })
+  mocks.request.mockResolvedValueOnce([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null }])
+  act(changed)
+  await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
+})
+
+it('isolates interaction baseline failures from execution notifications', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    let rows = [{
+      threadId: 'root',
+      chatSpaceId: 'space',
+      name: 'Title',
+      status: 'RUNNING',
+      currentActorId: 'me',
+      updatedAt: 0,
+      lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number },
+    }]
+    let resolveThreads!: (value: typeof rows) => void
+    mocks.list.mockReset()
+    mocks.request.mockReset()
+    mocks.request.mockImplementationOnce(() => new Promise(resolve => { resolveThreads = resolve }))
+    mocks.list.mockRejectedValueOnce(new Error('interactions offline'))
+
+    render(<BrowserNotifications />)
+    act(() => {
+      mocks.listeners.onSubscribed()
+      mocks.executions.onSubscribed()
+    })
+    await act(async () => {})
+    await act(async () => {
+      resolveThreads(rows)
+    })
+
+    rows = [{
+      ...rows[0],
+      status: 'COMPLETED',
+      lastExecution: { turnId: 'turn', endEntryId: 'end-after-interaction-fail', outcome: 'COMPLETED', endedAt: 1 },
+    }]
+    mocks.request.mockResolvedValueOnce(rows)
+    act(() => mocks.executions.onEvent('changed' as never))
+    await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
+    expect(mocks.show.mock.calls[0][1]).toBe('execution:end-after-interaction-fail')
+  } finally {
+    errorSpy.mockRestore()
+  }
+})
+
+it('skips HTTP work while preference is disabled and restores baselines when enabled online', async () => {
+  mocks.enabled = false
+  mocks.list.mockClear()
+  mocks.request.mockClear()
+
+  let rows = [{
+    threadId: 'root',
+    chatSpaceId: 'space',
+    name: 'Title',
+    status: 'RUNNING',
+    currentActorId: 'me',
+    updatedAt: 0,
+    lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number },
+  }]
+  mocks.request.mockImplementation(async () => rows)
+
+  render(<BrowserNotifications />)
+  await act(async () => {
+    mocks.connection({ status: 'ready' })
+    mocks.listeners.onSubscribed()
+    mocks.executions.onSubscribed()
+    changed()
+    mocks.executions.onEvent('changed' as never)
+    window.dispatchEvent(new Event('notification-preference-changed'))
+  })
+  expect(mocks.list).not.toHaveBeenCalled()
+  expect(mocks.request).not.toHaveBeenCalled()
+
+  // Enabling notifications while ready restores baselines immediately
+  mocks.enabled = true
+  await act(async () => {
+    window.dispatchEvent(new Event('notification-preference-changed'))
+  })
+  await waitFor(() => expect(mocks.list).toHaveBeenCalledOnce())
+  expect(mocks.request).toHaveBeenCalledOnce()
+
+  rows = [{
+    ...rows[0],
+    status: 'COMPLETED',
+    lastExecution: { turnId: 'turn', endEntryId: 'end-reenabled', outcome: 'COMPLETED', endedAt: 2 },
+  }]
+  act(() => mocks.executions.onEvent('changed' as never))
+  await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
+  expect(mocks.show.mock.calls[0][1]).toBe('execution:end-reenabled')
+})

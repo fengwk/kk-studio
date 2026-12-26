@@ -795,4 +795,40 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(directory).getAllByRole('treeitem', { name: 'Planning' })[1]!)
     await waitFor(() => expect(screen.getAllByTestId(`thread-${mainThreadId}`)).toHaveLength(2))
   })
+
+  // 意图：端到端验证 confirmRename 推进 treeVersion 后，滞后的 HTTP snapshot-ref 恢复快照绝不把目录树回滚到旧名称与旧版本。
+  it('preserves a confirmed rename when an in-flight snapshot-ref HTTP read returns an older treeVersion', async () => {
+    let resolveStaleTree!: (res: Response) => void
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input)
+      if (path === `/api/chat-spaces/${spaceId}/tree`) {
+        return new Promise<Response>(resolve => { resolveStaleTree = resolve })
+      }
+      if (path === `/api/chat-spaces/${spaceId}/groups/${groupId}` && init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({ name: 'Reference', expectedTreeVersion: '1' })
+        return json({ treeVersion: '2' })
+      }
+      return json({}, 404)
+    })
+    const { query, sockets } = setup(fetchMock)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+
+    // Trigger an in-flight HTTP recovery before rename completes.
+    act(() => {
+      sockets.latest!.emitServer({ type: 'snapshot-ref', resource: { kind: 'chat-space-tree', id: spaceId } })
+    })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/chat-spaces/${spaceId}/tree`, expect.anything()))
+
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
+    const dialog = screen.getByRole('dialog', { name: 'Rename General' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Reference' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(directory).getByRole('treeitem', { name: 'Reference' })).toBeInTheDocument()
+
+    // Stale v1 HTTP snapshot arrives after rename committed v2.
+    await act(async () => { resolveStaleTree(json(tree)) })
+    expect(within(directory).getByRole('treeitem', { name: 'Reference' })).toBeInTheDocument()
+    expect(query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))?.treeVersion).toBe('2')
+  })
 })
