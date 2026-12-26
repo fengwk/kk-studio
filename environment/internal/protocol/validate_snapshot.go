@@ -35,9 +35,22 @@ func validateHost(h *HostInfo) error {
 			return invalid("ready.hostInfo.timeZone must be a valid ZoneId")
 		}
 	}
-	for n, v := range map[string]*string{"userName": h.UserName, "homeDirectory": h.HomeDirectory, "tempDirectory": h.TempDirectory} {
-		if v != nil && (strings.TrimSpace(*v) != *v || hasControl(*v)) {
-			return invalid("ready.hostInfo." + n + " must be a single line without surrounding whitespace")
+	for _, field := range []struct {
+		name  string
+		value *string
+	}{
+		{"userName", h.UserName},
+		{"homeDirectory", h.HomeDirectory},
+		{"tempDirectory", h.TempDirectory},
+	} {
+		if field.value == nil {
+			continue
+		}
+		if strings.TrimSpace(*field.value) == "" {
+			return invalid("ready.hostInfo." + field.name + " must not be blank")
+		}
+		if strings.TrimSpace(*field.value) != *field.value || hasControl(*field.value) {
+			return invalid("ready.hostInfo." + field.name + " must be a single line without surrounding whitespace")
 		}
 	}
 	return nil

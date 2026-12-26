@@ -193,9 +193,6 @@ func (c *Client) processExitedWithTransportEOF() bool {
 }
 
 func (c *Client) stopRequested() bool {
-	if c.stopStarted == nil {
-		return false
-	}
 	select {
 	case <-c.stopStarted:
 		return true

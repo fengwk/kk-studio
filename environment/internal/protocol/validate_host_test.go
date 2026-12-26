@@ -74,6 +74,66 @@ func TestValidateHostAcceptsExactlyJavaZoneIDs(t *testing.T) {
 	}
 }
 
+// Empty host identity strings are rejected before READY reaches the control server.
+func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
+	valid := func() *HostInfo {
+		return &HostInfo{
+			OperatingSystem: OperatingSystem_LINUX,
+			Architecture:    Architecture_AMD64,
+			TimeZone:        proto.String("UTC"),
+			UserName:        proto.String("daemon"),
+			HomeDirectory:   proto.String("/home/daemon"),
+			TempDirectory:   proto.String("/tmp"),
+		}
+	}
+	if err := validateHost(valid()); err != nil {
+		t.Fatalf("valid host info rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*HostInfo)
+		want   string
+	}{
+		{
+			name:   "empty userName",
+			mutate: func(h *HostInfo) { h.UserName = proto.String("") },
+			want:   "ready.hostInfo.userName must not be blank",
+		},
+		{
+			name:   "empty homeDirectory",
+			mutate: func(h *HostInfo) { h.HomeDirectory = proto.String("") },
+			want:   "ready.hostInfo.homeDirectory must not be blank",
+		},
+		{
+			name:   "empty tempDirectory",
+			mutate: func(h *HostInfo) { h.TempDirectory = proto.String("") },
+			want:   "ready.hostInfo.tempDirectory must not be blank",
+		},
+		{
+			name:   "whitespace userName",
+			mutate: func(h *HostInfo) { h.UserName = proto.String(" ") },
+			want:   "ready.hostInfo.userName must not be blank",
+		},
+		{
+			name:   "padded userName",
+			mutate: func(h *HostInfo) { h.UserName = proto.String(" daemon ") },
+			want:   "ready.hostInfo.userName must be a single line without surrounding whitespace",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := valid()
+			tc.mutate(info)
+			err := validateHost(info)
+			if err == nil {
+				t.Fatalf("validateHost accepted %s, want error %q", tc.name, tc.want)
+			}
+			if err.Error() != tc.want {
+				t.Fatalf("validateHost error = %q, want %q", err.Error(), tc.want)
+			}
+		})
+	}
+}
+
 // Zone identifiers retain exact directory-entry spelling even on a case-insensitive filesystem.
 func TestExactZonePath(t *testing.T) {
 	root := t.TempDir()

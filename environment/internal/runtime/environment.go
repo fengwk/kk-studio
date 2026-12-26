@@ -144,14 +144,17 @@ func isWSL(getenv func(string) string, readFile func(string) ([]byte, error)) bo
 	return false
 }
 
+func detectHostInfo(currentUser func() (*user.User, error)) (*protocol.HostInfo, error) {
+	identity, err := currentUser()
+	if err != nil {
+		return nil, err
+	}
+	wsl := runtime.GOOS == "linux" && isWSL(os.Getenv, os.ReadFile)
+	timeZone := detectTimeZone(runtime.GOOS, os.LookupEnv, os.Readlink, currentZoneOffset)
+	return localHostInfo(runtime.GOOS, runtime.GOARCH, wsl, timeZone, identity.Username, identity.HomeDir, os.TempDir())
+}
+
 // DetectHostInfo reports the host facts used by the control handshake and READY.
 func DetectHostInfo() (*protocol.HostInfo, error) {
-	wsl := runtime.GOOS == "linux" && isWSL(os.Getenv, os.ReadFile)
-	identity, _ := user.Current()
-	userName, home := "", ""
-	if identity != nil {
-		userName, home = identity.Username, identity.HomeDir
-	}
-	timeZone := detectTimeZone(runtime.GOOS, os.LookupEnv, os.Readlink, currentZoneOffset)
-	return localHostInfo(runtime.GOOS, runtime.GOARCH, wsl, timeZone, userName, home, os.TempDir())
+	return detectHostInfo(user.Current)
 }

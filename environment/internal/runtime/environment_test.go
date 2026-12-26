@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 	"testing"
 
@@ -193,5 +194,29 @@ func TestLocalHostInfoRejectsUnsupportedPlatformAndArchitecture(t *testing.T) {
 				t.Fatal("expected unsupported host rejection")
 			}
 		})
+	}
+}
+
+// Propagates current-user lookup failure instead of emitting empty host identity fields.
+func TestDetectHostInfoReturnsCurrentUserError(t *testing.T) {
+	wantErr := errors.New("user: Current requires cgo or $USER, $HOME set in environment")
+	info, err := detectHostInfo(func() (*user.User, error) {
+		return nil, wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("detectHostInfo error = %v, want %v", err, wantErr)
+	}
+	if info != nil {
+		t.Fatalf("detectHostInfo returned HostInfo %+v on error, want nil", info)
+	}
+
+	resolved, err := detectHostInfo(func() (*user.User, error) {
+		return &user.User{Username: "daemon", HomeDir: "/home/daemon"}, nil
+	})
+	if err != nil {
+		t.Fatalf("detectHostInfo unexpected error: %v", err)
+	}
+	if resolved.GetUserName() != "daemon" || resolved.GetHomeDirectory() != "/home/daemon" {
+		t.Fatalf("detectHostInfo identity = (%q, %q), want (%q, %q)", resolved.GetUserName(), resolved.GetHomeDirectory(), "daemon", "/home/daemon")
 	}
 }
