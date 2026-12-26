@@ -17,7 +17,6 @@ import java.util.ArrayDeque;
 final class ApplicationEventLocalSubscription implements Subscription {
 
   private final ResourceKey resource;
-  private final long cursor;
   private final int maxBufferedSignals;
   private final Sink sink;
   private final Release release;
@@ -32,13 +31,11 @@ final class ApplicationEventLocalSubscription implements Subscription {
 
   ApplicationEventLocalSubscription(
       ResourceKey resource,
-      long cursor,
       Sink sink,
       int maxBufferedSignals,
       Release release,
       Runnable initialSnapshotRequest) {
     this.resource = resource;
-    this.cursor = cursor;
     this.sink = sink;
     this.maxBufferedSignals = maxBufferedSignals;
     this.release = release;
@@ -48,11 +45,6 @@ final class ApplicationEventLocalSubscription implements Subscription {
   @Override
   public ResourceKey resource() {
     return resource;
-  }
-
-  @Override
-  public long cursor() {
-    return cursor;
   }
 
   @Override
@@ -96,13 +88,7 @@ final class ApplicationEventLocalSubscription implements Subscription {
     }
   }
 
-  /** 投递信号；Canvas revision 信号过滤掉不晚于 ack cursor 的陈旧值。 */
   void deliver(Signal signal) {
-    if (signal instanceof Signal.Version version) {
-      if (Long.parseLong(version.version()) <= cursor) {
-        return;
-      }
-    }
     synchronized (lock) {
       if (closed) {
         return;

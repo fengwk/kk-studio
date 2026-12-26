@@ -20,10 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
@@ -49,13 +47,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-/** ApplicationEventHub：资源上游 refcount 生命周期、ack cursor、激活前缓冲与 fan-out 过滤。 */
+/** ApplicationEventHub：资源上游 refcount 生命周期、激活前缓冲与 fan-out 过滤。 */
 class ApplicationEventHubTest {
 
   private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID CANVAS = new UUID(0L, 2L);
+  private static final UUID CHAT_SPACE = new UUID(0L, 2L);
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
-  private static final ResourceKey CANVAS_KEY = new ResourceKey(ResourceKind.CANVAS, CANVAS);
+  private static final ResourceKey CHAT_SPACE_KEY =
+      new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
 
@@ -65,7 +64,7 @@ class ApplicationEventHubTest {
   private NotificationInvalidationSource threadSnapshotSource;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
-  private CanvasVersionEventSource canvasVersionSource;
+  private final ChatSpaceNotifications spaces = new ChatSpaceNotifications();
   private NotificationInvalidationSource executionTreeChangeSource;
   private NotificationInvalidationSource interactionChangeSource;
   private NotificationInvalidationSource environmentChangeSource;
@@ -77,7 +76,6 @@ class ApplicationEventHubTest {
     threadSnapshotSource = mock(NotificationInvalidationSource.class);
     realtimeSource = mock(RealtimeEventSource.class);
     realtimeSubscriptions = mock(RealtimeSubscriptionService.class);
-    canvasVersionSource = mock(CanvasVersionEventSource.class);
     executionTreeChangeSource = mock(NotificationInvalidationSource.class);
     interactionChangeSource = mock(NotificationInvalidationSource.class);
     environmentChangeSource = mock(NotificationInvalidationSource.class);
@@ -86,8 +84,6 @@ class ApplicationEventHubTest {
     when(harnessChanges.executionTree()).thenReturn(executionTreeChangeSource);
     when(harnessChanges.interactions()).thenReturn(interactionChangeSource);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenReturn(new SourceSubscribed(3L, () -> {}));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(() -> {});
     when(executionTreeChangeSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
@@ -97,13 +93,12 @@ class ApplicationEventHubTest {
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
-            canvasVersionSource,
             environmentChangeSource,
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
             ignored -> {},
-            new ChatSpaceNotifications(),
+            spaces,
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 
@@ -150,10 +145,10 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void firstThreadSubscribeEstablishesSnapshotAndRealtimeUpstreamsWithZeroAckCursor() {
+  void firstThreadSubscribeEstablishesSnapshotAndRealtimeUpstreams() {
     Subscription subscription = hub.subscribe(THREAD_KEY, sink());
 
-    assertEquals(0L, subscription.cursor());
+    assertEquals(THREAD_KEY, subscription.resource());
     verify(threadSnapshotSource).subscribe(any(UUID.class), any());
     verify(realtimeSource).subscribe(any(UUID.class), any(), any());
   }
@@ -245,26 +240,6 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void canvasSubscribeEstablishesVersionUpstreamAndRefcounts() {
-    AtomicReference<AutoCloseable> versionHandle = new AtomicReference<>();
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenAnswer(
-            inv -> {
-              SourceSubscribed subscribed = new SourceSubscribed(3L, () -> {});
-              versionHandle.set(subscribed.handle());
-              return subscribed;
-            });
-
-    Subscription first = hub.subscribe(CANVAS_KEY, sink());
-    Subscription second = hub.subscribe(CANVAS_KEY, sink());
-    assertEquals(3L, first.cursor());
-    verify(canvasVersionSource, times(1)).subscribe(any(), any());
-
-    first.close();
-    second.close();
-  }
-
-  @Test
   void realtimeEventsAreBufferedUntilActivateAndFlushedInOrder() {
     AtomicReference<Consumer<RealtimeEvent>> realtimeConsumer = new AtomicReference<>();
     when(realtimeSource.subscribe(any(), any(), any()))
@@ -285,7 +260,7 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void threadSubscribeUsesZeroAckAndPreservesRealtimeWithoutVersionFrames() {
+  void threadSubscribePreservesRealtimeWithoutVersionFrames() {
     AtomicReference<Consumer<RealtimeEvent>> realtimeConsumer = new AtomicReference<>();
     when(realtimeSource.subscribe(any(), any(), any()))
         .thenAnswer(
@@ -297,7 +272,7 @@ class ApplicationEventHubTest {
     Subscription subscription = hub.subscribe(THREAD_KEY, signals::add);
     subscription.activate();
 
-    assertEquals(0L, subscription.cursor());
+    assertEquals(THREAD_KEY, subscription.resource());
     RealtimeEvent event = modelDelta("retained realtime");
     realtimeConsumer.get().accept(event);
     assertEquals(List.of(new Signal.Realtime(event)), signals);
@@ -339,35 +314,26 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void multiplexesThreadAndCanvasSubscriptionsIndependently() {
+  void multiplexesThreadAndChatSpaceSubscriptionsIndependently() {
     AtomicReference<Consumer<RealtimeEvent>> threadConsumer = new AtomicReference<>();
-    AtomicReference<Consumer<CanvasVersionEventSource.Event>> canvasConsumer =
-        new AtomicReference<>();
     when(realtimeSource.subscribe(any(), any(), any()))
         .thenAnswer(
             inv -> {
               threadConsumer.set(inv.getArgument(1));
               return (AutoCloseable) () -> {};
             });
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenAnswer(
-            inv -> {
-              canvasConsumer.set(inv.getArgument(1));
-              return new SourceSubscribed(3L, () -> {});
-            });
-
     List<Signal> threadSignals = new ArrayList<>();
-    List<Signal> canvasSignals = new ArrayList<>();
+    List<Signal> spaceSignals = new ArrayList<>();
     Subscription threadSub = hub.subscribe(THREAD_KEY, threadSignals::add);
-    Subscription canvasSub = hub.subscribe(CANVAS_KEY, canvasSignals::add);
+    Subscription spaceSub = hub.subscribe(CHAT_SPACE_KEY, spaceSignals::add);
     threadSub.activate();
-    canvasSub.activate();
+    spaceSub.activate();
 
     RealtimeEvent event = modelDelta("thread event");
     threadConsumer.get().accept(event);
-    canvasConsumer.get().accept(new CanvasVersionEventSource.Event(4L, false));
+    spaces.onNotification(CHAT_SPACE.toString());
     assertEquals(List.of(new Signal.Realtime(event)), threadSignals);
-    assertEquals(List.of(new Signal.Version("4")), canvasSignals);
+    assertEquals(List.of(new Signal.ChatSpaceChanged()), spaceSignals);
   }
 
   /** Transport sinks and unsubscribe may contend on the connection lock, not on the Hub lock. */
@@ -443,7 +409,6 @@ class ApplicationEventHubTest {
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
-            canvasVersionSource,
             environmentChangeSource,
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
@@ -520,7 +485,6 @@ class ApplicationEventHubTest {
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
-            canvasVersionSource,
             environmentChangeSource,
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
@@ -584,14 +548,14 @@ class ApplicationEventHubTest {
     // 失败后状态干净：修复 source 后同资源可正常订阅。
     doReturn(subscribed(() -> {})).when(threadSnapshotSource).subscribe(any(), any());
     Subscription subscription = hub.subscribe(THREAD_KEY, sink());
-    assertEquals(0L, subscription.cursor());
+    assertEquals(THREAD_KEY, subscription.resource());
     subscription.close();
   }
 
   @Test
   void hubCloseReleasesEveryResourceUpstream() {
     Subscription first = hub.subscribe(THREAD_KEY, sink());
-    hub.subscribe(CANVAS_KEY, sink());
+    hub.subscribe(CHAT_SPACE_KEY, sink());
     hub.close();
     first.close(); // 关闭后释放是幂等的
   }
@@ -611,7 +575,7 @@ class ApplicationEventHubTest {
 
     List<Signal> received = new ArrayList<>();
     Subscription subscription = hub.subscribe(THREAD_KEY, received::add);
-    assertEquals(0L, subscription.cursor());
+    assertEquals(THREAD_KEY, subscription.resource());
     assertTrue(received.isEmpty());
     subscription.activate();
 
@@ -891,7 +855,7 @@ class ApplicationEventHubTest {
       Future<?> subscribe =
           executor.submit(
               () -> {
-                hub.subscribe(CANVAS_KEY, sink());
+                hub.subscribe(CHAT_SPACE_KEY, sink());
                 return null;
               });
       ExecutionException error =

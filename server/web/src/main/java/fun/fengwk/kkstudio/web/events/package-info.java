@@ -13,7 +13,7 @@
  * <p>客户端帧（严格 JSON，字段集精确）：
  *
  * <pre>{@code
- * {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<canonical UUID>"}}
+ * {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<canonical UUID>"}}
  * {"type":"subscribe","resource":{"kind":"thread","id":"<canonical UUID>"},"afterEntryId":"<canonical UUID>"}
  * {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<canonical UUID>"},"afterTreeVersion":"<canonical decimal>"}
  * {"type":"subscribe","resource":{"kind":"thread-tree","id":"<canonical UUID>"},"afterTreeCursor":"<lowercase SHA-256 hex>"}
@@ -39,7 +39,7 @@
  *
  * <pre>{@code
  * {"type":"subscribed","resource":{...},"cursor":"<resource cursor>"}
- * {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed"|"revision","data":{...},"cursor"?:{...}}
+ * {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed","data":{...},"cursor"?:"<tree cursor>"}
  * {"type":"resync","resource":{...}}
  * {"type":"snapshot-ref","resource":{"kind":"thread","id":"<canonical UUID>"},"version":"<canonical decimal>"}
  * {"type":"snapshot-ref","resource":{"kind":"thread-tree"|"chat-space-tree","id":"<canonical UUID>"}}
@@ -53,20 +53,21 @@
  * }</pre>
  *
  * <p>{@code subscribed} 的 {@code cursor} 是订阅建立时的资源游标：Thread 与提示型资源（actor-threads、interactions、
- * environments、chat-space、chat-spaces）固定为 {@code 0}；Canvas revision / ChatSpace tree_version 是
- * canonical 十进制； thread-tree cursor 是 actor-visible 完整 DTO 列表的 canonical JSON SHA-256 lowercase
- * hex。事件名不含 {@code version}： Thread 为 snapshot|realtime，Canvas 为 revision，提示型资源为 changed，两种树为
- * snapshot|delta。Canvas 与两种树的 event 必带前进后的 cursor；Thread 与提示型资源事件不带 cursor，realtime 的 data 是非数组
- * JSON 对象。actor-threads、environments、 chat-space、chat-spaces 的 changed data 为 {@code
- * {}}，interactions 的 changed data 为 {@code {"rootThreadId":"<canonical UUID>"}}。
+ * environments、chat-space、chat-spaces）固定为 {@code 0}；ChatSpace tree_version 是 canonical 十进制；
+ * thread-tree cursor 是 actor-visible 完整 DTO 列表的 canonical JSON SHA-256 lowercase hex。事件名不含 {@code
+ * version}： Thread 为 snapshot|realtime，提示型资源为 changed，两种树为 snapshot|delta。两种树的 event 必带前进后的
+ * cursor；Thread 与提示型资源事件不带 cursor，realtime 的 data 是非数组 JSON 对象。actor-threads、environments、
+ * chat-space、chat-spaces 的 changed data 为 {@code {}}，interactions 的 changed data 为 {@code
+ * {"rootThreadId":"<canonical UUID>"}}。
  *
  * <p>ChatSpace tree 与 thread-tree 的缓存恢复只从同一 actor/资源的精确基线派生聚合 delta；未知或已淘汰的基线返回 {@code
  * resync}。thread-tree snapshot event 的 {@code data} 固定为 {@code {nodes:[HarnessThreadTreeNodeDTO]}}
  * 并带顶层 cursor；delta event 的 data 精确为 {@code {fromCursor,nodes,removedThreadIds}}。ChatSpace tree
  * snapshot event 的 {@code data} 为完整 {@code ChatSpaceTreeDTO}，cursor 与 {@code treeVersion} 相等；delta
  * event 的 cursor 是当前 {@code treeVersion}，data 精确包含 {@code fromCursor}、{@code groups}、{@code
- * items}、{@code removedGroupIds} 与 {@code removedItemIds}。缓存按 actor 与空间隔离且有界；unsubscribe 会释放连接订阅基线，
- * resubscribe 不带 cursor 会建立新 snapshot。Hub 在 ACK 后才释放激活前缓冲的通知，WebSocket 基线或补差帧顺序位于 ACK 之后。
+ * sessions}、{@code removedGroupIds} 与 {@code removedSessionIds}。缓存按 actor 与空间隔离且有界；unsubscribe
+ * 会释放连接订阅基线， resubscribe 不带 cursor 会建立新 snapshot。Hub 在 ACK 后才释放激活前缓冲的通知，WebSocket 基线或补差帧顺序位于 ACK
+ * 之后。
  *
  * <p>{@code refresh} 只允许对当前连接已订阅的 thread 与 thread-tree 使用，不改变引用计数；thread 强制请求完整权威快照， thread-tree
  * 强制发送当前 snapshot baseline。不支持的资源回 {@code INVALID_REFRESH_RESOURCE}，未订阅资源回 {@code

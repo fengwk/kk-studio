@@ -6,7 +6,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Item;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,9 +26,9 @@ final class ChatSpaceTreeEventPublisher {
       String cursor,
       String fromCursor,
       List<Group> groups,
-      List<Item> items,
+      List<Session> sessions,
       List<UUID> removedGroupIds,
-      List<UUID> removedItemIds) {}
+      List<UUID> removedSessionIds) {}
 
   record Initial(
       ChatSpaceTreeDTO snapshot, Delta delta, ChatSpaceTreeDTO current, boolean resync) {}
@@ -136,18 +136,25 @@ final class ChatSpaceTreeEventPublisher {
     Map<UUID, Group> newGroups = new LinkedHashMap<>();
     before.groups().forEach(group -> oldGroups.put(group.id(), group));
     after.groups().forEach(group -> newGroups.put(group.id(), group));
-    Map<UUID, Item> oldItems = new LinkedHashMap<>();
-    Map<UUID, Item> newItems = new LinkedHashMap<>();
-    before.items().forEach(item -> oldItems.put(item.id(), item));
-    after.items().forEach(item -> newItems.put(item.id(), item));
+    Map<UUID, Session> oldSessions = new LinkedHashMap<>();
+    Map<UUID, Session> newSessions = new LinkedHashMap<>();
+    before.sessions().forEach(session -> oldSessions.put(session.id(), session));
+    after.sessions().forEach(session -> newSessions.put(session.id(), session));
     List<Group> groups =
         after.groups().stream().filter(group -> !group.equals(oldGroups.get(group.id()))).toList();
-    List<Item> items =
-        after.items().stream().filter(item -> !item.equals(oldItems.get(item.id()))).toList();
+    List<Session> sessions =
+        after.sessions().stream()
+            .filter(session -> !session.equals(oldSessions.get(session.id())))
+            .toList();
     List<UUID> removedGroups = removedIds(oldGroups, newGroups);
-    List<UUID> removedItems = removedIds(oldItems, newItems);
+    List<UUID> removedSessions = removedIds(oldSessions, newSessions);
     return new Delta(
-        after.treeVersion(), before.treeVersion(), groups, items, removedGroups, removedItems);
+        after.treeVersion(),
+        before.treeVersion(),
+        groups,
+        sessions,
+        removedGroups,
+        removedSessions);
   }
 
   private static List<UUID> removedIds(Map<UUID, ?> before, Map<UUID, ?> after) {

@@ -34,7 +34,6 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -49,12 +48,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
-import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
@@ -118,8 +114,8 @@ class ClientWebSocketHandlerTest {
   private static final UUID IDE_VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID IDE_CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
-  private static final ResourceKey CANVAS_KEY =
-      new ResourceKey(ResourceKind.CANVAS, new UUID(0L, 2L));
+  private static final ResourceKey CHAT_SPACE_KEY =
+      new ResourceKey(ResourceKind.CHAT_SPACE, new UUID(0L, 2L));
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
   private static final int DEFAULT_SENDER_CAPACITY = 512;
@@ -134,7 +130,6 @@ class ClientWebSocketHandlerTest {
   private HarnessChangeNotifications harnessChanges;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
-  private CanvasVersionEventSource canvasVersionSource;
   private NotificationInvalidationSource environmentChangeSource;
   private ApplicationEventHub hub;
   private ChatSpaceNotifications chatSpaceNotifications;
@@ -161,20 +156,16 @@ class ClientWebSocketHandlerTest {
     when(harnessChanges.threadSnapshots()).thenReturn(threadSnapshotSource);
     realtimeSource = mock(RealtimeEventSource.class);
     realtimeSubscriptions = mock(RealtimeSubscriptionService.class);
-    canvasVersionSource = mock(CanvasVersionEventSource.class);
     environmentChangeSource = mock(NotificationInvalidationSource.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn((AutoCloseable) () -> {});
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenReturn(new SourceSubscribed(3L, () -> {}));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(() -> {});
-    chatSpaceNotifications = new ChatSpaceNotifications();
+    chatSpaceNotifications = spy(new ChatSpaceNotifications());
     hub =
         new ApplicationEventHub(
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
-            canvasVersionSource,
             environmentChangeSource,
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
@@ -263,8 +254,6 @@ class ClientWebSocketHandlerTest {
                       new ThreadRoot(threadId, threadId, threadId, ThreadKind.USER), null));
             });
     when(chatSpaceAccess.isMember(any(), any())).thenReturn(true);
-    when(chatSpaceAccess.visiblePlacement(any(), any(), any()))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     relays = mock(RelayRouter.class);
     handler =
         new ClientWebSocketHandler(
@@ -467,19 +456,22 @@ class ClientWebSocketHandlerTest {
     doAnswer(
             invocation -> {
               var handle = (ApplicationEventLocalSubscription) invocation.callRealMethod();
-              handle.deliver(new Signal.Version("4"));
-              handle.deliver(new Signal.Version("5"));
+              handle.deliver(new Signal.ThreadSnapshot(versionedSnapshot(4L, "frame")));
+              handle.deliver(new Signal.ThreadSnapshot(versionedSnapshot(5L, "frame")));
               local.complete(handle);
               return handle;
             })
         .when(hub)
-        .subscribe(eq(CANVAS_KEY), any(), nullable(UUID.class));
+        .subscribe(eq(THREAD_KEY), any(), nullable(UUID.class));
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     var codec = testCodec();
-    String first = codec.event(CANVAS_KEY, new Signal.Version("4"));
-    String second = codec.event(CANVAS_KEY, new Signal.Version("5"));
-    String live = codec.event(CANVAS_KEY, new Signal.Version("6"));
+    String first =
+        codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(4L, "frame")));
+    String second =
+        codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(5L, "frame")));
+    String live =
+        codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(6L, "frame")));
     var draining = new CountDownLatch(1);
     var resume = new CountDownLatch(1);
     doAnswer(
@@ -497,16 +489,16 @@ class ClientWebSocketHandlerTest {
               () ->
                   connection.handle(
                       """
-          {"type":"subscribe","resource":{"kind":"canvas","id":"%s"}}
+          {"type":"subscribe","resource":{"kind":"thread","id":"%s"}}
           """
-                          .formatted(CANVAS_KEY.id()),
+                          .formatted(THREAD),
                       request -> {},
                       ignored -> {}));
       assertTrue(draining.await(5, TimeUnit.SECONDS));
       var liveDelivery =
           new FutureTask<Void>(
               () -> {
-                local.get().deliver(new Signal.Version("6"));
+                local.get().deliver(new Signal.ThreadSnapshot(versionedSnapshot(6L, "frame")));
                 return null;
               });
       Thread producer = Thread.ofPlatform().start(liveDelivery);
@@ -819,7 +811,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void nestedRefreshReleaseIsolatesFailureAndReleasesEachSubscriptionOnce() throws Exception {
     AtomicInteger threadCloses = new AtomicInteger();
-    AtomicInteger canvasCloses = new AtomicInteger();
+    AtomicInteger spaceCloses = new AtomicInteger();
     AssertionError releaseFailure = new AssertionError("release failed");
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenReturn(
@@ -827,12 +819,13 @@ class ClientWebSocketHandlerTest {
               threadCloses.incrementAndGet();
               throw releaseFailure;
             });
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenReturn(new SourceSubscribed(3L, () -> canvasCloses.incrementAndGet()));
+    doReturn((Runnable) spaceCloses::incrementAndGet)
+        .when(chatSpaceNotifications)
+        .subscribeSpace(any(), any());
     rebuildHandler(2);
     connection = openEvents();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
-    handleMessage(null, textMessage(canvasSubscribeFrame(CANVAS_KEY.id())));
+    handleMessage(null, textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
     assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
 
@@ -849,18 +842,19 @@ class ClientWebSocketHandlerTest {
 
     assertSame(releaseFailure, thrown);
     assertEquals(1, threadCloses.get());
-    assertEquals(1, canvasCloses.get());
+    assertEquals(1, spaceCloses.get());
   }
 
   /** 背压关闭在持锁路径上推迟释放；发布结束事件抛异常时仍须释放全部订阅，并传播首个异常。 */
   @Test
   void backpressureCloseReleasesSubscriptionsWhenPublishConnectionEndedFails() throws Exception {
     AtomicInteger threadCloses = new AtomicInteger();
-    AtomicInteger canvasCloses = new AtomicInteger();
+    AtomicInteger spaceCloses = new AtomicInteger();
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenReturn(subscribed(threadCloses::incrementAndGet));
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenReturn(new SourceSubscribed(3L, canvasCloses::incrementAndGet));
+    doReturn((Runnable) spaceCloses::incrementAndGet)
+        .when(chatSpaceNotifications)
+        .subscribeSpace(any(), any());
     RuntimeException publishFailure = new RuntimeException("publish failed");
     IdeBrowserUseRegistry registry = mock(IdeBrowserUseRegistry.class);
     when(registry.register(any(), any(), any())).thenReturn(1L);
@@ -871,7 +865,7 @@ class ClientWebSocketHandlerTest {
     rebuildHandler(2);
     connection = openEvents();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
-    handleMessage(null, textMessage(canvasSubscribeFrame(CANVAS_KEY.id())));
+    handleMessage(null, textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
     assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
 
@@ -888,12 +882,12 @@ class ClientWebSocketHandlerTest {
 
     assertSame(publishFailure, thrown);
     assertEquals(1, threadCloses.get());
-    assertEquals(1, canvasCloses.get());
+    assertEquals(1, spaceCloses.get());
   }
 
-  private static String canvasSubscribeFrame(UUID canvasId) {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-        + canvasId
+  private static String spaceSubscribeFrame(UUID spaceId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+        + spaceId
         + "\"}}";
   }
 
@@ -1055,7 +1049,6 @@ class ClientWebSocketHandlerTest {
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
-            canvasVersionSource,
             environmentChangeSource,
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
@@ -1174,33 +1167,31 @@ class ClientWebSocketHandlerTest {
   void refreshChecksOnlyItsTargetWithoutPostponingPeriodicRevalidation() throws Exception {
     NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     AutoCloseable releaseTree = mock(AutoCloseable.class);
-    AutoCloseable releaseCanvas = mock(AutoCloseable.class);
+    AutoCloseable releaseSpace = mock(AutoCloseable.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     when(executionTree.subscribe(any(), any())).thenReturn(subscribed(releaseTree));
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenReturn(new SourceSubscribed(3L, releaseCanvas));
+    doReturn(subscribed(releaseSpace)).when(chatSpaceNotifications).subscribeSpace(any(), any());
     hub = spy(hub);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     String tree = "{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}";
-    String canvas = "{\"kind\":\"canvas\",\"id\":\"" + CANVAS_KEY.id() + "\"}";
+    String space = "{\"kind\":\"chat-space\",\"id\":\"" + CHAT_SPACE_KEY.id() + "\"}";
     handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + tree + "}"));
     recorder.completeFirst();
     assertTrue(recorder.sent.getLast().contains("\"name\":\"snapshot\""));
     recorder.complete(1);
-    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + canvas + "}"));
+    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + space + "}"));
     recorder.complete(2);
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
-    when(chatSpaceAccess.visiblePlacement(EVENT_NODE, ItemKind.CANVAS, CANVAS_KEY.id()))
-        .thenReturn(Optional.empty());
+    when(chatSpaceAccess.isMember(EVENT_NODE, CHAT_SPACE_KEY.id())).thenReturn(false);
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
     handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
     verify(hub, never()).requestThreadTreeSnapshot(any());
     verify(releaseTree).close();
-    verify(releaseCanvas, never()).close();
+    verify(releaseSpace, never()).close();
     assertEquals(
         "{\"type\":\"error\",\"code\":\"RESOURCE_NOT_FOUND\",\"message\":\"Resource not found\",\"resource\":"
             + tree
@@ -1209,11 +1200,10 @@ class ClientWebSocketHandlerTest {
     recorder.complete(3);
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
     handler.heartbeatTick();
-    verify(releaseCanvas).close();
-    verify(chatSpaceAccess, times(3))
-        .visiblePlacement(EVENT_NODE, ItemKind.CANVAS, CANVAS_KEY.id());
+    verify(releaseSpace).close();
+    verify(chatSpaceAccess, times(3)).isMember(EVENT_NODE, CHAT_SPACE_KEY.id());
     assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
-    assertTrue(recorder.sent.getLast().contains(canvas));
+    assertTrue(recorder.sent.getLast().contains(space));
     recorder.complete(4);
     assertTrue(recorder.sent.getLast().contains("\"type\":\"heartbeat\""));
   }
@@ -1326,7 +1316,6 @@ class ClientWebSocketHandlerTest {
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
-            canvasVersionSource,
             environmentChangeSource,
             () -> DEFAULT_SENDER_CAPACITY,
             publisher,
@@ -1884,7 +1873,6 @@ class ClientWebSocketHandlerTest {
         harnessChanges,
         realtimeSource,
         realtimeSubscriptions,
-        canvasVersionSource,
         environmentChangeSource,
         () -> DEFAULT_SENDER_CAPACITY,
         publisher,
