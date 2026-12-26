@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.prompt;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -53,7 +52,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   /** timed signal wait 同时兼做 caller-active/deadline 检查的切片：无事件时不读 receipt，但取消/超时最迟在该切片内被察觉。 */
   private static final long CALLER_CHECK_NANOS = Duration.ofMillis(100).toNanos();
 
-  private final ObjectProvider<HarnessRuntime> runtimes;
+  private final HarnessRuntime runtime;
   private final AgentRepository agents;
   private final AgentRuntimeReader agentRuntimes;
   private final PluginPromptTaskOriginResolver origins;
@@ -65,7 +64,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
 
   @Autowired
   public PluginPromptTaskService(
-      ObjectProvider<HarnessRuntime> runtimes,
+      HarnessRuntime runtime,
       AgentRepository agents,
       AgentRuntimeReader agentRuntimes,
       PluginPromptTaskOriginResolver origins,
@@ -74,7 +73,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       @Qualifier("threadSnapshotInvalidationSource") NotificationInvalidationSource threadSnapshots,
       PluginPromptResourceBridge resources,
       PlatformTransactionManager transactionManager) {
-    this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
+    this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.agents = Objects.requireNonNull(agents, "agents");
     this.agentRuntimes = Objects.requireNonNull(agentRuntimes, "agentRuntimes");
     this.origins = Objects.requireNonNull(origins, "origins");
@@ -126,27 +125,26 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       throw new IllegalStateException("plugin prompt task origin changed");
     }
     UUID taskId = taskId(origin);
-    requireRuntime()
-        .startPluginTask(
-            taskId,
-            agentId,
-            "Run plugin prompt",
-            thread -> {
-              AgentRuntime runtime =
-                  agentRuntimes.resolve(agentId, actorUserId, selectedAgent.version(), null);
-              TurnIdentity identity =
-                  new TurnIdentity(
-                      derivedId(taskId, "turn"),
-                      actorUserId,
-                      candidateBinding.spaceId(),
-                      runtime.ref(),
-                      null,
-                      List.of(),
-                      thread.headEntryId(),
-                      users.currentAuthorizationEpoch());
-              AgentMessage message = durableMessage(thread.sessionId(), systemText, contents);
-              return new UserMessageCommandPayload(message, identity, null, null, null);
-            });
+    runtime.startPluginTask(
+        taskId,
+        agentId,
+        "Run plugin prompt",
+        thread -> {
+          AgentRuntime runtime =
+              agentRuntimes.resolve(agentId, actorUserId, selectedAgent.version(), null);
+          TurnIdentity identity =
+              new TurnIdentity(
+                  derivedId(taskId, "turn"),
+                  actorUserId,
+                  candidateBinding.spaceId(),
+                  runtime.ref(),
+                  null,
+                  List.of(),
+                  thread.headEntryId(),
+                  users.currentAuthorizationEpoch());
+          AgentMessage message = durableMessage(thread.sessionId(), systemText, contents);
+          return new UserMessageCommandPayload(message, identity, null, null, null);
+        });
     return taskId;
   }
 
@@ -219,7 +217,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     transactions.execute(
         status -> {
           origins.lockAcceptedActor(origin);
-          requireRuntime().stopRoot(taskId);
+          runtime.stopRoot(taskId);
           return null;
         });
   }
@@ -278,17 +276,9 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
         ("kk-studio/plugin-prompt/" + namespace + "/" + name).getBytes(StandardCharsets.UTF_8));
   }
 
-  private HarnessRuntime requireRuntime() {
-    HarnessRuntime runtime = runtimes.getIfAvailable();
-    if (runtime == null) {
-      throw new IllegalStateException("harness runtime is not available in this deployment");
-    }
-    return runtime;
-  }
-
   /** 读取固定 Join 的终态；未匹配返回 null，已匹配则返回报告或抛出具名受控失败。 */
   private String resultIfFinished(UUID taskId) {
-    return requireRuntime()
+    return runtime
         .projectJoinReceipt(taskId)
         .map(PluginPromptTaskService::terminalText)
         .orElse(null);

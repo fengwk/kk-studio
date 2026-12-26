@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionP
 import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -58,12 +57,6 @@ public class ModelExecutionConfiguration {
   public ProviderModelDiscovery providerModelDiscovery(
       @Qualifier("modelExecutionRequestSender") HttpRequestSender requestSender) {
     return new ProviderModelDiscovery(requestSender, Duration.ofSeconds(15));
-  }
-
-  @Bean
-  @ConditionalOnMissingBean
-  public Clock modelExecutionClock() {
-    return Clock.systemUTC();
   }
 
   /**

@@ -27,7 +27,7 @@ final class MiniMaxMavisInstance implements PluginInstance {
   static MiniMaxMavisInstance enabled(MavisClient client, PluginContext context) {
     MiniMaxMavisCapabilityCache capabilityCache = new MiniMaxMavisCapabilityCache(client);
     MiniMaxMavisResourceAccess resourceAccess =
-        new MiniMaxMavisResourceAccess(context.resourceGateway().orElse(null));
+        new MiniMaxMavisResourceAccess(context.resourceGateway());
     Semaphore callPermits = new Semaphore(TOOL_CONCURRENCY);
     List<PluginTool> tools = new ArrayList<>(MavisCapability.values().length);
     for (MavisCapability capability : MavisCapability.values()) {

@@ -53,14 +53,11 @@ public class PluginConfiguration {
   @Bean
   public PluginContextFactory pluginContextFactory(
       PluginCredentialStore credentials,
-      ObjectProvider<PluginResourceGateway> resourceGateways,
+      PluginResourceGateway resourceGateway,
       ObjectProvider<PluginPromptTasks> promptTasks,
-      ObjectProvider<PluginPromptResources> promptResources) {
+      PluginPromptResources promptResources) {
     return new PluginContextFactory(
-        credentials,
-        resourceGateways::getIfAvailable,
-        promptTasks::getIfAvailable,
-        promptResources::getIfAvailable);
+        credentials, resourceGateway, promptTasks::getObject, promptResources);
   }
 
   @Bean
@@ -87,20 +84,20 @@ public class PluginConfiguration {
   @Bean
   public PluginManagementService pluginManagementService(
       PluginRegistry registry,
-      ObjectProvider<PluginCatalogRuntime> catalogRuntime,
+      PluginCatalogRuntime catalogRuntime,
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
       PluginHttpClient httpClient,
-      ObjectProvider<PluginFunctionNamesProjection> functionNamesProjections) {
+      PluginFunctionNamesProjection functionNamesProjection) {
     return new PluginManagementService(
         registry,
-        catalogRuntime::getObject,
+        catalogRuntime,
         configurations,
         credentials,
         configurationService,
         httpClient,
-        functionNamesProjections.getIfAvailable(() -> PluginFunctionNamesProjection.NONE),
+        functionNamesProjection,
         Clock.systemUTC());
   }
 

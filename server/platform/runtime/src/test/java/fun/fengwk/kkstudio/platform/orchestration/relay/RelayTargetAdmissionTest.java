@@ -21,7 +21,6 @@ import static org.springframework.test.util.ReflectionTestUtils.getField;
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -90,9 +89,7 @@ class RelayTargetAdmissionTest {
                     : Optional.empty());
     var server = mock(EnvironmentDaemonServer.class);
     when(server.grantRegistry()).thenReturn(registry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var environments = mock(EnvironmentRepository.class);
     Environment environment = new Environment();
     environment.setOwnerUserId(ownerId);
@@ -106,7 +103,7 @@ class RelayTargetAdmissionTest {
 
     RelayTarget relayTarget =
         new RelayTarget(
-            connections, grants, mock(TempRelayAuthorization.class), provider, environments);
+            connections, grants, mock(TempRelayAuthorization.class), server, environments);
     var result =
         relayTarget.openAcknowledged(
             new RelayTarget.RelayAdmission(environmentId, instanceId, userId, null, null));
@@ -148,9 +145,7 @@ class RelayTargetAdmissionTest {
                     : Optional.empty());
     var server = mock(EnvironmentDaemonServer.class);
     when(server.grantRegistry()).thenReturn(registry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var environments = mock(EnvironmentRepository.class);
     Environment targetEnvironment = new Environment();
     targetEnvironment.setOwnerUserId(actor);
@@ -168,7 +163,7 @@ class RelayTargetAdmissionTest {
     when(connections.openRelay(target)).thenReturn(stream);
     var targetService =
         new RelayTarget(
-            connections, grants, mock(TempRelayAuthorization.class), provider, environments);
+            connections, grants, mock(TempRelayAuthorization.class), server, environments);
 
     var unknownUser =
         targetService.openAcknowledged(
@@ -237,9 +232,7 @@ class RelayTargetAdmissionTest {
             });
     var server = mock(EnvironmentDaemonServer.class);
     when(server.grantRegistry()).thenReturn(registry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var environments = mock(EnvironmentRepository.class);
     Environment targetEnvironment = new Environment();
     targetEnvironment.setOwnerUserId(actor);
@@ -249,17 +242,10 @@ class RelayTargetAdmissionTest {
             mock(RelayConnections.class),
             grants,
             mock(TempRelayAuthorization.class),
-            provider,
+            server,
             environments);
     var request =
         new RelayTarget.RelayAdmission(environmentId, instanceId, null, environmentId, encodedKey);
-
-    var missingOwnerRegistry =
-        new RelayTarget(
-            mock(RelayConnections.class), grants, mock(TempRelayAuthorization.class), null, null);
-    assertEquals(
-        RelayTarget.AdmissionFailure.UNAUTHORIZED,
-        missingOwnerRegistry.openAcknowledged(request).failure());
 
     when(grants.readyDaemon(environmentId)).thenReturn(null);
     assertEquals(
@@ -270,10 +256,7 @@ class RelayTargetAdmissionTest {
     assertEquals(
         RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
     when(environments.getById(environmentId)).thenReturn(targetEnvironment);
-    when(provider.getIfAvailable()).thenReturn(null);
-    assertEquals(
-        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
-    when(provider.getIfAvailable()).thenReturn(server);
+
     assertNull(
         relayTarget
             .authorizeRelay(
@@ -336,9 +319,7 @@ class RelayTargetAdmissionTest {
                 lookupCount.getAndIncrement() == 0 ? Optional.of(entry) : Optional.empty());
     var server = mock(EnvironmentDaemonServer.class);
     when(server.grantRegistry()).thenReturn(registry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var environments = mock(EnvironmentRepository.class);
     when(environments.getById(environmentId)).thenReturn(new Environment());
     var grants = mock(RelayGrants.class);
@@ -348,7 +329,7 @@ class RelayTargetAdmissionTest {
     when(connections.openRelay(target)).thenReturn(stream);
     RelayTarget relayTarget =
         new RelayTarget(
-            connections, grants, mock(TempRelayAuthorization.class), provider, environments);
+            connections, grants, mock(TempRelayAuthorization.class), server, environments);
 
     var result =
         relayTarget.openAcknowledged(
@@ -392,9 +373,7 @@ class RelayTargetAdmissionTest {
         .addRevocationListener(any());
     var server = mock(EnvironmentDaemonServer.class);
     when(server.grantRegistry()).thenReturn(registry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var environments = mock(EnvironmentRepository.class);
     Environment targetEnvironment = new Environment();
     targetEnvironment.setOwnerUserId(UUID.randomUUID());
@@ -408,7 +387,7 @@ class RelayTargetAdmissionTest {
     when(connections.openRelay(target)).thenReturn(stream);
     var targetService =
         new RelayTarget(
-            connections, grants, mock(TempRelayAuthorization.class), provider, environments);
+            connections, grants, mock(TempRelayAuthorization.class), server, environments);
 
     var result =
         targetService.openAcknowledged(
@@ -458,7 +437,12 @@ class RelayTargetAdmissionTest {
     when(temp.register(eq(daemon), any(TempRelayAuthorization.Publication.class)))
         .thenReturn(receiptId);
     RelayTarget relayTarget =
-        new RelayTarget(mock(RelayConnections.class), grants, temp, null, null);
+        new RelayTarget(
+            mock(RelayConnections.class),
+            grants,
+            temp,
+            mock(EnvironmentDaemonServer.class),
+            mock(EnvironmentRepository.class));
     TempPublication report = publication(operationId, entryId);
 
     assertEquals(receiptId, relayTarget.register(daemon, report));
@@ -632,9 +616,7 @@ class RelayTargetAdmissionTest {
               });
       var server = mock(EnvironmentDaemonServer.class);
       when(server.grantRegistry()).thenReturn(registry);
-      @SuppressWarnings("unchecked")
-      ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-      when(provider.getIfAvailable()).thenReturn(server);
+
       var environments = mock(EnvironmentRepository.class);
       when(environments.getById(environmentId)).thenReturn(new Environment());
       var relayGrants = mock(RelayGrants.class);
@@ -651,7 +633,7 @@ class RelayTargetAdmissionTest {
           .close();
       relayTarget =
           new RelayTarget(
-              connections, relayGrants, mock(TempRelayAuthorization.class), provider, environments);
+              connections, relayGrants, mock(TempRelayAuthorization.class), server, environments);
     }
 
     private DaemonGrantRegistry.Entry entry(byte[] subjectKey, String streamType) {
@@ -717,11 +699,11 @@ class RelayTargetAdmissionTest {
                 RelayTypes.encodePublicKey(new byte[32])));
     var connections = mock(RelayConnections.class);
     @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
+    var server = mock(EnvironmentDaemonServer.class);
     var environments = mock(EnvironmentRepository.class);
     RelayTarget relayTarget =
         new RelayTarget(
-            connections, grants, mock(TempRelayAuthorization.class), provider, environments);
+            connections, grants, mock(TempRelayAuthorization.class), server, environments);
 
     var result =
         relayTarget.openAcknowledged(

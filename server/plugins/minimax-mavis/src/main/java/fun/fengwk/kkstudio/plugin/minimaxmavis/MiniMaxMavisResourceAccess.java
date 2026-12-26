@@ -33,8 +33,6 @@ import java.util.UUID;
  *
  * <p>批量能力成功转存且 {@code failed_items} 非空时，失败项原样随结果返回；成功项超过 10 个、媒体字段缺失或不是可用的绝对 HTTPS
  * 地址都是协议错误，绝不静默忽略。没有成功项时返回网关原始 JSON。
- *
- * <p>没有任何网关绑定时，带媒体输出的生成调用在发送请求之前就确定性失败，绝不消费额度后再伪装成功；查询视频只在成功产出视频时需要网关。
  */
 public final class MiniMaxMavisResourceAccess {
 
@@ -49,11 +47,6 @@ public final class MiniMaxMavisResourceAccess {
 
   public MiniMaxMavisResourceAccess(PluginResourceGateway gateway) {
     this.gateway = gateway;
-  }
-
-  /** 本部署是否绑定了资源网关。 */
-  public boolean gatewayBound() {
-    return gateway != null;
   }
 
   /** 一次响应暂存后的媒体资源引用与批量失败项。 */
@@ -73,13 +66,12 @@ public final class MiniMaxMavisResourceAccess {
    *
    * @param sessionId 本次调用所属会话 id（来自 Tool invocation context）；它是资源鉴权的唯一身份来源，因此缺失时资源 URI
    *     必须确定性失败而不是退化为未鉴权访问
-   * @throws PluginResourceUnavailableException 需要资源但没有网关、拿不到调用上下文，或资源无法在契约内解析
+   * @throws PluginResourceUnavailableException 拿不到调用上下文，或资源无法在契约内解析
    */
   public JsonNode resolveInputs(UUID sessionId, JsonNode arguments) {
     if (!containsSessionResource(arguments)) {
       return arguments;
     }
-    requireGateway("the request references a session resource");
     if (sessionId == null) {
       throw new PluginResourceUnavailableException(
           "session resource access requires an invocation session id");
@@ -107,7 +99,6 @@ public final class MiniMaxMavisResourceAccess {
       return StagedOutputs.none();
     }
     JsonNode failedItems = failedItems(payload, capability);
-    requireGateway("the response carries media");
     List<ResourceRef> staged = new ArrayList<>(mediaUris.size());
     for (int index = 0; index < mediaUris.size(); index++) {
       staged.add(
@@ -266,15 +257,6 @@ public final class MiniMaxMavisResourceAccess {
         || resolved.getFragment() != null) {
       throw new PluginResourceUnavailableException(
           "the plugin resource gateway did not return a usable https download url");
-    }
-  }
-
-  private void requireGateway(String reason) {
-    if (gateway == null) {
-      throw new PluginResourceUnavailableException(
-          "no plugin resource gateway is bound in this deployment; "
-              + reason
-              + " cannot be served");
     }
   }
 }

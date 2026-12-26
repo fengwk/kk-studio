@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
@@ -24,14 +25,16 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -331,9 +334,9 @@ class PluginCatalogSnapshotTest {
             return false;
           }
         },
-        Optional.empty(),
-        Optional.empty(),
-        Optional.empty());
+        mock(PluginResourceGateway.class),
+        mock(PluginPromptTasks.class),
+        mock(PluginPromptResources.class));
   }
 
   private static final class TestPlugin implements Plugin {

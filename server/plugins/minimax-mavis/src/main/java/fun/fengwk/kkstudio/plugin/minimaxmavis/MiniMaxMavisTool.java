@@ -35,7 +35,7 @@ import java.util.concurrent.Semaphore;
  * <ul>
  *   <li>凭据不可用 → {@code MAVIS_CREDENTIAL_<REASON>}（不发送本次未获授权的请求）；
  *   <li>catalog 缺少该 endpoint → {@code MAVIS_CAPABILITY_UNAVAILABLE}（不发送能力请求，也不动态改动 PluginTool 集合）；
- *   <li>需要资源/媒体但没有绑定资源网关 → {@code MAVIS_RESOURCE_UNAVAILABLE}（非幂等生成在发送前失败，不消费额度）；
+ *   <li>资源或媒体无法取得 → {@code MAVIS_RESOURCE_UNAVAILABLE}；
  *   <li>传输或业务失败 → 去敏后的有界错误文本，断连与超时一律报告为 uncertain failure，绝不重放。
  * </ul>
  *
@@ -63,7 +63,7 @@ public final class MiniMaxMavisTool implements PluginTool {
   /** Provider 目录不提供该能力。 */
   private static final String CODE_CAPABILITY_UNAVAILABLE = "MAVIS_CAPABILITY_UNAVAILABLE";
 
-  /** 本部署没有绑定 Plugin 资源网关，或资源/媒体无法在契约内取得。 */
+  /** 资源/媒体无法在契约内取得。 */
   private static final String CODE_RESOURCE_UNAVAILABLE = "MAVIS_RESOURCE_UNAVAILABLE";
 
   /** 调用本身失败（HTTP、网络、协议或业务错误）；断连与超时属于不确定失败。 */
@@ -122,13 +122,6 @@ public final class MiniMaxMavisTool implements PluginTool {
           InputNormalizer.normalize(request.argumentsJson(), definition.inputSchema());
       InputValidator.validate(normalized, definition.inputSchema());
       arguments = JsonValues.readTree(normalized);
-      // 带媒体输出的生成能力在发送前就要求资源网关存在：发出后可能消费额度，因此宁可确定性失败也不在拿到结果后才失败。
-      if (capability.outputMediaFamily() != null
-          && capability != MavisCapability.QUERY_VIDEO
-          && !resourceAccess.gatewayBound()) {
-        return errorResult(
-            CODE_RESOURCE_UNAVAILABLE, "this deployment cannot stage MiniMax Mavis media output");
-      }
       // 资源鉴权身份只来自本次 invocation context：没有它就绝不发送引用会话资源的请求。
       arguments = resourceAccess.resolveInputs(request.sessionId(), arguments);
     } catch (PluginResourceUnavailableException error) {

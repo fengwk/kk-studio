@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.ide;
 import io.micrometer.context.ContextExecutorService;
 import io.micrometer.context.ContextSnapshotFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -35,19 +34,16 @@ public class EnvironmentIdeConfiguration {
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public IdeBootstrapTicketService ideBootstrapTicketService() {
     return new IdeBootstrapTicketService();
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public IdeViewSnapshotStore ideViewSnapshotStore(IdeCommandTransport transport) {
     return new IdeViewSnapshotStore(transport);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public IdeBrowserSessionRegistry ideBrowserSessionRegistry(StudioAccountService accounts) {
     return new IdeBrowserSessionRegistry(accounts);
   }
@@ -75,14 +71,12 @@ public class EnvironmentIdeConfiguration {
   }
 
   @Bean(destroyMethod = "shutdownNow")
-  @ConditionalOnMissingBean(name = "ideLeaseExecutor")
   public ExecutorService ideLeaseExecutor(ContextSnapshotFactory contextSnapshotFactory) {
     return ContextExecutorService.wrap(
         Executors.newVirtualThreadPerTaskExecutor(), contextSnapshotFactory);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public IdeLeaseCoordinator ideLeaseCoordinator(
       IdeViewService ideViewService,
       IdeCommandTransport ideCommandTransport,

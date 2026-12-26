@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,16 +16,20 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -36,9 +42,18 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
+import fun.fengwk.kkstudio.platform.pluginhost.configuration.PluginConfiguration;
+import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
+import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 
@@ -55,6 +70,36 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>这里不依赖任何静态目录 bean：目录只从 {@link PluginCatalogRuntime} 的租用读取，关闭后租用与空闲回收调度同时收敛。
  */
 class PluginCatalogWiringTest {
+
+  // 缺少资源网关时必须在启动阶段失败。
+  @Test
+  void failsAtStartupWithoutResourceGateway() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(PluginConfiguration.class)
+        .withBean(PluginCredentialRepository.class, () -> mock(PluginCredentialRepository.class))
+        .withBean(
+            PluginConfigurationRepository.class, () -> mock(PluginConfigurationRepository.class))
+        .withBean(PluginAuthAttemptRepository.class, () -> mock(PluginAuthAttemptRepository.class))
+        .withBean(PluginAgentDependencies.class, () -> mock(PluginAgentDependencies.class))
+        .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
+        .withBean(NotificationBus.class, () -> mock(NotificationBus.class))
+        .withBean(PluginHttpClient.class, () -> mock(PluginHttpClient.class))
+        .withBean(PluginCatalogRuntime.class, () -> mock(PluginCatalogRuntime.class))
+        .withBean(
+            PluginFunctionNamesProjection.class, () -> mock(PluginFunctionNamesProjection.class))
+        .withBean(PluginPromptTasks.class, () -> mock(PluginPromptTasks.class))
+        .withBean(PluginPromptResources.class, () -> mock(PluginPromptResources.class))
+        .run(
+            context -> {
+              Throwable failure = context.getStartupFailure();
+              assertNotNull(failure);
+              var missing =
+                  assertInstanceOf(
+                      NoSuchBeanDefinitionException.class,
+                      NestedExceptionUtils.getMostSpecificCause(failure));
+              assertEquals(PluginResourceGateway.class, missing.getBeanType());
+            });
+  }
 
   private static final String PLUGIN_ID = "wiring-plugin";
   private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -121,7 +166,10 @@ class PluginCatalogWiringTest {
                     PluginContextFactory.class,
                     () ->
                         new PluginContextFactory(
-                            credentials.store(), () -> null, () -> null, () -> null))
+                            credentials.store(),
+                            mock(PluginResourceGateway.class),
+                            () -> mock(PluginPromptTasks.class),
+                            mock(PluginPromptResources.class)))
                 .withBean(
                     PluginConfigurationRepository.class,
                     () -> PluginConfigurationFakes.repository("minimax-mavis")),
@@ -172,7 +220,12 @@ class PluginCatalogWiringTest {
         "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""));
     context.registerBean(
         PluginContextFactory.class,
-        () -> new PluginContextFactory(credentials.store(), () -> null, () -> null, () -> null));
+        () ->
+            new PluginContextFactory(
+                credentials.store(),
+                mock(PluginResourceGateway.class),
+                () -> mock(PluginPromptTasks.class),
+                mock(PluginPromptResources.class)));
     context.registerBean(
         PluginConfigurationRepository.class, () -> PluginConfigurationFakes.repository(PLUGIN_ID));
   }

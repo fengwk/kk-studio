@@ -8,15 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.util.List;
-import java.util.Optional;
 
 /** {@link OpenCliInstance} 运行期实例契约、双适配器装配与幂等释放测试。 */
 class OpenCliInstanceTest {
@@ -26,11 +27,14 @@ class OpenCliInstanceTest {
     OpenCliSettings settings = OpenCliTestSettings.defaults();
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+        new PluginContext(
+            credentialAccess,
+            mock(PluginResourceGateway.class),
+            mock(PluginPromptTasks.class),
+            mock(PluginPromptResources.class));
 
     OpenCliInstance instance =
-        OpenCliInstance.create(
-            settings, JsonMapper.builder().build(), mock(PluginHttpClient.class), context);
+        OpenCliInstance.create(settings, mock(PluginHttpClient.class), context);
 
     assertNotNull(instance);
 
@@ -57,24 +61,17 @@ class OpenCliInstanceTest {
     OpenCliSettings settings = OpenCliTestSettings.defaults();
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+        new PluginContext(
+            credentialAccess,
+            mock(PluginResourceGateway.class),
+            mock(PluginPromptTasks.class),
+            mock(PluginPromptResources.class));
 
-    assertThatThrownBy(
-            () ->
-                OpenCliInstance.create(
-                    null, JsonMapper.builder().build(), mock(PluginHttpClient.class), context))
+    assertThatThrownBy(() -> OpenCliInstance.create(null, mock(PluginHttpClient.class), context))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("settings");
 
-    assertThatThrownBy(
-            () -> OpenCliInstance.create(settings, null, mock(PluginHttpClient.class), context))
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("mapper");
-
-    assertThatThrownBy(
-            () ->
-                OpenCliInstance.create(
-                    settings, JsonMapper.builder().build(), mock(PluginHttpClient.class), null))
+    assertThatThrownBy(() -> OpenCliInstance.create(settings, mock(PluginHttpClient.class), null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("context");
   }

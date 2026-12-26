@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -46,7 +45,7 @@ public final class LocalInputMaterializer {
   public LocalInputMaterializer(
       StorageBlobManager blobs,
       StorageBlobContentService blobContents,
-      @Lazy ExecutionTempPublisher temp,
+      ExecutionTempPublisher temp,
       SessionBlobRefManager refs,
       TempUploadReceiptRepository tempReceipts) {
     this.blobs = Objects.requireNonNull(blobs, "blobs");

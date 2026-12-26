@@ -5,13 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import io.micrometer.context.ContextSnapshotFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Import;
@@ -143,8 +141,8 @@ class CanvasFunctionHandoverTest extends CanvasFunctionRuntimeTestSupport {
     private Node() {
       var configuration = new CanvasFunctionRuntimeConfiguration();
       var properties = new CanvasFunctionRuntimeProperties();
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-      when(materializers.getIfAvailable()).thenReturn(mock(CanvasBlobResourceMaterializer.class));
+      CanvasBlobResourceMaterializer materializer = mock(CanvasBlobResourceMaterializer.class);
+
       worker =
           new CanvasFunctionWorker(
               runRepository,
@@ -152,7 +150,7 @@ class CanvasFunctionHandoverTest extends CanvasFunctionRuntimeTestSupport {
               codec,
               runtimeTransactions,
               blobAccess.access(),
-              materializers,
+              materializer,
               workStore,
               properties,
               track(configuration.canvasFunctionHeartbeatScheduler(properties)));

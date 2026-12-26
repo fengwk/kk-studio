@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import com.google.protobuf.ByteString;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
@@ -45,7 +44,7 @@ final class EnvironmentNodeRpcHandler {
 
   private final EnvironmentUpdateService updates;
   private final EnvironmentOwnerRoutes nodes;
-  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
+  private final EnvironmentDaemonServer daemonServer;
   private final EnvironmentHostRoutes hostRoutes;
   private final EnvironmentHostPreparationAdapter host;
 
@@ -53,7 +52,7 @@ final class EnvironmentNodeRpcHandler {
       NodeRpc rpc,
       EnvironmentUpdateService updates,
       EnvironmentOwnerRoutes nodes,
-      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      EnvironmentDaemonServer daemonServer,
       EnvironmentHostRoutes hostRoutes,
       EnvironmentHostPreparationAdapter host) {
     this.updates = updates;
@@ -245,12 +244,7 @@ final class EnvironmentNodeRpcHandler {
             throw DomainException.validation("request", "Execution grant holder is invalid");
           }
           EnvironmentId environment = requireEnvironment(request.environmentId());
-          EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-          if (server == null) {
-            throw DomainException.unavailable(
-                "ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
-          }
-          DaemonGrantRegistry registry = server.grantRegistry();
+          DaemonGrantRegistry registry = daemonServer.grantRegistry();
           try {
             registry
                 .endExecutionOwner(environment, request.daemonInstanceId(), request.owner())
@@ -330,11 +324,7 @@ final class EnvironmentNodeRpcHandler {
 
   private DaemonGrantRegistry requireLocalGrantRegistry(EnvironmentId environment) {
     requireLocal(nodes.route(environment), "READY owner");
-    EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-    if (server == null) {
-      throw DomainException.unavailable("ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
-    }
-    return server.grantRegistry();
+    return daemonServer.grantRegistry();
   }
 
   private static void validateGrantRequest(DaemonGrantRpc.UpsertRequest request) {

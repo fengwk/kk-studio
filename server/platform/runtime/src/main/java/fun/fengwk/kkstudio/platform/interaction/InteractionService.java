@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.interaction;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -29,16 +28,18 @@ import java.util.UUID;
 @Service
 public class InteractionService {
 
+  private final HarnessRuntime runtime;
   private final InteractionRootResolver rootResolver;
   private final HarnessTurnAuthorization turnAuthorization;
   private final TransactionTemplate lockingTransactions;
 
   /** 创建统一交互写入口。 */
   public InteractionService(
-      ObjectProvider<HarnessRuntime> runtimes,
+      HarnessRuntime runtime,
       HarnessTurnAuthorization turnAuthorization,
       PlatformTransactionManager transactionManager) {
-    this.rootResolver = new InteractionRootResolver(runtimes);
+    this.runtime = runtime;
+    this.rootResolver = new InteractionRootResolver(runtime);
     this.turnAuthorization = Objects.requireNonNull(turnAuthorization, "turnAuthorization");
     this.lockingTransactions = new TransactionTemplate(transactionManager);
     lockingTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -69,7 +70,7 @@ public class InteractionService {
                   principal.userId().toString(),
                   command.declined(),
                   command.answers());
-          return requireRuntime().submitTurnToolInput(authenticatedCommand);
+          return runtime.submitTurnToolInput(authenticatedCommand);
         });
   }
 
@@ -95,23 +96,22 @@ public class InteractionService {
                   approval.decisionId(),
                   principal.userId().toString(),
                   approval.reason());
-          return requireRuntime()
-              .decideTurnToolApproval(
-                  new TurnToolApprovalCommand(
-                      principal.userId(), command.turnId(), authenticatedApproval));
+          return runtime.decideTurnToolApproval(
+              new TurnToolApprovalCommand(
+                  principal.userId(), command.turnId(), authenticatedApproval));
         });
   }
 
   private TurnIdentity turnIdentity(UUID threadId, UUID turnId) {
     TurnIdentity active =
-        requireRuntime()
+        runtime
             .findActiveTurn(threadId)
             .filter(identity -> identity.turnId().equals(turnId))
             .orElse(null);
     if (active != null) {
       return active;
     }
-    return requireRuntime().getThreadHistory(threadId).path().entries().stream()
+    return runtime.getThreadHistory(threadId).path().entries().stream()
         .filter(entry -> entry.payload() instanceof TurnStartPayload)
         .map(entry -> (TurnStartPayload) entry.payload())
         .filter(start -> start.ownerThreadId().equals(threadId))
@@ -123,9 +123,5 @@ public class InteractionService {
             () ->
                 DomainException.conflict(
                     "TURN_TARGET_INACTIVE", "turn is not active or available for replay"));
-  }
-
-  private HarnessRuntime requireRuntime() {
-    return rootResolver.requireRuntime();
   }
 }

@@ -14,7 +14,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
@@ -355,40 +354,13 @@ class CanvasFunctionExecutionContextImplTest {
     assertThrows(IllegalArgumentException.class, () -> context.replace(differentRun));
   }
 
-  /** 运行时可不装配物化器，但实际创建执行上下文时必须明确失败。 */
-  @Test
-  void missingMaterializerFailsWhenCreatingContext() {
-    ObjectProvider<CanvasBlobResourceMaterializer> materializers = provider(null);
-    NullPointerException error =
-        assertThrows(
-            NullPointerException.class,
-            () ->
-                new CanvasFunctionExecutionContextImpl(
-                    runs,
-                    transactions,
-                    blobAccess,
-                    materializers,
-                    claim,
-                    new AtomicBoolean(),
-                    frozen));
-    assertEquals(
-        "Canvas Resource materializer is required for Canvas Function runtime", error.getMessage());
-  }
-
   private CanvasFunctionExecutionContextImpl context() {
     return context(new AtomicBoolean());
   }
 
   private CanvasFunctionExecutionContextImpl context(AtomicBoolean ownershipLost) {
-    ObjectProvider<CanvasBlobResourceMaterializer> materializerProvider = provider(materializer);
-    return new CanvasFunctionExecutionContextImpl(
-        runs, transactions, blobAccess, materializerProvider, claim, ownershipLost, frozen);
-  }
 
-  @SuppressWarnings("unchecked")
-  private static <T> ObjectProvider<T> provider(T value) {
-    ObjectProvider<T> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(value);
-    return provider;
+    return new CanvasFunctionExecutionContextImpl(
+        runs, transactions, blobAccess, materializer, claim, ownershipLost, frozen);
   }
 }

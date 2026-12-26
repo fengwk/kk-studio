@@ -11,7 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -36,12 +35,12 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
 
   @Test
   void ownerAcceptsRequestDispatchesAndCompletesAfterDrainingBody() throws Exception {
-    ObjectProvider<IdeGatewayDataPlane> provider = mock(ObjectProvider.class);
+
     IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
-    when(provider.getIfAvailable()).thenReturn(dataPlane);
+
     EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
-    HandlerFixture fixture = new HandlerFixture(provider, registry);
+    HandlerFixture fixture = new HandlerFixture(dataPlane, registry);
 
     var stream = fixture.stream(new byte[] {1, 2, 3});
     fixture.handler().handle(PEER, stream);
@@ -56,27 +55,20 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
   }
 
   @Test
-  void rejectsNonOwnerAndUnavailableDataPlaneBeforeAcknowledging() throws Exception {
+  void rejectsNonOwnerBeforeAcknowledging() throws Exception {
     EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(ENV)).thenReturn(Optional.empty());
-    HandlerFixture notOwner = new HandlerFixture(mock(ObjectProvider.class), registry);
+    HandlerFixture notOwner = new HandlerFixture(mock(IdeGatewayDataPlane.class), registry);
     assertThrows(
         IOException.class, () -> notOwner.handler().handle(PEER, notOwner.stream(new byte[0])));
     verify(notOwner.mux, never()).acknowledge(any(byte[].class));
-
-    ObjectProvider<IdeGatewayDataPlane> unavailable = mock(ObjectProvider.class);
-    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
-    HandlerFixture noPlane = new HandlerFixture(unavailable, registry);
-    assertThrows(
-        IOException.class, () -> noPlane.handler().handle(PEER, noPlane.stream(new byte[0])));
-    verify(noPlane.mux, never()).acknowledge(any(byte[].class));
   }
 
   @Test
   void callbackFailureReturnsBadGatewayAndStillFinishesRequest() throws Exception {
-    ObjectProvider<IdeGatewayDataPlane> provider = mock(ObjectProvider.class);
+
     IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
-    when(provider.getIfAvailable()).thenReturn(dataPlane);
+
     doAnswer(
             invocation -> {
               throw new IOException("callback failed");
@@ -85,7 +77,7 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
         .handleInternalDataPlane(any(), any(), any(), any(), any());
     EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
-    HandlerFixture fixture = new HandlerFixture(provider, registry);
+    HandlerFixture fixture = new HandlerFixture(dataPlane, registry);
 
     var stream = fixture.stream(new byte[0]);
     fixture.handler().handle(PEER, stream);
@@ -102,8 +94,7 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
     private final AtomicReference<NodeMuxConnections.Incoming> incoming = new AtomicReference<>();
 
-    private HandlerFixture(
-        ObjectProvider<IdeGatewayDataPlane> provider, EnvironmentOwnerRoutes registry) {
+    private HandlerFixture(IdeGatewayDataPlane provider, EnvironmentOwnerRoutes registry) {
       doAnswer(
               invocation -> {
                 incoming.set(invocation.getArgument(1));

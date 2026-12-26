@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -43,7 +42,7 @@ public final class TempAttachmentArchiveService {
   TempAttachmentArchiveService(
       TempUploadReceiptService receipts,
       TempUploadArchiveRepository archives,
-      @Lazy TempArchiveStager transfer,
+      TempArchiveStager transfer,
       StorageUploadService uploads,
       SessionBlobRefManager refs,
       SpaceAccess access,

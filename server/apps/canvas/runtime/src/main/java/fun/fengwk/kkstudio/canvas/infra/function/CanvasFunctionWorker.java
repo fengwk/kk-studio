@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -55,7 +54,7 @@ public class CanvasFunctionWorker {
   private final CanvasFunctionRunStateCodec stateCodec;
   private final CanvasFunctionRunTransactions transactions;
   private final PlatformCanvasFunctionBlobAccess blobAccess;
-  private final ObjectProvider<CanvasBlobResourceMaterializer> materializers;
+  private final CanvasBlobResourceMaterializer materializer;
   private final CanvasFunctionWorkStore workStore;
   private final CanvasFunctionRuntimeProperties properties;
   private final ScheduledExecutorService heartbeatScheduler;
@@ -67,7 +66,7 @@ public class CanvasFunctionWorker {
       CanvasFunctionRunStateCodec stateCodec,
       CanvasFunctionRunTransactions transactions,
       PlatformCanvasFunctionBlobAccess blobAccess,
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers,
+      CanvasBlobResourceMaterializer materializer,
       CanvasFunctionWorkStore workStore,
       CanvasFunctionRuntimeProperties properties,
       @Qualifier("canvasFunctionHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler) {
@@ -76,7 +75,7 @@ public class CanvasFunctionWorker {
     this.stateCodec = stateCodec;
     this.transactions = transactions;
     this.blobAccess = blobAccess;
-    this.materializers = materializers;
+    this.materializer = materializer;
     this.workStore = workStore;
     this.properties = properties;
     this.heartbeatScheduler = heartbeatScheduler;
@@ -176,7 +175,7 @@ public class CanvasFunctionWorker {
               runRepository,
               transactions,
               blobAccess,
-              materializers,
+              materializer,
               claim,
               execution.ownershipLost,
               frozen);

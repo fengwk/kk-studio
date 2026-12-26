@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 
@@ -121,8 +120,7 @@ class PluginPromptTaskServiceTest {
     pluginAgentDependencies = mock(PluginAgentDependencies.class);
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
-    ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
+
     Agent agent =
         Agent.builder()
             .id(AGENT_ID)
@@ -148,7 +146,7 @@ class PluginPromptTaskServiceTest {
     resources = new PluginPromptResourceBridge(uploadService, refManager);
     service =
         new PluginPromptTaskService(
-            runtimes,
+            runtime,
             agents,
             agentSnapshots,
             origins,
@@ -354,38 +352,6 @@ class PluginPromptTaskServiceTest {
         () -> service.await(foreign, taskId, Duration.ofSeconds(1), () -> true));
     verify(runtime, never()).projectJoinReceipt(any(UUID.class));
     verify(runtime, never()).getThreadSnapshot(any());
-  }
-
-  /** 部署未绑定 Harness runtime 时必须确定性失败，绝不对着空 provider 猜测可用性。 */
-  @Test
-  @SuppressWarnings("unchecked")
-  void failsDeterministicallyWhenHarnessRuntimeIsNotBound() {
-    ObjectProvider<HarnessRuntime> missing = mock(ObjectProvider.class);
-    when(missing.getIfAvailable()).thenReturn(null);
-    PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
-    when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
-    PluginPromptTaskService unbound =
-        new PluginPromptTaskService(
-            missing,
-            agents,
-            agentSnapshots,
-            origins,
-            pluginAgentDependencies,
-            users,
-            changeSource,
-            resources,
-            transactionManager);
-
-    IllegalStateException failure =
-        assertThrows(
-            IllegalStateException.class,
-            () -> unbound.submit(ORIGIN, AGENT_ID, "system", textContents()));
-    assertEquals("harness runtime is not available in this deployment", failure.getMessage());
-    UUID taskId = PluginPromptTaskService.taskId(ORIGIN);
-    assertThrows(
-        IllegalStateException.class,
-        () -> unbound.await(ORIGIN, taskId, Duration.ofSeconds(1), () -> true));
-    assertThrows(IllegalStateException.class, () -> unbound.stop(ORIGIN));
   }
 
   @Test

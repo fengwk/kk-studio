@@ -4,7 +4,6 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -134,7 +133,7 @@ public class SkillRelay implements EnvironmentSkillSync {
   private final EnvironmentRegistry registry;
   private final EnvironmentRepository environments;
   private final RelayGrants grants;
-  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
+  private final EnvironmentDaemonServer daemonServer;
   private final RelayTarget target;
   private final StudioNoiseKeys keys;
   private final StorageBlobContentService blobs;
@@ -149,7 +148,7 @@ public class SkillRelay implements EnvironmentSkillSync {
       EnvironmentRegistry registry,
       EnvironmentRepository environments,
       RelayGrants grants,
-      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      EnvironmentDaemonServer daemonServer,
       RelayTarget target,
       StudioNoiseKeys keys,
       StorageBlobContentService blobs,
@@ -176,7 +175,7 @@ public class SkillRelay implements EnvironmentSkillSync {
       EnvironmentRegistry registry,
       EnvironmentRepository environments,
       RelayGrants grants,
-      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      EnvironmentDaemonServer daemonServer,
       RelayTarget target,
       StudioNoiseKeys keys,
       StorageBlobContentService blobs,
@@ -346,8 +345,7 @@ public class SkillRelay implements EnvironmentSkillSync {
       throw EnvironmentHostQueries.stale("Prepared Environment host is no longer READY");
     }
     Environment environment = environments.getById(environmentId);
-    EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-    if (environment == null || environment.getOwnerUserId() == null || server == null) {
+    if (environment == null || environment.getOwnerUserId() == null) {
       throw EnvironmentHostQueries.unavailable("Environment is not available on its owner node");
     }
 
@@ -367,7 +365,7 @@ public class SkillRelay implements EnvironmentSkillSync {
                     .build()
                     .toByteString())
             .build();
-    DaemonGrantRegistry grantRegistry = server.grantRegistry();
+    DaemonGrantRegistry grantRegistry = daemonServer.grantRegistry();
     String instanceId = stamp.daemonInstanceId().toString();
     try {
       grantRegistry

@@ -42,20 +42,6 @@ class MediaAutoConfigurationTest {
         });
   }
 
-  /** 用户显式定义 MediaPlugin 时，自动配置退让。 */
-  @Test
-  void customPluginOverridesDefault() {
-    MediaPlugin custom = new MediaPlugin();
-    runner
-        .withBean(MediaPlugin.class, () -> custom)
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context).hasSingleBean(Plugin.class);
-              assertThat(context.getBean(Plugin.class)).isSameAs(custom);
-            });
-  }
-
   /** AutoConfiguration.imports 只声明 MediaAutoConfiguration。 */
   @Test
   void importsFileDeclaresAutoConfiguration() throws IOException {

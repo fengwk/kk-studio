@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -375,18 +374,6 @@ class SubagentTaskRunnerTest {
         assertThrows(
             DomainException.class,
             () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review"))));
-  }
-
-  @Test
-  void runtimeUnavailableFailsWithTypedMessage() {
-    SubagentTaskRunner offline =
-        new SubagentTaskRunner(() -> null, admission, SubagentTaskRunnerTest::config);
-    SubagentTaskRejectedException error =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> offline.accept(taskRequest(null, null, AGENT, "Review")));
-    assertEquals("HarnessRuntime is not available", error.getMessage());
-    assertFalse(error.getMessage().isBlank());
   }
 
   private static ThreadState threadState(UUID id, UUID parentId, UUID headId) {

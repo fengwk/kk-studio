@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
-import org.springframework.beans.factory.ObjectProvider;
-
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
 import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
@@ -42,7 +40,7 @@ final class CanvasFunctionExecutionContextImpl implements CanvasFunctionExecutio
       PostgresqlCanvasFunctionRunRepository runRepository,
       CanvasFunctionRunTransactions transactions,
       PlatformCanvasFunctionBlobAccess blobAccess,
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers,
+      CanvasBlobResourceMaterializer materializer,
       ClaimedRun claim,
       AtomicBoolean ownershipLost,
       CanvasFunctionFrozenRun frozen) {
@@ -51,10 +49,7 @@ final class CanvasFunctionExecutionContextImpl implements CanvasFunctionExecutio
     this.blobAccess = Objects.requireNonNull(blobAccess, "blobAccess");
     this.claim = Objects.requireNonNull(claim, "claim");
     this.ownershipLost = Objects.requireNonNull(ownershipLost, "ownershipLost");
-    materializer =
-        Objects.requireNonNull(
-            materializers.getIfAvailable(),
-            "Canvas Resource materializer is required for Canvas Function runtime");
+    this.materializer = materializer;
     current = new AtomicReference<>(Objects.requireNonNull(frozen, "frozen"));
   }
 

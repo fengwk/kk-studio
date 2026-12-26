@@ -6,7 +6,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.ide.gateway.ClusterEnvironmentIdeInternalDataPlaneController;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayDataPlane;
@@ -16,7 +15,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 class ClusterEnvironmentIdeInternalDataPlaneControllerTest {
   @Test
   void registersTypedHttpHandlerWithNodeMux() {
-    ObjectProvider<IdeGatewayDataPlane> dataPlane = mock(ObjectProvider.class);
+    IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
     EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     NodeMuxConnections connections = mock(NodeMuxConnections.class);
     ClusterEnvironmentIdeInternalDataPlaneController controller =

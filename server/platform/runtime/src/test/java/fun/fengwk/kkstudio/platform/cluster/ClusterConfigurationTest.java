@@ -39,6 +39,7 @@ class ClusterConfigurationTest {
           PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
       context.registerBean(Clock.class, Clock::systemUTC);
       context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
+      context.registerBean(SslBundles.class, DefaultSslBundleRegistry::new);
       context.register(ClusterConfiguration.class, RealtimeConfiguration.class);
       context.refresh();
 

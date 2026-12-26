@@ -18,7 +18,6 @@ import static org.mockito.Mockito.when;
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -61,7 +60,7 @@ class EnvironmentNodeRpcHandlerTest {
     EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
     EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
+    EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
     var handler =
         new EnvironmentNodeRpcHandler(rpc, updates, nodes, daemonServer, hostRoutes, adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
@@ -95,7 +94,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             mock(EnvironmentOwnerRoutes.class),
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
@@ -128,7 +127,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             mock(EnvironmentOwnerRoutes.class),
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
@@ -175,7 +174,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             mock(EnvironmentOwnerRoutes.class),
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
@@ -211,7 +210,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             mock(EnvironmentOwnerRoutes.class),
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
@@ -230,7 +229,6 @@ class EnvironmentNodeRpcHandlerTest {
   void daemonGrantProceduresWaitForRegistryAcknowledgementBeforeReplying() throws Exception {
     NodeRpc rpc = mock(NodeRpc.class);
     EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
     var handler =
@@ -238,7 +236,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             nodes,
-            daemonServer,
+            server,
             mock(EnvironmentHostRoutes.class),
             mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
@@ -266,7 +264,7 @@ class EnvironmentNodeRpcHandlerTest {
             .setParams(ByteString.copyFrom(params))
             .build();
     when(nodes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.local(PEER)));
-    when(daemonServer.getIfAvailable()).thenReturn(server);
+
     when(server.grantRegistry()).thenReturn(registry);
     CompletableFuture<Void> upsertApplied = new CompletableFuture<>();
     CompletableFuture<Void> revokeApplied = new CompletableFuture<>();
@@ -324,7 +322,7 @@ class EnvironmentNodeRpcHandlerTest {
   void daemonGrantMutationsRejectRemoteOwnerBeforeLookingUpRegistry() throws IOException {
     NodeRpc rpc = mock(NodeRpc.class);
     EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
-    ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
+    EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
     var handler =
         new EnvironmentNodeRpcHandler(
             rpc,
@@ -369,7 +367,7 @@ class EnvironmentNodeRpcHandlerTest {
 
     assertEquals("ENVIRONMENT_UNAVAILABLE", upsertFailure.code());
     assertEquals("ENVIRONMENT_UNAVAILABLE", revokeFailure.code());
-    verify(daemonServer, never()).getIfAvailable();
+    verify(daemonServer, never()).grantRegistry();
   }
 
   private static <Q> CompletableFuture<DaemonGrantRpc.Ack> invokeAsync(
@@ -401,7 +399,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             nodes,
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             mock(EnvironmentHostRoutes.class),
             mock(EnvironmentHostPreparationAdapter.class));
     when(nodes.runtimeRoute(EnvironmentId.of(ENVIRONMENT)))

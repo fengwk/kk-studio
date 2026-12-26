@@ -56,8 +56,6 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
       ComfyuiSettings settings,
       ComfyuiWorkflow workflow,
       StandardComfyuiClient client,
-      H3MediaPreflight mediaPreflight,
-      H3PromptRequestBuilder promptBuilder,
       PluginPromptTasks promptTasks,
       PluginPromptResources promptResources) {
     this.settings = Objects.requireNonNull(settings, "settings");
@@ -69,25 +67,17 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
         "workflow "
             + workflow.id()
             + " ComfyUI submission outcome unknown; automatic resubmission is forbidden";
-    // H3 策略只能在绑定 Prompt 任务与媒体端口的部署里装配；未绑定即确定性失败，不做静默降级。
-    if (workflow.strategy() == ComfyuiWorkflow.Strategy.H3
-        && (mediaPreflight == null
-            || promptBuilder == null
-            || promptTasks == null
-            || promptResources == null)) {
-      throw new IllegalStateException("H3 workflows require the Prompt task and media ports");
-    }
-    this.binder = new ComfyuiWorkflowBinder(workflow, mediaPreflight);
+    this.binder = new ComfyuiWorkflowBinder(workflow);
     this.uploader = new ComfyuiManifestUploader(client);
     this.materializer = new ComfyuiResultMaterializer(workflow, settings, client);
-    this.promptEnhancer =
-        workflow.strategy() == ComfyuiWorkflow.Strategy.H3
-            ? new H3PromptEnhancer(
-                settings,
-                promptBuilder,
-                new H3PromptStaging(promptBuilder, promptResources),
-                promptTasks)
-            : null;
+    if (workflow.strategy() == ComfyuiWorkflow.Strategy.H3) {
+      H3PromptRequestBuilder builder = new H3PromptRequestBuilder();
+      this.promptEnhancer =
+          new H3PromptEnhancer(
+              settings, builder, new H3PromptStaging(builder, promptResources), promptTasks);
+    } else {
+      this.promptEnhancer = null;
+    }
   }
 
   @Override

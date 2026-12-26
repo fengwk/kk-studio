@@ -35,6 +35,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -111,9 +114,9 @@ class PluginManagementServiceTest {
             (ownerUserId, plugin, config) ->
                 new PluginContext(
                     mock(PluginCredentialAccess.class),
-                    Optional.empty(),
-                    Optional.empty(),
-                    Optional.empty()),
+                    mock(PluginResourceGateway.class),
+                    mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)),
             snapshot -> new Object(),
             8,
             Duration.ofMinutes(5),
@@ -121,7 +124,7 @@ class PluginManagementServiceTest {
     service =
         new PluginManagementService(
             registry,
-            () -> runtime,
+            runtime,
             configurations,
             credentials,
             configurationService,
@@ -195,7 +198,7 @@ class PluginManagementServiceTest {
         new PluginManagementService(
             new PluginRegistry(
                 List.of(new StaticKeyPlugin(), new DeepLinkPlugin(), new NonePlugin())),
-            () -> unavailableRuntime,
+            unavailableRuntime,
             configurations,
             credentials,
             configurationService,
@@ -221,7 +224,7 @@ class PluginManagementServiceTest {
     PluginManagementService defaultsService =
         new PluginManagementService(
             new PluginRegistry(List.of(new StaticKeyPlugin())),
-            () -> unavailableRuntime,
+            unavailableRuntime,
             configurations,
             credentials,
             configurationService,
@@ -282,7 +285,7 @@ class PluginManagementServiceTest {
     PluginManagementService unavailableService =
         new PluginManagementService(
             new PluginRegistry(List.of(new StaticKeyPlugin())),
-            () -> unavailableRuntime,
+            unavailableRuntime,
             configurations,
             credentials,
             configurationService,
@@ -314,7 +317,7 @@ class PluginManagementServiceTest {
     PluginManagementService brokenService =
         new PluginManagementService(
             new PluginRegistry(List.of(new StaticKeyPlugin())),
-            () -> brokenRuntime,
+            brokenRuntime,
             configurations,
             credentials,
             configurationService,
@@ -545,9 +548,9 @@ class PluginManagementServiceTest {
             (ownerUserId, plugin, config) ->
                 new PluginContext(
                     mock(PluginCredentialAccess.class),
-                    Optional.empty(),
-                    Optional.empty(),
-                    Optional.empty()),
+                    mock(PluginResourceGateway.class),
+                    mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)),
             snapshot -> new Object(),
             8,
             Duration.ofMinutes(5),
@@ -556,7 +559,7 @@ class PluginManagementServiceTest {
       PluginManagementService notAppliedService =
           new PluginManagementService(
               installed,
-              () -> notApplied,
+              notApplied,
               configurations,
               credentials,
               configurationService,

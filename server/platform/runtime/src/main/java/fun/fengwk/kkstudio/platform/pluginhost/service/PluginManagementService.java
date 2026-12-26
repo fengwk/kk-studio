@@ -50,7 +50,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -69,7 +68,7 @@ public final class PluginManagementService {
   private static final SchemaJsonCodec SCHEMA_CODEC = new SchemaJsonCodec();
 
   private final PluginRegistry registry;
-  private final Supplier<PluginCatalogRuntime> catalogRuntime;
+  private final PluginCatalogRuntime catalogRuntime;
   private final PluginConfigurationRepository configurations;
   private final PluginCredentialRepository credentials;
   private final PluginConfigurationService configurationService;
@@ -79,7 +78,7 @@ public final class PluginManagementService {
 
   public PluginManagementService(
       PluginRegistry registry,
-      Supplier<PluginCatalogRuntime> catalogRuntime,
+      PluginCatalogRuntime catalogRuntime,
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
@@ -244,7 +243,7 @@ public final class PluginManagementService {
       UUID ownerUserId, String pluginId, long expectedVersion) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
-    try (PluginCatalogRuntime.Lease lease = catalogRuntime.get().acquire(ownerUserId, pluginId)) {
+    try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire(ownerUserId, pluginId)) {
       PluginCatalogSnapshot.ConfiguredPlugin configured =
           applied(lease.snapshot(), pluginId)
               .orElseThrow(
@@ -276,7 +275,7 @@ public final class PluginManagementService {
   private PluginDTO describe(UUID ownerUserId, Plugin plugin) {
     String pluginId = plugin.descriptor().pluginId();
     PluginConfigurationRow desired = configuration(ownerUserId, plugin);
-    PluginCatalogRuntime runtime = catalogRuntime.get();
+    PluginCatalogRuntime runtime = catalogRuntime;
     PluginCatalogRuntime.Lease lease;
     try {
       lease = runtime.acquire(ownerUserId, pluginId);

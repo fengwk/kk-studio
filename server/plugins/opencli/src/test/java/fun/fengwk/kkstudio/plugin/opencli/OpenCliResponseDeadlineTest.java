@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
@@ -379,8 +378,7 @@ class OpenCliResponseDeadlineTest {
               OpenCliTestSettings.defaults().gptImage2(),
               OpenCliTestSettings.defaults().seedance());
       PluginCredentialAccess credentials = fakeCredentialAccess("test-api-key");
-      return OpenCliHubClientTestFixture.client(
-          settings, JsonMapper.builder().build(), credentials, http);
+      return OpenCliHubClientTestFixture.client(settings, credentials, http);
     }
 
     @Override

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.interaction;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,19 +48,19 @@ public class InteractionQueryService {
 
   private final HarnessVisibility visibility;
   private final EnvironmentService environments;
-  private final InteractionRootResolver rootResolver;
+  private final HarnessRuntime runtime;
   private final HarnessPlacementQuery harness;
   private final LocalPendingQuestionQuery localQuestions;
 
   public InteractionQueryService(
       HarnessVisibility visibility,
       EnvironmentService environments,
-      ObjectProvider<HarnessRuntime> runtimes,
+      HarnessRuntime runtime,
       HarnessPlacementQuery harness,
       LocalPendingQuestionQuery localQuestions) {
     this.visibility = visibility;
     this.environments = environments;
-    this.rootResolver = new InteractionRootResolver(runtimes);
+    this.runtime = runtime;
     this.harness = harness;
     this.localQuestions = localQuestions;
   }
@@ -72,7 +71,7 @@ public class InteractionQueryService {
     if (limit < 1 || limit > MAX_LIMIT) {
       throw DomainException.validation("interaction", "limit must be between 1 and " + MAX_LIMIT);
     }
-    HarnessRuntime runtime = rootResolver.requireRuntime();
+
     if (rootThreadId != null) {
       var visible = visibility.visibleThreads(principal, List.of(rootThreadId)).get(rootThreadId);
       if (visible == null) {

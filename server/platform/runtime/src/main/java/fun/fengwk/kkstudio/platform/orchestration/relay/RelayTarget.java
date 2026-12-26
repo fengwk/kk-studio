@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -37,7 +36,7 @@ final class RelayTarget {
   private final RelayConnections connections;
   private final RelayGrants grants;
   private final TempRelayAuthorization temp;
-  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
+  private final EnvironmentDaemonServer daemonServer;
   private final EnvironmentRepository environments;
   private final ConcurrentHashMap<MuxStream, RelayAdmission> activeRelays =
       new ConcurrentHashMap<>();
@@ -48,7 +47,7 @@ final class RelayTarget {
       RelayConnections connections,
       RelayGrants grants,
       TempRelayAuthorization temp,
-      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      EnvironmentDaemonServer daemonServer,
       EnvironmentRepository environments) {
     this.connections = connections;
     this.grants = grants;
@@ -109,9 +108,7 @@ final class RelayTarget {
 
   /** Registry-backed relay authorization is evaluated only on the target owner node. */
   RelayAuthorization authorizeRelay(RelayAdmission request) {
-    if (daemonServer == null || environments == null) {
-      return new RelayAuthorization(null, null, AdmissionFailure.UNAUTHORIZED);
-    }
+
     Daemon target = grants.readyDaemon(request.environmentId());
     if (target == null) {
       return new RelayAuthorization(null, null, AdmissionFailure.TARGET_UNAVAILABLE);
@@ -120,11 +117,11 @@ final class RelayTarget {
       return new RelayAuthorization(null, null, AdmissionFailure.TARGET_CHANGED);
     }
     Environment targetEnvironment = environments.getById(request.environmentId());
-    var registryOwner = daemonServer.getIfAvailable();
-    if (targetEnvironment == null || registryOwner == null) {
+
+    if (targetEnvironment == null) {
       return new RelayAuthorization(null, null, AdmissionFailure.UNAUTHORIZED);
     }
-    DaemonGrantRegistry registry = registryOwner.grantRegistry();
+    DaemonGrantRegistry registry = daemonServer.grantRegistry();
     installRevocationHook(registry);
     var matching = findConnectionGrant(registry, target.instanceId(), request);
     if (matching.isEmpty()) {

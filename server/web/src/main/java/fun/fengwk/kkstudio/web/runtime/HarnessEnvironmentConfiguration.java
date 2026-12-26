@@ -104,7 +104,8 @@ public class HarnessEnvironmentConfiguration {
   }
 
   /**
-   * 会话事件的组合宿主：READY 唤醒可选的 HarnessWorkDispatcher 并触发退出对账；IDE 复核等待能力协商完成。
+   * 各监听器经执行、IDE 或技能通道依赖 Daemon 服务器，在会话事件到达时解析。READY 唤醒 HarnessWorkDispatcher 并触发退出对账；IDE
+   * 复核等待能力协商完成。
    *
    * <p>每个动作都立刻返回且各自隔离异常：会话状态推进会先完成，任何宿主回调失败都不得向调用方泄露。
    *
@@ -120,7 +121,7 @@ public class HarnessEnvironmentConfiguration {
       @Override
       public void onEnvironmentReady(EnvironmentId environmentId) {
         try {
-          dispatcherProvider.ifAvailable(HarnessWorkDispatcher::wake);
+          dispatcherProvider.getObject().wake();
         } catch (RuntimeException error) {
           log.warn(
               "environment session callback dispatcher.wake failed for {}: {}",
@@ -128,8 +129,7 @@ public class HarnessEnvironmentConfiguration {
               error.getClass().getSimpleName());
         }
         try {
-          remoteExitReconcilerProvider.ifAvailable(
-              reconciler -> reconciler.onEnvironmentReady(environmentId));
+          remoteExitReconcilerProvider.getObject().onEnvironmentReady(environmentId);
         } catch (RuntimeException error) {
           log.warn(
               "environment session callback remoteExitReconcile.onEnvironmentReady failed for {}: {}",
@@ -143,7 +143,7 @@ public class HarnessEnvironmentConfiguration {
           EnvironmentId environmentId, Set<String> capabilities) {
         if (capabilities.contains("file")) {
           try {
-            skills.ifAvailable(refresh -> refresh.online(environmentId));
+            skills.getObject().online(environmentId);
           } catch (RuntimeException error) {
             log.warn(
                 "Environment skill cleanup callback failed for {}: {}",
@@ -155,8 +155,7 @@ public class HarnessEnvironmentConfiguration {
           return;
         }
         try {
-          ideLeaseCoordinatorProvider.ifAvailable(
-              coordinator -> coordinator.onEnvironmentReady(environmentId));
+          ideLeaseCoordinatorProvider.getObject().onEnvironmentReady(environmentId);
         } catch (RuntimeException error) {
           log.warn(
               "environment session callback ideLease.capabilitiesApplied failed for {}: {}",

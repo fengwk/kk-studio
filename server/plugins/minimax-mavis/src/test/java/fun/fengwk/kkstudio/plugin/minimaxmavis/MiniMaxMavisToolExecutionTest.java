@@ -79,7 +79,7 @@ class MiniMaxMavisToolExecutionTest {
             credentials,
             client,
             new MiniMaxMavisCapabilityCache(client),
-            new MiniMaxMavisResourceAccess(null),
+            new MiniMaxMavisResourceAccess(new NoopGateway()),
             new Semaphore(8));
   }
 

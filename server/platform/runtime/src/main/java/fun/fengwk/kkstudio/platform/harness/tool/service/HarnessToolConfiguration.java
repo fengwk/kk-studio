@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.tool.service;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,19 +14,16 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 public class HarnessToolConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public ToolSettingsProvider toolSettingsProvider(SystemSettingsSnapshot systemSettingsSnapshot) {
     return new SystemSettingsToolSettingsProvider(systemSettingsSnapshot);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public BashSurfaceAnalyzer bashSurfaceAnalyzer() {
     return new BashSurfaceAnalyzer();
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public PermissionEvaluator permissionEvaluator(BashSurfaceAnalyzer bashSurfaceAnalyzer) {
     return new PermissionEvaluator(bashSurfaceAnalyzer);
   }

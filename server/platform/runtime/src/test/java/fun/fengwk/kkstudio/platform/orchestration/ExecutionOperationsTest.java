@@ -66,7 +66,7 @@ class ExecutionOperationsTest {
 
   @BeforeEach
   void setUp() {
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
+    when(runtimes.getObject()).thenReturn(runtime);
     lookup =
         new HarnessExecutionLookup(runtimes, access, agents, mock(HarnessPlacementQuery.class));
     operations =

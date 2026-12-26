@@ -53,21 +53,6 @@ class OpenCliAutoConfigurationTest {
   }
 
   @Test
-  void customOpenCliPluginOverridesDefault() {
-    OpenCliPlugin customPlugin = mock(OpenCliPlugin.class);
-
-    runner
-        .withBean(OpenCliPlugin.class, () -> customPlugin)
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context).hasSingleBean(Plugin.class);
-              assertEquals(customPlugin, context.getBean(Plugin.class));
-              assertThat(context).hasSingleBean(OpenCliPlugin.class);
-            });
-  }
-
-  @Test
   void unrelatedPluginDoesNotSuppressOpenCliInstallation() {
     runner
         .withBean("anotherPlugin", Plugin.class, () -> mock(Plugin.class))
@@ -80,7 +65,7 @@ class OpenCliAutoConfigurationTest {
   }
 
   @Test
-  void wiresCustomObjectMapperWhenPresent() {
+  void registersPluginAlongsideHostObjectMapper() {
     ObjectMapper customMapper = JsonMapper.builder().build();
 
     runner

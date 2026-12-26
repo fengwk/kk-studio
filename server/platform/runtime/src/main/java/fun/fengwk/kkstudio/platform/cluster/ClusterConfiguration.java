@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
@@ -20,7 +18,6 @@ import java.util.UUID;
 public class ClusterConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public JdbcClusterNodeRegistry clusterNodeRegistry(
       JdbcClient jdbcClient,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
@@ -30,9 +27,7 @@ public class ClusterConfiguration {
 
   /** 跨节点内部 HTTP 唯一共享客户端；所有调用都必须自行施加有界响应与总超时。 */
   @Bean(destroyMethod = "close")
-  @ConditionalOnMissingBean(name = "clusterInternalHttpClient")
-  public HttpClient clusterInternalHttpClient(
-      ClusterProperties properties, ObjectProvider<SslBundles> sslBundles) {
+  public HttpClient clusterInternalHttpClient(ClusterProperties properties, SslBundles sslBundles) {
     HttpClient.Builder builder =
         HttpClient.newBuilder()
             .proxy(HttpClient.Builder.NO_PROXY)
@@ -40,13 +35,12 @@ public class ClusterConfiguration {
             .followRedirects(HttpClient.Redirect.NEVER);
     String bundleName = properties.getSslBundle();
     if (bundleName != null && !bundleName.isBlank()) {
-      builder.sslContext(sslBundles.getObject().getBundle(bundleName).createSslContext());
+      builder.sslContext(sslBundles.getBundle(bundleName).createSslContext());
     }
     return builder.build();
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public ClusterInternalAuthentication clusterInternalAuthentication(
       ClusterProperties clusterProperties,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,

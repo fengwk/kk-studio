@@ -4,10 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,6 +43,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -363,25 +364,20 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
             runStateCodec,
             tx,
             blobAccess.access(),
-            materializers(),
+            materializer(),
             workStore,
             new CanvasFunctionRuntimeProperties(),
             scheduler);
 
-    private ObjectProvider<CanvasBlobResourceMaterializer> materializers() {
-      @SuppressWarnings("unchecked")
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-      when(materializers.getIfAvailable())
-          .thenReturn(
-              new CanvasBlobResourceMaterializer(
-                  mock(StorageUploadService.class),
-                  mock(StorageBlobManager.class),
-                  canvasStore,
-                  runRepository,
-                  pinRepository,
-                  resourceRepository,
-                  transactions));
-      return materializers;
+    private CanvasBlobResourceMaterializer materializer() {
+      return new CanvasBlobResourceMaterializer(
+          mock(StorageUploadService.class),
+          mock(StorageBlobManager.class),
+          canvasStore,
+          runRepository,
+          pinRepository,
+          resourceRepository,
+          transactions);
     }
 
     @Override
@@ -404,9 +400,9 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
             return false;
           }
         },
-        Optional.empty(),
-        Optional.empty(),
-        Optional.empty());
+        mock(PluginResourceGateway.class),
+        mock(PluginPromptTasks.class),
+        mock(PluginPromptResources.class));
   }
 
   private static RecordingAdapter adapterFor(List<RecordingAdapter> adapters, String configJson) {

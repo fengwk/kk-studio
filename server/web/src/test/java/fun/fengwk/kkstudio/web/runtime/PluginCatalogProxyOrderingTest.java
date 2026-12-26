@@ -29,6 +29,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -71,7 +74,12 @@ class PluginCatalogProxyOrderingTest {
             PluginRegistry.class, () -> new PluginRegistry(List.of(new ProbePlugin(observed))))
         .withBean(
             PluginContextFactory.class,
-            () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
+            () ->
+                new PluginContextFactory(
+                    credentialStore,
+                    mock(PluginResourceGateway.class),
+                    () -> mock(PluginPromptTasks.class),
+                    mock(PluginPromptResources.class)))
         .withBean(
             PluginConfigurationRepository.class,
             () -> PluginConfigurationFakes.repository(ProbePlugin.PLUGIN_ID))

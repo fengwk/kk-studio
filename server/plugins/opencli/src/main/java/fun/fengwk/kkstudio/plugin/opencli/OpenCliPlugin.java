@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
@@ -62,11 +61,10 @@ public final class OpenCliPlugin implements Plugin {
     CONFIGURATION_SCHEMA.requireDeclaredSecrets(AUTHENTICATION_SPEC);
   }
 
-  private final ObjectMapper mapper;
   private final PluginHttpClient httpClient;
 
-  public OpenCliPlugin(ObjectMapper mapper, PluginHttpClient httpClient) {
-    this.mapper = Objects.requireNonNull(mapper, "mapper");
+  public OpenCliPlugin(PluginHttpClient httpClient) {
+
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
   }
 
@@ -175,6 +173,6 @@ public final class OpenCliPlugin implements Plugin {
     Objects.requireNonNull(context, "context");
     String resolved = CONFIGURATION_SCHEMA.resolveValues(config.valuesJson());
     OpenCliSettings settings = OpenCliSettings.parse(resolved);
-    return OpenCliInstance.create(settings, mapper, httpClient, context);
+    return OpenCliInstance.create(settings, httpClient, context);
   }
 }

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.temp;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -19,10 +18,10 @@ import java.util.UUID;
 @Service
 public class TempUploadReceiptService {
   private final TempUploadReceiptRepository receipts;
-  private final ObjectProvider<TempScopeAccessChecker> access;
+  private final TempScopeAccessChecker access;
 
   public TempUploadReceiptService(
-      TempUploadReceiptRepository receipts, ObjectProvider<TempScopeAccessChecker> access) {
+      TempUploadReceiptRepository receipts, TempScopeAccessChecker access) {
     this.receipts = receipts;
     // The product composition root supplies TempScopeAccessChecker; registration and consumption do
     // not need it.
@@ -80,9 +79,7 @@ public class TempUploadReceiptService {
             .registration();
     Binding binding = receipt.binding();
     if (!binding.spaceId().equals(spaceId)
-        || !access
-            .getObject()
-            .canUseEnvironment(actorId, binding.environmentId(), binding.spaceId())) {
+        || !access.canUseEnvironment(actorId, binding.environmentId(), binding.spaceId())) {
       throw DomainException.forbidden(
           "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
     }

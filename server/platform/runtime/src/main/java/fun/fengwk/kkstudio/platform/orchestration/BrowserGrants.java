@@ -31,6 +31,7 @@ public final class BrowserGrants {
   private record Route(EnvironmentId environmentId, String instanceId) {}
 
   private final StudioAccountService accounts;
+  // Daemon 服务器通过执行操作和 RelayGrants 依赖浏览器授权。
   private final ObjectProvider<EnvironmentDaemonServer> server;
 
   public BrowserGrants(
@@ -75,15 +76,9 @@ public final class BrowserGrants {
       log.warn("Ignoring malformed browser grant revocation notification");
       return;
     }
-    var daemon = server.getIfAvailable();
-    if (daemon != null) {
-      var registry = daemon.grantRegistry();
-      revoke(
-          registry,
-          registry.entries(),
-          owner -> id.equals(owner.loginSessionId()),
-          new HashMap<>());
-    }
+    var registry = server.getObject().grantRegistry();
+    revoke(
+        registry, registry.entries(), owner -> id.equals(owner.loginSessionId()), new HashMap<>());
   }
 
   void reconcile(

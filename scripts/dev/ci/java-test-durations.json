@@ -636,7 +636,6 @@
   "fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresqlStorageSchemaTest": 5.027,
   "fun.fengwk.kkstudio.platform.harness.prompt.ChangeGateTest": 0.158,
   "fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptResourceBridgeTest": 0.176,
-  "fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskOriginResolverTest": 0.193,
   "fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskServiceTest": 1.142,
   "fun.fengwk.kkstudio.platform.harness.read.PlatformResourceContentReaderMediaTest": 0.097,
   "fun.fengwk.kkstudio.platform.harness.read.PlatformResourceContentReaderTest": 0.562,

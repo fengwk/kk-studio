@@ -54,7 +54,7 @@ public class SubagentTaskRunner implements SubagentRunner {
   @Override
   public SubagentTaskReceipt accept(SubagentTaskRequest request) {
     Objects.requireNonNull(request, "request");
-    HarnessRuntime runtime = requireRuntime();
+    HarnessRuntime runtime = runtimeProvider.get();
 
     var existing = runtime.findSubagentTask(request);
     if (existing.isPresent()) {
@@ -222,14 +222,6 @@ public class SubagentTaskRunner implements SubagentRunner {
       }
       throw missing;
     }
-  }
-
-  private HarnessRuntime requireRuntime() {
-    HarnessRuntime runtime = runtimeProvider.get();
-    if (runtime == null) {
-      throw reject("HarnessRuntime is not available");
-    }
-    return runtime;
   }
 
   private static String availableNames(List<AgentRuntime.SubagentRuntime> allowed) {

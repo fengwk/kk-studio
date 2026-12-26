@@ -95,13 +95,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
   private ComfyuiCanvasFunctionAdapter newAdapter(ComfyuiSettings settings) {
     return new ComfyuiCanvasFunctionAdapter(
-        settings,
-        settings.workflows().get(0),
-        comfy,
-        new H3MediaPreflight(),
-        new H3PromptRequestBuilder(),
-        promptTasks,
-        promptResources);
+        settings, settings.workflows().get(0), comfy, promptTasks, promptResources);
   }
 
   /** 从插件默认配置派生配置修订：只有 schema 默认值与显式覆盖，H3 预置工作流保持不变。 */

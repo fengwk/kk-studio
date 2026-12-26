@@ -23,7 +23,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -564,7 +563,7 @@ class SkillRelayTest {
             mock(EnvironmentRegistry.class),
             mock(EnvironmentRepository.class),
             mock(RelayGrants.class),
-            mock(ObjectProvider.class),
+            mock(EnvironmentDaemonServer.class),
             remoteTarget,
             remoteKeys,
             remoteBlobs,
@@ -594,8 +593,7 @@ class SkillRelayTest {
                 RelayTypes.encodePublicKey(rawPublic(daemonKeys))));
     var server = mock(EnvironmentDaemonServer.class);
     when(server.grantRegistry()).thenReturn(registry);
-    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(server);
+
     var keys = mock(StudioNoiseKeys.class);
     when(keys.publicKey()).thenReturn(rawPublic(studioKeys));
     when(keys.privateKey()).thenReturn(studioKeys.getPrivate());
@@ -605,7 +603,7 @@ class SkillRelayTest {
         environmentRegistry,
         environments,
         grants,
-        provider,
+        server,
         target,
         keys,
         blobs,

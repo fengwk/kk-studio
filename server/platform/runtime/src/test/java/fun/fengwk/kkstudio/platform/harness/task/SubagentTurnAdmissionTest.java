@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -38,10 +39,13 @@ class SubagentTurnAdmissionTest {
             .build();
     AgentRuntime runtime = new AgentRuntime(agent, ownerId, null, null, List.of(), null);
     when(reader.readCurrentAgent(agentId, ownerId)).thenReturn(runtime);
+    @SuppressWarnings("unchecked")
+    ObjectProvider<AgentRuntimeReader> readers = mock(ObjectProvider.class);
+    when(readers.getObject()).thenReturn(reader);
     SubagentTurnAdmission admission =
         new SubagentTurnAdmission(
             mock(HarnessTurnAuthorization.class),
-            reader,
+            readers,
             mock(TurnPreparation.class),
             transactions);
 

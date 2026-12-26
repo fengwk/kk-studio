@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -15,14 +14,12 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 public class PlatformReadConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public PlatformResourceReadGateway platformResourceReadGateway(
       PlatformResourceContentReader reader) {
     return new PlatformResourceReadGateway(reader);
   }
 
   @Bean
-  @ConditionalOnMissingBean
   public PlatformResourceContentReader platformResourceContentReader(
       SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,

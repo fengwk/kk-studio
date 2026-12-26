@@ -124,9 +124,6 @@ public final class NodeRelayWssAssertions {
         .thenReturn(CompletableFuture.completedFuture(null));
     var ownerServer = mock(EnvironmentDaemonServer.class);
     when(ownerServer.grantRegistry()).thenReturn(ownerRegistry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> ownerProvider = mock(ObjectProvider.class);
-    when(ownerProvider.getIfAvailable()).thenReturn(ownerServer);
 
     var targetEnvironment = new Environment();
     var environments = mock(EnvironmentRepository.class);
@@ -135,7 +132,7 @@ public final class NodeRelayWssAssertions {
     when(destinationGrants.readyDaemon(targetEnvironmentId)).thenReturn(targetDaemon);
     var relayConnections = new RelayConnections();
     var destination =
-        new RelayTarget(relayConnections, destinationGrants, null, ownerProvider, environments);
+        new RelayTarget(relayConnections, destinationGrants, null, ownerServer, environments);
     new NodeRelayIngress(owner, ownerRouteRegistry, destination);
 
     var mapper = JsonMapper.builder().build();
@@ -179,7 +176,7 @@ public final class NodeRelayWssAssertions {
     try (NodeRpc sourceRpc = new NodeRpc(origin, mapper);
         NodeRpc ownerRpc = new NodeRpc(owner, mapper)) {
       EnvironmentNodeRpcAssertions.registerDaemonGrantHandlers(
-          ownerRpc, ownerRouteRegistry, ownerProvider);
+          ownerRpc, ownerRouteRegistry, ownerServer);
 
       var relayGrants =
           new RelayGrants(
@@ -251,11 +248,9 @@ public final class NodeRelayWssAssertions {
     var registry = mock(DaemonGrantRegistry.class);
     var ownerServer = mock(EnvironmentDaemonServer.class);
     when(ownerServer.grantRegistry()).thenReturn(registry);
-    @SuppressWarnings("unchecked")
-    ObjectProvider<EnvironmentDaemonServer> ownerProvider = mock(ObjectProvider.class);
-    when(ownerProvider.getIfAvailable()).thenReturn(ownerServer);
+
     var environments = mock(EnvironmentRepository.class);
-    var destination = new RelayTarget(connections, grants, null, ownerProvider, environments);
+    var destination = new RelayTarget(connections, grants, null, ownerServer, environments);
     new NodeRelayIngress(owner, nodes, destination);
     var client = new RelayNodeClient(origin);
     var environment = new EnvironmentId(UUID.randomUUID());

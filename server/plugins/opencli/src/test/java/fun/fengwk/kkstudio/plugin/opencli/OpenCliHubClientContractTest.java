@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -121,8 +120,7 @@ class OpenCliHubClientContractTest {
               return jsonResponse(202, fixture);
             });
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubHttp);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
 
     Execution execution = client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
 
@@ -142,7 +140,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient legacyClient =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(request -> jsonResponse(200, legacy)));
     assertEquals("exec-1", legacyClient.getExecution("exec-1", 0).id());
@@ -229,7 +226,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient jsonClient =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request ->
@@ -244,7 +240,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient errorClient =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request ->
@@ -269,7 +264,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -406,7 +400,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient neverCalled =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             countedAccess,
             new StubHttpClient(
                 request -> {
@@ -434,7 +427,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient exactClient =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -467,7 +459,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient earlyEofClient =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -495,7 +486,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -515,7 +505,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient ioClient =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -531,7 +520,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient interrupted =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -560,7 +548,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient disabled =
         OpenCliHubClientTestFixture.client(
             disabledSettings,
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -572,7 +559,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -646,7 +632,6 @@ class OpenCliHubClientContractTest {
       var client =
           OpenCliHubClientTestFixture.client(
               hub(),
-              MAPPER,
               validCredentialAccess(DEFAULT_KEY),
               new StubHttpClient(
                   request -> {
@@ -693,7 +678,7 @@ class OpenCliHubClientContractTest {
             });
 
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(hub(), MAPPER, validCredentialAccess(apiKey), stubHttp);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(apiKey), stubHttp);
 
     client.execute(List.of("agent", "start"), 1000L);
     // 取消先查询 PENDING 再 POST，连同上传与下载覆盖全部五类端点。
@@ -743,8 +728,7 @@ class OpenCliHubClientContractTest {
               return jsonResponse(200, envelope(executionData("\"resources\":[]")));
             });
 
-    OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(hub(), MAPPER, rotatingAccess, stubHttp);
+    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), rotatingAccess, stubHttp);
 
     client.getExecution("exec-1", 0);
     client.getExecution("exec-2", 0);
@@ -775,8 +759,7 @@ class OpenCliHubClientContractTest {
               throw new AssertionError("must not send request when credential resolution fails");
             });
 
-    OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(hub(), MAPPER, noCredential, stubHttp);
+    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), noCredential, stubHttp);
 
     OpenCliHubException ex =
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
@@ -803,7 +786,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             refreshing,
             new StubHttpClient(
                 request -> {
@@ -843,19 +825,13 @@ class OpenCliHubClientContractTest {
     assertPayloadRejected("{\"apiKey\":\"abc\",\"instanceId\":\"" + "a".repeat(37) + "\"}");
   }
 
-  /** 宿主响应 mapper 的宽松选项不能改变秘密载荷的 JSON 文法。 */
   @Test
-  void credentialParsingDoesNotInheritPermissiveHostJson() {
-    ObjectMapper permissive =
-        JsonMapper.builder().enable(JsonReadFeature.ALLOW_SINGLE_QUOTES).build();
-    assertPayloadRejected("{'apiKey':'invalid-json-key'}", permissive);
+  void rejectsSingleQuotedCredentialJson() {
+    assertPayloadRejected("{'apiKey':'invalid-json-key'}");
   }
 
   private void assertPayloadRejected(String payloadJson) {
-    assertPayloadRejected(payloadJson, MAPPER);
-  }
 
-  private void assertPayloadRejected(String payloadJson, ObjectMapper mapper) {
     if (payloadJson == null) {
       PluginCredentialAccess nullAccess =
           new PluginCredentialAccess() {
@@ -873,7 +849,6 @@ class OpenCliHubClientContractTest {
       OpenCliHubClient client =
           OpenCliHubClientTestFixture.client(
               hub(),
-              MAPPER,
               nullAccess,
               new StubHttpClient(
                   request -> {
@@ -907,7 +882,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            mapper,
             badAccess,
             new StubHttpClient(
                 request -> {
@@ -952,7 +926,7 @@ class OpenCliHubClientContractTest {
     StubHttpClient stubHttp =
         new StubHttpClient(request -> response(statusCode, "text/plain", "unauthorized"));
 
-    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), MAPPER, access, stubHttp);
+    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), access, stubHttp);
 
     OpenCliHubException ex =
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
@@ -989,7 +963,7 @@ class OpenCliHubClientContractTest {
               return jsonResponse(200, envelope(executionData("\"resources\":[]")));
             });
 
-    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), MAPPER, access, stubHttp);
+    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), access, stubHttp);
     client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
     client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
 
@@ -1012,8 +986,7 @@ class OpenCliHubClientContractTest {
             });
 
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubHttp);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
     client.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
 
     assertEquals(1, bodies.size());
@@ -1041,7 +1014,7 @@ class OpenCliHubClientContractTest {
 
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, access, new StubHttpClient(request -> bodyResponse(401, body)));
+            hub(), access, new StubHttpClient(request -> bodyResponse(401, body)));
 
     Error error = assertThrows(Error.class, () -> client.getExecution("exec-1", 0));
 
@@ -1089,7 +1062,7 @@ class OpenCliHubClientContractTest {
           };
       OpenCliHubClient client =
           OpenCliHubClientTestFixture.client(
-              hub(), MAPPER, access, new StubHttpClient(request -> bodyResponse(401, body)));
+              hub(), access, new StubHttpClient(request -> bodyResponse(401, body)));
 
       Error error = assertThrows(Error.class, () -> client.getExecution("exec-1", 0));
 
@@ -1196,8 +1169,7 @@ class OpenCliHubClientContractTest {
       PluginHttpClient failing = mock(PluginHttpClient.class);
       doThrow(expected.getKey()).when(failing).send(any(HttpRequest.class), any(Duration.class));
       OpenCliHubClient client =
-          OpenCliHubClientTestFixture.client(
-              hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), failing);
+          OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), failing);
       OpenCliHubException error =
           assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
       assertEquals(expected.getValue(), error.kind());
@@ -1228,8 +1200,7 @@ class OpenCliHubClientContractTest {
               return jsonResponse(200, envelope(executionData("\"resources\":[]")));
             });
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubClient);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubClient);
 
     client.close();
     client.close();
@@ -1251,8 +1222,7 @@ class OpenCliHubClientContractTest {
         };
 
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubClient);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubClient);
 
     client.close();
 
@@ -1281,7 +1251,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             access,
             new StubHttpClient(
                 request -> jsonResponse(200, envelope(executionData("\"resources\":[]")))));
@@ -1345,8 +1314,7 @@ class OpenCliHubClientContractTest {
               return jsonResponse(200, envelope(executionData("\"resources\":[]")));
             });
 
-    OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(hub(), MAPPER, casAccess, stubHttp);
+    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), casAccess, stubHttp);
 
     // 请求 1 触发 401 并调用 rejectUsed(snapshot1)
     assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
@@ -1402,7 +1370,6 @@ class OpenCliHubClientContractTest {
       OpenCliHubClient client =
           OpenCliHubClientTestFixture.client(
               hub(),
-              MAPPER,
               access,
               new StubHttpClient(
                   request -> {
@@ -1439,8 +1406,7 @@ class OpenCliHubClientContractTest {
                         "Content-Type", "text/plain"),
                     new byte[0]));
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubHttp);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
     OpenCliHubException error =
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
     assertEquals("OpenCLI Hub HTTP 302", error.getMessage());
@@ -1454,8 +1420,7 @@ class OpenCliHubClientContractTest {
               throw new IOException("network disconnected during cancel");
             });
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubHttp);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
     assertDoesNotThrow(() -> client.cancelPendingBestEffort("exec-1"));
   }
 
@@ -1478,8 +1443,7 @@ class OpenCliHubClientContractTest {
     StubHttpClient stubHttp =
         new StubHttpClient(request -> response(401, "text/plain", "unauthorized"));
 
-    OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(hub(), MAPPER, failingAccess, stubHttp);
+    OpenCliHubClient client = OpenCliHubClientTestFixture.client(hub(), failingAccess, stubHttp);
     OpenCliHubException ex =
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
     assertEquals("OpenCLI Hub HTTP 401", ex.getMessage());
@@ -1503,7 +1467,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             throwingAccess,
             new StubHttpClient(
                 request -> {
@@ -1524,7 +1487,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             hub(),
-            MAPPER,
             validCredentialAccess(DEFAULT_KEY),
             new StubHttpClient(
                 request -> {
@@ -1575,8 +1537,7 @@ class OpenCliHubClientContractTest {
             });
 
     OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), stubHttp);
+        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
 
     // 1. 全标点文件名 fallback 为 resource.bin，含特殊字符被替换为 _
     OpenCliHubClient.UploadedResource res =
@@ -1592,7 +1553,7 @@ class OpenCliHubClientContractTest {
                     "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[]}}"));
     OpenCliHubClient failClient =
         OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), emptyItemsClient);
+            hub(), validCredentialAccess(DEFAULT_KEY), emptyItemsClient);
     OpenCliHubException ex1 =
         assertThrows(
             OpenCliHubException.class,
@@ -1609,7 +1570,7 @@ class OpenCliHubClientContractTest {
                     "{\"status\":201,\"code\":\"CREATED\",\"success\":true,\"data\":{\"items\":[{\"resourcePath\":\"/not-resources/a.png\"}]}}"));
     OpenCliHubClient badPathHubClient =
         OpenCliHubClientTestFixture.client(
-            hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), badPathClient);
+            hub(), validCredentialAccess(DEFAULT_KEY), badPathClient);
     assertThrows(
         OpenCliHubException.class,
         () ->
@@ -1732,7 +1693,7 @@ class OpenCliHubClientContractTest {
 
   private static OpenCliHubClient clientReturning(HttpResponse<InputStream> response) {
     return OpenCliHubClientTestFixture.client(
-        hub(), MAPPER, validCredentialAccess(DEFAULT_KEY), new StubHttpClient(request -> response));
+        hub(), validCredentialAccess(DEFAULT_KEY), new StubHttpClient(request -> response));
   }
 
   private static HttpResponse<InputStream> jsonResponse(int status, String body) {

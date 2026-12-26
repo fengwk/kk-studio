@@ -3,14 +3,12 @@ package fun.fengwk.kkstudio.plugin.opencli;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 
 import java.io.FilterInputStream;
@@ -45,19 +43,17 @@ public class OpenCliHubClient implements AutoCloseable {
       List.of("SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED");
 
   private final OpenCliSettings settings;
-  private final ObjectMapper mapper;
+
   private final OpenCliHubTransport transport;
   private final AtomicBoolean closed = new AtomicBoolean();
 
   OpenCliHubClient(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      PluginHttpClient httpClient) {
+      OpenCliSettings settings, PluginCredentialAccess credentials, PluginHttpClient httpClient) {
+
     this.settings = Objects.requireNonNull(settings, "settings");
-    this.mapper = PluginHttpSupport.strictJson(mapper);
+
     Objects.requireNonNull(httpClient, "httpClient");
-    this.transport = new OpenCliHubTransport(this.mapper, credentials, httpClient, settings);
+    this.transport = new OpenCliHubTransport(credentials, httpClient, settings);
   }
 
   @Override
@@ -142,7 +138,7 @@ public class OpenCliHubClient implements AutoCloseable {
 
   /** 执行请求体：只有已配置的私有身份才出现 {@code instanceId}，未配置时交给 Hub 自由路由。 */
   private ObjectNode executeBody(String instanceId, List<String> argv, long timeoutMillis) {
-    ObjectNode body = mapper.createObjectNode();
+    ObjectNode body = OpenCliHubTransport.MAPPER.createObjectNode();
     if (instanceId != null) {
       body.put("instanceId", instanceId);
     }
@@ -271,7 +267,7 @@ public class OpenCliHubClient implements AutoCloseable {
 
   private String writeJson(JsonNode value) {
     try {
-      return mapper.writeValueAsString(value);
+      return OpenCliHubTransport.MAPPER.writeValueAsString(value);
     } catch (JacksonException exception) {
       log.warn(
           "failed to encode OpenCLI Hub request type={}", exception.getClass().getSimpleName());

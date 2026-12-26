@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.ide.browser;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -9,7 +8,6 @@ import org.springframework.context.annotation.Configuration;
 public class IdeBrowserUseAccessConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
   public IdeBrowserUseAccess ideBrowserUseAccess(IdeBrowserUseClient client) {
     return new IdeBrowserUseAccess(client);
   }

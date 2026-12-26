@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -98,7 +97,7 @@ public class CanvasFunctionRunTransactions {
   private final Clock clock;
   private final SpaceAccess chatSpaceAccess;
   private final StudioUserLock users;
-  private final ObjectProvider<PluginPromptTasks> promptTasks;
+  private final PluginPromptTasks promptTasks;
 
   public CanvasFunctionRunTransactions(
       PostgresqlCanvasStore canvasStore,
@@ -113,7 +112,7 @@ public class CanvasFunctionRunTransactions {
       Clock clock,
       SpaceAccess chatSpaceAccess,
       StudioUserLock users,
-      ObjectProvider<PluginPromptTasks> promptTasks) {
+      PluginPromptTasks promptTasks) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
     this.refRepository = Objects.requireNonNull(refRepository, "refRepository");
@@ -805,10 +804,7 @@ public class CanvasFunctionRunTransactions {
   }
 
   private void stopLinkedPromptTask(CanvasFunctionRun current) {
-    PluginPromptTasks tasks = promptTasks.getIfAvailable();
-    if (tasks != null) {
-      tasks.stop(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
-    }
+    promptTasks.stop(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
   }
 
   private CanvasFunctionRun stopRevokedRun(

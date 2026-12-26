@@ -4,12 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
@@ -68,9 +66,8 @@ class CanvasFunctionPhasesIntegrationTest extends CanvasFunctionRuntimeTestSuppo
 
     CanvasFunctionRuntimeConfiguration configuration = new CanvasFunctionRuntimeConfiguration();
     CanvasFunctionRuntimeProperties properties = new CanvasFunctionRuntimeProperties();
-    @SuppressWarnings("unchecked")
-    ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-    when(materializers.getIfAvailable()).thenReturn(mock(CanvasBlobResourceMaterializer.class));
+    CanvasBlobResourceMaterializer materializer = mock(CanvasBlobResourceMaterializer.class);
+
     heartbeatScheduler = configuration.canvasFunctionHeartbeatScheduler(properties);
     worker =
         new CanvasFunctionWorker(
@@ -79,7 +76,7 @@ class CanvasFunctionPhasesIntegrationTest extends CanvasFunctionRuntimeTestSuppo
             codec,
             runtimeTransactions,
             blobAccess.access(),
-            materializers,
+            materializer,
             workStore,
             properties,
             heartbeatScheduler);

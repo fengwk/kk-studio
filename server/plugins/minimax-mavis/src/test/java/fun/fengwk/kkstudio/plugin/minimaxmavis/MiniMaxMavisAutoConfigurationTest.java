@@ -63,9 +63,9 @@ class MiniMaxMavisAutoConfigurationTest {
             });
   }
 
-  /** 其它插件已经注册不能抑制 Mavis 安装，条件退让仅针对本插件的具体类型。 */
+  /** Mavis 与其他插件共同注册。 */
   @Test
-  void anotherPluginDoesNotSuppressTheMavisDefinition() {
+  void registersMavisAlongsideAnotherPlugin() {
     PluginHttpClient pluginHttpClient = mock(PluginHttpClient.class);
     Plugin anotherPlugin = mock(Plugin.class);
     baseRunner
