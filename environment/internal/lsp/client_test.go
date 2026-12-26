@@ -229,18 +229,21 @@ func (p *fakeProcess) serve() {
 			default:
 			}
 		}
-		if req.Method == "exit" && p.exitBlocks {
+		if req.Method == "exit" {
 			if p.exitSeen != nil {
 				select {
 				case p.exitSeen <- struct{}{}:
 				default:
 				}
 			}
-			if p.allowProcessExit != nil {
+			if p.exitBlocks {
+				if p.allowProcessExit == nil {
+					continue
+				}
 				<-p.allowProcessExit
-				p.exitOnce.Do(func() { p.done <- native.ProcessExit{Code: intPointer(0)} })
-				return
 			}
+			p.exitOnce.Do(func() { p.done <- native.ProcessExit{Code: intPointer(0)} })
+			return
 		}
 		if req.Method == p.oversizedMethod {
 			_, _ = fmt.Fprintf(p.stdoutW, "Content-Length: %d\r\n\r\n", maxMessageBytes+1)
