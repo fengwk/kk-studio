@@ -184,7 +184,7 @@
                 <artifactId>maven-jar-plugin</artifactId>
                 <version>3.4.2</version>
                 <executions>
-                    <!-- Spring/PostgreSQL 测试基座供上层应用模块（Canvas、Project）的集成测试复用。 -->
+                    <!-- Spring/PostgreSQL 测试基座供上层应用的集成测试复用。 -->
                     <execution>
                         <id>platform-test-support</id>
                         <goals>

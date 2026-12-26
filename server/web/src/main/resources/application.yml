@@ -96,17 +96,6 @@ kk-studio:
       # 进程级执行容量；不进入 SystemSettings/DTO/frontend。
       model: ${KK_STUDIO_MODEL_MAX_CONCURRENCY:16}
       tool: ${KK_STUDIO_TOOL_MAX_CONCURRENCY:64}
-  canvas:
-    function:
-      runtime:
-        worker-concurrency: ${KK_STUDIO_CANVAS_FUNCTION_WORKER_CONCURRENCY:2}
-        max-dispatch-tasks: ${KK_STUDIO_CANVAS_FUNCTION_MAX_DISPATCH_TASKS:2}
-        lease-duration-millis: ${KK_STUDIO_CANVAS_FUNCTION_LEASE_DURATION_MILLIS:30000}
-        heartbeat-interval-millis: ${KK_STUDIO_CANVAS_FUNCTION_HEARTBEAT_INTERVAL_MILLIS:10000}
-        poll-interval-millis: ${KK_STUDIO_CANVAS_FUNCTION_POLL_INTERVAL_MILLIS:1000}
-        rejection-delay-millis: ${KK_STUDIO_CANVAS_FUNCTION_REJECTION_DELAY_MILLIS:1000}
-        # 读取冻结原件的总预算（S3 握手 + 响应体消费），打开时冻结。
-        blob-read-budget-millis: ${KK_STUDIO_CANVAS_FUNCTION_BLOB_READ_BUDGET_MILLIS:300000}
   plugins:
     refresh:
       poll-delay: ${KK_STUDIO_PLUGINS_REFRESH_POLL_DELAY:1h}

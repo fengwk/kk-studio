@@ -24,10 +24,6 @@
             <artifactId>kk-studio-work</artifactId>
         </dependency>
         <dependency>
-            <groupId>fun.fengwk.kk-studio</groupId>
-            <artifactId>kk-studio-canvas-runtime</artifactId>
-        </dependency>
-        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
@@ -132,7 +128,6 @@
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceForks</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection</include>
-                                        <include>fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceInspect</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceRevocations</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules</include>

@@ -1,6 +1,6 @@
 # kk-studio
 
-KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览器里一起查看对话和画布，让 Agent 在指定机器上读写文件、运行命令，并在托管 IDE 里核对改动。
+KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览器里一起查看对话，让 Agent 在指定机器上读写文件、运行命令，并在托管 IDE 里核对改动。
 
 想先试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。想了解一次请求如何执行、断线后如何恢复，从[系统设计](docs/system-design.md)开始。
 
@@ -10,11 +10,10 @@ KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览
 
 | 能力 | 用途 |
 | --- | --- |
-| 协作空间（ChatSpace） | 成员共用会话和画布，可以从历史对话另开分支、设置定时任务，也能共享个人 Agent 和执行环境 |
+| 协作空间（ChatSpace） | 成员共用会话，可以从历史对话另开分支、设置定时任务，也能共享个人 Agent 和执行环境 |
 | 模型目录 | 设置模型服务商（Provider）、模型 ID、上下文限制、能力、变体和价格。模型组可在请求失败时按规则切换模型 |
 | Agent | 内置 Agent 由 Server 调用模型，可配置提示词、工具、技能和子代理；本地 Agent 使用执行环境上的原生程序 |
 | 执行环境（Environment） | 通过守护进程（Daemon）在指定机器上读写和搜索文件、执行命令、使用语言服务和托管 IDE |
-| 画布（Canvas） | 通过节点组织文本与媒体，运行插件函数裁剪图片、生成内容或调用 ComfyUI 工作流 |
 
 当前内置模型协议包括 OpenAI Chat Completions、OpenAI Responses、Anthropic
 Messages 和 Google Gemini。
@@ -27,7 +26,7 @@ Messages 和 Google Gemini。
 | 修改源码 | [`scripts/dev/app.sh`](scripts/dev/app.sh) | Backend + Vite 开发；需要 JDK 21、Maven、Node/npm、curl、jq、lsof 和已配置的数据服务 |
 | 部署到服务器 | [部署与运行](docs/operations/deployment.md) | Fat JAR、容器、多节点、外部 PostgreSQL/S3 与反向代理 |
 
-**启动 Studio 和创建对话会话是两步。** Compose 启动服务但不安装执行环境。新建会话需要可用的 Agent、已就绪的执行环境（Environment）和该机器上已有的绝对工作目录，即使只发送文字也一样。空间里已有共享环境时，无需自己安装 Daemon。创建画布不要求绑定环境。
+**启动 Studio 和创建对话会话是两步。** Compose 启动服务但不安装执行环境。新建会话需要可用的 Agent、已就绪的执行环境（Environment）和该机器上已有的绝对工作目录，即使只发送文字也一样。空间里已有共享环境时，无需自己安装 Daemon。
 
 ## 快速开始
 
@@ -130,7 +129,6 @@ node scripts/dev/verify/repository/check-sensitive-data.mjs
 | [部署与运行](docs/operations/deployment.md) | Fat JAR、镜像、部署拓扑和运行配置 |
 | [开发者手册](docs/dev/README.md) | 开发环境、编码约定、架构规则、测试 CI 与文档维护规范 |
 | [系统设计](docs/system-design.md) | 三端协作、一次请求的执行过程、状态保存与中断恢复 |
-| [Canvas](docs/server/canvas/README.md) | 资源编辑与 Function 运行 |
 | [文档入口](docs/README.md) | 顶层架构、开发与运维文档入口 |
 
 ## 安全与许可证

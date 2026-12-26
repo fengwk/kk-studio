@@ -13,7 +13,6 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
@@ -39,8 +38,7 @@ class TsContractArtifactTest {
   private static final List<String> CONTRACT_PACKAGES = List.of("fun.fengwk.kkstudio");
 
   /** 嵌在错误响应 {@code errors} 上下文里、无法从处理方法签名发现的结构化载荷。 */
-  private static final List<Class<?>> ERROR_PAYLOAD_TYPES =
-      List.of(CanvasConflictDTO.class, SkillRemovalDTO.class);
+  private static final List<Class<?>> ERROR_PAYLOAD_TYPES = List.of(SkillRemovalDTO.class);
 
   private static final boolean UPDATE = Boolean.getBoolean("kkstudio.contract.generation.update");
 

@@ -14,10 +14,9 @@ block-beta
   L5["L5 · Web 接入与装配（web）"]:::info
 
   block:l4["L4 · 产品应用与插件"]
-    columns 4
+    columns 3
     CS["chat-space"]
     IDE["ide"]
-    Canvas["canvas"]
     Plugins["plugins"]
   end
 
@@ -59,12 +58,11 @@ block-beta
 
 ## L4 · 产品应用与插件
 
-- **ChatSpace**（[`server/apps/chat-space`](../../server/apps/chat-space/pom.xml) · [成员、共享与目录](chat-space/README.md)）：决定会话和画布放在哪里、哪些成员能借用个人资产，也负责按排期发起回合。
-- **Canvas**（[`server/apps/canvas`](../../server/apps/canvas/pom.xml) · [画布编辑与函数运行](canvas/README.md)）：维护画布内容与版本，保留函数运行需要的资源，处理外部任务结果不明的情况。
+- **ChatSpace**（[`server/apps/chat-space`](../../server/apps/chat-space/pom.xml) · [成员、共享与目录](chat-space/README.md)）：管理会话目录，决定哪些成员能借用个人资产，也负责按排期发起回合。
 - **IDE**（[`server/apps/ide`](../../server/apps/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
-- **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具，或向画布提供函数。发行包包含哪些插件由 Web 模块的运行时依赖决定。
+- **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具。发行包包含哪些插件由 Web 模块的运行时依赖决定。
 
-产品之间只有 ChatSpace 直接依赖 Canvas 运行时；插件只通过公开的 `canvas-spi` 契约贡献画布函数，不依赖 Platform Runtime 或 Harness Runtime。例如，删除画布时，ChatSpace 管目录项，Canvas 检查能否删除并释放画布资源。两者在同一事务中完成，避免只删掉一边。
+插件通过 Plugin API 接入，不依赖 Platform Runtime 或 Harness Runtime。
 
 ## L3 · Platform 平台服务
 

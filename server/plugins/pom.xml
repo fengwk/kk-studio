@@ -16,8 +16,6 @@
     <modules>
         <module>minimax-mavis</module>
         <module>opencli</module>
-        <module>media</module>
-        <module>comfyui</module>
     </modules>
 
     <dependencies>

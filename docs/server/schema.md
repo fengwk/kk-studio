@@ -2,7 +2,7 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线不会更新已初始化的库**。已有部署要先备份，按部署计划迁移或重建，仅修改 Flyway 校验和不会改变表结构。
 
-55 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+48 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
 ```mermaid
 ---
@@ -11,11 +11,7 @@ title: 写入归属
 block-beta
   columns 1
 
-  block:apps["Server L4 · 产品应用（15 表）"]
-    columns 2
-    CS["ChatSpace（8）<br>chat_space*"]:::info
-    CV["Canvas（7）<br>canvas_*"]:::info
-  end
+  CS["Server L4 · ChatSpace（8 表）：chat_space*"]:::info
 
   block:plat["Server L3 · Platform Runtime（39 表）"]
     columns 1
@@ -44,8 +40,7 @@ block-beta
 
 | 分区 | 表清单 |
 | --- | --- |
-| **ChatSpace（8）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_item`、`chat_space_schedule`、`chat_space_schedule_run` |
-| **Canvas（7）** | `canvas_document`、`canvas_group`、`canvas_node`、`canvas_resource`、`canvas_function_run`、`canvas_function_resource_pin`、`canvas_command_dedup` |
+| **ChatSpace（8）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_run` |
 | **Platform 的 Harness 适配（11）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
@@ -68,12 +63,12 @@ block-beta
 
 全库表结构遵守以下约定。[`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查外键方向、无外键说明、`on delete` 声明、时间列及其维护、注释和字段文档；命名与冗余由评审保证。
 
-1. **外键沿模块依赖方向**：每张表只有一个写入模块。外键只能指向本模块或其 Maven 依赖模块拥有的表：Work 只引用 Work；Platform Runtime 引用 Platform Runtime 与 Work；Canvas 引用 Platform Runtime、Work 与 Canvas；ChatSpace 引用以上全部和自身。下层表记录上层实体时只保存 ID，例如 Platform Runtime 与 Canvas 表中的 `space_id`。
+1. **外键沿模块依赖方向**：每张表只有一个写入模块。外键只能指向本模块或其 Maven 依赖模块拥有的表：Work 只引用 Work；Platform Runtime 引用 Platform Runtime 与 Work；ChatSpace 可以引用自身、Platform Runtime 和 Work。下层表记录上层实体时只保存 ID，例如 Platform Runtime 表中的 `space_id`。
 2. **引用列与无外键说明**：引用列命名为 `[<角色>_]<实体>_id`，指向允许引用的表时必须建外键。不建外键的 `_id` 列，注释以「无外键：」开头并写明原因。只有以下几类可以不建外键：不在 PostgreSQL 中的身份（Daemon 实例、原生会话、类路径插件、上游模型、没有独立表的请求或回合、预分配的 Blob）；方向规则禁止的引用；多态目标；由租约联查校验的租约持有节点；有意比目标保留更久的历史身份。
 3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不另行删除它们；`set null` 只用于有意保留的历史行，例如排期运行记录的产出分支；`no action` 只用于需要语句末检查的场景，即一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。同一关系只有一条删除路径：数据库级联或应用删除，二者不并存。
 4. **时间列**：每张表都有 `created_at timestamptz(3) not null default current_timestamp`，插入通常依赖默认值，台账等需要固定时刻的写入显式提供。原地更新（UPDATE 或 upsert）的表有同样定义的 `updated_at`，每条生产 UPDATE 都维护它；只插入的表没有 `updated_at`。业务判断使用语义时间列，不读取 `updated_at`；列表按最近更新排序除外。
 5. **命名**：同一含义在全库使用同一列名（见[命名词典](#命名词典)），列名不重复所在表名，`_id` 后缀只用于身份。JSON 一律使用 `jsonb`，列名不带 `_json` 后缀；摘要一律为 `char(64)` 小写十六进制并带格式检查。
-6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、放置主键 `chat_space_item.id`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。父表行会被生产代码物理删除的外键必须有以该外键列开头的索引；可空列用 `where <列> is not null` 的部分索引，`studio_user` 只停用不删除，指向它的外键不要求；由查询 `pg_constraint` / `pg_index` 的测试保证，不维护手写清单。
+6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。父表行会被生产代码物理删除的外键必须有以该外键列开头的索引；可空列用 `where <列> is not null` 的部分索引，`studio_user` 只停用不删除，指向它的外键不要求；由查询 `pg_constraint` / `pg_index` 的测试保证，不维护手写清单。
 7. **注释与字段文档**：每张表和每一列都有中文注释。各模块字段表的「类型」与 SQL 类型一致，「说明」与列注释逐字一致。
 
 ### 命名词典
@@ -86,7 +81,6 @@ block-beta
 | 集群节点（App 实例） | `cluster_node.id`；引用列 `cluster_node_id` |
 | Daemon 进程实例 | `daemon_instance_id`、`<角色>_daemon_instance_id` |
 | 协作空间（`chat_space.id`） | `space_id` |
-| 画布、画布节点 | `canvas_id`；`node_id`、`<角色>_node_id` |
 | 空间分组 | `group_id`、`parent_group_id` |
 | Blob、临时上传 | `blob_id`、`<角色>_blob_id`；`temp_upload_id` |
 | 模型、Provider、Agent | `<角色>_model_id`、`provider_id`、`agent_id`、`subagent_id`；上游模型标识 `upstream_model_id` |
@@ -110,14 +104,14 @@ block-beta
 1. **主键与时钟**：多数实体用应用生成的 UUID，关系表常用复合主键；`system_setting` 固定为 `id = 1`。租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
 2. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。Agent 使用 `(owner_user_id, environment_id, name_key) nulls not distinct where deleted_at is null` 唯一索引：同一环境内名称唯一，不同环境允许同名；内置 Agent 的空环境视为同一分组，允许与本地 Agent 同名。
 3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。`durable_work.required_environment_id` 不建外键，仍有 Work 要求该环境时直接软删。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
-4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。需要跨多态列保证全局唯一放置的表通过生成列 `coalesce(...)` 作主键。
+4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。`chat_space_session` 以 `session_id` 为主键，每个会话只能放在一个空间的一个位置。
 5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 
 ## 命令与历史约束
 
 `harness_thread_command.payload` 仅在 `applied_entry_id` 为空时保留。已应用的命令指向历史条目，已取消的命令保留正文；`applied_entry_id` 与 `cancelled_at` 由 CHECK 约束互斥。通知正文不含 `message`：`JOB_RESULT` 必须携带 `job` 对象；`TASK_BUDGET` 只携带 `used` 和 `budget` 两个整数，不含 `job`。
 
-`harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程检索未冻结结果使用仅覆盖这些记录的部分索引，按子线程检索使用完整索引。CHECK 约束要求 `final_answer_entry_id` 仅随 `terminal_entry_id` 出现，`delivery_command_sequence` 还要求 `parent_thread_id` 非空。Join 不保存请求指纹；`harness_thread.request_hash` 仅 `USER` Thread 非空。
+`harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程检索未冻结结果使用仅覆盖这些记录的部分索引，按子线程检索使用完整索引。每条 Join 都有父线程，`final_answer_entry_id` 和 `delivery_command_sequence` 仅随 `terminal_entry_id` 出现。Join 不保存请求指纹；`harness_thread.request_hash` 仅 `USER` Thread 非空。
 
 本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希，Runtime 类型只在准备结果中保存一份。
 
@@ -134,9 +128,8 @@ block-beta
 | `disposable` | [`R__disposable_admin_seed.sql`](../../server/schema/src/main/resources/db/seed/disposable/R__disposable_admin_seed.sql)：预置公开本地测试账号 `kkstudio` / `kkstudio` |
 | `e2e` | [`R__e2e_seed.sql`](../../server/schema/src/main/resources/db/seed/e2e/R__e2e_seed.sql)：预置测试账号的 Provider、Model、BuiltinAgent、测试 Environment 与工具审批覆盖（可与 `disposable` 联用） |
 | `fixture` | [`R__fixture_seed.sql`](../../server/schema/src/main/resources/db/seed/fixture/R__fixture_seed.sql)：供集成测试加载离线 stub Provider、Model 与 Agent |
-| `canvas-test` | [`R__canvas_test_seed.sql`](../../server/schema/src/main/resources/db/seed/canvas-test/R__canvas_test_seed.sql)：缩短 Canvas 测试栈上传超时（需账号时联用 `disposable`） |
 
-这些初始化脚本不预置协作空间。账号和目录数据用稳定 UUID 重复写入，`canvas-test` 只更新 `id = 1` 的系统设置。[`FreshInstallSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/FreshInstallSchemaContractTest.java) 在隔离 PostgreSQL 17 中校验 `V1__schema.sql` 的完整表清单、注释、约束与关键部分索引；[`PricingSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/PricingSchemaContractTest.java) 在各自空库中验证四类 Seed 的执行。
+这些初始化脚本不预置协作空间。账号和目录数据用稳定 UUID 重复写入。[`FreshInstallSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/FreshInstallSchemaContractTest.java) 在隔离 PostgreSQL 17 中校验 `V1__schema.sql` 的完整表清单、注释、约束与关键部分索引；[`PricingSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/PricingSchemaContractTest.java) 在各自空库中验证三类 Seed 的执行。
 
 ---
 

@@ -7,7 +7,7 @@
 | 任务 | 阅读入口 |
 | --- | --- |
 | 在本机启动并完成第一次对话 | [项目 README](../README.md) |
-| 查看工作台布局、对话、画布和 IDE 的交互设计 | [Client Web](client/web/README.md) |
+| 查看工作台布局、对话和 IDE 的交互设计 | [Client Web](client/web/README.md) |
 | 查空间权限、Agent 执行、任务调度或插件 | [Server](server/README.md) |
 | 了解宿主机上的命令执行与原生 Agent 管理 | [Environment](environment/README.md) |
 | 接入一台机器或排查离线问题 | [Environment Daemon 安装与运行](operations/environment-daemon.md) |

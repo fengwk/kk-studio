@@ -15,7 +15,6 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>canvas</module>
         <module>ide</module>
         <module>chat-space</module>
     </modules>

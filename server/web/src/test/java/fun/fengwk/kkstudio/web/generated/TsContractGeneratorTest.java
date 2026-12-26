@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.canvas.dto.CanvasConflictDTO;
-import fun.fengwk.kkstudio.canvas.dto.CanvasSnapshotDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.generated.fixture.FixtureDTO;
 
@@ -52,8 +52,8 @@ class TsContractGeneratorTest {
       throw new UnsupportedOperationException();
     }
 
-    @GetMapping("/canvas")
-    CanvasSnapshotDTO canvas() {
+    @GetMapping("/schedule")
+    ChatSpaceScheduleDTO schedule() {
       throw new UnsupportedOperationException();
     }
   }
@@ -159,18 +159,20 @@ class TsContractGeneratorTest {
     String generated =
         new TsContractGenerator(
                 StrictHttpJsonMapperTestSupport.get(),
-                List.of(FIXTURE_PACKAGE, "fun.fengwk.kkstudio.canvas"),
+                List.of(
+                    FIXTURE_PACKAGE,
+                    "fun.fengwk.kkstudio.chatspace",
+                    "fun.fengwk.kkstudio.platform.catalog.skill.dto"),
                 List.of(ContractController.class),
-                List.of(CanvasConflictDTO.class))
+                List.of(SkillRemovalDTO.class))
             .generate();
 
     assertTrue(generated.contains("export interface FixtureView"));
-    assertTrue(generated.contains("export interface CanvasSnapshotDTO"));
-    assertTrue(generated.contains("export interface CanvasDocumentDTO"));
-    assertTrue(generated.contains("export type CanvasConflictDTO"));
-    // 读模型里的固定取值来自 canvas 根的领域枚举，跨包嵌套字段同样要生成。
-    assertTrue(generated.contains("export type CanvasConflictTarget"));
-    assertTrue(generated.contains("export type CanvasFunctionRunStatus"));
+    assertTrue(generated.contains("export interface ChatSpaceScheduleDTO"));
+    assertTrue(generated.contains("export interface ChatSpaceScheduleTargetDTO"));
+    assertTrue(generated.contains("export type ChatSpaceScheduleTargetType"));
+    assertTrue(generated.contains("export interface SkillRemovalDTO"));
+    assertTrue(generated.contains("export interface SkillAgentDTO"));
   }
 
   /** 测试意图：未标 Nullable 必填非空；ALWAYS 可空必出现；其余可空可缺省；Long 写成字符串，Instant 写成 epoch 毫秒。 */
