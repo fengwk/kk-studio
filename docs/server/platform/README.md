@@ -60,7 +60,7 @@ Harness 决定对话分支（Thread）下一步应做什么。平台把命令和
 - [账号、系统设置与配置同步](l2-identity-settings.md)：登录决定操作者身份，部署设置限制网络访问和资源使用。导入和导出配置时，个人资产和管理员设置分开处理。
 - [个人能力目录](l2-catalog.md)：Agent 由个人维护。Builtin Agent 由 Server 调用模型，Local Agent 由执行环境（Environment）上的原生程序运行。
 - [受管环境](l2-environment.md)：环境卡片标识目标宿主，连接租约指向当前连接它的 Server 节点。独立模块 [`daemon-server`](../../../server/platform/daemon-server/pom.xml) 处理 Daemon 协议与连接会话。
-- [对象存储](l2-storage.md)：正式文件按内容去重，访问时仍要核对持有关系。宿主临时文件先登记回执，归档才写入对象存储。
+- [对象存储](l2-storage.md)：正式文件按内容复用仍有引用的对象，引用数降到零的对象进入清理流程。访问时仍要核对持有关系。宿主临时文件先登记回执，归档才写入对象存储。
 - 宿主临时上传回执与归档元数据由 `platform.temp` 独立维护，供编排与 Harness 通过公开接口登记和消费。
 - [插件宿主](l2-plugin-host.md)：通过独立的 [`plugin-api`](../../../server/platform/plugin-api/pom.xml) 接入构建期插件，按用户隔离配置、凭据和实例。
 
