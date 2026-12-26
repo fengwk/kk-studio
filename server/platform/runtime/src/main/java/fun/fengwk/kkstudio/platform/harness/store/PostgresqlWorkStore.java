@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import lombok.extern.slf4j.Slf4j;
+
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -12,6 +14,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentWorkRoutes;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 import fun.fengwk.kkstudio.work.DurableWork;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
+import fun.fengwk.kkstudio.work.ServiceableEnvironments;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.time.Duration;
@@ -28,7 +31,10 @@ import java.util.UUID;
  * <p>每种 target type 一个 Store 实例，共享本事务的连接与数据库时间。claim 仍要求本事务尚未持有 Work 行锁；request / delete 仍要求 owning
  * Thread 已锁定。
  */
+@Slf4j
 final class PostgresqlWorkStore implements WorkStore {
+
+  private static final int MAX_ORPHAN_CLEANUPS_PER_CLAIM = 64;
 
   private final PostgresqlHarnessTransaction tx;
   private final PostgresqlDurableWorkJdbc jdbc;
@@ -135,7 +141,8 @@ final class PostgresqlWorkStore implements WorkStore {
   /**
    * Work claim-only：由中央 Store 以 {@code FOR UPDATE SKIP LOCKED} 与 READY owner 路由围栏选取单条候选并签发租约。
    *
-   * <p>本方法额外校验目标业务行存在，并登记 Work 锁与环境等待失效。路由围栏、行锁跳过与 lease token 围栏仍分属不同层次。
+   * <p>本方法在同一持锁事务内核实目标业务主键存在：若业务目标确不存在（孤立 Work），直接安全删除该孤立行并记告警日志，继续尝试认领下一条，避免单条孤立行毒化整条队列；
+   * 任何数据库故障原样向上抛出回滚，绝不将查询失败或不可路由行误判为孤立行。
    */
   @Override
   public Optional<ClaimedWork> claimNext(
@@ -144,22 +151,37 @@ final class PostgresqlWorkStore implements WorkStore {
     Objects.requireNonNull(targetType, "targetType");
     MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
     tx.requireCanClaimWork();
-    Optional<WorkClaim> claimed =
-        store(targetType)
-            .claimNext(leaseToken, leaseDuration, new EnvironmentWorkRoutes(jdbc, nodeInstanceId));
-    if (claimed.isEmpty()) {
-      return Optional.empty();
+    DurableWorkStore workStore = store(targetType);
+    ServiceableEnvironments routes = cachedRoutes(nodeInstanceId);
+    for (int cleaned = 0; ; ) {
+      Optional<WorkClaim> claimed = workStore.claimNext(leaseToken, leaseDuration, routes);
+      if (claimed.isEmpty()) {
+        return Optional.empty();
+      }
+      WorkClaim claim = claimed.get();
+      WorkTarget target = new WorkTarget(targetType, claim.targetId());
+      if (!targetExists(target)) {
+        workStore.delete(claim.targetId());
+        log.warn(
+            "Deleted orphaned durable_work row while claiming: targetType={}, targetId={}, requiredEnvironmentId={}",
+            targetType,
+            claim.targetId(),
+            claim.requiredEnvironmentId());
+        cleaned++;
+        if (cleaned >= MAX_ORPHAN_CLEANUPS_PER_CLAIM) {
+          tx.notifyChannel(DurableWorkStore.CHANNEL, targetType.value());
+          return Optional.empty();
+        }
+        continue;
+      }
+      tx.recordWorkLock(target);
+      tx.notifyWorkChanged(
+          target,
+          claim.requiredEnvironmentId() == null
+              ? null
+              : EnvironmentId.of(claim.requiredEnvironmentId()));
+      return Optional.of(toClaimedWork(target, claim));
     }
-    WorkClaim claim = claimed.get();
-    WorkTarget target = new WorkTarget(targetType, claim.targetId());
-    requireTargetExists(target);
-    tx.recordWorkLock(target);
-    tx.notifyWorkChanged(
-        target,
-        claim.requiredEnvironmentId() == null
-            ? null
-            : EnvironmentId.of(claim.requiredEnvironmentId()));
-    return Optional.of(toClaimedWork(target, claim));
   }
 
   /**
@@ -263,23 +285,35 @@ final class PostgresqlWorkStore implements WorkStore {
     tx.requireLocked(LockKey.thread(threadId));
   }
 
-  private void requireTargetExists(WorkTarget target) {
-    boolean exists;
+  private ServiceableEnvironments cachedRoutes(UUID nodeInstanceId) {
+    EnvironmentWorkRoutes delegate = new EnvironmentWorkRoutes(jdbc, nodeInstanceId);
+    return new ServiceableEnvironments() {
+      private UUID[] cached;
+
+      @Override
+      public UUID[] find() {
+        if (cached == null) {
+          cached = delegate.find();
+        }
+        return cached;
+      }
+    };
+  }
+
+  private boolean targetExists(WorkTarget target) {
     if (WorkTargetType.THREAD.equals(target.type())) {
-      exists =
-          tx.queryExists("select exists (select 1 from harness_thread where id = ?)", target.id());
-    } else if (WorkTargetType.TOOL.equals(target.type())) {
-      exists =
-          tx.queryExists(
-              "select exists (select 1 from harness_tool_invocation where id = ?)", target.id());
-    } else if (WorkTargetType.JOB.equals(target.type())) {
-      exists = tx.shellJobs().find(target.id()).isPresent();
-    } else {
-      exists = tx.driverWorkStorage(target.type()).workTargetExists(target.id());
+      return tx.queryExists(
+          "select exists (select 1 from harness_thread where id = ?)", target.id());
     }
-    if (!exists) {
-      throw new IllegalArgumentException("work target does not exist: " + target);
+    if (WorkTargetType.TOOL.equals(target.type())) {
+      return tx.queryExists(
+          "select exists (select 1 from harness_tool_invocation where id = ?)", target.id());
     }
+    if (WorkTargetType.JOB.equals(target.type())) {
+      return tx.queryExists(
+          "select exists (select 1 from harness_shell_job where id = ?)", target.id());
+    }
+    return tx.driverWorkStorage(target.type()).workTargetExists(target.id());
   }
 
   private static Work toWork(WorkTarget target, DurableWork work) {

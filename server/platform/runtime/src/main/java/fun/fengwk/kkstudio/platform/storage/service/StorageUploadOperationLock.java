@@ -11,6 +11,8 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -30,14 +32,18 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>双 int key 空间是全局共享的：Harness runtime 的树锁用单 bigint key（天然隔离），Join 准入锁用 {@code
  * 0x6B6B5354/0x6A6F696E}。本类固定使用不同的 {@link #NAMESPACE}，避免与它们在同一把 advisory 锁上意外串行。
  *
- * <p>每次 acquire 用一条独立物理会话（autocommit，不开任何业务事务、不持行锁）。阻塞取锁受会话局部 {@code statement_timeout} 约束： 超过预算
- * Postgres 会取消这条语句并返回 {@link DomainException} 冲突，绝不让请求线程无限挂起；该超时只作用于这条专用会话，不修改业务池或实例级设置。 close
- * 时显式解锁并关闭会话，即使调用方崩溃或忘记解锁，会话结束也会由 PostgreSQL 释放锁。
+ * <p>每次 acquire 在打开独立物理会话（autocommit，不开任何业务事务、不持行锁）前先通过独立有界并发准入限流，限制同时存活的专用物理连接上限。阻塞取锁把准入等待与会话局部
+ * {@code statement_timeout} 纳入同一份 {@code acquireTimeout} 总预算：超过预算（或等待准入被中断）立即返回 {@link
+ * DomainException} 冲突，绝不让请求线程无限挂起，也不修改业务池或实例级设置；非阻塞 {@link #tryAcquire(UUID)} 在准入槽位已满时立即返回 {@code
+ * null}。close 时先显式解锁并关闭会话，再幂等归还准入许可；即使调用方崩溃或忘记解锁，会话结束也会由 PostgreSQL 释放锁。
  *
  * @author fengwk
  */
 @Slf4j
 public class StorageUploadOperationLock {
+
+  /** 默认专用锁物理会话并发上限：在打开专用物理连接前限流，避免高并发打满 PostgreSQL {@code max_connections}。 */
+  public static final int DEFAULT_MAX_CONCURRENT_CONNECTIONS = 16;
 
   /** 固定 namespace：与 harness runtime 的树锁/准入锁 namespace 都不同，避免跨子域在同一把 advisory 锁上串行。 */
   static final int NAMESPACE = 0x53544C4B;
@@ -52,34 +58,50 @@ public class StorageUploadOperationLock {
   private static final String QUERY_CANCELED_SQL_STATE = "57014";
 
   private final StorageLockConnections connections;
-  private final Duration acquireTimeout;
+  private final long acquireTimeoutNanos;
+  private final Semaphore connectionPermits;
 
-  public StorageUploadOperationLock(StorageLockConnections connections, Duration acquireTimeout) {
+  public StorageUploadOperationLock(
+      StorageLockConnections connections, Duration acquireTimeout, int maxConcurrentConnections) {
     this.connections = Objects.requireNonNull(connections, "connections must not be null");
     Objects.requireNonNull(acquireTimeout, "acquireTimeout must not be null");
     if (acquireTimeout.isZero() || acquireTimeout.isNegative()) {
       throw new IllegalArgumentException("acquireTimeout must be positive");
     }
-    this.acquireTimeout = acquireTimeout;
+    if (maxConcurrentConnections <= 0) {
+      throw new IllegalArgumentException("maxConcurrentConnections must be positive");
+    }
+    this.acquireTimeoutNanos = acquireTimeout.toNanos();
+    this.connectionPermits = new Semaphore(maxConcurrentConnections, true);
   }
 
   /**
    * 阻塞获取同一 upload 的独占锁：持锁方完成写对象与绑定后才会返回。
    *
-   * @throws DomainException 等待超过取锁预算，上传仍被其它方占用（可重试）
+   * <p>调用先在总预算内申请专用物理连接准入许可，再以剩余预算作为会话局部 {@code statement_timeout} 阻塞等待 PostgreSQL advisory
+   * lock。任一阶段超预算或等待准入被中断均按「上传忙」失败。
+   *
+   * @throws DomainException 等待超过取锁预算或等待准入被中断，上传仍被其它方占用（可重试）
    * @throws IllegalStateException 锁基础设施不可用（连接或 SQL 失败）
    */
   public Handle acquire(UUID uploadId) {
-    return lock(uploadId, false);
+    Objects.requireNonNull(uploadId, "uploadId must not be null");
+    long deadlineNanos = System.nanoTime() + acquireTimeoutNanos;
+    acquirePermit(uploadId);
+    return acquireSession(uploadId, false, deadlineNanos);
   }
 
   /**
-   * 非阻塞尝试获取同一 upload 的独占锁：已被占用时返回 null，调用方必须跳过本轮而不是等待（后台清理路径使用）。
+   * 非阻塞尝试获取同一 upload 的独占锁：专用连接准入已满或锁已被占用时立即返回 null，调用方必须跳过本轮而不是等待（后台清理路径使用）。
    *
    * @throws IllegalStateException 锁基础设施不可用（连接或 SQL 失败）
    */
   public Handle tryAcquire(UUID uploadId) {
-    return lock(uploadId, true);
+    Objects.requireNonNull(uploadId, "uploadId must not be null");
+    if (!connectionPermits.tryAcquire()) {
+      return null;
+    }
+    return acquireSession(uploadId, true, 0L);
   }
 
   /**
@@ -91,15 +113,35 @@ public class StorageUploadOperationLock {
     return (int) (uploadId.getMostSignificantBits() ^ uploadId.getLeastSignificantBits());
   }
 
-  private Handle lock(UUID uploadId, boolean nonBlocking) {
-    Objects.requireNonNull(uploadId, "uploadId must not be null");
+  private void acquirePermit(UUID uploadId) {
+    boolean acquired;
+    try {
+      acquired = connectionPermits.tryAcquire(acquireTimeoutNanos, TimeUnit.NANOSECONDS);
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      throw uploadBusy(uploadId);
+    }
+    if (!acquired) {
+      throw uploadBusy(uploadId);
+    }
+  }
+
+  private Handle acquireSession(UUID uploadId, boolean nonBlocking, long deadlineNanos) {
     int key = advisoryKey(uploadId);
-    Connection connection = openConnection();
+    Connection connection = null;
     boolean handedOff = false;
     try {
+      if (!nonBlocking && remainingNanos(deadlineNanos) <= 0L) {
+        throw uploadBusy(uploadId);
+      }
+      connection = openConnection();
       connection.setAutoCommit(true);
       if (!nonBlocking) {
-        applyStatementTimeout(connection);
+        long remainingNanos = remainingNanos(deadlineNanos);
+        if (remainingNanos <= 0L) {
+          throw uploadBusy(uploadId);
+        }
+        applyStatementTimeout(connection, remainingTimeoutMillis(remainingNanos));
       }
       if (!callBoolean(connection, nonBlocking ? TRY_ACQUIRE_SQL : ACQUIRE_SQL, key)) {
         return null;
@@ -109,14 +151,20 @@ public class StorageUploadOperationLock {
       return handle;
     } catch (SQLException error) {
       if (QUERY_CANCELED_SQL_STATE.equals(error.getSQLState())) {
-        throw DomainException.conflict(
-            "STORAGE_CONFLICT", "upload " + uploadId + " is busy; retry later");
+        throw uploadBusy(uploadId);
       }
       throw new IllegalStateException("failed to acquire storage upload lock", error);
     } finally {
-      // 未交出连接的任何路径（含 SQL 失败与 Error）都必须关闭会话，绝不遗留 DriverManager 连接。
+      // 未交出句柄的任何路径（含超时、SQL 失败、RuntimeException 与 Error）都必须先关闭会话再归还准入许可，
+      // 绝不遗留 DriverManager 连接或让新连接在旧会话尚未关闭前突破并发上限。
       if (!handedOff) {
-        closeQuietly(connection);
+        try {
+          if (connection != null) {
+            closeQuietly(connection);
+          }
+        } finally {
+          connectionPermits.release();
+        }
       }
     }
   }
@@ -129,10 +177,25 @@ public class StorageUploadOperationLock {
     }
   }
 
+  private static long remainingNanos(long deadlineNanos) {
+    return deadlineNanos - System.nanoTime();
+  }
+
+  /** 将正剩余纳秒向上取整为至少 1ms：PostgreSQL 中 statement_timeout=0 会禁用超时，绝不能传 0。 */
+  private static long remainingTimeoutMillis(long remainingNanos) {
+    return (remainingNanos - 1L) / 1_000_000L + 1L;
+  }
+
+  private static DomainException uploadBusy(UUID uploadId) {
+    return DomainException.conflict(
+        "STORAGE_CONFLICT", "upload " + uploadId + " is busy; retry later");
+  }
+
   /** 只在阻塞取锁会话上设置局部 statement_timeout：到点由 Postgres 取消语句，而不是无限等待。 */
-  private void applyStatementTimeout(Connection connection) throws SQLException {
+  private static void applyStatementTimeout(Connection connection, long timeoutMillis)
+      throws SQLException {
     try (PreparedStatement statement = connection.prepareStatement(SET_TIMEOUT_SQL)) {
-      statement.setString(1, Long.toString(acquireTimeout.toMillis()));
+      statement.setString(1, Long.toString(timeoutMillis));
       statement.execute();
     }
   }
@@ -177,12 +240,16 @@ public class StorageUploadOperationLock {
         }
         closed = true;
         try {
-          callBoolean(connection, RELEASE_SQL, key);
-        } catch (SQLException error) {
-          // 显式解锁只是尽快让出；连接关闭本身就会结束会话并释放会话级锁。
-          log.warn("failed to release storage upload lock; closing the lock session releases it");
+          try {
+            callBoolean(connection, RELEASE_SQL, key);
+          } catch (SQLException error) {
+            // 显式解锁只是尽快让出；连接关闭本身就会结束会话并释放会话级锁。
+            log.warn("failed to release storage upload lock; closing the lock session releases it");
+          } finally {
+            closeQuietly(connection);
+          }
         } finally {
-          closeQuietly(connection);
+          connectionPermits.release();
         }
       } finally {
         closeLock.unlock();
@@ -190,7 +257,7 @@ public class StorageUploadOperationLock {
     }
   }
 
-  /** 独占锁句柄：{@link #close()} 幂等，释放锁并关闭持锁会话（会话结束同样释放锁）。 */
+  /** 独占锁句柄：{@link #close()} 幂等，释放锁、关闭持锁会话并恰好归还一次准入许可（会话结束同样释放锁）。 */
   public interface Handle extends AutoCloseable {
 
     @Override

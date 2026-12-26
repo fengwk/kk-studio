@@ -47,7 +47,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	}, nil))
 	defer server.Close()
 
-	manager := hostmcp.New(context.Background(), networkStoreForTest(t, ""))
+	manager := hostmcp.New(context.Background(), networkStoreForTest(t, ""), nil)
 	defer manager.Close()
 	manager.SetAuthority(func() hostmcp.AuthorityStatus { return hostmcp.AuthorityStatus{Ready: true, Epoch: 1} })
 	manager.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
@@ -139,7 +139,7 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 
-	manager := hostmcp.New(context.Background(), networkStoreForTest(t, ""))
+	manager := hostmcp.New(context.Background(), networkStoreForTest(t, ""), nil)
 	defer manager.Close()
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	bus := newExecutionAuthorityBus()

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// ProcessScopeEnvVar carries a per-scope random ownership token on Linux so a
+// subreaper daemon can attribute adopted descendants to their exact scope.
+const ProcessScopeEnvVar = "KK_STUDIO_PROCESS_SCOPE"
+
 // ProcessSpec describes one process and its working environment.
 type ProcessSpec struct {
 	Executable string

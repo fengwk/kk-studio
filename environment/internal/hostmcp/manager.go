@@ -5,8 +5,9 @@ package hostmcp
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
-	"os/exec"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -14,15 +15,22 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/lsp"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const requestTimeout = 2 * time.Minute
+const (
+	requestTimeout      = 2 * time.Minute
+	stdioGracefulWait   = time.Second
+	stdioTerminateGrace = time.Second
+	stdioShutdownBudget = 10 * time.Second
+)
 
 type Manager struct {
 	httpTransport http.RoundTripper
+	processes     native.Supervisor
 	ctx           context.Context
 	cancel        context.CancelFunc
 	mu            sync.Mutex
@@ -42,15 +50,17 @@ type generation struct {
 type server struct {
 	config        *protocol.McpServer
 	httpTransport http.RoundTripper
+	processes     native.Supervisor
 	gate          chan struct{}
 	session       *mcp.ClientSession
 	done          chan struct{}
+	broken        <-chan struct{}
 	loginEnv      []string
 }
 
-func New(ctx context.Context, httpTransport http.RoundTripper) *Manager {
+func New(ctx context.Context, httpTransport http.RoundTripper, processes native.Supervisor) *Manager {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Manager{ctx: ctx, cancel: cancel, clock: realAuthorityClock{}, httpTransport: httpTransport}
+	return &Manager{ctx: ctx, cancel: cancel, clock: realAuthorityClock{}, httpTransport: httpTransport, processes: processes}
 }
 
 // SetAuthority installs the current Studio control status observed by future and in-flight MCP calls.
@@ -107,7 +117,13 @@ func (m *Manager) publishLocked(settings []*protocol.McpServer) {
 	m.retireLocked()
 	g := &generation{servers: make(map[string]*server, len(settings))}
 	for _, config := range settings {
-		g.servers[config.GetId()] = &server{config: config, gate: make(chan struct{}, 1), httpTransport: m.httpTransport, loginEnv: m.loginEnv}
+		g.servers[config.GetId()] = &server{
+			config:        config,
+			gate:          make(chan struct{}, 1),
+			httpTransport: m.httpTransport,
+			processes:     m.processes,
+			loginEnv:      m.loginEnv,
+		}
 	}
 	m.current = g
 }
@@ -149,56 +165,96 @@ func (m *Manager) acquire() *generation {
 	return m.current
 }
 
-func (s *server) connect(ctx context.Context) (*mcp.ClientSession, error) {
+func (s *server) connect(ctx context.Context) (*mcp.ClientSession, bool, error) {
+	return s.connectSession(ctx, nil)
+}
+
+func (s *server) reconnect(ctx context.Context, dead *mcp.ClientSession) (*mcp.ClientSession, error) {
+	session, _, err := s.connectSession(ctx, dead)
+	return session, err
+}
+
+func (s *server) connectSession(ctx context.Context, replace *mcp.ClientSession) (*mcp.ClientSession, bool, error) {
 	select {
 	case s.gate <- struct{}{}:
 		defer func() { <-s.gate }()
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, false, ctx.Err()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if s.session != nil {
-		select {
-		case <-s.done:
+		needReset := replace != nil && s.session == replace
+		if !needReset {
+			select {
+			case <-s.done:
+				s.session = nil
+				s.broken = nil
+			case <-s.broken:
+				needReset = true
+			default:
+				return s.session, true, nil
+			}
+		}
+		if needReset && s.session != nil {
+			_ = s.session.Close()
+			select {
+			case <-s.done:
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			}
 			s.session = nil
-		default:
-			return s.session, nil
+			s.broken = nil
 		}
 	}
 	var transport mcp.Transport
+	var broken <-chan struct{}
 	if stdio := s.config.GetStdio(); stdio != nil {
-		// CommandTransport owns termination. Do not bind the process to one
-		// request context: the initialized connection is reused by later calls.
+		// supervisedStdioTransport owns termination through native.Supervisor.
+		// Do not bind the process to one request context: the initialized
+		// connection is reused by later calls.
+		if s.processes == nil {
+			return nil, false, errors.New("process supervisor is unavailable for stdio MCP server")
+		}
 		if s.loginEnv == nil {
-			return nil, errors.New("configured MCP executable is unavailable in the login environment")
+			return nil, false, errors.New("configured MCP executable is unavailable in the login environment")
 		}
 		environment := s.loginEnv
 		options := lsp.ResolverOptionsForEnvironment(environment)
 		resolver := lsp.NewExecutableResolver(options)
 		resolved, ok := resolver.Resolve(stdio.Command[0])
 		if !ok {
-			return nil, errors.New("configured MCP executable is unavailable in the login environment")
+			return nil, false, errors.New("configured MCP executable is unavailable in the login environment")
 		}
-		cmd := exec.Command(resolved, stdio.Command[1:]...)
-		cmd.Env = append([]string{}, environment...)
+		env := append([]string{}, environment...)
 		envKeys := make([]string, 0, len(stdio.Env))
 		for key := range stdio.Env {
 			envKeys = append(envKeys, key)
 		}
 		slices.Sort(envKeys)
 		for _, key := range envKeys {
-			cmd.Env = append(cmd.Env, key+"="+stdio.Env[key])
+			env = append(env, key+"="+stdio.Env[key])
 		}
-		if cwd := stdio.GetCwd(); cwd != "" {
-			cwd = resolveWorkingDirectory(cwd, options.Home)
+		cwd := ""
+		if configuredCwd := stdio.GetCwd(); configuredCwd != "" {
+			cwd = resolveWorkingDirectory(configuredCwd, options.Home)
 			if cwd == "" {
-				return nil, errors.New("configured MCP working directory cannot be resolved")
+				return nil, false, errors.New("configured MCP working directory cannot be resolved")
 			}
-			cmd.Dir = cwd
 		}
-		transport = stdioTransport{&mcp.CommandTransport{Command: cmd}}
+		brokenCh := make(chan struct{})
+		broken = brokenCh
+		transport = supervisedStdioTransport{
+			processes: s.processes,
+			spec: native.ProcessSpec{
+				Executable: resolved,
+				Args:       append([]string(nil), stdio.Command[1:]...),
+				Directory:  cwd,
+				Env:        env,
+			},
+			broken: brokenCh,
+		}
 	} else {
 		settings := s.config.GetHttp()
 		transport = &mcp.StreamableClientTransport{
@@ -216,15 +272,15 @@ func (s *server) connect(ctx context.Context) (*mcp.ClientSession, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "kk-cli", Version: "1"}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	done := make(chan struct{})
-	s.session, s.done = session, done
+	s.session, s.done, s.broken = session, done, broken
 	go func() {
 		_ = session.Wait()
 		close(done)
 	}()
-	return session, nil
+	return session, false, nil
 }
 
 func resolveWorkingDirectory(path, home string) string {
@@ -240,27 +296,115 @@ func resolveWorkingDirectory(path, home string) string {
 	return path
 }
 
-// A stdio server that stops reading can block an OS pipe write even after its
-// context expires. Close that connection to interrupt the write and reap it.
-type stdioTransport struct{ *mcp.CommandTransport }
+type nopCloserWriter struct{ io.Writer }
 
-func (t stdioTransport) Connect(ctx context.Context) (mcp.Connection, error) {
-	conn, err := t.CommandTransport.Connect(ctx)
+func (nopCloserWriter) Close() error { return nil }
+
+type watchedReadCloser struct {
+	io.ReadCloser
+	onEOF func()
+}
+
+func (w watchedReadCloser) Read(p []byte) (int, error) {
+	n, err := w.ReadCloser.Read(p)
+	if err != nil && w.onEOF != nil {
+		w.onEOF()
+	}
+	return n, err
+}
+
+// supervisedStdioTransport launches each stdio MCP server through native.Supervisor
+// so it runs in an isolated process scope and converges cleanly on close, update
+// suspension, or daemon exit.
+type supervisedStdioTransport struct {
+	processes native.Supervisor
+	spec      native.ProcessSpec
+	broken    chan struct{}
+}
+
+func (t supervisedStdioTransport) Connect(ctx context.Context) (mcp.Connection, error) {
+	process, err := t.processes.Start(ctx, t.spec)
 	if err != nil {
 		return nil, err
 	}
-	return stdioConnection{conn}, nil
+	var brokenOnce sync.Once
+	markBroken := func() {
+		if t.broken != nil {
+			brokenOnce.Do(func() { close(t.broken) })
+		}
+	}
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		defer markBroken()
+		_, _ = io.Copy(io.Discard, process.Stderr())
+	}()
+	conn, err := (&mcp.IOTransport{
+		Reader: watchedReadCloser{ReadCloser: io.NopCloser(process.Stdout()), onEOF: markBroken},
+		Writer: nopCloserWriter{process.Stdin()},
+	}).Connect(ctx)
+	if err != nil {
+		markBroken()
+		termCtx, cancel := context.WithTimeout(context.Background(), stdioShutdownBudget)
+		_ = process.Terminate(termCtx, 0)
+		cancel()
+		_ = process.Stderr().Close()
+		<-stderrDone
+		return nil, err
+	}
+	return &supervisedStdioConnection{
+		Connection: conn,
+		process:    process,
+		stderrDone: stderrDone,
+		markBroken: markBroken,
+	}, nil
 }
 
-type stdioConnection struct{ mcp.Connection }
+// A stdio server that stops reading can block an OS pipe write even after its
+// context expires. Close that connection to interrupt the write and reap its scope.
+type supervisedStdioConnection struct {
+	mcp.Connection
+	process    native.ManagedProcess
+	stderrDone <-chan struct{}
+	markBroken func()
+	closeOnce  sync.Once
+	closeErr   error
+}
 
-func (c stdioConnection) Write(ctx context.Context, message jsonrpc.Message) error {
+func (c *supervisedStdioConnection) Write(ctx context.Context, message jsonrpc.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	return c.Connection.Write(ctx, message)
+}
+
+func (c *supervisedStdioConnection) Close() error {
+	c.closeOnce.Do(func() {
+		if c.markBroken != nil {
+			c.markBroken()
+		}
+		_ = c.Connection.Close()
+		stdinErr := c.process.Stdin().Close()
+		if errors.Is(stdinErr, os.ErrClosed) {
+			stdinErr = nil
+		}
+		waitCtx, cancelWait := context.WithTimeout(context.Background(), stdioGracefulWait)
+		_, waitErr := c.process.Wait(waitCtx)
+		cancelWait()
+		var termErr error
+		if waitErr != nil {
+			termCtx, cancelTerm := context.WithTimeout(context.Background(), stdioShutdownBudget)
+			termErr = c.process.Terminate(termCtx, stdioTerminateGrace)
+			cancelTerm()
+		}
+		_ = c.process.Stdout().Close()
+		_ = c.process.Stderr().Close()
+		<-c.stderrDone
+		c.closeErr = errors.Join(stdinErr, termErr)
+	})
+	return c.closeErr
 }
 
 type configuredHeaders struct {

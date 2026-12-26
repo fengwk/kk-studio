@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.harness.spi.work.*;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class LocalJobStopWorkerPostgresqlTest {
@@ -130,43 +132,69 @@ class LocalJobStopWorkerPostgresqlTest {
                   false,
                   NoStart.UNSPECIFIED);
             });
-    var worker = new LocalTurnWorker(ignored -> Optional.of(connection), replacementJournal);
-    var next =
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    try {
+      var lease = new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(10));
+      var worker =
+          new LocalTurnWorker(
+              store,
+              ignored -> Optional.of(connection),
+              replacementJournal,
+              () -> lease,
+              scheduler,
+              Runnable::run);
+      var next =
+          store.transaction(
+              tx ->
+                  tx.work()
+                      .claimNext(
+                          LocalTurnWorker.TYPE,
+                          UUID.randomUUID(),
+                          Duration.ofMinutes(2),
+                          replacement)
+                      .orElseThrow());
+      worker.accept(next);
+      assertEquals(1, attempts.get());
+      assertEquals(
+          outcome.equals("rejected") ? JobStatus.RUNNING : JobStatus.STOPPING,
+          runtime.getThreadSnapshot(seed.threadId()).jobs().getFirst().status());
+      // A replacement Worker must not resend SENT or UNKNOWN controls. A definite rejection is
+      // retryable.
+      if (outcome.equals("rejected")) {
+        runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.turnId());
+      } else {
         store.transaction(
-            tx ->
-                tx.work()
-                    .claimNext(
-                        LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), replacement)
-                    .orElseThrow());
-    worker.accept(next);
-    assertEquals(1, attempts.get());
-    assertEquals(
-        outcome.equals("rejected") ? JobStatus.RUNNING : JobStatus.STOPPING,
-        runtime.getThreadSnapshot(seed.threadId()).jobs().getFirst().status());
-    // A replacement Worker must not resend SENT or UNKNOWN controls. A definite rejection is
-    // retryable.
-    if (outcome.equals("rejected")) {
-      runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.turnId());
-    } else {
-      store.transaction(
-          tx -> {
-            tx.threads().lock(seed.threadId()).orElseThrow();
-            privateStore(tx).lock(run).orElseThrow();
-            tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, run), environment);
-            return null;
-          });
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              privateStore(tx).lock(run).orElseThrow();
+              tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, run), environment);
+              return null;
+            });
+      }
+      var secondJournal =
+          new PostgresqlLocalTurnJournal(
+              store, replacement, ignored -> {}, preparation, () -> registry);
+      var secondClaim =
+          store.transaction(
+              tx ->
+                  tx.work()
+                      .claimNext(
+                          LocalTurnWorker.TYPE,
+                          UUID.randomUUID(),
+                          Duration.ofMinutes(2),
+                          replacement)
+                      .orElseThrow());
+      new LocalTurnWorker(
+              store,
+              ignored -> Optional.of(connection),
+              secondJournal,
+              () -> lease,
+              scheduler,
+              Runnable::run)
+          .accept(secondClaim);
+    } finally {
+      scheduler.shutdownNow();
     }
-    var secondJournal =
-        new PostgresqlLocalTurnJournal(
-            store, replacement, ignored -> {}, preparation, () -> registry);
-    var secondClaim =
-        store.transaction(
-            tx ->
-                tx.work()
-                    .claimNext(
-                        LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), replacement)
-                    .orElseThrow());
-    new LocalTurnWorker(ignored -> Optional.of(connection), secondJournal).accept(secondClaim);
     assertEquals(outcome.equals("rejected") ? 2 : 1, attempts.get());
     if (outcome.equals("rejected")) {
       assertNotEquals(requestIds.get(0), requestIds.get(1));

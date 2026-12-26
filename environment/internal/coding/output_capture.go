@@ -3,6 +3,7 @@ package coding
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"hash"
 	"log/slog"
@@ -63,17 +64,17 @@ func (r *outputRedactor) flush(emit func([]byte)) {
 
 // outputCapture owns the Studio preview and streams non-inline text into Temp.
 type outputCapture struct {
-	mu                                   sync.Mutex
-	temp                                 *temp.Manager
-	cwd, callID                          string
-	budget                               int64
-	memory                               []byte
-	file                                 *temp.Writer
-	digest                               hash.Hash
-	captured, total, lineBreaks          int64
-	last                                 byte
-	hasBytes, spilled, truncated, failed bool
-	head, tail                           []byte
+	mu                                                    sync.Mutex
+	temp                                                  *temp.Manager
+	cwd, callID                                           string
+	budget                                                int64
+	memory                                                []byte
+	file                                                  *temp.Writer
+	digest                                                hash.Hash
+	captured, total, lineBreaks                           int64
+	last                                                  byte
+	hasBytes, spilled, truncated, failed, tempUnavailable bool
+	head, tail                                            []byte
 }
 
 func newOutputCapture(manager *temp.Manager, cwd, callID string) *outputCapture {
@@ -96,7 +97,7 @@ func (s *outputCapture) Write(data []byte) {
 			s.memory = append(s.memory, data...)
 			return
 		}
-		if !s.spill() {
+		if !s.spill() || s.truncated {
 			return
 		}
 	}
@@ -122,6 +123,12 @@ func (s *outputCapture) observe(data []byte) {
 // spill moves the captured output into a staging file and reports whether capture continues.
 func (s *outputCapture) spill() bool {
 	s.spilled = true
+	if s.temp == nil {
+		s.tempUnavailable = true
+		s.fail(errors.New("temporary output storage is unavailable"))
+		s.memory = nil
+		return false
+	}
 	file, err := s.temp.Reserve(s.cwd, "output.log", 0)
 	if err != nil {
 		s.fail(err)
@@ -132,6 +139,13 @@ func (s *outputCapture) spill() bool {
 	s.writeCaptured(s.memory)
 	s.memory = nil
 	return !s.failed
+}
+
+// IsTempUnavailable reports whether spilling failed solely because Temp storage is unconfigured.
+func (s *outputCapture) IsTempUnavailable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tempUnavailable
 }
 
 func (s *outputCapture) totalLines() int64 {
@@ -172,7 +186,7 @@ func (s *outputCapture) Finish(failed bool, note string) runtime.CapabilityResul
 			}
 			text += note
 		}
-		return runtime.CapabilityResult{CallID: s.callID, Error: failed, Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: s.total}}}
+		return runtime.CapabilityResult{CallID: s.callID, Error: failed, Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}}}
 	}
 	published := s.publish()
 	text := s.preview(published)
@@ -184,7 +198,7 @@ func (s *outputCapture) Finish(failed bool, note string) runtime.CapabilityResul
 		textOutput["path"] = published
 		textOutput["readHint"] = "read pages the file with offset/limit; grep searches it"
 	}
-	return runtime.CapabilityResult{CallID: s.callID, Error: failed, Details: mustJSON(map[string]any{"textOutput": textOutput}), Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: s.total}}}
+	return runtime.CapabilityResult{CallID: s.callID, Error: failed, Details: mustJSON(map[string]any{"textOutput": textOutput}), Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: int64(len(text))}}}
 }
 
 func (s *outputCapture) publish() string {

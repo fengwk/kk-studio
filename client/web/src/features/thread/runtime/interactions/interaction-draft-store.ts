@@ -54,6 +54,12 @@ export const interactionDraftStore = {
     return true
   },
 
+  clear() {
+    if (drafts.size === 0) return
+    drafts.clear()
+    for (const listener of listeners) listener()
+  },
+
   subscribe(listener: () => void) {
     listeners.add(listener)
     return () => {
