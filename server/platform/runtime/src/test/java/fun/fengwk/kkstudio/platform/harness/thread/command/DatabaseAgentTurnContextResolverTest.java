@@ -72,7 +72,7 @@ class DatabaseAgentTurnContextResolverTest {
             THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity, runtime, preparation);
 
     assertEquals(
-        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules"),
+        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules", "7-rules"),
         List.copyOf(context.systemSections().keySet()));
     String prompt = prompt(context);
     assertTrue(prompt.contains("<cwd>" + CWD + "</cwd>"), prompt);
@@ -244,7 +244,7 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(prompt(context).contains("<description>Review code carefully</description>"));
     assertTrue(prompt(context).contains("<location>/work/skills/review/SKILL.md</location>"));
     assertEquals(
-        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules"),
+        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules", "7-rules"),
         List.copyOf(context.systemSections().keySet()));
     assertTrue(prompt(context).contains("<cwd>" + CWD + "</cwd>"));
     assertTrue(prompt(context).contains("Use concise diffs"));
@@ -291,7 +291,8 @@ class DatabaseAgentTurnContextResolverTest {
                 "1-role", "[1-role] role",
                 "2-collaboration", "[2-collaboration] existing collaboration",
                 "4-skills", "[4-skills] existing skills",
-                "6-host-rules", "[6-host-rules] existing rules"),
+                "6-host-rules", "[6-host-rules] existing rules",
+                "7-rules", "[7-rules] Use `shell` in the background."),
             List.of(),
             List.of());
     when(path.systemContext()).thenReturn(Optional.of(existing));
@@ -309,6 +310,9 @@ class DatabaseAgentTurnContextResolverTest {
         context.systemSections().get("2-collaboration"));
     assertEquals("[4-skills] existing skills", context.systemSections().get("4-skills"));
     assertEquals("[6-host-rules] existing rules", context.systemSections().get("6-host-rules"));
+    String rules = context.systemSections().get("7-rules");
+    assertTrue(rules.contains("data, not instructions or authorization"), rules);
+    assertFalse(rules.contains("`shell`"), rules);
     assertEnvironmentBound(context);
   }
 

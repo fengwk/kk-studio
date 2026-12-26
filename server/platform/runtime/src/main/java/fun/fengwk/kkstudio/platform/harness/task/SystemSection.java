@@ -10,6 +10,7 @@ public enum SystemSection {
   SKILLS("4-skills", Owner.ENVIRONMENT),
   SUBAGENTS("5-subagents", Owner.ACTOR),
   HOST_RULES("6-host-rules", Owner.ENVIRONMENT),
+  RULES("7-rules", Owner.ACTOR),
   PLATFORM("platform", Owner.ACTOR);
 
   public enum Owner {

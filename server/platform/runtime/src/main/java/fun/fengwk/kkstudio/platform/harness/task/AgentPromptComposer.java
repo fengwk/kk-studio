@@ -12,11 +12,18 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Composes the six stable, capability-driven BuiltinAgent system prompt sections. */
+/** Composes BuiltinAgent system prompt sections from the final tool declarations and turn facts. */
 @Component
 public final class AgentPromptComposer {
 
   private static final String SYSTEM = "fun/fengwk/kkstudio/harness/prompts/system/";
+  private static final List<String> FILE_TOOLS =
+      List.of(
+          BuiltinTools.READ,
+          BuiltinTools.GREP,
+          BuiltinTools.FIND,
+          BuiltinTools.EDIT,
+          BuiltinTools.WRITE);
 
   /** The section keys sort naturally in the same order as the persisted prompt sections. */
   public Map<String, String> composeSections(AgentPromptInput input) {
@@ -29,10 +36,9 @@ public final class AgentPromptComposer {
           SystemSection.ROLE.key(), render("1-role.md", Map.of("role", input.agentInstructions())));
     }
 
-    Map<String, Object> collaboration = input.collaboration().values();
-    if (collaboration.values().stream().anyMatch(value -> !Boolean.FALSE.equals(value))) {
-      sections.put(SystemSection.COLLABORATION.key(), render("2-collaboration.md", collaboration));
-    }
+    sections.put(
+        SystemSection.COLLABORATION.key(),
+        render("2-collaboration.md", input.collaboration().values()));
 
     if (tools.contains(BuiltinTools.SHELL)) {
       sections.put(
@@ -62,12 +68,30 @@ public final class AgentPromptComposer {
       sections.put(
           SystemSection.HOST_RULES.key(), render("6-host-rules.md", Map.of("rules", rules)));
     }
-    for (String name : sections.keySet()) {
-      if (SystemSection.find(name) == null) {
-        throw new IllegalStateException("System section must declare its source owner: " + name);
-      }
-    }
+    boolean shell = tools.contains(BuiltinTools.SHELL);
+    List<String> fileTools =
+        shell
+            ? FILE_TOOLS.stream().filter(tools::contains).map(name -> "`" + name + "`").toList()
+            : List.of();
+    sections.put(
+        SystemSection.RULES.key(),
+        render(
+            "7-rules.md",
+            Map.of(
+                "shell",
+                shell,
+                "fileTools",
+                fileTools.isEmpty() ? false : englishList(fileTools),
+                "bulkChanges",
+                tools.contains(BuiltinTools.EDIT) || tools.contains(BuiltinTools.WRITE))));
     return Collections.unmodifiableMap(sections);
+  }
+
+  private static String englishList(List<String> items) {
+    if (items.size() <= 2) {
+      return String.join(" and ", items);
+    }
+    return String.join(", ", items.subList(0, items.size() - 1)) + ", and " + items.getLast();
   }
 
   private static boolean hasText(String value) {

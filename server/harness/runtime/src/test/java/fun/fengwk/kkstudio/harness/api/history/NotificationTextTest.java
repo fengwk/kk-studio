@@ -67,7 +67,7 @@ class NotificationTextTest {
           %s
           </error>
           <resume>
-          The subagent did not produce a final report. Its session is preserved. Resume it with task(thread_id=&quot;%s&quot;, prompt=&quot;...&quot;).
+          The subagent did not produce a final report. Its session is preserved. If continuing the work is needed and `task` is available, resume with task(thread_id=&quot;%s&quot;, prompt=&quot;...&quot;).
           </resume>
           </job_result>"""
               .formatted(
