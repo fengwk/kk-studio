@@ -46,6 +46,10 @@ func TestLocalExecutionToolsMaterializeUnderFrozenTurnCWD(t *testing.T) {
 	frozenCWD := t.TempDir()
 	differentCWD := t.TempDir()
 	outputFile := filepath.Join(t.TempDir(), "cli-output")
+	lspFile := filepath.Join(t.TempDir(), "lsp-diagnostics")
+	if err := os.WriteFile(filepath.Join(differentCWD, "main.go"), []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	calledFile := filepath.Join(t.TempDir(), "called")
 	releaseFile := filepath.Join(t.TempDir(), "release")
 	bridge := filepath.Join(t.TempDir(), "bridge.sh")
@@ -57,10 +61,11 @@ if [ -z "$stream_epoch" ]; then exit 31; fi
 printf '{"type":"session","streamEpoch":"%%s","seq":1,"nativeSessionId":"shell-fixture"}\n' "$stream_epoch"
 cd %q
 %q mcp call workspace.large > %q
+if %q lsp goto-definition main.go 1 2> %q; then exit 32; fi
 touch %q
 while [ ! -f %q ]; do sleep 0.02; done
 printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
-`, differentCWD, cli, outputFile, calledFile, releaseFile)
+`, differentCWD, cli, outputFile, cli, lspFile, calledFile, releaseFile)
 	if err := os.WriteFile(bridge, []byte(bridgeScript), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -93,10 +98,14 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		t.Fatal(err)
 	}
 	registry := new(executionipc.Registry)
+	lspRequests := make(chan executionipc.Request, 1)
 	forwarder := new(executionForwarder)
 	ipc, err := executionipc.Listen(registry, func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		if identity.ExecutionID != "523e4567-e89b-42d3-a456-426614174000" || identity.TurnID != "66666666-6666-4666-8666-666666666666" {
 			t.Errorf("IPC identity does not preserve authorization: execution=%s turn=%s", identity.ExecutionID, identity.TurnID)
+		}
+		if request.Operation.IsLSPQuery() {
+			lspRequests <- request
 		}
 		return forwarder.call(ctx, identity, request)
 	})
@@ -183,7 +192,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	}
 	// Production's shared helper uses this exact attachment path and wraps it with daemon copy/exec.
 	production := productionRuntime{executionForwarder: forwarder}
-	production.attachExecutionTools(runtimeCore, networks, mcpServers, storage, environmentID)
+	production.attachExecutionTools(runtimeCore, networks, mcpServers, facade, storage, environmentID)
 	runtimeDone := make(chan error, 1)
 	go func() { runtimeDone <- runtimeCore.Run(ctx) }()
 	waitForLocalCwd(t, ctx, func() bool { return runtimeCore.AuthorityStatus().Ready })
@@ -194,7 +203,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	turnID := "823e4567-e89b-42d3-a456-426614174000"
 	authorization := &protocol.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
 	start := &protocol.LocalTurnControl{RunId: turnID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
-		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture", AllowedOperations: []string{string(executionipc.MCPCall)}}, Authorization: authorization,
+		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture"}, Authorization: authorization,
 	}}}
 	started := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, start, true)
 	if started.ErrorCode != "" || started.State != protocol.LocalTurnState_LOCAL_TURN_ACCEPTED {
@@ -219,6 +228,21 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		_, err := os.Stat(calledFile)
 		return err == nil
 	})
+	select {
+	case request := <-lspRequests:
+		if request.Operation != executionipc.LSPGotoDefinition || len(request.Args) != 2 || request.Args[0] != filepath.Join(differentCWD, "main.go") || request.Args[1] != "1" {
+			t.Fatalf("unexpected allowed Local LSP request: %+v", request)
+		}
+	default:
+		t.Fatal("Local grant did not admit goto-definition")
+	}
+	diagnostics, err := os.ReadFile(lspFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(diagnostics), "kk-cli: LSP is not configured") {
+		t.Fatalf("Local LSP diagnostic = %q, want an unconfigured LSP query failure", diagnostics)
+	}
 	stdout, err := os.ReadFile(outputFile)
 	if err != nil {
 		t.Fatal(err)

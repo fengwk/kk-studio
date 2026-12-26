@@ -22,7 +22,7 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
 	identity := executionipc.Identity{ExecutionID: "execution-1", TurnID: "turn-1", CWD: t.TempDir()}
-	handle, err := registry.Issue(identity, executionipc.EnvList)
+	handle, err := registry.Issue(identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
 	identity := executionipc.Identity{ExecutionID: "execution-unavailable", TurnID: "turn-unavailable", CWD: t.TempDir()}
-	handle, err := registry.Issue(identity, executionipc.EnvExec, executionipc.EnvCopy)
+	handle, err := registry.Issue(identity)
 	if err != nil {
 		t.Fatal(err)
 	}

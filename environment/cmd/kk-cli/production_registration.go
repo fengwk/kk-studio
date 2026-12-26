@@ -95,8 +95,6 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			Configure: func(ctx context.Context, _ int64, payload []byte) (string, string) {
 				return configureMCP(ctx, payload, assembly.configurationApplier, assembly.mcpServers)
 			},
-			Messages:   []protocol.MessageType{protocol.MessageType_EXECUTION_CALL},
-			Operations: []string{"mcp.list", "mcp.call"},
 		},
 	)
 

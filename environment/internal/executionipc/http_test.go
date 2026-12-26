@@ -12,16 +12,13 @@ import (
 
 func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	registry := new(Registry)
-	allowed := []Operation{SpaceInspect}
 	firstIdentity := Identity{ExecutionID: "execution-one", TurnID: "turn-one", CWD: testCWD(t)}
-	firstHandle, err := registry.Issue(firstIdentity, allowed...)
+	firstHandle, err := registry.Issue(firstIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Mutating the caller's slice must not alter the grant's authorization snapshot.
-	allowed[0] = SessionExport
 	secondIdentity := Identity{ExecutionID: "execution-two", TurnID: "turn-two", CWD: testCWD(t)}
-	secondHandle, err := registry.Issue(secondIdentity, SpaceInspect)
+	secondHandle, err := registry.Issue(secondIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +53,10 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	if got := <-identities; got != firstIdentity {
 		t.Fatalf("handler identity = %+v, want %+v", got, firstIdentity)
 	}
-	if _, err := Call(context.Background(), server.Addr(), firstHandle, Request{Operation: SessionExport}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("operation outside copied authorization set error = %v, want ErrForbidden", err)
+	for _, op := range []Operation{"unknown.operation", EnvExec} {
+		if _, err := Call(context.Background(), server.Addr(), firstHandle, Request{Operation: op}); !errors.Is(err, ErrInvalidArguments) {
+			t.Fatalf("%s on call endpoint error = %v, want ErrInvalidArguments", op, err)
+		}
 	}
 	if _, err := Call(context.Background(), server.Addr(), secondHandle, request); err != nil {
 		t.Fatal(err)
@@ -67,9 +66,7 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	}
 
 	registry.Revoke(secondHandle)
-	if _, err := Call(context.Background(), server.Addr(), secondHandle, request); !errors.Is(err, ErrExecutionRequired) {
-		t.Fatalf("revoked bearer error = %v, want ErrExecutionRequired", err)
-	}
+	assertInactiveHandle(t, server.Addr(), secondHandle)
 }
 
 func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
@@ -90,7 +87,7 @@ func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
 
 func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, SpaceInspect)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +106,7 @@ func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T)
 
 func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, SpaceInspect)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

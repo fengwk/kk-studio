@@ -26,6 +26,7 @@ const help = `Usage: kk-cli <command>
   session  Read or export conversation history
   env      List Environments, copy files or run a command
   mcp      Discover or call host MCP tools
+  lsp      Query language servers in the current Agent execution
   plugin   Discover or call Plugin tools
   ide-recovery list|export|archive   Inspect or recover managed IDE drafts
   --lsp-profiles, --install-lsp, --lsp-config   Manage language servers
@@ -39,6 +40,7 @@ var groups = map[string][]string{
 	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
 	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
 	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
+	"lsp":     {"goto-definition <path> <line> [<character>]", "workspace-symbols <path> <query> [<limit>]", "java-decompile <path> <target>"},
 	"plugin":  {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
 }
 
@@ -118,6 +120,8 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 		return runToolCommand(ctx, group, action, op, operands, out)
 	}
 	switch op {
+	case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
+		return runLSPQuery(ctx, op, operands, out, invalid)
 	case "daemon.bind":
 		flags := quietFlags()
 		studio, id := flags.String("studio", "", ""), flags.String("env", "", "")
