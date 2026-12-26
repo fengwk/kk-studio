@@ -236,6 +236,79 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void reconcilesNativeCrashWithoutReplayingStart(@TempDir Path files) throws Exception {
+    var fixture = registerLocalFixture("crash-fixture");
+    Path cwd = Files.createDirectory(files.resolve("work"));
+    var root = place(fixture.actor(), fixture.environment(), cwd);
+    String thread = "/api/harness/threads/" + root.thread();
+    Path log = daemonLog(recordsDir(files), fixture.environment());
+    Path starts = Files.createFile(cwd.resolve("fixture-starts"));
+    Path hold = Files.createFile(cwd.resolve("fixture-hold-exit"));
+    try (var link = new DaemonReceiptFaultLink(port)) {
+      Process daemon =
+          launchDaemon(
+              repositoryRoot(), files, fixture.environment(), fixture.token(), log, link.origin());
+      try {
+        awaitReady(daemon, fixture.environment(), log);
+        workers.start();
+        String failed = startAtHead(thread, fixture.agent());
+        question(root.thread(), failed);
+        UUID run = localRunId(failed);
+        String original = activeNativeSession(failed);
+        assertNotNull(original);
+        link.holdDaemonReplies();
+        Files.createFile(cwd.resolve("fixture-crash"));
+        await(
+            () -> Files.exists(cwd.resolve("fixture-exit-held")) ? true : null,
+            "native crash and bridge shutdown");
+        assertFalse(Files.exists(cwd.resolve("fixture-crash")));
+        link.disconnect();
+        assertEquals(
+            "FAILED",
+            await(
+                () -> activeLocalRowField(failed, "terminal_status"),
+                "logical end after reconnect"));
+        assertEquals(
+            "FAILED",
+            jdbc.queryForObject(
+                "select payload ->> 'outcome' from harness_entry where id = ?",
+                String.class,
+                localTurnEnd(failed)));
+        assertEquals("UNCONFIRMED", exitState(run));
+        assertEquals(
+            1,
+            jdbc.queryForObject(
+                "select count(*) from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?",
+                Integer.class,
+                run));
+        Files.delete(hold);
+        await(
+            () -> "REMOTE_ACKNOWLEDGED".equals(exitState(run)) && localCleaned(run) ? true : null,
+            "physical exit after crash");
+        assertNoPendingQuestion(root.thread(), failed);
+
+        String fresh = startAtHead(thread, fixture.agent());
+        answerAndWait(thread, fresh, question(root.thread(), fresh));
+        String replacement = boundNativeSession(fresh);
+        assertNotEquals(original, replacement);
+        String resumed = startAtHead(thread, fixture.agent());
+        answerAndWait(thread, resumed, question(root.thread(), resumed));
+        assertEquals(replacement, boundNativeSession(resumed));
+        assertEquals(List.of("fresh", "fresh", replacement), Files.readAllLines(starts));
+        assertEquals(
+            List.of(original, replacement, replacement),
+            Files.readAllLines(cwd.resolve("fixture-inputs")));
+        assertEquals(
+            List.of(replacement), Files.readAllLines(cwd.resolve("fixture-resume-attempts")));
+      } finally {
+        Files.deleteIfExists(hold);
+        workers.stop();
+        stopDaemon(daemon);
+      }
+    }
+  }
+
+  @Test
   void queuesOnlySteersRejectedBeforeDelivery(@TempDir Path files) throws Exception {
     var fixture = registerLocalFixture("steer-queue-fixture");
     Path log = daemonLog(recordsDir(files), fixture.environment());

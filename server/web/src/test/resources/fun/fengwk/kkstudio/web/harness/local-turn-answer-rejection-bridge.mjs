@@ -22,6 +22,10 @@ input.on('line', line => {
     // The Go host runs the bridge from its installed bundle directory; fixtures belong to the
     // authorized turn's cwd, which the bridge receives in the start plan.
     fixtureCwd = command.plan.cwd;
+    const starts = join(fixtureCwd, 'fixture-starts');
+    if (command.type === 'start' && existsSync(starts)) {
+      appendFileSync(starts, `${command.plan.nativeSessionId ?? 'fresh'}\n`);
+    }
     if (command.type === 'compact') {
       const { model, effort, nativeSessionId } = command.plan;
       appendFileSync(join(fixtureCwd, 'fixture-compact-plan'), JSON.stringify({ type: command.type, model, effort, nativeSessionId }));
@@ -72,4 +76,13 @@ bridge.on('close', code => {
   input.close();
   process.stdin.destroy();
   process.exitCode = code ?? 1;
+  // Keep the daemon-owned process alive after forwarding all production bridge frames.
+  const hold = join(fixtureCwd, 'fixture-hold-exit');
+  if (existsSync(hold)) {
+    appendFileSync(join(fixtureCwd, 'fixture-exit-held'), 'closed\n');
+    const release = setInterval(() => {
+      if (!existsSync(hold)) clearInterval(release);
+    }, 20);
+    setTimeout(() => process.exit(74), 60000).unref();
+  }
 });
