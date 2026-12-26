@@ -39,6 +39,7 @@ import {
   assertChatSpaceSessionPlacement,
   assertRootYoloEnabled,
   canonicalUuid,
+  getChatSpaceTree,
   getThreadSnapshot,
   listEnvironments,
   stopThread,
@@ -415,8 +416,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     if (space?.id) {
       try {
         if (sessionId) {
-          const tree = (await ctx.call('GET', `/api/chat-spaces/${space.id}/tree`)).json
-          assert(Array.isArray(tree.groups) && Array.isArray(tree.items), 'Chat Space tree must expose flat groups and items')
+          const tree = await getChatSpaceTree(ctx, space.id)
           canonicalDecimal(tree.treeVersion, 'treeVersion')
           await ctx.call(
             'DELETE',

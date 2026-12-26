@@ -13,8 +13,7 @@ const args = {
   real: false,
   withTools: false,
   withBranch: false,
-  withCanvasStorage: false,
-  withCanvasFunction: false,
+  withStorage: false,
   only: [],
   level: [],
 }

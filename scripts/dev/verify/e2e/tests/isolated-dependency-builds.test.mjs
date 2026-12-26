@@ -60,7 +60,7 @@ function runEntrypoint(script, args, fail = false, failStart = false) {
       Object.entries(process.env).filter(
         ([key]) =>
           !key.toUpperCase().includes('PROXY') &&
-          !['CANVAS_TEST_BUILD_', 'KK_STUDIO_BUILD_', 'KK_STUDIO_MAVEN_BUILD_'].some((prefix) => key.startsWith(prefix)),
+          !['OFFLINE_TEST_BUILD_', 'KK_STUDIO_BUILD_', 'KK_STUDIO_MAVEN_BUILD_'].some((prefix) => key.startsWith(prefix)),
       ),
     )
     Object.assign(env, {

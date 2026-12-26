@@ -107,7 +107,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         deleted.push(url)
         return response(null, 204)
       }
-      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) return response({ treeVersion: '2', groups: [], items: [] })
+      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) return response({ treeVersion: '2', groups: [], sessions: [] })
       if (method === 'GET' && url === '/api/chat-spaces') {
         return response([{ id: spaceId, title: 'fixture', version: '3', archivedAt: null }])
       }

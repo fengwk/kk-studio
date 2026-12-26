@@ -54,7 +54,6 @@ export function parseArgs(argv) {
     daemonEnv: process.env.DAEMON_ENV_NAME || 'e2e-local',
     real: false,
     withTools: false,
-    withCanvasFunction: false,
     only: [],
   }
   for (let i = 0; i < argv.length; i++) {
@@ -70,7 +69,6 @@ export function parseArgs(argv) {
       args.realModel = resolveRealModelSelection(argv[++i])
       args.real = true
     } else if (a === '--with-tools') args.withTools = true
-    else if (a === '--with-canvas-function') args.withCanvasFunction = true
     else if (a === '--only') args.only.push(argv[++i])
     else if (a === '-h' || a === '--help') args.help = true
     else throw new Error(`unknown arg: ${a}`)
@@ -311,9 +309,8 @@ async function deleteUiChatSpaceSession(apiCtx, spaceId, sessionId) {
   await deleteChatSpaceSession(apiCtx, spaceId, sessionId)
 }
 
-function findSessionInTree(items, titleQuery) {
-  return items.find((item) => item.harnessSessionId
-    && String(item.sessionTitle || '').includes(titleQuery)) ?? null
+function findSessionInTree(sessions, titleQuery) {
+  return sessions.find((session) => String(session.title || '').includes(titleQuery)) ?? null
 }
 
 async function main(argv) {
@@ -321,7 +318,7 @@ async function main(argv) {
   if (args.help) {
     console.log(
       'Usage: node scripts/dev/verify/e2e/ui-smoke.mjs --base-url URL --report-dir DIR'
-        + ' [--real] [--real-model ID] [--results-only] [--with-tools] [--with-canvas-function] [--daemon-env NAME] [--only CASE_ID]...',
+        + ' [--real] [--real-model ID] [--results-only] [--with-tools] [--daemon-env NAME] [--only CASE_ID]...',
     )
     return 0
   }
@@ -669,15 +666,15 @@ async function main(argv) {
         )
 
         const tree = await getSpaceTree(apiCtx, spaceId)
-        const createdSession = findSessionInTree(tree.items, sessionTitle)
-        assert(createdSession?.harnessSessionId === emptySession.sessionId,
+        const createdSession = findSessionInTree(tree.sessions, sessionTitle)
+        assert(createdSession?.id === emptySession.sessionId,
           `created session not found in ChatSpace directory: ${JSON.stringify(tree)}`)
         assert(
           createdSession.environmentId === placement.environmentId
             && createdSession.cwd === placement.cwd,
           `Session directory must preserve explicit Environment placement: ${JSON.stringify(createdSession)}`,
         )
-        const persistedSessionTitle = createdSession.sessionTitle
+        const persistedSessionTitle = createdSession.title
         assert(persistedSessionTitle === sessionTitle, `created Session title mismatch: ${JSON.stringify(createdSession)}`)
 
         const updatedPaneTitle = (await paneTitle.innerText()).trim()
@@ -763,73 +760,6 @@ async function main(argv) {
     expectNoFatal(pageErrors, consoleErrors)
   })
 
-  await run('ui.canvas.function_fake_flow', 'ChatSpace Canvas：绑定 fake-image 编辑保存并运行', async (caseArt) => {
-      const catalog = await apiJson(args.backendUrl, 'GET', '/api/canvas/functions')
-      const fakeImage = (catalog.json || []).find((item) => item.name === 'fake-image')
-      assert(
-        fakeImage?.available === true,
-        `fake-image Canvas Function must be available (run with --with-canvas-function): ${JSON.stringify(catalog.json?.map((f) => [f.name, f.available]))}`,
-      )
-      // The add menu binds the first available Function with an IMAGE output.
-      const defaultImage = catalog.json.find((item) =>
-        item.available !== false && item.outputs?.some((output) => output.kind === 'IMAGE'))
-      assert(defaultImage?.name === fakeImage.name, `refusing to run non-fake image Function: ${defaultImage?.name}`)
-      await goto('/')
-      await signInViaForm()
-      const space = await createChatSpace(apiCtx, { title: `E2E Canvas ${stamp}` })
-      const { spaceId } = await landInChatSpace(space.id)
-      const tree = await getSpaceTree(apiCtx, spaceId)
-      const rootGroupId = tree.groups.find((group) => group.parentId == null)?.id ?? null
-      const createdCanvas = await apiJson(args.backendUrl, 'POST', `/api/chat-spaces/${encodeURIComponent(spaceId)}/canvases`, {
-        groupId: rootGroupId,
-        title: `E2E Canvas ${stamp}`,
-        expectedTreeVersion: tree.treeVersion,
-      }, { 'Idempotency-Key': cid() })
-      assert(createdCanvas.status === 200, JSON.stringify(createdCanvas))
-      const canvasId = createdCanvas.json.canvasId
-      assert(canvasId, JSON.stringify(createdCanvas))
-      await goto(`/spaces/${spaceId}`)
-      await page.getByRole('treeitem', { name: `E2E Canvas ${stamp}`, exact: true }).click({ timeout: 15_000 })
-      const stage = page.locator('#canvasStage')
-      await stage.waitFor({ state: 'visible', timeout: 15_000 })
-      await stage.locator('.canvas-tool-rail .dock-add').click()
-      await stage.getByRole('menuitem').and(stage.locator('[data-add-action="image-function"]')).click()
-
-      const node = stage.locator('.react-flow__node')
-      await node.click()
-      const prompt = page.getByRole('textbox', { name: /^(?:Prompt|提示词)$/ })
-      const editedPrompt = `Free deterministic image ${stamp}`
-      await prompt.fill(editedPrompt)
-      await node.click({ button: 'right' })
-      await page.getByRole('menuitem', { name: /^(?:Run|运行)$/ }).click()
-
-      const image = node.locator('.canvas-resource-media img')
-      await image.waitFor({ state: 'visible', timeout: 30_000 })
-      await page.waitForFunction(
-        (element) => element.complete && element.naturalWidth > 0,
-        await image.elementHandle(),
-        { timeout: 15_000 },
-      )
-      const snapshot = await apiJson(args.backendUrl, 'GET', `/api/canvas/canvases/${encodeURIComponent(canvasId)}`)
-      assert(snapshot.status === 200, JSON.stringify(snapshot))
-      const published = snapshot.json.nodes[0]
-      assert(
-        snapshot.json.nodes.length === 1
-          && published.function?.name === fakeImage.name
-          && published.function.args?.prompt === editedPrompt
-          && published.run?.status === 'SUCCEEDED'
-          && published.resources.length === 1
-          && published.resources[0].kind === 'IMAGE'
-          && published.resources[0].blobId,
-        `fake-image run did not persist the edited prompt and publish one image: ${JSON.stringify(snapshot.json.nodes)}`,
-      )
-      await shot(caseArt, 'chat-space-canvas')
-      await archiveChatSpace(apiCtx, spaceId)
-      expectNoFatal(pageErrors, consoleErrors)
-    },
-    { requiresCanvasFunction: true },
-  )
-
   if (args.real) {
     await run('ui.chat-space.first_send_real', 'ChatSpace 默认新会话窗格首发真实消息并收敛回复', async (caseArt) => {
       const realAgentName = `e2e-ui-real-agent-${stamp}`
@@ -880,8 +810,8 @@ async function main(argv) {
         await shot(caseArt, 'first-send-done')
         assert(/\bOK\b/i.test(assistantText), `expected assistant reply containing OK, got: ${assistantText || '(empty)'}`)
         const tree = await getSpaceTree(apiCtx, spaceId)
-        const createdSession = findSessionInTree(tree.items, sessionTitle)
-        assert(createdSession?.harnessSessionId === emptySession.sessionId,
+        const createdSession = findSessionInTree(tree.sessions, sessionTitle)
+        assert(createdSession?.id === emptySession.sessionId,
           `created Session missing from ChatSpace directory: ${JSON.stringify(tree)}`)
         expectNoFatal(pageErrors, consoleErrors)
       } finally {

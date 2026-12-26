@@ -56,7 +56,7 @@ test('ChatSpace observer requires a thread ack, ignoring connected and other res
   emit(other, ack)
   emit(current, { type: 'connected', eventNodeId: threadId,
     connectionId: '22222222-2222-4222-8222-222222222222' })
-  emit(current, { ...ack, resource: { kind: 'canvas', id: threadId } })
+  emit(current, { ...ack, resource: { kind: 'chat-space-tree', id: threadId } })
   current.emit('framereceived', { payload: JSON.stringify(ack) })
   await Promise.resolve()
   assert.equal(resolved, false)

@@ -6,7 +6,6 @@
  */
 export const UI_CAPABILITY_FLAGS = {
   requiresTools: '--with-tools',
-  requiresCanvasFunction: '--with-canvas-function',
 }
 
 /** 返回当前旗标组合下缺失的能力旗标；空数组表示 case 可以执行。 */
@@ -14,9 +13,6 @@ export function missingUiCapabilities(requires = {}, flags = {}) {
   const missing = []
   if (requires.requiresTools && !flags.withTools) {
     missing.push(UI_CAPABILITY_FLAGS.requiresTools)
-  }
-  if (requires.requiresCanvasFunction && !flags.withCanvasFunction) {
-    missing.push(UI_CAPABILITY_FLAGS.requiresCanvasFunction)
   }
   return missing
 }

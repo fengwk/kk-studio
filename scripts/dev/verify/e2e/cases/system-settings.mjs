@@ -95,7 +95,7 @@ registerCase({
     )
     assertExactFields(before.storageMedia, [
       'uploadExpiresSeconds', 's3PresignDefaultExpiresSeconds', 's3PresignMaxExpiresSeconds',
-      'canvasMediaProcessTimeoutMillis', 'thumbnailMaxDimension', 'thumbnailQuality',
+      'mediaProcessTimeoutMillis', 'thumbnailMaxDimension', 'thumbnailQuality',
       'imageTier', 'maxImagesPerRequest',
     ], 'SystemSettings.storageMedia')
     assert(

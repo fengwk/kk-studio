@@ -7,9 +7,9 @@ resolve_repo_root "$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 # Compose、Dockerfile 与 mock 运行时资产属于 deploy/；本脚本只做宿主 smoke 编排。
 COMPOSE_FILE="$REPO_ROOT/deploy/test/compose.yaml"
-export COMPOSE_PROFILES=canvas-test
-COMPOSE=(docker compose --project-name kk-studio-canvas-test -f "$COMPOSE_FILE")
-APP_IMAGE=${CANVAS_TEST_APP_IMAGE:-kk-studio-app:canvas-test}
+export COMPOSE_PROFILES=offline-test
+COMPOSE=(docker compose --project-name kk-studio-offline-test -f "$COMPOSE_FILE")
+APP_IMAGE=${OFFLINE_TEST_APP_IMAGE:-kk-studio-app:offline-test}
 WITH_APP=false
 SESSION_ARGS=()
 
@@ -33,24 +33,24 @@ step() {
 }
 
 configure_build_proxy() {
-  export CANVAS_TEST_BUILD_HTTP_PROXY="${CANVAS_TEST_BUILD_HTTP_PROXY:-${HTTP_PROXY:-${http_proxy:-}}}"
-  export CANVAS_TEST_BUILD_HTTPS_PROXY="${CANVAS_TEST_BUILD_HTTPS_PROXY:-${HTTPS_PROXY:-${https_proxy:-}}}"
-  export CANVAS_TEST_BUILD_NO_PROXY="${CANVAS_TEST_BUILD_NO_PROXY:-${NO_PROXY:-${no_proxy:-}}}"
+  export OFFLINE_TEST_BUILD_HTTP_PROXY="${OFFLINE_TEST_BUILD_HTTP_PROXY:-${HTTP_PROXY:-${http_proxy:-}}}"
+  export OFFLINE_TEST_BUILD_HTTPS_PROXY="${OFFLINE_TEST_BUILD_HTTPS_PROXY:-${HTTPS_PROXY:-${https_proxy:-}}}"
+  export OFFLINE_TEST_BUILD_NO_PROXY="${OFFLINE_TEST_BUILD_NO_PROXY:-${NO_PROXY:-${no_proxy:-}}}"
 
   local http_options=""
   local https_options=""
-  http_options=$(java_proxy_options http "$CANVAS_TEST_BUILD_HTTP_PROXY") || true
-  https_options=$(java_proxy_options https "$CANVAS_TEST_BUILD_HTTPS_PROXY") || true
+  http_options=$(java_proxy_options http "$OFFLINE_TEST_BUILD_HTTP_PROXY") || true
+  https_options=$(java_proxy_options https "$OFFLINE_TEST_BUILD_HTTPS_PROXY") || true
   if [[ -z "$http_options" && -z "$https_options" ]]; then
     return
   fi
 
-  export CANVAS_TEST_BUILD_NETWORK="${CANVAS_TEST_BUILD_NETWORK:-host}"
-  if [[ -n "${CANVAS_TEST_BUILD_MAVEN_OPTS:-}" ]]; then
+  export OFFLINE_TEST_BUILD_NETWORK="${OFFLINE_TEST_BUILD_NETWORK:-host}"
+  if [[ -n "${OFFLINE_TEST_BUILD_MAVEN_OPTS:-}" ]]; then
     step "Using host build proxy for Maven and npm"
     return
   fi
-  export CANVAS_TEST_BUILD_MAVEN_OPTS="$http_options $https_options -Dhttp.nonProxyHosts=localhost|127.*|[::1]"
+  export OFFLINE_TEST_BUILD_MAVEN_OPTS="$http_options $https_options -Dhttp.nonProxyHosts=localhost|127.*|[::1]"
   step "Using host build proxy for Maven and npm"
 }
 
@@ -98,7 +98,7 @@ done
 
 stack_require_docker
 if [[ "$WITH_APP" == "true" ]]; then
-  command -v node >/dev/null 2>&1 || die "node is required for the Canvas API smoke"
+  command -v node >/dev/null 2>&1 || die "node is required for the offline API smoke"
 fi
 
 configure_build_proxy
@@ -125,11 +125,11 @@ step "Building the current application Dockerfile"
 docker build \
   --file "$REPO_ROOT/deploy/local/Dockerfile" \
   --tag "$APP_IMAGE" \
-  --network "${CANVAS_TEST_BUILD_NETWORK:-default}" \
-  --build-arg "KK_STUDIO_BUILD_HTTP_PROXY=${CANVAS_TEST_BUILD_HTTP_PROXY:-}" \
-  --build-arg "KK_STUDIO_BUILD_HTTPS_PROXY=${CANVAS_TEST_BUILD_HTTPS_PROXY:-}" \
-  --build-arg "KK_STUDIO_BUILD_NO_PROXY=${CANVAS_TEST_BUILD_NO_PROXY:-}" \
-  --build-arg "KK_STUDIO_MAVEN_BUILD_OPTS=${CANVAS_TEST_BUILD_MAVEN_OPTS:-}" \
+  --network "${OFFLINE_TEST_BUILD_NETWORK:-default}" \
+  --build-arg "KK_STUDIO_BUILD_HTTP_PROXY=${OFFLINE_TEST_BUILD_HTTP_PROXY:-}" \
+  --build-arg "KK_STUDIO_BUILD_HTTPS_PROXY=${OFFLINE_TEST_BUILD_HTTPS_PROXY:-}" \
+  --build-arg "KK_STUDIO_BUILD_NO_PROXY=${OFFLINE_TEST_BUILD_NO_PROXY:-}" \
+  --build-arg "KK_STUDIO_MAVEN_BUILD_OPTS=${OFFLINE_TEST_BUILD_MAVEN_OPTS:-}" \
   "$REPO_ROOT"
 
 step "Starting isolated dependencies and waiting for health checks"
@@ -156,7 +156,7 @@ step "Checking the media tools and the non-root runtime user"
 step "Checking PostgreSQL"
 postgres_result=$(
   "${COMPOSE[@]}" exec -T postgres \
-    psql -U canvas_test -d canvas_test -v ON_ERROR_STOP=1 -Atqc "SELECT 1"
+    psql -U offline_test -d offline_test -v ON_ERROR_STOP=1 -Atqc "SELECT 1"
 )
 [[ "$postgres_result" == "1" ]] || die "PostgreSQL SELECT 1 returned '$postgres_result'"
 
@@ -209,9 +209,9 @@ main().catch((error) => {
 '
 
 if [[ "$WITH_APP" == "true" ]]; then
-  step "Checking global Blob upload, Canvas consumption, Function runs, signed media GET, and offline Chat Space"
-  CANVAS_TEST_APP_URL="http://127.0.0.1:${CANVAS_TEST_APP_PORT:-18088}" \
-  CANVAS_TEST_IMAGE_FIXTURE="$REPO_ROOT/server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png" \
+  step "Checking global Blob upload, OpenCLI connection and offline Chat Space"
+  OFFLINE_TEST_APP_URL="http://127.0.0.1:${OFFLINE_TEST_APP_PORT:-18088}" \
+  OFFLINE_TEST_IMAGE_FIXTURE="$REPO_ROOT/server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png" \
     node "$SCRIPT_DIR/offline-smoke.mjs" "${SESSION_ARGS[@]}"
 fi
 

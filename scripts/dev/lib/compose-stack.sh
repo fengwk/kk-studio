@@ -6,7 +6,7 @@
 #   `COMPOSE`，不重新拼装项目名、profile 或 compose 文件。
 # - 本库只收敛各栈逐字相同的启动前检查、健康等待、失败诊断与 down。各栈的构建
 #   策略、业务检查和销毁时机仍留在自己的入口：
-#   * smoke/performance 的 canvas-test 栈每次运行前后都删卷；不带 app 的 smoke
+#   * smoke/performance 的 offline-test 栈每次运行前后都删卷；不带 app 的 smoke
 #     只等待常驻依赖并单独执行一次性 minio-init，因此不使用 stack_up_wait；
 #   * reliability 是长期手工栈，用 `compose up --build` 构建 app/daemon，只在显式
 #     `down` 时销毁，并在 up 前检查展开后的 config 不含凭据或 bind mount；

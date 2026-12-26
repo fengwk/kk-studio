@@ -80,7 +80,7 @@ test('真实图片用例仅注册给 seed 声明 IMAGE 输入的模型', () => {
   assert.deepEqual(imageCases.map((entry) => entry.id), expectedIds)
   for (const entry of imageCases) {
     assert.equal(entry.level, 'L2')
-    assert.deepEqual([...entry.requires].sort(), ['canvas-storage', 'real'])
+    assert.deepEqual([...entry.requires].sort(), ['real', 'storage'])
   }
 })
 
@@ -132,14 +132,14 @@ test('real selection narrows API inventory and uses the same model in UI, preser
     const args = parseApiArgs(flags)
     return ALL_CASES.filter((c) => caseEnabled(c, args) && c.requires.has('real')).map((c) => c.id).sort()
   }
-  const optIns = ['--with-branch', '--with-tools', '--with-canvas-storage']
+  const optIns = ['--with-branch', '--with-tools', '--with-storage']
   for (const def of REAL_MODEL_DEFINITIONS) {
     const flags = ['--real-model', def.idSuffix]
     assert.equal(parseUiArgs(flags).realModel, parseApiArgs(flags).realModel)
     assert.deepEqual(select(...flags, ...optIns), [...expectedModelIds(def), ...sharedRealIds].sort())
     assert.deepEqual(select(...flags), [`real.reasoning_levels.${def.idSuffix}`, 'real.stop_partial_continue', `real.text_cache.${def.idSuffix}`])
   }
-  assert.deepEqual(select('--with-tools', '--with-canvas-storage'), [])
+  assert.deepEqual(select('--with-tools', '--with-storage'), [])
   assert.equal(parseUiArgs([]).real, false)
   assert.equal(parseUiArgs(['--real']).realModel, MINIMAX_ANTHROPIC_M3)
   assert.deepEqual(select('--real', ...optIns), [...REAL_MODEL_DEFINITIONS.flatMap(expectedModelIds), ...sharedRealIds].sort())

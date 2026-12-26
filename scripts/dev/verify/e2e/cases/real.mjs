@@ -901,7 +901,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
     modelIdSuffix: def.idSuffix,
     level: 'L2',
     title: `${def.title} 真实图片输入`,
-    requires: ['real', 'canvas-storage'],
+    requires: ['real', 'storage'],
     docs: `向 ${def.modelName}（${def.variant}）发送纯红 PNG 的 USER_MESSAGE 附件，要求用一个英文单词回答颜色；断言无 ASSISTANT_ERROR、回复含 red、七字段用量完整，并记录脱敏结果`,
     async run(ctx) {
       const { modelName, variant, model } = await resolveRealModel(ctx, def)
@@ -1582,7 +1582,7 @@ registerCase({
   id: 'tool.read_turn',
   level: 'L4',
   title: '非 YOLO tool turn：WAITING_APPROVAL、ALLOW 后 read 内联结果',
-  requires: ['real', 'tools', 'canvas-storage'],
+  requires: ['real', 'tools', 'storage'],
   docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW 指向等待审批快照的 activeTurnId（同一 turnId 与 decisionId 重放）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     await getCase('daemon.ready').run(ctx)

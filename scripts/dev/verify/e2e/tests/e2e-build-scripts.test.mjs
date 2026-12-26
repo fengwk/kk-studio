@@ -126,14 +126,6 @@ test('test intent: the daemon environment root is exported to the Node matrix as
   assert.ok(realCase.includes('const envRoot = process.env.DAEMON_ENV_ROOT'))
 })
 
-test('test intent: the free Canvas Function rebuild loads the disposable account and feature seeds', () => {
-  // The documented free Function command must support login and enable S3 on a fresh database.
-  const script = readText(E2E_ENTRY)
-  assert.ok(script.includes('if [ "$WITH_CANVAS_FUNCTION" = "true" ]; then'))
-  assert.ok(script.includes('classpath:db/migration,classpath:db/seed/disposable,classpath:db/seed/e2e,classpath:db/seed/canvas-test'))
-  assert.ok(script.includes('SPRING_FLYWAY_LOCATIONS=${SPRING_FLYWAY_LOCATIONS:-'))
-})
-
 test('test intent: host stack setup does not synchronize provider credentials', () => {
   // The shared setup is used by free runs; only-selection exercises both entry modes separately.
   const ensureStack = functionBody(E2E_LIB, 'ensure_stack')

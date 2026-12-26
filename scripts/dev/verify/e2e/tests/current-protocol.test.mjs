@@ -216,7 +216,6 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
 test('only cases creating a session require a READY Environment for the attachment and debug contracts', () => {
   for (const [id, requires] of [
     ['session.attachment_missing_session', []],
-    ['canvas.storage_upload_contract', []],
     ['thread.request_summary_missing_thread', []],
     ['session.attachment_sign_and_stream', ['tools']],
     ['thread.request_summary_contract', ['host-mock', 'tools']],

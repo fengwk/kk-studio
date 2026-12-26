@@ -24,7 +24,6 @@ async function startMock({ fixtures = false, token } = {}) {
     fixturesDir = path.join(directory, 'fixtures')
     mkdirSync(fixturesDir)
     writeFileSync(fixturesDir + '/tiny.png', Buffer.from('\x89PNG\r\n\x1a\nfake-png', 'latin1'))
-    writeFileSync(fixturesDir + '/tiny.mp4', 'fake-mp4')
   }
   const server = await buildServer(routesPath, fixturesDir, token, { host: '127.0.0.1', port: 0 })
   const base = `http://127.0.0.1:${server.address().port}`
@@ -139,7 +138,8 @@ test('test intent: protected endpoints reject a missing or invalid bearer token'
   try {
     const endpoints = [
       ['POST', '/api/resources/uploads', 'fake-body'],
-      ['POST', '/api/opencli/execute', JSON.stringify({ argv: ['chatgpt-agent', 'ask'] })],
+      ['GET', '/api/resources/dates', undefined],
+      ['POST', '/api/opencli/execute', JSON.stringify({ argv: ['fixture', 'read'] })],
       ['GET', '/api/executions/fake-1', undefined],
       ['POST', '/api/executions/fake-1/cancel', undefined],
       ['GET', '/api/resources/fake/fake-1/output.png', undefined],
@@ -168,6 +168,10 @@ test('test intent: protected endpoints serve the fake Hub flow with a valid bear
     const auth = { Authorization: `Bearer ${TOKEN}` }
     const execute = (argv) => postJson(mock, '/api/opencli/execute', { argv }, auth)
 
+    const probe = await mock.request('GET', '/api/resources/dates', undefined, auth)
+    assert.equal(probe.status, 200)
+    assert.deepEqual(JSON.parse(probe.payload.toString('utf8')).data, [])
+
     // 1. Upload resource
     const multipart =
       '--boundary\r\n' +
@@ -181,13 +185,12 @@ test('test intent: protected endpoints serve the fake Hub flow with a valid bear
     const upload = JSON.parse(response.payload.toString('utf8')).data
     assert.ok(upload.items[0].resourcePath.startsWith('/resources/fake/upload-'))
 
-    // 2. Execute chatgpt-agent ask: async execute returns HTTP 202 with body status 200
+    // 2. Execute fixture read: async execute returns HTTP 202 with body status 200
     response = await execute([
-      'chatgpt-agent',
-      'ask',
-      'draw a cat',
-      '--file',
-      '/tmp/reference.png',
+      'fixture',
+      'read',
+      '--input-file',
+      upload.items[0].resourcePath,
       '--timeout',
       '900',
     ])
@@ -201,11 +204,10 @@ test('test intent: protected endpoints serve the fake Hub flow with a valid bear
     assert.equal(execution.startedAt, null)
     assert.equal(execution.resources, null)
     assert.deepEqual(execution.argv, [
-      'chatgpt-agent',
-      'ask',
-      'draw a cat',
-      '--file',
-      '/tmp/reference.png',
+      'fixture',
+      'read',
+      '--input-file',
+      upload.items[0].resourcePath,
       '--timeout',
       '900',
     ])
@@ -231,58 +233,6 @@ test('test intent: protected endpoints serve the fake Hub flow with a valid bear
     response = await mock.request('POST', `/api/executions/${execution.id}/cancel`, undefined, auth)
     assert.equal(response.status, 200)
     assert.equal(JSON.parse(response.payload.toString('utf8')).data.id, execution.id)
-
-    // 6. Execute jimeng-agent video (submit=0): PENDING envelope then terminal prepared row
-    response = await execute([
-      'jimeng-agent',
-      'video',
-      '--workspace',
-      'workspace-1',
-      '--ratio',
-      '16:9',
-      '--model-version',
-      'seedance2.0fast',
-      '--submit',
-      '0',
-      '--retry',
-      '0',
-    ])
-    assert.equal(response.status, 202)
-    const videoPending = JSON.parse(response.payload.toString('utf8')).data
-    assert.equal(videoPending.status, 'PENDING')
-    response = await mock.request('GET', `/api/executions/${videoPending.id}`, undefined, auth)
-    assert.equal(response.status, 200)
-    const videoCompleted = JSON.parse(response.payload.toString('utf8')).data
-    assert.equal(videoCompleted.status, 'SUCCEEDED')
-    assert.ok(videoCompleted.stdout.includes('"status":"prepared"'))
-    assert.ok(videoCompleted.stdout.includes('"asset-id":"0123456789abcdef"'))
-
-    // 7. Execute jimeng-agent status with hyphenated fields
-    response = await execute([
-      'jimeng-agent',
-      'status',
-      '--workspace',
-      'workspace-1',
-      '--search-key',
-      '0123456789abcdef',
-      '--download',
-      '1',
-      '--type',
-      'video',
-      '--limit',
-      '1',
-      '--max-pages',
-      '5',
-    ])
-    assert.equal(response.status, 202)
-    const statusPending = JSON.parse(response.payload.toString('utf8')).data
-    assert.equal(statusPending.status, 'PENDING')
-    response = await mock.request('GET', `/api/executions/${statusPending.id}`, undefined, auth)
-    assert.equal(response.status, 200)
-    const statusCompleted = JSON.parse(response.payload.toString('utf8')).data
-    assert.equal(statusCompleted.status, 'SUCCEEDED')
-    assert.ok(statusCompleted.stdout.includes('"status":"ready"'))
-    assert.ok(statusCompleted.stdout.includes('"search-key":"0123456789abcdef"'))
   } finally {
     await mock.close()
   }
@@ -293,27 +243,9 @@ test('test intent: fake Hub rejects undeclared or missing OpenCLI options before
   try {
     const auth = { Authorization: `Bearer ${TOKEN}` }
     const invalidArgvs = [
-      ['jimeng-agent', 'video', '--workspace', 'w', '--ratio', '16:9', '--model_version', 'seedance2.0fast'],
-      [
-        'jimeng-agent',
-        'status',
-        '--workspace',
-        'w',
-        '--search_key',
-        '0123456789abcdef',
-      ],
-      [
-        'jimeng-agent',
-        'status',
-        '--workspace',
-        'w',
-        '--search-key',
-        '0123456789abcdef',
-        '--max_pages',
-        '5',
-      ],
-      ['chatgpt-agent', 'ask', 'draw a cat', '--prompt', 'draw a cat'],
-      ['jimeng-agent', 'video', '--workspace', 'w', '--ratio', '16:9'],
+      ['fixture', 'read', '--input_file', 'file'],
+      ['fixture', 'read', '--timeout', '1'],
+      ['fixture', 'read', '--input-file', 'file', '--unknown', '1'],
     ]
     for (const argv of invalidArgvs) {
       const response = await postJson(mock, '/api/opencli/execute', { argv }, auth)
