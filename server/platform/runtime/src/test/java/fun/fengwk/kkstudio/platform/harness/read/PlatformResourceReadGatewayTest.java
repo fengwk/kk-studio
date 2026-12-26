@@ -125,7 +125,6 @@ class PlatformResourceReadGatewayTest {
   }
 
   private static ToolExecutionContext context(UUID rootSessionId) {
-    UUID sessionId = UUID.fromString("22222222-3333-4444-5555-666666666666");
     return new ToolExecutionContext(
         UUID.fromString("33333333-4444-5555-6666-777777777777"),
         UUID.fromString("44444444-5555-6666-7777-888888888888"),

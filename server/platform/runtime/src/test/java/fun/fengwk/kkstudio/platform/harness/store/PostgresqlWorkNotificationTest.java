@@ -1,9 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T4;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
@@ -35,7 +33,6 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -77,7 +74,7 @@ class PostgresqlWorkNotificationTest {
       assertNoNotification(notifications);
       assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
 
-      requestWork(baseline.threadId(), target, T0);
+      requestWork(baseline.threadId(), target);
       assertNotification(notifications);
 
       ClaimedWork first =
@@ -95,7 +92,7 @@ class PostgresqlWorkNotificationTest {
       inTransaction(store, tx -> tx.work().renew(first, Duration.ofSeconds(5)));
       assertNoNotification(notifications);
 
-      requestWork(baseline.threadId(), target, T1);
+      requestWork(baseline.threadId(), target);
       assertNotification(notifications);
       assertTrue(store.transaction(tx -> tx.work().complete(first)).isPresent());
       assertNotification(notifications);
@@ -130,7 +127,7 @@ class PostgresqlWorkNotificationTest {
       assertTrue(store.transaction(tx -> tx.work().complete(third)).isEmpty());
       assertNoNotification(notifications);
 
-      requestWork(baseline.threadId(), target, T4);
+      requestWork(baseline.threadId(), target);
       assertNotification(notifications);
       boolean deleted =
           store.transaction(
@@ -150,7 +147,7 @@ class PostgresqlWorkNotificationTest {
     assertCaughtNotifyFailureRollsBackStaleCompletion();
   }
 
-  private void requestWork(UUID threadId, WorkTarget target, Instant requestedAt) {
+  private void requestWork(UUID threadId, WorkTarget target) {
     inTransaction(
         store,
         tx -> {

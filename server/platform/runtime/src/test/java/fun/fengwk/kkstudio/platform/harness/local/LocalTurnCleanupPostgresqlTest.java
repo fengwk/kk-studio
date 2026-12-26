@@ -216,7 +216,7 @@ class LocalTurnCleanupPostgresqlTest {
         .update(
             "update durable_work set available_at = statement_timestamp() where target_kind = 'LOCAL_TURN' and target_id = ?",
             fixture.turnId);
-    ClaimedWork claim = claim(fixture.store, fixture.turnId, fixture.node);
+    ClaimedWork claim = claim(fixture.store, fixture.node);
     commit(fixture, EventKind.EXIT, null, true, claim);
     var confirmed = exitFact(fixture);
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
@@ -500,7 +500,7 @@ class LocalTurnCleanupPostgresqlTest {
     UUID turnId = UUID.randomUUID();
     var seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
     PostgresqlLocalTurnJournal journal = journal(store, node);
-    ClaimedWork claim = claim(store, turnId, node);
+    ClaimedWork claim = claim(store, node);
     assertNotNull(journal.prepare(claim, route));
     if (offered) {
       journal.beforeStart(claim, route);
@@ -522,7 +522,7 @@ class LocalTurnCleanupPostgresqlTest {
         new LocalAgentDriver(mock(LocalTurnWorker.class)), new FakeAgentDriver("builtin"));
   }
 
-  private static ClaimedWork claim(HarnessStore store, UUID turnId, UUID node) {
+  private static ClaimedWork claim(HarnessStore store, UUID node) {
     return store.transaction(
         tx ->
             tx.work()

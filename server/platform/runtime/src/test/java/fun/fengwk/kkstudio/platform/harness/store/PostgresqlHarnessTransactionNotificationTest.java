@@ -73,7 +73,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -674,7 +673,6 @@ class PostgresqlHarnessTransactionNotificationTest {
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
       listener.expectExactly(interactionNotification(rootChain.threadId()));
 
-      Instant now = Instant.ofEpochMilli(System.currentTimeMillis());
       ClaimedWork claim =
           store
               .transaction(
@@ -804,7 +802,6 @@ class PostgresqlHarnessTransactionNotificationTest {
           });
       listener.assertSilent();
 
-      Instant now = Instant.ofEpochMilli(System.currentTimeMillis());
       ClaimedWork claim =
           store
               .transaction(
@@ -834,7 +831,6 @@ class PostgresqlHarnessTransactionNotificationTest {
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
       listener.expectExactly(interactionNotification(chain.threadId()));
 
-      Instant now = Instant.ofEpochMilli(System.currentTimeMillis());
       ClaimedWork claim =
           store
               .transaction(

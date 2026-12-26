@@ -106,8 +106,7 @@ public class PlatformResourceContentReader {
     boolean consumerDeclares = mediaCapabilities.declares(modality);
     boolean protocolAccepts = mediaCapabilities.acceptsProtocolPosition(modality);
     if (!consumerDeclares || !protocolAccepts) {
-      throw new PlatformReadException(
-          unsupportedMediaMessage(blob, modality, consumerDeclares, protocolAccepts));
+      throw new PlatformReadException(unsupportedMediaMessage(blob, modality, consumerDeclares));
     }
     long sizeBytes = blob.getSizeBytes();
     long maxBlobBytes = ProviderResourceMaterializer.maxInlineBlobBytes();
@@ -201,10 +200,7 @@ public class PlatformResourceContentReader {
 
   /** 媒体不受支持时的明确英文错误：只包含 Blob id、MIME 与原因，不回显任何内容。 */
   private static String unsupportedMediaMessage(
-      StorageBlob blob,
-      ModelInputModality modality,
-      boolean modelDeclares,
-      boolean protocolAccepts) {
+      StorageBlob blob, ModelInputModality modality, boolean modelDeclares) {
     String reason;
     if (!modelDeclares) {
       reason = "the calling model does not declare " + modality + " input";

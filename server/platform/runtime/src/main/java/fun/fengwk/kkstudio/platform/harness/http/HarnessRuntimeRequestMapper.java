@@ -261,7 +261,7 @@ public final class HarnessRuntimeRequestMapper {
               case HarnessUserMessageContentDTO.AttachmentDTO
               content -> new AttachmentMessageContent(
                   parseUuid(content.uploadId(), context + ".uploadId"),
-                  toImageTier(content.imageTier(), context));
+                  toImageTier(content.imageTier()));
               case HarnessUserMessageContentDTO.TempAttachmentDTO
               content -> new TempReceiptMessageContent(
                   parseUuid(content.receiptId(), context + ".receiptId"));
@@ -269,7 +269,7 @@ public final class HarnessRuntimeRequestMapper {
                   parseUuid(content.blobId(), context + ".blobId"),
                   requireText(content.name(), context + ".name"),
                   content.preview(),
-                  toImageTier(content.imageTier(), context));
+                  toImageTier(content.imageTier()));
             });
   }
 
@@ -277,8 +277,7 @@ public final class HarnessRuntimeRequestMapper {
    * 解析 ATTACHMENT / RESOURCE 的图片输入档位：缺省保持 null，由命令接受边界按系统设置 {@code media.imageTier} 补齐；非图片媒体由
    * Platform 在权威 MIME 上收敛为 null。
    */
-  private static @Nullable ImageInputTier toImageTier(
-      @Nullable HarnessImageInputTier imageTier, String context) {
+  private static @Nullable ImageInputTier toImageTier(@Nullable HarnessImageInputTier imageTier) {
     if (imageTier == null) {
       return null;
     }

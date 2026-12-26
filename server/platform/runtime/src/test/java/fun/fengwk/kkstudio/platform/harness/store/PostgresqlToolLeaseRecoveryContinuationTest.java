@@ -618,20 +618,6 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     return store.transaction(tx -> tx.work().find(target));
   }
 
-  private List<MessagePayload> toolResults(UUID headEntryId, String toolCallId) {
-    return loadPath(headEntryId).entries().stream()
-        .map(Entry::payload)
-        .filter(MessagePayload.class::isInstance)
-        .map(MessagePayload.class::cast)
-        .filter(
-            payload ->
-                payload.toolResultMetadata() != null
-                    && payload.message().contents().getFirst()
-                        instanceof ToolResultMessageContent result
-                    && toolCallId.equals(result.toolCallId()))
-        .toList();
-  }
-
   private UUID threadHead(UUID threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
   }
@@ -684,10 +670,6 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   private static final class CompletedRun implements ToolGateway.Run {
     private final ToolGateway.Completion completion;
     private final Runnable onExecute;
-
-    CompletedRun(ToolGateway.Completion completion) {
-      this(completion, () -> {});
-    }
 
     CompletedRun(ToolGateway.Completion completion, Runnable onExecute) {
       this.completion = completion;

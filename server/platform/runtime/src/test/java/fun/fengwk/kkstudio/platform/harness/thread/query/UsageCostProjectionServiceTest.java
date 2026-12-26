@@ -75,7 +75,6 @@ class UsageCostProjectionServiceTest {
   private static final Instant NOW = Instant.parse("2026-08-17T00:00:00Z");
   private static final UUID THREAD_ID = new UUID(0L, 1L);
   private static final UUID OWNER_ID = new UUID(0L, 90L);
-  private static final UUID AGENT_ID = new UUID(0L, 91L);
   private static final UUID SESSION_ID = new UUID(0L, 100L);
   private static final UUID ROOT_ID = new UUID(0L, 2L);
   private static final UUID TURN_A_ID = new UUID(0L, 3L);
@@ -119,15 +118,15 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                root(settings("model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
                 user(USER_A_ID, TURN_A_ID),
                 assistant(
                     ASSISTANT_A_ID,
                     USER_A_ID,
                     MODEL_A,
                     new ModelUsage(1_000_000, 1_000_000, 1_000_000, 0, Map.of(), 0L, 3_000_000L)),
-                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("provider-b", "model-b")),
+                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("model-b")),
                 user(USER_B_ID, TURN_B_ID),
                 assistant(
                     ASSISTANT_B_ID,
@@ -176,15 +175,15 @@ class UsageCostProjectionServiceTest {
     when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(modelB);
     List<Entry> entries =
         List.of(
-            root(settings("provider-a", "model-a")),
-            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            root(settings("model-a")),
+            turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
             user(USER_A_ID, TURN_A_ID),
             assistant(
                 ASSISTANT_A_ID,
                 USER_A_ID,
                 MODEL_A,
                 new ModelUsage(1_000_000, 1_000_000, 1_000_000, 0, Map.of(), 0L, 3_000_000L)),
-            turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("provider-b", "model-b")),
+            turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("model-b")),
             user(USER_B_ID, TURN_B_ID),
             assistant(
                 ASSISTANT_B_ID,
@@ -219,8 +218,8 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("group-provider", "model-group")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("group-provider", "model-group")),
+                root(settings("model-group")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-group")),
                 user(USER_A_ID, TURN_A_ID),
                 assistant(
                     ASSISTANT_A_ID,
@@ -243,15 +242,15 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                root(settings("model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
                 user(USER_A_ID, TURN_A_ID),
                 assistant(
                     ASSISTANT_A_ID,
                     USER_A_ID,
                     MODEL_A,
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L)),
-                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("provider-b", "model-b")),
+                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("model-b")),
                 user(USER_B_ID, TURN_B_ID),
                 assistant(
                     ASSISTANT_B_ID,
@@ -281,15 +280,15 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                root(settings("model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
                 user(USER_A_ID, TURN_A_ID),
                 assistant(
                     ASSISTANT_A_ID,
                     USER_A_ID,
                     MODEL_A,
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L)),
-                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("provider-b", "model-b")),
+                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("model-b")),
                 user(USER_B_ID, TURN_B_ID),
                 assistant(
                     ASSISTANT_B_ID,
@@ -317,7 +316,7 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
+                root(settings("model-a")),
                 compactionTurnStart(TURN_A_ID, ROOT_ID),
                 assistant(
                     ASSISTANT_A_ID,
@@ -344,7 +343,7 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
+                root(settings("model-a")),
                 compactionTurnStart(TURN_A_ID, ROOT_ID),
                 compactionResult(
                     ASSISTANT_A_ID,
@@ -369,7 +368,7 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-b", "model-b")),
+                root(settings("model-b")),
                 user(USER_A_ID, ROOT_ID),
                 assistant(
                     ASSISTANT_A_ID,
@@ -389,7 +388,7 @@ class UsageCostProjectionServiceTest {
   void failsClosedWhenTheRecordedModelIsNotAFrozenIdentity() {
     List<Entry> entries =
         List.of(
-            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
             assistant(
                 ASSISTANT_A_ID,
                 TURN_A_ID,
@@ -404,8 +403,8 @@ class UsageCostProjectionServiceTest {
 
   @Test
   void skipsForeignOwnersUnselectedAssetsAndGroupIdsBeforeLookup() {
-    Entry single = turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a"));
-    Entry group = turnStart(TURN_B_ID, ROOT_ID, settings("group-provider", "model-group"));
+    Entry single = turnStart(TURN_A_ID, ROOT_ID, settings("model-a"));
+    Entry group = turnStart(TURN_B_ID, ROOT_ID, settings("model-group"));
     ModelSelection foreign = executionModel(new UUID(0L, 92L), "model-a");
     ModelSelection groupId = executionModel(OWNER_ID, "model-group");
 
@@ -432,7 +431,7 @@ class UsageCostProjectionServiceTest {
   void cachesMissingModelsWithinOneProjection() {
     List<Entry> entries =
         List.of(
-            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
             assistant(ASSISTANT_A_ID, TURN_A_ID, MODEL_A, oneMillionInputTokens()),
             assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_A, oneMillionInputTokens()));
 
@@ -449,8 +448,8 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                root(settings("model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
                 user(USER_A_ID, TURN_A_ID),
                 assistant(
                     ASSISTANT_A_ID,
@@ -485,8 +484,8 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                root(settings("model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
                 user(USER_A_ID, TURN_A_ID),
                 assistant(
                     ASSISTANT_A_ID,
@@ -505,7 +504,7 @@ class UsageCostProjectionServiceTest {
   void failsClosedWhenAssistantMetadataHasNoActualModel() {
     List<Entry> entries =
         List.of(
-            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
             user(USER_A_ID, TURN_A_ID),
             assistantWithoutModel(ASSISTANT_A_ID, USER_A_ID));
 
@@ -612,7 +611,7 @@ class UsageCostProjectionServiceTest {
   void rejectsCompactionMetadataWithoutActualModel() {
     List<Entry> entries =
         List.of(
-            root(settings("provider-a", "model-a")),
+            root(settings("model-a")),
             compactionTurnStart(TURN_A_ID, ROOT_ID),
             compactionResult(
                 ASSISTANT_A_ID, TURN_A_ID, null, new ModelUsage(1, 0, 0, 0, Map.of(), 0L, 1L)));
@@ -641,8 +640,8 @@ class UsageCostProjectionServiceTest {
 
     List<Entry> entries =
         List.of(
-            root(settings("provider-a", "model-a")),
-            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            root(settings("model-a")),
+            turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
             user(USER_A_ID, TURN_A_ID),
             assistant(
                 ASSISTANT_A_ID,
@@ -673,8 +672,8 @@ class UsageCostProjectionServiceTest {
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
-                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                root(settings("model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
                 assistant));
 
     assertEquals("2", costs.get(assistant.id()).getAmount());
@@ -684,7 +683,7 @@ class UsageCostProjectionServiceTest {
   @Test
   void pricesIncrementalAssistantUsingOpenTurn() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
-    BranchSettings settings = settings("provider-a", "model-a");
+    BranchSettings settings = settings("model-a");
     Entry start = turnStart(TURN_A_ID, ROOT_ID, settings);
     Entry assistant = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
     EntrySlice full =
@@ -703,7 +702,7 @@ class UsageCostProjectionServiceTest {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
     Entry assistant = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
     Entry end = turnEnd(TURN_END_A_ID, ASSISTANT_A_ID, TURN_A_ID);
-    BranchSettings settings = settings("provider-a", "model-a");
+    BranchSettings settings = settings("model-a");
     Entry start = turnStart(TURN_A_ID, ROOT_ID, settings);
     EntryCurrentState state = new EntryCurrentState(end, end, null, start, settings);
     EntrySlice delta = new EntrySlice(USER_A_ID, List.of(assistant, end));
@@ -718,7 +717,7 @@ class UsageCostProjectionServiceTest {
   @Test
   void pricesEarlierClosedTurnEntriesInCrossTurnIncrementalSliceByOwnMetadata() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
-    BranchSettings settings = settings("provider-a", "model-a");
+    BranchSettings settings = settings("model-a");
     Entry assistantA = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
     Entry endA = turnEnd(TURN_END_A_ID, ASSISTANT_A_ID, TURN_A_ID);
     Entry startB = turnStart(TURN_B_ID, TURN_END_A_ID, settings);
@@ -813,7 +812,7 @@ class UsageCostProjectionServiceTest {
     return config;
   }
 
-  private static BranchSettings settings(String providerName, String modelName) {
+  private static BranchSettings settings(String modelName) {
     return new BranchSettings(
         UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
         BuiltinExecution.of(modelId(modelName), "default"));
@@ -831,7 +830,7 @@ class UsageCostProjectionServiceTest {
         parentEntryId,
         new TurnStartPayload(
             TurnStartReason.COMPACTION,
-            settings("provider-a", "model-a"),
+            settings("model-a"),
             THREAD_ID,
             new CompactionStart(
                 CompactionMode.SUMMARY,
@@ -840,7 +839,7 @@ class UsageCostProjectionServiceTest {
                 ROOT_ID,
                 new UUID(0L, 50L),
                 new UUID(0L, 51L)),
-            turnIdentity(settings("provider-a", "model-b"))),
+            turnIdentity(settings("model-b"))),
         NOW);
   }
 

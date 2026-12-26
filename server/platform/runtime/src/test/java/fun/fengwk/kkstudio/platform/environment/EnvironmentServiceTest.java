@@ -54,8 +54,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 class EnvironmentServiceTest {
 
@@ -370,18 +368,6 @@ class EnvironmentServiceTest {
     assertEquals("Card note", card.getNote());
     assertEquals("dev", card.getUserName());
     assertEquals("/home/dev", card.getHomeDirectory());
-  }
-
-  private static EnvironmentService service(EnvironmentRepository repo) {
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-    return new EnvironmentService(
-        repo,
-        mock(EnvironmentRegistry.class),
-        snapshot,
-        CLOCK,
-        mock(StudioNoiseKeys.class),
-        mock(ApplicationEventPublisher.class));
   }
 
   @Test
@@ -813,18 +799,6 @@ class EnvironmentServiceTest {
   }
 
   /** 从脚本中找出摘要与 {@code hash} 相符的明文凭证（UUID 形态）。 */
-  private static String tokenFor(String hash, String script) {
-    Matcher matcher =
-        Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-            .matcher(script);
-    while (matcher.find()) {
-      if (h(matcher.group()).equals(hash)) {
-        return matcher.group();
-      }
-    }
-    throw new AssertionError("script does not carry the issued token");
-  }
-
   private static Environment environment(String registrationToken, long version) {
     Environment env = new Environment();
     env.setId(ENV_ID);

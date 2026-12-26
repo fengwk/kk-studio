@@ -69,7 +69,6 @@ class PostgresqlThreadDeletionLifecycleTest {
     var alpha = new TestDriver("alpha", ALPHA_WORK_TYPE, ALPHA_TABLE);
     var beta = new TestDriver("beta", BETA_WORK_TYPE, BETA_TABLE);
     HarnessStore store = createStore(List.of(alpha, beta));
-    PostgresqlBuiltinHarnessStore builtinStore = (PostgresqlBuiltinHarnessStore) store;
     createDriverTables(store);
     TurnBaseline baseline = seedTurnBaseline(store);
     var request = succeededRequest();

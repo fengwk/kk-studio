@@ -733,8 +733,7 @@ class EnvironmentDaemonServerTest {
 
     // 身份不同的新进程接管：旧连接的 invocation 恰好一次收敛为结果不确定，终态投递在新连接的顺序域内完成。
     fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
-    FakeControlChannel second =
-        fixture.connectReady("channel-takeover-partial-second", OTHER_INSTANCE_ID);
+    fixture.connectReady("channel-takeover-partial-second", OTHER_INSTANCE_ID);
     assertTrue(first.closed());
     assertEquals(
         List.of("partial:chunk-1", "error:EnvironmentCapabilitySendUncertainException"),
@@ -3742,15 +3741,6 @@ class EnvironmentDaemonServerTest {
     assertEquals(reservesBefore, tombstoned.ticketService.reserves.size());
   }
 
-  private static Envelope uploadRequest(
-      UUID transferId, String mediaType, String name, long size, String sha256) {
-    return resourceUploadRequestEnvelope(CALL_ONE, transferId, mediaType, name, size, sha256);
-  }
-
-  private static Envelope uploadCommit(UUID transferId, UUID uploadId) {
-    return resourceUploadCommitEnvelope(CALL_ONE, transferId, uploadId);
-  }
-
   private static ResourceRef uploadedRef(
       UUID uploadId, String mediaType, String name, String bytes) {
     return uploadedRefWithSize(
@@ -3939,23 +3929,6 @@ class EnvironmentDaemonServerTest {
       assertTrue(fixture.server.runtimeStatus(ENVIRONMENT_ID).isEmpty());
       assertTrue(fixture.leaseStore.runtimeStatusChanges.isEmpty());
     }
-  }
-
-  private static String runtimeStatusPayload(
-      long revision, String daemonVersion, String targetVersion, long downloadedBytes) {
-    return "{\"revision\":\""
-        + revision
-        + "\",\"status\":{\"daemonVersion\":\""
-        + daemonVersion
-        + "\",\"update\":"
-        + (targetVersion == null
-            ? "null"
-            : "{\"targetVersion\":\""
-                + targetVersion
-                + "\",\"downloadedBytes\":"
-                + downloadedBytes
-                + ",\"totalBytes\":null}")
-        + "}}";
   }
 
   /** 测试意图：RECOVER_NOT_FOUND 终结在途调用（SendUncertainException）并释放已绑定上传。 */
@@ -4538,8 +4511,7 @@ class EnvironmentDaemonServerTest {
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), throwingListener);
     fixture.close("channel-takeover-listener-old");
 
-    FakeControlChannel replacement =
-        fixture.connectReady("channel-takeover-listener-new", OTHER_INSTANCE_ID);
+    fixture.connectReady("channel-takeover-listener-new", OTHER_INSTANCE_ID);
     assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 

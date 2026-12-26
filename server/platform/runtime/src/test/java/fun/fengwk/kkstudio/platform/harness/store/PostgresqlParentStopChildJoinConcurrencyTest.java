@@ -71,7 +71,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
@@ -257,7 +256,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         });
   }
 
-  private ThreadProcessor createThreadProcessor(Instant now, ScheduledExecutorService scheduler) {
+  private ThreadProcessor createThreadProcessor() {
     TurnResolver resolver =
         (threadId, rootSessionId, path, preparation, preparationJson) ->
             new TurnResolver.Rejected(
@@ -341,9 +340,8 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
             builtinRegistry(latchingStore, (t, rootSessionId, p, c, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
 
-    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      ThreadProcessor processor = createThreadProcessor(now, scheduler);
+      ThreadProcessor processor = createThreadProcessor();
 
       UUID stopRequestId = UUID.randomUUID();
       Future<StopResult> stopFuture =
@@ -432,8 +430,6 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
               .filter(entry -> entry.payload() instanceof NotificationPayload)
               .count(),
           "stopped parent must materialize exactly one delivery notification");
-    } finally {
-      scheduler.shutdownNow();
     }
   }
 
@@ -455,87 +451,82 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                             WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
-    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-    try {
-      ThreadProcessor processor = createThreadProcessor(now, scheduler);
+    ThreadProcessor processor = createThreadProcessor();
 
-      // 第一步：子线程消费 claim，执行 Terminal Model Apply
-      ThreadProcessResult result = processor.process(childClaim);
-      assertEquals(ThreadProcessResult.COMPLETED, result);
+    // 第一步：子线程消费 claim，执行 Terminal Model Apply
+    ThreadProcessResult result = processor.process(childClaim);
+    assertEquals(ThreadProcessResult.COMPLETED, result);
 
-      // 验证 PostgreSQL 数据库中的中间状态：Join 已匹配，父线程已有 1 条入队 NOTIFICATION
-      ThreadState childState =
-          store.transaction(tx -> tx.threads().find(fixture.childThreadId()).orElseThrow());
-      assertEquals(ThreadExecutionControl.RUNNABLE, childState.executionControl());
+    // 验证 PostgreSQL 数据库中的中间状态：Join 已匹配，父线程已有 1 条入队 NOTIFICATION
+    ThreadState childState =
+        store.transaction(tx -> tx.threads().find(fixture.childThreadId()).orElseThrow());
+    assertEquals(ThreadExecutionControl.RUNNABLE, childState.executionControl());
 
-      ThreadJoin matchedJoin =
-          store.transaction(tx -> tx.joins().find(fixture.joinInvocationId()).orElseThrow());
-      assertTrue(matchedJoin.matched());
-      assertNotNull(matchedJoin.terminalEntryId());
-      assertEquals(2L, matchedJoin.deliveryCommandSequence());
+    ThreadJoin matchedJoin =
+        store.transaction(tx -> tx.joins().find(fixture.joinInvocationId()).orElseThrow());
+    assertTrue(matchedJoin.matched());
+    assertNotNull(matchedJoin.terminalEntryId());
+    assertEquals(2L, matchedJoin.deliveryCommandSequence());
 
-      ThreadState parentState =
-          store.transaction(tx -> tx.threads().find(fixture.parentThreadId()).orElseThrow());
-      assertEquals(ThreadExecutionControl.RUNNABLE, parentState.executionControl());
-      assertEquals(3L, parentState.nextCommandSequence());
+    ThreadState parentState =
+        store.transaction(tx -> tx.threads().find(fixture.parentThreadId()).orElseThrow());
+    assertEquals(ThreadExecutionControl.RUNNABLE, parentState.executionControl());
+    assertEquals(3L, parentState.nextCommandSequence());
 
-      List<ThreadCommand> parentQueued =
-          store.transaction(
-              tx -> {
-                tx.threads().lock(fixture.parentThreadId());
-                return tx.commands().loadQueued(fixture.parentThreadId());
-              });
-      assertEquals(1, parentQueued.size());
-      ThreadCommand queuedCmd = parentQueued.get(0);
-      assertEquals(ThreadCommandType.NOTIFICATION, queuedCmd.type());
-      assertEquals(fixture.joinInvocationId(), queuedCmd.idempotencyKey());
-      assertEquals(2L, queuedCmd.sequence());
-      assertEquals(ThreadCommandState.QUEUED, queuedCmd.state());
+    List<ThreadCommand> parentQueued =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(fixture.parentThreadId());
+              return tx.commands().loadQueued(fixture.parentThreadId());
+            });
+    assertEquals(1, parentQueued.size());
+    ThreadCommand queuedCmd = parentQueued.get(0);
+    assertEquals(ThreadCommandType.NOTIFICATION, queuedCmd.type());
+    assertEquals(fixture.joinInvocationId(), queuedCmd.idempotencyKey());
+    assertEquals(2L, queuedCmd.sequence());
+    assertEquals(ThreadCommandState.QUEUED, queuedCmd.state());
 
-      NotificationCommandPayload payload =
-          assertInstanceOf(NotificationCommandPayload.class, queuedCmd.payload());
-      assertEquals(fixture.childThreadId(), payload.notification().sourceThreadId());
-      assertNotNull(payload.notification().job());
+    NotificationCommandPayload payload =
+        assertInstanceOf(NotificationCommandPayload.class, queuedCmd.payload());
+    assertEquals(fixture.childThreadId(), payload.notification().sourceThreadId());
+    assertNotNull(payload.notification().job());
 
-      // 第二步：对父线程发起 Stop
-      UUID stopRequestId = UUID.randomUUID();
-      StopResult stopResult =
-          runtime.stopTurn(
-              TurnControlCommands.stop(
-                  runtime,
-                  new StopCommand(fixture.parentThreadId(), stopRequestId, parentState.version())));
-      assertFalse(stopResult.replayed());
+    // 第二步：对父线程发起 Stop
+    UUID stopRequestId = UUID.randomUUID();
+    StopResult stopResult =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(fixture.parentThreadId(), stopRequestId, parentState.version())));
+    assertFalse(stopResult.replayed());
 
-      // 验证 PostgreSQL 数据库中的最终状态：父线程 STOPPED，已入队的系统通知在 Stop 事务内被物化为历史
-      // NOTIFICATION Entry 并标记 APPLIED（保留通知、不唤醒模型），停止边界保留在通知之前。
-      ThreadState stoppedParent =
-          store.transaction(tx -> tx.threads().find(fixture.parentThreadId()).orElseThrow());
-      assertEquals(ThreadExecutionControl.STOPPED, stoppedParent.executionControl());
-      EntryPath parentPath =
-          store.transaction(tx -> tx.entries().loadPath(stoppedParent.headEntryId()));
-      NotificationPayload parentNotification =
-          assertInstanceOf(NotificationPayload.class, parentPath.head().payload());
-      assertEquals(fixture.childThreadId(), parentNotification.sourceThreadId());
-      TurnEndPayload parentEnd = stoppedBoundary(parentPath);
-      assertEquals(stopRequestId, parentEnd.closeRequestId());
+    // 验证 PostgreSQL 数据库中的最终状态：父线程 STOPPED，已入队的系统通知在 Stop 事务内被物化为历史
+    // NOTIFICATION Entry 并标记 APPLIED（保留通知、不唤醒模型），停止边界保留在通知之前。
+    ThreadState stoppedParent =
+        store.transaction(tx -> tx.threads().find(fixture.parentThreadId()).orElseThrow());
+    assertEquals(ThreadExecutionControl.STOPPED, stoppedParent.executionControl());
+    EntryPath parentPath =
+        store.transaction(tx -> tx.entries().loadPath(stoppedParent.headEntryId()));
+    NotificationPayload parentNotification =
+        assertInstanceOf(NotificationPayload.class, parentPath.head().payload());
+    assertEquals(fixture.childThreadId(), parentNotification.sourceThreadId());
+    TurnEndPayload parentEnd = stoppedBoundary(parentPath);
+    assertEquals(stopRequestId, parentEnd.closeRequestId());
 
-      ThreadCommand appliedCmd =
-          store.transaction(
-              tx ->
-                  tx.commands()
-                      .findByIdempotencyKey(fixture.parentThreadId(), fixture.joinInvocationId())
-                      .orElseThrow());
-      assertEquals(ThreadCommandState.APPLIED, appliedCmd.state());
-      assertEquals(parentPath.head().id(), appliedCmd.appliedEntryId());
-      assertNull(appliedCmd.stopRequestId());
+    ThreadCommand appliedCmd =
+        store.transaction(
+            tx ->
+                tx.commands()
+                    .findByIdempotencyKey(fixture.parentThreadId(), fixture.joinInvocationId())
+                    .orElseThrow());
+    assertEquals(ThreadCommandState.APPLIED, appliedCmd.state());
+    assertEquals(parentPath.head().id(), appliedCmd.appliedEntryId());
+    assertNull(appliedCmd.stopRequestId());
 
-      // The admitted parent input uses sequence 1, so the delivery remains at sequence 2.
-      ThreadJoin finalJoin =
-          store.transaction(tx -> tx.joins().find(fixture.joinInvocationId()).orElseThrow());
-      assertEquals(2L, finalJoin.deliveryCommandSequence());
-    } finally {
-      scheduler.shutdownNow();
-    }
+    // The admitted parent input uses sequence 1, so the delivery remains at sequence 2.
+    ThreadJoin finalJoin =
+        store.transaction(tx -> tx.joins().find(fixture.joinInvocationId()).orElseThrow());
+    assertEquals(2L, finalJoin.deliveryCommandSequence());
   }
 
   @Test
@@ -555,9 +546,8 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                             WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
-    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      ThreadProcessor processor = createThreadProcessor(now, scheduler);
+      ThreadProcessor processor = createThreadProcessor();
 
       CountDownLatch startBarrier = new CountDownLatch(1);
       UUID stopRequestId = UUID.randomUUID();
@@ -630,8 +620,6 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
               .filter(entry -> entry.payload() instanceof NotificationPayload)
               .count(),
           "Parent history must contain exactly one delivery notification");
-    } finally {
-      scheduler.shutdownNow();
     }
   }
 
@@ -700,18 +688,13 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                             WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
-    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-    try {
-      ThreadProcessor processor = createThreadProcessor(now, scheduler);
-      assertEquals(ThreadProcessResult.COMPLETED, processor.process(childClaim));
+    ThreadProcessor processor = createThreadProcessor();
+    assertEquals(ThreadProcessResult.COMPLETED, processor.process(childClaim));
 
-      ThreadJoin finalJoin =
-          store.transaction(tx -> tx.joins().find(fixture.joinInvocationId()).orElseThrow());
-      assertTrue(finalJoin.matched());
-      assertEquals(2L, finalJoin.deliveryCommandSequence());
-    } finally {
-      scheduler.shutdownNow();
-    }
+    ThreadJoin finalJoin =
+        store.transaction(tx -> tx.joins().find(fixture.joinInvocationId()).orElseThrow());
+    assertTrue(finalJoin.matched());
+    assertEquals(2L, finalJoin.deliveryCommandSequence());
   }
 
   @Test

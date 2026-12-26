@@ -299,7 +299,7 @@ public final class ProviderResourceMaterializer {
           new ProviderTextBlock(ProviderResourceTextFormat.deferredToolMedia(resource, blob)));
     }
     throw new IllegalArgumentException(
-        toolResourceRejectedMessage(resource, blob, inputModalities, mediaCapabilities));
+        toolResourceRejectedMessage(resource, blob, inputModalities));
   }
 
   /** 协议原生位置不可用的媒体：先按同一预算物化，再延迟到该批次之后的 USER 消息。 */
@@ -392,10 +392,7 @@ public final class ProviderResourceMaterializer {
 
   /** 工具结果媒体两个位置都不支持时的显式失败信息：只包含资源名、MIME 与原因，不包含任何内容。 */
   private static String toolResourceRejectedMessage(
-      ProviderResourceBlock resource,
-      StorageBlob blob,
-      Set<ModelInputModality> inputModalities,
-      ProviderMediaCapabilities mediaCapabilities) {
+      ProviderResourceBlock resource, StorageBlob blob, Set<ModelInputModality> inputModalities) {
     ModelInputModality modality = ModelInputModality.fromMediaType(blob.getMediaType());
     String reason;
     if (modality == null || !inputModalities.contains(modality)) {

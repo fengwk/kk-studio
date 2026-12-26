@@ -211,8 +211,8 @@ class HarnessWorkDispatcherHandoffTest {
   @Test
   void onlyClaimsAndDispatchesRegisteredWorkTargetTypesInCanonicalOrder() {
     InMemoryHarnessStore store = newStore();
-    ThreadSeed threadSeed = seedThread(store);
-    ModelSeed modelSeed = seedModel(store);
+    seedThread(store);
+    seedModel(store);
     ToolSeed toolSeed = seedTool(store);
 
     CopyOnWriteArrayList<ClaimedWork> claims = new CopyOnWriteArrayList<>();
@@ -384,7 +384,7 @@ class HarnessWorkDispatcherHandoffTest {
   @Test
   void errorFromTheProcessorIsNotSwallowedButTheSlotIsStillReleased() {
     InMemoryHarnessStore store = newStore();
-    ThreadSeed threadSeed = seedThread(store);
+    seedThread(store);
     ModelSeed modelSeed = seedModel(store);
     AtomicReference<Throwable> uncaught = new AtomicReference<>();
     ExecutorService worker =
