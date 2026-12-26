@@ -295,7 +295,7 @@ block-beta
 | `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 环境所有者的账号 UUID |
 | `name` | `varchar(64)` | `NOT NULL` | Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符） |
 | `name_key` | `text` | 生成列 | 名称经 NFKC 规范化、去首尾空白并转为小写的唯一键 |
-| `description` | `varchar(512)` | 可空 | 卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY |
+| `description` | `varchar(512)` | 可空 | 卡片备注（最多 512 字符），保存后立即影响展示，不依赖 Daemon READY |
 | `relay_only` | `boolean` | `NOT NULL`，默认 `false` | 仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay |
 | `registration_token_hash` | `char(64)` | 可空 | Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库 |
 | `config` | `jsonb` | `NOT NULL` | 该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威 |
@@ -709,7 +709,7 @@ block-beta
 | `turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 结算落盘的 TURN_END 节点 ID |
 | `last_step_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个已关闭步骤的 TURN_END 条目 ID |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | 目标环境 ID |
-| `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验 |
+| `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验 |
 | `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执 |
 | `daemon_instance_id` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID |
 | `route_generation` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID |

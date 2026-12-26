@@ -271,7 +271,7 @@ comment on column environment.id is 'Environment 的全局唯一 UUID（服务�
 comment on column environment.owner_user_id is '环境所有者的账号 UUID';
 comment on column environment.name is 'Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符）';
 comment on column environment.name_key is '名称经 NFKC 规范化、去首尾空白并转为小写的唯一键';
-comment on column environment.description is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
+comment on column environment.description is '卡片备注（最多 512 字符），保存后立即影响展示，不依赖 Daemon READY';
 comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
 comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
 comment on column environment.config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
@@ -1958,7 +1958,7 @@ comment on column local_turn_execution.turn_start_entry_id is '所属回合起�
 comment on column local_turn_execution.turn_end_entry_id is '结算落盘的 TURN_END 节点 ID';
 comment on column local_turn_execution.last_step_entry_id is '最近一个已关闭步骤的 TURN_END 条目 ID';
 comment on column local_turn_execution.environment_id is '目标环境 ID';
-comment on column local_turn_execution.plan is '不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验';
+comment on column local_turn_execution.plan is '不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验';
 comment on column local_turn_execution.journal is '可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执';
 comment on column local_turn_execution.daemon_instance_id is '无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID';
 comment on column local_turn_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
