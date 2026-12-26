@@ -60,6 +60,8 @@ class HarnessTurnSubmissionServiceTest {
   private static final UUID AGENT_ID = UUID.randomUUID();
   private static final UUID SESSION_ID = UUID.randomUUID();
   private static final UUID SPACE_ID = UUID.randomUUID();
+  private static final TurnIdentity.Placement PLACEMENT =
+      new TurnIdentity.Placement(UUID.randomUUID(), ACTOR, "/workspace");
   private static final String PREPARATION = "{\"prepared\":true}";
 
   private HarnessTurnAuthorization authorization;
@@ -92,9 +94,10 @@ class HarnessTurnSubmissionServiceTest {
     probe = mock(TurnStartProbe.class);
     when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(false);
     runtimeAgent = runtimeAgent(1L);
-    var grant = new HarnessTurnAuthorization.Grant(ACTOR, null, SPACE_ID);
+    var grant = new HarnessTurnAuthorization.Grant(ACTOR, PLACEMENT, SPACE_ID);
     when(selection.agent()).thenReturn(runtimeAgent);
     when(selection.spaceId()).thenReturn(grant.spaceId());
+    when(selection.placement()).thenReturn(grant.placement());
     authorizationLocks = new AtomicInteger();
     authorizationLockHeld = new AtomicBoolean();
     when(authorization.lockStart(ACTOR, THREAD, AGENT_ID))
@@ -118,7 +121,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(ACTOR),
             eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
             eq(SPACE_ID),
-            eq(null),
+            eq(PLACEMENT),
             any()))
         .thenAnswer(
             call -> {
@@ -191,7 +194,7 @@ class HarnessTurnSubmissionServiceTest {
             ACTOR,
             new TurnPreparation.Target(SESSION_ID, THREAD),
             SPACE_ID,
-            null,
+            PLACEMENT,
             runtimeAgent);
     verify(turnPreparation, never()).prepare(any());
     verify(turnPreparation, never()).freeze(any(), any());
@@ -208,7 +211,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(ACTOR),
             eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
             eq(SPACE_ID),
-            eq(null),
+            eq(PLACEMENT),
             eq(changed)))
         .thenReturn(current);
     when(turnPreparation.freeze(prepared, current))
@@ -303,7 +306,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(ACTOR),
             eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
             eq(SPACE_ID),
-            eq(null),
+            eq(PLACEMENT),
             eq(runtimeAgent)))
         .thenReturn(selection);
     CompactThreadResult result =

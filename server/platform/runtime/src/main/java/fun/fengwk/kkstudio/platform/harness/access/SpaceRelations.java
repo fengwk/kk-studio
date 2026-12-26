@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
-import org.jspecify.annotations.Nullable;
-
 import fun.fengwk.kkstudio.platform.catalog.definition.SharedAssetUsageQuery;
 
 import java.util.Collection;
@@ -24,7 +22,8 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
 
   record Membership(Role role, boolean archived) {}
 
-  record Placement(UUID spaceId, @Nullable UUID environmentId, @Nullable String cwd) {}
+  /** An existing session's space, environment and working directory. */
+  record Placement(UUID spaceId, UUID environmentId, String cwd) {}
 
   Optional<Role> membership(UUID spaceId, UUID userId);
 

@@ -399,8 +399,7 @@ public class ChatSpaceScheduleDispatcher {
       ChatSpaceScheduleDTO schedule, Instant occurrence, Grant grant, boolean expired) {
     // lockTarget already holds the participating accounts and space. Reuse the locked
     // placement and only read their recovery times, without taking qualification locks again.
-    var placement = grant.placement();
-    UUID environment = placement == null ? null : placement.environmentId();
+    UUID environment = grant.placement().environmentId();
     return tickAction(acceptsTick(schedule, occurrence, environment, false), false, expired);
   }
 

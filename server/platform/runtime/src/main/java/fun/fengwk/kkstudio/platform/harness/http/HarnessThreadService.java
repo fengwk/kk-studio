@@ -144,12 +144,7 @@ public class HarnessThreadService {
                   if (!"local".equals(agent.driverId())) {
                     throw DomainException.validation("agentId", "A Local Agent is required");
                   }
-                  var placement = grant.placement();
-                  if (placement == null) {
-                    throw EnvironmentHostQueries.unavailable("Session has no Environment");
-                  }
-                  String localRuntime = agent.agent().runtime();
-                  return new LocalModelsQuery(placement, localRuntime);
+                  return new LocalModelsQuery(grant.placement(), agent.agent().runtime());
                 }));
     // Resolve and query the daemon only after releasing the authorization snapshot.
     var stamp =
