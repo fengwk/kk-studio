@@ -301,18 +301,6 @@ public final class StoreTestSupport {
         null);
   }
 
-  public static EntryPayload assistantPayloadWithArguments(
-      String toolCallId, String argumentsJson) {
-    return new MessagePayload(
-        new AgentMessage(
-            AgentMessageRole.ASSISTANT,
-            List.of(
-                new ToolCallMessageContent(toolCallId, "bash", "bash", argumentsJson),
-                new TextMessageContent("assistant reply"))),
-        assistantMetadata(GenerationStopReason.COMPLETE),
-        null);
-  }
-
   public static ProviderResponse assistantResponse(String... toolCallIds) {
     List<ProviderToolCall> calls = new ArrayList<>();
     for (String toolCallId : toolCallIds) {

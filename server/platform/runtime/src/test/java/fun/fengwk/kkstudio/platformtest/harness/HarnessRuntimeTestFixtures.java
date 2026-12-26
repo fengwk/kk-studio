@@ -37,7 +37,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -270,22 +269,6 @@ public final class HarnessRuntimeTestFixtures {
         List.of());
   }
 
-  /** rename 后的权威 IDLE 快照：Thread name/version 与 {@link #renamedThread} 一致。 */
-  public static ThreadSnapshot renamedIdleSnapshot() {
-    EntryPath path = new EntryPath(List.of(rootEntry()));
-    return snapshot(
-        renamedThread(id(1)),
-        path,
-        List.of(),
-        null,
-        List.of(),
-        List.of(),
-        List.of(),
-        ThreadRuntimeStatus.IDLE,
-        null,
-        List.of());
-  }
-
   /** IDLE 快照（指定 thread id）。 */
   public static ThreadSnapshot idleSnapshot(UUID threadId) {
     EntryPath path = new EntryPath(List.of(rootEntry()));
@@ -307,22 +290,6 @@ public final class HarnessRuntimeTestFixtures {
     EntryPath path = new EntryPath(List.of(rootEntry()));
     return snapshot(
         thread(id(1), parentThreadId, ThreadExecutionControl.RUNNABLE, id(1)),
-        path,
-        List.of(),
-        null,
-        List.of(),
-        List.of(),
-        List.of(),
-        ThreadRuntimeStatus.IDLE,
-        null,
-        List.of());
-  }
-
-  /** 无本地工作和未完成直接委派的停止快照：活动为 IDLE，执行控制为 STOPPED。 */
-  public static ThreadSnapshot stoppedSnapshot() {
-    EntryPath path = new EntryPath(List.of(rootEntry()));
-    return snapshot(
-        stoppedThread(id(1), id(1)),
         path,
         List.of(),
         null,
@@ -478,25 +445,6 @@ public final class HarnessRuntimeTestFixtures {
         ToolApproval.request(NOW, null, null),
         null,
         null,
-        NOW,
-        NOW);
-  }
-
-  /** unknown tool immediate FAILED 槽位：binding 为 null，但 durable ToolCall 身份仍必须完整投射。 */
-  public static ToolInvocation unknownToolFailedInvocation() {
-    return new ToolInvocation(
-        id(101),
-        id(10),
-        id(11),
-        id(4),
-        0,
-        new ToolCall("call-77", "unknown_tool", "{\"x\":1}"),
-        null,
-        ToolInvocationStatus.FAILED,
-        0,
-        null,
-        null,
-        new ToolInvocationError("FAILED", "unknown tool"),
         NOW,
         NOW);
   }

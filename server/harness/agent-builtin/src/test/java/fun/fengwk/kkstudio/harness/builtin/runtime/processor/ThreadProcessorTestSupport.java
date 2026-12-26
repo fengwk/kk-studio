@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -110,7 +109,6 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -921,67 +919,6 @@ public final class ThreadProcessorTestSupport {
         });
   }
 
-  /** 仅推进 Thread 的 durable 时间/version，保持 head 与 policy 不变。 */
-  static void touchThreadTimestamp(
-      InMemoryBuiltinHarnessStore store, UUID threadId, Instant updatedAt) {
-    store.transaction(
-        tx -> {
-          ThreadState thread = tx.threads().lock(threadId).orElseThrow();
-          tx.threads().update(thread.touchVersion(updatedAt));
-          return null;
-        });
-  }
-
-  /** 通过 Store validator 合法推进 ModelInvocation.updatedAt，保持 invocation 事实不变。 */
-  static void touchModelTimestamp(
-      InMemoryBuiltinHarnessStore store, UUID modelId, Instant updatedAt) {
-    transitionModel(
-        store,
-        modelId,
-        model ->
-            new ModelInvocation(
-                model.id(),
-                model.threadId(),
-                model.turnStartEntryId(),
-                model.requestHeadEntryId(),
-                model.requestSpec(),
-                model.status(),
-                model.attempt(),
-                model.streamCheckpoint(),
-                model.result(),
-                model.error(),
-                model.resultEntryId(),
-                model.failedAttempts(),
-                model.createdAt(),
-                updatedAt,
-                model.groupProgress(),
-                model.requestedAt()));
-  }
-
-  /** 通过 Store validator 合法推进 ToolInvocation.updatedAt，保持 invocation 事实不变。 */
-  static void touchToolTimestamp(
-      InMemoryBuiltinHarnessStore store, UUID toolId, Instant updatedAt) {
-    transitionTool(
-        store,
-        toolId,
-        tool ->
-            new ToolInvocation(
-                tool.id(),
-                tool.threadId(),
-                tool.turnStartEntryId(),
-                tool.assistantEntryId(),
-                tool.callIndex(),
-                tool.call(),
-                tool.binding(),
-                tool.status(),
-                tool.attempt(),
-                tool.approval(),
-                tool.result(),
-                tool.error(),
-                tool.createdAt(),
-                updatedAt));
-  }
-
   /** 把 READY ToolInvocation 逐级推进到 SUCCEEDED（用于 mapper 回滚类测试）。 */
   static void succeedToolWith(InMemoryBuiltinHarnessStore store, UUID toolId, ToolResult result) {
     transitionTool(store, toolId, t -> t.markApprovalNotRequired(NOW));
@@ -1580,21 +1517,5 @@ public final class ThreadProcessorTestSupport {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(), new Class<?>[] {HarnessStore.class}, storeHandler);
-  }
-
-  static void awaitCondition(BooleanSupplier condition, Duration timeout) {
-    long deadline = System.nanoTime() + timeout.toNanos();
-    while (System.nanoTime() < deadline) {
-      if (condition.getAsBoolean()) {
-        return;
-      }
-      try {
-        Thread.sleep(10);
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException(interrupted);
-      }
-    }
-    fail("condition not met within " + timeout);
   }
 }

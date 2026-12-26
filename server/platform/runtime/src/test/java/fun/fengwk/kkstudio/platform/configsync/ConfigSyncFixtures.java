@@ -62,7 +62,6 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,13 +163,6 @@ final class ConfigSyncFixtures {
     }
     config.setVariants(variants);
     config.setDefaultVariant(defaultVariant);
-    return config;
-  }
-
-  /** 带 limit.input 的模型配置；input 为 0 时表示显式非法值，用于未知字段不得绕过硬校验的用例。 */
-  static ModelConfigDTO modelConfigWithInputLimit(int input) {
-    ModelConfigDTO config = modelConfig();
-    config.getLimit().setInput(input);
     return config;
   }
 
@@ -346,10 +338,6 @@ final class ConfigSyncFixtures {
     String lastOutboundValuesJson() {
       return lastOutboundValuesJson;
     }
-  }
-
-  static List<String> listOf(String... values) {
-    return new ArrayList<>(Arrays.asList(values));
   }
 
   /** 读取与本 fixture 同包的测试 YAML 资源。 */

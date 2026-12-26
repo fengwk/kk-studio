@@ -10,7 +10,6 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * PostgreSQL final-schema 测试的共享基座。
@@ -31,9 +30,6 @@ public abstract class PostgresSchemaSupport {
   static {
     POSTGRES.start();
   }
-
-  /** 跨 fixture 共享的计数器，避免每个测试的 id 互相冲突。 */
-  public static final AtomicLong FIXTURE_IDS = new AtomicLong(10_000_000L);
 
   /** 打开到运行中容器的一条新 JDBC 连接。 */
   public static Connection newConnection() throws SQLException {

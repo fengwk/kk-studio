@@ -50,16 +50,6 @@ public class StorageUploadTestSupport {
         StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)), content, contentType);
   }
 
-  /** 完成一次新上传并返回 upload 行 id（READY，blob ref_count = 1 由 upload 持有）。 */
-  public String completeUpload(String filename, byte[] content) {
-    StorageUploadDTO pending = reserve(filename, "text/plain", content.length, sha256Hex(content));
-    putUploadContent(pending.getId(), content, "text/plain");
-    storageUploadService.complete(
-        UUID.fromString(pending.getId()),
-        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    return pending.getId();
-  }
-
   public long blobRefCount(String blobId) {
     return jdbc.queryForObject(
         "select ref_count from storage_blob where id = ?", Long.class, UUID.fromString(blobId));

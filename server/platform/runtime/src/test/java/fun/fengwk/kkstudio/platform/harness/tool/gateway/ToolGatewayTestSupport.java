@@ -71,7 +71,6 @@ final class ToolGatewayTestSupport {
   static final UUID INVOCATION_ID = new UUID(0L, 42L);
   static final UUID THREAD_ID = new UUID(0L, 7L);
   static final UUID SESSION_ID = new UUID(0L, 9L);
-  static final UUID ROOT_THREAD_ID = new UUID(0L, 10L);
   static final UUID ROOT_SESSION_ID = new UUID(0L, 12L);
   static final UUID ASSISTANT_ENTRY_ID = new UUID(0L, 13L);
   static final UUID TURN_ID = new UUID(0L, 14L);
@@ -90,9 +89,6 @@ final class ToolGatewayTestSupport {
         TURN_START_ENTRY_ID,
         ImageInputTier.P1080);
   }
-
-  /** 固定 busy/overload 延迟 supplier。 */
-  static final Supplier<Duration> BUSY_RETRY_DELAY = () -> Duration.ofSeconds(2);
 
   static final Supplier<Duration> OVERLOAD_RETRY_DELAY = () -> Duration.ofSeconds(7);
 
@@ -290,10 +286,6 @@ final class ToolGatewayTestSupport {
     public ToolSettings get() {
       reads.incrementAndGet();
       return settings;
-    }
-
-    int readCount() {
-      return reads.get();
     }
   }
 

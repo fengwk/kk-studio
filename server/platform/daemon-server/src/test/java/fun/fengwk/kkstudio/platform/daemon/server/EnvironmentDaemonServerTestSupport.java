@@ -101,8 +101,6 @@ final class EnvironmentDaemonServerTestSupport {
               "/tmp/kk-studio",
               "amd64"));
 
-  static final long MAX_RESOURCE_BYTES = 16L * 1024 * 1024;
-
   private EnvironmentDaemonServerTestSupport() {}
 
   @SuppressWarnings("unchecked")
@@ -458,16 +456,6 @@ final class EnvironmentDaemonServerTestSupport {
         .setBindingEpoch(epoch)
         .setDirectory(dir)
         .setWorkspacePath(workspace)
-        .build();
-  }
-
-  static Envelope ideResultEnvelope(
-      UUID invocationId, boolean ok, String viewId, long epoch, String dir, String workspace) {
-    return Envelope.newBuilder()
-        .setMessageType(MessageType.IDE_RESULT)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
-        .setIdeResult(ideResult(viewId, epoch, dir, workspace))
         .build();
   }
 

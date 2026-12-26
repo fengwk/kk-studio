@@ -3,12 +3,10 @@ package fun.fengwk.kkstudio.harness.builtin.store.testing;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
-import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessTransaction;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryState;
 
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -83,13 +81,5 @@ public final class InMemoryBuiltinHarnessStore extends InMemoryHarnessStore {
               InMemoryGroupCooldowns.freeze(
                   tx, groupName, groupVersion, memberModelName, memberVariant, cooldownUntil));
     }
-  }
-
-  /** Return committed private model rows for test assertions. */
-  public List<ModelInvocation> committedModelInvocations() {
-    return super.transaction(
-        tx -> {
-          return ((BuiltinTransaction) tx).models.rows();
-        });
   }
 }
