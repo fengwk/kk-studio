@@ -91,9 +91,9 @@ test('test intent: the destructive step needs confirmation and always keeps a sn
   const source = readText(RESET_SCRIPT)
   assert.ok(source.includes('--yes'))
   assert.ok(source.includes('read -r -p "Type the database name to continue: "'))
-  assert.ok(source.includes('allow_connections false'))
-  // The freeze must be reversible when the empty database cannot be created.
-  assert.ok(functionBody(RESET_SCRIPT, 'on_exit').includes('unfreeze_database'))
+  const steps = ['confirm_operation', 'write_backup', 'replace_database']
+  const commands = functionBody(RESET_SCRIPT, 'main').split('\n').map((line) => line.trim())
+  assert.deepEqual(commands.filter((line) => steps.includes(line)), steps)
 })
 
 test('test intent: reset documents that the caller stops writes and the dump is a point in time', () => {
@@ -109,17 +109,15 @@ test('test intent: creation state is recorded and rollback runs in the safe orde
   assert.ok(create.includes('createdb "${arguments[@]}" "$PARTIAL_DB"'))
   assert.ok(create.indexOf('createdb') < create.indexOf('CREATED_DB=$PARTIAL_DB'))
   assert.ok(!create.includes('createdb "${arguments[@]}" "$TARGET_DB"'))
-  assert.ok(create.includes('rename to \\"$TARGET_DB\\"'))
-  assert.ok(create.indexOf('connection limit') < create.indexOf('rename to'))
+  assert.match(create, /connection limit[\s\S]*rename to \\"\$TARGET_DB\\"/)
 
   const exitBody = functionBody(RESET_SCRIPT, 'on_exit')
   // The new database must be dropped before the snapshot is renamed back over its name.
-  assert.ok(exitBody.indexOf('drop database if exists') < exitBody.indexOf('unfreeze'))
+  assert.match(exitBody, /drop database if exists[\s\S]*if unfreeze_database; then/)
   assert.ok(exitBody.includes('TARGET_REPLACED'))
 
   const freeze = functionBody(RESET_SCRIPT, 'freeze_target_database')
-  assert.ok(freeze.indexOf('RENAMED=true') < freeze.indexOf('allow_connections false'))
-  assert.ok(freeze.indexOf('allow_connections false') < freeze.indexOf('pg_stat_activity'))
+  assert.match(freeze, /RENAMED=true[\s\S]*allow_connections false[\s\S]*pg_stat_activity/)
   assert.ok(freeze.includes('connected after preflight'))
   // ALTER DATABASE ... RENAME cannot run inside a transaction block, so the two steps are sequenced
   // statements with per-statement state instead of one atomic statement.

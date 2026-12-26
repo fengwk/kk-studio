@@ -446,7 +446,7 @@ test('main CI stages and smokes the Daemon release; the tag release verifies and
   for (const [commit, runId] of [['steps.tag.outputs.commit', 'steps.validated.outputs.run_id'], ['needs.verify.outputs.commit', 'needs.verify.outputs.run_id']]) {
     assert.ok(release.includes(`name: daemon-release-\${{ ${commit} }}\n          path: \${{ env.RELEASE_ROOT }}\n          run-id: \${{ ${runId} }}\n          github-token: \${{ github.token }}\n`), commit)
   }
-  assert.ok(release.indexOf('Check the downloaded archive digests') < release.indexOf('Publish GitHub Release'))
+  assert.match(release, /- name: Check the downloaded archive digests\n[\s\S]*- name: Publish GitHub Release\n/)
 })
 
 test('release publishes only on tag push after both independent read-only gates succeed', () => {
