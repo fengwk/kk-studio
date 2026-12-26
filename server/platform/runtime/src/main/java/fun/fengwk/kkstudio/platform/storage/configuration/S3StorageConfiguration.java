@@ -180,8 +180,8 @@ public class S3StorageConfiguration {
    * upload 操作锁：complete/stage 的写对象窗口与后台清理在同一 upload 上互斥。
    *
    * <p>锁连接是专用 DriverManager 会话，绝不借用业务连接池（持会话锁的连接若来自业务池会耗尽池容量，让需要新连接的嵌套事务永久等待）；连接信息只从 {@link
-   * JdbcConnectionDetails} 读取，不打印 URL 与凭据；每次 acquire 新建会话，close 释放锁并关闭会话。阻塞取锁预算由会话局部 {@code
-   * statement_timeout} 约束，到点按「上传忙」失败而不是无限等待。
+   * JdbcConnectionDetails} 读取，不打印 URL 与凭据；每次 acquire 在打开物理连接前先经过独立有界并发准入限流，close
+   * 释放锁并关闭会话后再归还准入槽位。阻塞取锁总预算由准入等待与会话局部 {@code statement_timeout} 共同分摊，到点按「上传忙」失败而不是无限等待。
    */
   @Bean
   public StorageUploadOperationLock storageUploadOperationLock(
@@ -195,7 +195,9 @@ public class S3StorageConfiguration {
       credentials.setProperty("password", connectionDetails.getPassword());
     }
     return new StorageUploadOperationLock(
-        () -> DriverManager.getConnection(jdbcUrl, credentials), UPLOAD_LOCK_ACQUIRE_TIMEOUT);
+        () -> DriverManager.getConnection(jdbcUrl, credentials),
+        UPLOAD_LOCK_ACQUIRE_TIMEOUT,
+        StorageUploadOperationLock.DEFAULT_MAX_CONCURRENT_CONNECTIONS);
   }
 
   /** 最小的 Blob 内容读取边界：短事务 retain 权威元数据，事务外 S3 下载，finally 短事务 release。 */
