@@ -1070,7 +1070,9 @@ test('injects the real probe through stdin with no network, host mounts or user 
         assert.doesNotMatch(probeCalls[0], /--env|-e |--volume|-v |--mount|--user|--privileged/)
         assert.equal(readFileSync(toolchain.env.FAKE_DOCKER_PROBE_STDIN_FILE, 'utf8'),
             readFileSync(path.join(path.dirname(SCRIPT), 'npm-cache-probe.mjs'), 'utf8'))
-        assert.ok(calls.indexOf('--entrypoint /bin/bash') < calls.indexOf(probeCalls[0]))
+        const bashProbe = calls.indexOf('--entrypoint /bin/bash')
+        assert.ok(bashProbe >= 0 && bashProbe < calls.indexOf(probeCalls[0]),
+            'the Bash probe must run before the npm cache probe')
         assert.ok(calls.indexOf(probeCalls[0]) < calls.indexOf('aquasec/trivy@'))
         const report = JSON.parse(readFileSync(path.join(reportRoot, 'latest/image/npm-cache-probe.json'), 'utf8'))
         assert.equal(report.runtime.shared, false)

@@ -29,7 +29,9 @@ test('Config Sync L1 inventory matches the current user and administrator contra
     assert.match(entry.docs, /\/api\/(me\/config-sync|platform\/config-sync\/system-settings)/,
       `case ${id} documentation must describe the current API`)
   }
-  assert.ok(ALL_CASES.indexOf(environmentCardCases.at(-1)) < ALL_CASES.indexOf(syncCases[0]))
+  const lastEnvironmentCard = ALL_CASES.indexOf(environmentCardCases.at(-1))
+  assert.ok(lastEnvironmentCard >= 0 && lastEnvironmentCard < ALL_CASES.indexOf(syncCases[0]),
+    'the final environment card case must precede Config Sync')
   assert.ok(ALL_CASES.every((entry) => entry.requires instanceof Set))
   assert.equal(new Set(ALL_CASES.map((entry) => entry.id)).size, ALL_CASES.length)
   assert.throws(() => getCase('unknown.case'), /unknown case: unknown.case/)
