@@ -4,8 +4,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
-import java.time.Instant;
-
 /**
  * IDE 视图响应：只包含 Daemon 确认的绑定身份、目录与受管 workspace。
  *
@@ -40,7 +38,4 @@ public class EnvironmentIdeViewDTO {
   /** 配置的 IDE origin 上的一次性绝对入口；原绑定需要换物理连接时不签发。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String entryUrl;
-
-  @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable Instant entryExpiresAt;
 }

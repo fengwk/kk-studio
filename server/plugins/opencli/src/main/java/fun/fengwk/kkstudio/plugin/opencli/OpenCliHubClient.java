@@ -39,8 +39,6 @@ import java.util.regex.Pattern;
 public class OpenCliHubClient implements AutoCloseable {
 
   private static final Pattern EXECUTION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
-  private static final List<String> TERMINAL_STATUSES =
-      List.of("SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED");
 
   private final OpenCliSettings settings;
 
@@ -319,7 +317,10 @@ public class OpenCliHubClient implements AutoCloseable {
     CANCELLED;
 
     public boolean terminal() {
-      return TERMINAL_STATUSES.contains(name());
+      return switch (this) {
+        case SUCCEEDED, FAILED, TIMED_OUT, CANCELLED -> true;
+        case PENDING, RUNNING -> false;
+      };
     }
   }
 

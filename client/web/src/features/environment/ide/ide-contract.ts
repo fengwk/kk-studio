@@ -64,7 +64,6 @@ export interface IdeBindingResult {
   state: 'OPEN'
   requiresResume: boolean
   entryUrl?: string
-  entryExpiresAt?: number | null
 }
 
 export function validateOpenResponse(
@@ -94,11 +93,6 @@ export function validateOpenResponse(
     || response.workspacePath.length === 0
     || response.state !== 'OPEN'
     || typeof response.requiresResume !== 'boolean'
-    || (response.entryExpiresAt !== null
-      && response.entryExpiresAt !== undefined
-      && (typeof response.entryExpiresAt !== 'number'
-        || !Number.isFinite(response.entryExpiresAt)
-        || response.entryExpiresAt <= 0))
   ) {
     throw new IdeProtocolError('Invalid IDE binding response')
   }
@@ -127,7 +121,7 @@ export function validateOpenResponse(
       || response.eventNodeId !== request.originalEventNodeId
       || response.connectionId !== request.originalConnectionId
       || response.requiresResume !== requiresResume
-      || (requiresResume && (response.entryUrl != null || response.entryExpiresAt != null))
+      || (requiresResume && response.entryUrl != null)
       || (request.expectedDaemonInstanceId != null
         && response.daemonInstanceId !== request.expectedDaemonInstanceId)
       || (request.expectedBindingEpoch != null && response.bindingEpoch !== request.expectedBindingEpoch)
@@ -154,7 +148,6 @@ export function validateOpenResponse(
     state: response.state,
     requiresResume: response.requiresResume,
     ...(entryUrl === undefined ? {} : { entryUrl }),
-    entryExpiresAt: response.entryExpiresAt ?? null,
   }
 }
 

@@ -1,8 +1,5 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
-import tools.jackson.databind.node.ObjectNode;
-
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
@@ -100,17 +97,12 @@ public final class OpenCliPlugin implements Plugin {
   @Override
   public Set<URI> outboundDestinations(PluginConfig config) {
     Objects.requireNonNull(config, "config");
-    ObjectNode root =
-        (ObjectNode) JsonValues.readTree(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
-    if (!root.path("enabled").booleanValue()) {
+    OpenCliSettings settings =
+        OpenCliSettings.parse(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
+    if (!settings.enabled()) {
       return Set.of();
     }
-    String baseUrl = root.path("baseUrl").asText(null);
-    if (baseUrl == null || baseUrl.isBlank()) {
-      throw new IllegalArgumentException("enabled OpenCLI settings require a base URL");
-    }
-    String validatedBaseUrl = OpenCliSettingsValidation.requireHttpOrigin(baseUrl, "baseUrl");
-    return Set.of(URI.create(validatedBaseUrl));
+    return Set.of(URI.create(settings.baseUrl()));
   }
 
   @Override

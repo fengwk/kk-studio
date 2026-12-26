@@ -115,7 +115,6 @@ function viewDto(
     state: 'OPEN',
     requiresResume: false,
     entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t${bindingEpoch}`,
-    entryExpiresAt: 1767225630000,
     ...overrides,
   }
 }
@@ -248,7 +247,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         state: 'OPEN',
         requiresResume: false,
         entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t1`,
-        entryExpiresAt: 1767225630000,
       }
     })
 
@@ -517,7 +515,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
           bindingEpoch: '3',
           requiresResume: true,
           entryUrl: null,
-          entryExpiresAt: null,
         }),
       )
       .mockImplementationOnce(async (envId, viewId, body) =>
@@ -579,7 +576,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         state: 'OPEN',
         requiresResume: true,
         entryUrl: null,
-        entryExpiresAt: null,
       })
       .mockImplementationOnce(async (envId, viewId, body) => ({
         viewId,
@@ -597,7 +593,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         state: 'OPEN',
         requiresResume: false,
         entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t4`,
-        entryExpiresAt: 1767225640000,
       }))
 
     act(() => {
@@ -647,7 +642,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       workspacePath: `/srv/ide/${VIEW}.code-workspace`,
       state: 'OPEN' as const,
       entryUrl: null,
-      entryExpiresAt: null,
     }
     openIdeViewMock
       .mockReturnValueOnce(lostReceipt)
@@ -665,7 +659,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         bindingEpoch: '12',
         requiresResume: false,
         entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t12`,
-        entryExpiresAt: 1767225640000,
       }))
 
     await act(async () => { result.current.ensureView(ENV, VIEW, {}) })
@@ -728,7 +721,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         state: 'OPEN',
         requiresResume: false,
         entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t1`,
-        entryExpiresAt: 1767225630000,
       }))
 
     act(() => {
@@ -789,7 +781,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       state: 'OPEN',
       requiresResume: false,
       entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t2`,
-      entryExpiresAt: 1767225630000,
     }))
 
     act(() => {
@@ -863,7 +854,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       state: 'OPEN',
       requiresResume: false,
       entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=secret-ticket`,
-      entryExpiresAt: 1767225630000,
     }))
 
     act(() => {
@@ -932,7 +922,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       state: 'OPEN',
       requiresResume: false,
       entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t7`,
-      entryExpiresAt: 1767225630000,
     }))
     probeSessionMock
       .mockRejectedValueOnce(new ApiError('generic forbidden', 403, 'unauthorized'))
@@ -995,7 +984,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       state: 'OPEN',
       requiresResume: false,
       entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t3`,
-      entryExpiresAt: 1767225630000,
     }))
 
     act(() => {

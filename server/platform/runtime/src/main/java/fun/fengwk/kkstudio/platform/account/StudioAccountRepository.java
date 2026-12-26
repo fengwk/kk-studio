@@ -159,10 +159,11 @@ class StudioAccountRepository {
     jdbc.sql(
             """
             insert into login_session (token_hash, user_id, expires_at)
-            values (:hash, :user, current_timestamp + interval '30 days')
+            values (:hash, :user, current_timestamp + :ttlSeconds * interval '1 second')
             """)
         .param("hash", HexFormat.of().formatHex(tokenHash))
         .param("user", userId)
+        .param("ttlSeconds", StudioBrowserSession.SESSION_TTL.getSeconds())
         .update();
   }
 

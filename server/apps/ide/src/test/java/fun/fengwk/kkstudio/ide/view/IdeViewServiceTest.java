@@ -361,7 +361,6 @@ class IdeViewServiceTest {
     assertEquals("/daemon/ws", dto.getWorkspacePath());
     assertTrue(dto.getEntryUrl().contains("?token="));
     assertFalse(dto.isRequiresResume());
-    assertNotNull(dto.getEntryExpiresAt());
     assertOneTicketIssued();
 
     IdeCommand command = transport.commands.get(0);
@@ -444,7 +443,6 @@ class IdeViewServiceTest {
     assertEquals(1, browserUse.admissions.size());
     assertFalse(dto.isRequiresResume());
     assertNotNull(dto.getEntryUrl());
-    assertNotNull(dto.getEntryExpiresAt());
     assertOneTicketIssued();
   }
 
@@ -562,7 +560,6 @@ class IdeViewServiceTest {
     assertTrue(dto.isRequiresResume());
     assertEquals(CONNECTION.toString(), dto.getConnectionId());
     assertNull(dto.getEntryUrl());
-    assertNull(dto.getEntryExpiresAt());
     assertNoTicketIssued();
   }
 

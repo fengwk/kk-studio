@@ -58,7 +58,7 @@ class MiniMaxMavisToolExecutionTest {
             MavisRegion.CN.id(),
             Instant.now().plusSeconds(3600),
             0L,
-            new MiniMaxMavisCredentialPayload(TOKEN, CLIENT_UUID, Instant.now()).toJson());
+            new MiniMaxMavisCredentialPayload(TOKEN, CLIENT_UUID).toJson());
     PluginCredentialAccess credentials =
         new PluginCredentialAccess() {
           @Override
@@ -208,7 +208,7 @@ class MiniMaxMavisToolExecutionTest {
             MavisRegion.CN.id(),
             Instant.now().plusSeconds(3600),
             0L,
-            new MiniMaxMavisCredentialPayload(TOKEN, CLIENT_UUID, Instant.now()).toJson());
+            new MiniMaxMavisCredentialPayload(TOKEN, CLIENT_UUID).toJson());
     return new PluginCredentialAccess() {
       @Override
       public PluginCredentialSnapshot resolve() {

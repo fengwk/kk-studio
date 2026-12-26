@@ -238,7 +238,6 @@ async function setupInventoryHarness(page: Page, options: {
         state: 'OPEN',
         requiresResume: false,
         entryUrl: `${ideServer.origin}/ide/${envId}/${viewId}/__ide/bootstrap?token=${viewId}-${bindingEpoch}`,
-        entryExpiresAt: Date.now() + 30_000,
       }
       views.set(viewId, view)
       const envItems = inventoryByEnv.get(envId) ?? []

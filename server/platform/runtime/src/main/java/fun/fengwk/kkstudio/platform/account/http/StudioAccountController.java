@@ -46,7 +46,9 @@ public class StudioAccountController {
         accounts.login(
             body == null ? null : body.username(), body == null ? null : body.password());
     return ResponseEntity.ok()
-        .header(HttpHeaders.SET_COOKIE, cookie(request, login.token(), Duration.ofDays(30)))
+        .header(
+            HttpHeaders.SET_COOKIE,
+            cookie(request, login.token(), StudioBrowserSession.SESSION_TTL))
         .body(login.user());
   }
 

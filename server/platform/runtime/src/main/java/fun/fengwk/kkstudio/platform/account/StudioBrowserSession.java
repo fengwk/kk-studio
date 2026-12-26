@@ -3,10 +3,13 @@ package fun.fengwk.kkstudio.platform.account;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.time.Duration;
+
 public final class StudioBrowserSession {
   public static final String COOKIE = "studio_session";
   public static final String SECURE_COOKIE = "__Host-studio_session";
   public static final String PRINCIPAL_ATTRIBUTE = "studioPrincipal";
+  public static final Duration SESSION_TTL = Duration.ofDays(30);
 
   private StudioBrowserSession() {}
 

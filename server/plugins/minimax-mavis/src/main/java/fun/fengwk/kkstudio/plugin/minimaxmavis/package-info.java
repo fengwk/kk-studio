@@ -1,8 +1,8 @@
 /**
- * MiniMax Mavis 构建期插件对私有 Mavis 网关的协议客户端。
+ * MiniMax Mavis 插件实现：Mavis 网关协议客户端、deep-link 认证、凭据刷新与载荷编解码、Plugin 安装定义与模型工具执行，以及注册这些 bean 的 Spring
+ * auto-configuration。
  *
- * <p>本包只负责与 Mavis 网关对接的协议事实：固定 CN/EN 官方 origin、deep-link 登录回调解析、JWT 本地时限、capability catalog、桌面
- * renewal 请求与签名、HTTP/业务状态分层校验，以及诊断信息去敏。它不依赖 Spring、数据库或 Platform，也不 决定工具权限、凭据持久化或媒体存储；这些由上层 Plugin
- * auto-configuration 与 Platform 服务承担，因此本包可以在无容器 环境的单元测试中直接驱动。
+ * <p>协议侧固定 CN/EN 官方 origin 与 JWT 本地时限，解析失败与诊断信息统一去敏。本包依赖 Platform Plugin SPI（plugin-api）与 Spring
+ * auto-configuration，不直接访问数据库；凭据加密落库、工具权限与对象存储由 Platform 服务承担，因此协议与工具逻辑可在无容器单元测试中直接驱动。
  */
 package fun.fengwk.kkstudio.plugin.minimaxmavis;

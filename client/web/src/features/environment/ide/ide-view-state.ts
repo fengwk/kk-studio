@@ -32,7 +32,6 @@ type IdeWorkbenchError = 'workbench-timeout' | 'iframe-error'
 /** 清空一个视图的入口与工作台运行态；绑定身份由调用方保留或重写。 */
 export const IDE_ENTRY_STATE_CLEARED = {
   entryUrl: undefined,
-  entryExpiresAt: undefined,
   iframeLoaded: false,
   workbenchReady: false,
   workbenchError: undefined,
@@ -84,7 +83,6 @@ export interface IdeViewState {
   directory?: string
   workspacePath?: string
   entryUrl?: string
-  entryExpiresAt?: number | null
   iframeLoaded: boolean
   workbenchReady: boolean
   workbenchError?: IdeWorkbenchError

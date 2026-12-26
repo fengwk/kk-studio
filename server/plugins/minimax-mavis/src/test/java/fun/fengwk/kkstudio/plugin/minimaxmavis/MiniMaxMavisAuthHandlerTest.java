@@ -63,7 +63,6 @@ class MiniMaxMavisAuthHandlerTest {
     MiniMaxMavisCredentialPayload payload =
         MiniMaxMavisCredentialPayload.parse(material.payloadJson());
     assertEquals(token, payload.accessToken(), "Decoded access token must match callback");
-    assertEquals(FIXED_NOW, payload.obtainedAt(), "Obtained time must equal clock now");
     assertNotNull(payload.clientUuid(), "client UUID must be generated");
     assertFalse(payload.clientUuid().isBlank());
 

@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialRefresher;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
@@ -138,7 +137,8 @@ public final class PluginCredentialRefreshService {
           row, PluginCredentialStatus.REFRESH_UNCERTAIN, row.nextRefreshAt(), UNEXPECTED_ERROR);
     }
     Instant completedAt = clock.instant();
-    if (!usable(plugin, row, material, completedAt)) {
+    if (material == null
+        || !material.usable(plugin.authenticationSpec(), row.region(), completedAt)) {
       // 已收到但不可用的结果：不替换旧凭据，有界延迟后重试。
       return finalizeFailure(
           row,
@@ -158,17 +158,6 @@ public final class PluginCredentialRefreshService {
       log.debug("Lost plugin credential refresh race for {}", row.pluginId());
     }
     return finalized;
-  }
-
-  /** 刷新结果必须仍是同一 region 的交互凭据，且尚未过期。 */
-  private static boolean usable(
-      Plugin plugin, PluginCredentialRow row, PluginCredentialMaterial material, Instant now) {
-    return material != null
-        && material.interactive()
-        && material.region().equals(row.region())
-        && (!(plugin.authenticationSpec() instanceof PluginAuthSpec.DeepLink deepLink)
-            || deepLink.acceptsRegion(material.region()))
-        && material.expiresAt().isAfter(now);
   }
 
   private boolean finalizeFailure(

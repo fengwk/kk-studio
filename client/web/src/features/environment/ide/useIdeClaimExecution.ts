@@ -553,7 +553,6 @@ export function useIdeClaimExecution({
       eventNodeId: request.eventNodeId,
       connectionId: request.connectionId,
       entryUrl: validated.entryUrl,
-      entryExpiresAt: validated.entryExpiresAt,
       iframeLoaded: entryChanged ? false : current.iframeLoaded,
       workbenchReady: entryChanged ? false : current.workbenchReady,
       workbenchError: undefined,

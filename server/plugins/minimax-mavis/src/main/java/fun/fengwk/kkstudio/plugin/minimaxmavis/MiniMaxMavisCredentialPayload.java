@@ -8,20 +8,16 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginRedaction;
 
-import java.time.Instant;
-
 /**
  * MiniMax Mavis 凭据的 opaque JSON 载荷。
  *
- * <p>它是 Platform 加密 envelope 的明文内容，也是 Plugin 自己的私有格式：{@code accessToken}、稳定 {@code clientUuid}
- * 与取得时间。Platform 只把它整体加解密，因此这里必须做严格编解码（未知字段、缺失字段、非数值时间都拒绝），并用 {@link #toString()} 屏蔽 token。
+ * <p>它是 Platform 加密 envelope 的明文内容，也是 Plugin 自己的私有格式：{@code accessToken} 与稳定 {@code
+ * clientUuid}。Platform 只把它整体加解密，因此这里必须做严格编解码（未知字段、缺失字段、类型错误都拒绝），并用 {@link #toString()} 屏蔽 token。
  */
-public record MiniMaxMavisCredentialPayload(
-    String accessToken, String clientUuid, Instant obtainedAt) {
+public record MiniMaxMavisCredentialPayload(String accessToken, String clientUuid) {
 
   private static final String ACCESS_TOKEN_FIELD = "accessToken";
   private static final String CLIENT_UUID_FIELD = "clientUuid";
-  private static final String OBTAINED_AT_FIELD = "obtainedAt";
 
   private static final ObjectMapper MAPPER =
       PluginHttpSupport.strictJson(JsonMapper.builder().build());
@@ -33,15 +29,11 @@ public record MiniMaxMavisCredentialPayload(
     if (clientUuid == null || clientUuid.isBlank()) {
       throw new MavisValidationException("credential payload must contain a client uuid");
     }
-    if (obtainedAt == null) {
-      throw new MavisValidationException("credential payload must contain the obtained time");
-    }
   }
 
   /** 由一次成功的登录或 renewal 结果构造载荷。 */
-  public static MiniMaxMavisCredentialPayload of(MavisCredential credential, Instant obtainedAt) {
-    return new MiniMaxMavisCredentialPayload(
-        credential.token(), credential.clientUuid(), obtainedAt);
+  public static MiniMaxMavisCredentialPayload of(MavisCredential credential) {
+    return new MiniMaxMavisCredentialPayload(credential.token(), credential.clientUuid());
   }
 
   /** 序列化为规范 JSON；字段顺序固定，便于测试与人工排查。 */
@@ -51,8 +43,7 @@ public record MiniMaxMavisCredentialPayload(
           MAPPER
               .createObjectNode()
               .put(ACCESS_TOKEN_FIELD, accessToken)
-              .put(CLIENT_UUID_FIELD, clientUuid)
-              .put(OBTAINED_AT_FIELD, obtainedAt.toEpochMilli()));
+              .put(CLIENT_UUID_FIELD, clientUuid));
     } catch (JacksonException error) {
       throw new IllegalStateException("cannot encode the MiniMax Mavis credential payload", error);
     }
@@ -70,29 +61,21 @@ public record MiniMaxMavisCredentialPayload(
     if (root == null || !root.isObject()) {
       throw new MavisValidationException("MiniMax Mavis credential payload must be a JSON object");
     }
-    int fields = root.size();
-    if (fields != 3
-        || !root.has(ACCESS_TOKEN_FIELD)
-        || !root.has(CLIENT_UUID_FIELD)
-        || !root.has(OBTAINED_AT_FIELD)) {
+    if (root.size() != 2 || !root.has(ACCESS_TOKEN_FIELD) || !root.has(CLIENT_UUID_FIELD)) {
       throw new MavisValidationException("MiniMax Mavis credential payload has unexpected fields");
     }
     JsonNode token = root.get(ACCESS_TOKEN_FIELD);
     JsonNode clientUuid = root.get(CLIENT_UUID_FIELD);
-    JsonNode obtainedAt = root.get(OBTAINED_AT_FIELD);
-    if (!token.isTextual() || !clientUuid.isTextual() || !obtainedAt.isIntegralNumber()) {
+    if (!token.isTextual() || !clientUuid.isTextual()) {
       throw new MavisValidationException("MiniMax Mavis credential payload has invalid fields");
     }
-    Instant obtained = Instant.ofEpochMilli(obtainedAt.longValue());
-    return new MiniMaxMavisCredentialPayload(token.textValue(), clientUuid.textValue(), obtained);
+    return new MiniMaxMavisCredentialPayload(token.textValue(), clientUuid.textValue());
   }
 
   @Override
   public String toString() {
     return "MiniMaxMavisCredentialPayload[clientUuid="
         + clientUuid
-        + ", obtainedAt="
-        + obtainedAt
         + ", accessToken="
         + PluginRedaction.REDACTED
         + "]";

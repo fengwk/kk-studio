@@ -102,6 +102,7 @@ class OpenCliHubClientContractTest {
       assertTrue(status.terminal());
     }
     assertFalse(ExecutionStatus.RUNNING.terminal());
+    assertFalse(ExecutionStatus.PENDING.terminal());
   }
 
   /** 真实 Hub 对 execute 返回异步 202，但响应信封自身仍是 status=200/code=OK；客户端只按 HTTP 2xx 与 success/data 判定成功。 */

@@ -205,7 +205,6 @@ public final class PluginManagementService {
     }
     PluginAuthAttemptRow attempt =
         configurationService.claimAuth(ownerUserId, pluginId, PluginAuthNonce.hash(authAttemptId));
-    Instant now = clock.instant();
     PluginCredentialMaterial material;
     try {
       material = handler.complete(callbackUrl);
@@ -214,15 +213,8 @@ public final class PluginManagementService {
           "Plugin {} rejected the auth callback: {}", pluginId, error.getClass().getSimpleName());
       throw DomainException.validation(RESOURCE, "plugin rejected the auth callback");
     }
-    if (material == null
-        || !material.interactive()
-        || !attempt.region().equals(material.region())
-        || !deepLink.acceptsRegion(material.region())) {
-      throw DomainException.validation(
-          RESOURCE, "plugin returned a credential outside the prepared region");
-    }
-    if (!material.expiresAt().isAfter(now) || material.nextRefreshAt().isBefore(now)) {
-      throw DomainException.validation(RESOURCE, "plugin returned an unusable credential lifetime");
+    if (material == null || !material.usable(deepLink, attempt.region(), clock.instant())) {
+      throw DomainException.validation(RESOURCE, "plugin returned an unusable credential");
     }
     configurationService.completeAuth(attempt, material);
     return describe(ownerUserId, plugin);

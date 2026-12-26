@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
-import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
@@ -45,7 +44,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -429,7 +427,6 @@ public class IdeViewService {
     dto.setDaemonPublicKey(target.daemonPublicKey());
     dto.setP2p(target.p2p());
     // The ticket store is owner-local; its bearer token carries no Studio credential.
-    Instant expiresAt = Instant.now().plus(OneTimeTicketStore.DEFAULT_TTL);
     String ticket =
         bootstrapTickets.issue(
             identity,
@@ -441,7 +438,6 @@ public class IdeViewService {
             studioSessionDigest,
             studioOrigin,
             ideOrigin);
-    dto.setEntryExpiresAt(expiresAt);
     dto.setEntryUrl(
         ideOrigin
             + IdeGatewayConstants.ROUTE_PREFIX

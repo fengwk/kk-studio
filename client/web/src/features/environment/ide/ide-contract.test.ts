@@ -41,7 +41,6 @@ function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeVie
     state: 'OPEN',
     requiresResume: false,
     entryUrl: null,
-    entryExpiresAt: null,
     ...overrides,
   }
 }
@@ -51,7 +50,6 @@ function openedView(overrides: Partial<EnvironmentIdeViewDTO> = {}): Environment
     ...view(),
     requiresResume: false,
     entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
-    entryExpiresAt: 1767225630000,
     ...overrides,
   }
 }
@@ -136,7 +134,6 @@ describe('IDE contract validation', () => {
       p2p: { stunUrls: ['stun:stun.example:3478'] },
       bindingEpoch: '13',
       requiresResume: false,
-      entryExpiresAt: 1767225630000,
     })
     expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, openedView())).toThrow(IdeProtocolError)
     expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
@@ -165,7 +162,7 @@ describe('IDE contract validation', () => {
       ...response, eventNodeId: 'f1000000-0000-4000-8000-000000000003',
     })).toThrow(IdeProtocolError)
     expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
-      ...response, requiresResume: true, entryUrl: null, entryExpiresAt: null,
+      ...response, requiresResume: true, entryUrl: null,
     })).toThrow(IdeProtocolError)
   })
 
@@ -192,7 +189,6 @@ describe('IDE contract validation', () => {
       claimId: ORIG_CLAIM,
       requiresResume: true,
       entryUrl: null,
-      entryExpiresAt: null,
     })
     const needsResume = validateOpenResponse(ENV, VIEW, recoverRequest, recovered)
     expect(needsResume).toMatchObject({
@@ -214,7 +210,7 @@ describe('IDE contract validation', () => {
       entryUrl: sameConnectionReceipt.entryUrl,
     })
     expect(() => validateOpenResponse(ENV, VIEW, sameConnectionRequest, {
-      ...sameConnectionReceipt, requiresResume: true, entryUrl: null, entryExpiresAt: null,
+      ...sameConnectionReceipt, requiresResume: true, entryUrl: null,
     })).toThrow(IdeProtocolError)
 
     const invalidReceipts: Array<Partial<EnvironmentIdeViewDTO>> = [
@@ -250,7 +246,6 @@ describe('IDE contract validation', () => {
       ...viewWithoutDirectory({ bindingEpoch: '11' }),
       entryUrl,
       requiresResume: false,
-      entryExpiresAt: 1767225630000,
     }
 
     for (const response of [nullDirectory, omittedDirectory]) {

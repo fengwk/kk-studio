@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * Plugin 交还 Platform 的凭据材料：路由元数据 + opaque 秘密 JSON。
@@ -52,6 +53,19 @@ public record PluginCredentialMaterial(
   /** 该材料是否为交互凭据（携带 region、过期与刷新时刻）。 */
   public boolean interactive() {
     return region != null;
+  }
+
+  /** 凭据是否可用于指定 region 的登录或刷新：交互形态、目标 region 一致、属于认证声明的候选（DeepLink）、未过期且下次刷新时刻未早于 {@code now}。 */
+  public boolean usable(PluginAuthSpec authSpec, String expectedRegion, Instant now) {
+    Objects.requireNonNull(authSpec, "authSpec");
+    Objects.requireNonNull(now, "now");
+    if (!interactive() || !region.equals(expectedRegion)) {
+      return false;
+    }
+    return (!(authSpec instanceof PluginAuthSpec.DeepLink deepLink)
+            || deepLink.acceptsRegion(region))
+        && expiresAt.isAfter(now)
+        && !nextRefreshAt.isBefore(now);
   }
 
   @Override

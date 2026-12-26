@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Objects;
@@ -147,22 +148,9 @@ final class StorageUploadReservation {
     StoragePresignedUrlDTO presignedPut = null;
     if (outcome.blobId == null) {
       try {
-        presignedPut = sign(outcome.upload, presignExpiresSeconds(media));
-        Instant signedExpiresAt = presignedPut.getExpiresAt();
-        boolean recorded =
-            Boolean.TRUE.equals(
-                transactionTemplate.execute(
-                    status ->
-                        uploadRepository.recordPresignedPutExpiry(
-                            outcome.upload.getId(), signedExpiresAt)));
-        if (!recorded) {
-          throw DomainException.conflict(
-              "STORAGE_VERIFICATION",
-              "upload " + outcome.upload.getId() + " is no longer available for signing");
-        }
+        presignedPut = issuePresignedPut(outcome.upload, uploadTtl);
       } catch (RuntimeException failure) {
-        // 上传行已登记但签票或写回签名截止失败：调用方拿不到 uploadId/URL，不能让它无诊断地等 TTL；
-        // 这里登记耐久清理请求，后台 TTL 继续兜底回收；清理请求本身失败不得掩盖原始失败。
+        // 上传行已登记但签票失败：调用方拿不到 uploadId/URL，登记耐久清理请求兜底回收；清理请求失败不得掩盖原始失败。
         try {
           requestFailedStageCleanup.accept(outcome.upload);
         } catch (RuntimeException cleanupFailure) {
@@ -204,7 +192,36 @@ final class StorageUploadReservation {
         : null;
   }
 
-  StoragePresignedUrlDTO sign(StorageUpload upload, long expiresInSeconds) {
+  /**
+   * 首次签发与续签共用的预签名 PUT 签发：剩余预约毫秒向上取整为秒并与签名上限取较小值，只保留签名到期这一持久到期事实 {@code
+   * presigned_put_expires_at}（对象墓碑退休依据），不再比较签名到期与预约到期。
+   */
+  StoragePresignedUrlDTO issuePresignedPut(StorageUpload upload, long uploadTtl) {
+    SystemSettings.StorageMedia media = settingsSnapshot.get().storageMedia();
+    Instant deadline = expiresAt(upload.getCreatedAt(), uploadTtl);
+    long remainingMillis = Duration.between(clock.instant(), deadline).toMillis();
+    long seconds =
+        Math.min(media.s3PresignMaxExpiresSeconds(), Math.ceilDiv(remainingMillis, 1000L));
+    if (seconds <= 0) {
+      throw DomainException.conflict(
+          "STORAGE_VERIFICATION", "upload has insufficient lifetime for signing");
+    }
+    StoragePresignedUrlDTO presignedPut = sign(upload, seconds);
+    boolean recorded =
+        Boolean.TRUE.equals(
+            transactionTemplate.execute(
+                status ->
+                    uploadRepository.recordPresignedPutExpiry(
+                        upload.getId(), presignedPut.getExpiresAt())));
+    if (!recorded) {
+      throw DomainException.conflict(
+          "STORAGE_VERIFICATION",
+          "upload " + upload.getId() + " is no longer available for signing");
+    }
+    return presignedPut;
+  }
+
+  private StoragePresignedUrlDTO sign(StorageUpload upload, long expiresInSeconds) {
     S3PresignedUrl signed =
         s3PresignService.presignChecksummedCreateOnlyUpload(
             StorageObjectKeys.uploadOriginal(upload.getId()),
@@ -212,10 +229,6 @@ final class StorageUploadReservation {
             Base64.getEncoder().encodeToString(decodeHex(upload.getDeclaredSha256())),
             expiresInSeconds);
     return StoragePresignedUrls.from(signed);
-  }
-
-  private static long presignExpiresSeconds(SystemSettings.StorageMedia media) {
-    return Math.min(media.uploadExpiresSeconds(), media.s3PresignMaxExpiresSeconds());
   }
 
   private record ReserveOutcome(StorageUpload upload, UUID blobId) {}

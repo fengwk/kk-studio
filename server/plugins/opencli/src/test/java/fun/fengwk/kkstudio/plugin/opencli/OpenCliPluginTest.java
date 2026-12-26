@@ -131,11 +131,25 @@ class OpenCliPluginTest {
   void outboundDestinationsDeclareEnabledOriginAndIgnoreDisabledOrigin() {
     PluginConfig enabled =
         new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://Example.com:443/\"}");
-    PluginConfig disabled = new PluginConfig(2L, "{\"enabled\":false,\"baseUrl\":\"not a URL\"}");
+    PluginConfig disabled =
+        new PluginConfig(2L, "{\"enabled\":false,\"baseUrl\":\"https://Example.com:443/\"}");
 
     assertEquals(
         Set.of(URI.create("https://Example.com:443/")), plugin.outboundDestinations(enabled));
     assertEquals(Set.of(), plugin.outboundDestinations(disabled));
+  }
+
+  /** 停用配置里的非法 baseUrl 在出站声明与装配解析中得到同一结论。 */
+  @Test
+  void disabledInvalidBaseUrlIsRejectedByBothOutboundDestinationsAndConfigure() {
+    PluginConfig disabled = new PluginConfig(2L, "{\"enabled\":false,\"baseUrl\":\"not a URL\"}");
+    PluginContext context =
+        new PluginContext(mock(PluginCredentialAccess.class), mock(PluginResourceGateway.class));
+
+    assertThatThrownBy(() -> plugin.outboundDestinations(disabled))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> plugin.configure(disabled, context))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   /** An enabled configuration with no outbound destination is invalid. */
@@ -144,8 +158,7 @@ class OpenCliPluginTest {
     PluginConfig config = new PluginConfig(1L, "{\"enabled\":true}");
 
     assertThatThrownBy(() -> plugin.outboundDestinations(config))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("enabled OpenCLI settings require a base URL");
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   /** Invalid enabled targets fail locally instead of being deferred to host policy. */

@@ -15,6 +15,6 @@ final class MiniMaxMavisCredentials {
         MiniMaxMavisAuthHandler.regionId(credential.region()),
         credential.expiresAt(),
         MiniMaxMavisRefreshSchedule.nextRefreshAt(obtainedAt, credential.expiresAt()),
-        MiniMaxMavisCredentialPayload.of(credential, obtainedAt).toJson());
+        MiniMaxMavisCredentialPayload.of(credential).toJson());
   }
 }

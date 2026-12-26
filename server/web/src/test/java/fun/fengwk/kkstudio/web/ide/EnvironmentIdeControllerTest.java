@@ -64,7 +64,6 @@ import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -140,7 +139,6 @@ class EnvironmentIdeControllerTest {
   void openViewForwardsRequestAndReturnsEntryUrl() throws Exception {
     EnvironmentIdeViewDTO view = view("/workspace");
     view.setEntryUrl(IDE_ORIGIN + "/ide/bootstrap?ticket=t");
-    view.setEntryExpiresAt(Instant.parse("2025-01-01T00:00:00Z"));
     view.setRequiresResume(false);
     when(ideOwnerRouter.openView(
             eq(EnvironmentId.of(ENV_ID)),
@@ -163,8 +161,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.environmentId").value(ENV_ID.toString()))
         .andExpect(jsonPath("$.directory").value("/workspace"))
         .andExpect(jsonPath("$.entryUrl").value(IDE_ORIGIN + "/ide/bootstrap?ticket=t"))
-        .andExpect(jsonPath("$.requiresResume").value(false))
-        .andExpect(jsonPath("$.entryExpiresAt").exists());
+        .andExpect(jsonPath("$.requiresResume").value(false));
 
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);

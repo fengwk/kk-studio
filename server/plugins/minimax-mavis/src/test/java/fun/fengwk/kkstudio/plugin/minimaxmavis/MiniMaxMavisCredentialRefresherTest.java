@@ -46,8 +46,7 @@ class MiniMaxMavisCredentialRefresherTest {
 
   @BeforeEach
   void setUp() {
-    String payloadJson =
-        new MiniMaxMavisCredentialPayload(OLD_TOKEN, CLIENT_UUID, FIXED_NOW).toJson();
+    String payloadJson = new MiniMaxMavisCredentialPayload(OLD_TOKEN, CLIENT_UUID).toJson();
     this.snapshotCn =
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
@@ -82,7 +81,9 @@ class MiniMaxMavisCredentialRefresherTest {
     assertEquals(newToken, payload.accessToken(), "Access token in payload must be updated");
     assertEquals(CLIENT_UUID, payload.clientUuid(), "Client UUID must be preserved");
     assertEquals(
-        FIXED_NOW, payload.obtainedAt(), "Obtained time must be updated to current instant");
+        MiniMaxMavisRefreshSchedule.nextRefreshAt(FIXED_NOW, Instant.ofEpochSecond(newExp)),
+        material.nextRefreshAt(),
+        "nextRefreshAt must be recomputed from current instant");
   }
 
   /** 验证服务端确定性认证拒绝（HTTP 401 或业务认证码）转换为 PluginAuthRejectedException。 */

@@ -60,9 +60,9 @@ final class ScheduleTiming {
   }
 
   private static int catchUpMinutes(ScheduleTriggerDTO trigger) {
-    Integer configured = trigger.catchUpMinutes();
-    require(configured == null || configured >= 0 && configured <= 1440);
-    return configured == null ? 10 : configured;
+    int catchUpMinutes = trigger.catchUpMinutes();
+    require(catchUpMinutes >= 0 && catchUpMinutes <= 1440);
+    return catchUpMinutes;
   }
 
   private static Optional<Instant> instant(LocalDateTime local, ZoneId zone) {

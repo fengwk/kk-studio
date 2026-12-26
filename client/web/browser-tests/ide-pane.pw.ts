@@ -248,7 +248,6 @@ async function mockIde(page: Page, options: {
             ...existing,
             requiresResume: !sameConnection,
             entryUrl: sameConnection ? `${ideServer.origin}/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${existing.bindingEpoch}` : null,
-            entryExpiresAt: sameConnection ? Date.now() + 30_000 : null,
           },
         })
         return
@@ -263,7 +262,6 @@ async function mockIde(page: Page, options: {
         workspacePath: `/srv/kk-studio/ide/${ENV}/${id}.code-workspace`, state: 'OPEN',
         requiresResume: false,
         entryUrl: `${ideServer.origin}/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${bindingEpoch}`,
-        entryExpiresAt: Date.now() + 30_000,
       }
       views.set(id, view)
       await route.fulfill({ json: view })

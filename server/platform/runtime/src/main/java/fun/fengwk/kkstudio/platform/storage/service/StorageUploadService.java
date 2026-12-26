@@ -196,38 +196,13 @@ public class StorageUploadService {
   /** 仅接受 Daemon 传输流程已由服务端为本次传输签发的暂存上传 ID；重签不创建行，也不延长有效期。 */
   public StorageUploadDTO renewStaged(UUID uploadId) {
     try (StorageUploadOperationLock.Handle ignored = operationLock.acquire(uploadId)) {
-      var media = settingsSnapshot.get().storageMedia();
-      long uploadTtl = media.uploadExpiresSeconds();
+      long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
       StorageUpload upload = requireAvailableUpload(uploadId, uploadTtl);
       if (upload.getBlobId() != null) {
         return completeLocked(uploadId, uploadTtl);
       }
-      Instant deadline = expiresAt(upload.getCreatedAt(), uploadTtl);
-      long seconds =
-          Math.min(
-              media.s3PresignMaxExpiresSeconds(),
-              Duration.between(clock.instant(), deadline).toSeconds());
-      if (seconds <= 0) {
-        throw DomainException.conflict(
-            "STORAGE_VERIFICATION", "upload has insufficient lifetime for renewal");
-      }
-      StoragePresignedUrlDTO signed = reservation.sign(upload, seconds);
-      if (signed.getExpiresAt().isAfter(deadline)) {
-        throw DomainException.conflict(
-            "STORAGE_VERIFICATION", "signature outlasts the upload reservation");
-      }
-      boolean recorded =
-          Boolean.TRUE.equals(
-              transactionTemplate.execute(
-                  status ->
-                      uploadRepository.recordPresignedPutExpiry(uploadId, signed.getExpiresAt())));
-      if (!recorded) {
-        throw DomainException.conflict(
-            "STORAGE_VERIFICATION", "upload " + uploadId + " is no longer available for renewal");
-      }
-      // 显式释放或 TTL 到期可能与签票并行发生，因此签票写回后复核可用性。
-      requireAvailableUpload(uploadId, uploadTtl);
-      return toDTO(upload, null, deadline, signed);
+      StoragePresignedUrlDTO signed = reservation.issuePresignedPut(upload, uploadTtl);
+      return toDTO(upload, null, expiresAt(upload.getCreatedAt(), uploadTtl), signed);
     }
   }
 

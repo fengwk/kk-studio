@@ -945,7 +945,7 @@ class MiniMaxMavisToolFailureTest {
         MavisRegion.CN.id().toUpperCase(),
         Instant.now().plusSeconds(3600),
         version,
-        new MiniMaxMavisCredentialPayload(token, CLIENT_UUID, Instant.now()).toJson());
+        new MiniMaxMavisCredentialPayload(token, CLIENT_UUID).toJson());
   }
 
   private static void awaitBlocked(Thread worker) {

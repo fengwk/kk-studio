@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 
 /** PluginCredentialMaterial 是 Plugin 交还的待加密材料，测试锁定字段校验与 secret 去敏输出。 */
 class PluginCredentialMaterialTest {
@@ -80,6 +81,31 @@ class PluginCredentialMaterialTest {
     assertThrows(IllegalArgumentException.class, () -> material("CN", " "));
     assertThrows(IllegalArgumentException.class, () -> material("CN", "[1,2,3]"));
     assertThrows(IllegalArgumentException.class, () -> material("CN", "{not json"));
+  }
+
+  @Test
+  void usableChecksInteractiveRegionCandidatesAndLifetime() {
+    Instant now = EXPIRES_AT.minusSeconds(3600);
+    PluginAuthSpec.DeepLink deepLink = new PluginAuthSpec.DeepLink(List.of("CN", "US"));
+    PluginCredentialMaterial valid =
+        new PluginCredentialMaterial(
+            "CN", now.plusSeconds(1800), now.plusSeconds(600), "{\"token\":\"t\"}");
+
+    assertTrue(valid.usable(deepLink, "CN", now));
+    assertTrue(
+        new PluginCredentialMaterial("CN", now.plusSeconds(1800), now, "{}")
+            .usable(deepLink, "CN", now));
+    assertFalse(valid.usable(deepLink, "US", now));
+    assertFalse(valid.usable(new PluginAuthSpec.DeepLink(List.of("US")), "CN", now));
+    assertFalse(
+        new PluginCredentialMaterial("CN", now, now.plusSeconds(60), "{}")
+            .usable(deepLink, "CN", now));
+    assertFalse(
+        new PluginCredentialMaterial("CN", now.plusSeconds(1800), now.minusSeconds(1), "{}")
+            .usable(deepLink, "CN", now));
+    assertFalse(
+        new PluginCredentialMaterial(null, null, null, "{\"apiKey\":\"k\"}")
+            .usable(deepLink, "CN", now));
   }
 
   @Test

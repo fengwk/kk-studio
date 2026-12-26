@@ -760,7 +760,6 @@ export interface EnvironmentIdeViewDTO {
   state: EnvironmentIdeViewState
   requiresResume: boolean
   entryUrl: string | null
-  entryExpiresAt: number | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState */
