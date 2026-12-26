@@ -1,10 +1,11 @@
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { isAcceptingExecutionInput, isExecutionConverged } from '@/shared/lib/thread-execution-status'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
+import { ArchivedSpaceContext } from '@/features/thread/runtime/archived-space-context'
 import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
@@ -56,7 +57,9 @@ type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
 export function ThreadPaneRenderer(props: Props) {
   return (
     <SystemContextProvider>
-      <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+      <ArchivedSpaceContext.Provider value={props.space.archivedAt != null}>
+        <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+      </ArchivedSpaceContext.Provider>
     </SystemContextProvider>
   )
 }
@@ -188,15 +191,16 @@ function RootPane({
   const cache = useQueryClient()
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
-  const forkPlacement = placement?.environmentId && placement.cwd
+  const archived = useContext(ArchivedSpaceContext)
+  const forkPlacement = !archived && placement?.environmentId && placement.cwd
     ? { environmentId: placement.environmentId, cwd: placement.cwd }
     : null
   const tempUpload = useMemo(() => {
-    if (!sessionId || !placement?.environmentId || !placement.cwd || fileCapabilityUnavailable) return null
+    if (archived || !sessionId || !placement?.environmentId || !placement.cwd || fileCapabilityUnavailable) return null
     return bindTempAttachmentUpload(applicationEvents, {
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
-  }, [applicationEvents, fileCapabilityUnavailable, placement, sessionId, space.id])
+  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, space.id])
   const { controller, draft, selectModel, selectLocalModel, clearModelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
@@ -206,6 +210,13 @@ function RootPane({
   const models = useComposerModels()
   const [branchCut, setBranchCut] = useState<BranchCut>()
   const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
+  useEffect(() => {
+    if (archived) {
+      setBranchCut(undefined)
+      setFork(undefined)
+      setBrowsingLocalModels(false)
+    }
+  }, [archived])
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
   const covered = inspection != null
@@ -214,7 +225,7 @@ function RootPane({
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
 
-  const { activeTurnId, localRuntimeCapabilities } = projection.snapshotQuery.data ?? {}
+  const { activeTurnId, currentActorId, localRuntimeCapabilities } = projection.snapshotQuery.data ?? {}
   const thread = projection.thread
   const threadSettings = thread?.branchSettings
   const selectedAgent = settings.selectedAgent
@@ -270,7 +281,7 @@ function RootPane({
     bound: projection.bound,
     isRoot: projection.isRoot === true,
     boundThreadId: threadId,
-    enabled: controller.compactionIdle && (threadDriver === 'builtin' || canDiscoverLocalCompact),
+    enabled: !archived && controller.compactionIdle && (threadDriver === 'builtin' || canDiscoverLocalCompact),
     snapshotRevision,
   })
   const stopAvailability: StopCommandAvailability = controller.stopPending
@@ -310,7 +321,7 @@ function RootPane({
     if (!focusIntent) {
       return
     }
-    if (!active || debug || covered) {
+    if (archived || !active || debug || covered) {
       onConsumeFocusIntent?.(focusIntent.token)
       return
     }
@@ -322,7 +333,7 @@ function RootPane({
       composerRef.current?.focus()
     }
     onConsumeFocusIntent?.(focusIntent.token)
-  }, [active, composerDisabled, covered, debug, focusIntent, onConsumeFocusIntent, rootRef])
+  }, [active, archived, composerDisabled, covered, debug, focusIntent, onConsumeFocusIntent, rootRef])
 
   function inspect(id: string, options?: ThreadNavigationOptions) {
     setInspections((previous) => id === threadId && !options?.afterEntryId ? [] : [...previous, { threadId: id, ...options }])
@@ -349,6 +360,17 @@ function RootPane({
     composerRef.current?.focus()
   }
 
+  // 归档只卸载写入口，保留控制器中的草稿、待确认请求与停止回执。
+  const ownsExecution = user != null && (currentActorId === user.id || projection.unconfirmedExecutions.some(
+    item => item.kind === 'LOCAL_TURN' && item.actorId === user.id,
+  ))
+  const showStop = controller.stopReplayPending || controller.stopPending || (ownsExecution && !stopAvailability.disabled)
+  const archivedControls = <div className="thread-archived-actions">
+    <Button variant="secondary" size="compact" onClick={() => views.switchMode('debug')}>{t('ai.runtime.debug.title')}</Button>
+    {showStop && <Button variant="secondary" size="compact" disabled={controller.stopPending}
+      onClick={() => void controller.stopThread()}>{t('ai.runtime.job.stopAll')}</Button>}
+  </div>
+
   return <ThreadNavigationContext.Provider value={inspect}>
     <div ref={rootRef} className="chat-space-thread-view" hidden={covered} onKeyDown={(event) => {
       if (debug && isDebugCloseEscape(event)) {
@@ -368,7 +390,7 @@ function RootPane({
               </header>
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
-              permission={showPermission && draft ? {
+              permission={!archived && showPermission && draft ? {
                 yoloEnabled: draft.yoloEnabled,
                 disabled: !canChangePermission || settings.yoloPending,
                 loading: settings.yoloPending,
@@ -380,17 +402,17 @@ function RootPane({
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
                 actionError: controller.actionError ?? controller.draftRestoreError,
                 onDismissActionError: controller.dismissActionError,
-                onStop: activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN')
+                onStop: !archived && (activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN'))
                   ? () => void controller.stopThread() : undefined,
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,
               }}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
-                interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
+                interactionsEnabled={!archived && !stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
                 localInteractionsOnly={threadDriver === 'local'}
                 nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
-                notice={<>
+                notice={archived ? archivedControls : <>
                   {localAgentSendBlocked && <div className="thread-draft-notice" role="status">
                     {t(isEnvironmentOwner
                       ? 'ai.runtime.composer.localAgentUnavailable'
@@ -414,7 +436,8 @@ function RootPane({
                   composerRef,
                   parts: controller.draft,
                   pending: controller.pending,
-                  disabled: composerDisabled,
+                  disabled: archived || composerDisabled,
+                  suspended: archived,
                   sendDisabled: localAgentSendBlocked || (!canAppend && (!canStart || (!settings.selectedAgent && !controller.pendingMessage?.unknownOutcome))),
                   attachmentsDisabled: fileCapabilityUnavailable,
                   attachmentsUnavailableShared: fileCapabilityUnavailable && !isEnvironmentOwner,
@@ -460,7 +483,7 @@ function RootPane({
       : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId}
         environment={environment} active={active}
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
-    {branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
+    {!archived && branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
       title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}
       agentOptions={settings.agentOptions} agentId={draft?.agentId ?? settings.selectedAgent?.id}
       onClose={() => setBranchCut(undefined)} onCreated={createdThreadId => {
@@ -484,7 +507,7 @@ function RootPane({
           queryKey: queryKeys.threads.compactionAvailability(threadId),
         })
       }}
-      onRetry={controller.pendingMessage?.unknownOutcome
+      onRetry={!archived && controller.pendingMessage?.unknownOutcome
         ? () => {
             controller.dismissConflict()
             void controller.retryPendingMessage()

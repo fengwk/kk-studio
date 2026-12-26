@@ -167,6 +167,7 @@ async function mockChatSpace(
     overrideAgents?: boolean
     sharedLocalSnapshot?: (snapshot: HarnessThreadSnapshotDTO) => HarnessThreadSnapshotDTO
     queuedCommands?: HarnessThreadSnapshotDTO['queuedCommands']
+    archivedAt?: number
     crossSpace?: boolean
   } = {},
 ) {
@@ -294,7 +295,7 @@ async function mockChatSpace(
 
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([
-      { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
+      { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: options.archivedAt ?? null },
       ...(crossSpace && !otherSpaceDenied ? [{ id: OTHER_SPACE_ID, title: 'Space B directory title', version: '1', treeVersion: '1', archivedAt: null }] : []),
     ])
     if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/tree` && method === 'GET' && crossSpace) {
@@ -1177,6 +1178,24 @@ test('production Thread renders queued temp attachments with download and save a
     `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive`,
   ])
   expect(mock.unhandledApiRequests).toEqual([])
+})
+
+test('archived space shows Local history without input or exit abandonment', async ({ page, context }, testInfo) => {
+  const mock = await mockChatSpace(context, { localTurn: true, archivedAt: 1 })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+  const pane = page.locator('.chat-space-thread-view')
+  await expect(pane.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
+  await expect(pane.locator('.thread-unconfirmed-executions')).toBeVisible()
+  await expect(pane.getByRole('button', { name: /Abandon waiting/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Enter')
+  await expect(pane.getByRole('textbox')).toHaveCount(0)
+  await expect(pane.locator('input[type="file"]')).toHaveCount(0)
+  expect(mock.sentRequests).toEqual([])
+  expect(mock.unhandledApiRequests).toEqual([])
+  await capture(page, testInfo, 'archived-thread.png')
 })
 
 test('production ChatSpace hides Local abandon action from a different Actor', async ({ page, context }) => {

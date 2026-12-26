@@ -3,9 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as tempAttachments from '@/platform/app-events/temp-attachments'
+import { fakeTempUpload, fileOf } from '@/test-support/composer-fixtures'
 import { AccountContext } from '@/features/account/account-context'
 import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
+import { clearBoundPendingMessage, loadBoundPendingMessage, saveBoundPendingMessage } from '../runtime/state/pending-request-store'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import type { PaneFocusIntent, PaneOpenTarget } from '@/features/chat-space/pane-target'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
@@ -160,7 +163,7 @@ function renderThreadPane({
   if (queryClient.getQueryData(queryKeys.threads.tree(threadId)) == null) {
     queryClient.setQueryData(queryKeys.threads.tree(threadId), [treeNode(threadId)])
   }
-  const utils = render(
+  const pane = (archivedAt?: number) => (
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{
         user: { id: 'u-test', username: 'tester', role: 'USER' },
@@ -170,7 +173,7 @@ function renderThreadPane({
         <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
-              space={{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }}
+              space={{ id: 'space', title: 'Space', version: '1', treeVersion: '1', archivedAt }}
               target={{ kind: 'thread', threadId }}
               active={active}
               replace={replace}
@@ -184,9 +187,10 @@ function renderThreadPane({
           </MemoryRouter>
         </ApplicationEventProvider>
       </AccountContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return { ...utils, replace, onUnsentChange }
+  const utils = render(pane())
+  return { ...utils, replace, onUnsentChange, setArchived: (archived: boolean) => utils.rerender(pane(archived ? 1 : undefined)) }
 }
 
 function placeCaretAtStart(editor: HTMLElement) {
@@ -227,6 +231,96 @@ describe('ThreadPaneRenderer', () => {
     const footer = screen.getByRole('contentinfo', { name: 'Thread 状态' })
     const status = missing ? '环境不可用' : ready ? 'Workshop' : 'Workshop · 不可用'
     expect(await within(footer).findByText(status, { exact: true })).toBeVisible()
+  })
+
+  it.each(['从此处分支', '从此处新建会话'])('closes %s on archive without losing the draft or history', async name => {
+    const user = userEvent.setup()
+    await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep this draft')], [])
+    queryClient.setQueryData(chatSpaceKeys.tree('space'), {
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', branches: [],
+        environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
+    } satisfies ChatSpaceTreeDTO)
+    const { setArchived, onUnsentChange } = renderThreadPane()
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep this draft'))
+    await user.click(screen.getByRole('button', { name }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    setArchived(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByText('sent earlier')).toBeVisible()
+    expect(onUnsentChange).toHaveBeenLastCalledWith(true)
+    setArchived(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('textbox')).toHaveTextContent('keep this draft')
+  })
+
+  it.each(['RUNNING', 'WAITING'] as const)('allows stopping a %s turn without offering input in an archived space', async status => {
+    const snapshot = idleThreadWithSentMessage()
+    snapshot.thread.status = status
+    snapshot.currentActorId = 'u-test'
+    snapshot.activeTurnId = 'running'
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot)
+    const stop = vi.spyOn(harnessService, 'stopThread').mockRejectedValue(new Error('network drop'))
+    renderThreadPane({ seedSnapshot: false }).setArchived(true)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
+    if (status === 'WAITING') expect(screen.getByText('等待后台任务回执')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '停止全部' }))
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  })
+
+  it('keeps draft attachment retry identity through archive and restore', async () => {
+    const user = userEvent.setup()
+    const { tempUpload } = fakeTempUpload({ failTimes: 1 })
+    vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
+    queryClient.setQueryData(chatSpaceKeys.tree('space'), {
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', branches: [],
+        environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
+    } satisfies ChatSpaceTreeDTO)
+    const { setArchived } = renderThreadPane()
+    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, fileOf('draft.txt', 'text/plain'))
+    const retry = { name: '重试上传 draft.txt' }
+    expect(await screen.findByRole('button', retry)).toBeEnabled()
+    setArchived(true)
+    expect(screen.queryByRole('button', retry)).toBeNull()
+    expect(tempUpload).toHaveBeenCalledOnce()
+    setArchived(false)
+    await user.click(screen.getByRole('button', retry))
+    expect(tempUpload).toHaveBeenCalledTimes(2)
+    expect(tempUpload.mock.calls[1]?.[0]).toBe(tempUpload.mock.calls[0]?.[0])
+  })
+
+  it('does not offer to stop another actor’s archived turn', () => {
+    const snapshot = idleThreadWithSentMessage()
+    snapshot.thread.status = 'RUNNING'
+    snapshot.currentActorId = 'other'
+    snapshot.activeTurnId = 'running'
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
+    renderThreadPane({ seedSnapshot: false }).setArchived(true)
+    expect(screen.queryByRole('button', { name: '停止全部' })).toBeNull()
+  })
+
+  it('preserves an unknown submission without offering replay while archived', () => {
+    const pending = {
+      threadId: THREAD, idempotencyKey: 'unknown-turn', unknownOutcome: true,
+      turnRequest: { expectedHeadEntryId: MESSAGE_ENTRY, agentId: 'agent-assistant', contents: [{ type: 'TEXT' as const, text: 'draft' }] },
+      targetDraft: { agentId: 'agent-assistant', execution: null, yoloEnabled: false },
+      localDraft: [createTextPart('draft')],
+    }
+    saveBoundPendingMessage('u-test', THREAD, pending)
+    try {
+      const { setArchived, onUnsentChange } = renderThreadPane()
+      setArchived(true)
+      expect(onUnsentChange).toHaveBeenLastCalledWith(true)
+      expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+      expect(loadBoundPendingMessage('u-test', THREAD)).toEqual(pending)
+      setArchived(false)
+      expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
+    } finally {
+      clearBoundPendingMessage('u-test', THREAD, pending.idempotencyKey)
+    }
   })
 
   it('hides the fork action when the source session has no current placement', async () => {
@@ -767,13 +861,17 @@ describe('ThreadPaneRenderer', () => {
     })
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
 
-    renderThreadPane({ seedSnapshot: false })
+    const { setArchived } = renderThreadPane({ seedSnapshot: false })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
     expect(screen.getByRole('button', { name: /模型与推理强度/ })).toBeDisabled()
     if (supported) {
       expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()
       expect(screen.getByRole('button', { name: '拒绝回答' })).toBeVisible()
+      setArchived(true)
+      expect(screen.queryByRole('button', { name: '提交回答' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '拒绝回答' })).toBeNull()
+      setArchived(false)
     } else {
       expect(screen.queryByRole('button', { name: '拒绝回答' })).toBeNull()
     }

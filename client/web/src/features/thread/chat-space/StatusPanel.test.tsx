@@ -157,6 +157,23 @@ describe('StatusPanel', () => {
     query.clear()
   })
 
+  it('excludes archived interactions from actionable waits while keeping the running thread accessible', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([thread('root', 'WAITING')])))
+    interactionState.items = [
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'child', spaceId: space.id, rootThreadId: 'root' } as InteractionDTO,
+      { type: 'INPUT', toolInvocationId: 'i', threadId: 'active', spaceId: 'active', rootThreadId: 'active' } as InteractionDTO,
+    ]
+    const query = new QueryClient()
+    const onOpenThread = vi.fn()
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[{ ...space, archivedAt: 1 }, { ...space, id: 'active' }]}
+      onOpenThread={onOpenThread} /></QueryClientProvider>)
+    expect(await screen.findByText('Card: INPUT')).toBeVisible()
+    expect(screen.queryByText('Card: LOCAL_QUESTION')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /root/ }))
+    expect(onOpenThread).toHaveBeenCalledWith(space.id, 'root')
+    query.clear()
+  })
+
   it('falls back to the default space label when the interaction space is not loaded', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([])))
     interactionState.items = [

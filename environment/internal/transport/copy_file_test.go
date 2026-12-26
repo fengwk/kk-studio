@@ -188,7 +188,7 @@ func TestCopySkipsCanceledOpenAndNeverReplaysRefusedUpload(t *testing.T) {
 	defer direct.Close()
 	defer peer.Close()
 	connection := &ControlConnection{ctx: ctx, localKey: local}
-	opener := connection.CopyStreamOpener(relay)
+	opener := connection.CopyStreamOpener(relay, PeerTarget{P2P: &PeerNetwork{}})
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	if _, _, _, err := OpenCopyRead(canceled, opener, uuid.New()); !errors.Is(err, context.Canceled) {

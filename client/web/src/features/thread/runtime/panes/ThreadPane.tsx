@@ -1,6 +1,7 @@
 import { cancelJob } from '@/shared/api/job-service'
 import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
 import { useCallback, useContext, type ReactNode } from 'react'
+import { ArchivedSpaceContext } from '../archived-space-context'
 import { AccountContext } from '@/features/account/account-context'
 import {
   ThreadPanel,
@@ -86,7 +87,9 @@ export function ThreadPane({
 }) {
   const { t } = useI18n()
   const account = useContext(AccountContext)
-  const canAppend = Boolean(account?.user?.id) && projection.snapshotQuery.data?.currentActorId === account?.user?.id
+  const archived = useContext(ArchivedSpaceContext)
+  const isActor = Boolean(account?.user?.id) && projection.snapshotQuery.data?.currentActorId === account?.user?.id
+  const canAppend = isActor && !archived
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -137,10 +140,10 @@ export function ThreadPane({
   const transcript: ThreadPanelTranscriptInput = {
     messages: projection.timeline.messages,
     jobRuntime: {
-      jobs: canAppend ? projection.jobs : projection.jobs.map(job => ({ ...job, stoppable: false })),
+      jobs: isActor ? projection.jobs : projection.jobs.map(job => ({ ...job, stoppable: false })),
       threadId: projection.threadId,
       turnId: projection.snapshotQuery.data?.activeTurnId,
-      onCancelJob: canAppend && projection.snapshotQuery.data?.activeTurnId
+      onCancelJob: isActor && projection.snapshotQuery.data?.activeTurnId
         ? async (jobId) => {
           await cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeTurnId!)
           await projection.snapshotQuery.refetch()
@@ -160,7 +163,7 @@ export function ThreadPane({
   const panelActivity: ThreadPanelActivityInput = {
     working: stopWorkingActive || baseWorking,
     workingLabel: stopWorkingLabel ?? phaseLabel,
-    workingAction: canAppend && activity.onStop && (projection.thread?.status === 'WAITING' || projection.jobs.length > 0)
+    workingAction: isActor && activity.onStop && (projection.thread?.status === 'WAITING' || projection.jobs.length > 0)
       ? <Button variant="secondary" size="compact" className="thread-stop-all" disabled={activity.stopPending} onClick={activity.onStop}>{t('ai.runtime.job.stopAll')}</Button>
       : undefined,
     animated: !stopWorkingActive && (workPhase.kind === 'model-running' || workPhase.kind === 'tool-running'),

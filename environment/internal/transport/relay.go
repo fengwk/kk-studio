@@ -86,6 +86,14 @@ func (c *ControlConnection) currentPeer(key []byte) (*mux.Session, peerRoute) {
 }
 
 func (c *ControlConnection) registerPeer(session *mux.Session, key []byte, route peerRoute, outbound bool) {
+	c.peerDialState.mu.Lock()
+	defer c.peerDialState.mu.Unlock()
+	c.registerPeerLocked(session, key, route, outbound)
+}
+
+// Hold peerDialState.mu before grantMu so inbound and outbound selections
+// observe the same lease policy as acquisitions.
+func (c *ControlConnection) registerPeerLocked(session *mux.Session, key []byte, route peerRoute, outbound bool) {
 	c.grantMu.Lock()
 	defer c.grantMu.Unlock()
 	c.expireGrantsLocked(c.grantTime())
@@ -106,6 +114,10 @@ func (c *ControlConnection) registerPeer(session *mux.Session, key []byte, route
 	}
 	c.allPeers[session] = id
 	go c.servePeer(session, id)
+	if entry := c.peerDialState.peers[id]; route == peerP2P && entry != nil && entry.relayOnly > 0 {
+		_ = session.Retire()
+		return
+	}
 	if current.session != nil && !sessionDraining(current.session) {
 		if current.route == peerRelay && route == peerRelay && !current.outbound && !outbound {
 			// Each admitted relay carrier owns an independent peer session. Keep the
