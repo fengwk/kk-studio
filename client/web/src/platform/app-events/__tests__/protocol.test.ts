@@ -6,9 +6,7 @@ import {
 } from '@/platform/app-events/protocol'
 
 const THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const CANVAS_ID = 'cccccccc-0000-4000-8000-000000000001'
 const threadResource = { kind: 'thread', id: THREAD_ID } as const
-const canvasResource = { kind: 'canvas', id: CANVAS_ID } as const
 const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const
 const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
@@ -127,9 +125,9 @@ describe('encodeClientMessage', () => {
     ).toEqual({ type: 'subscribe', resource: threadResource })
     expect(
       JSON.parse(
-        encodeClientMessage({ type: 'unsubscribe', resource: canvasResource }),
+        encodeClientMessage({ type: 'unsubscribe', resource: chatSpaceTreeResource }),
       ),
-    ).toEqual({ type: 'unsubscribe', resource: canvasResource })
+    ).toEqual({ type: 'unsubscribe', resource: chatSpaceTreeResource })
     expect(
       JSON.parse(encodeClientMessage({ type: 'subscribe', resource: treeResource })),
     ).toEqual({ type: 'subscribe', resource: treeResource })
@@ -350,9 +348,9 @@ describe('decodeServerMessage', () => {
   })
 
   it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
-    // The production NON_NULL mapper omits the root group's parent and the canvas's session fields.
+    // The production NON_NULL mapper omits the root group's parent and a root session’s group.
     const data = { treeVersion: '7', groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
-      items: [{ id: CANVAS_ID, position: 0, kind: 'CANVAS', canvasId: CANVAS_ID, createdByUserId: THREAD_ID }] }
+      sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7',
     }))).toEqual({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7' })
@@ -429,8 +427,8 @@ describe('decodeServerMessage', () => {
 
   it('decodes resync frames', () => {
     expect(
-      decodeServerMessage(JSON.stringify({  type: 'resync', resource: canvasResource })),
-    ).toEqual({ type: 'resync', resource: canvasResource })
+      decodeServerMessage(JSON.stringify({  type: 'resync', resource: chatSpaceTreeResource })),
+    ).toEqual({ type: 'resync', resource: chatSpaceTreeResource })
     expect(
       decodeServerMessage(JSON.stringify({  type: 'resync', resource: treeResource })),
     ).toEqual({ type: 'resync', resource: treeResource })
@@ -463,7 +461,7 @@ describe('decodeServerMessage', () => {
       // 执行树没有 version。
       { type: 'snapshot-ref', resource: treeResource, version: '1' },
       // 其他资源不会以整帧溢出形式出现。
-      { type: 'snapshot-ref', resource: canvasResource },
+      { type: 'snapshot-ref', resource: chatSpaceResource },
       { type: 'snapshot-ref', resource: { kind: 'thread', id: 'not-a-uuid' }, version: '1' },
       // 字段集精确：不得混入 event 的字段。
       { type: 'snapshot-ref', resource: threadResource, version: '1', name: 'snapshot' },
@@ -491,16 +489,16 @@ describe('decodeServerMessage', () => {
     expect(JSON.stringify(message)).not.toContain('987654321')
     // cursor 值不合法、data 形状不合法同样属于资源级错误。
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: canvasResource, name: 'revision', data: { revision: '3' }, cursor: '4',
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '3' }, cursor: '4',
     }))).toEqual({
-      type: 'error', resource: canvasResource, code: INVALID_EVENT_PAYLOAD,
-      message: 'received an invalid canvas revision payload for this resource',
+      type: 'error', resource: chatSpaceTreeResource, code: INVALID_EVENT_PAYLOAD,
+      message: 'received an invalid chat-space-tree snapshot payload for this resource',
     })
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: canvasResource, name: 'revision', data: { revision: '03' }, cursor: '03',
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '03' }, cursor: '03',
     }))).toEqual({
-      type: 'error', resource: canvasResource, code: INVALID_EVENT_PAYLOAD,
-      message: 'received an invalid canvas revision payload for this resource',
+      type: 'error', resource: chatSpaceTreeResource, code: INVALID_EVENT_PAYLOAD,
+      message: 'received an invalid chat-space-tree snapshot payload for this resource',
     })
   })
 
@@ -519,13 +517,13 @@ describe('decodeServerMessage', () => {
       JSON.stringify({ type: 'event', resource: { kind: 'thread' }, name: 'snapshot', data: {} }),
       JSON.stringify({ type: 'event', resource: { kind: 'file', id: THREAD_ID }, name: 'snapshot', data: {} }),
       // 非法 resource/name 组合。
-      JSON.stringify({ type: 'event', resource: threadResource, name: 'revision', data: { revision: '1' } }),
-      JSON.stringify({ type: 'event', resource: canvasResource, name: 'snapshot', data: {} }),
+      JSON.stringify({ type: 'event', resource: threadResource, name: 'delta', data: {} }),
+      JSON.stringify({ type: 'event', resource: chatSpaceTreeResource, name: 'changed', data: {} }),
       JSON.stringify({ type: 'event', resource: threadResource, name: 'unknown', data: {} }),
       // cursor 出现与否与组合不符：属于连接级违规，不得被降级为资源错误。
       JSON.stringify({ type: 'event', resource: threadResource, name: 'snapshot', data: threadSnapshot(), cursor: '43' }),
       JSON.stringify({ type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [] } }),
-      JSON.stringify({ type: 'event', resource: canvasResource, name: 'revision', data: { revision: '3' } }),
+      JSON.stringify({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '3' } }),
     ]) {
       expect(decodeServerMessage(raw)).toBeNull()
     }
@@ -593,17 +591,17 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           
           type: 'event',
-          resource: canvasResource,
-          name: 'revision',
-          data: { revision: '3' },
+          resource: chatSpaceTreeResource,
+          name: 'snapshot',
+          data: { groups: [], sessions: [], treeVersion: '3' },
           cursor: '3',
         }),
       ),
     ).toEqual({
       type: 'event',
-      resource: canvasResource,
-      name: 'revision',
-      data: { revision: '3' },
+      resource: chatSpaceTreeResource,
+      name: 'snapshot',
+      data: { groups: [], sessions: [], treeVersion: '3' },
       cursor: '3',
     })
   })
@@ -704,7 +702,7 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           
           type: 'resync',
-          resource: { kind: 'canvas', id: 7 },
+          resource: { kind: 'chat-space-tree', id: 7 },
         }),
       ),
     ).toBeNull()
@@ -771,13 +769,13 @@ describe('decodeServerMessage', () => {
         JSON.stringify({ ...threadBase, name: 'unknown_event', data: { version: '3' }, cursor: '3' }),
       ),
     ).toBeNull()
-    // revision data 必须是精确单字段 {revision}。
-    const canvasBase = {  type: 'event', resource: canvasResource }
+    // 目录版本必须为规范十进制。
+    const directoryBase = {  type: 'event', resource: chatSpaceTreeResource }
     expect(
       decodeServerMessage(
-        JSON.stringify({ ...canvasBase, name: 'revision', data: { revision: '01' }, cursor: '01' }),
+        JSON.stringify({ ...directoryBase, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '01' }, cursor: '01' }),
       ),
-    ).toEqual(invalidPayload(canvasResource, 'canvas', 'revision'))
+    ).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
     // realtime data 必须是 JSON 对象（字符串/数组/数字拒绝）。
     expect(
       decodeServerMessage(
@@ -860,13 +858,13 @@ describe('decodeServerMessage', () => {
   })
 
   it('rejects cross-resource illegal names', () => {
-    // canvas 上不允许 realtime
+    // chat-space-tree 上不允许 realtime
     expect(
       decodeServerMessage(
         JSON.stringify({
           
           type: 'event',
-          resource: canvasResource,
+          resource: chatSpaceTreeResource,
           name: 'realtime',
           data: { type: 'MODEL_DELTA' },
         }),
@@ -877,7 +875,7 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           
           type: 'event',
-          resource: canvasResource,
+          resource: chatSpaceResource,
           name: 'realtime',
           data: { type: 'MODEL_DELTA' },
         }),
@@ -893,19 +891,19 @@ describe('decodeServerMessage', () => {
       name: 'version',
       data: { version: '3' },
     }
-    const canvasVersion = {
+    const directoryVersion = {
       
       type: 'event',
-      resource: canvasResource,
+      resource: chatSpaceTreeResource,
       name: 'version',
       data: { version: '3' },
     }
     // 缺失 cursor。
     expect(decodeServerMessage(JSON.stringify(threadVersion))).toBeNull()
-    expect(decodeServerMessage(JSON.stringify(canvasVersion))).toBeNull()
+    expect(decodeServerMessage(JSON.stringify(directoryVersion))).toBeNull()
     // cursor 与 data 值不相等（含非 canonical 表示与非字符串）。
     expect(decodeServerMessage(JSON.stringify({ ...threadVersion, cursor: '4' }))).toBeNull()
-    expect(decodeServerMessage(JSON.stringify({ ...canvasVersion, cursor: '4' }))).toBeNull()
+    expect(decodeServerMessage(JSON.stringify({ ...directoryVersion, cursor: '4' }))).toBeNull()
     expect(decodeServerMessage(JSON.stringify({ ...threadVersion, cursor: '03' }))).toBeNull()
     expect(decodeServerMessage(JSON.stringify({ ...threadVersion, cursor: 3 }))).toBeNull()
   })
@@ -1062,24 +1060,12 @@ describe('backend wire samples', () => {
     })
   })
 
-  it('decodes the backend canvas revision event frame', () => {
-    const raw =
-      `{"type":"event","resource":{"kind":"canvas","id":"${CANVAS_ID}"},"name":"revision","data":{"revision":"7"},"cursor":"7"}`
-    expect(decodeServerMessage(raw)).toEqual({
-      type: 'event',
-      resource: { kind: 'canvas', id: CANVAS_ID },
-      name: 'revision',
-      data: { revision: '7' },
-      cursor: '7',
-    })
-  })
-
   it('decodes the backend resync frame', () => {
     const raw =
-      `{"type":"resync","resource":{"kind":"canvas","id":"${CANVAS_ID}"}}`
+      `{"type":"resync","resource":{"kind":"chat-space-tree","id":"${THREAD_ID}"}}`
     expect(decodeServerMessage(raw)).toEqual({
       type: 'resync',
-      resource: { kind: 'canvas', id: CANVAS_ID },
+      resource: { kind: 'chat-space-tree', id: THREAD_ID },
     })
   })
 

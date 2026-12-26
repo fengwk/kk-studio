@@ -1,5 +1,4 @@
 import { ApiError } from '@/shared/api/client'
-import { createUuid } from '@/shared/lib/uuid'
 
 export function isVersionConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && error.code === 'version_conflict'
@@ -22,8 +21,8 @@ export function isManualRunRejected(error: unknown): boolean {
     || (error.status === 400 && error.reason === 'INVALID_ARGUMENT'))
 }
 
-export function freezeTreeCreation<Folder extends string | null | undefined>(name: string, folderId: Folder, expectedTreeVersion: string) {
-  return { name, folderId, expectedTreeVersion, key: createUuid() } as const
+export function freezeTreeCreation(name: string, folderId: string | null, expectedTreeVersion: string) {
+  return { name, folderId, expectedTreeVersion } as const
 }
 
-export type TreeCreation<Folder extends string | null | undefined> = ReturnType<typeof freezeTreeCreation<Folder>>
+export type TreeCreation = ReturnType<typeof freezeTreeCreation>

@@ -4,7 +4,7 @@ import './ResourceGrid.css'
 export interface ResourceGridProps {
   children: ReactNode
   /**
-   * 栅格元素自身的修饰类名。调用方在 `.resource-grid` 之外改写列模板时（如画布库的 280px 列），
+   * 栅格元素自身的修饰类名。调用方在 `.resource-grid` 之外改写列模板时，
    * 必须把同一个类名交给骨架屏，骨架才会按同一列模板绘制首行。
    */
   className?: string

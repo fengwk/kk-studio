@@ -54,17 +54,6 @@ export const queryKeys = {
   configSync: {
     inventory: ['config-sync', 'inventory'] as const,
   },
-  studio: {
-    canvases: ['studio', 'canvases'] as const,
-    canvas: (canvasId: string) => ['studio', 'canvas', canvasId] as const,
-    canvasFunctions: ['studio', 'canvas-functions'] as const,
-    canvasResourcePreview: (canvasId: string, blobId: string) => (
-      ['studio', 'canvas-blob', canvasId, blobId, 'preview'] as const
-    ),
-    canvasResourceOriginal: (canvasId: string, blobId: string) => (
-      ['studio', 'canvas-blob', canvasId, blobId, 'original'] as const
-    ),
-  },
   interactions: {
     all: ['interactions'] as const,
     list: (rootThreadId?: string | null, cursor?: string | null, limit?: number) =>

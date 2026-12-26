@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { useAccount } from '@/features/account/account-context'
-import { CanvasWorkbench } from '@/features/canvas/CanvasWorkbench'
 import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
@@ -12,7 +11,7 @@ import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRendere
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { StatusPanel } from '@/features/thread/chat-space/StatusPanel'
 import { ChatSpaceShell, type ChatSpaceShellProps } from '@/features/chat-space/ChatSpaceShell'
-import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/chat-space/pane-target'
+import type { PaneRenderers } from '@/features/chat-space/pane-target'
 import { SpaceNameDialog } from '@/features/chat-space/SpaceNameDialog'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys, chatSpacesQuery } from '@/features/chat-space/queries'
@@ -24,12 +23,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 
-function CanvasPane({ target }: PaneRendererProps<Extract<PaneTarget, { kind: 'canvas' }>>) {
-  const { user } = useAccount()
-  if (!user) return null
-  return <CanvasWorkbench canvasId={target.canvasId} viewSlot={target.viewSlot} userId={user.id} />
-}
-const renderers: Partial<PaneRenderers> = { canvas: CanvasPane, vscode: VsCodePaneRenderer, thread: ThreadPaneRenderer }
+const renderers: Partial<PaneRenderers> = { vscode: VsCodePaneRenderer, thread: ThreadPaneRenderer }
 const account = (hasUnsentContent: boolean) => <AccountMenu hasUnsentContent={hasUnsentContent} />
 const pathToSpace = (id: string) => `/spaces/${id}`
 

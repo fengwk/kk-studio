@@ -89,7 +89,7 @@ function LoadedPane(props: Props) {
   const cache = useQueryClient()
   const placement = useQuery({
     ...chatSpaceTreeQuery(chatSpaceId),
-    select: snapshot => sessionId == null ? null : snapshot.items.find(item => item.harnessSessionId === sessionId) ?? null,
+    select: snapshot => sessionId == null ? null : snapshot.sessions.find(item => item.id === sessionId) ?? null,
   }).data
   const environmentId = placement?.environmentId
   const { data: environments } = useQuery({
@@ -176,7 +176,7 @@ function RootPane({
   rootRef,
 }: Props & {
   projection: ThreadProjection
-  placement: ChatSpaceTreeDTO['items'][number] | null | undefined
+  placement: ChatSpaceTreeDTO['sessions'][number] | null | undefined
   environment: ThreadPaneEnvironment
   fileCapabilityUnavailable: boolean
   localAgentCapabilityUnavailable: boolean
@@ -332,7 +332,7 @@ function RootPane({
     setInspections((previous) => previous.slice(0, -1))
   }
   function startFork(endEntryId: string) {
-    const sessionTitle = placement?.sessionTitle ?? projection.thread?.name ?? ''
+    const sessionTitle = placement?.title ?? projection.thread?.name ?? ''
     setFork({ endEntryId, title: t('ai.runtime.branch.suggestedFork', { title: sessionTitle }) })
   }
   function handleCommand({ id }: ThreadCommand) {

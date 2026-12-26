@@ -223,8 +223,6 @@ export default tseslint.config(
             {
               group: [
                 '@tanstack/react-query/*',
-                '@/features/canvas',
-                '@/features/canvas/*',
               ],
               message:
                 'Portable thread presentation must not depend on query infrastructure or another feature presentation layer.',

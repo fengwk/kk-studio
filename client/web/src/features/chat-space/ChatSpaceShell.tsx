@@ -1,6 +1,6 @@
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Folder, MessageCircle, Palette, PanelLeftOpen } from 'lucide-react'
+import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { ApiError, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
@@ -29,7 +29,7 @@ import { useApplicationEventConnectionState, useApplicationEvents } from '@/plat
 import { useChatSpacePanes, type OpenTarget } from './useChatSpacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './ChatSpaceSidebar'
 import { ChatSpaceTree } from './ChatSpaceTree'
-import { createCanvas, createChatSpaceSession, createGroup, deleteTreeRow, getChatSpaceTree, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './chat-space-api'
+import { createChatSpaceSession, createGroup, deleteTreeRow, getChatSpaceTree, moveTreeRow, renameTreeRow, type TreeDeletion } from './chat-space-api'
 import { applyChatSpaceTreeRename, chatSpaceTreeQuery } from './chat-space-tree-query'
 import './chat-space-shell.css'
 
@@ -128,7 +128,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
   const [focusTreeToken, setFocusTreeToken] = useState<number | null>(null)
   const [notice, report] = useState<string>()
-  const [treeCreation, setTreeCreation] = useState<{ kind: 'folder' | 'canvas'; folderId: string | null }>()
+  const [treeCreation, setTreeCreation] = useState<{ folderId: string | null }>()
   const [createdFolderId, setCreatedFolderId] = useState<string>()
   const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
   const [renaming, setRenaming] = useState<TreeRow>()
@@ -169,8 +169,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const openPane = panes.open
   const focusedPaneId = panes.layoutProps.state.focusedPaneId
   const focusedBinding = panes.focusedBinding
-  const focusedResourceId = focusedBinding?.kind === 'canvas' ? focusedBinding.canvasId
-    : focusedBinding?.kind === 'thread' ? focusedBinding.threadId : undefined
+  const focusedResourceId = focusedBinding?.kind === 'thread' ? focusedBinding.threadId : undefined
   const { exitFullscreen } = panes
 
   useLayoutEffect(() => {
@@ -266,26 +265,21 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   }, [drawer])
 
   const params = new URLSearchParams(link.search)
-  const canvasId = params.get('canvas')
   const threadId = params.get('thread')
   useEffect(() => {
-    if (!canvasId && !threadId) { consumed.current = ''; return }
+    if (!threadId) { consumed.current = ''; return }
     if (consumed.current === link.search) return
     consumed.current = link.search
-    if (threadId && !canvasId && index.get(threadId)?.kind === 'thread') openPane({ kind: 'thread', threadId })
-    else if (canvasId && !threadId && index.get(canvasId)?.kind === 'canvas') openPane({ kind: 'canvas', canvasId })
+    if (index.get(threadId)?.kind === 'thread') openPane({ kind: 'thread', threadId })
     else report(t('chatSpace.unavailable'))
     link.consume()
-  }, [canvasId, index, link, openPane, report, t, threadId])
+  }, [index, link, openPane, report, t, threadId])
 
   function closeDrawer() { restoreDrawerFocus.current = true; setDrawer(false) }
   function open(target: PaneOpenTarget, anchor?: HTMLElement | null) {
     // The picker or opened pane owns focus; the trigger is only the picker's return target.
     if (drawer) setDrawer(false)
     panes.open(target, drawer ? narrowTrigger.current : anchor)
-    if (target.kind === 'canvas' && focusedResourceId === target.canvasId) {
-      syncSelectionToResource(target.canvasId)
-    }
   }
   function openStatusThread(spaceId: string, threadId: string) {
     if (spaceId !== space.id) {
@@ -298,7 +292,6 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     }
   }
   function openRow(row: TreeRow, anchor: HTMLElement) {
-    if (row.kind === 'canvas') open({ kind: 'canvas', canvasId: row.id }, anchor)
     if (row.kind === 'thread') open({ kind: 'thread', threadId: row.id }, anchor)
   }
   const toggle = useCallback((id: string, force?: boolean) => expand(old => {
@@ -308,7 +301,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     return next
   }), [])
   function move(row: TreeRow, drop: TreeDrop) {
-    void write(() => moveTreeRow(space.id, row, drop, tree, index)).then(() => {
+    void write(() => moveTreeRow(space.id, row, drop, tree)).then(() => {
       if (drop.parentId) toggle(drop.parentId, true)
     }).catch((error: Error) => report(error.message))
   }
@@ -357,13 +350,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   function remove(row: TreeRow) {
     const expectedTreeVersion = tree.treeVersion
     const { id, kind } = row
-    if (kind === 'canvas') {
-      void query.fetchQuery({
-        queryKey: [...chatSpaceKeys.tree(space.id), 'canvasRevision', id],
-        queryFn: ({ signal }) => readCanvasRevision(id, signal),
-      }).then(expectedRevision => setDeletion({ row, request: { kind, id, expectedTreeVersion, expectedRevision } }))
-        .catch(error => report(errorText(error)))
-    } else if (kind === 'folder' || kind === 'session') setDeletion({ row, request: { kind, id, expectedTreeVersion } })
+    if (kind === 'folder' || kind === 'session') setDeletion({ row, request: { kind, id, expectedTreeVersion } })
   }
   return <div className="chat-space-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
     onKeyDown={event => {
@@ -386,8 +373,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         members={refreshSpaces && (() => setMembers(true))} />}
       panels={{
         directory: <ChatSpaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
-          createCanvas={folderId => setTreeCreation({ kind: 'canvas', folderId })}
-          createFolder={folderId => setTreeCreation({ kind: 'folder', folderId })}
+          createFolder={folderId => setTreeCreation({ folderId })}
           createSession={groupId => setSessionCreation({ ...(groupId ? { groupId } : {}) })}
           selectedId={selectedId} onSelect={handleTreeSelect}
           reveal={reveal} onRevealHandled={handleRevealHandled}
@@ -419,22 +405,15 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         setSessionCreation(undefined)
         open({ kind: 'thread', threadId: created.threadId })
       }} />}
-    {treeCreation && <TreeCreationDialog kind={treeCreation.kind} folderId={treeCreation.folderId} treeVersion={tree.treeVersion}
-      onCancel={() => setTreeCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion, key }) => {
-        if (treeCreation.kind === 'folder') {
-          const group = await write(() => createGroup(space.id, { parentId: folderId, name, expectedTreeVersion }))
-          setTreeCreation(undefined)
-          setCreatedFolderId(group.id)
-          return
-        }
-        const canvas = await write(() => createCanvas(space.id, { groupId: folderId, title: name, expectedTreeVersion }, key))
-        if (folderId) toggle(folderId, true)
+    {treeCreation && <TreeCreationDialog folderId={treeCreation.folderId} treeVersion={tree.treeVersion}
+      onCancel={() => setTreeCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion }) => {
+        const group = await write(() => createGroup(space.id, { parentId: folderId, name, expectedTreeVersion }))
         setTreeCreation(undefined)
-        open({ kind: 'canvas', canvasId: canvas.canvasId })
+        setCreatedFolderId(group.id)
       }} />}
     {renaming && <NameDialog
       title={t('chatSpace.renameItem', { name: renaming.name })}
-      headerIcon={renaming.kind === 'folder' ? <Folder aria-hidden="true" /> : renaming.kind === 'canvas' ? <Palette aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
+      headerIcon={renaming.kind === 'folder' ? <Folder aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
       initialName={renaming.name}
       confirmLabel={t('chatSpace.save')}
       onCancel={() => setRenaming(undefined)}
@@ -443,7 +422,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       title: t('chatSpace.deleteItem', { name: deletion.row.name }), description: t('chatSpace.deletePrompt'), tone: 'danger',
       onConfirm: () => {
         setDeletion({ ...deletion, busy: true })
-        void write(() => deleteTreeRow(space.id, deletion.request, deletion.row.itemId)).then(() => setDeletion(undefined))
+        void write(() => deleteTreeRow(space.id, deletion.request)).then(() => setDeletion(undefined))
           .catch((error: Error) => {
             if (isVersionConflict(error.cause)) {
               setDeletion(undefined)

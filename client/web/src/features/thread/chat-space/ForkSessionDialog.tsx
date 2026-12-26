@@ -64,8 +64,8 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const normalizedTitle = normalizeThreadName(name)
   const tree = useQuery(chatSpaceTreeQuery(space.id))
   const sourceGroupId = useMemo(
-    () => tree.data?.items.find(item => item.harnessSessionId === sourceSessionId)?.groupId ?? '',
-    [sourceSessionId, tree.data?.items],
+    () => tree.data?.sessions.find(item => item.id === sourceSessionId)?.groupId ?? '',
+    [sourceSessionId, tree.data?.sessions],
   )
   const selectedGroupId = groupSelection ?? sourceGroupId
   const groupOptions = useMemo(

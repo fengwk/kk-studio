@@ -2,24 +2,20 @@ import type { ComponentType } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
-import { MAX_PANES } from './panes/model'
 
 /**
  * What one ChatSpace pane shows. The ChatSpace stores it per pane ID in the browser.
  *
  * - `empty`: a pane with no resource open.
  * - `thread`: a public Thread.
- * - `canvas`: a Canvas of this space with a reusable Canvas-local `viewSlot`.
  * - `vscode`: one VS Code workbench view of an environment.
  */
 export type PaneTarget =
   | { kind: 'empty' }
   | { kind: 'thread'; threadId: string }
-  | { kind: 'canvas'; canvasId: string; viewSlot: number }
   | { kind: 'vscode'; environmentId: string; viewId: string }
 
-/** A resource open request; the ChatSpace assigns the Canvas view slot when binding it. */
-export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'canvas' | 'empty' }> | { kind: 'canvas'; canvasId: string }
+export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'empty' }>
 
 type PaneTargetKind = PaneTarget['kind']
 
@@ -33,10 +29,6 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
       return hasExactKeys(value, ['kind'])
     case 'thread':
       return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalUuid(value.threadId)
-    case 'canvas':
-      return hasExactKeys(value, ['kind', 'canvasId', 'viewSlot']) && isCanonicalUuid(value.canvasId)
-        && typeof value.viewSlot === 'number' && Number.isInteger(value.viewSlot)
-        && value.viewSlot >= 0 && value.viewSlot < MAX_PANES
     case 'vscode':
       return hasExactKeys(value, ['kind', 'environmentId', 'viewId'])
         && isCanonicalUuid(value.environmentId) && isCanonicalUuid(value.viewId)

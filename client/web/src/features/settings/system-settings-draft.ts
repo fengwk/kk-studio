@@ -60,7 +60,7 @@ interface SystemSettingsStorageMediaDraft {
   uploadExpiresSeconds: DraftNumericField
   s3PresignDefaultExpiresSeconds: DraftNumericField
   s3PresignMaxExpiresSeconds: DraftNumericField
-  canvasMediaProcessTimeoutMillis: DraftNumericField
+  mediaProcessTimeoutMillis: DraftNumericField
   thumbnailMaxDimension: DraftNumericField
   thumbnailQuality: DraftNumericField
   imageTier: string
@@ -144,7 +144,7 @@ export function settingsSectionsToDraft(dto: SystemSettingsSectionsDTO): SystemS
       uploadExpiresSeconds: dto.storageMedia.uploadExpiresSeconds,
       s3PresignDefaultExpiresSeconds: dto.storageMedia.s3PresignDefaultExpiresSeconds,
       s3PresignMaxExpiresSeconds: dto.storageMedia.s3PresignMaxExpiresSeconds,
-      canvasMediaProcessTimeoutMillis: dto.storageMedia.canvasMediaProcessTimeoutMillis,
+      mediaProcessTimeoutMillis: dto.storageMedia.mediaProcessTimeoutMillis,
       thumbnailMaxDimension: String(dto.storageMedia.thumbnailMaxDimension),
       thumbnailQuality: String(dto.storageMedia.thumbnailQuality),
       imageTier: dto.storageMedia.imageTier,
@@ -273,8 +273,8 @@ export function assembleSettingsUpdate(
       s3PresignMaxExpiresSeconds: requiredLong(
         draft.storageMedia.s3PresignMaxExpiresSeconds,
       ),
-      canvasMediaProcessTimeoutMillis: requiredLong(
-        draft.storageMedia.canvasMediaProcessTimeoutMillis,
+      mediaProcessTimeoutMillis: requiredLong(
+        draft.storageMedia.mediaProcessTimeoutMillis,
       ),
       thumbnailMaxDimension: requiredInt(draft.storageMedia.thumbnailMaxDimension),
       thumbnailQuality: requiredInt(draft.storageMedia.thumbnailQuality),

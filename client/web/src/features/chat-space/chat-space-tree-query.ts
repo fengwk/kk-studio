@@ -11,12 +11,12 @@ export function applyChatSpaceTreeDelta(
   cursor: string,
 ): ChatSpaceTreeDTO {
   const groups = new Map(current.groups.map(group => [group.id, group]))
-  const items = new Map(current.items.map(item => [item.id, item]))
+  const sessions = new Map(current.sessions.map(item => [item.id, item]))
   for (const id of delta.removedGroupIds) groups.delete(id)
-  for (const id of delta.removedItemIds) items.delete(id)
+  for (const id of delta.removedSessionIds) sessions.delete(id)
   for (const group of delta.groups) groups.set(group.id, group)
-  for (const item of delta.items) items.set(item.id, item)
-  return { treeVersion: cursor, groups: [...groups.values()], items: [...items.values()] }
+  for (const item of delta.sessions) sessions.set(item.id, item)
+  return { treeVersion: cursor, groups: [...groups.values()], sessions: [...sessions.values()] }
 }
 
 /** Reflect a confirmed rename immediately before the WebSocket tree delta arrives. */
@@ -34,18 +34,11 @@ export function applyChatSpaceTreeRename(
       groups: current.groups.map(group => group.id === row.id ? { ...group, name } : group),
     }
   }
-  if (row.kind === 'canvas') {
-    return {
-      ...current,
-      treeVersion,
-      items: current.items.map(item => item.canvasId === row.id ? { ...item, canvasTitle: name } : item),
-    }
-  }
   if (row.kind === 'session') {
     return {
       ...current,
       treeVersion,
-      items: current.items.map(item => item.harnessSessionId === row.id ? { ...item, sessionTitle: name } : item),
+      sessions: current.sessions.map(item => item.id === row.id ? { ...item, title: name } : item),
     }
   }
   return current

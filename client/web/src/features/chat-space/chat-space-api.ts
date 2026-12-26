@@ -3,12 +3,10 @@ import type {
   ChatSpaceArchiveDTO,
   ChatSpaceCreateDTO,
   ChatSpacePatchDTO,
-  ChatSpaceCanvasCreateDTO,
-  ChatSpaceCanvasPatchDTO,
   ChatSpaceGroupCreateDTO,
   ChatSpaceGroupPatchDTO,
   ChatSpaceGroupPositionDTO,
-  ChatSpaceItemPositionDTO,
+  ChatSpaceSessionPositionDTO,
   ChatSpaceMemberRequestDTO,
   ChatSpaceSessionPatchDTO,
   ChatSpaceSessionCreateDTO,
@@ -30,8 +28,6 @@ export const getChatSpaceTree = (spaceId: string, signal?: AbortSignal) =>
 
 export const createGroup = (spaceId: string, body: ChatSpaceGroupCreateDTO) =>
   request('POST /api/chat-spaces/{spaceId}/groups', { path: { spaceId }, body })
-export const createCanvas = (spaceId: string, body: ChatSpaceCanvasCreateDTO, idempotencyKey: string) =>
-  request('POST /api/chat-spaces/{spaceId}/canvases', { path: { spaceId }, body }, { idempotencyKey })
 export const createChatSpaceSession = (spaceId: string, body: ChatSpaceSessionCreateDTO, idempotencyKey: string) =>
   request('POST /api/chat-spaces/{spaceId}/sessions', { path: { spaceId }, body }, { idempotencyKey })
 
@@ -40,13 +36,6 @@ export async function renameTreeRow(spaceId: string, row: TreeRow, name: string,
     const body: ChatSpaceGroupPatchDTO = { name, expectedTreeVersion: treeVersion }
     return request('PATCH /api/chat-spaces/{spaceId}/groups/{groupId}', {
       path: { spaceId, groupId: row.id }, body,
-    })
-  }
-  if (row.kind === 'canvas') {
-    const expectedRevision = await readCanvasRevision(row.id)
-    const body: ChatSpaceCanvasPatchDTO = { title: name, expectedTreeVersion: treeVersion, expectedRevision }
-    return request('PATCH /api/chat-spaces/{spaceId}/canvases/{id}', {
-      path: { spaceId, id: row.id }, body,
     })
   }
   if (row.kind === 'session') {
@@ -58,8 +47,7 @@ export async function renameTreeRow(spaceId: string, row: TreeRow, name: string,
   throw new Error('This directory item cannot be renamed yet')
 }
 
-export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop, tree: ChatSpaceTreeDTO,
-  index: ReadonlyMap<string, TreeRow>) {
+export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop, tree: ChatSpaceTreeDTO) {
   const expectedTreeVersion = tree.treeVersion
   if (row.kind === 'folder') {
     const siblings = tree.groups.filter(group => (group.parentId ?? null) === drop.parentId && group.id !== row.id)
@@ -70,38 +58,24 @@ export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop, tree:
       path: { spaceId, groupId: row.id }, body,
     })
   }
-  if ((row.kind === 'canvas' || row.kind === 'session') && row.itemId) {
-    const siblings = tree.items.filter(item => (item.groupId ?? null) === drop.parentId && item.id !== row.itemId)
+  if (row.kind === 'session') {
+    const siblings = tree.sessions.filter(item => (item.groupId ?? null) === drop.parentId && item.id !== row.id)
       .sort((a, b) => a.position - b.position)
-    const beforeItem = drop.beforeId ? index.get(drop.beforeId)?.itemId : undefined
-    const position = drop.beforeId ? siblings.findIndex(sibling => sibling.id === beforeItem) : siblings.length
-    const body: ChatSpaceItemPositionDTO = { groupId: drop.parentId, position, expectedTreeVersion }
-    return request('PUT /api/chat-spaces/{spaceId}/items/{id}/position', {
-      path: { spaceId, id: row.itemId }, body,
+    const position = drop.beforeId ? siblings.findIndex(sibling => sibling.id === drop.beforeId) : siblings.length
+    const body: ChatSpaceSessionPositionDTO = { groupId: drop.parentId, position, expectedTreeVersion }
+    return request('PUT /api/chat-spaces/{spaceId}/sessions/{id}/position', {
+      path: { spaceId, id: row.id }, body,
     })
   }
   throw new Error('This directory item cannot be moved yet')
 }
 
-/** Read before displaying the confirmation, so later Canvas edits cannot be deleted silently. */
-export async function readCanvasRevision(canvasId: string, signal?: AbortSignal) {
-  const snapshot = await request('GET /api/canvas/canvases/{canvasId}', { path: { canvasId } }, { signal })
-  return snapshot.document.revision
-}
-
 export type TreeDeletion = { kind: 'folder' | 'session'; id: string; expectedTreeVersion: string }
-  | { kind: 'canvas'; id: string; expectedTreeVersion: string; expectedRevision: string }
 
-export function deleteTreeRow(spaceId: string, deletion: TreeDeletion, itemId?: string) {
+export function deleteTreeRow(spaceId: string, deletion: TreeDeletion) {
   if (deletion.kind === 'folder') {
     return request('DELETE /api/chat-spaces/{spaceId}/groups/{groupId}', {
       path: { spaceId, groupId: deletion.id }, query: { expectedTreeVersion: deletion.expectedTreeVersion },
-    })
-  }
-  if (deletion.kind === 'canvas' && itemId) {
-    return request('DELETE /api/chat-spaces/{spaceId}/canvases/{id}', {
-      path: { spaceId, id: deletion.id },
-      query: { expectedTreeVersion: deletion.expectedTreeVersion, expectedRevision: deletion.expectedRevision },
     })
   }
   if (deletion.kind === 'session') {

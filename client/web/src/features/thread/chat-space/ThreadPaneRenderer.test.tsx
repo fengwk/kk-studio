@@ -219,8 +219,8 @@ describe('ThreadPaneRenderer', () => {
     })
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
-        harnessSessionId: SESSION, environmentId: placed.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',
+        branches: [], environmentId: placed.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.mocked(fetch).mockImplementation(async (url) => {
       const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
@@ -291,7 +291,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('unsent draft')], [])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session', branches: [],
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     queryClient.setQueryData(queryKeys.threads.snapshot(CHILD_THREAD), {
@@ -354,8 +354,8 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
         treeVersion: '1',
         groups: [],
-        items: [{
-          id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
+        sessions: [{
+          id: SESSION, position: 0, title: 'My Session', branches: [],
           environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test',
         }],
       }
@@ -592,8 +592,8 @@ describe('ThreadPaneRenderer', () => {
       capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
-        harnessSessionId: SESSION, environmentId: ownerEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',
+        branches: [], environmentId: ownerEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [ownerEnvironment]
@@ -631,8 +631,8 @@ describe('ThreadPaneRenderer', () => {
       status: 'READY', ready: true, statusExpiresAt: null, capabilities: [],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
-        harnessSessionId: SESSION, environmentId: sharedEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',
+        branches: [], environmentId: sharedEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [sharedEnvironment]
@@ -863,7 +863,7 @@ describe('ThreadPaneRenderer', () => {
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session', branches: [],
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const requestSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {

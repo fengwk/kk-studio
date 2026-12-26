@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ChevronRight, Folder, FolderOpen, FolderPlus, GitBranch, MessageCircle, MessageSquarePlus, MoreHorizontal, Palette, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, FolderPlus, GitBranch, MessageCircle, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import '@/shared/ui/layout/list-row.css'
@@ -11,7 +11,6 @@ import { bindTreeDrag } from './tree-drag'
 
 function RowIcon({ row, expanded }: { row: TreeRow; expanded?: boolean }) {
   if (row.kind === 'folder') return expanded ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />
-  if (row.kind === 'canvas') return <Palette aria-hidden="true" />
   if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
   return <GitBranch aria-hidden="true" />
 }
@@ -22,7 +21,6 @@ export function ChatSpaceTree({
   expanded,
   toggle,
   open,
-  createCanvas,
   createFolder,
   createSession,
   rename,
@@ -40,7 +38,6 @@ export function ChatSpaceTree({
   expanded: ReadonlySet<string>
   toggle: (id: string, force?: boolean) => void
   open: (row: TreeRow, anchor: HTMLElement) => void
-  createCanvas: (parentId: string | null) => void
   createFolder: (parentId: string | null) => void
   createSession: (parentId?: string) => void
   rename: (row: TreeRow) => void
@@ -143,7 +140,7 @@ export function ChatSpaceTree({
   }, [select])
 
   function activate(row: TreeRow, anchor: HTMLElement) {
-    if (row.kind === 'canvas' || row.kind === 'thread') open(row, anchor)
+    if (row.kind === 'thread') open(row, anchor)
     else if (row.kind === 'folder' || row.children.length) toggle(row.id)
   }
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
@@ -183,7 +180,6 @@ export function ChatSpaceTree({
     return [
       { icon: <MessageSquarePlus />, label: t('chatSpace.scheduleNewSession'), onSelect: () => createSession(parentId) },
       { icon: <FolderPlus />, label: t('chatSpace.newFolder'), onSelect: () => { setFilter(''); createFolder(parentId ?? null) } },
-      { icon: <Palette />, label: t('chatSpace.newCanvas'), onSelect: () => { setFilter(''); createCanvas(parentId ?? null) } },
     ]
   }
   function menuItems(row: TreeRow): MenuItem[] {

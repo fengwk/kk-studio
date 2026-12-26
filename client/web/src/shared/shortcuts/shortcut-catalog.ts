@@ -8,7 +8,7 @@ import type { TranslationKey } from '@/shared/i18n'
  * - labelKey / descriptionKey 必须存在于 i18n（测试会校验翻译可解析，
  *   缺失键渲染为 ⟦missing:key⟧ 会被拒绝）。
  */
-export type ShortcutScope = 'application' | 'thread' | 'debug' | 'canvas'
+export type ShortcutScope = 'application' | 'thread' | 'debug'
 
 export interface ShortcutDefinition {
   /** 稳定唯一 id，如 `application.escape`。 */
@@ -26,14 +26,12 @@ export const SHORTCUT_SCOPE_ORDER: readonly ShortcutScope[] = [
   'application',
   'thread',
   'debug',
-  'canvas',
 ]
 
 export const SHORTCUT_SCOPE_TITLE_KEYS: Record<ShortcutScope, TranslationKey> = {
   application: 'ai.runtime.shortcuts.group.application',
   thread: 'ai.runtime.shortcuts.group.thread',
   debug: 'ai.runtime.shortcuts.group.debug',
-  canvas: 'ai.runtime.shortcuts.group.canvas',
 }
 
 export const SHORTCUT_CATALOG: ShortcutDefinition[] = [
@@ -93,47 +91,5 @@ export const SHORTCUT_CATALOG: ShortcutDefinition[] = [
     keys: 'Esc',
     labelKey: 'ai.runtime.shortcuts.label.debugEscape',
     descriptionKey: 'ai.runtime.shortcuts.debugEscape',
-  },
-  {
-    id: 'canvas.escape',
-    scope: 'canvas',
-    keys: 'Esc',
-    labelKey: 'ai.runtime.shortcuts.label.canvasEscape',
-    descriptionKey: 'ai.runtime.shortcuts.canvasEscape',
-  },
-  {
-    id: 'canvas.fit',
-    scope: 'canvas',
-    keys: '0',
-    labelKey: 'ai.runtime.shortcuts.label.canvasFit',
-    descriptionKey: 'ai.runtime.shortcuts.canvasFit',
-  },
-  {
-    id: 'canvas.zoom',
-    scope: 'canvas',
-    keys: '1',
-    labelKey: 'ai.runtime.shortcuts.label.canvasZoom',
-    descriptionKey: 'ai.runtime.shortcuts.canvasZoom',
-  },
-  {
-    id: 'canvas.focus',
-    scope: 'canvas',
-    keys: 'F',
-    labelKey: 'ai.runtime.shortcuts.label.canvasFocus',
-    descriptionKey: 'ai.runtime.shortcuts.canvasFocus',
-  },
-  {
-    id: 'canvas.text',
-    scope: 'canvas',
-    keys: 'T',
-    labelKey: 'ai.runtime.shortcuts.label.canvasText',
-    descriptionKey: 'ai.runtime.shortcuts.canvasText',
-  },
-  {
-    id: 'canvas.delete',
-    scope: 'canvas',
-    keys: 'Delete / Backspace',
-    labelKey: 'ai.runtime.shortcuts.label.canvasDelete',
-    descriptionKey: 'ai.runtime.shortcuts.canvasDelete',
   },
 ]

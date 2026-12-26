@@ -4,8 +4,7 @@ export type TreeRow = {
   parentId: string | null
   level: number
   children: TreeRow[]
-  itemId?: string
-  kind: 'folder' | 'session' | 'canvas' | 'thread'
+  kind: 'folder' | 'session' | 'thread'
 }
 
 export function indexRows(rows: TreeRow[]): Map<string, TreeRow> {
