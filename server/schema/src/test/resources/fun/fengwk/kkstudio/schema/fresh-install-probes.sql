@@ -809,10 +809,11 @@ select pg_temp.assert_true('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(112)) and
     exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(113)));
 
-select pg_temp.assert_true('plugin credentials require region and refresh timing',
-    (select count(*) = 3 and bool_and(is_nullable = 'NO')
-     from information_schema.columns where table_schema = 'public' and table_name = 'plugin_credential'
-       and column_name in ('region', 'expires_at', 'next_refresh_at')));
+insert into plugin_credential(owner_user_id,plugin_id,payload,status)
+    values(pg_temp.uid(1),'opencli','{}','CONNECTED');
+select pg_temp.rejects('plugin credential route metadata must be complete',
+    $$update plugin_credential set region='CN' where owner_user_id=pg_temp.uid(1) and plugin_id='opencli'$$,
+    '23514', 'ck_plugin_credential_route_metadata');
 select pg_temp.rejects('join requires a parent thread',
     $$insert into harness_thread_join(invocation_id,child_thread_id,source_command_sequence,title,delivery)
       values(pg_temp.uid(900),pg_temp.uid(901),1,'Child','NOTIFY_PARENT')$$,

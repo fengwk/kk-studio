@@ -1685,9 +1685,9 @@ create table plugin_credential (
     owner_user_id        uuid            not null references studio_user (id) on delete restrict,
     plugin_id            varchar(64)     not null,
     payload              jsonb           not null,
-    region               varchar(64)     not null,
-    expires_at           timestamptz(3)  not null,
-    next_refresh_at      timestamptz(3)  not null,
+    region               varchar(64),
+    expires_at           timestamptz(3),
+    next_refresh_at      timestamptz(3),
     status               varchar(32)     not null,
     last_refreshed_at    timestamptz(3),
     last_refresh_error   text,
@@ -1707,6 +1707,10 @@ create table plugin_credential (
     constraint ck_plugin_credential_payload_budget check (
         octet_length(payload::text) <= 65536
     ),
+    constraint ck_plugin_credential_route_metadata check (
+        (region is null) = (expires_at is null)
+        and (region is null) = (next_refresh_at is null)
+    ),
     constraint ck_plugin_credential_status check (
         status in ('CONNECTED', 'REFRESH_FAILED', 'REFRESH_UNCERTAIN', 'REAUTH_REQUIRED')
     ),
@@ -1723,7 +1727,7 @@ create table plugin_credential (
 create index idx_plugin_credential_refresh_due
     on plugin_credential (next_refresh_at);
 
-comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除';
+comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
 comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
 comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
