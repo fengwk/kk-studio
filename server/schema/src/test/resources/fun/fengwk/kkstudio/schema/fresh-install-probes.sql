@@ -40,12 +40,10 @@ $$;
 -- The target inventory is exact; omit Flyway's history table from public.
 select pg_temp.assert_true('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
-        'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation', 'canvas_command_dedup',
-        'canvas_document', 'canvas_function_resource_pin', 'canvas_function_run',
-        'canvas_group', 'canvas_node', 'canvas_resource', 'chat_space',
-        'chat_space_agent', 'chat_space_environment', 'chat_space_group',
-        'chat_space_item', 'chat_space_member', 'chat_space_schedule',
-        'chat_space_schedule_run', 'cluster_node', 'durable_work', 'environment',
+        'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
+        'chat_space', 'chat_space_agent', 'chat_space_environment', 'chat_space_group',
+        'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_run', 'chat_space_session',
+        'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
         'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
@@ -415,69 +413,68 @@ select pg_temp.assert_true('group sibling positions swap and root parent is NULL
 
 insert into harness_session(id,title,created_at) values
     (pg_temp.uid(70),'Session A',now()),(pg_temp.uid(75),'Borrowed environment',now()),
-    (pg_temp.uid(76),'Session in second space',now());
-insert into canvas_document(id,title) values(pg_temp.uid(72),'Canvas A'),(pg_temp.uid(73),'Canvas root'),
-    (pg_temp.uid(74),'Canvas spare');
-insert into chat_space_item(space_id,group_id,position,session_id,canvas_id,created_by_user_id,
+    (pg_temp.uid(72),'Session B',now()),(pg_temp.uid(73),'Root session',now()),
+    (pg_temp.uid(74),'Spare session',now()),(pg_temp.uid(76),'Session in second space',now());
+insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd) values
-    (pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),null,pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
-    (pg_temp.uid(50),pg_temp.uid(60),1,null,pg_temp.uid(72),pg_temp.uid(1),null,null),
-    (pg_temp.uid(50),null,0,null,pg_temp.uid(73),pg_temp.uid(1),null,null),
-    (pg_temp.uid(50),null,1,pg_temp.uid(75),null,pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
-    (pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),null,pg_temp.uid(2),pg_temp.uid(41),'/other');
-select pg_temp.rejects('deferred content position rejects duplicate',
-    $$insert into chat_space_item(space_id,group_id,position,canvas_id,created_by_user_id)
-      values(pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1))$$,
-    '23505', 'uk_chat_space_item_position');
-select pg_temp.rejects('chat item requires exactly one session or canvas',
-    $$insert into chat_space_item(space_id,group_id,position,created_by_user_id,environment_id,cwd)
+    (pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
+    (pg_temp.uid(50),pg_temp.uid(60),1,pg_temp.uid(72),pg_temp.uid(1),pg_temp.uid(40),'/work/b'),
+    (pg_temp.uid(50),null,0,pg_temp.uid(73),pg_temp.uid(1),pg_temp.uid(40),'/work'),
+    (pg_temp.uid(50),null,1,pg_temp.uid(75),pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
+    (pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),pg_temp.uid(2),pg_temp.uid(41),'/other');
+select pg_temp.rejects('deferred session position rejects duplicate',
+    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values(pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    '23505', 'uk_chat_space_session_position');
+select pg_temp.rejects('placement requires a session',
+    $$insert into chat_space_session(space_id,group_id,position,created_by_user_id,environment_id,cwd)
       values(pg_temp.uid(50),null,2,pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23502');
-select pg_temp.rejects('session item requires environment and cwd',
-    $$insert into chat_space_item(space_id,group_id,position,session_id,created_by_user_id)
-      values(pg_temp.uid(50),null,2,pg_temp.uid(70),pg_temp.uid(1))$$,
-    '23514', 'ck_chat_space_item_session_shape');
-select pg_temp.rejects('Canvas item forbids environment and cwd',
-    $$insert into chat_space_item(space_id,group_id,position,canvas_id,environment_id,cwd,created_by_user_id)
-      values(pg_temp.uid(50),null,2,pg_temp.uid(74),pg_temp.uid(40),'/work',pg_temp.uid(1))$$,
-    '23514', 'ck_chat_space_item_session_shape');
-select pg_temp.rejects('chat item cannot contain both session and Canvas',
-    $$insert into chat_space_item(space_id,group_id,position,session_id,canvas_id,
-      environment_id,cwd,created_by_user_id)
-      values(pg_temp.uid(50),null,2,pg_temp.uid(75),pg_temp.uid(74),pg_temp.uid(40),'/work',pg_temp.uid(1))$$,
-    '23514', 'ck_chat_space_item_kind');
-select pg_temp.rejects('root content position rejects duplicate',
-    $$insert into chat_space_item(space_id,group_id,position,canvas_id,created_by_user_id)
-      values(pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1))$$,
-    '23505', 'uk_chat_space_item_position');
-select pg_temp.rejects('chat item group must be in same space',
-    $$insert into chat_space_item(space_id,group_id,position,canvas_id,created_by_user_id)
-      values(pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1))$$,
-    '23503', 'fk_chat_space_item_group');
+select pg_temp.rejects('session requires environment',
+    $$update chat_space_session set environment_id=null where session_id=pg_temp.uid(70)$$,
+    '23502');
+select pg_temp.rejects('session requires cwd',
+    $$update chat_space_session set cwd=null where session_id=pg_temp.uid(70)$$,
+    '23502');
+select pg_temp.rejects('session rejects blank cwd',
+    $$update chat_space_session set cwd=' ' where session_id=pg_temp.uid(70)$$,
+    '23514', 'ck_chat_space_session_cwd');
+select pg_temp.rejects('session can only belong to one space',
+    $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values(pg_temp.uid(52),0,pg_temp.uid(70),pg_temp.uid(2),pg_temp.uid(41),'/other')$$,
+    '23505', 'pk_chat_space_session');
+select pg_temp.rejects('root session position rejects duplicate',
+    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values(pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    '23505', 'uk_chat_space_session_position');
+select pg_temp.rejects('session group must be in same space',
+    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values(pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    '23503', 'fk_chat_space_session_group');
 set constraints all deferred;
-update chat_space_item set position = 1 where session_id = pg_temp.uid(70);
-update chat_space_item set position = 0 where canvas_id = pg_temp.uid(72);
-update chat_space_item set position = 1 where canvas_id = pg_temp.uid(73);
-update chat_space_item set position = 0 where session_id = pg_temp.uid(75);
+update chat_space_session set position = 1 where session_id = pg_temp.uid(70);
+update chat_space_session set position = 0 where session_id = pg_temp.uid(72);
+update chat_space_session set position = 1 where session_id = pg_temp.uid(73);
+update chat_space_session set position = 0 where session_id = pg_temp.uid(75);
 set constraints all immediate;
-select pg_temp.assert_true('session and Canvas content positions swap together',
-    (select count(*) = 2 and bool_and(position = case when canvas_id is null then 1 else 0 end)
-     from chat_space_item where space_id=pg_temp.uid(50) and group_id=pg_temp.uid(60)));
-select pg_temp.assert_true('root content positions swap',
-    (select count(*) = 2 and bool_and(position = case when canvas_id is null then 0 else 1 end)
-     from chat_space_item where space_id=pg_temp.uid(50) and group_id is null));
-select pg_temp.assert_true('root Canvas item uses NULL group',
+select pg_temp.assert_true('group session positions swap together',
+    (select count(*) = 2 and bool_and(position = case when session_id = pg_temp.uid(70) then 1 else 0 end)
+     from chat_space_session where space_id=pg_temp.uid(50) and group_id=pg_temp.uid(60)));
+select pg_temp.assert_true('root session positions swap',
+    (select count(*) = 2 and bool_and(position = case when session_id = pg_temp.uid(75) then 0 else 1 end)
+     from chat_space_session where space_id=pg_temp.uid(50) and group_id is null));
+select pg_temp.assert_true('root session uses NULL group',
     (select count(*) = 1 and bool_and(group_id is null)
-     from chat_space_item where space_id=pg_temp.uid(50) and canvas_id=pg_temp.uid(73)));
+     from chat_space_session where space_id=pg_temp.uid(50) and session_id=pg_temp.uid(73)));
 select pg_temp.assert_true('space member can borrow a shared owner environment',
-    exists (select from chat_space_item i
+    exists (select from chat_space_session i
       join chat_space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)
       join chat_space_environment s on (s.space_id,s.environment_id) = (i.space_id,i.environment_id)
       where i.session_id=pg_temp.uid(75) and m.user_id=pg_temp.uid(2)
         and s.shared_by_user_id=pg_temp.uid(1)));
 select pg_temp.rejects('referenced environment cannot be deleted',
     $$delete from environment where id=pg_temp.uid(40)$$,
-    '23503', 'fk_chat_space_item_environment');
+    '23503', 'fk_chat_space_session_environment');
 
 -- Both NEW_SESSION (explicit environment/cwd) and continuation (source session/thread)
 -- are constrained at the relational layer; agent is mandatory in either case.
@@ -812,19 +809,18 @@ select pg_temp.assert_true('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(112)) and
     exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(113)));
 
--- Canvas pin 必须属于当前请求，不能只匹配节点。
-insert into canvas_node(id,canvas_id,name,x,y,width,height)
-    values(pg_temp.uid(900),pg_temp.uid(72),'pin-probe',0,0,100,100);
-insert into canvas_resource(id,canvas_id,text_content,name)
-    values(pg_temp.uid(901),pg_temp.uid(72),'probe','probe');
-insert into canvas_function_run(node_id,request_id,space_id,actor_user_id,status,state)
-    values(pg_temp.uid(900),pg_temp.uid(902),pg_temp.uid(50),pg_temp.uid(1),'READY','{"plan":{}}');
-select pg_temp.rejects('Canvas pin rejects a different request on the same node',
-    $$insert into canvas_function_resource_pin(canvas_id,node_id,request_id,role,resource_id)
-      values(pg_temp.uid(72),pg_temp.uid(900),pg_temp.uid(903),'INPUT',pg_temp.uid(901))$$,
-    '23503', 'fk_canvas_pin_run');
-insert into canvas_function_resource_pin(canvas_id,node_id,request_id,role,resource_id)
-    values(pg_temp.uid(72),pg_temp.uid(900),pg_temp.uid(902),'INPUT',pg_temp.uid(901));
+insert into plugin_credential(owner_user_id,plugin_id,payload,status)
+    values(pg_temp.uid(1),'opencli','{}','CONNECTED');
+select pg_temp.rejects('plugin credential route metadata must be complete',
+    $$update plugin_credential set region='CN' where owner_user_id=pg_temp.uid(1) and plugin_id='opencli'$$,
+    '23514', 'ck_plugin_credential_route_metadata');
+select pg_temp.rejects('join requires a parent thread',
+    $$insert into harness_thread_join(invocation_id,child_thread_id,source_command_sequence,title,delivery)
+      values(pg_temp.uid(900),pg_temp.uid(901),1,'Child','NOTIFY_PARENT')$$,
+    '23502');
+select pg_temp.assert_true('media processing timeout defaults to 30 seconds',
+    (select config #> '{storageMedia,mediaProcessTimeoutMillis}' = '30000'::jsonb
+     from system_setting where id = 1));
 
 rollback;
 \echo PASS target V1 database contract probes

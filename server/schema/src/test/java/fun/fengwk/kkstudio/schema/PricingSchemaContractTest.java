@@ -79,18 +79,8 @@ class PricingSchemaContractTest {
         """);
   }
 
-  @Test
-  void canvasTestSeedOverridesUploadExpiration() throws SQLException {
-    assertProfile(
-        "canvas-test",
-        """
-        select (config #>> '{storageMedia,uploadExpiresSeconds}')::integer = 900
-          from system_setting where id = 1
-        """);
-  }
-
   private static void assertProfile(String profile, String probe) throws SQLException {
-    String schema = "profile_" + profile.replace('-', '_');
+    String schema = "profile_" + profile;
     var result =
         Flyway.configure()
             .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
