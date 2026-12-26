@@ -240,12 +240,45 @@ class DatabaseAgentTurnContextResolverTest {
             runtime(List.of(), List.of()),
             preparation(collaboration(), hostContext()).toString());
 
+    assertTrue(prompt(context).contains("<name>review</name>"), prompt(context));
+    assertTrue(prompt(context).contains("<description>Review code carefully</description>"));
+    assertTrue(prompt(context).contains("<location>/work/skills/review/SKILL.md</location>"));
     assertEquals(
-        List.of("1-role", "2-collaboration", "6-host-rules"),
+        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules"),
         List.copyOf(context.systemSections().keySet()));
     assertTrue(prompt(context).contains("<cwd>" + CWD + "</cwd>"));
     assertTrue(prompt(context).contains("Use concise diffs"));
     assertTrue(context.toolBindings().isEmpty());
+  }
+
+  // 只有缺少新准备时才沿用旧技能；新准备的空列表应清除旧段。
+  @Test
+  void toolFreeContinuationReusesSkillsOnlyWithoutFreshPreparation() {
+    var resolver = resolver(builtinCatalog());
+    EntryPath path = mock(EntryPath.class);
+    String skills = "[4-skills]\n<location>/work/skills/review/SKILL.md</location>";
+    var existing =
+        new SystemContext(
+            Map.of("4-skills", skills, "3-kk-cli", "existing CLI"), List.of(), List.of());
+    when(path.systemContext()).thenReturn(Optional.of(existing));
+    var agent = runtime(List.of(), List.of());
+    var identity = identity();
+
+    var continued = resolver.resolve(THREAD_ID, ROOT_SESSION_ID, path, identity, agent, null);
+    assertTrue(continued.toolBindings().isEmpty());
+    assertFalse(continued.systemSections().containsKey("3-kk-cli"));
+    assertEquals(skills, continued.systemSections().get("4-skills"));
+
+    var refreshed =
+        resolver.resolve(
+            THREAD_ID,
+            ROOT_SESSION_ID,
+            path,
+            identity,
+            agent,
+            preparation(collaboration(), HostAgentContext.EMPTY).toString());
+    assertTrue(refreshed.toolBindings().isEmpty());
+    assertFalse(refreshed.systemSections().containsKey("4-skills"));
   }
 
   @Test
