@@ -589,7 +589,6 @@ final class StopControl {
 
     Map<UUID, LockedDriverState> driverStatesByThread = new HashMap<>();
     for (StopTreeCollector.Candidate candidate : toStop) {
-      EntryPath path = pathsByThread.get(candidate.thread().id());
       EntryCurrentState state = statesByThread.get(candidate.thread().id());
       LockedDriverState lockedState =
           TurnDrivers.lockState(tx, candidate.thread(), state, driverRegistry);

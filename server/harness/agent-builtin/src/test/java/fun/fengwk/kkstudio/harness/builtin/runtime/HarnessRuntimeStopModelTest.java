@@ -114,7 +114,7 @@ class HarnessRuntimeStopModelTest {
     AssistantError error = ((AssistantErrorPayload) barrier.payload()).error();
     assertEquals("CANCELLED", error.code());
     assertEquals("Cancelled by user", error.message());
-    assertStoppedEnd(turnEnd, path, barrier, baseline.threadId(), TestIds.id(1));
+    assertStoppedEnd(turnEnd, path, barrier, TestIds.id(1));
 
     ThreadCommand command =
         store.transaction(
@@ -579,17 +579,13 @@ class HarnessRuntimeStopModelTest {
     assertEquals(TurnEndOutcome.STOPPED, ((TurnEndPayload) path.head().payload()).outcome());
   }
 
-  private ModelInvocation storedModel(UUID modelId) {
-    return store.transaction(tx -> builtin(store, tx).findModelInvocation(modelId).orElseThrow());
-  }
-
   private EntryPath pathOf(UUID threadId) {
     ThreadState thread = store.transaction(tx -> tx.threads().lock(threadId).orElseThrow());
     return store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()));
   }
 
   private static void assertStoppedEnd(
-      Entry turnEnd, EntryPath path, Entry barrier, UUID threadId, UUID stopRequestId) {
+      Entry turnEnd, EntryPath path, Entry barrier, UUID stopRequestId) {
     assertTrue(turnEnd.payload() instanceof TurnEndPayload);
     TurnEndPayload end = (TurnEndPayload) turnEnd.payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());

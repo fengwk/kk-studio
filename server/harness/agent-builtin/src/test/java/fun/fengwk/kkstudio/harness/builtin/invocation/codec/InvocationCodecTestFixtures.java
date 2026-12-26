@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
-import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
@@ -21,7 +20,6 @@ import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.codec.ToolDescriptorJsonCodec;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -36,8 +34,6 @@ public final class InvocationCodecTestFixtures {
       EnvironmentId.parse("123e4567-e89b-12d3-a456-426614174000");
   static final EnvironmentId OTHER_ENVIRONMENT_ID =
       EnvironmentId.parse("123e4567-e89b-12d3-a456-426614174001");
-  private static final ToolDescriptorJsonCodec TOOL_DESCRIPTOR_CODEC =
-      new ToolDescriptorJsonCodec();
   private static final SchemaJsonCodec SCHEMA_CODEC = new SchemaJsonCodec();
 
   private InvocationCodecTestFixtures() {}
@@ -119,9 +115,5 @@ public final class InvocationCodecTestFixtures {
         "Test system instruction.",
         List.of(binding),
         List.of());
-  }
-
-  private static ModelPricing pricing() {
-    return new ModelPricing(ModelPricing.RateSet.ZERO, List.of(), List.of());
   }
 }

@@ -454,24 +454,6 @@ class LocalNativeBindingTest {
   private static Binding binding(String appendPrompt, String reminder) {
     UUID threadId = id(1);
     UUID head = id(3);
-    ThreadState thread =
-        new ThreadState(
-            threadId,
-            id(2),
-            null,
-            head,
-            "0".repeat(64),
-            "thread",
-            threadId,
-            null,
-            ThreadKind.USER,
-            null,
-            ThreadExecutionControl.RUNNABLE,
-            0,
-            1,
-            0,
-            Instant.EPOCH,
-            Instant.EPOCH);
     var agent = new TurnIdentity.AgentRef(id(5), id(6), "local");
     var identity =
         new TurnIdentity(
@@ -511,17 +493,6 @@ class LocalNativeBindingTest {
                 new Class<?>[] {LocalTurnWorker.Journal.class},
                 (proxy, method, args) -> null);
     return new LocalAgentDriver(new LocalTurnWorker(gateway, journal));
-  }
-
-  private static String settings(String runtime, String nativeAgent, String launchArg) {
-    String launchArgs = launchArg.isEmpty() ? "[]" : "[\"" + launchArg + "\"]";
-    return "{\"runtime\":\""
-        + runtime
-        + "\",\"nativeAgent\":\""
-        + nativeAgent
-        + "\",\"launchArgs\":"
-        + launchArgs
-        + "}";
   }
 
   @Test

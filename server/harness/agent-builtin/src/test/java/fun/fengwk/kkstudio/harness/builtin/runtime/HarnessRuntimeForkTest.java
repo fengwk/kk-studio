@@ -31,19 +31,14 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -108,26 +103,6 @@ class HarnessRuntimeForkTest {
                     && message.message().role() == role)
         .findFirst()
         .orElseThrow();
-  }
-
-  private static List<String> projectedTexts(EntryPath path) {
-    ProviderRequest request =
-        new ModelRequestMaterializer().materialize(path, HarnessRuntimeTestSupport.modelRequest());
-    List<String> texts = new ArrayList<>();
-    for (ProviderMessage message : request.messages()) {
-      texts.add(textOf(message));
-    }
-    return texts;
-  }
-
-  private static String textOf(ProviderMessage message) {
-    StringBuilder text = new StringBuilder();
-    for (var block : message.contents()) {
-      if (block instanceof ProviderTextBlock textBlock) {
-        text.append(textBlock.text());
-      }
-    }
-    return text.toString();
   }
 
   private static Entry userEntry(

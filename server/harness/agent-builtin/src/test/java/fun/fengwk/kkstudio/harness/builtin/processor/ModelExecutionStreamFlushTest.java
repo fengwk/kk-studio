@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
-import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -69,7 +68,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.lang.reflect.Proxy;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -91,7 +89,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** PR 1 Java 运行时聚合状态机自动化测试： 验证有界批次、单 drain owner 严格保序、定时器、终态合并单次 UPDATE 与各类异常收敛边界。 */
@@ -922,7 +919,7 @@ class ModelExecutionStreamFlushTest {
     RecordingSink sink = new RecordingSink();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     executorsToClose.add(scheduler);
-    ClaimedWork claim = claim(store.delegate(), invocationId, NOW);
+    ClaimedWork claim = claim(store.delegate());
 
     ModelExecution execution =
         new ModelExecution(
@@ -1003,7 +1000,7 @@ class ModelExecutionStreamFlushTest {
     RecordingSink sink = new RecordingSink();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     executorsToClose.add(scheduler);
-    ClaimedWork claim = claim(store.delegate(), invocationId, NOW);
+    ClaimedWork claim = claim(store.delegate());
 
     ModelExecution execution =
         new ModelExecution(
@@ -1073,7 +1070,7 @@ class ModelExecutionStreamFlushTest {
     RecordingSink sink = new RecordingSink();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     executorsToClose.add(scheduler);
-    ClaimedWork claim = claim(store.delegate(), invocationId, NOW);
+    ClaimedWork claim = claim(store.delegate());
 
     ModelExecution execution =
         new ModelExecution(
@@ -1193,16 +1190,6 @@ class ModelExecutionStreamFlushTest {
     assertEquals(List.of(2L), fixture.sink.checkpoints());
   }
 
-  private void await(BooleanSupplier condition, Duration timeout) throws InterruptedException {
-    long deadline = System.currentTimeMillis() + timeout.toMillis();
-    while (!condition.getAsBoolean()) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("condition not met within timeout " + timeout);
-      }
-      Thread.sleep(10);
-    }
-  }
-
   private ScheduledExecutorService createControlledScheduler(
       AtomicInteger scheduleCount, AtomicReference<Runnable> capturedTask) {
     ScheduledExecutorService delegate = Executors.newSingleThreadScheduledExecutor();
@@ -1263,23 +1250,6 @@ class ModelExecutionStreamFlushTest {
       InvocationRetryPolicy retryPolicy,
       ScheduledExecutorService scheduler,
       Executor flushExecutor,
-      AtomicReference<String> dbThreadRecord,
-      AtomicReference<String> publishThreadRecord) {
-    return createFixture(
-        flushConfig,
-        retryPolicy,
-        scheduler,
-        flushExecutor,
-        requestSpec(),
-        dbThreadRecord,
-        publishThreadRecord);
-  }
-
-  private Fixture createFixture(
-      ModelStreamConfig flushConfig,
-      InvocationRetryPolicy retryPolicy,
-      ScheduledExecutorService scheduler,
-      Executor flushExecutor,
       ModelRequestSpec requestSpec,
       AtomicReference<String> dbThreadRecord,
       AtomicReference<String> publishThreadRecord) {
@@ -1287,7 +1257,7 @@ class ModelExecutionStreamFlushTest {
     Baseline baseline = seedBaseline(store.delegate(), NOW);
     UUID invocationId = seedInvocation(store.delegate(), baseline, requestSpec, NOW);
     RecordingSink sink = new RecordingSink(publishThreadRecord);
-    ClaimedWork claim = claim(store.delegate(), invocationId, NOW);
+    ClaimedWork claim = claim(store.delegate());
     ModelExecution execution =
         new ModelExecution(
             store,
@@ -1318,7 +1288,7 @@ class ModelExecutionStreamFlushTest {
             ignored -> {},
             System::nanoTime,
             TestExecutionLifecycle.create(store, Clock.fixed(NOW, ZoneOffset.UTC)));
-    return new Fixture(store, baseline, invocationId, sink, execution, flushConfig);
+    return new Fixture(store, baseline, invocationId, sink, execution);
   }
 
   private static final class Fixture {
@@ -1327,7 +1297,6 @@ class ModelExecutionStreamFlushTest {
     final UUID invocationId;
     final RecordingSink sink;
     final ModelExecution execution;
-    final ModelStreamConfig flushConfig;
     final Driver driver;
 
     Fixture(
@@ -1335,14 +1304,12 @@ class ModelExecutionStreamFlushTest {
         Baseline baseline,
         UUID invocationId,
         RecordingSink sink,
-        ModelExecution execution,
-        ModelStreamConfig flushConfig) {
+        ModelExecution execution) {
       this.store = store;
       this.baseline = baseline;
       this.invocationId = invocationId;
       this.sink = sink;
       this.execution = execution;
-      this.flushConfig = flushConfig;
       this.driver = new Driver(execution);
     }
 
@@ -1486,17 +1453,6 @@ class ModelExecutionStreamFlushTest {
     return new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L);
   }
 
-  private static ModelCost cost() {
-    return new ModelCost(
-        "USD",
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO);
-  }
-
   private static ModelRequestSpec requestSpec() {
     return modelSpec(List.of());
   }
@@ -1608,7 +1564,7 @@ class ModelExecutionStreamFlushTest {
         });
   }
 
-  private static ClaimedWork claim(HarnessStore store, UUID invocationId, Instant now) {
+  private static ClaimedWork claim(HarnessStore store) {
     return store
         .transaction(
             tx ->

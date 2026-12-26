@@ -261,7 +261,7 @@ final class TurnPathValidator {
     if (role == AgentMessageRole.ASSISTANT) {
       throw new IllegalArgumentException("assistant result must not repeat");
     }
-    validateToolResult(entry, message);
+    validateToolResult(message);
     if (isCompactionBranchTurn(openReason)) {
       requireCompactionToolError(message);
     }
@@ -510,7 +510,7 @@ final class TurnPathValidator {
     }
   }
 
-  private void validateToolResult(Entry entry, MessagePayload message) {
+  private void validateToolResult(MessagePayload message) {
     if (toolCalls == null || toolCalls.isEmpty()) {
       throw new IllegalArgumentException(
           "tool results require an assistant message with tool calls");

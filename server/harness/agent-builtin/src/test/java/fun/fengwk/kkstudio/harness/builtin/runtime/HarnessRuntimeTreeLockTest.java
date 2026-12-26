@@ -82,13 +82,12 @@ class HarnessRuntimeTreeLockTest {
 
   private InMemoryBuiltinHarnessStore store;
   private TestClock clock;
-  private HarnessRuntime runtime;
 
   @BeforeEach
   void setUp() {
     store = new InMemoryBuiltinHarnessStore();
     clock = new TestClock(T0);
-    runtime = HarnessRuntimeTestSupport.runtime(store, clock);
+    HarnessRuntimeTestSupport.runtime(store, clock);
   }
 
   @Test

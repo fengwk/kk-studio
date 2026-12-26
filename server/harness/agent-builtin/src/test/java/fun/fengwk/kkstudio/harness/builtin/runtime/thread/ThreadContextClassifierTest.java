@@ -129,10 +129,9 @@ class ThreadContextClassifierTest {
   @Test
   void closedTurnWithContinuationIsContinuationDue() {
     EntryPath path = closedTurnPath(true);
-    ThreadContext.ContinuationDue context =
-        assertInstanceOf(
-            ThreadContext.ContinuationDue.class,
-            classify(thread(TURN_END_ID), path, NO_DRIVER_STATE, List.of()));
+    assertInstanceOf(
+        ThreadContext.ContinuationDue.class,
+        classify(thread(TURN_END_ID), path, NO_DRIVER_STATE, List.of()));
   }
 
   /**
@@ -523,14 +522,13 @@ class ThreadContextClassifierTest {
     assertThrows(
         IllegalStateException.class,
         () -> classify(thread(ASSISTANT_ID), assistantPath(List.of("call-1")), state, List.of()));
-    ThreadContext.ToolActive context =
-        assertInstanceOf(
-            ThreadContext.ToolActive.class,
-            classify(
-                thread(ASSISTANT_ID),
-                assistantPath(List.of("call-1")),
-                state,
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+    assertInstanceOf(
+        ThreadContext.ToolActive.class,
+        classify(
+            thread(ASSISTANT_ID),
+            assistantPath(List.of("call-1")),
+            state,
+            List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
   }
 
   @Test

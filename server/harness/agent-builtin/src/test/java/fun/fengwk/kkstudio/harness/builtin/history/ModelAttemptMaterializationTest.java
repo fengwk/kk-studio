@@ -45,9 +45,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -65,7 +63,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -86,8 +83,6 @@ class ModelAttemptMaterializationTest {
   private static final Instant T3 = T0.plusSeconds(3);
   private static final Instant T4 = T0.plusSeconds(4);
   private static final Instant T6 = T0.plusSeconds(6);
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final BranchSettings SETTINGS =
       new BranchSettings(
           UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
@@ -1089,16 +1084,5 @@ class ModelAttemptMaterializationTest {
 
   private static ModelUsage usage() {
     return new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L);
-  }
-
-  private static ModelCost cost() {
-    return new ModelCost(
-        "USD",
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO);
   }
 }

@@ -437,10 +437,8 @@ final class InMemoryToolStore implements ToolStore {
       }
       tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.tool(toolInvocationId));
     }
-    int deleted = 0;
     for (UUID toolInvocationId : copied) {
       state.toolInvocations.remove(toolInvocationId);
-      deleted++;
     }
     return copied.size();
   }

@@ -46,7 +46,6 @@ class CompactionHistoryTest {
 
   private static final UUID SESSION_ID = id(100);
   private static final UUID THREAD_ID = id(101);
-  private static final UUID OTHER_THREAD_ID = id(102);
   private static final UUID ROOT_ID = id(1);
   private static final UUID TURN_START_ID = id(2);
   private static final UUID USER_ID = id(3);

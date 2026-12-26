@@ -66,8 +66,7 @@ class ToolInvocationTest {
         invocation(ToolInvocationStatus.SUCCEEDED, 1, allowed(), result(), null);
     assertEquals(CALL_ID, succeeded.result().toolCallId());
 
-    ToolInvocation succeededWithoutEntry =
-        invocation(ToolInvocationStatus.SUCCEEDED, 1, notRequired(), result(), null);
+    invocation(ToolInvocationStatus.SUCCEEDED, 1, notRequired(), result(), null);
 
     ToolInvocation failed = invocation(ToolInvocationStatus.FAILED, 1, null, null, error());
     assertEquals("tool boom", failed.error().message());

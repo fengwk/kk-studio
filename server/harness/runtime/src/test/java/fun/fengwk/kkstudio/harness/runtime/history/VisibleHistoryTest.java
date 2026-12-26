@@ -136,7 +136,7 @@ class VisibleHistoryTest {
     List<Entry> prefix = new ArrayList<>();
     append(prefix, new RootPayload(BUILTIN));
     append(prefix, baseline("old instruction"));
-    var original = identity(1, 2, 3, BUILTIN, "first");
+    var original = identity(1, 2, 3, BUILTIN);
     var firstTurn = append(prefix, start(original));
     append(prefix, new MessagePayload(AgentMessage.user("shared input"), null, null));
     var assistant =
@@ -195,9 +195,9 @@ class VisibleHistoryTest {
             0);
     for (TurnIdentity next :
         List.of(
-            identity(4, 2, 3, BUILTIN, "first"),
-            identity(1, 5, 3, BUILTIN, "first"),
-            identity(1, 2, 9, BUILTIN, "other"),
+            identity(4, 2, 3, BUILTIN),
+            identity(1, 5, 3, BUILTIN),
+            identity(1, 2, 9, BUILTIN),
             differentPlacement,
             differentEnvironmentOwner,
             differentSpace,
@@ -255,7 +255,7 @@ class VisibleHistoryTest {
   void localMessagesReplayAcrossDrivers() {
     List<Entry> entries = new ArrayList<>();
     append(entries, new RootPayload(LOCAL));
-    var turn = append(entries, start(identity(1, 1, 2, LOCAL, "local")));
+    var turn = append(entries, start(identity(1, 1, 2, LOCAL)));
     var user = append(entries, new MessagePayload(AgentMessage.user("question"), null, null));
     var answer =
         append(
@@ -268,7 +268,7 @@ class VisibleHistoryTest {
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
     append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null, null));
-    append(entries, start(identity(1, 1, 3, BUILTIN, "builtin")));
+    append(entries, start(identity(1, 1, 3, BUILTIN)));
     var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
     assertEquals(
         new MessagePayload(AgentMessage.user("question"), null, null), message(projected, user));
@@ -406,7 +406,7 @@ class VisibleHistoryTest {
     List<Entry> entries = new ArrayList<>();
     append(entries, new RootPayload(BUILTIN));
     append(entries, baseline("private instruction"));
-    append(entries, start(identity(1, 2, 3, BUILTIN, "system")));
+    append(entries, start(identity(1, 2, 3, BUILTIN)));
     append(entries, new MessagePayload(AgentMessage.user("first"), null, null));
     append(
         entries,
@@ -460,8 +460,7 @@ class VisibleHistoryTest {
         0);
   }
 
-  private static TurnIdentity identity(
-      int actor, int owner, int agent, BranchSettings settings, String provider) {
+  private static TurnIdentity identity(int actor, int owner, int agent, BranchSettings settings) {
     return new TurnIdentity(
         uuid(100),
         uuid(actor),

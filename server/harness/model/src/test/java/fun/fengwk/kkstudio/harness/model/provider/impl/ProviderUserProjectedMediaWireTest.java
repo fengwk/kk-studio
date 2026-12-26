@@ -106,8 +106,8 @@ class ProviderUserProjectedMediaWireTest {
     // 真实 base64 载荷必须逐字节出现在请求体中（不是路径、描述或"上传成功"文案）。
     assertTrue(new String(body, StandardCharsets.UTF_8).contains(MEDIA_BASE64));
     switch (protocol) {
-      case OPENAI_CHAT -> assertOpenAiChat(json, modality, mediaType, dataUri);
-      case GEMINI -> assertGemini(json, modality, mediaType);
+      case OPENAI_CHAT -> assertOpenAiChat(json, modality, dataUri);
+      case GEMINI -> assertGemini(json, mediaType);
       default -> throw new IllegalStateException("no projected USER case for " + protocol);
     }
   }
@@ -130,8 +130,7 @@ class ProviderUserProjectedMediaWireTest {
   }
 
   /** OpenAI Chat：媒体在追加 USER 消息的 content 数组内，且该消息严格排在 tool 消息之后。 */
-  private static void assertOpenAiChat(
-      JsonNode body, ModelInputModality modality, String mediaType, String dataUri) {
+  private static void assertOpenAiChat(JsonNode body, ModelInputModality modality, String dataUri) {
     JsonNode messages = body.get("messages");
     int toolIndex = indexOfMessageWithRole(messages, "tool");
     int mediaIndex = indexOfUserMessageContainingMedia(messages, modality);
@@ -159,7 +158,7 @@ class ProviderUserProjectedMediaWireTest {
   }
 
   /** Gemini：媒体作为 USER 轮次顶层 part 的 inlineData，排在 functionResponse 之后且不在其内部。 */
-  private static void assertGemini(JsonNode body, ModelInputModality modality, String mediaType) {
+  private static void assertGemini(JsonNode body, String mediaType) {
     JsonNode contents = body.get("contents");
     int userContentIndex = indexOfContentWithPart(contents, "functionResponse");
     assertTrue(userContentIndex >= 0, "functionResponse must be present");

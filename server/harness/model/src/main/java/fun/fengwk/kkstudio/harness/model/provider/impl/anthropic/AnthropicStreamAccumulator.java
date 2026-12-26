@@ -105,7 +105,7 @@ final class AnthropicStreamAccumulator extends ProviderStreamState {
         blocks.stop(node);
       }
       case "message_delta" -> handleMessageDelta(node);
-      case "message_stop" -> handleMessageStop(node);
+      case "message_stop" -> handleMessageStop();
       default -> {}
     }
   }
@@ -243,7 +243,7 @@ final class AnthropicStreamAccumulator extends ProviderStreamState {
     }
   }
 
-  private void handleMessageStop(JsonNode root) {
+  private void handleMessageStop() {
     if (!started || stopped) {
       throw new ProviderException(
           ProviderErrorKind.INVALID_RESPONSE, "unexpected message_stop state");

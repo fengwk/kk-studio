@@ -42,8 +42,6 @@ import java.util.Set;
 class OpenAiResponsesWireTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
-  private static final String VALID_PREFIX_HASH =
-      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final ModelVariant DEFAULT_VARIANT =
       new ModelVariant("default", null, PromptCacheRetention.NONE, null);
 
