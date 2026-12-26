@@ -393,7 +393,7 @@ insert into system_setting (id, config) values (
       "environment":{"heartbeatTimeoutMillis":60000},
       "mux":{"daemonUdpPort":0,"stunUrls":["stun:stun.cloudflare.com:3478"]},
       "backendNetwork":{"allowedPrivateDestinations":"","noProxyHosts":"localhost,127.*,::1"},
-      "storageMedia":{"canvasMediaProcessTimeoutMillis":30000,"imageTier":"1080P","maxImagesPerRequest":20,"s3PresignDefaultExpiresSeconds":1800,"s3PresignMaxExpiresSeconds":3600,"thumbnailMaxDimension":512,"thumbnailQuality":80,"uploadExpiresSeconds":86400},
+      "storageMedia":{"mediaProcessTimeoutMillis":30000,"imageTier":"1080P","maxImagesPerRequest":20,"s3PresignDefaultExpiresSeconds":1800,"s3PresignMaxExpiresSeconds":3600,"thumbnailMaxDimension":512,"thumbnailQuality":80,"uploadExpiresSeconds":86400},
       "tool":{"maxOutputMib":16,"modelGatewayBusyRetryMillis":5000,"permission":{"shell":[{"action":"ask","pattern":"*"}],"edit":[{"action":"ask","pattern":"*"}],"write":[{"action":"ask","pattern":"*"}]},"toolGatewayOverloadRetryMillis":5000}
     }'::jsonb
 );
@@ -546,7 +546,7 @@ create table harness_thread (
         parent_thread_id is null or yolo_enabled_by_user_id is null
     ),
     constraint ck_harness_thread_kind check (
-        kind in ('USER', 'SUBAGENT', 'COMPACTION', 'PLUGIN_TASK')
+        kind in ('USER', 'SUBAGENT', 'COMPACTION')
     ),
     constraint ck_harness_thread_max_output_tokens check (
         (kind = 'COMPACTION') = (max_output_tokens is not null)
@@ -589,7 +589,7 @@ comment on column harness_thread.request_hash is 'USER Thread 初始创建请求
 comment on column harness_thread.name is 'Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串）';
 comment on column harness_thread.root_thread_id is '不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取';
 comment on column harness_thread.yolo_enabled_by_user_id is '启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根';
-comment on column harness_thread.kind is '不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK';
+comment on column harness_thread.kind is '不可变 Thread 用途：USER / SUBAGENT / COMPACTION';
 comment on column harness_thread.max_output_tokens is '不可变输出 token 上限；仅 COMPACTION Thread 非空且大于 0，其余 kind 必须为 null';
 comment on column harness_thread.execution_control is '持久执行控制状态（RUNNABLE/STOPPED）';
 comment on column harness_thread.input_through_sequence is '已被普通 INPUT 接纳或确定性拒绝的输入序号水位（>= 0，初值 0，< next_command_sequence）';
@@ -829,7 +829,7 @@ comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (
     invocation_id                uuid            primary key,
-    parent_thread_id             uuid,
+    parent_thread_id             uuid            not null,
     child_thread_id              uuid            not null,
     source_command_sequence      bigint          not null check (source_command_sequence > 0),
     title                        varchar(200)    not null check (btrim(title) <> ''),
@@ -855,10 +855,10 @@ create table harness_thread_join (
     constraint fk_harness_thread_join_delivery_command foreign key (parent_thread_id, delivery_command_sequence)
         references harness_thread_command (thread_id, sequence) on delete restrict,
     constraint ck_harness_thread_join_delivery_kind check (
-        delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN', 'RECEIPT_ONLY')
+        delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN')
     ),
     constraint ck_harness_thread_join_parent_not_child check (
-        parent_thread_id is null or parent_thread_id <> child_thread_id
+        parent_thread_id <> child_thread_id
     ),
     constraint ck_harness_thread_join_max_turns check (
         max_turns is null or max_turns > 0
@@ -871,7 +871,7 @@ create table harness_thread_join (
     ),
     constraint ck_harness_thread_join_delivery check (
         delivery_command_sequence is null
-        or parent_thread_id is not null and terminal_entry_id is not null
+        or terminal_entry_id is not null
     )
 );
 
@@ -881,8 +881,7 @@ create index idx_harness_thread_join_parent_pending
 create index idx_harness_thread_join_child_thread
     on harness_thread_join (child_thread_id);
 create index idx_harness_thread_join_parent_thread
-    on harness_thread_join (parent_thread_id)
-    where parent_thread_id is not null;
+    on harness_thread_join (parent_thread_id);
 create index idx_harness_thread_join_terminal_entry
     on harness_thread_join (terminal_entry_id)
     where terminal_entry_id is not null;
@@ -891,18 +890,18 @@ create index idx_harness_thread_join_final_answer_entry
     where final_answer_entry_id is not null;
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
-comment on column harness_thread_join.invocation_id is '无外键：子代理工具调用、插件 Prompt 任务或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键）';
-comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可空，空表示 RECEIPT_ONLY 无父回执 Join，不投递父消息）';
+comment on column harness_thread_join.invocation_id is '无外键：子代理工具调用或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键）';
+comment on column harness_thread_join.parent_thread_id is '父 Thread UUID';
 comment on column harness_thread_join.child_thread_id is '目标子 Thread UUID';
 comment on column harness_thread_join.source_command_sequence is '子 Thread 接受源 prompt 的 command sequence';
 comment on column harness_thread_join.title is '任务标题：规范化空白后非空，至多 200 字符';
 comment on column harness_thread_join.tool_call_id is '无外键：模型生成的外部工具调用 ID，非工具发起时为空';
-comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread）';
+comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner';
 comment on column harness_thread_join.max_turns is '软预算最大 turn 数（可空）';
 comment on column harness_thread_join.reminder_turn is '上次发出 max_turns 软提醒时的已用步骤数（首次达预算提醒，此后每满 5 步再提醒）';
 comment on column harness_thread_join.terminal_entry_id is '冻结的 terminal Entry UUID（可空，非空表示 matched）';
 comment on column harness_thread_join.final_answer_entry_id is '可空的最终回答 Entry UUID（仅 terminal_entry_id 非空时可非空）';
-comment on column harness_thread_join.delivery_command_sequence is '向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空）';
+comment on column harness_thread_join.delivery_command_sequence is '向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched）';
 comment on column harness_thread_join.created_at is '创建时间（毫秒精度）';
 comment on column harness_thread_join.updated_at is '最后更新时间（毫秒精度）';
 comment on index idx_harness_thread_join_parent_pending is '按父 Thread 或全局枚举尚未冻结终态的 Join，不扫描已完成历史';
@@ -1686,9 +1685,9 @@ create table plugin_credential (
     owner_user_id        uuid            not null references studio_user (id) on delete restrict,
     plugin_id            varchar(64)     not null,
     payload              jsonb           not null,
-    region               varchar(64),
-    expires_at           timestamptz(3),
-    next_refresh_at      timestamptz(3),
+    region               varchar(64)     not null,
+    expires_at           timestamptz(3)  not null,
+    next_refresh_at      timestamptz(3)  not null,
     status               varchar(32)     not null,
     last_refreshed_at    timestamptz(3),
     last_refresh_error   text,
@@ -1708,10 +1707,6 @@ create table plugin_credential (
     constraint ck_plugin_credential_payload_budget check (
         octet_length(payload::text) <= 65536
     ),
-    constraint ck_plugin_credential_route_metadata check (
-        (region is null) = (expires_at is null)
-        and (region is null) = (next_refresh_at is null)
-    ),
     constraint ck_plugin_credential_status check (
         status in ('CONNECTED', 'REFRESH_FAILED', 'REFRESH_UNCERTAIN', 'REAUTH_REQUIRED')
     ),
@@ -1728,7 +1723,7 @@ create table plugin_credential (
 create index idx_plugin_credential_refresh_due
     on plugin_credential (next_refresh_at);
 
-comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
+comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除';
 comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
 comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
@@ -1984,220 +1979,7 @@ comment on index idx_local_turn_execution_start_entry is '删除历史 Entry 时
 comment on index idx_local_turn_execution_end_entry is '删除历史 Entry 时检查 Local 回合终点节点的外键引用';
 comment on index idx_local_turn_execution_last_step_entry is '删除历史 Entry 时检查 Local 最近步骤节点的外键引用';
 
--- 5. Product tables: Canvas and ChatSpace
-
-create table canvas_document (
-    id          uuid            primary key,
-    title       varchar(256)    not null check (btrim(title) <> ''),
-    version     bigint          not null default 0 check (version >= 0),
-    created_at  timestamptz(3)  not null default current_timestamp,
-    updated_at  timestamptz(3)  not null default current_timestamp
-);
-
-comment on table canvas_document is 'Canvas 聚合头：version 是单调递增的同步位置，旧 ACK 不覆盖新输入；标题规范化由应用负责，DB 只拒绝空白标题';
-comment on column canvas_document.id is 'Canvas 全局唯一 UUID（服务端生成）';
-comment on column canvas_document.title is '画布标题（非空白，最多 256 字符）';
-comment on column canvas_document.version is 'graph 同步位置：发生实际变更的命令批或 Function Run 状态前进时恰好 +1；无变化的命令批不推进';
-comment on column canvas_document.created_at is '创建时间（毫秒精度）';
-comment on column canvas_document.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-
-create table canvas_group (
-    id          uuid              primary key,
-    canvas_id   uuid              not null references canvas_document (id) on delete restrict,
-    title       varchar(256)      not null check (btrim(title) <> ''),
-    x           double precision  not null,
-    y           double precision  not null,
-    width       double precision  not null,
-    height      double precision  not null,
-    created_at  timestamptz(3)    not null default current_timestamp,
-    updated_at  timestamptz(3)    not null default current_timestamp,
-    unique (canvas_id, id),
-    constraint ck_canvas_group_geometry check (
-        x not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
-        and y not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
-        and width > 0 and width < 'Infinity'::float8
-        and height > 0 and height < 'Infinity'::float8
-    )
-);
-
-comment on table canvas_group is '不嵌套、使用 world 坐标的 Canvas group；(canvas_id, id) 同时是节点同 Canvas 复合引用的目标';
-comment on column canvas_group.id is 'Group 全局唯一 UUID（客户端生成）';
-comment on column canvas_group.canvas_id is '所属 Canvas（RESTRICT）';
-comment on column canvas_group.title is '规范化标题（非空白，<= 256 字符）';
-comment on column canvas_group.x is 'world 坐标 x（有限数）';
-comment on column canvas_group.y is 'world 坐标 y（有限数）';
-comment on column canvas_group.width is '正宽度（有限数）';
-comment on column canvas_group.height is '正高度（有限数）';
-comment on column canvas_group.created_at is '创建时间（毫秒精度）';
-comment on column canvas_group.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-
-create table canvas_node (
-    id          uuid              primary key,
-    canvas_id   uuid              not null references canvas_document (id) on delete restrict,
-    name        varchar(256)      not null check (btrim(name) <> '' and name = btrim(name)),
-    -- Compatibility-folded uniqueness key. btrim runs after normalize so that
-    -- NBSP and other compatibility whitespace cannot smuggle a duplicate or an
-    -- all-whitespace name; control characters stay an application concern.
-    name_key    text              generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    x           double precision  not null,
-    y           double precision  not null,
-    width       double precision  not null,
-    height      double precision  not null,
-    group_id    uuid,
-    "function"  jsonb,
-    created_at  timestamptz(3)    not null default current_timestamp,
-    updated_at  timestamptz(3)    not null default current_timestamp,
-    constraint uk_canvas_node_canvas_id unique (canvas_id, id),
-    constraint uk_canvas_node_canvas_name_key unique (canvas_id, name_key),
-    constraint fk_canvas_node_group foreign key (canvas_id, group_id)
-        references canvas_group (canvas_id, id) on delete restrict,
-    constraint ck_canvas_node_name_key check (name_key <> ''),
-    constraint ck_canvas_node_geometry check (
-        x not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
-        and y not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
-        and width > 0 and width < 'Infinity'::float8
-        and height > 0 and height < 'Infinity'::float8
-    ),
-    -- Base shape {name,args}; strict plugin schemas and resource-reference
-    -- validation are application responsibilities.
-    constraint ck_canvas_node_function check (
-        "function" is null
-        or (
-            jsonb_typeof("function") = 'object'
-            and coalesce(jsonb_typeof("function" -> 'name'), '') = 'string'
-            and coalesce(btrim("function" ->> 'name'), '') <> ''
-            and coalesce(jsonb_typeof("function" -> 'args'), '') = 'object'
-        )
-    )
-);
-
-create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where group_id is not null;
-
-comment on table canvas_node is 'Canvas 唯一的节点形态：普通资源节点或可携带资源输出的 Function 节点；name_key 规范化折叠空白与大小写后同 Canvas 唯一';
-comment on column canvas_node.id is 'Node 全局唯一 UUID（客户端生成）';
-comment on column canvas_node.canvas_id is '所属 Canvas（RESTRICT）';
-comment on column canvas_node.name is '展示名（非空白且无环绕空白；控制字符由应用校验）';
-comment on column canvas_node.name_key is '唯一性键：lower(btrim(normalize(name, NFKC)))';
-comment on column canvas_node.x is 'world 坐标 x（有限数）';
-comment on column canvas_node.y is 'world 坐标 y（有限数）';
-comment on column canvas_node.width is '正宽度（有限数）';
-comment on column canvas_node.height is '正高度（有限数）';
-comment on column canvas_node.group_id is '所属 Group（可空，必须与节点同 Canvas）';
-comment on column canvas_node.function is 'Function 配置 {name,args}（可空；严格插件 schema 与资源引用由应用校验）';
-comment on column canvas_node.created_at is '创建时间（毫秒精度）';
-comment on column canvas_node.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-
-create table canvas_resource (
-    id              uuid            primary key,
-    canvas_id       uuid            not null references canvas_document (id) on delete restrict,
-    owner_node_id   uuid,
-    resource_index  integer,
-    name            varchar(512)    not null check (btrim(name) <> ''),
-    blob_id         uuid,
-    text_content    text,
-    created_at      timestamptz(3)  not null default current_timestamp,
-    updated_at      timestamptz(3)  not null default current_timestamp,
-    constraint uk_canvas_resource_canvas_id unique (canvas_id, id),
-    constraint uk_canvas_resource_slot unique (canvas_id, owner_node_id, resource_index),
-    constraint fk_canvas_resource_owner foreign key (canvas_id, owner_node_id)
-        references canvas_node (canvas_id, id) on delete restrict,
-    constraint ck_canvas_resource_owner_pair check ((owner_node_id is null) = (resource_index is null)),
-    constraint ck_canvas_resource_index check (resource_index is null or resource_index >= 0),
-    constraint ck_canvas_resource_content check ((blob_id is null) <> (text_content is null)),
-    constraint fk_canvas_resource_blob foreign key (blob_id)
-        references storage_blob (id) on delete restrict
-);
-
-create index idx_canvas_resource_blob on canvas_resource (blob_id) where blob_id is not null;
-
-comment on table canvas_resource is '不可变资源行：可见资源直接属于节点（owner_node_id + resource_index）；Function 目标物化与 pinned orphan 可暂时无 owner；内容要么是全局 Storage blob 引用要么是内联文本';
-comment on column canvas_resource.id is 'Resource 全局唯一 UUID（服务端生成）';
-comment on column canvas_resource.canvas_id is '所属 Canvas（RESTRICT）';
-comment on column canvas_resource.owner_node_id is '所属节点；与 resource_index 同存同缺，无 owner 的资源只可由 Function pin 保活';
-comment on column canvas_resource.resource_index is '节点内从 0 递增的资源序号；与 owner_node_id 同存同缺';
-comment on column canvas_resource.name is '资源显示名（非空白，<= 512 字符）';
-comment on column canvas_resource.blob_id is '全局 Storage blob 引用（TEXT 资源为 null；RESTRICT，引用计数由全局存储管理）';
-comment on column canvas_resource.text_content is 'TEXT 资源的内联内容（blob 资源为 null），与 blob_id 恰好互斥';
-comment on column canvas_resource.created_at is '创建时间（毫秒精度）';
-comment on column canvas_resource.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-
-create table canvas_function_run (
-    node_id                    uuid            primary key references canvas_node (id) on delete restrict,
-    request_id                 uuid            not null,
-    space_id                   uuid            not null,
-    actor_user_id              uuid            not null references studio_user (id) on delete restrict,
-    actor_authorization_epoch  bigint          not null default 0 check (actor_authorization_epoch >= 0),
-    status                     varchar(16)     not null,
-    attempt                    integer         not null default 0 check (attempt >= 0),
-    state                      jsonb           not null check (jsonb_typeof(state) = 'object'),
-    error                      text,
-    created_at                 timestamptz(3)  not null default current_timestamp,
-    updated_at                 timestamptz(3)  not null default current_timestamp,
-    unique (node_id, request_id),
-    check (status in ('READY', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN'))
-);
-
--- Find active Canvas Run grants from their frozen space, not Canvas placement.
-create index idx_canvas_run_revocation_actor_space on canvas_function_run
-    (actor_user_id, space_id, node_id)
-    where status in ('READY', 'RUNNING', 'UNKNOWN');
-
-comment on table canvas_function_run is 'Function 节点当前/最后一次 Run：PK 为 node_id，request_id 是客户端幂等键；调度与执行租约在 durable_work（CANVAS_RUN）';
-comment on column canvas_function_run.node_id is 'Function 节点（一个节点同时至多一个 Run 行）';
-comment on column canvas_function_run.request_id is '无外键：客户端生成的 Run 请求 UUID，无独立请求表，作为幂等键';
-comment on column canvas_function_run.space_id is '无外键：空间由应用存储，启动时经空间 SPI 校验并冻结授权空间';
-comment on column canvas_function_run.actor_user_id is '运行发起账号';
-comment on column canvas_function_run.actor_authorization_epoch is '启动时冻结的账号授权代次；相同请求重放时保持原值';
-comment on column canvas_function_run.status is '生命周期：READY / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN';
-comment on column canvas_function_run.attempt is '成功 claim 次数；首次 claim 从 0 增加为 1';
-comment on column canvas_function_run.state is 'typed/versioned 冻结计划与 checkpoint（JSON object）';
-comment on column canvas_function_run.error is '公开错误信息；失败原因形状由应用维护';
-comment on column canvas_function_run.created_at is '当前 request 创建时间（毫秒精度）';
-comment on column canvas_function_run.updated_at is '最后更新时间（毫秒精度）';
-
-create table canvas_function_resource_pin (
-    canvas_id    uuid            not null,
-    node_id      uuid            not null,
-    request_id   uuid            not null,
-    role         varchar(16)     not null check (role in ('INPUT', 'OUTPUT')),
-    resource_id  uuid            not null,
-    created_at   timestamptz(3)  not null default current_timestamp,
-    primary key (canvas_id, node_id, request_id, role, resource_id),
-    constraint fk_canvas_pin_node foreign key (canvas_id, node_id)
-        references canvas_node (canvas_id, id) on delete restrict,
-    constraint fk_canvas_pin_run foreign key (node_id, request_id)
-        references canvas_function_run (node_id, request_id) on delete restrict,
-    constraint fk_canvas_pin_resource foreign key (canvas_id, resource_id)
-        references canvas_resource (canvas_id, id) on delete restrict
-);
-
-create index idx_canvas_function_pin_resource on canvas_function_resource_pin (canvas_id, resource_id);
-create index idx_canvas_function_pin_run on canvas_function_resource_pin (node_id, request_id);
-
-comment on table canvas_function_resource_pin is 'Function Run 生命周期内对资源的 pin：INPUT 为启动时冻结的引用资源，OUTPUT 为预分配的目标资源；只保护生命周期，绝不参与 blob 引用计数';
-comment on column canvas_function_resource_pin.canvas_id is '所属 Canvas';
-comment on column canvas_function_resource_pin.node_id is 'Function 节点';
-comment on column canvas_function_resource_pin.request_id is 'Run 请求 UUID';
-comment on column canvas_function_resource_pin.role is 'pin 角色：INPUT / OUTPUT';
-comment on column canvas_function_resource_pin.resource_id is '被 pin 的资源（必须已存在）';
-comment on column canvas_function_resource_pin.created_at is '创建时间（毫秒精度）';
-
-create table canvas_command_dedup (
-    canvas_id         uuid            not null references canvas_document (id) on delete restrict,
-    idempotency_key   uuid            not null,
-    request_hash      char(64)        not null check (request_hash ~ '^[0-9a-f]{64}$'),
-    accepted_version  bigint          not null,
-    created_at        timestamptz(3)  not null default current_timestamp,
-    constraint pk_canvas_command_dedup primary key (canvas_id, idempotency_key),
-    constraint ck_canvas_command_dedup_version check (accepted_version >= 0)
-);
-
-comment on table canvas_command_dedup is '命令批幂等：相同 (canvas_id, idempotency_key) 只能以相同 request_hash 精确回放一次；graph 同步位置由 canvas_document.version 负责，本表冻结首次接受位置用于精确重放';
-comment on column canvas_command_dedup.canvas_id is '所属 Canvas（RESTRICT）';
-comment on column canvas_command_dedup.idempotency_key is '客户端整批命令的幂等 UUID';
-comment on column canvas_command_dedup.request_hash is '整批命令的 SHA-256（64 位小写十六进制）';
-comment on column canvas_command_dedup.accepted_version is '首次接受时的 version 位置（非负）；重放不改变它';
-comment on column canvas_command_dedup.created_at is '创建时间（毫秒精度）';
+-- 5. Product tables: ChatSpace
 
 create table chat_space (
     id                   uuid            not null,
@@ -2329,72 +2111,59 @@ comment on column chat_space_group.position is '同级分组中从零开始的�
 comment on column chat_space_group.created_at is '创建时间';
 comment on column chat_space_group.updated_at is '更新时间';
 
-create table chat_space_item (
-    id                    uuid            generated always as (coalesce(session_id, canvas_id)) stored,
+create table chat_space_session (
+    session_id            uuid            not null,
     space_id              uuid            not null,
     group_id              uuid,
     position              integer         not null,
-    session_id            uuid,
-    canvas_id             uuid,
-    environment_id        uuid,
-    cwd                   text,
+    environment_id        uuid            not null,
+    cwd                   text            not null,
     created_by_user_id    uuid            not null,
     request_hash          char(64),
     created_tree_version  bigint,
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_item primary key (id),
-    constraint uk_chat_space_item_session unique (session_id),
-    constraint uk_chat_space_item_canvas unique (canvas_id),
-    constraint uk_chat_space_item_session_space unique (space_id, session_id),
-    constraint fk_chat_space_item_space foreign key (space_id)
+    constraint pk_chat_space_session primary key (session_id),
+    constraint uk_chat_space_session_space unique (space_id, session_id),
+    constraint fk_chat_space_session_space foreign key (space_id)
         references chat_space (id) on delete restrict,
-    constraint fk_chat_space_item_group foreign key (space_id, group_id)
+    constraint fk_chat_space_session_group foreign key (space_id, group_id)
         references chat_space_group (space_id, id) on delete restrict,
-    constraint fk_chat_space_item_session foreign key (session_id)
+    constraint fk_chat_space_session_session foreign key (session_id)
         references harness_session (id) on delete restrict,
-    constraint fk_chat_space_item_canvas foreign key (canvas_id)
-        references canvas_document (id) on delete restrict,
-    constraint fk_chat_space_item_environment foreign key (environment_id)
+    constraint fk_chat_space_session_environment foreign key (environment_id)
         references environment (id) on delete restrict,
-    constraint fk_chat_space_item_creator foreign key (created_by_user_id)
+    constraint fk_chat_space_session_creator foreign key (created_by_user_id)
         references studio_user (id) on delete restrict,
-    constraint uk_chat_space_item_position unique nulls not distinct
+    constraint uk_chat_space_session_position unique nulls not distinct
         (space_id, group_id, position) deferrable initially deferred,
-    constraint ck_chat_space_item_kind check (num_nonnulls(session_id, canvas_id) = 1),
-    constraint ck_chat_space_item_session_shape check (
-        (session_id is not null and environment_id is not null and cwd is not null
-            and btrim(cwd) <> '') or
-        (session_id is null and environment_id is null and cwd is null)
-    ),
-    constraint ck_chat_space_item_position check (position >= 0),
-    constraint ck_chat_space_item_create check (
+    constraint ck_chat_space_session_cwd check (btrim(cwd) <> ''),
+    constraint ck_chat_space_session_position check (position >= 0),
+    constraint ck_chat_space_session_create check (
         (request_hash is null and created_tree_version is null) or
         (request_hash is not null and created_tree_version is not null
             and created_tree_version > 0)
     ),
-    constraint ck_chat_space_item_request_hash check (
+    constraint ck_chat_space_session_request_hash check (
         request_hash is null or request_hash ~ '^[0-9a-f]{64}$'
     )
 );
 
-create index idx_chat_space_item_environment
-    on chat_space_item (environment_id, session_id) where environment_id is not null;
+create index idx_chat_space_session_environment
+    on chat_space_session (environment_id, session_id);
 
-comment on table chat_space_item is '空间与 Session 或 Canvas 的唯一放置边；标题保留在领域对象';
-comment on column chat_space_item.id is '领域对象 ID，与 Session 或 Canvas ID 相同';
-comment on column chat_space_item.space_id is '所属 ChatSpace';
-comment on column chat_space_item.group_id is '同一空间内的分组；为空表示根级';
-comment on column chat_space_item.position is '分组内资源序列中从零开始的顺序';
-comment on column chat_space_item.session_id is 'Session 放置 ID，与 canvas_id 互斥';
-comment on column chat_space_item.canvas_id is 'Canvas 放置 ID，与 session_id 互斥';
-comment on column chat_space_item.environment_id is 'Session 创建时绑定的环境；删除被引用的环境受限';
-comment on column chat_space_item.cwd is 'Session 创建时绑定的工作目录；路径一致性在发送事务校验';
-comment on column chat_space_item.created_by_user_id is '创建该放置的账号';
-comment on column chat_space_item.request_hash is '可选创建请求摘要，与 created_tree_version 成对保存';
-comment on column chat_space_item.created_tree_version is '创建请求首次提交后的树版本';
-comment on column chat_space_item.created_at is '创建时间';
-comment on column chat_space_item.updated_at is '更新时间';
+comment on table chat_space_session is 'Session 在空间中的唯一放置；标题保留在 Session';
+comment on column chat_space_session.session_id is '所属 Session UUID';
+comment on column chat_space_session.space_id is '所属 ChatSpace';
+comment on column chat_space_session.group_id is '同一空间内的分组；为空表示根级';
+comment on column chat_space_session.position is '分组内 Session 序列中从零开始的顺序';
+comment on column chat_space_session.environment_id is 'Session 创建时绑定的环境；删除被引用的环境受限';
+comment on column chat_space_session.cwd is 'Session 创建时绑定的工作目录；路径一致性在发送事务校验';
+comment on column chat_space_session.created_by_user_id is '创建该放置的账号';
+comment on column chat_space_session.request_hash is '可选创建请求摘要，与 created_tree_version 成对保存';
+comment on column chat_space_session.created_tree_version is '创建请求首次提交后的树版本';
+comment on column chat_space_session.created_at is '创建时间';
+comment on column chat_space_session.updated_at is '更新时间';
 
 create table chat_space_schedule (
     id              uuid            not null,
@@ -2428,7 +2197,7 @@ create table chat_space_schedule (
     constraint fk_chat_space_schedule_environment foreign key (environment_id)
         references environment (id) on delete restrict,
     constraint fk_chat_space_schedule_session_placement foreign key (space_id, session_id)
-        references chat_space_item (space_id, session_id) on delete restrict,
+        references chat_space_session (space_id, session_id) on delete restrict,
     constraint fk_chat_space_schedule_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,
     constraint ck_chat_space_schedule_title check (btrim(title) <> ''),
