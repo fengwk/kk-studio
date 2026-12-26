@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,9 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKey;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKind;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
@@ -41,12 +45,17 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import javax.sql.DataSource;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** PostgreSQL 上的已冻结调用不应跟随模型目录的后续变更。 */
 class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport {
 
+  private static final UUID SPACE = new UUID(0L, 999L);
+
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private SpaceRelations relations;
   @Autowired private DatabaseTurnResolver resolver;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -94,6 +103,10 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
             store,
             new DriverRegistry(new BuiltinAgentDriver(resolver, mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
+    // The Platform test host supplies the ChatSpace relation port, not the ChatSpace application.
+    var member = new GrantKey(GrantKind.MEMBER, SPACE, ownerUserId);
+    long epoch = jdbc.queryForObject("select nextval('studio_authorization_epoch')", Long.class);
+    when(relations.grantEpochs(Set.of(member))).thenReturn(Map.of(member, epoch));
     EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);
     ModelRequestSpec frozen =
         store.transaction(
@@ -152,6 +165,14 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     assertEquals(
         ProviderCacheControl.session(PromptCacheRetention.LONG, nextSession.toString()),
         new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
+
+    // A frozen model configuration does not confer permission to plan another call.
+    when(relations.grantEpochs(Set.of(member))).thenReturn(Map.of());
+    var denied =
+        store.transaction(tx -> resolver.resolve(nextThread, nextSession, nextPath, null, null));
+    assertEquals(
+        "Turn authorization revoked",
+        assertInstanceOf(TurnResolver.Rejected.class, denied).error().message());
   }
 
   private EntryPath admit(
@@ -176,7 +197,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
             AgentMessage.user("Cache test"),
             agent.ref(),
             null,
-            new UUID(0L, 999L),
+            SPACE,
             null),
         ignored -> {},
         AcceptancePreflight.IDENTITY);
