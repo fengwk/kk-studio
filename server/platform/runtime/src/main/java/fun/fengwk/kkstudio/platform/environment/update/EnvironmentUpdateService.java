@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateArtifact;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -28,14 +29,11 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateCommandStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
-import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -60,34 +58,30 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
 
   private static final String RESOURCE = "environment";
 
-  private final EnvironmentDaemonGateway gateway;
+  private final EnvironmentDaemonServer server;
   private final EnvironmentRegistry registry;
   private final EnvironmentRepository environmentRepository;
   private final DaemonReleaseProvider releaseProvider;
-  private final SystemSettingsSnapshot snapshot;
   private final Clock clock;
 
   public EnvironmentUpdateService(
-      EnvironmentDaemonGateway gateway,
+      EnvironmentDaemonServer server,
       EnvironmentRegistry registry,
       EnvironmentRepository environmentRepository,
       DaemonReleaseProvider releaseProvider,
-      SystemSettingsSnapshot snapshot,
       Clock clock) {
-    this.gateway = Objects.requireNonNull(gateway, "gateway");
+    this.server = Objects.requireNonNull(server, "server");
     this.registry = Objects.requireNonNull(registry, "registry");
     this.environmentRepository =
         Objects.requireNonNull(environmentRepository, "environmentRepository");
     this.releaseProvider = Objects.requireNonNull(releaseProvider, "releaseProvider");
-    this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   /** 读取本节点当前 READY 连接代际缓存；没有可用快照时返回明确的 unavailable 错误。 */
   public EnvironmentRuntimeStatusDTO runtimeStatus(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
-    return gateway
-        .server()
+    return server
         .runtimeStatus(environmentId)
         .map(EnvironmentUpdateService::toDto)
         .orElseThrow(EnvironmentUpdateService::unavailable);
@@ -141,7 +135,7 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
       throw DomainException.inUse(
           RESOURCE, "an update to " + progress.targetVersion() + " is already in progress");
     }
-    if (gateway.server().activeInvocationCount(environmentId) > 0) {
+    if (server.activeInvocationCount(environmentId) > 0) {
       throw DomainException.inUse(RESOURCE, "cannot update environment with in-flight invocations");
     }
     if (hasActiveWork(environmentId)) {
@@ -151,7 +145,7 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
 
     String operationId = UUID.randomUUID().toString();
     try {
-      gateway.server().beginUpdate(environmentId, operationId);
+      server.beginUpdate(environmentId, operationId);
     } catch (EnvironmentCapabilityBusyException error) {
       throw DomainException.inUse(
           RESOURCE, "an update is already in progress for this environment");
@@ -159,9 +153,8 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
       throw unavailable();
     }
     try {
-      gateway
-          .server()
-          .sendUpdate(environmentId, new DaemonUpdateCommand(operationId, target.targetVersion()));
+      server.sendUpdate(
+          environmentId, new DaemonUpdateCommand(operationId, target.targetVersion()));
       return startResult(
           EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED, runtimeStatusOr(environmentId, current));
     } catch (EnvironmentCapabilityBusyException error) {
@@ -176,7 +169,7 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
           RESOURCE, "the update command could not be delivered with a confirmed outcome");
     } finally {
       // Daemon 持有最终本机互斥；Server 的准入只覆盖命令下发的瞬时窗口。
-      gateway.server().endUpdate(environmentId, operationId);
+      server.endUpdate(environmentId, operationId);
     }
   }
 
@@ -192,17 +185,15 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
   }
 
   private EnvironmentConnection requireReadyConnection(EnvironmentId environmentId) {
-    Duration timeout = Duration.ofMillis(snapshot.get().environment().heartbeatTimeoutMillis());
     return registry
         .find(environmentId)
-        .filter(candidate -> candidate.isReady(clock.instant(), timeout))
+        .filter(candidate -> candidate.isReady(clock.instant()))
         .orElseThrow(EnvironmentUpdateService::unavailable);
   }
 
   private EnvironmentRuntimeStatusDTO runtimeStatusOr(
       EnvironmentId environmentId, EnvironmentRuntimeStatusDTO fallback) {
-    return gateway
-        .server()
+    return server
         .runtimeStatus(environmentId)
         .map(EnvironmentUpdateService::toDto)
         .orElse(fallback);

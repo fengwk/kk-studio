@@ -43,13 +43,10 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateCommandStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
-import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -94,12 +91,7 @@ class EnvironmentUpdateServiceTest {
 
   private EnvironmentUpdateService newService() {
     return new EnvironmentUpdateService(
-        new EnvironmentDaemonGateway(server),
-        registry,
-        environmentRepository,
-        releaseProvider,
-        new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
-        CLOCK);
+        server, registry, environmentRepository, releaseProvider, CLOCK);
   }
 
   @Test

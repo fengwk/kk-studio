@@ -151,15 +151,11 @@ public final class DaemonConfigCodec {
   private static DaemonLocalAgentConfiguration parseLocalAgent(JsonNode node) {
     object(node, "daemonConfig.localAgent", Set.of("maxConcurrentSessions"));
     JsonNode limit = node.get("maxConcurrentSessions");
-    if (limit != null && !limit.isNull() && !limit.isIntegralNumber()) {
+    if (limit != null && !limit.isIntegralNumber()) {
       throw invalid("daemonConfig.localAgent.maxConcurrentSessions", "must be an integer");
     }
     DaemonLocalAgentConfiguration parsed = new DaemonLocalAgentConfiguration();
-    if (limit == null) {
-      parsed.setMaxConcurrentSessions(4);
-    } else if (limit.isNull()) {
-      parsed.setMaxConcurrentSessions(null);
-    } else {
+    if (limit != null) {
       try {
         parsed.setMaxConcurrentSessions(Integer.valueOf(limit.toString()));
       } catch (NumberFormatException error) {

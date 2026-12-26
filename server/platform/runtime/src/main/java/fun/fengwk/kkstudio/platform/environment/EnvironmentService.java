@@ -33,10 +33,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -51,7 +49,6 @@ public class EnvironmentService {
 
   private final EnvironmentRepository repository;
   private final EnvironmentRegistry registry;
-  private final SystemSettingsSnapshot snapshot;
   private final Clock clock;
   private final StudioNoiseKeys noiseKeys;
   private final ApplicationEventPublisher events;
@@ -59,13 +56,11 @@ public class EnvironmentService {
   public EnvironmentService(
       EnvironmentRepository repository,
       EnvironmentRegistry registry,
-      SystemSettingsSnapshot snapshot,
       Clock clock,
       StudioNoiseKeys noiseKeys,
       ApplicationEventPublisher events) {
     this.repository = repository;
     this.registry = registry;
-    this.snapshot = snapshot;
     this.clock = clock;
     this.noiseKeys = noiseKeys;
     this.events = events;
@@ -134,20 +129,16 @@ public class EnvironmentService {
 
   private EnvironmentSummaryStatus summaryStatus(EnvironmentConnection conn) {
     Instant now = clock.instant();
-    Duration heartbeatTimeout =
-        Duration.ofMillis(snapshot.get().environment().heartbeatTimeoutMillis());
-    Instant heartbeatDeadline = conn.lastSeenAt().plus(heartbeatTimeout);
-    Instant deadline =
-        conn.leaseUntil().isBefore(heartbeatDeadline) ? conn.leaseUntil() : heartbeatDeadline;
-    boolean statusValid = conn.status() != LiveEnvironmentStatus.OFFLINE && deadline.isAfter(now);
+    boolean statusValid =
+        conn.status() != LiveEnvironmentStatus.OFFLINE && conn.leaseUntil().isAfter(now);
     return new EnvironmentSummaryStatus(
         statusValid
             ? (conn.status() == LiveEnvironmentStatus.READY
                 ? EnvironmentStatus.READY
                 : EnvironmentStatus.CONNECTING)
             : EnvironmentStatus.OFFLINE,
-        conn.isReady(now, heartbeatTimeout),
-        statusValid ? deadline : null);
+        conn.isReady(now),
+        statusValid ? conn.leaseUntil() : null);
   }
 
   /** Display name for an already frozen internal Environment identity. */

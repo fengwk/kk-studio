@@ -64,11 +64,9 @@ public final class DaemonConfigProtocolMapper {
     }
     capabilityConfigs.put("lsp", lspBuilder.build().toByteString());
 
-    LocalAgentConfiguration.Builder localAgentBuilder = LocalAgentConfiguration.newBuilder();
-    DaemonLocalAgentConfiguration localAgent = config.getLocalAgent();
-    if (localAgent != null) {
-      localAgentBuilder.setMaxConcurrentSessions(localAgent.getMaxConcurrentSessions());
-    }
+    LocalAgentConfiguration.Builder localAgentBuilder =
+        LocalAgentConfiguration.newBuilder()
+            .setMaxConcurrentSessions(config.getLocalAgent().getMaxConcurrentSessions());
     capabilityConfigs.put("local-agent", localAgentBuilder.build().toByteString());
 
     McpConfiguration.Builder mcpBuilder = McpConfiguration.newBuilder();

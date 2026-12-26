@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.environment.registry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -65,10 +64,8 @@ public record EnvironmentConnection(
     leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil");
   }
 
-  public boolean isReady(Instant now, Duration heartbeatTimeout) {
+  public boolean isReady(Instant now) {
     Instant current = now != null ? now : Instant.now();
-    return status == LiveEnvironmentStatus.READY
-        && leaseUntil.isAfter(current)
-        && (heartbeatTimeout == null || lastSeenAt.isAfter(current.minus(heartbeatTimeout)));
+    return status == LiveEnvironmentStatus.READY && leaseUntil.isAfter(current);
   }
 }

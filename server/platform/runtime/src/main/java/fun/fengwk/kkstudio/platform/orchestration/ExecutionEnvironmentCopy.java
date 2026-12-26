@@ -108,8 +108,8 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (host == null
         || reader == null
         || writer == null
-        || !reader.isReady(clock.instant(), null)
-        || !writer.isReady(clock.instant(), null)) {
+        || !reader.isReady(clock.instant())
+        || !writer.isReady(clock.instant())) {
       return ExecutionOperations.unavailable();
     }
     String src = args.get(4);

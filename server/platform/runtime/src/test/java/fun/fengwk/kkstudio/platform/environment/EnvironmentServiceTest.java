@@ -44,8 +44,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -83,8 +81,6 @@ class EnvironmentServiceTest {
   void createLeavesNoAcceptedHostMetadata() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     when(repo.create(any())).thenReturn(true);
     when(repo.findOwned(eq(OWNER_ID), any(), eq(false)))
@@ -107,7 +103,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -131,8 +126,6 @@ class EnvironmentServiceTest {
   void createPropagatesEnvironmentInsertFailure() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     when(repo.create(any())).thenReturn(false);
 
@@ -140,7 +133,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -155,8 +147,6 @@ class EnvironmentServiceTest {
   void getAndListNeverExposeRegistrationToken() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -196,7 +186,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -270,8 +259,6 @@ class EnvironmentServiceTest {
   void neverConnectedEnvironmentHasNoHostMetadata() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -289,7 +276,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -315,8 +301,6 @@ class EnvironmentServiceTest {
   void connectingConnectionStillProjectsRetainedHostMetadata() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -353,7 +337,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -374,8 +357,6 @@ class EnvironmentServiceTest {
   void deleteRejectsOnlineEnvironmentAndDelegatesOfflineDelete() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
     ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
 
     Environment env = environment("token", 0L);
@@ -401,8 +382,7 @@ class EnvironmentServiceTest {
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(active));
 
     EnvironmentService service =
-        new EnvironmentService(
-            repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class), events);
+        new EnvironmentService(repo, registry, CLOCK, mock(StudioNoiseKeys.class), events);
 
     DomainException online =
         assertThrows(
@@ -429,8 +409,6 @@ class EnvironmentServiceTest {
   void cardExposesCurrentStatusOnlyWhileEventsRetainHistory() throws Exception {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -457,7 +435,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -480,8 +457,6 @@ class EnvironmentServiceTest {
   void ownerEnvironmentCardProjectsCapabilityConfigurationProblems() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -512,7 +487,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -533,8 +507,6 @@ class EnvironmentServiceTest {
   void listEventsReturnsChronologicalWindow() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -562,7 +534,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -591,7 +562,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repository,
             mock(EnvironmentRegistry.class),
-            mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -629,13 +599,10 @@ class EnvironmentServiceTest {
   @Test
   void createValidatesRequestAndMapsDuplicateConstraints() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
     EnvironmentService service =
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -662,7 +629,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
-            mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -679,7 +645,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -697,8 +662,6 @@ class EnvironmentServiceTest {
   void expiredConnectionReadsAsOfflineWithoutUsableCapabilities() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
     when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment("token", 0L));
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
@@ -725,7 +688,6 @@ class EnvironmentServiceTest {
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
@@ -740,41 +702,36 @@ class EnvironmentServiceTest {
         EnvironmentSummaryStatus.offline(), service.summaryStatus(EnvironmentId.of(ENV_ID)));
   }
 
-  /** 测试意图：statusExpiresAt 是租约与心跳窗口两个上界中更早者；未过期的 CONNECTING 同样给出截止时间。 */
+  /** 测试意图：statusExpiresAt 取租约截止时间 leaseUntil；未过期的 CONNECTING 同样给出租约截止时间。 */
   @Test
-  void statusExpiresAtFollowsTheEarlierOfLeaseAndHeartbeatWindow() {
+  void statusExpiresAtFollowsLeaseUntil() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
     when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment("token", 0L));
 
     EnvironmentService service =
         new EnvironmentService(
             repo,
             registry,
-            snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class));
 
-    // 心跳窗口（默认 60s）先到：截止时间取 lastSeen + heartbeatTimeout，而不是更晚的租约。
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(connectionAt(LiveEnvironmentStatus.READY, NOW, NOW.plusSeconds(300))));
-    EnvironmentDTO heartbeatBound = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
-    assertEquals(EnvironmentStatus.READY, heartbeatBound.getStatus());
-    assertEquals(NOW.plusSeconds(60), heartbeatBound.getStatusExpiresAt());
+    EnvironmentDTO ready = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    assertEquals(EnvironmentStatus.READY, ready.getStatus());
+    assertEquals(NOW.plusSeconds(300), ready.getStatusExpiresAt());
     assertEquals(
-        new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, NOW.plusSeconds(60)),
+        new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, NOW.plusSeconds(300)),
         service.summaryStatus(EnvironmentId.of(ENV_ID)));
 
-    // 租约先到：截止时间取 leaseUntil。
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(connectionAt(LiveEnvironmentStatus.READY, NOW, NOW.plusSeconds(10))));
-    EnvironmentDTO leaseBound = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
-    assertEquals(NOW.plusSeconds(10), leaseBound.getStatusExpiresAt());
+    EnvironmentDTO shortLease = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    assertEquals(NOW.plusSeconds(10), shortLease.getStatusExpiresAt());
 
     // 未过期的 CONNECTING 也必须给出截止时间：否则一个永远不 READY 的连接会让浏览器无限期保留旧状态。
     when(registry.find(EnvironmentId.of(ENV_ID)))
@@ -786,6 +743,35 @@ class EnvironmentServiceTest {
     assertEquals(
         new EnvironmentSummaryStatus(EnvironmentStatus.CONNECTING, false, NOW.plusSeconds(30)),
         service.summaryStatus(EnvironmentId.of(ENV_ID)));
+  }
+
+  /** 测试意图：状态只看 leaseUntil；心跳超时调小后 lastSeenAt 早于新窗口但租约未过期的 READY 连接仍为 READY。 */
+  @Test
+  void summaryStatusUsesLeaseUntilWhenLastSeenIsOlderThanCurrentHeartbeatTimeout() {
+    EnvironmentRepository repo = mock(EnvironmentRepository.class);
+    EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment("token", 0L));
+    Instant leaseUntil = NOW.plusSeconds(300);
+    when(registry.find(EnvironmentId.of(ENV_ID)))
+        .thenReturn(
+            Optional.of(
+                connectionAt(LiveEnvironmentStatus.READY, NOW.minusSeconds(120), leaseUntil)));
+
+    EnvironmentService service =
+        new EnvironmentService(
+            repo,
+            registry,
+            CLOCK,
+            mock(StudioNoiseKeys.class),
+            mock(ApplicationEventPublisher.class));
+
+    assertEquals(
+        new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, leaseUntil),
+        service.summaryStatus(EnvironmentId.of(ENV_ID)));
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    assertEquals(EnvironmentStatus.READY, card.getStatus());
+    assertTrue(card.isReady());
+    assertEquals(leaseUntil, card.getStatusExpiresAt());
   }
 
   private static String h(String token) {

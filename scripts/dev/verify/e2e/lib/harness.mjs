@@ -379,7 +379,7 @@ export async function snapshotEntries(ctx, threadId) {
 /**
  * 只读 Environment 注册表；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记。
  *
- * {@code statusExpiresAt} 是当前状态的只读时间投影（有效连接取 min(lease, lastSeen+heartbeat)）：
+ * {@code statusExpiresAt} 是当前状态的只读时间投影（有效连接取 leaseUntil）：
  * 无连接或失效时显式为 null，只提示浏览器按权威数据回读一次，不是固定轮询。
  */
 export async function listEnvironments(ctx) {

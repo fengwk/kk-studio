@@ -146,7 +146,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
             DEV.value()));
     assertEquals(LiveEnvironmentStatus.CONNECTING, env.status());
     assertNull(env.readyMetadata());
-    assertFalse(env.isReady(Instant.now(), LEASE_DURATION));
+    assertFalse(env.isReady(Instant.now()));
   }
 
   /** 测试意图：验证其他节点在活跃租约期内抢占返回 RetryLater，且现有路由不被改变。 */
@@ -309,7 +309,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(LiveEnvironmentStatus.READY, ready.status());
     assertNotNull(ready.readyMetadata());
     assertNull(ready.enabledCapabilities());
-    assertTrue(ready.isReady(Instant.now(), LEASE_DURATION));
+    assertTrue(ready.isReady(Instant.now()));
     assertTrue(registry1.updateNegotiatedCapabilities(DEV, token1, Set.of()));
     assertEquals(List.of(), registry1.find(DEV).orElseThrow().enabledCapabilities());
     assertTrue(registry1.clearNegotiatedCapabilities(DEV, token1));

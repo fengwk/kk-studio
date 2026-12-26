@@ -100,7 +100,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     }
     var metadata = registry.find(EnvironmentId.of(target)).orElse(null);
     var host = grants.readyDaemon(target);
-    if (host == null || metadata == null || !metadata.isReady(clock.instant(), null)) {
+    if (host == null || metadata == null || !metadata.isReady(clock.instant())) {
       return ExecutionOperations.unavailable();
     }
     try {

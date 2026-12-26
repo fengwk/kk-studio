@@ -24,8 +24,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -150,12 +148,9 @@ class EnvironmentUpdateServiceTest {
   }
 
   private static EnvironmentService service(EnvironmentRepository repo) {
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
     return new EnvironmentService(
         repo,
         mock(EnvironmentRegistry.class),
-        snapshot,
         CLOCK,
         mock(StudioNoiseKeys.class),
         mock(ApplicationEventPublisher.class));

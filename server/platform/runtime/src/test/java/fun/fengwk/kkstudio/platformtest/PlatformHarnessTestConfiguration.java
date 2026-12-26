@@ -23,7 +23,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
  * Platform 测试宿主的能力目录与 Harness 装配基座。
  *
  * <p>生产 {@link EnvironmentSessionListener} 由 web 组合根（dispatcher wake）提供；platform 不是组合根，测试上下文用 no-op
- * 桥接满足 {@code EnvironmentDaemonGateway} 的构造依赖。
+ * 桥接满足 {@code EnvironmentDaemonServer} 的会话监听器构造依赖。
  *
  * <p>Harness 目录由测试宿主冻结已注册贡献，生产目录仍只由 web 组合根提供。
  */

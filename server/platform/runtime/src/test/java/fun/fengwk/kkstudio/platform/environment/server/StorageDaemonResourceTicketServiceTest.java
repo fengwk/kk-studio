@@ -1,14 +1,23 @@
 package fun.fengwk.kkstudio.platform.environment.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -163,6 +172,114 @@ class StorageDaemonResourceTicketServiceTest {
                 new TransferRequest(UUID.randomUUID(), "image/png", "result.png", 123L, SHA256)));
 
     assertEquals("resource upload is unavailable", failed.message());
+  }
+
+  /** 测试意图：失败票据与 release 异常写出去敏 WARN；commit 的 STORAGE_VERIFICATION 重试不写警告。 */
+  @Test
+  void ticketFailuresLogOperationIdAndExceptionTypeWithoutSecrets() {
+    StorageUploadService uploads = mock(StorageUploadService.class);
+    UUID uploadId = UUID.randomUUID();
+    UUID transferId = UUID.randomUUID();
+    when(uploads.reserveStaged(any()))
+        .thenThrow(new IllegalStateException("secret-presigned-token"));
+    when(uploads.renewStaged(uploadId))
+        .thenThrow(new IllegalArgumentException("private-renew-secret"));
+    when(uploads.complete(uploadId))
+        .thenThrow(new IllegalStateException("private-commit-secret"))
+        .thenThrow(DomainException.conflict("OTHER_CONFLICT", "private-domain-secret"))
+        .thenThrow(DomainException.conflict("STORAGE_VERIFICATION", "private-verify-secret"));
+    doThrow(new UnsupportedOperationException("private-release-secret"))
+        .when(uploads)
+        .delete(uploadId);
+
+    Logger logger = (Logger) LoggerFactory.getLogger(StorageDaemonResourceTicketService.class);
+    ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      StorageDaemonResourceTicketService service = newService(uploads);
+
+      Ticket.Failed reserveFailure =
+          assertInstanceOf(
+              Ticket.Failed.class,
+              service.reserve(
+                  ENVIRONMENT_ID,
+                  INVOCATION_ID,
+                  new TransferRequest(transferId, "image/png", "result.png", 123L, SHA256)));
+      assertEquals("resource upload is unavailable", reserveFailure.message());
+      assertEquals(1, logs.list.size());
+      assertWarn(
+          logs.list.get(0),
+          "reserve",
+          transferId.toString(),
+          "IllegalStateException",
+          "secret-presigned-token");
+
+      Ticket.Failed renewFailure =
+          assertInstanceOf(
+              Ticket.Failed.class, service.renew(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
+      assertEquals("resource upload is unavailable", renewFailure.message());
+      assertEquals(2, logs.list.size());
+      assertWarn(
+          logs.list.get(1),
+          "renew",
+          uploadId.toString(),
+          "IllegalArgumentException",
+          "private-renew-secret");
+
+      Ticket.Failed commitFailure =
+          assertInstanceOf(
+              Ticket.Failed.class, service.commit(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
+      assertEquals("resource upload is unavailable", commitFailure.message());
+      assertEquals(3, logs.list.size());
+      assertWarn(
+          logs.list.get(2),
+          "commit",
+          uploadId.toString(),
+          "IllegalStateException",
+          "private-commit-secret");
+
+      Ticket.Failed domainFailure =
+          assertInstanceOf(
+              Ticket.Failed.class, service.commit(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
+      assertEquals("resource upload is unavailable", domainFailure.message());
+      assertEquals(4, logs.list.size());
+      assertWarn(
+          logs.list.get(3),
+          "commit",
+          uploadId.toString(),
+          "DomainException",
+          "private-domain-secret");
+
+      Ticket.Failed retryable =
+          assertInstanceOf(
+              Ticket.Failed.class, service.commit(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
+      assertEquals("uploaded object is not ready yet", retryable.message());
+      assertEquals(4, logs.list.size());
+
+      service.release(ENVIRONMENT_ID, INVOCATION_ID, uploadId);
+      assertEquals(5, logs.list.size());
+      assertWarn(
+          logs.list.get(4),
+          "release",
+          uploadId.toString(),
+          "UnsupportedOperationException",
+          "private-release-secret");
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+  }
+
+  private static void assertWarn(
+      ILoggingEvent event, String operation, String id, String errorType, String secret) {
+    assertEquals(Level.WARN, event.getLevel());
+    String message = event.getFormattedMessage();
+    assertTrue(message.contains(operation), message);
+    assertTrue(message.contains(id), message);
+    assertTrue(message.contains(errorType), message);
+    assertFalse(message.contains(secret), message);
+    assertNull(event.getThrowableProxy());
   }
 
   private static StorageDaemonResourceTicketService newService(StorageUploadService uploadService) {

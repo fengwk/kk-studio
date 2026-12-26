@@ -63,7 +63,8 @@ class DaemonConfigProtocolMapperTest {
                 + "\"url\":\"https://mcp.example/api\"}}}");
     Map<String, ByteString> current = DaemonConfigProtocolMapper.toCapabilityConfigs(configured);
     Map<String, ByteString> cleared =
-        DaemonConfigProtocolMapper.toCapabilityConfigs(new DaemonConfigDTO());
+        DaemonConfigProtocolMapper.toCapabilityConfigs(
+            DaemonConfigCodec.validate(new DaemonConfigDTO()));
 
     assertEquals(Set.of("lsp", "local-agent", "mcp"), cleared.keySet());
     assertEquals(current.keySet(), cleared.keySet());
@@ -72,7 +73,8 @@ class DaemonConfigProtocolMapperTest {
     assertNotEquals(current.get("mcp"), cleared.get("mcp"));
     assertEquals(LspConfiguration.getDefaultInstance().toByteString(), cleared.get("lsp"));
     assertEquals(
-        LocalAgentConfiguration.getDefaultInstance().toByteString(), cleared.get("local-agent"));
+        LocalAgentConfiguration.newBuilder().setMaxConcurrentSessions(4).build().toByteString(),
+        cleared.get("local-agent"));
     assertEquals(McpConfiguration.getDefaultInstance().toByteString(), cleared.get("mcp"));
   }
 
@@ -103,6 +105,7 @@ class DaemonConfigProtocolMapperTest {
     disabledMcp.setEnabled(false);
     DaemonConfigDTO config = new DaemonConfigDTO();
     config.setLsp(lsp);
+    config.setLocalAgent(new DaemonLocalAgentConfiguration());
     config.setMcpServers(Map.of("search", stdio, "disabled", disabledMcp));
 
     Map<String, ByteString> capabilityConfigs =

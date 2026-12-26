@@ -48,7 +48,6 @@ const webBuiltinImportAllowlist = new Map([
 ])
 
 const webForbiddenImportPrefixes = [
-  'fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway',
   'fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection',
   'fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry',
 ]
@@ -159,7 +158,7 @@ export function checkWebArchitecture(context) {
   }
 }
 
-/** platform 不是组合根，且全仓不接受 LangChain4j；环境网关只实现能力传输。 */
+/** platform 不是组合根，且全仓不接受 LangChain4j。 */
 export function checkPlatformCompositionBoundary(context) {
   const platformMain = path.join(context.root, 'server/platform/runtime/src/main/java')
   for (const filePath of walkFiles(platformMain).filter((file) => file.endsWith('.java'))) {
@@ -173,19 +172,6 @@ export function checkPlatformCompositionBoundary(context) {
         if (text.includes(token)) {
           context.addError(`${relativePath}:${line}: platform must not discover plugins dynamically (${token})`)
         }
-      }
-    }
-  }
-
-  const environmentGateway =
-    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/gateway/EnvironmentDaemonGateway.java'
-  if (!existsSync(path.join(context.root, environmentGateway))) {
-    context.addError(`missing environment gateway: ${environmentGateway}`)
-  } else {
-    const source = context.read(environmentGateway)
-    for (const token of ['fun.fengwk.kkstudio.harness.tool.', 'RemoteTool']) {
-      if (source.includes(token)) {
-        context.addError(`${environmentGateway}: environment gateway must use capability terminology, found ${token}`)
       }
     }
   }

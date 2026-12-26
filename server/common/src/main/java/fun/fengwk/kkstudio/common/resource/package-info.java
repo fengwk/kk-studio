@@ -2,7 +2,7 @@
  * 规范 Resource URI 引用及其格式校验器。
  *
  * <p>{@link fun.fengwk.kkstudio.common.resource.ResourceRef} 提供不可变规范 Resource URI 引用， 仅允许 {@code
- * data}、{@code file}、{@code s3}、{@code https}、{@code http} 五类 scheme， 并在构造时由 {@link
+ * data}、{@code blob-upload}、{@code resource}、{@code http}、{@code https} 五类 scheme， 并在构造时由 {@link
  * fun.fengwk.kkstudio.common.resource.ResourceUriValidator} 校验 URI 规范性、 UTF-8 字节上限、data 解码载荷上限及
  * Unicode 代理项。
  *

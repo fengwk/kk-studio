@@ -34,8 +34,9 @@ import java.util.function.Supplier;
  *
  * <p>以 canonical {@link EnvironmentId} 为键。握手准入通过单条 PostgreSQL upsert
  * 校验注册凭据与路由代次后原子抢占租约：只有快照仍匹配且路由不存在、已过期或记录的归属账号授权代次与当前代次不一致时才写入，仍有效的路由返回 {@link
- * LeaseBindResult.RetryLater}。核心在连接关闭时明确释放租约；直接调用 disconnect 时仍可保留指定的宽限期。准入事务与连接行映射由同包 {@link
- * EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows} 承担，本类只保留围栏写的锁序与通知时机。
+ * LeaseBindResult.RetryLater}。核心在连接关闭时通过 release 截断租约使其立即可被抢占；未显式释放的路由在 lease_until
+ * 到期后失效。准入事务与连接行映射由同包 {@link EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows}
+ * 承担，本类只保留围栏写的锁序与通知时机。
  *
  * <p>READY、HEARTBEAT 与断开连接均以 {@code (environment_id, cluster_node_id, lease_token)} 为围栏更新，
  * 保证只有当前持有该路由租约的本地连接能推进状态；所有围栏更新在租约失效时返回 false（fail-closed）。

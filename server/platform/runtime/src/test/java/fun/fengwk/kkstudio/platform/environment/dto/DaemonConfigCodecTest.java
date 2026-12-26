@@ -596,6 +596,9 @@ class DaemonConfigCodecTest {
   @Test
   void acceptsLocalAgentConcurrencyAtProtocolBounds() {
     assertEquals(
+        4,
+        DaemonConfigCodec.read("{\"localAgent\":{}}").getLocalAgent().getMaxConcurrentSessions());
+    assertEquals(
         1,
         DaemonConfigCodec.read("{\"localAgent\":{\"maxConcurrentSessions\":1}}")
             .getLocalAgent()
@@ -618,6 +621,7 @@ class DaemonConfigCodecTest {
   @ValueSource(
       strings = {
         "{\"builtinAgentsMdPaths\":[\"relative.md\"]}",
+        "{\"localAgent\":{\"maxConcurrentSessions\":null}}",
         "{\"localAgent\":{\"maxConcurrentSessions\":0}}",
         "{\"localAgent\":{\"maxConcurrentSessions\":129}}",
         "{\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",

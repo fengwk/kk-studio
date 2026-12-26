@@ -526,7 +526,6 @@
   "fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentRuntimeRoutingServiceTest": 0.202,
   "fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodecTest": 1.031,
   "fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDtoContractTest": 0.021,
-  "fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGatewayTest": 0.002,
   "fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistryFailureTest": 0.028,
   "fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistryTest": 13.43,
   "fun.fengwk.kkstudio.platform.environment.registry.EnvironmentStateCodecTest": 0.006,

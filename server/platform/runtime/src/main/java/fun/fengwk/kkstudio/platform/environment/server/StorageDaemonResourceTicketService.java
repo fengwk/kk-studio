@@ -55,6 +55,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
     try {
       return toTicket(uploadService.reserveStaged(reserve));
     } catch (RuntimeException error) {
+      logFailure("reserve", request.transferId(), error);
       return failed();
     }
   }
@@ -67,6 +68,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
     try {
       return toTicket(uploadService.renewStaged(uploadId));
     } catch (RuntimeException error) {
+      logFailure("renew", uploadId, error);
       return failed();
     }
   }
@@ -82,14 +84,14 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
         throw new IllegalStateException("complete must return READY for the requested upload");
       }
       return ticket;
-    } catch (DomainException error) {
-      if (error.code() == DomainErrorCode.CONFLICT
-          && "STORAGE_VERIFICATION".equals(error.reason())) {
-        // 对象尚未就绪或校验失败是可重试事实，不回显服务端细节。
+    } catch (RuntimeException error) {
+      if (error instanceof DomainException domain
+          && domain.code() == DomainErrorCode.CONFLICT
+          && "STORAGE_VERIFICATION".equals(domain.reason())) {
+        // 对象尚未就绪是可重试事实，不回显服务端细节，也不写警告。
         return new Ticket.Failed("uploaded object is not ready yet");
       }
-      return failed();
-    } catch (RuntimeException error) {
+      logFailure("commit", uploadId, error);
       return failed();
     }
   }
@@ -109,8 +111,17 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
       }
       // 已被消费或已被后台回收：释放本就幂等。
     } catch (RuntimeException error) {
-      log.warn("cannot release daemon resource upload {}", uploadId);
+      logFailure("release", uploadId, error);
     }
+  }
+
+  /** 只记异常类型：异常消息可能含预签名地址。 */
+  private static void logFailure(String operation, UUID id, RuntimeException error) {
+    log.warn(
+        "daemon resource ticket {} failed id={} errorType={}",
+        operation,
+        id,
+        error.getClass().getSimpleName());
   }
 
   /** 稳定且非空的展示名：Daemon 声明优先，否则按传输 id 派生。 */
