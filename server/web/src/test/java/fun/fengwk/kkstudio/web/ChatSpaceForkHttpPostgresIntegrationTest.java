@@ -114,14 +114,14 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_item where space_id = ? and session_id = ?",
+            "select count(*) from chat_space_session where space_id = ? and session_id = ?",
             Integer.class,
             targetSpace,
             forkSession));
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_item where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id is null and position = 0",
+            "select count(*) from chat_space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id is null and position = 0",
             Integer.class,
             targetSpace,
             targetEnvironment,
@@ -203,7 +203,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_item where space_id = ? and group_id = ? and session_id = ? and position = 0",
+            "select count(*) from chat_space_session where space_id = ? and group_id = ? and session_id = ? and position = 0",
             Integer.class,
             targetSpace,
             targetGroup,
@@ -219,7 +219,9 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         2,
         jdbc.queryForObject(
-            "select count(*) from chat_space_item where space_id = ?", Integer.class, targetSpace));
+            "select count(*) from chat_space_session where space_id = ?",
+            Integer.class,
+            targetSpace));
     assertEquals(
         3,
         jdbc.queryForObject(
@@ -237,7 +239,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
     jdbc.update(
-        "insert into chat_space_item(space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id) values (?, null, 0, ?, ?, '/source/workspace', ?)",
+        "insert into chat_space_session(space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id) values (?, null, 0, ?, ?, '/source/workspace', ?)",
         sourceSpace,
         session,
         sourceEnvironment,

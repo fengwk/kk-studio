@@ -2175,7 +2175,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             ignored ->
                 jdbc.update(
                     """
-                    insert into chat_space_item (
+                    insert into chat_space_session (
                         space_id, session_id, position, environment_id, cwd, created_by_user_id)
                     values (?, ?, ?, ?, '/workspace', ?)
                     """,

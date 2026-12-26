@@ -1628,7 +1628,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           return null;
         });
     jdbc.update(
-        "insert into chat_space_item (space_id, session_id, position, environment_id, cwd, created_by_user_id) values (?, ?, 0, ?, ?, ?)",
+        "insert into chat_space_session (space_id, session_id, position, environment_id, cwd, created_by_user_id) values (?, ?, 0, ?, ?, ?)",
         space,
         sessionId,
         environment,

@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
@@ -66,7 +65,7 @@ class HarnessResourceControllerTest {
     contentService = Mockito.mock(StorageBlobContentService.class);
     blobManager = Mockito.mock(StorageBlobManager.class);
     chatSpaceAccess = Mockito.mock(SpaceAccess.class);
-    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID))
+    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), SESSION_ID))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     SessionBlobAccess sessionBlobAccess =
         new SessionBlobAccess(chatSpaceAccess, refManager, blobRepository);
@@ -84,8 +83,7 @@ class HarnessResourceControllerTest {
 
     assertEquals(original, controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
     assertEquals(preview, controller.previewUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    verify(chatSpaceAccess, Mockito.times(2))
-        .visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
+    verify(chatSpaceAccess, Mockito.times(2)).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
     verify(refManager, Mockito.times(2)).contains(SESSION_ID, RESOURCE_ID);
     verify(blobRepository, Mockito.times(2)).getById(RESOURCE_ID);
   }
@@ -95,7 +93,7 @@ class HarnessResourceControllerTest {
     when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(false);
     assertThrows(
         DomainException.class, () -> controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
+    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -158,14 +156,10 @@ class HarnessResourceControllerTest {
     assertEquals("resource bytes", output.toString(StandardCharsets.UTF_8));
 
     InOrder order = inOrder(chatSpaceAccess, refManager, blobRepository);
-    order
-        .verify(chatSpaceAccess)
-        .visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
+    order.verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
     order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
     order.verify(blobRepository).getById(RESOURCE_ID);
-    order
-        .verify(chatSpaceAccess)
-        .visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
+    order.verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
     order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
     order.verify(blobRepository).getById(RESOURCE_ID);
     verify(contentService).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());

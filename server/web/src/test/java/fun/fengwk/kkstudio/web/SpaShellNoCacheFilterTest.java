@@ -18,7 +18,7 @@ class SpaShellNoCacheFilterTest {
   private final SpaShellNoCacheFilter filter = new SpaShellNoCacheFilter();
 
   @ParameterizedTest
-  @ValueSource(strings = {"/", "/index.html", "/chats/123", "/canvas", "/workspace/threads/abc"})
+  @ValueSource(strings = {"/", "/index.html", "/chats/123", "/settings", "/workspace/threads/abc"})
   void marksTheSpaShellBeforeDownstreamProcessing(String path) throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
     MockHttpServletResponse response = new MockHttpServletResponse();
@@ -41,7 +41,7 @@ class SpaShellNoCacheFilterTest {
 
   @Test
   void matchesInsideAServletContextWithoutDependingOnServletPath() throws Exception {
-    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/studio/canvas");
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/studio/settings");
     request.setContextPath("/studio");
     MockHttpServletResponse response = new MockHttpServletResponse();
     filter.doFilter(request, response, (req, res) -> {});

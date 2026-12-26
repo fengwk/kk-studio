@@ -287,7 +287,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         cwd.toAbsolutePath().toString(),
         jdbc.queryForObject(
-            "select cwd from chat_space_item where session_id=?", String.class, sessionId));
+            "select cwd from chat_space_session where session_id=?", String.class, sessionId));
 
     String threadPath = "/api/harness/threads/" + threadId;
     JsonNode thread = send(secondClient, request(secondOrigin, threadPath).GET(), 200);
@@ -364,7 +364,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         cwd.toString(),
         jdbc.queryForObject(
-            "select cwd from chat_space_item where session_id=?",
+            "select cwd from chat_space_session where session_id=?",
             String.class,
             UUID.fromString(fork.required("sessionId").asString())));
     assertEquals(

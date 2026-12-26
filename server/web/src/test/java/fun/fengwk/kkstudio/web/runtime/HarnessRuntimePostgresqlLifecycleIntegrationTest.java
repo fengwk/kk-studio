@@ -86,10 +86,6 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   private SmartLifecycle harnessRuntimeLifecycle;
 
   @Autowired
-  @Qualifier("canvasFunctionDispatcherLifecycle")
-  private SmartLifecycle canvasFunctionLifecycle;
-
-  @Autowired
   @Qualifier("chatSpaceScheduleLifecycle")
   private SmartLifecycle scheduleLifecycle;
 
@@ -114,7 +110,6 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   @Order(1)
   void runtimeStopsAfterApplicationTasksAndBeforeClusterServices() {
     int runtime = harnessRuntimeLifecycle.getPhase();
-    assertTrue(canvasFunctionLifecycle.getPhase() > runtime);
     assertTrue(scheduleLifecycle.getPhase() > runtime);
     assertTrue(clusterNodeLifecycle.getPhase() < runtime);
     assertTrue(notificationBus.getPhase() < runtime);

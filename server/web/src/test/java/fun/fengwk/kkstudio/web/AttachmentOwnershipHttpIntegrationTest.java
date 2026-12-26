@@ -22,7 +22,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -203,7 +202,8 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
     getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
 
-    assertCanvasOwnership(alice, bob, aliceSpace, bobSpace);
+    signSession(alice, aliceSession, UUID.randomUUID().toString(), "download-url")
+        .andExpect(status().isNotFound());
 
     Upload disposable = complete(alice, upload(alice, "delete-me.txt"));
     deleteWithOrigin(uploadPath(disposable.id()), alice).andExpect(status().isNoContent());
@@ -317,56 +317,6 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
   }
 
-  private void assertCanvasOwnership(
-      Cookie owner, Cookie other, String ownerSpace, String otherSpace) throws Exception {
-    String canvasId = createCanvas(owner, ownerSpace, "Owner canvas");
-    String otherCanvas = createCanvas(other, otherSpace, "Other canvas");
-    Upload source = complete(owner, upload(owner, "canvas-source.txt"));
-    String blobId = source.blobId();
-
-    // The other user's Canvas cannot consume Alice's READY upload; no resource edge is retained.
-    long refCountBefore = blobRefCount(blobId);
-    postJson(canvasCommandPath(otherCanvas), other, createBlobNodeCommand(source.id()))
-        .andExpect(status().isNotFound());
-    assertEquals(
-        0,
-        count(
-            "select count(*) from canvas_resource where canvas_id = ?",
-            UUID.fromString(otherCanvas)));
-    assertEquals(refCountBefore, blobRefCount(blobId));
-
-    // Alice's same upload still succeeds after Bob's rejected reference attempt.
-    JsonNode accepted =
-        json(
-            postJson(canvasCommandPath(canvasId), owner, createBlobNodeCommand(source.id()))
-                .andExpect(status().isOk())
-                .andReturn());
-    String resourceBlobId = accepted.at("/nodes/0/node/resources/0/blobId").asText();
-    assertEquals(blobId, resourceBlobId);
-    assertEquals(
-        1,
-        count(
-            "select count(*) from canvas_resource where canvas_id = ? and blob_id = ?",
-            UUID.fromString(canvasId),
-            UUID.fromString(blobId)));
-
-    // Canvas signing is keyed by Canvas + Blob ID, not the Resource row ID.
-    String path = "/api/canvas/canvases/" + canvasId + "/blobs/" + blobId;
-    postJson(path + "/download-url", owner, "").andExpect(status().isOk());
-    postJson(path + "/preview-url", owner, "").andExpect(status().isOk());
-    postJson(path + "/download-url", other, "").andExpect(status().isNotFound());
-    postJson(path + "/preview-url", other, "").andExpect(status().isNotFound());
-    String otherCanvasBlobPath = "/api/canvas/canvases/" + otherCanvas + "/blobs/" + blobId;
-    postJson(otherCanvasBlobPath + "/download-url", other, "").andExpect(status().isNotFound());
-    postJson(otherCanvasBlobPath + "/preview-url", other, "").andExpect(status().isNotFound());
-    // Also reject a blob not held by Alice's Canvas, even though Alice owns the Canvas.
-    postJson(
-            "/api/canvas/canvases/" + canvasId + "/blobs/" + UUID.randomUUID() + "/download-url",
-            owner,
-            "")
-        .andExpect(status().isNotFound());
-  }
-
   private JsonNode reserve(Cookie user, String filename, String reuseUploadId) throws Exception {
     return reserve(user, filename, reuseUploadId, "text/plain", CONTENT);
   }
@@ -468,31 +418,6 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .asText();
   }
 
-  private String createCanvas(Cookie owner, String spaceId, String title) throws Exception {
-    String treeVersion =
-        json(mvc.perform(
-                    get("/api/chat-spaces/{id}/tree", spaceId)
-                        .cookie(owner)
-                        .header("Origin", ORIGIN))
-                .andExpect(status().isOk())
-                .andReturn())
-            .get("treeVersion")
-            .asText();
-    String body =
-        mapper.writeValueAsString(Map.of("title", title, "expectedTreeVersion", treeVersion));
-    return json(postJson("/api/chat-spaces/" + spaceId + "/canvases", owner, body)
-            .andExpect(status().isOk())
-            .andReturn())
-        .get("canvasId")
-        .asText();
-  }
-
-  private String createBlobNodeCommand(String uploadId) throws Exception {
-    return new ClassPathResource("attachment-create-node.json", getClass())
-        .getContentAsString(StandardCharsets.UTF_8)
-        .formatted(UUID.randomUUID(), UUID.randomUUID(), uploadId);
-  }
-
   private String attachmentMessage(String uploadId) throws Exception {
     return mapper.writeValueAsString(
         new Object[] {Map.of("type", "ATTACHMENT", "uploadId", uploadId)});
@@ -554,10 +479,6 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   private String uploadPath(String id) {
     return "/api/platform/storage/uploads/" + id;
-  }
-
-  private String canvasCommandPath(String id) {
-    return "/api/canvas/canvases/" + id + "/commands";
   }
 
   private JsonNode json(MvcResult result) throws Exception {

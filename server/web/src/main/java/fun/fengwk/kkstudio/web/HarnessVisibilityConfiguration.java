@@ -40,10 +40,7 @@ class HarnessVisibilityConfiguration implements WebMvcConfigurer {
                 return true;
               }
             })
-        .addPathPatterns(
-            "/api/harness/**",
-            "/api/canvas/canvases/{canvasId}",
-            "/api/canvas/canvases/{canvasId}/**");
+        .addPathPatterns("/api/harness/**");
   }
 
   private void authorize(HttpServletRequest request) {
@@ -53,10 +50,7 @@ class HarnessVisibilityConfiguration implements WebMvcConfigurer {
     }
     Object attributes = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
     var path = attributes instanceof Map<?, ?> values ? values : Map.of();
-    if (path.get("canvasId") instanceof String canvas) {
-      // Canvas authorizes in its own services. Preserve the canonical path-ID check here.
-      id(canvas);
-    } else if (path.get("threadId") instanceof String thread) {
+    if (path.get("threadId") instanceof String thread) {
       visibility.requireThread(principal, id(thread));
     } else if (path.get("sessionId") instanceof String session) {
       visibility.requireSession(principal, id(session));

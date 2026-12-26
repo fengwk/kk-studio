@@ -18,10 +18,8 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
@@ -31,7 +29,6 @@ import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
-import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 
 import javax.sql.DataSource;
 
@@ -79,9 +76,6 @@ public abstract class WebPostgresTestSupport {
 
   private static final String FLYWAY_DISABLED = "false";
   private static final String WORKERS_DISABLED = "false";
-
-  @MockitoBean(name = "canvasFunctionDispatcher")
-  private BoundedWorkDispatcher<ClaimedRun> canvasFunctionDispatcher;
 
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =

@@ -159,21 +159,18 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     }
     assertEquals("chat-alice", aliceUsername);
 
-    JsonNode canvas =
-        json(
-            mvc.perform(
-                    write(
-                            post(BASE + "/" + spaceId + "/canvases"),
-                            alice,
-                            "{\"groupId\":null,\"title\":\"Private canvas\",\"expectedTreeVersion\":\"0\"}")
-                        .header("Idempotency-Key", UUID.randomUUID().toString()))
-                .andExpect(status().isOk())
-                .andReturn());
     mvc.perform(
-            get("/api/canvas/canvases/" + canvas.get("canvasId").asText()).cookie(administrator))
-        .andExpect(status().isNotFound());
-    mvc.perform(get("/api/canvas/canvases/" + canvas.get("canvasId").asText()).cookie(bob))
+            write(
+                post(BASE + "/" + spaceId + "/groups"),
+                alice,
+                "{\"name\":\"Private group\",\"expectedTreeVersion\":\"0\"}"))
         .andExpect(status().isOk());
+    String tree = BASE + "/" + spaceId + "/tree";
+    mvc.perform(get(tree).cookie(administrator)).andExpect(status().isNotFound());
+    mvc.perform(get(tree).cookie(bob))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.groups[0].name").value("Private group"))
+        .andExpect(jsonPath("$.sessions").isEmpty());
 
     mvc.perform(
             write(
