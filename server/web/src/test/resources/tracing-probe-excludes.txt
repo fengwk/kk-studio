@@ -8,3 +8,4 @@ org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration
 org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizationAutoConfiguration
 fun.fengwk.kkstudio.ide.IdeAutoConfiguration
 fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration
+fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration

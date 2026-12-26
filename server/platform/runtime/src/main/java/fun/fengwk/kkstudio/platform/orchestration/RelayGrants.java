@@ -235,11 +235,8 @@ public final class RelayGrants implements AutoCloseable {
     var tracked = trackExecutionGrant(executionId, target, route, grantKey, owner);
     try {
       if (route.local()) {
-        EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-        if (server == null) {
-          return null;
-        }
-        server
+        daemonServer
+            .getObject()
             .grantRegistry()
             .upsert(environment, target.instanceId().toString(), owner, grant)
             .toCompletableFuture()
@@ -322,11 +319,8 @@ public final class RelayGrants implements AutoCloseable {
     }
     try {
       if (route.local()) {
-        EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-        if (server == null) {
-          return;
-        }
-        server
+        daemonServer
+            .getObject()
             .grantRegistry()
             .revoke(
                 environment,
@@ -429,31 +423,28 @@ public final class RelayGrants implements AutoCloseable {
 
   void reconcileGrants() {
     Map<UUID, Optional<Execution>> active = new HashMap<>();
-    EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-    if (server != null) {
-      var registry = server.grantRegistry();
-      Map<UUID, Long> hints;
-      lock.lock();
-      try {
-        hints = Map.copyOf(accountHints);
-      } finally {
-        lock.unlock();
-      }
-      var snapshot = registry.reconcileSnapshot();
-      Set<UUID> users = new HashSet<>(snapshot.userIds());
-      var entries = snapshot.entries();
-      Set<UUID> browserUsers = new HashSet<>();
-      for (var entry : entries) {
-        var owner = entry.owner();
-        if (owner.loginSessionId() != null) {
-          browserUsers.add(owner.userId());
-        }
-      }
-      users.addAll(hints.keySet());
-      var eligibility = reconcileAccountStatuses(registry, users, browserUsers, hints);
-      browserGrants.reconcile(registry, entries, eligibility);
-      reconcileOwnedExecutionGrants(registry, entries, eligibility, active);
+    var registry = daemonServer.getObject().grantRegistry();
+    Map<UUID, Long> hints;
+    lock.lock();
+    try {
+      hints = Map.copyOf(accountHints);
+    } finally {
+      lock.unlock();
     }
+    var snapshot = registry.reconcileSnapshot();
+    Set<UUID> users = new HashSet<>(snapshot.userIds());
+    var entries = snapshot.entries();
+    Set<UUID> browserUsers = new HashSet<>();
+    for (var entry : entries) {
+      var owner = entry.owner();
+      if (owner.loginSessionId() != null) {
+        browserUsers.add(owner.userId());
+      }
+    }
+    users.addAll(hints.keySet());
+    var eligibility = reconcileAccountStatuses(registry, users, browserUsers, hints);
+    browserGrants.reconcile(registry, entries, eligibility);
+    reconcileOwnedExecutionGrants(registry, entries, eligibility, active);
     reconcileTrackedExecutionGrants(active);
   }
 
@@ -677,11 +668,7 @@ public final class RelayGrants implements AutoCloseable {
 
   private boolean endExecutionGrant(UUID executionId, ExecutionGrantRoute route) {
     if (route.localOwner()) {
-      EnvironmentDaemonServer server = daemonServer.getIfAvailable();
-      if (server == null) {
-        return true;
-      }
-      DaemonGrantRegistry registry = server.grantRegistry();
+      DaemonGrantRegistry registry = daemonServer.getObject().grantRegistry();
       try {
         registry
             .endExecutionOwner(

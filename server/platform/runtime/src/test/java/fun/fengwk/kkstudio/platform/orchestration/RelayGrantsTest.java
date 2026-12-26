@@ -760,7 +760,7 @@ class RelayGrantsTest {
     ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
     when(server.grantRegistry()).thenReturn(registry);
     when(registry.reconcileSnapshot()).thenReturn(new ReconcileSnapshot(List.of(), Set.of()));
-    when(provider.getIfAvailable()).thenReturn(server);
+    when(provider.getObject()).thenReturn(server);
     EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
     when(environmentRegistry.supportsReadyCapability(any(), any(), any())).thenReturn(true);
     RegistryFixture fixture =
