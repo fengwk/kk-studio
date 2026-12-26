@@ -45,10 +45,14 @@ block-beta
 | `chat_space_member` | `(space_id, user_id)` | `role` 限 `OWNER` / `MEMBER`；删成员时经复合外键级联清理该成员共享出的环境与 Agent |
 | `chat_space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
 | `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
-| `chat_space_group` | `id`；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；名称唯一天然防重，无多余幂等列 |
+| `chat_space_group` | `id`；`(space_id, id)` 唯一；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；数据库禁止以自身为父，应用持空间锁沿父链排除间接环 |
 | `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
-| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；每个任务只保留最近写入的 100 条。因归档或账号停用跳过的触发点不写行 |
+| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
+
+分组和会话各自排序，`position >= 0`。同级名称和位置约束使用 `NULLS NOT DISTINCT`，所以根目录也要防重。位置约束延迟到提交时校验，允许事务内交换位置；连续编号由应用维护。
+
+排期的目标引用即使在 `enabled = false` 时也有效。`(space_id, group_id)` 和 `(space_id, session_id)` 分别引用本空间的分组和会话放置，`(session_id, thread_id)` 引用该会话的分支。三者均为 `ON DELETE RESTRICT`。这与运行记录的产出分支不同：删除产出只清空链接，不删除记录。
 
 ## 逐表字段结构
 
@@ -107,7 +111,7 @@ block-beta
 | `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `parent_group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间的父分组；为空表示顶层 |
 | `name` | `varchar(256)` | `NOT NULL` | 分组名称 |
-| `name_key` | `text` | 生成列（NFKC 小写去空白） | 同级名称键：lower(btrim(normalize(name, NFKC))) |
+| `name_key` | `text` | 生成列（NFKC、去首尾空格、转小写） | 同级名称键：lower(btrim(normalize(name, NFKC))) |
 | `position` | `integer` | `NOT NULL` | 同级分组中从零开始的顺序 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
@@ -123,7 +127,7 @@ block-beta
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | Session 创建时绑定的环境；删除被引用的环境受限 |
 | `cwd` | `text` | `NOT NULL` | Session 创建时绑定的工作目录；路径一致性在发送事务校验 |
 | `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建该放置的账号 |
-| `request_hash` | `char(64)` | 可空 | 可选创建请求摘要，与 created_tree_version 成对保存 |
+| `request_hash` | `char(64)` | 可空，64 位小写十六进制，配对版本须为正数 | 可选创建请求摘要，与 created_tree_version 成对保存 |
 | `created_tree_version` | `bigint` | 可空 | 创建请求首次提交后的树版本 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
@@ -137,11 +141,11 @@ block-beta
 | `title` | `varchar(256)` | `NOT NULL` | 排期标题 |
 | `message` | `text` | `NOT NULL` | 触发时提交的指令正文 |
 | `enabled` | `boolean` | `NOT NULL` | 是否启用（空间归档或账号停用时不改此位） |
-| `trigger` | `jsonb` | `NOT NULL` | 一次性或重复触发规则 |
+| `trigger` | `jsonb` | `NOT NULL`，必须是 JSON 对象 | 一次性或重复触发规则 |
 | `time_zone` | `text` | `NOT NULL` | IANA 时区 ID |
 | `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留 |
 | `version` | `bigint` | `NOT NULL`，默认 `1` | 配置版本，从 1 开始 |
-| `request_hash` | `char(64)` | `NOT NULL` | 创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放 |
+| `request_hash` | `char(64)` | `NOT NULL`，64 位小写十六进制 | 创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放 |
 | `target_kind` | `varchar(16)` | `NOT NULL` | 目标类型：NEW_SESSION、BRANCH 或 CONTINUE |
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | `NEW_SESSION` 目标分组（其余模式必空） |
 | `agent_id` | `uuid` | `NOT NULL`，FK `agent` | 执行所用的 Agent ID（三种模式均必填） |
@@ -169,8 +173,8 @@ block-beta
 
 ## 与下层表的联动边界
 
-- **`durable_work`**：有下次触发点的排期只在 `('SCHEDULE', schedule_id)` 行的 `available_at` 保存该时刻。账号停用、恢复或空间归档不改闹钟，到期时再判断能否提交。暂停或删除排期则在同一事务中删除任务行。
-- **`temp_upload`**：临时上传回执绑定空间、环境和工作目录。消费前必须在已有会话 ID 与新建会话请求摘要中二选一；消费后必须有会话 ID。空间和环境绑定由 `platform.temp` 校验；会话外键级联删除回执，过期扫描同时回收已消费与未消费的回执。
+- **`durable_work`**：有下次触发点的排期只在 `('SCHEDULE', schedule_id)` 行的 `available_at` 保存该时刻。账号停用、恢复或空间归档不改闹钟，到期时再判断能否提交。暂停或删除排期则在同一事务中删除任务行。撤权批量关闭排期时按排期 ID 升序锁定受影响的启用行，置 `enabled=false` 并递增 `version`。
+- **`temp_upload`**：临时上传回执绑定空间、环境和工作目录。消费前必须在已有会话 ID 与新建会话幂等键摘要（绑定账号和空间）中二选一；消费后必须有会话 ID。空间和环境绑定由 `platform.temp` 校验；会话外键级联删除回执，过期扫描同时回收已消费与未消费的回执。
 - **`environment` 与 `agent`**：会话放置行引用环境，排期引用 Agent、目标环境或已有会话和分支，外键使用 `ON DELETE RESTRICT`。删除环境或 Agent 遇到历史引用时，所属模块回滚到 `SAVEPOINT` 后软删，保留引用并释放名称。
 
 ## 参考文档
