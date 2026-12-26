@@ -494,6 +494,19 @@ test('npm audit gates publishing on every branch independently of heavy gates', 
   assert.doesNotMatch(condition, /needs\.npm_audit\.result == 'skipped'/u)
 })
 
+test('production IDE runs real lease expiry alongside the main chain in separate JVMs', () => {
+  const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
+  const command = script.replaceAll('\\\n', ' ').split('\n')
+    .find(line => line.startsWith('mvn ') && line.includes('-Dkk-studio.it.ide.code-server-release='))
+  const args = command.split(/\s+/u)
+  const tests = args.find(arg => arg.startsWith('-Dtest=')).slice(7).split(',')
+  assert.ok(tests.includes('IdeLeaseExpiryAcceptanceTest'))
+  assert.ok(tests.includes('IdeProductionChainAcceptanceTest'))
+  assert.ok(args.includes('-Dkk-studio.it.ide.lease-expiry=true'))
+  assert.ok(args.includes('-DforkCount=2'))
+  assert.ok(args.includes('-Dsurefire.runOrder=alphabetical'))
+})
+
 test('production IDE stages the SPA after test resources and retains failed-run diagnostics', () => {
   const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
   assert.ok(script.includes('-Dkk-studio.it.ide.studio-dist="$work/spa"'))
