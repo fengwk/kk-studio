@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
@@ -145,11 +144,11 @@ final class PluginRemoteMediaStaging {
     return new StagedMedia(temp, copy.total(), HexFormat.of().formatHex(copy.digest()), mediaType);
   }
 
-  /** reserve → （PENDING 时预签名 PUT）→ complete，任何失败都清理上传。 */
+  /** reserve → 预签名 PUT → complete，任何失败都清理上传。 */
   private ResourceRef upload(
       StagedMedia media, PluginMediaFamily family, String baseName, Runnable beforeRequest) {
     String filename = filename(baseName, media.mediaType());
-    StorageUploadDTO reserved;
+    StorageUploadPendingDTO reserved;
     try {
       reserved = storageUploadService.reserveStaged(reserveRequest(filename, media));
     } catch (RuntimeException error) {
@@ -157,14 +156,11 @@ final class PluginRemoteMediaStaging {
     }
     UUID uploadId = parseUploadId(reserved);
     try {
-      StorageUploadDTO upload = reserved;
-      if (reserved instanceof StorageUploadPendingDTO pending) {
-        // 下载已经完成不代表 PUT 获准：真正上传的紧前再检查一次当前授权。
-        beforeRequest.run();
-        putObject(pending.getPresignedPut(), media.path());
-        upload = storageUploadService.complete(uploadId);
-      }
-      if (!(upload instanceof StorageUploadReadyDTO)) {
+      // 下载已经完成不代表 PUT 获准：真正上传的紧前再检查一次当前授权。
+      beforeRequest.run();
+      putObject(reserved.getPresignedPut(), media.path());
+      StorageUploadReadyDTO ready = storageUploadService.complete(uploadId);
+      if (ready == null) {
         throw new PluginResourceUnavailableException("staged upload did not become READY");
       }
       log.debug(
@@ -229,7 +225,7 @@ final class PluginRemoteMediaStaging {
     return request;
   }
 
-  private static UUID parseUploadId(StorageUploadDTO upload) {
+  private static UUID parseUploadId(StorageUploadPendingDTO upload) {
     if (upload == null || upload.getId() == null) {
       throw new PluginResourceUnavailableException("staging upload has no id");
     }

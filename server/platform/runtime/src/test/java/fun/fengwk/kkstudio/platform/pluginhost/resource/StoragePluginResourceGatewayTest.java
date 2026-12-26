@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
@@ -397,7 +396,7 @@ class StoragePluginResourceGatewayTest {
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
 
     // 恰好等于 maxBytes
     byte[] exactData = createPngData((int) maxBytes);
@@ -442,7 +441,7 @@ class StoragePluginResourceGatewayTest {
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
 
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
@@ -468,7 +467,7 @@ class StoragePluginResourceGatewayTest {
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
     UUID sessionId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
     byte[] pngData = createPngData(128);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
@@ -608,7 +607,7 @@ class StoragePluginResourceGatewayTest {
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
 
     transport.setGetResponse(
         200,
@@ -664,32 +663,6 @@ class StoragePluginResourceGatewayTest {
   // 5. reserve / PUT / complete 与清理（stageRemoteMedia）
   // =========================================================================
 
-  /** reserve 返回 READY（去重命中）时，必须不调用 PUT、不调用 complete，并返回准确引用且清理临时文件。 */
-  @Test
-  void stageRemoteMediaReserveReadySkipsPutAndComplete() throws IOException {
-    URI uri = URI.create("https://media.example.com/pic.png");
-    byte[] pngData = createPngData(300);
-
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
-
-    transport.setGetResponse(
-        200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
-
-    ResourceRef ref = stageRemoteMedia(uri, PluginMediaFamily.IMAGE, "pic.png");
-
-    assertEquals(ResourceRef.blobUploadUri(uploadId), ref.uri());
-    assertEquals((long) pngData.length, ref.size());
-    assertEquals(computeSha256(pngData), ref.sha256());
-    assertEquals("image/png", ref.mediaType());
-    assertEquals("pic.png", ref.name());
-
-    assertEquals(0, transport.getPutCallCount());
-    verify(storageUploadService, never()).complete(any());
-    assertTempDirClean();
-  }
-
   /**
    * reserve 返回 PENDING 时，必须调用 PUT 直传（原样携带 signed headers，过滤 restricted headers，上传与源一致）， 成功后调用
    * complete，返回 READY 后结束，且清理临时文件。
@@ -719,7 +692,7 @@ class StoragePluginResourceGatewayTest {
 
     mockReservePending(uploadId, presignedPut);
 
-    StorageUploadDTO completed =
+    StorageUploadReadyDTO completed =
         new StorageUploadReadyDTO(
             uploadId.toString(),
             blobId.toString(),
@@ -837,7 +810,7 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** complete 抛异常、返回 null 或非 READY 状态时，必须失败且触发 delete 清理。 */
+  /** complete 返回 null 或抛异常时，必须失败且触发 delete 清理。 */
   @Test
   void stageRemoteMediaCompleteFailsTriggersDelete() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
@@ -855,17 +828,8 @@ class StoragePluginResourceGatewayTest {
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
     transport.setPutStatus(200);
 
-    // complete 返回 PENDING
-    when(storageUploadService.complete(uploadId))
-        .thenReturn(
-            new StorageUploadPendingDTO(
-                uploadId.toString(),
-                null,
-                Instant.parse("2026-07-28T10:01:00Z"),
-                null,
-                null,
-                null,
-                null));
+    // complete 返回 null
+    when(storageUploadService.complete(uploadId)).thenReturn(null);
     assertThrows(
         PluginResourceUnavailableException.class,
         () -> stageRemoteMedia(uri, PluginMediaFamily.IMAGE, "pic.png"));
@@ -944,7 +908,7 @@ class StoragePluginResourceGatewayTest {
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
 
@@ -987,7 +951,7 @@ class StoragePluginResourceGatewayTest {
 
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
 
@@ -1076,13 +1040,13 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** reserve 直接 READY（无需 PUT）时只在真正出网的那一步检查授权：GET 前一次，不产生多余的 PUT 检查。 */
+  /** 成功暂存包含 GET 与 PUT 两次出网：每次出网前各检查一次授权。 */
   @Test
-  void stageRemoteMediaChecksBeforeRequestOnlyForIssuedNetworkCalls() throws IOException {
+  void stageRemoteMediaChecksBeforeRequestForBothGetAndPut() throws IOException {
     byte[] pngData = createPngData(200);
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
-    mockReserveReady(uploadId, blobId);
+    mockReserveAndComplete(uploadId, blobId);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
 
@@ -1095,8 +1059,9 @@ class StoragePluginResourceGatewayTest {
             checks::incrementAndGet);
 
     assertEquals(ResourceRef.blobUploadUri(uploadId), ref.uri());
-    assertEquals(1, checks.get(), "只有实际出网的 GET 需要执行授权检查");
-    assertEquals(0, transport.getPutCallCount());
+    assertEquals(2, checks.get(), "GET 与 PUT 每次出网前都必须检查授权");
+    assertEquals(1, transport.getGetCallCount());
+    assertEquals(1, transport.getPutCallCount());
     assertTempDirClean();
   }
 
@@ -1151,7 +1116,7 @@ class StoragePluginResourceGatewayTest {
   @Test
   void stageRemoteMediaStagesWithoutContentLengthHeader() throws IOException {
     byte[] pngData = createPngData(128);
-    mockReserveReady(UUID.randomUUID(), UUID.randomUUID());
+    mockReserveAndComplete(UUID.randomUUID(), UUID.randomUUID());
     transport.setGetResponse(200, Map.of(), pngData);
 
     ResourceRef ref =
@@ -1305,7 +1270,7 @@ class StoragePluginResourceGatewayTest {
   /** 无扩展名时按嗅探出的 subtype 派生扩展名。 */
   @Test
   void stageRemoteMediaDerivesExtensionFromMediaSubtype() throws IOException {
-    mockReserveReady(UUID.randomUUID(), UUID.randomUUID());
+    mockReserveAndComplete(UUID.randomUUID(), UUID.randomUUID());
     byte[] mp4Data = createMp4Data(64);
     byte[] pngData = createPngData(64);
 
@@ -1333,21 +1298,27 @@ class StoragePluginResourceGatewayTest {
     return gateway.stageRemoteMedia(remoteUri, family, name, () -> {});
   }
 
-  private void mockReserveReady(UUID uploadId, UUID blobId) {
-    StorageUploadDTO upload =
-        new StorageUploadReadyDTO(
-            uploadId.toString(),
-            blobId.toString(),
-            Instant.parse("2026-07-28T10:01:00Z"),
-            null,
-            null,
-            null,
-            null);
-    when(storageUploadService.reserveStaged(any())).thenReturn(upload);
+  private void mockReserveAndComplete(UUID uploadId, UUID blobId) {
+    StoragePresignedUrlDTO presignedPut =
+        StoragePresignedUrlDTO.builder()
+            .method(StorageUrlMethod.PUT)
+            .url("https://s3.example.com/uploads/" + uploadId)
+            .build();
+    mockReservePending(uploadId, presignedPut);
+    when(storageUploadService.complete(uploadId))
+        .thenReturn(
+            new StorageUploadReadyDTO(
+                uploadId.toString(),
+                blobId.toString(),
+                Instant.parse("2026-07-28T10:01:00Z"),
+                null,
+                null,
+                null,
+                null));
   }
 
   private void mockReservePending(UUID uploadId, StoragePresignedUrlDTO presignedPut) {
-    StorageUploadDTO upload =
+    StorageUploadPendingDTO upload =
         new StorageUploadPendingDTO(
             uploadId.toString(),
             presignedPut,

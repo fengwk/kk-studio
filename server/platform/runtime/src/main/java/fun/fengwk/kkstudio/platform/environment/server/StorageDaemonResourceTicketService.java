@@ -23,9 +23,9 @@ import java.util.UUID;
 /**
  * {@link DaemonResourceTicketService} 的 Platform 实现：把 Daemon 的调用作用域上传映射到全局 Blob 上传契约。
  *
- * <p>语义完全由 {@link StorageUploadService} 决定：{@code reserve} 命中 ACTIVE 内容时直接 READY（Daemon 无需上传字节），
- * 未命中时 PENDING 加携带 {@code x-amz-checksum-sha256} 与 {@code If-None-Match: *} 的预签名 PUT；{@code commit}
- * 校验直传对象的 真实大小与校验和后绑定 blob；{@code release} 只请求全局清理。
+ * <p>语义完全由 {@link StorageUploadService} 决定：{@code reserve} 始终返回 PENDING 与携带 {@code
+ * x-amz-checksum-sha256} 与 {@code If-None-Match: *} 的预签名 PUT；{@code renew} 为未完成上传重签 PUT，对已完成上传返回
+ * READY；{@code commit} 校验直传对象的真实大小与校验和后绑定 blob 并返回 READY；{@code release} 只请求全局清理。
  *
  * <p><b>不泄漏物理事实：</b>bucket 与对象物理 key 从不进入票据；失败只回执有界、无敏感信息的说明（上传行 id 与状态足够让 Daemon 决策）。
  */
@@ -53,7 +53,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
     reserve.setSizeBytes(request.size());
     reserve.setSha256(request.sha256());
     try {
-      return toTicket(uploadService.reserveStaged(reserve));
+      return toPendingTicket(uploadService.reserveStaged(reserve));
     } catch (RuntimeException error) {
       logFailure("reserve", request.transferId(), error);
       return failed();
@@ -79,11 +79,11 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(uploadId, "uploadId");
     try {
-      Ticket ticket = toTicket(uploadService.complete(uploadId));
-      if (!(ticket instanceof Ticket.Ready ready) || !uploadId.equals(ready.uploadId())) {
+      Ticket.Ready ready = toReadyTicket(uploadService.complete(uploadId));
+      if (!uploadId.equals(ready.uploadId())) {
         throw new IllegalStateException("complete must return READY for the requested upload");
       }
-      return ticket;
+      return ready;
     } catch (RuntimeException error) {
       if (error instanceof DomainException domain
           && domain.code() == DomainErrorCode.CONFLICT
@@ -134,13 +134,20 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
 
   private static Ticket toTicket(StorageUploadDTO dto) {
     Objects.requireNonNull(dto, "storage upload");
-    UUID uploadId = parseUploadId(dto.getId());
-    if (dto instanceof StorageUploadReadyDTO ready) {
-      parseCanonicalUuid(ready.getBlobId(), "blobId");
-      return new Ticket.Ready(uploadId);
-    }
-    StoragePresignedUrlDTO presigned = ((StorageUploadPendingDTO) dto).getPresignedPut();
-    if (presigned == null || presigned.getMethod() == null || presigned.getUrl() == null) {
+    return switch (dto) {
+      case StorageUploadReadyDTO ready -> toReadyTicket(ready);
+      case StorageUploadPendingDTO pending -> toPendingTicket(pending);
+    };
+  }
+
+  private static Ticket.Pending toPendingTicket(StorageUploadPendingDTO pending) {
+    Objects.requireNonNull(pending, "storage upload");
+    UUID uploadId = parseUploadId(pending.getId());
+    StoragePresignedUrlDTO presigned = pending.getPresignedPut();
+    if (presigned == null
+        || presigned.getMethod() == null
+        || presigned.getUrl() == null
+        || presigned.getExpiresAt() == null) {
       throw new IllegalStateException("PENDING upload must carry a presigned PUT");
     }
     Map<String, String> headers =
@@ -152,6 +159,13 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
             presigned.getUrl(),
             headers,
             presigned.getExpiresAt().toEpochMilli()));
+  }
+
+  private static Ticket.Ready toReadyTicket(StorageUploadReadyDTO ready) {
+    Objects.requireNonNull(ready, "storage upload");
+    UUID uploadId = parseUploadId(ready.getId());
+    parseCanonicalUuid(ready.getBlobId(), "blobId");
+    return new Ticket.Ready(uploadId);
   }
 
   private static UUID parseUploadId(String id) {

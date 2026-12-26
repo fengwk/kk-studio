@@ -158,6 +158,22 @@ class PluginExecutionStorageTest {
   }
 
   @Test
+  void uploadRecordRejectsNullOrBlankUrl() {
+    UUID uploadId = UUID.randomUUID();
+    IllegalArgumentException nullUrl =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new PluginExecutionStorage.Upload(uploadId, null, Map.of()));
+    assertEquals("url must not be blank", nullUrl.getMessage());
+
+    IllegalArgumentException blankUrl =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new PluginExecutionStorage.Upload(uploadId, "   ", Map.of()));
+    assertEquals("url must not be blank", blankUrl.getMessage());
+  }
+
+  @Test
   void projectMaterializesStagedResourceAndUsesAuthoritativeDownloadFacts() {
     StorageUploadService uploads = mock(StorageUploadService.class);
     StorageBlobManager blobs = mock(StorageBlobManager.class);

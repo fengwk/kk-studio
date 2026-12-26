@@ -188,8 +188,8 @@ public class StorageUploadService {
     return reservation.reserve(request, userId);
   }
 
-  /** 预约服务端受控 staging：媒体事实由服务端在 complete 时探测。 */
-  public StorageUploadDTO reserveStaged(StorageUploadReserveRequestDTO request) {
+  /** 预约服务端受控 staging：媒体事实由服务端在 complete 时探测，始终返回待上传票据。 */
+  public StorageUploadPendingDTO reserveStaged(StorageUploadReserveRequestDTO request) {
     return reservation.reserveStaged(request);
   }
 
@@ -202,16 +202,16 @@ public class StorageUploadService {
         return completeLocked(uploadId, uploadTtl);
       }
       StoragePresignedUrlDTO signed = reservation.issuePresignedPut(upload, uploadTtl);
-      return toDTO(upload, null, expiresAt(upload.getCreatedAt(), uploadTtl), signed);
+      return toPendingDTO(upload, expiresAt(upload.getCreatedAt(), uploadTtl), signed);
     }
   }
 
   /** 完成上传：校验直传对象并绑定 blob，返回 READY。 */
-  public StorageUploadDTO complete(UUID uploadId) {
+  public StorageUploadReadyDTO complete(UUID uploadId) {
     return complete(uploadId, null);
   }
 
-  public StorageUploadDTO complete(UUID uploadId, UUID userId) {
+  public StorageUploadReadyDTO complete(UUID uploadId, UUID userId) {
     Objects.requireNonNull(uploadId, "uploadId must not be null");
     // 一次操作读取同一份 TTL 快照，complete 全程用它判定过期与绑定阈值。
     long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
@@ -222,11 +222,11 @@ public class StorageUploadService {
     }
   }
 
-  private StorageUploadDTO completeLocked(UUID uploadId, long uploadTtl) {
+  private StorageUploadReadyDTO completeLocked(UUID uploadId, long uploadTtl) {
     return completeLocked(uploadId, uploadTtl, null);
   }
 
-  private StorageUploadDTO completeLocked(UUID uploadId, long uploadTtl, UUID userId) {
+  private StorageUploadReadyDTO completeLocked(UUID uploadId, long uploadTtl, UUID userId) {
     // 在读取上传行之前冻结整次写窗口硬截止：即使持有锁的会话在写对象途中意外断开、后台立刻回收该行，
     // 在途 S3 校验/探测/复制也必然在 uploadOperationBudget 内中止。
     ReadDeadline opDeadline = ReadDeadline.after(uploadOperationBudget);
@@ -239,7 +239,7 @@ public class StorageUploadService {
       expiryService.deleteObjectBestEffort(StorageObjectKeys.uploadOriginal(uploadId));
       expiryService.cleanupUnusedCandidateBestEffort(upload);
       generatePreviewBestEffort(upload.getBlobId());
-      return toDTO(upload, upload.getBlobId(), expiresAt(upload.getCreatedAt(), uploadTtl), null);
+      return toReadyDTO(upload, upload.getBlobId(), expiresAt(upload.getCreatedAt(), uploadTtl));
     }
 
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
@@ -247,7 +247,7 @@ public class StorageUploadService {
     verifyObject(head, upload);
     StorageMediaFacts facts = mediaProbe.probe(tempKey, head, opDeadline);
     UUID blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
-    return toDTO(upload, blobId, expiresAt(upload.getCreatedAt(), uploadTtl), null);
+    return toReadyDTO(upload, blobId, expiresAt(upload.getCreatedAt(), uploadTtl));
   }
 
   /**
@@ -765,19 +765,19 @@ public class StorageUploadService {
 
   private record FileFacts(long sizeBytes, String sha256) {}
 
-  /** 按是否已绑定 blob 输出 PENDING 或 READY 契约。 */
-  static StorageUploadDTO toDTO(
-      StorageUpload upload, UUID blobId, Instant expiresAt, StoragePresignedUrlDTO presignedPut) {
-    if (blobId == null) {
-      return new StorageUploadPendingDTO(
-          upload.getId().toString(),
-          presignedPut,
-          expiresAt,
-          upload.getOriginalWidth(),
-          upload.getOriginalHeight(),
-          upload.getStoredWidth(),
-          upload.getStoredHeight());
-    }
+  static StorageUploadPendingDTO toPendingDTO(
+      StorageUpload upload, Instant expiresAt, StoragePresignedUrlDTO presignedPut) {
+    return new StorageUploadPendingDTO(
+        upload.getId().toString(),
+        presignedPut,
+        expiresAt,
+        upload.getOriginalWidth(),
+        upload.getOriginalHeight(),
+        upload.getStoredWidth(),
+        upload.getStoredHeight());
+  }
+
+  static StorageUploadReadyDTO toReadyDTO(StorageUpload upload, UUID blobId, Instant expiresAt) {
     return new StorageUploadReadyDTO(
         upload.getId().toString(),
         blobId.toString(),

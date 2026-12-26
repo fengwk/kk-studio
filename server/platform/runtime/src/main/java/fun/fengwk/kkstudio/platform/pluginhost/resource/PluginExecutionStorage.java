@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
@@ -63,26 +62,23 @@ public class PluginExecutionStorage {
     request.setSizeBytes(size);
     request.setSha256(checksum);
 
-    StorageUploadDTO reserved = uploadService.reserveStaged(request);
-    UUID uploadId = uploadId(reserved);
-    if (reserved instanceof StorageUploadPendingDTO pending) {
-      StoragePresignedUrlDTO put = pending.getPresignedPut();
-      if (put == null || put.getUrl() == null || put.getUrl().isBlank()) {
-        throw new IllegalStateException("pending upload has no presigned PUT target");
-      }
-      return new Upload(uploadId, put.getUrl(), immutableHeaders(put.getHeaders()));
+    StorageUploadPendingDTO reserved = uploadService.reserveStaged(request);
+    if (reserved == null) {
+      throw new IllegalStateException("storage returned no upload reservation");
     }
-    if (reserved instanceof StorageUploadReadyDTO) {
-      return new Upload(uploadId, null, Map.of());
+    UUID uploadId = parseUuid(reserved.getId(), "storage upload id");
+    StoragePresignedUrlDTO put = reserved.getPresignedPut();
+    if (put == null || put.getUrl() == null || put.getUrl().isBlank()) {
+      throw new IllegalStateException("pending upload has no presigned PUT target");
     }
-    throw new IllegalStateException("storage returned an unsupported upload state");
+    return new Upload(uploadId, put.getUrl(), immutableHeaders(put.getHeaders()));
   }
 
   /** Complete and verify the object through StorageUploadService's S1 HEAD/checksum path. */
   public UUID verify(UUID uploadId) {
     Objects.requireNonNull(uploadId, "uploadId");
-    StorageUploadDTO completed = uploadService.complete(uploadId);
-    if (!(completed instanceof StorageUploadReadyDTO ready)) {
+    StorageUploadReadyDTO ready = uploadService.complete(uploadId);
+    if (ready == null) {
       throw new IllegalStateException("storage upload did not become READY");
     }
     UUID blobId = parseUuid(ready.getBlobId(), "storage blob id");
@@ -174,16 +170,6 @@ public class PluginExecutionStorage {
     return Map.copyOf(item);
   }
 
-  private static UUID uploadId(StorageUploadDTO upload) {
-    if (upload instanceof StorageUploadPendingDTO pending) {
-      return parseUuid(pending.getId(), "storage upload id");
-    }
-    if (upload instanceof StorageUploadReadyDTO ready) {
-      return parseUuid(ready.getId(), "storage upload id");
-    }
-    throw new IllegalStateException("storage returned an unsupported upload state");
-  }
-
   private static UUID parseUuid(String value, String field) {
     try {
       return UUID.fromString(Objects.requireNonNull(value, field));
@@ -200,6 +186,9 @@ public class PluginExecutionStorage {
 
     public Upload {
       Objects.requireNonNull(id, "id");
+      if (url == null || url.isBlank()) {
+        throw new IllegalArgumentException("url must not be blank");
+      }
       headers = Map.copyOf(headers);
     }
   }

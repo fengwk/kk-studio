@@ -104,9 +104,6 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 		return nil, executionipc.ErrInvalidArguments
 	}
 	for i, upload := range uploads {
-		if upload.URL == nil {
-			continue
-		}
 		if err := putPluginFile(ctx, networks, opened[i], upload); err != nil {
 			bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
 			return json.RawMessage(`{"issue":"plugin input file upload failed; the tool was not executed"}`), nil
@@ -349,7 +346,7 @@ func closePluginFiles(files []pluginFile) {
 
 type pluginUpload struct {
 	Key     string            `json:"key"`
-	URL     *string           `json:"url"`
+	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers"`
 }
 
@@ -368,10 +365,8 @@ func parsePluginUploads(raw json.RawMessage, files []pluginFile) ([]pluginUpload
 		if upload.Headers == nil {
 			upload.Headers = map[string]string{}
 		}
-		if upload.URL != nil {
-			if err := validatePluginURL(*upload.URL); err != nil {
-				return nil, err
-			}
+		if err := validatePluginURL(upload.URL); err != nil {
+			return nil, err
 		}
 		if err := validatePluginHeaders(upload.Headers); err != nil {
 			return nil, err
@@ -410,9 +405,6 @@ func validatePluginHeaders(headers map[string]string) error {
 }
 
 func putPluginFile(ctx context.Context, networks *networkRuntimeStore, file pluginFile, upload pluginUpload) error {
-	if upload.URL == nil {
-		return nil
-	}
 	network, release, err := networks.acquire()
 	if err != nil {
 		return err
@@ -425,7 +417,7 @@ func putPluginFile(ctx context.Context, networks *networkRuntimeStore, file plug
 	if file.meta.Size != 0 {
 		body = io.NewSectionReader(file.file, 0, file.meta.Size)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, *upload.URL, body)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, upload.URL, body)
 	if err != nil {
 		return errors.New("could not prepare plugin upload")
 	}

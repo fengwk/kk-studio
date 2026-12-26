@@ -258,12 +258,23 @@ func TestPluginDownloadRejectsCorruptBytesWithoutPublishing(t *testing.T) {
 }
 
 func TestPluginCallChecksStatusOnceAfterIndeterminateInvoke(t *testing.T) {
+	data := []byte("payload")
+	var uploaded []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			t.Errorf("unexpected upload method: %s", r.Method)
+		}
+		uploaded, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
 	var phases []protocol.PluginTransferPhase
 	transfer := func(_ context.Context, _ executionipc.Identity, request executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
 		phases = append(phases, phase.Phase)
 		switch phase.Phase {
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE:
-			return json.RawMessage(`{"uploads":[{"key":"file","url":null,"headers":{}}]}`), nil
+			return json.RawMessage(`{"uploads":[{"key":"file","url":"` + server.URL + `","headers":{}}]}`), nil
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_INVOKE:
 			return nil, errors.New("connection lost")
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_STATUS:
@@ -277,10 +288,13 @@ func TestPluginCallChecksStatusOnceAfterIndeterminateInvoke(t *testing.T) {
 		}
 	}
 	filePath := filepath.Join(t.TempDir(), "payload.txt")
-	if err := os.WriteFile(filePath, []byte("payload"), 0600); err != nil {
+	if err := os.WriteFile(filePath, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	policy, _ := transport.NewProxyPolicy("")
+	policy, err := transport.NewProxyPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
 	forward := func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
@@ -292,7 +306,80 @@ func TestPluginCallChecksStatusOnceAfterIndeterminateInvoke(t *testing.T) {
 	if err != nil || string(result) != `{"issue":"tool result is unknown; call was not retried"}` {
 		t.Fatalf("status result = %s, %v", result, err)
 	}
+	if string(uploaded) != string(data) {
+		t.Fatalf("uploaded bytes = %q", uploaded)
+	}
 	if len(phases) != 3 || phases[0] != protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE || phases[1] != protocol.PluginTransferPhase_PLUGIN_TRANSFER_INVOKE || phases[2] != protocol.PluginTransferPhase_PLUGIN_TRANSFER_STATUS {
 		t.Fatalf("phases = %v", phases)
+	}
+}
+
+func TestParsePluginUploadsRejectsNullOrMissingURL(t *testing.T) {
+	files := []pluginFile{{meta: pluginFileMetadata{Key: "file"}}}
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{name: "null url", raw: `{"uploads":[{"key":"file","url":null,"headers":{}}]}`},
+		{name: "missing url", raw: `{"uploads":[{"key":"file","headers":{}}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			uploads, err := parsePluginUploads(json.RawMessage(tc.raw), files)
+			if err == nil || err.Error() != "invalid signed plugin upload URL" {
+				t.Fatalf("parsePluginUploads(%s) = %+v, %v; want invalid signed plugin upload URL error", tc.name, uploads, err)
+			}
+		})
+	}
+}
+
+func TestPluginCallRejectsNullOrMissingUploadURL(t *testing.T) {
+	cases := []struct {
+		name    string
+		reserve string
+	}{
+		{name: "null url", reserve: `{"uploads":[{"key":"file","url":null,"headers":{}}]}`},
+		{name: "missing url", reserve: `{"uploads":[{"key":"file","headers":{}}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			filePath := filepath.Join(t.TempDir(), "payload.txt")
+			if err := os.WriteFile(filePath, []byte("payload"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			policy, err := transport.NewProxyPolicy("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
+			defer networks.close()
+
+			var phases []protocol.PluginTransferPhase
+			forward := func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+				return json.RawMessage(`{"tools":[{"target":"server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"object"}}}}]}`), nil
+			}
+			transfer := func(_ context.Context, _ executionipc.Identity, _ executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
+				phases = append(phases, phase.Phase)
+				switch phase.Phase {
+				case protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE:
+					return json.RawMessage(tc.reserve), nil
+				case protocol.PluginTransferPhase_PLUGIN_TRANSFER_ABORT:
+					return nil, nil
+				default:
+					t.Fatalf("unexpected phase %s", phase.Phase)
+					return nil, nil
+				}
+			}
+
+			result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, executionipc.Request{
+				Operation: executionipc.PluginCall, Args: []string{"server.send", "file=@" + filePath}, Files: map[string]string{"file": filePath},
+			}, forward, transfer, networks)
+			if !errors.Is(err, executionipc.ErrInvalidArguments) || result != nil {
+				t.Fatalf("pluginCallWithTransfers = %s, %v; want nil, ErrInvalidArguments", result, err)
+			}
+			if len(phases) != 2 || phases[0] != protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE || phases[1] != protocol.PluginTransferPhase_PLUGIN_TRANSFER_ABORT {
+				t.Fatalf("phases = %v; want [RESERVE, ABORT]", phases)
+			}
+		})
 	}
 }

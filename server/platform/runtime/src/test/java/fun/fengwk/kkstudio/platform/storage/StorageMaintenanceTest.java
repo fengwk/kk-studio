@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
+import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.media.FfmpegStorageMediaProbe;
 import fun.fengwk.kkstudio.platform.storage.media.StorageBlobPreviewService;
@@ -446,7 +447,7 @@ class StorageMaintenanceTest {
     }
 
     @Override
-    public StorageUploadDTO complete(UUID uploadId) {
+    public StorageUploadReadyDTO complete(UUID uploadId) {
       throw new UnsupportedOperationException();
     }
 

@@ -3,7 +3,8 @@ package fun.fengwk.kkstudio.platform.storage.service;
 import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadImageMetadata.validate;
 import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.expiresAt;
 import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.newUpload;
-import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.toDTO;
+import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.toPendingDTO;
+import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.toReadyDTO;
 import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadValidation.decodeHex;
 import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadValidation.normalizeMediaType;
 import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadValidation.validateFilename;
@@ -19,6 +20,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
+import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
@@ -79,16 +81,82 @@ final class StorageUploadReservation {
 
   /** 预约用户上传：图片必须携带客户端缩放后的 MIME 与像素事实。 */
   StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, UUID userId) {
-    return reserve(request, true, Objects.requireNonNull(userId, "userId"));
+    Objects.requireNonNull(userId, "userId");
+    ValidatedRequest validated = validateRequest(request, true);
+    // 一次操作读取同一份 TTL 快照：created_at 与响应快照到期时刻都由它换算。
+    long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
+    Instant createdAt = clock.instant();
+    ReserveOutcome outcome =
+        transactionTemplate.execute(
+            status -> {
+              UUID hitBlobId = null;
+              StorageBlob active =
+                  findReusableBlob(
+                      request.getReuseUploadId(),
+                      userId,
+                      validated.sha256(),
+                      validated.sizeBytes(),
+                      uploadTtl);
+              if (active != null) {
+                verifyProbedImage(
+                    validated.mediaType(),
+                    validated.imageMetadata() == null
+                        ? null
+                        : validated.imageMetadata().storedWidth(),
+                    validated.imageMetadata() == null
+                        ? null
+                        : validated.imageMetadata().storedHeight(),
+                    active.getMediaType(),
+                    active.getWidth(),
+                    active.getHeight());
+                blobManager.retain(active.getId());
+                hitBlobId = active.getId();
+              }
+              StorageUpload upload =
+                  newUpload(
+                      UUID.randomUUID(),
+                      UUID.randomUUID(),
+                      hitBlobId,
+                      validated.filename(),
+                      validated.mediaType(),
+                      validated.sizeBytes(),
+                      validated.sha256(),
+                      validated.imageMetadata(),
+                      createdAt);
+              upload.setOwnerUserId(userId);
+              insertUpload(upload);
+              return new ReserveOutcome(upload, hitBlobId);
+            });
+
+    if (outcome.blobId() == null) {
+      return issuePending(outcome.upload(), uploadTtl);
+    }
+    generatePreviewBestEffort.accept(outcome.blobId());
+    return toReadyDTO(
+        outcome.upload(), outcome.blobId(), expiresAt(outcome.upload().getCreatedAt(), uploadTtl));
   }
 
-  /** 预约服务端受控 staging：媒体事实由服务端在 complete 时探测。 */
-  StorageUploadDTO reserveStaged(StorageUploadReserveRequestDTO request) {
-    return reserve(request, false, null);
+  /** 预约服务端受控 staging：媒体事实由服务端在 complete 时探测，始终返回待上传票据。 */
+  StorageUploadPendingDTO reserveStaged(StorageUploadReserveRequestDTO request) {
+    ValidatedRequest validated = validateRequest(request, false);
+    long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
+    StorageUpload upload =
+        newUpload(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            null,
+            validated.filename(),
+            validated.mediaType(),
+            validated.sizeBytes(),
+            validated.sha256(),
+            validated.imageMetadata(),
+            clock.instant());
+    transactionTemplate.executeWithoutResult(status -> insertUpload(upload));
+    return issuePending(upload, uploadTtl);
   }
 
-  private StorageUploadDTO reserve(
-      StorageUploadReserveRequestDTO request, boolean requireImageMetadata, UUID ownerUserId) {
+  private ValidatedRequest validateRequest(
+      StorageUploadReserveRequestDTO request, boolean requireImageMetadata) {
     Objects.requireNonNull(request, "request must not be null");
     String filename = validateFilename(request.getFilename());
     String mediaType = normalizeMediaType(request.getMediaType());
@@ -102,75 +170,34 @@ final class StorageUploadReservation {
             request.getStoredWidth(),
             request.getStoredHeight(),
             requireImageMetadata);
+    return new ValidatedRequest(filename, mediaType, sizeBytes, sha256, imageMetadata);
+  }
 
-    // 一次操作读取同一份 TTL 快照：created_at 与响应快照到期时刻都由它换算。
-    SystemSettings.StorageMedia media = settingsSnapshot.get().storageMedia();
-    long uploadTtl = media.uploadExpiresSeconds();
-    UUID uploadId = UUID.randomUUID();
-    UUID candidateBlobId = UUID.randomUUID();
-    Instant createdAt = clock.instant();
-    ReserveOutcome outcome =
-        transactionTemplate.execute(
-            status -> {
-              UUID hitBlobId = null;
-              StorageBlob active =
-                  findReusableBlob(
-                      request.getReuseUploadId(), ownerUserId, sha256, sizeBytes, uploadTtl);
-              if (active != null) {
-                verifyProbedImage(
-                    mediaType,
-                    imageMetadata == null ? null : imageMetadata.storedWidth(),
-                    imageMetadata == null ? null : imageMetadata.storedHeight(),
-                    active.getMediaType(),
-                    active.getWidth(),
-                    active.getHeight());
-                blobManager.retain(active.getId());
-                hitBlobId = active.getId();
-              }
-              StorageUpload upload =
-                  newUpload(
-                      uploadId,
-                      candidateBlobId,
-                      hitBlobId,
-                      filename,
-                      mediaType,
-                      sizeBytes,
-                      sha256,
-                      imageMetadata,
-                      createdAt);
-              upload.setOwnerUserId(ownerUserId);
-              if (!uploadRepository.insert(upload)) {
-                throw new IllegalStateException("insert storage upload failed: " + uploadId);
-              }
-              return new ReserveOutcome(upload, hitBlobId);
-            });
-
-    StoragePresignedUrlDTO presignedPut = null;
-    if (outcome.blobId == null) {
-      try {
-        presignedPut = issuePresignedPut(outcome.upload, uploadTtl);
-      } catch (RuntimeException failure) {
-        // 上传行已登记但签票失败：调用方拿不到 uploadId/URL，登记耐久清理请求兜底回收；清理请求失败不得掩盖原始失败。
-        try {
-          requestFailedStageCleanup.accept(outcome.upload);
-        } catch (RuntimeException cleanupFailure) {
-          failure.addSuppressed(cleanupFailure);
-        }
-        throw failure;
-      }
-    } else {
-      generatePreviewBestEffort.accept(outcome.blobId);
+  private void insertUpload(StorageUpload upload) {
+    if (!uploadRepository.insert(upload)) {
+      throw new IllegalStateException("insert storage upload failed: " + upload.getId());
     }
-    return toDTO(
-        outcome.upload,
-        outcome.blobId,
-        expiresAt(outcome.upload.getCreatedAt(), uploadTtl),
-        presignedPut);
+  }
+
+  private StorageUploadPendingDTO issuePending(StorageUpload upload, long uploadTtl) {
+    StoragePresignedUrlDTO presignedPut;
+    try {
+      presignedPut = issuePresignedPut(upload, uploadTtl);
+    } catch (RuntimeException failure) {
+      // 上传行已登记但签票失败：调用方拿不到 uploadId/URL，登记耐久清理请求兜底回收；清理请求失败不得掩盖原始失败。
+      try {
+        requestFailedStageCleanup.accept(upload);
+      } catch (RuntimeException cleanupFailure) {
+        failure.addSuppressed(cleanupFailure);
+      }
+      throw failure;
+    }
+    return toPendingDTO(upload, expiresAt(upload.getCreatedAt(), uploadTtl), presignedPut);
   }
 
   private StorageBlob findReusableBlob(
       UUID reuseUploadId, UUID ownerUserId, String sha256, long sizeBytes, long uploadTtl) {
-    if (reuseUploadId == null || ownerUserId == null) {
+    if (reuseUploadId == null) {
       return null;
     }
     // 与消费和清理使用同一行锁：验证成功到新持有建立之间，来源不能被消费或释放。
@@ -230,6 +257,13 @@ final class StorageUploadReservation {
             expiresInSeconds);
     return StoragePresignedUrls.from(signed);
   }
+
+  private record ValidatedRequest(
+      String filename,
+      String mediaType,
+      long sizeBytes,
+      String sha256,
+      StorageUploadImageMetadata.Facts imageMetadata) {}
 
   private record ReserveOutcome(StorageUpload upload, UUID blobId) {}
 }

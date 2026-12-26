@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.Ticket;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.TransferRequest;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
@@ -49,7 +48,7 @@ class StorageDaemonResourceTicketServiceTest {
     StorageUploadService uploadService = mock(StorageUploadService.class);
     UUID uploadId = UUID.randomUUID();
     UUID transferId = UUID.randomUUID();
-    StorageUploadDTO pending = pendingUpload(uploadId);
+    StorageUploadPendingDTO pending = pendingUpload(uploadId);
     when(uploadService.reserveStaged(any())).thenReturn(pending);
     StorageDaemonResourceTicketService service = newService(uploadService);
 
@@ -79,21 +78,17 @@ class StorageDaemonResourceTicketServiceTest {
     assertEquals(SHA256, request.getSha256());
   }
 
-  /** 已去重命中的 READY reservation 只返回上传 owner id，不向 Daemon 暴露 blob id。 */
+  /** 续签已完成上传返回 READY，只回传上传 owner id，不向 Daemon 暴露 blob id。 */
   @Test
-  void reserveMapsReadyUpload() {
+  void renewMapsReadyUpload() {
     StorageUploadService uploadService = mock(StorageUploadService.class);
     UUID uploadId = UUID.randomUUID();
-    when(uploadService.reserveStaged(any())).thenReturn(readyUpload(uploadId, UUID.randomUUID()));
+    when(uploadService.renewStaged(uploadId)).thenReturn(readyUpload(uploadId, UUID.randomUUID()));
     StorageDaemonResourceTicketService service = newService(uploadService);
 
     Ticket.Ready ticket =
         assertInstanceOf(
-            Ticket.Ready.class,
-            service.reserve(
-                ENVIRONMENT_ID,
-                INVOCATION_ID,
-                new TransferRequest(UUID.randomUUID(), "image/png", "result.png", 123L, SHA256)));
+            Ticket.Ready.class, service.renew(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
 
     assertEquals(uploadId, ticket.uploadId());
   }
@@ -147,31 +142,53 @@ class StorageDaemonResourceTicketServiceTest {
     assertEquals("resource upload is unavailable", failed.message());
   }
 
-  /** READY/PENDING 的互斥字段必须在适配边界校验，不能把矛盾状态交给会话核心。 */
+  /** READY/PENDING 的必填字段必须在适配边界校验，reserve 与 renew 都不能把畸形状态交给会话核心。 */
   @Test
   void rejectsMalformedStorageUploadShape() {
     StorageUploadService uploadService = mock(StorageUploadService.class);
-    StorageUploadDTO malformed =
-        new StorageUploadReadyDTO(
-            UUID.randomUUID().toString(),
+    UUID uploadId = UUID.randomUUID();
+    StorageUploadPendingDTO malformedPending =
+        new StorageUploadPendingDTO(
+            uploadId.toString(),
             null,
             Instant.parse("2026-07-28T10:01:00Z"),
             null,
             null,
             null,
             null);
-    when(uploadService.reserveStaged(any())).thenReturn(malformed);
+    StorageUploadReadyDTO malformedReady =
+        new StorageUploadReadyDTO(
+            uploadId.toString(),
+            null,
+            Instant.parse("2026-07-28T10:01:00Z"),
+            null,
+            null,
+            null,
+            null);
+    when(uploadService.reserveStaged(any())).thenReturn(malformedPending);
+    when(uploadService.renewStaged(uploadId))
+        .thenReturn(malformedReady)
+        .thenReturn(malformedPending);
     StorageDaemonResourceTicketService service = newService(uploadService);
 
-    Ticket.Failed failed =
+    Ticket.Failed reserveFailed =
         assertInstanceOf(
             Ticket.Failed.class,
             service.reserve(
                 ENVIRONMENT_ID,
                 INVOCATION_ID,
                 new TransferRequest(UUID.randomUUID(), "image/png", "result.png", 123L, SHA256)));
+    assertEquals("resource upload is unavailable", reserveFailed.message());
 
-    assertEquals("resource upload is unavailable", failed.message());
+    Ticket.Failed renewReadyFailed =
+        assertInstanceOf(
+            Ticket.Failed.class, service.renew(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
+    assertEquals("resource upload is unavailable", renewReadyFailed.message());
+
+    Ticket.Failed renewPendingFailed =
+        assertInstanceOf(
+            Ticket.Failed.class, service.renew(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
+    assertEquals("resource upload is unavailable", renewPendingFailed.message());
   }
 
   /** 测试意图：失败票据与 release 异常写出去敏 WARN；commit 的 STORAGE_VERIFICATION 重试不写警告。 */
@@ -286,7 +303,7 @@ class StorageDaemonResourceTicketServiceTest {
     return new StorageDaemonResourceTicketService(uploadService);
   }
 
-  private static StorageUploadDTO pendingUpload(UUID uploadId) {
+  private static StorageUploadPendingDTO pendingUpload(UUID uploadId) {
     return new StorageUploadPendingDTO(
         uploadId.toString(),
         presignedPut(),
@@ -297,7 +314,7 @@ class StorageDaemonResourceTicketServiceTest {
         null);
   }
 
-  private static StorageUploadDTO readyUpload(UUID uploadId, UUID blobId) {
+  private static StorageUploadReadyDTO readyUpload(UUID uploadId, UUID blobId) {
     return new StorageUploadReadyDTO(
         uploadId.toString(),
         blobId.toString(),
