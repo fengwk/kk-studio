@@ -16,7 +16,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -415,7 +415,7 @@ class ModelExecutionFailureConvergenceTest {
             () -> FALLBACK_DELAY,
             FLUSH_CONFIG,
             null,
-            providerName -> ModelHttpErrorPolicy.DEFAULT);
+            providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT);
     final ModelGateway gateway =
         SingleModelGateway.of(
             execution -> {

@@ -19,7 +19,6 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -163,8 +162,6 @@ class AnthropicErrorHandlingTest {
     assertFalse(mapped.getMessage().contains("fake-provider-code"));
     assertFalse(mapped.getMessage().contains("fake-request-id"));
     assertFalse(mapped.getMessage().contains("fake-cf-ray"));
-    assertNull(mapped.metadata().requestId());
-    assertNull(mapped.metadata().cfRay());
     assertFalse(
         mapped.getMessage().contains("Internal transport"),
         "message must never leak internal transport exception message");
@@ -304,9 +301,6 @@ class AnthropicErrorHandlingTest {
     assertFalse(error.getMessage().contains("rate_limit_error"));
     assertFalse(error.getMessage().contains("fake-token-leak-999"));
     assertFalse(error.getMessage().contains("node-42"));
-    assertNull(error.metadata().requestId());
-    assertNull(error.metadata().cfRay());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, error.metadata().transportStage());
     assertNull(error.getCause(), "cause must be null");
   }
 

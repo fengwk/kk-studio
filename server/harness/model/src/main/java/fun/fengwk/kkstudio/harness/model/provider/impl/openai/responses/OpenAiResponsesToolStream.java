@@ -215,7 +215,7 @@ final class OpenAiResponsesToolStream {
     }
     String diagnosticId = hasValidId ? effectiveCallId : null;
     String diagnosticName = hasValidName ? tool.name : null;
-    String partialArguments = (tool.argumentsTextual && !arguments.isEmpty()) ? arguments : null;
+    String partialArguments = tool.argumentsTextual ? arguments : "";
     diagnostics.add(
         new ProviderToolCallDiagnostic(
             ordinal,

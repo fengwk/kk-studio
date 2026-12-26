@@ -11,7 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -374,7 +374,7 @@ class ExecutionConcurrentDeletionTest {
                   () -> Duration.ofSeconds(1),
                   new ModelStreamConfig(Duration.ofMillis(1), 1, 1, Duration.ofMinutes(10)),
                   null,
-                  providerName -> ModelHttpErrorPolicy.DEFAULT),
+                  providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
               "test-provider",
               false,
               Clock.fixed(ThreadProcessorTestSupport.NOW, ZoneOffset.UTC),

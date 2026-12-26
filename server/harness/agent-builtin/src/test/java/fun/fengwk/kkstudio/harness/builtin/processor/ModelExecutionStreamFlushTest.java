@@ -23,7 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -941,7 +941,7 @@ class ModelExecutionStreamFlushTest {
                 () -> FALLBACK_DELAY,
                 flushConfig,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             "test-provider",
             false,
             Clock.fixed(NOW, ZoneOffset.UTC),
@@ -1022,7 +1022,7 @@ class ModelExecutionStreamFlushTest {
                 () -> FALLBACK_DELAY,
                 flushConfig,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             "test-provider",
             false,
             Clock.fixed(NOW, ZoneOffset.UTC),
@@ -1092,7 +1092,7 @@ class ModelExecutionStreamFlushTest {
                 () -> FALLBACK_DELAY,
                 flushConfig,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             "test-provider",
             false,
             Clock.fixed(NOW, ZoneOffset.UTC),
@@ -1278,7 +1278,7 @@ class ModelExecutionStreamFlushTest {
                 () -> FALLBACK_DELAY,
                 flushConfig,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             "provider",
             false,
             Clock.fixed(NOW, ZoneOffset.UTC),

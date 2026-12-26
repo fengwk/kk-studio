@@ -14,7 +14,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -503,7 +503,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -539,7 +539,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -607,7 +607,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -676,7 +676,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -761,7 +761,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -822,7 +822,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -911,7 +911,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixtureA.clock,
             newScheduler(),
             Runnable::run,
@@ -958,7 +958,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -1010,7 +1010,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             hooked,
             Runnable::run,
@@ -1105,7 +1105,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 null,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT));
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT));
     assertEquals(
         FALLBACK_DELAY,
         new ModelProcessorConfig(
@@ -1114,7 +1114,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT)
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT)
             .admitFailureDelayProvider()
             .get());
     assertThrows(
@@ -1143,7 +1143,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                     () -> FALLBACK_DELAY,
                     ModelStreamConfig.DEFAULT,
                     null,
-                    providerName -> ModelHttpErrorPolicy.DEFAULT),
+                    providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
                 fixture.clock,
                 newScheduler(),
                 null,
@@ -1162,7 +1162,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                     () -> FALLBACK_DELAY,
                     ModelStreamConfig.DEFAULT,
                     null,
-                    providerName -> ModelHttpErrorPolicy.DEFAULT),
+                    providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
                 fixture.clock,
                 newScheduler(),
                 Runnable::run,
@@ -1263,7 +1263,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -1302,7 +1302,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             Clock.systemUTC(),
             newScheduler(),
             Runnable::run,
@@ -1360,7 +1360,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             dead,
             Runnable::run,
@@ -1473,7 +1473,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -1516,7 +1516,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,
@@ -1562,7 +1562,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 () -> FALLBACK_DELAY,
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             fixture.clock,
             newScheduler(),
             Runnable::run,

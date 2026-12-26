@@ -46,8 +46,6 @@ class OpenAiResponsesSecurityTest {
     assertFalse(pe.getMessage().contains(internalUrl));
     assertFalse(pe.getMessage().contains("http-request-private"));
     assertFalse(pe.getMessage().contains("http-ray-private"));
-    assertNull(pe.metadata().requestId());
-    assertNull(pe.metadata().cfRay());
     assertFalse(pe.getMessage().contains("internal auth failure details"));
     assertNull(pe.getCause());
   }

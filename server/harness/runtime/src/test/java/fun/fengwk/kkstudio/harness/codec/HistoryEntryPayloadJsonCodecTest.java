@@ -267,15 +267,7 @@ class HistoryEntryPayloadJsonCodecTest {
   /** 模型调用失败随错误保存诊断信息；没有诊断信息的错误只写 code 与 message。 */
   @Test
   void roundTripsAssistantErrorWithAndWithoutFailureMetadata() {
-    ModelFailureMetadata metadata =
-        new ModelFailureMetadata(
-            "openai",
-            "model-1",
-            false,
-            120_000L,
-            "request-1",
-            "ray-1",
-            ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+    ModelFailureMetadata metadata = new ModelFailureMetadata("openai", "model-1", false, 120_000L);
     EntryPayload withMetadata =
         new AssistantErrorPayload(new AssistantError("TRANSIENT", "HTTP 503", metadata), null);
     assertEquals(withMetadata, CODEC.decode(withMetadata.type(), CODEC.encode(withMetadata)));

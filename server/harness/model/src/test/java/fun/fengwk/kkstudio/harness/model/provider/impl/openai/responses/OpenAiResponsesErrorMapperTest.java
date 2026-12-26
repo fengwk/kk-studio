@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -23,7 +22,7 @@ class OpenAiResponsesErrorMapperTest {
 
   private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
 
-  /** Responses 的无效请求先于瞬态错误，溢出与认证先于这两者。 */
+  /** Responses 的认证与专用超限先于 HTTP 状态；非 429/5xx 时 400/422 与 invalid_request 先于正文瞬态信号。 */
   @Test
   void preservesClassificationPrecedence() {
     assertEquals(
@@ -40,6 +39,40 @@ class OpenAiResponsesErrorMapperTest {
         ProviderErrorKind.AUTHENTICATION,
         OpenAiResponsesErrorMapper.mapTransportException(
                 httpStatus(402, "{\"error\":{\"code\":\"api_key\"}}"))
+            .kind());
+  }
+
+  /** HTTP 429 与 5xx 带 invalid_request 时按状态归为临时失败，专用语义仍优先。 */
+  @Test
+  void http429And5xxWithInvalidRequestClassifyByStatus() {
+    for (int status : new int[] {429, 503}) {
+      ProviderException failure =
+          OpenAiResponsesErrorMapper.mapTransportException(
+              httpStatus(
+                  status,
+                  "{\"error\":{\"type\":\"invalid_request\",\"code\":\"invalid_request\"}}"));
+      assertEquals(ProviderErrorKind.TRANSIENT, failure.kind());
+      assertEquals(Integer.valueOf(status), failure.httpStatus());
+    }
+    assertEquals(
+        ProviderErrorKind.CONTEXT_LIMIT,
+        OpenAiResponsesErrorMapper.mapTransportException(
+                httpStatus(429, "{\"error\":{\"code\":\"context_length_exceeded\"}}"))
+            .kind());
+    assertEquals(
+        ProviderErrorKind.BILLING,
+        OpenAiResponsesErrorMapper.mapTransportException(
+                httpStatus(503, "{\"error\":{\"code\":\"insufficient_quota\"}}"))
+            .kind());
+    assertEquals(
+        ProviderErrorKind.AUTHENTICATION,
+        OpenAiResponsesErrorMapper.mapTransportException(
+                httpStatus(503, "{\"error\":{\"code\":\"api_key\"}}"))
+            .kind());
+    assertEquals(
+        ProviderErrorKind.REQUEST_BODY_LIMIT,
+        OpenAiResponsesErrorMapper.mapTransportException(
+                httpStatus(503, "{\"error\":{\"code\":\"request_too_large\"}}"))
             .kind());
   }
 
@@ -170,9 +203,6 @@ class OpenAiResponsesErrorMapperTest {
     assertFalse(ex1.getMessage().contains("fake-sse-token"));
     assertFalse(ex1.getMessage().contains("sse-request-private"));
     assertFalse(ex1.getMessage().contains("sse-ray-private"));
-    assertNull(ex1.metadata().requestId());
-    assertNull(ex1.metadata().cfRay());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex1.metadata().transportStage());
 
     String json2 = "{\"type\": \"response.error\", \"error\": {\"code\": \"invalid_api_key\"}}";
     ProviderException ex2 =
@@ -288,8 +318,6 @@ class OpenAiResponsesErrorMapperTest {
         OpenAiResponsesErrorMapper.mapSseErrorEnvelope(null).kind());
     ProviderException nullEnvelope = OpenAiResponsesErrorMapper.mapSseErrorEnvelope(null);
     assertEquals(OpenAiResponsesErrorMapper.MSG_INVALID_RESPONSE, nullEnvelope.getMessage());
-    assertEquals(
-        ModelFailureMetadata.TransportStage.STREAM, nullEnvelope.metadata().transportStage());
 
     // 非对象 envelope 使用统一安全文案并归类为 INVALID_RESPONSE
     ProviderException exArray =
@@ -298,7 +326,6 @@ class OpenAiResponsesErrorMapperTest {
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, exArray.kind());
     assertEquals(OpenAiResponsesErrorMapper.MSG_INVALID_RESPONSE, exArray.getMessage());
     assertFalse(exArray.getMessage().contains("fake-sse-token"));
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, exArray.metadata().transportStage());
 
     assertEquals(
         ProviderErrorKind.BILLING,

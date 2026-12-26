@@ -181,8 +181,8 @@ public record ModelInvocation(
   }
 
   /**
-   * 组内当前成员失败且不得再普通重试时，记录审计并推进到下一成员。失败可不满足普通 retry 候选（例如确定性
-   * AUTHENTICATION/BILLING）；组降级是独立语义，但仍只追加一条真实 attempt 审计。
+   * 组内当前成员失败且不得再普通重试时，记录审计并推进到下一成员。失败可不满足普通 retry 候选（例如上游标记 {@code
+   * retryable:false}）；组降级是独立语义，但仍只追加一条真实 attempt 审计。
    */
   public ModelInvocation advanceGroupReady(
       ModelAttemptFailure failure, ModelGroupProgress progress, Instant now) {

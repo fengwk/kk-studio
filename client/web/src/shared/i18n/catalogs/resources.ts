@@ -308,10 +308,6 @@ export const resourcesCatalog = {
     'en-US': 'Load more',
     'zh-CN': '加载更多',
   },
-  'ai.catalog.catalog.noVariants': {
-    'en-US': 'No importable Variants',
-    'zh-CN': '无可导入的模型预设',
-  },
   'ai.catalog.catalog.unsupportedPricing': {
     'en-US': 'Pricing is not fully supported; existing prices are kept.',
     'zh-CN': '价格未完整支持；保留现有价格。',

@@ -62,18 +62,16 @@ public class ModelsDevCatalogParser {
     return candidate;
   }
 
-  /** 价格解析与校验都通过才算 supported；无法导入时清空 pricing。 */
+  /** 价格解析与校验都通过才写入 pricing；无法导入时保持 null 并记录 supportIssues。 */
   private static void applyPricing(
       ModelCatalogCandidateDTO candidate, JsonNode cost, List<String> issues) {
     try {
       ModelPricingDTO pricing = ModelsDevPricingParser.parse(cost, issues);
       CatalogPricingValidator.validate(pricing);
       candidate.setPricing(pricing);
-      candidate.setPricingSupported(true);
     } catch (CatalogPriceException error) {
       issues.add(error.getMessage());
       candidate.setPricing(null);
-      candidate.setPricingSupported(false);
     }
   }
 }

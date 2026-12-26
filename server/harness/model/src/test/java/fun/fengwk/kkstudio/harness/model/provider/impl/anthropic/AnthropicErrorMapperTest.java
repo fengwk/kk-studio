@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -155,8 +154,6 @@ class AnthropicErrorMapperTest {
     assertFalse(mapped.getMessage().contains("fake-request-id"));
     assertFalse(mapped.getMessage().contains("fake-cf-ray"));
     assertFalse(mapped.getMessage().contains("internal raw message"));
-    assertNull(mapped.metadata().requestId());
-    assertNull(mapped.metadata().cfRay());
   }
 
   @Test
@@ -195,7 +192,7 @@ class AnthropicErrorMapperTest {
   }
 
   @Test
-  void mapsSseErrorEnvelopeToFixedMessagesAndStreamStage() throws Exception {
+  void mapsSseErrorEnvelopeToFixedMessages() throws Exception {
     assertNull(AnthropicErrorMapper.mapTransportException(null).getCause());
 
     ProviderException exNull = AnthropicErrorMapper.mapSseErrorEnvelope(null);
@@ -238,11 +235,7 @@ class AnthropicErrorMapperTest {
     assertFalse(exUnknown.getMessage().contains("fake-sse-credential"));
   }
 
-  private static void assertSafeSseMetadata(ProviderException failure) {
-    assertNull(failure.metadata().requestId());
-    assertNull(failure.metadata().cfRay());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, failure.metadata().transportStage());
-  }
+  private static void assertSafeSseMetadata(ProviderException failure) {}
 
   @Test
   @DisplayName("HTTP 错误消息固定且不包含空白、Unicode 或截断正文")

@@ -13,7 +13,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
@@ -40,9 +39,6 @@ class AnthropicContentBlocksTest {
           public void onEvent(ProviderStreamEvent event) {
             sink.add(event);
           }
-
-          @Override
-          public void onProtocolEvent(ProviderProtocolEvent event) {}
 
           @Override
           public void onComplete(ProviderCompletion completion) {}

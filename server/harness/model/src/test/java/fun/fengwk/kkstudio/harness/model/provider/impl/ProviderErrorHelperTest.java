@@ -15,7 +15,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata.TransportStage;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -55,7 +54,6 @@ class ProviderErrorHelperTest {
     assertEquals(503, error.httpStatus());
     assertEquals("HTTP 503: transient", error.getMessage());
     assertFalse(error.getMessage().contains("fake-upstream-credential"));
-    assertEquals(TransportStage.BEFORE_HEADERS, error.metadata().transportStage());
   }
 
   @Test
@@ -112,7 +110,6 @@ class ProviderErrorHelperTest {
         mapTransport(new TransportException(TransportErrorKind.TIMEOUT, "t"));
     assertEquals(ProviderErrorKind.TRANSIENT, exTimeout.kind());
     assertEquals("TestProvider request timed out", exTimeout.getMessage());
-    assertEquals(TransportStage.STREAM, exTimeout.metadata().transportStage());
 
     ProviderException exIo = mapTransport(new TransportException(TransportErrorKind.IO, "io"));
     assertEquals(ProviderErrorKind.TRANSIENT, exIo.kind());
@@ -132,7 +129,7 @@ class ProviderErrorHelperTest {
   }
 
   @Test
-  @DisplayName("代理冲突保留专用诊断和传输阶段")
+  @DisplayName("代理冲突保留专用诊断与固定元数据")
   void outboundProxyConflictRetainsDiagnosticAndMetadata() {
     // 请求尚未发送，错误不携带 HTTP 状态或重试提示。
     ProviderException error =
@@ -143,14 +140,11 @@ class ProviderErrorHelperTest {
                 0,
                 null,
                 null,
-                null,
-                TransportStage.BEFORE_HEADERS));
+                null));
     assertEquals(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, error.kind());
     assertEquals(OutboundProxyConflictException.DIAGNOSTIC, error.getMessage());
     assertNull(error.httpStatus());
-    assertEquals(
-        new ModelFailureMetadata(null, null, null, null, null, null, TransportStage.BEFORE_HEADERS),
-        error.metadata());
+    assertEquals(new ModelFailureMetadata(null, null, null, null), error.metadata());
   }
 
   @ParameterizedTest
@@ -167,11 +161,10 @@ class ProviderErrorHelperTest {
     assertEquals("invalid_resp", error.getMessage());
     assertFalse(error.getMessage().contains("fake-sse-credential"));
     assertNull(error.httpStatus());
-    assertEquals(TransportStage.STREAM, error.metadata().transportStage());
   }
 
   @Test
-  @DisplayName("HTTP 仅交付数字 Retry-After、布尔重试指令与原传输阶段")
+  @DisplayName("HTTP 仅交付数字 Retry-After 与布尔重试指令")
   void httpOmitsHeadersAndBodyText() {
     byte[] body =
         """
@@ -193,16 +186,13 @@ class ProviderErrorHelperTest {
                 List.of("ray-header"),
                 "Authorization",
                 List.of("fake-header-credential")),
-            null,
-            TransportStage.STREAM);
+            null);
     ProviderException error = mapTransport(transport);
     assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
     assertEquals(503, error.httpStatus());
     assertEquals("HTTP 503: transient", error.getMessage());
     assertFalse(error.getMessage().contains("fake-upstream-credential"));
-    assertEquals(
-        new ModelFailureMetadata(null, null, false, 120_000L, null, null, TransportStage.STREAM),
-        error.metadata());
+    assertEquals(new ModelFailureMetadata(null, null, false, 120_000L), error.metadata());
   }
 
   @Test
@@ -252,9 +242,7 @@ class ProviderErrorHelperTest {
     assertEquals(ProviderErrorKind.TRANSIENT, retry.kind());
     assertEquals("transient", retry.getMessage());
     assertNull(retry.httpStatus());
-    assertEquals(
-        new ModelFailureMetadata(null, null, true, null, null, null, TransportStage.STREAM),
-        retry.metadata());
+    assertEquals(new ModelFailureMetadata(null, null, true, null), retry.metadata());
 
     JsonNode terminal =
         JsonMapper.builder()
@@ -270,16 +258,14 @@ class ProviderErrorHelperTest {
     assertEquals(429, error.httpStatus());
     assertEquals("HTTP 429: transient", error.getMessage());
     assertFalse(error.getMessage().contains("fake-sse-credential"));
-    assertEquals(
-        new ModelFailureMetadata(null, null, false, null, null, null, TransportStage.STREAM),
-        error.metadata());
+    assertEquals(new ModelFailureMetadata(null, null, false, null), error.metadata());
   }
 
   @Test
   @DisplayName("withIdentity bounds external provider and model names before strict construction")
   void withIdentityBoundsExternalNames() {
     ModelFailureMetadata metadata =
-        new ModelFailureMetadata(null, null, null, null, null, null, null)
+        new ModelFailureMetadata(null, null, null, null)
             .withIdentity("provider\r\nname", "m".repeat(300));
     assertEquals("providername", metadata.provider());
     assertEquals(256, metadata.model().length());
@@ -332,7 +318,6 @@ class ProviderErrorHelperTest {
     assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
     assertEquals(503, error.httpStatus());
     assertEquals("HTTP 503: transient", error.getMessage());
-    assertEquals(TransportStage.BEFORE_HEADERS, error.metadata().transportStage());
     return error.metadata().retryAfterMillis();
   }
 

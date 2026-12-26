@@ -44,11 +44,7 @@ public final class ProviderToolCallDiagnosticJsonCodec {
     } else {
       node.put("name", diagnostic.name());
     }
-    if (diagnostic.partialArguments() == null) {
-      node.putNull("partialArguments");
-    } else {
-      node.put("partialArguments", diagnostic.partialArguments());
-    }
+    node.put("partialArguments", diagnostic.partialArguments());
     node.put("message", diagnostic.message());
     return node;
   }

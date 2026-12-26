@@ -20,7 +20,7 @@ class ModelFailureRetryTest {
             ProviderErrorKind.TRANSIENT,
             "HTTP 503",
             503,
-            new ModelFailureMetadata(null, null, true, 20_000L, null, null, null));
+            new ModelFailureMetadata(null, null, true, 20_000L));
 
     assertEquals(
         Duration.ofSeconds(20),

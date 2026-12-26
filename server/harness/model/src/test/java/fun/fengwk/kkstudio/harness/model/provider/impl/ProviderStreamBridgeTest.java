@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
@@ -138,45 +137,6 @@ class ProviderStreamBridgeTest {
 
     assertEquals(1, errorCount.get());
     assertEquals(0, completedCount.get());
-  }
-
-  /** 测试意图：原生协议帧与规范化增量共用同一派发闸门——取消或终态后一律静默；原生帧本身不消耗终态，成功终态仍可交付。 */
-  @Test
-  void protocolEventSharesDispatchGateAndDoesNotChangeTerminalState() {
-    List<ProviderProtocolEvent> protocolEvents = new ArrayList<>();
-    AtomicInteger completedCount = new AtomicInteger();
-    ProviderStreamBridge bridge =
-        new ProviderStreamBridge(
-            new ProviderStreamHandler() {
-              @Override
-              public void onEvent(ProviderStreamEvent event) {}
-
-              @Override
-              public void onProtocolEvent(ProviderProtocolEvent event) {
-                protocolEvents.add(event);
-              }
-
-              @Override
-              public void onComplete(ProviderCompletion completion) {
-                completedCount.incrementAndGet();
-              }
-
-              @Override
-              public void onError(ProviderException error) {}
-            });
-
-    bridge.emitProtocolEvent(new ProviderProtocolEvent("message", "{\"id\":\"1\"}"));
-    assertEquals(1, protocolEvents.size());
-    assertEquals("message", protocolEvents.get(0).eventType());
-    assertEquals("{\"id\":\"1\"}", protocolEvents.get(0).data());
-
-    // 原生帧只做观测，不改变 terminal 状态：成功终态仍必须交付一次
-    bridge.emitComplete(dummyCompletion());
-    assertEquals(1, completedCount.get());
-
-    // 终态之后不再派发原生帧
-    bridge.emitProtocolEvent(new ProviderProtocolEvent("message", "{\"id\":\"2\"}"));
-    assertEquals(1, protocolEvents.size());
   }
 
   /** 测试意图：handler 抛出的异常必须原样传播，同时把流封口并标记 handlerFailed，使随后的传输失败不再二次进入 onError。 */

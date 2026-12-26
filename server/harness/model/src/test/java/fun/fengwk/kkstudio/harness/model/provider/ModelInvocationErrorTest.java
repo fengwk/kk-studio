@@ -12,18 +12,19 @@ import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 class ModelInvocationErrorTest {
 
   @Test
-  void limitAndCancelledAreNeverRetryCandidates() {
+  void threeVetoesAreNeverRetryCandidates() {
     assertFalse(
-        new ModelInvocationError(ProviderErrorKind.CONTEXT_LIMIT, "too long", 400)
+        new ModelInvocationError(
+                ProviderErrorKind.TRANSIENT,
+                "server error",
+                503,
+                new ModelFailureMetadata(null, null, false, null))
             .retryCandidate());
     assertFalse(
-        new ModelInvocationError(ProviderErrorKind.REQUEST_BODY_LIMIT, "body too large")
+        new ModelInvocationError(ProviderErrorKind.CONTEXT_LIMIT, "too long", 503)
             .retryCandidate());
-    assertFalse(new ModelInvocationError(ProviderErrorKind.MEDIA_LIMIT, "media").retryCandidate());
-    // A local configuration conflict is terminal even when retry hints would allow a remote retry.
     assertFalse(
-        new ModelInvocationError(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, "proxy", 503)
-            .retryCandidate());
+        new ModelInvocationError(ProviderErrorKind.CONTEXT_LIMIT, "too long").retryCandidate());
     assertFalse(
         new ModelInvocationError(ProviderErrorKind.CANCELLED, "cancelled").retryCandidate());
     assertFalse(
@@ -31,17 +32,17 @@ class ModelInvocationErrorTest {
   }
 
   @Test
-  void terminalKindsOverrideHttpStatusRetryCandidates() {
-    assertFalse(
+  void httpCandidatesKeepOnlyThreeVetoes() {
+    assertTrue(
+        new ModelInvocationError(ProviderErrorKind.AUTHENTICATION, "forbidden", 403)
+            .retryCandidate());
+    assertTrue(
         new ModelInvocationError(ProviderErrorKind.AUTHENTICATION, "auth", 503).retryCandidate());
-    assertFalse(new ModelInvocationError(ProviderErrorKind.BILLING, "quota", 402).retryCandidate());
+    assertTrue(
+        new ModelInvocationError(ProviderErrorKind.BILLING, "payment", 402).retryCandidate());
     assertTrue(new ModelInvocationError(ProviderErrorKind.BILLING, "quota", 429).retryCandidate());
-    assertFalse(
-        new ModelInvocationError(
-                ProviderErrorKind.TRANSIENT,
-                "server error",
-                503,
-                new ModelFailureMetadata(null, null, false, null, null, null, null))
+    assertTrue(
+        new ModelInvocationError(ProviderErrorKind.REQUEST_BODY_LIMIT, "large", 413)
             .retryCandidate());
     assertTrue(
         new ModelInvocationError(ProviderErrorKind.INVALID_REQUEST, "bad", 400).retryCandidate());
@@ -51,12 +52,19 @@ class ModelInvocationErrorTest {
   }
 
   @Test
-  void nonHttpNonTransientKindsAreNotCandidates() {
+  void nonHttpOnlyTransientAndInvalidResponseAreCandidates() {
     assertFalse(
         new ModelInvocationError(ProviderErrorKind.AUTHENTICATION, "auth").retryCandidate());
     assertFalse(new ModelInvocationError(ProviderErrorKind.BILLING, "quota").retryCandidate());
     assertFalse(
         new ModelInvocationError(ProviderErrorKind.INVALID_REQUEST, "bad").retryCandidate());
+    assertFalse(
+        new ModelInvocationError(ProviderErrorKind.REQUEST_BODY_LIMIT, "body too large")
+            .retryCandidate());
+    assertFalse(new ModelInvocationError(ProviderErrorKind.MEDIA_LIMIT, "media").retryCandidate());
+    assertFalse(
+        new ModelInvocationError(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, "proxy")
+            .retryCandidate());
     assertTrue(new ModelInvocationError(ProviderErrorKind.TRANSIENT, "down").retryCandidate());
     assertTrue(
         new ModelInvocationError(ProviderErrorKind.INVALID_RESPONSE, "broken").retryCandidate());

@@ -5,14 +5,12 @@ import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -23,14 +21,6 @@ import java.util.Optional;
 public final class GeminiModelProvider implements ModelProvider {
 
   private static final String API_KEY_HEADER = "x-goog-api-key";
-
-  /** 无 SSE name 帧的稳定默认事件名。 */
-  private static final String DEFAULT_PROTOCOL_EVENT_TYPE = "gemini.generateContent.response";
-
-  /** 无 SSE name 的流结束帧的事件名。 */
-  private static final String DONE_EVENT_TYPE = "done";
-
-  private static final String DONE_DATA = "[DONE]";
 
   private final HttpSseTransport transport;
   private final ProviderDescriptor descriptor;
@@ -84,12 +74,7 @@ public final class GeminiModelProvider implements ModelProvider {
         httpRequest,
         descriptor.modelCallTimeoutPolicy(),
         bridge,
-        event -> {
-          // 每条 transport SSE frame 先原样交付原生通道，再进入规范化累积器：两条通道独立且互补
-          bridge.emitProtocolEvent(
-              new ProviderProtocolEvent(resolveProtocolEventType(event), event.data()));
-          accumulator.handleEvent(event.data());
-        },
+        event -> accumulator.handleEvent(event.data()),
         accumulator::finish,
         GeminiErrorMapper::mapTransportException);
   }
@@ -134,20 +119,5 @@ public final class GeminiModelProvider implements ModelProvider {
           new ProviderException(ProviderErrorKind.INVALID_REQUEST, "invalid request header value"));
       return null;
     }
-  }
-
-  /**
-   * 原生事件名：优先 SSE {@code event} name；无 name 的 {@code [DONE]} 稳定记为 {@code done}，其余无 name 帧统一使用
-   * 稳定的默认事件名。
-   */
-  private static String resolveProtocolEventType(ServerSentEvent event) {
-    String name = event.event();
-    if (name != null && !name.isBlank()) {
-      return name;
-    }
-    if (DONE_DATA.equals(event.data().trim())) {
-      return DONE_EVENT_TYPE;
-    }
-    return DEFAULT_PROTOCOL_EVENT_TYPE;
   }
 }

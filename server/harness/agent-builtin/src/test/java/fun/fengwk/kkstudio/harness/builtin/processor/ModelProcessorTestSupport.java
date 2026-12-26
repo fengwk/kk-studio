@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -398,7 +399,7 @@ abstract class ModelProcessorTestSupport {
           compactionChild,
           flushConfig,
           null,
-          providerName -> ModelHttpErrorPolicy.DEFAULT);
+          providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT);
     }
 
     Fixture(
@@ -412,7 +413,7 @@ abstract class ModelProcessorTestSupport {
           false,
           ModelStreamConfig.DEFAULT,
           toolHistoryActionResolver,
-          providerName -> ModelHttpErrorPolicy.DEFAULT);
+          providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT);
     }
 
     Fixture(
@@ -539,7 +540,7 @@ abstract class ModelProcessorTestSupport {
             () -> FALLBACK_DELAY,
             ModelStreamConfig.DEFAULT,
             null,
-            providerName -> ModelHttpErrorPolicy.DEFAULT),
+            providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
         Clock.fixed(NOW, ZoneOffset.UTC),
         newScheduler(),
         Runnable::run,

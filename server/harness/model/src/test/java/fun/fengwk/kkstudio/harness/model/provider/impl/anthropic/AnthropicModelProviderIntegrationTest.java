@@ -316,8 +316,6 @@ class AnthropicModelProviderIntegrationTest {
     assertFalse(error.getMessage().contains("fake-cf-ray"));
     assertFalse(error.getMessage().contains("fake-header-request-id"));
     assertFalse(error.getMessage().contains("fake-header-cf-ray"));
-    assertNull(error.metadata().requestId());
-    assertNull(error.metadata().cfRay());
   }
 
   @Test

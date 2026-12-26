@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
@@ -44,18 +43,9 @@ public final class OpenAiGoldenSupport {
     assertEquals(expected, actual, "golden mismatch: " + name);
   }
 
-  /** 渲染一次流的全部可观察事实：原生协议帧、规范化增量序列与完整响应。 */
-  public static String renderStream(
-      List<ProviderProtocolEvent> protocolEvents,
-      List<ProviderStreamEvent> events,
-      ProviderResponse response) {
+  /** 渲染一次流的全部可观察事实：规范化增量序列与完整响应。 */
+  public static String renderStream(List<ProviderStreamEvent> events, ProviderResponse response) {
     ObjectNode root = MAPPER.createObjectNode();
-    ArrayNode protocolNodes = root.putArray("protocolEvents");
-    for (ProviderProtocolEvent protocolEvent : protocolEvents) {
-      ObjectNode node = protocolNodes.addObject();
-      node.put("eventType", protocolEvent.eventType());
-      node.put("data", protocolEvent.data());
-    }
     ArrayNode eventNodes = root.putArray("events");
     for (ProviderStreamEvent event : events) {
       eventNodes.add(renderEvent(event));

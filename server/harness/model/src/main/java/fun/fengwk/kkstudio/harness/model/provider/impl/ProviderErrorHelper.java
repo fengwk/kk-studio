@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
 import java.time.Duration;
@@ -65,7 +64,10 @@ public final class ProviderErrorHelper {
     return ProviderErrorKind.INVALID_RESPONSE;
   }
 
-  /** 四种协议共同的分类优先级。协议负责识别其原生错误信号，并决定无效请求是在瞬态错误之前还是之后判断。 Gemini 对非标准 600+ 状态使用不同的回退分类。 */
+  /**
+   * 四种协议共同的分类优先级：认证、计费、上下文超限、请求体超限优先；其次 HTTP 429 与 5xx 按状态归为临时失败，再看协议错误信号。Gemini 对非标准 600+
+   * 状态使用不同的回退分类。
+   */
   public static ProviderErrorKind classify(
       int status,
       boolean authentication,
@@ -88,10 +90,13 @@ public final class ProviderErrorHelper {
     if (requestBodyLimit || status == 413) {
       return ProviderErrorKind.REQUEST_BODY_LIMIT;
     }
+    if (status == 429 || (status >= 500 && status <= 599)) {
+      return ProviderErrorKind.TRANSIENT;
+    }
     if (invalidBeforeTransient) {
       return ProviderErrorKind.INVALID_REQUEST;
     }
-    if (transientError || status == 429 || (status >= 500 && status <= 599)) {
+    if (transientError) {
       return ProviderErrorKind.TRANSIENT;
     }
     if (invalidAfterTransient) {
@@ -203,7 +208,7 @@ public final class ProviderErrorHelper {
         object ? classifier.apply(errorEventNode) : ProviderErrorKind.INVALID_RESPONSE,
         object ? httpErrorStatus(statusCodeExtractor.applyAsInt(errorEventNode)) : null,
         fallbacks,
-        failureMetadata(errorEventNode, null, ModelFailureMetadata.TransportStage.STREAM));
+        failureMetadata(errorEventNode, null));
   }
 
   private static ProviderException classifiedFailure(
@@ -219,13 +224,6 @@ public final class ProviderErrorHelper {
   }
 
   private static ModelFailureMetadata transportMetadata(TransportException exception) {
-    ModelFailureMetadata.TransportStage stage = exception.transportStage();
-    if (stage == null) {
-      stage =
-          exception.kind() == TransportErrorKind.HTTP_STATUS
-              ? ModelFailureMetadata.TransportStage.BEFORE_HEADERS
-              : ModelFailureMetadata.TransportStage.STREAM;
-    }
     byte[] body = exception.errorBodyBytes();
     JsonNode node = null;
     if (body != null && body.length > 0) {
@@ -235,11 +233,11 @@ public final class ProviderErrorHelper {
         node = null;
       }
     }
-    return failureMetadata(node, exception.safeHeaders(), stage);
+    return failureMetadata(node, exception.safeHeaders());
   }
 
   private static ModelFailureMetadata failureMetadata(
-      JsonNode root, Map<String, List<String>> headers, ModelFailureMetadata.TransportStage stage) {
+      JsonNode root, Map<String, List<String>> headers) {
     JsonNode error = root != null && root.isObject() ? root.get("error") : null;
     if ((error == null || !error.isObject()) && root != null && root.isObject()) {
       JsonNode response = root.get("response");
@@ -254,7 +252,7 @@ public final class ProviderErrorHelper {
       retryable = false;
     }
     Long retryAfterMillis = parseRetryAfter(firstHeader(headers, "retry-after"));
-    return new ModelFailureMetadata(null, null, retryable, retryAfterMillis, null, null, stage);
+    return new ModelFailureMetadata(null, null, retryable, retryAfterMillis);
   }
 
   private static Boolean booleanField(JsonNode node, String field) {

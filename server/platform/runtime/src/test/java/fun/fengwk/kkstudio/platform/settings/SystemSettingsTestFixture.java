@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.settings;
 
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
@@ -33,7 +33,7 @@ public final class SystemSettingsTestFixture {
           10,
           0,
           50,
-          ModelHttpErrorPolicy.DEFAULT_RETRY_STATUS_CODES);
+          ModelHttpErrorPolicyTestFixture.DEFAULT_RETRY_STATUS_CODES);
 
   public static final SystemSettings.Environment ENVIRONMENT =
       new SystemSettings.Environment(60_000L);

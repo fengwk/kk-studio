@@ -183,7 +183,7 @@ class OpenAiProviderGoldenTest {
     if (!handler.errors().isEmpty()) {
       throw handler.errors().get(0);
     }
-    return renderStream(List.of(), handler.events(), handler.completions().get(0).response());
+    return renderStream(handler.events(), handler.completions().get(0).response());
   }
 
   private static String responsesStream(List<ObjectNode> frames) {
@@ -202,7 +202,7 @@ class OpenAiProviderGoldenTest {
     if (!handler.errors().isEmpty()) {
       throw handler.errors().get(0);
     }
-    return renderStream(List.of(), handler.events(), handler.completions().get(0).response());
+    return renderStream(handler.events(), handler.completions().get(0).response());
   }
 
   private static ObjectNode frame(String json) {

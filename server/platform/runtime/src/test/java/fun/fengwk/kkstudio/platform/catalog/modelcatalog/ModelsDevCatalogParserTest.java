@@ -4,7 +4,7 @@ import static fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelCatalogFixt
 import static fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelCatalogFixtures.index;
 import static fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelCatalogFixtures.resource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,7 +49,7 @@ class ModelsDevCatalogParserTest {
     Map<String, ModelCatalogCandidateDTO> candidates =
         index(parser.parse(resource("models-dev-pricing-exact.json")));
     ModelCatalogCandidateDTO candidate = candidates.get("fixture/exact-ranges-and-factors");
-    assertTrue(candidate.isPricingSupported());
+    assertNotNull(candidate.getPricing());
 
     ModelPricingDTO pricing = candidate.getPricing();
     assertDecimal("2", pricing.getBase().getInput());
@@ -105,7 +105,7 @@ class ModelsDevCatalogParserTest {
     ModelCatalogCandidateDTO opus =
         index(parser.parse(resource("models-dev-claude-opus-5-5.json")))
             .get("anthropic/claude-opus-5-5");
-    assertTrue(opus.isPricingSupported());
+    assertNotNull(opus.getPricing());
     assertTrue(
         opus.getSupportIssues().stream()
             .anyMatch(issue -> issue.contains("ignored region multiplier")));
@@ -123,7 +123,7 @@ class ModelsDevCatalogParserTest {
   void importsLunaWithoutApplyingTheBatchDiscountToOrdinaryRequests() {
     ModelCatalogCandidateDTO luna =
         index(parser.parse(resource("models-dev-gpt-6-luna.json"))).get("openai/gpt-6-luna");
-    assertTrue(luna.isPricingSupported());
+    assertNotNull(luna.getPricing());
     assertEquals(
         List.of(
             "non-token cost is not included: web_search",
@@ -160,7 +160,7 @@ class ModelsDevCatalogParserTest {
     ModelCatalogCandidateDTO candidate =
         index(parser.parse(resource("models-dev-pricing-exclusions.json")))
             .get("fixture/nested-unknown-conditions");
-    assertTrue(candidate.isPricingSupported());
+    assertNotNull(candidate.getPricing());
     assertEquals(2, candidate.getSupportIssues().size());
     assertTrue(candidate.getSupportIssues().get(0).contains("cost.text.output.overrides[0]"));
     assertTrue(candidate.getSupportIssues().get(1).contains("cost.multipliers[0]"));
@@ -190,7 +190,7 @@ class ModelsDevCatalogParserTest {
     Map<String, ModelCatalogCandidateDTO> candidates =
         index(parser.parse(resource("models-dev-pricing-exclusions.json")));
     ModelCatalogCandidateDTO independent = candidates.get("fixture/independent-fee");
-    assertTrue(independent.isPricingSupported());
+    assertNotNull(independent.getPricing());
     assertDecimal("2", independent.getPricing().getBase().getInput());
     assertDecimal("4", independent.getPricing().getBase().getOutput());
     assertTrue(independent.getPricing().getRules().isEmpty());
@@ -240,7 +240,7 @@ class ModelsDevCatalogParserTest {
     ModelCatalogCandidateDTO candidate =
         index(parser.parse(resource("models-dev-pricing-exact.json")))
             .get("fixture/context-overrides-all-token-fees");
-    assertTrue(candidate.isPricingSupported());
+    assertNotNull(candidate.getPricing());
 
     ModelPricingRuleDTO range = rule(candidate.getPricing(), "input_token_range");
     assertEquals(101, range.getMinInputTokens());
@@ -356,7 +356,7 @@ class ModelsDevCatalogParserTest {
         index(parser.parse(resource("models-dev-pricing-exact.json")));
     ModelCatalogCandidateDTO cacheOverride =
         candidates.get("fixture/unrepresentable-cache-override");
-    assertTrue(cacheOverride.isPricingSupported());
+    assertNotNull(cacheOverride.getPricing());
     ModelPricingRuleDTO cacheRange = rule(cacheOverride.getPricing(), "input_token_range");
     assertDecimal("4", cacheRange.getInput());
     assertDecimal("0.5", cacheRange.getCacheRead());
@@ -364,7 +364,7 @@ class ModelsDevCatalogParserTest {
     // The real long-context price is imported as one complete multi-fee context range.
     ModelCatalogCandidateDTO databricks =
         index(parser.parse(resource("models-dev.json"))).get("databricks/databricks-gpt-5-6-sol");
-    assertTrue(databricks.isPricingSupported());
+    assertNotNull(databricks.getPricing());
     ModelPricingRuleDTO longContext = rule(databricks.getPricing(), "input_token_range");
     assertEquals(272001, longContext.getMinInputTokens());
     assertDecimal("8", longContext.getInput());
@@ -378,12 +378,12 @@ class ModelsDevCatalogParserTest {
     Map<String, ModelCatalogCandidateDTO> candidates =
         index(parser.parse(resource("models-dev.json")));
     ModelCatalogCandidateDTO sonnet = candidates.get("opencode/claude-sonnet-4-6");
-    assertTrue(sonnet.isPricingSupported());
+    assertNotNull(sonnet.getPricing());
     assertDecimal("3.75", sonnet.getPricing().getBase().getCacheWriteByTtl().get("300"));
     assertDecimal("6", sonnet.getPricing().getBase().getCacheWriteByTtl().get("3600"));
 
     ModelCatalogCandidateDTO unknownOverride = candidates.get("opencode/unsupported-override");
-    assertTrue(unknownOverride.isPricingSupported());
+    assertNotNull(unknownOverride.getPricing());
     assertDecimal("1", unknownOverride.getPricing().getBase().getInput());
     assertTrue(unknownOverride.getPricing().getRules().isEmpty());
     assertTrue(
@@ -414,7 +414,6 @@ class ModelsDevCatalogParserTest {
   }
 
   private static void assertRejected(ModelCatalogCandidateDTO candidate) {
-    assertFalse(candidate.isPricingSupported());
     assertNull(candidate.getPricing());
     assertTrue(candidate.getSupportIssues() != null && !candidate.getSupportIssues().isEmpty());
   }

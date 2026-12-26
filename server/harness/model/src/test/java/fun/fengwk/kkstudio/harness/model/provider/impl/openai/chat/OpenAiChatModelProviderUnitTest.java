@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
@@ -272,49 +271,39 @@ class OpenAiChatModelProviderUnitTest {
     assertNull(caught.get().getCause());
   }
 
-  /** 测试意图：用户 handler 在原生帧或增量处抛错时流已封口：异常传播给调用方，之后不再回调 onError。 */
+  /** 测试意图：用户 handler 在增量处抛错时流已封口：异常传播给调用方，之后不再回调 onError。 */
   @Test
   void handlerFailureIsTerminalAndPropagates() {
     ServerSentEvent delta =
         new ServerSentEvent(null, "{\"choices\":[{\"delta\":{\"content\":\"x\"}}]}");
-    for (boolean failOnProtocol : new boolean[] {true, false}) {
-      AtomicReference<Integer> errors = new AtomicReference<>(0);
-      ModelProvider provider =
-          createProvider(
-              ScriptedSseTransport.failing(
-                  new TransportException(TransportErrorKind.IO, "late"), delta),
-              descriptor,
-              "sk-test");
-      assertThrows(
-          ProviderException.class,
-          () ->
-              provider.stream(
-                  validRequest(),
-                  new ProviderStreamHandler() {
-                    @Override
-                    public void onProtocolEvent(ProviderProtocolEvent event) {
-                      if (failOnProtocol) {
-                        throw new ProviderException(
-                            ProviderErrorKind.INVALID_REQUEST, "handler failed");
-                      }
-                    }
+    AtomicReference<Integer> errors = new AtomicReference<>(0);
+    ModelProvider provider =
+        createProvider(
+            ScriptedSseTransport.failing(
+                new TransportException(TransportErrorKind.IO, "late"), delta),
+            descriptor,
+            "sk-test");
+    assertThrows(
+        ProviderException.class,
+        () ->
+            provider.stream(
+                validRequest(),
+                new ProviderStreamHandler() {
+                  @Override
+                  public void onEvent(ProviderStreamEvent event) {
+                    throw new ProviderException(
+                        ProviderErrorKind.INVALID_REQUEST, "handler failed");
+                  }
 
-                    @Override
-                    public void onEvent(ProviderStreamEvent event) {
-                      throw new ProviderException(
-                          ProviderErrorKind.INVALID_REQUEST, "handler failed");
-                    }
+                  @Override
+                  public void onComplete(ProviderCompletion completion) {}
 
-                    @Override
-                    public void onComplete(ProviderCompletion completion) {}
-
-                    @Override
-                    public void onError(ProviderException error) {
-                      errors.set(errors.get() + 1);
-                    }
-                  }));
-      assertEquals(0, errors.get());
-    }
+                  @Override
+                  public void onError(ProviderException error) {
+                    errors.set(errors.get() + 1);
+                  }
+                }));
+    assertEquals(0, errors.get());
   }
 
   private ProviderRequest validRequest() {

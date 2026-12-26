@@ -52,7 +52,8 @@ flowchart TD
 
 ## Provider 错误分类与脱敏边界
 
-- **严格脱敏交付**：调用失败时只向前端与上层返回本地固定分类文案、`httpStatus` 与结构化重试元信息（是否可重试、解析上限 1 小时的 `Retry-After`、失败阶段），**绝不泄漏上游原始响应体、内部错误码、`request-id` 或 `cf-ray`**。
+- **错误分类优先级**：四种协议共用一条规则——认证、计费、上下文超限与请求体超限等专用语义优先；其后 HTTP 429 与 5xx 一律归为临时失败（`TRANSIENT`），再看协议原生错误信号与 HTTP 状态回退。
+- **严格脱敏交付**：调用失败时只向前端与上层返回本地固定分类文案、`httpStatus` 与结构化重试元信息（是否可重试、解析上限 1 小时的 `Retry-After`），**绝不泄漏上游原始响应体、内部错误码、`request-id` 或 `cf-ray`**。
 - **响应头白名单**：日志与诊断收集仅保留 11 项响应头（`content-type`、`content-length`、`retry-after`、`x-request-id`、`request-id`、`cf-ray` 及 5 项 `x-ratelimit-*`），剔除换行并把敏感词替换为 `[REDACTED]`。
 
 ## 用量与计价

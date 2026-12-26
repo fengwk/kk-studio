@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
@@ -330,21 +329,9 @@ class GeminiModelProviderUnitTest {
                     .stream(request, new Recording())));
   }
 
-  /** 测试意图：用户 handler 在原生帧或增量处抛错时流已封口：异常传播给调用方，之后不再进入 onError。 */
+  /** 测试意图：用户 handler 在增量处抛错时流已封口：异常传播给调用方，之后不再进入 onError。 */
   @Test
   void handlerFailureIsTerminalAndPropagates() {
-    Recording protocolFailure = new Recording();
-    protocolFailure.failOnProtocolEvent = true;
-    assertThrows(
-        ProviderException.class,
-        () ->
-            new GeminiModelProvider(
-                    ScriptedSseTransport.events(new ServerSentEvent(null, "{\"candidates\":[]}")),
-                    descriptor,
-                    "k")
-                .stream(request, protocolFailure));
-    assertTrue(protocolFailure.errors.isEmpty());
-
     Recording deltaFailure = new Recording();
     deltaFailure.failOnEvent = true;
     assertThrows(
@@ -378,31 +365,23 @@ class GeminiModelProviderUnitTest {
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, unfinished.errors.get(0).kind());
   }
 
-  /**
-   * 意图：每条 transport SSE frame 都必须恰好交付一次原生回调，且先 raw 再 normalized；eventType 优先 SSE name，
-   * 缺省稳定为默认事件名，[DONE] 记为 done；error/blank frame 只要 transport 投递同样保留。
-   */
+  /** 真实流错误保留 HTTP 状态与 terminal 重试否决，且不泄漏上游错误正文。 */
   @Test
-  void emitsExactlyOneProtocolEventPerTransportFrameBeforeNormalizedHandling() {
+  void streamErrorKeepsStatusAndTerminalRetryVeto() {
     String chunk2 =
         "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" back\"}]},\"finishReason\":\"STOP\"}]}";
-    String doneFrame = "[DONE]";
-    String blankFrame = "   ";
     String errorFrame =
         """
         {"error":{"code":500,"message":"fake-gemini-sse-credential","status":"INTERNAL","retry":true,"terminal":true}}
         """;
     List<ProviderException> failures = new ArrayList<>();
-    List<String> protocolEventTypes = new ArrayList<>();
-    List<String> protocolEventData = new ArrayList<>();
-    List<String> deliveryOrder = new ArrayList<>();
 
     new GeminiModelProvider(
             ScriptedSseTransport.events(
                 new ServerSentEvent("message", CHUNK_HI),
                 new ServerSentEvent(null, chunk2),
-                new ServerSentEvent("", doneFrame),
-                new ServerSentEvent(null, blankFrame),
+                new ServerSentEvent("", "[DONE]"),
+                new ServerSentEvent(null, "   "),
                 new ServerSentEvent("error", errorFrame)),
             descriptor,
             "k")
@@ -410,45 +389,17 @@ class GeminiModelProviderUnitTest {
             request,
             new ProviderStreamHandler() {
               @Override
-              public void onEvent(ProviderStreamEvent event) {
-                deliveryOrder.add("normalized");
-              }
-
-              @Override
-              public void onProtocolEvent(ProviderProtocolEvent event) {
-                deliveryOrder.add("protocol");
-                protocolEventTypes.add(event.eventType());
-                protocolEventData.add(event.data());
-              }
+              public void onEvent(ProviderStreamEvent event) {}
 
               @Override
               public void onError(ProviderException error) {
                 failures.add(error);
-                deliveryOrder.add("error");
               }
 
               @Override
               public void onComplete(ProviderCompletion completion) {}
             });
 
-    // 5 条 transport frame -> 恰好 5 次原生回调，data 原样透传
-    assertEquals(
-        List.of(
-            "message",
-            "gemini.generateContent.response",
-            "done",
-            "gemini.generateContent.response",
-            "error"),
-        protocolEventTypes);
-    assertEquals(List.of(CHUNK_HI, chunk2, doneFrame, blankFrame, errorFrame), protocolEventData);
-    // 第一条 frame 的 raw 回调必须先于其规范化增量交付
-    assertEquals(
-        List.of("protocol", "normalized", "protocol", "normalized"), deliveryOrder.subList(0, 4));
-    // error frame 同样先 raw 后 error 终态
-    assertEquals(
-        List.of("protocol", "error"),
-        deliveryOrder.subList(deliveryOrder.size() - 2, deliveryOrder.size()));
-    // 原始错误只进入 attempt 回调，规范化错误保留状态与 terminal 重试否决。
     assertEquals(1, failures.size());
     ProviderException error = failures.getFirst();
     assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
@@ -461,19 +412,11 @@ class GeminiModelProviderUnitTest {
   private static final String CHUNK_HI =
       "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}";
 
-  /** 记录回调的 handler；可配置在原生帧或增量处抛错以模拟用户 handler 失败。 */
+  /** 记录回调的 handler；可配置在增量处抛错以模拟用户 handler 失败。 */
   private static final class Recording implements ProviderStreamHandler {
     final List<ProviderException> errors = new ArrayList<>();
     ProviderCompletion completion;
-    boolean failOnProtocolEvent;
     boolean failOnEvent;
-
-    @Override
-    public void onProtocolEvent(ProviderProtocolEvent event) {
-      if (failOnProtocolEvent) {
-        throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, "handler failed");
-      }
-    }
 
     @Override
     public void onEvent(ProviderStreamEvent event) {

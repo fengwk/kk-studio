@@ -105,15 +105,7 @@ class InvocationValueJsonTest {
       ModelInvocationError value = new ModelInvocationError(kind, "message", 503);
       assertEquals(value, roundTrip(value, ModelInvocationError.class));
     }
-    ModelFailureMetadata metadata =
-        new ModelFailureMetadata(
-            "openai",
-            "model-1",
-            false,
-            120_000L,
-            "request-1",
-            "ray-1",
-            ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+    ModelFailureMetadata metadata = new ModelFailureMetadata("openai", "model-1", false, 120_000L);
     ModelInvocationError detailed =
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "HTTP 503", 503, metadata);
     assertEquals(detailed, roundTrip(detailed, ModelInvocationError.class));

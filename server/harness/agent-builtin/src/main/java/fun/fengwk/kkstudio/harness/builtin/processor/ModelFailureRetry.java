@@ -5,8 +5,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import java.time.Duration;
 
 /**
- * 一次模型失败的普通重试资格：候选判定来自 {@link ModelInvocationError#retryCandidate()}，带 HTTP 状态时再由现读的 {@link
- * fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy} 唯一决定；其余非 HTTP 失败走共享 {@link
+ * 一次模型失败的普通重试资格：先经 {@link ModelInvocationError#retryCandidate()} 排除 {@code retryable:false}、
+ * CONTEXT_LIMIT 与 CANCELLED 三种否决；带 HTTP 状态时再由现读的 {@link
+ * fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy} 白名单唯一决定；非 HTTP 候选走共享 {@link
  * fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy} 预算。
  *
  * <p>单模型失败与模型组成员失败共用同一判定；调用点保持在失败判定当时，不改写配置读取时机。

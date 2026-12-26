@@ -54,7 +54,6 @@ class ModelCatalogControllerTest {
         .andExpect(jsonPath("$.generation").value("7"))
         .andExpect(jsonPath("$.loading").value(false))
         .andExpect(jsonPath("$.items[0].id").value("models_dev:vendor:model"))
-        .andExpect(jsonPath("$.items[0].pricingSupported").value(true))
         .andExpect(jsonPath("$.nextCursor").value("next"))
         .andExpect(jsonPath("$.data").doesNotExist());
 
@@ -86,7 +85,6 @@ class ModelCatalogControllerTest {
     candidate.setProvider("vendor");
     candidate.setModelId("model");
     candidate.setName("Model");
-    candidate.setPricingSupported(true);
     candidate.setSupportIssues(List.of());
 
     ModelCatalogPageDTO page = new ModelCatalogPageDTO();

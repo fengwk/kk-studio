@@ -827,8 +827,10 @@ export const settingsCatalog = {
     'zh-CN': '重试 HTTP 状态码',
   },
   'settings.field.aiRuntime.modelHttpRetryStatusCodes.hint': {
-    'en-US': 'HTTP errors matching this list retry within existing attempt and backoff budgets. Unlisted HTTP errors fail directly. Takes effect on next invocation.',
-    'zh-CN': '匹配此列表的 HTTP 错误在现有重试次数与退避预算内自动重试；未列出的 HTTP 错误直接失败。下次调用生效。',
+    'en-US':
+      'HTTP errors matching this list retry within existing attempt and backoff budgets unless marked non-retryable, context-limited, or cancelled. Unlisted HTTP errors fail directly. Takes effect on next invocation.',
+    'zh-CN':
+      '匹配此列表的 HTTP 错误在现有重试次数与退避预算内自动重试（上游标记不可重试、上下文超限或取消除外）；未列出的 HTTP 错误直接失败。下次调用生效。',
   },
 
   // --- Tools & Permissions ---

@@ -1,23 +1,17 @@
 package fun.fengwk.kkstudio.harness.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAudioBlock;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
@@ -25,7 +19,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -99,62 +92,6 @@ class ProviderContractTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new ProviderStreamEvent.ToolCallDelta(-1, "call-1", null, null));
-  }
-
-  /** 原生协议事件必须非空白 eventType、非 null data，并按原样保留 data；toString 绝不输出原生 payload。 */
-  @Test
-  void carriesNativeProtocolEventsWithoutLeakingPayloadIntoToString() {
-    String rawData = "{\"encrypted_content\":\"attempt-only-secret\"}";
-    ProviderProtocolEvent event = new ProviderProtocolEvent("response.output_item.done", rawData);
-
-    assertEquals("response.output_item.done", event.eventType());
-    assertEquals(rawData, event.data());
-    assertEquals(event, new ProviderProtocolEvent(event.eventType(), event.data()));
-    assertTrue(event.toString().contains("response.output_item.done"));
-    assertFalse(event.toString().contains("attempt-only-secret"));
-    assertThrows(IllegalArgumentException.class, () -> new ProviderProtocolEvent("   ", rawData));
-    assertThrows(
-        NullPointerException.class, () -> new ProviderProtocolEvent("message_delta", null));
-  }
-
-  /** 现有实现不需要任何改动：只需规范化增量的实现者不覆盖 onProtocolEvent 也能编译并安全忽略原生事件；显式覆盖者按序收到事件。 */
-  @Test
-  void deliversProtocolEventsOnlyToExplicitImplementations() {
-    ProviderProtocolEvent event = new ProviderProtocolEvent("message_delta", "{\"delta\":{}}");
-
-    ProviderStreamHandler ignoring =
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent ignoredEvent) {}
-
-          @Override
-          public void onComplete(ProviderCompletion ignoredCompletion) {}
-
-          @Override
-          public void onError(ProviderException error) {}
-        };
-    ignoring.onProtocolEvent(event);
-
-    List<ProviderProtocolEvent> received = new ArrayList<>();
-    ProviderStreamHandler explicit =
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent ignoredEvent) {}
-
-          @Override
-          public void onProtocolEvent(ProviderProtocolEvent protocolEvent) {
-            received.add(protocolEvent);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion ignoredCompletion) {}
-
-          @Override
-          public void onError(ProviderException error) {}
-        };
-    explicit.onProtocolEvent(event);
-
-    assertEquals(List.of(event), received);
   }
 
   /** 完整响应必须携带非空 usage，并原样保留由 Turn Engine 校验的结束原因。 */

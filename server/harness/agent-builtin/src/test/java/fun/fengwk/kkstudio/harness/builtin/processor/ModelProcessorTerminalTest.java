@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -29,6 +30,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** 终态与重试：success / unknown / cancel、HTTP 状态策略、deleteWork 后的 lost ownership 与 sink 失败隔离。 */
@@ -213,7 +215,7 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
             ProviderErrorKind.BILLING,
             "quota exceeded",
             429,
-            new ModelFailureMetadata(null, null, true, 20_000L, null, null, null)));
+            new ModelFailureMetadata(null, null, true, 20_000L)));
 
     ModelInvocation model = model(fixture.store, fixture.invocationId);
     assertEquals(ModelInvocationStatus.READY, model.status());
@@ -253,22 +255,14 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
     assertEquals(500, model.error().httpStatus());
   }
 
-  /** 认证终态与上游明确 retryable=false 都先于 503 状态白名单。 */
+  /** 上游明确 retryable=false 先于 503 状态白名单。 */
   @Test
-  void terminalAndExplicitNonRetryable503DoNotRetry() {
+  void explicitNonRetryableOverrides503Whitelist() {
     InvocationRetryPolicy retryPolicy =
         new InvocationRetryPolicy(
             3, InvocationRetryBackoffStrategy.FIXED, Duration.ofSeconds(5), Duration.ofSeconds(5));
-    Fixture auth = fixture(retryPolicy, providerName -> ModelHttpErrorPolicy.DEFAULT);
-    auth.gateway.queueControlled();
-    auth.processor.process(claim(auth.store, auth.invocationId));
-    auth.gateway
-        .controlled(auth.invocationId)
-        .fail(new ModelInvocationError(ProviderErrorKind.AUTHENTICATION, "terminal auth", 503));
-    assertEquals(ModelInvocationStatus.FAILED, model(auth.store, auth.invocationId).status());
-    assertEquals(1, model(auth.store, auth.invocationId).attempt());
-
-    Fixture explicit = fixture(retryPolicy, providerName -> ModelHttpErrorPolicy.DEFAULT);
+    Fixture explicit =
+        fixture(retryPolicy, providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT);
     explicit.gateway.queueControlled();
     explicit.processor.process(claim(explicit.store, explicit.invocationId));
     explicit
@@ -279,10 +273,47 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
                 ProviderErrorKind.TRANSIENT,
                 "upstream denied retry",
                 503,
-                new ModelFailureMetadata(null, null, false, null, null, null, null)));
+                new ModelFailureMetadata(null, null, false, null)));
     assertEquals(
         ModelInvocationStatus.FAILED, model(explicit.store, explicit.invocationId).status());
     assertEquals(1, model(explicit.store, explicit.invocationId).attempt());
+  }
+
+  /** 名单含 403 时 403 失败重试；默认名单下 401/402/403/413 直接失败。 */
+  @Test
+  void whitelisted403RetriesAndDefaultPolicyRejects401402403413() {
+    InvocationRetryPolicy retryPolicy =
+        new InvocationRetryPolicy(
+            3, InvocationRetryBackoffStrategy.FIXED, Duration.ofSeconds(5), Duration.ofSeconds(5));
+    Fixture custom = fixture(retryPolicy, providerName -> new ModelHttpErrorPolicy(List.of(403)));
+    custom.gateway.queueControlled();
+    custom.processor.process(claim(custom.store, custom.invocationId));
+    custom
+        .gateway
+        .controlled(custom.invocationId)
+        .fail(new ModelInvocationError(ProviderErrorKind.AUTHENTICATION, "forbidden", 403));
+    assertEquals(ModelInvocationStatus.READY, model(custom.store, custom.invocationId).status());
+    assertEquals(1, model(custom.store, custom.invocationId).failedAttempts().size());
+
+    ModelHttpErrorPolicy defaultPolicy = ModelHttpErrorPolicyTestFixture.DEFAULT;
+    for (var entry :
+        List.of(
+            Map.entry(401, ProviderErrorKind.AUTHENTICATION),
+            Map.entry(402, ProviderErrorKind.BILLING),
+            Map.entry(403, ProviderErrorKind.AUTHENTICATION),
+            Map.entry(413, ProviderErrorKind.REQUEST_BODY_LIMIT))) {
+      Fixture fixture = fixture(retryPolicy, providerName -> defaultPolicy);
+      fixture.gateway.queueControlled();
+      fixture.processor.process(claim(fixture.store, fixture.invocationId));
+      fixture
+          .gateway
+          .controlled(fixture.invocationId)
+          .fail(new ModelInvocationError(entry.getValue(), "http failure", entry.getKey()));
+      ModelInvocation model = model(fixture.store, fixture.invocationId);
+      assertEquals(ModelInvocationStatus.FAILED, model.status());
+      assertEquals(1, model.attempt());
+      assertTrue(model.failedAttempts().isEmpty());
+    }
   }
 
   /** 空白名单禁用 HTTP 重试：即使还有预算也直接失败。 */

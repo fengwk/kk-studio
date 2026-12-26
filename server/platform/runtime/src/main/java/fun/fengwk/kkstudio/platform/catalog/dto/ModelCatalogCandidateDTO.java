@@ -24,11 +24,5 @@ public class ModelCatalogCandidateDTO {
   /** 完整价格定义；不受支持或格式错误时为 null，不能部分冒充完整价格。 */
   private @Nullable ModelPricingDTO pricing;
 
-  private @Nullable List<ModelVariantDTO> variants;
-
-  private @Nullable String defaultVariant;
-
   private List<String> supportIssues;
-
-  private boolean pricingSupported;
 }

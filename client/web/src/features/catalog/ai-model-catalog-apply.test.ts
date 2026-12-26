@@ -52,7 +52,6 @@ function candidate(overrides: Partial<ModelCatalogCandidateDTO> = {}): ModelCata
     name: 'catalog-name',
     abilities: {},
     supportIssues: [],
-    pricingSupported: false,
     ...overrides,
   }
 }
@@ -83,19 +82,17 @@ describe('applyCatalogCandidate', () => {
     expect(next.messageLevelEffort).toBe(false)
   })
 
-  it('preserves the existing complete price when directory pricing cannot be imported and retains an explanation', () => {
+  it('preserves the existing complete price when directory pricing is unavailable and retains an explanation', () => {
     const before = draft()
-    const directoryPricing = pricing('1')
     const unsupported = applyCatalogCandidate(before, candidate({
-      pricingSupported: false,
+      pricing: null,
       supportIssues: ['priority tier has a distinct price table'],
-      pricing: directoryPricing,
     }))
     expect(unsupported.pricing).toEqual(before.pricing)
     expect(unsupported.pricingImportNotice).toEqual({
       kind: 'unsupported',
       supportIssues: ['priority tier has a distinct price table'],
-      pricing: directoryPricing,
+      pricing: null,
     })
     expect(before.pricing.definition.base.input).toBe('9')
   })
@@ -104,7 +101,6 @@ describe('applyCatalogCandidate', () => {
     const directoryPricing = pricing('1.25')
     const before = draft()
     const applied = applyCatalogCandidate(before, candidate({
-      pricingSupported: true,
       supportIssues: ['ignored region multiplier', 'non-token cost is not included: web_search'],
       pricing: directoryPricing,
     }))
@@ -116,35 +112,16 @@ describe('applyCatalogCandidate', () => {
     expect(before.pricing.definition.base.input).toBe('9')
   })
 
-  it('keeps existing price if no candidate price is available', () => {
+  it('keeps existing price and explains missing candidate price when pricing is null', () => {
     const before = draft()
-    const applied = applyCatalogCandidate(before, candidate({ pricingSupported: true, pricing: null }))
+    const applied = applyCatalogCandidate(before, candidate({ pricing: null }))
     expect(applied.pricing).toEqual(before.pricing)
-    expect(applied.pricingImportNotice).toBeNull()
-  })
-
-  it('keeps existing Variants without a complete catalog mapping and preserves cache selections when mapping', () => {
-    const before = draft()
-    const incomplete = applyCatalogCandidate(before, candidate({
-      variants: [{ id: 'fast', promptCacheRetention: 'NONE' }, { id: 'slow', promptCacheRetention: 'NONE' }],
-    }))
-    expect(incomplete.variants).toEqual(before.variants)
-
-    const mapped = applyCatalogCandidate(before, candidate({
-      variants: [
-        { id: 'fast', promptCacheRetention: 'NONE', reasoningEffort: 'low' },
-        { id: 'slow', promptCacheRetention: 'NONE' },
-      ],
-      defaultVariant: 'fast',
-    }))
-    expect(mapped.defaultVariant).toBe('fast')
-    expect(mapped.variants.map(({ id, reasoningEffort, promptCacheRetention }) => [id, reasoningEffort, promptCacheRetention]))
-      .toEqual([['fast', 'low', 'SHORT'], ['slow', '', 'SHORT']])
+    expect(applied.pricingImportNotice).toEqual({ kind: 'unsupported', supportIssues: [], pricing: null })
   })
 
   it('does not mutate draft or candidate pricing objects', () => {
     const before = draft()
-    const source = candidate({ pricingSupported: true, pricing: pricing('1') })
+    const source = candidate({ pricing: pricing('1') })
     const applied = applyCatalogCandidate(before, source)
     applied.pricing.definition.base.cacheWriteByTtl.push({ draftKey: 'ttl-7200', seconds: '7200', rate: '6' })
     expect(before.pricing.definition.base.input).toBe('9')

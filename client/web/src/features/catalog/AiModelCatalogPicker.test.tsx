@@ -38,7 +38,6 @@ function candidate(id: string): ModelCatalogCandidateDTO {
     name: id,
     abilities: {},
     supportIssues: [],
-    pricingSupported: false,
   }
 }
 
@@ -123,7 +122,6 @@ describe('ModelCatalogPicker request fencing', () => {
         'non-token cost is not included: web_search',
         'custom backend issue',
       ],
-      pricingSupported: true,
       pricing: {
         base: { input: '1', output: '2', cacheRead: '0', cacheWrite: '0', cacheWriteByTtl: {}, reasoning: null },
         rules: [],
@@ -161,7 +159,6 @@ describe('ModelCatalogPicker request fencing', () => {
         'ignored region multiplier',
         'non-token cost is not included: web_search',
       ],
-      pricingSupported: false,
     }
     vi.mocked(agentService.listModelCatalog).mockResolvedValueOnce(
       page('gen-1', [unsupportedItem]),

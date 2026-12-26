@@ -205,20 +205,12 @@ class PlatformModelGatewayTest {
                                         ProviderErrorKind.TRANSIENT,
                                         "rate limited",
                                         503,
-                                        new ModelFailureMetadata(
-                                            null,
-                                            null,
-                                            false,
-                                            120_000L,
-                                            "request-1",
-                                            "ray-1",
-                                            ModelFailureMetadata.TransportStage.BEFORE_HEADERS))))),
+                                        new ModelFailureMetadata(null, null, false, 120_000L))))),
                     new ConcurrencyAdmission(1))));
     assertEquals(ProviderErrorKind.TRANSIENT, viaCallback.error().kind());
     assertEquals(503, viaCallback.error().httpStatus());
     assertEquals("openai", viaCallback.error().metadata().provider());
     assertEquals("frozen-model", viaCallback.error().metadata().model());
-    assertEquals("request-1", viaCallback.error().metadata().requestId());
     assertEquals(false, viaCallback.error().metadata().retryable());
 
     ModelGateway.Failed thrown =

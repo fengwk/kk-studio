@@ -108,8 +108,6 @@ class OpenAiChatSecurityTest {
     assertFalse(pe.getMessage().contains("fake-token-123456"));
     assertFalse(pe.getMessage().contains("http-request-private"));
     assertFalse(pe.getMessage().contains("http-ray-private"));
-    assertNull(pe.metadata().requestId());
-    assertNull(pe.metadata().cfRay());
     assertFalse(pe.getMessage().contains("internal transport failure"));
     assertNull(pe.getCause());
   }

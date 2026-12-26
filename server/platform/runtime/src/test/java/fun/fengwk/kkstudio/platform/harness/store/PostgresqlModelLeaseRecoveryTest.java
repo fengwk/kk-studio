@@ -20,7 +20,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptFailure;
@@ -195,7 +195,7 @@ class PostgresqlModelLeaseRecoveryTest {
             () -> Duration.ofSeconds(5),
             ModelStreamConfig.DEFAULT,
             null,
-            providerName -> ModelHttpErrorPolicy.DEFAULT),
+            providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
         Clock.systemUTC(),
         scheduler,
         Runnable::run,

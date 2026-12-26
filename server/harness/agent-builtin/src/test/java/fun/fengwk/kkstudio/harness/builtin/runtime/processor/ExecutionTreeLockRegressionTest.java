@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -143,7 +143,7 @@ class ExecutionTreeLockRegressionTest {
                 () -> FALLBACK_DELAY,
                 IMMEDIATE_STREAM,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             "test-provider",
             false,
             Clock.fixed(NOW, ZoneOffset.UTC),
@@ -257,7 +257,7 @@ class ExecutionTreeLockRegressionTest {
                 () -> FALLBACK_DELAY,
                 flushConfig,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             "test-provider",
             false,
             Clock.fixed(NOW, ZoneOffset.UTC),

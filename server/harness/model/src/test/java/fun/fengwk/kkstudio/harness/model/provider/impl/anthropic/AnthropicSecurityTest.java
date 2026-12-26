@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -105,10 +104,6 @@ class AnthropicSecurityTest {
     assertFalse(mapped.getMessage().contains("fake-cf-ray"));
     assertFalse(mapped.getMessage().contains("fake-header-request-id"));
     assertFalse(mapped.getMessage().contains("fake-header-cf-ray"));
-    assertNull(mapped.metadata().requestId());
-    assertNull(mapped.metadata().cfRay());
-    assertEquals(
-        ModelFailureMetadata.TransportStage.BEFORE_HEADERS, mapped.metadata().transportStage());
     assertFalse(mapped.getMessage().contains("api.anthropic.com"));
     assertFalse(mapped.getMessage().contains("failed with key"));
   }

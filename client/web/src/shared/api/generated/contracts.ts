@@ -1654,10 +1654,7 @@ export interface ModelCatalogCandidateDTO {
   limit?: ModelCatalogLimitDTO | null
   abilities: ModelCatalogAbilitiesDTO
   pricing?: ModelPricingDTO | null
-  variants?: ModelVariantDTO[] | null
-  defaultVariant?: string | null
   supportIssues: string[]
-  pricingSupported: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelCatalogLimitDTO */

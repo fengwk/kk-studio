@@ -208,7 +208,7 @@ public final class PlatformModelGateway implements ModelGateway {
       ProviderException error, String providerName, String modelName) {
     var metadata =
         error.metadata() == null
-            ? new ModelFailureMetadata(providerName, modelName, null, null, null, null, null)
+            ? new ModelFailureMetadata(providerName, modelName, null, null)
             : error.metadata().withIdentity(providerName, modelName);
     return new ModelInvocationError(
         error.kind(), message(error, "provider failure"), error.httpStatus(), metadata);

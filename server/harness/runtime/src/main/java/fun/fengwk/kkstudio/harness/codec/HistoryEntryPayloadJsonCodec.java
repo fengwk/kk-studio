@@ -93,14 +93,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> ERROR_FIELDS = orderedSet("code", "message");
   private static final Set<String> ERROR_OPTIONAL_FIELDS = orderedSet("metadata");
   private static final Set<String> FAILURE_METADATA_FIELDS =
-      orderedSet(
-          "provider",
-          "model",
-          "retryable",
-          "retryAfterMillis",
-          "requestId",
-          "cfRay",
-          "transportStage");
+      orderedSet("provider", "model", "retryable", "retryAfterMillis");
   private static final Set<String> TOOL_RESULT_METADATA_FIELDS =
       orderedSet(
           "assistantEntryId", "callIndex", "status", "reason", "inputReceipt", "invocationId");
@@ -352,11 +345,6 @@ public final class HistoryEntryPayloadJsonCodec {
       } else {
         diagnostic.put("retryAfterMillis", metadata.retryAfterMillis());
       }
-      diagnostic.put("requestId", metadata.requestId());
-      diagnostic.put("cfRay", metadata.cfRay());
-      diagnostic.put(
-          "transportStage",
-          metadata.transportStage() == null ? null : metadata.transportStage().name());
       node.set("metadata", diagnostic);
     }
     return node;

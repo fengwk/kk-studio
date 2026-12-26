@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
@@ -35,9 +34,6 @@ import java.util.Set;
  *
  * <p>按协议规范解析文本增量、推理增量与工具调用增量，处理 completed/incomplete/failed 事件， 进行细粒度用量归一化与 native replay 组装：已知
  * message/reasoning/function_call 归一化，其余官方 output item 作为不透明事实保留。
- *
- * <p>每条 transport 帧在进入状态机之前先经 {@link ProviderStreamBridge#emitProtocolEvent} exactly-once
- * 上报原生事实；原生帧不进入 durable checkpoint、realtime 增量或任何内容缓冲。
  */
 final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
 
@@ -58,9 +54,6 @@ final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
           "response.failed",
           "response.error",
           "error");
-
-  /** 无法从 transport 帧还原出官方事件名时使用的兜底原生事件名。 */
-  private static final String UNKNOWN_PROTOCOL_EVENT_TYPE = "openai.response.event";
 
   private final ProviderRequest request;
   private final ProviderDescriptor descriptor;
@@ -95,9 +88,6 @@ final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
     if (bridge.isClosed()) {
       return;
     }
-    // 每条 transport 帧（含 keepalive ping、[DONE] 哨兵与畸形帧）先 exactly-once 上报原生事实，
-    // 再进入规范化状态机；failed/error 因此必然是「先 raw 再异常」。
-    bridge.emitProtocolEvent(protocolEvent(eventName, data));
     if ("ping".equals(eventName)) {
       return;
     }
@@ -112,28 +102,6 @@ final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
     }
 
     processEvent(node);
-  }
-
-  /**
-   * 还原 transport 帧的原生身份：优先 SSE {@code event} 名，其次 payload 的 JSON {@code type}，最后是通用兜底名； {@code
-   * [DONE]} 哨兵归一为 {@code done}。只有帧身份被解释，{@code data} 始终原样透出，绝不重写厂商事实。
-   */
-  private static ProviderProtocolEvent protocolEvent(String eventName, String data) {
-    String payload = data == null ? "" : data;
-    if (eventName != null && !eventName.isBlank()) {
-      return new ProviderProtocolEvent(eventName, payload);
-    }
-    if ("[DONE]".equals(payload.trim())) {
-      return new ProviderProtocolEvent("done", payload);
-    }
-    JsonNode node = ProviderJsonHelper.tryParseJsonObject(payload);
-    if (node != null) {
-      JsonNode typeNode = node.get("type");
-      if (typeNode != null && typeNode.isString() && !typeNode.stringValue().isBlank()) {
-        return new ProviderProtocolEvent(typeNode.stringValue(), payload);
-      }
-    }
-    return new ProviderProtocolEvent(UNKNOWN_PROTOCOL_EVENT_TYPE, payload);
   }
 
   private void processEvent(JsonNode node) {

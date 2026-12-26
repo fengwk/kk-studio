@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
@@ -155,18 +154,6 @@ public final class ProviderStreamBridge {
     }
     ProviderStreamEvent sanitized = sanitizeEvent(event);
     dispatch(handler -> handler.onEvent(sanitized));
-  }
-
-  /**
-   * 派发一条厂商原生协议事件：每条 transport 帧的原生回调先于它派生的 normalized 增量。原生帧是 attempt-only 观测通道，不改变 terminal
-   * 状态，也不进入 durable checkpoint。
-   */
-  public void emitProtocolEvent(ProviderProtocolEvent event) {
-    Objects.requireNonNull(event, "event");
-    if (isClosed()) {
-      return;
-    }
-    dispatch(handler -> handler.onProtocolEvent(event));
   }
 
   /** 交付成功终态，并把流封口为 terminal-once；重复终态与后续增量一律静默丢弃。 */

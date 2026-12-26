@@ -13,7 +13,6 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -203,7 +202,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals("refusal", refusalBlock.providerBlockData().contentType());
   }
 
-  /** 测试意图：终态后的已知语义事件拒绝，空帧和 [DONE] 仍可忽略，且原生事件已经记录。 */
+  /** 测试意图：终态后的已知语义事件拒绝，空帧和 [DONE] 仍可忽略。 */
   @Test
   void rejectsKnownSemanticEventAfterTerminal() throws Exception {
     RecordingStreamHandler recording = new RecordingStreamHandler();
@@ -223,12 +222,6 @@ class OpenAiResponsesStreamAccumulatorTest {
                     "response.output_text.delta",
                     "{\"type\":\"response.output_text.delta\",\"delta\":\"tail\"}"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
-    assertTrue(
-        recording.protocolEvents().stream()
-            .anyMatch(event -> "response.completed".equals(event.eventType())));
-    assertTrue(
-        recording.protocolEvents().stream()
-            .anyMatch(event -> "response.output_text.delta".equals(event.eventType())));
   }
 
   /** 测试意图：同 identity 的重复 added 保留已累积参数；不同 identity 明确拒绝。 */
@@ -378,9 +371,6 @@ class OpenAiResponsesStreamAccumulatorTest {
       assertEquals(ProviderErrorKind.TRANSIENT, ex.kind());
       assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, ex.getMessage());
       assertFalse(ex.getMessage().contains("fake-sse-token"));
-      assertNull(ex.metadata().requestId());
-      assertNull(ex.metadata().cfRay());
-      assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex.metadata().transportStage());
     }
   }
 

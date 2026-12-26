@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -42,6 +41,40 @@ class OpenAiChatErrorMapperTest {
         ProviderErrorKind.TRANSIENT,
         OpenAiChatErrorMapper.mapTransportException(
                 httpStatus(503, "{\"error\":{\"type\":\"invalid_request\"}}"))
+            .kind());
+  }
+
+  /** HTTP 429 与 5xx 带 invalid_request 时按状态归为临时失败，专用语义仍优先。 */
+  @Test
+  void http429And5xxWithInvalidRequestClassifyByStatus() {
+    for (int status : new int[] {429, 503}) {
+      ProviderException failure =
+          OpenAiChatErrorMapper.mapTransportException(
+              httpStatus(
+                  status,
+                  "{\"error\":{\"type\":\"invalid_request\",\"code\":\"invalid_request\"}}"));
+      assertEquals(ProviderErrorKind.TRANSIENT, failure.kind());
+      assertEquals(Integer.valueOf(status), failure.httpStatus());
+    }
+    assertEquals(
+        ProviderErrorKind.CONTEXT_LIMIT,
+        OpenAiChatErrorMapper.mapTransportException(
+                httpStatus(429, "{\"error\":{\"type\":\"context_length_exceeded\"}}"))
+            .kind());
+    assertEquals(
+        ProviderErrorKind.BILLING,
+        OpenAiChatErrorMapper.mapTransportException(
+                httpStatus(503, "{\"error\":{\"code\":\"insufficient_quota\"}}"))
+            .kind());
+    assertEquals(
+        ProviderErrorKind.AUTHENTICATION,
+        OpenAiChatErrorMapper.mapTransportException(
+                httpStatus(503, "{\"error\":{\"type\":\"authentication_error\"}}"))
+            .kind());
+    assertEquals(
+        ProviderErrorKind.REQUEST_BODY_LIMIT,
+        OpenAiChatErrorMapper.mapTransportException(
+                httpStatus(503, "{\"error\":{\"code\":\"request_too_large\"}}"))
             .kind());
   }
 
@@ -207,9 +240,6 @@ class OpenAiChatErrorMapperTest {
     assertFalse(pe.getMessage().contains("fake-sse-token"));
     assertFalse(pe.getMessage().contains("sse-request-private"));
     assertFalse(pe.getMessage().contains("sse-ray-private"));
-    assertNull(pe.metadata().requestId());
-    assertNull(pe.metadata().cfRay());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, pe.metadata().transportStage());
 
     // 顶级 type
     String json2 = "{\"type\":\"insufficient_quota\",\"details\":\"balance zero\"}";
@@ -221,14 +251,12 @@ class OpenAiChatErrorMapperTest {
     ProviderException peNull = OpenAiChatErrorMapper.mapSseErrorEnvelope(null);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, peNull.kind());
     assertEquals(OpenAiChatErrorMapper.MSG_INVALID_RESPONSE, peNull.getMessage());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, peNull.metadata().transportStage());
 
     // 非对象 JSON 数组保留其 node string 并归类为 INVALID_RESPONSE
     ProviderException peArray =
         OpenAiChatErrorMapper.mapSseErrorEnvelope(MAPPER.readTree("[\"item1\",\"item2\"]"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, peArray.kind());
     assertEquals(OpenAiChatErrorMapper.MSG_INVALID_RESPONSE, peArray.getMessage());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, peArray.metadata().transportStage());
   }
 
   @Test
@@ -446,8 +474,6 @@ class OpenAiChatErrorMapperTest {
     assertFalse(pe.getMessage().contains("fake-http-token"));
     assertFalse(pe.getMessage().contains("http-request-private"));
     assertFalse(pe.getMessage().contains("http-ray-private"));
-    assertNull(pe.metadata().requestId());
-    assertNull(pe.metadata().cfRay());
     assertNull(pe.getCause());
   }
 }

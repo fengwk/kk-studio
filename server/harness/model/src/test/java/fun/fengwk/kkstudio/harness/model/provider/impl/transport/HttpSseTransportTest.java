@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata.TransportStage;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderErrorHelper;
@@ -391,7 +390,6 @@ class HttpSseTransportTest {
                       HttpSseLimits.DEFAULT));
       assertEquals(TransportErrorKind.TIMEOUT, error.kind());
       assertEquals(0, error.statusCode());
-      assertEquals(TransportStage.BEFORE_HEADERS, error.transportStage());
     } finally {
       release.countDown();
     }
@@ -423,7 +421,6 @@ class HttpSseTransportTest {
                       event -> seen.add(event.data())));
       assertEquals(TransportErrorKind.TIMEOUT, error.kind());
       assertEquals(0, error.statusCode());
-      assertEquals(TransportStage.STREAM, error.transportStage());
       assertTrue(error.getMessage().contains("idle"));
       assertEquals(List.of("first"), seen);
     } finally {

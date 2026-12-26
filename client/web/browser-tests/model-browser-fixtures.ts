@@ -168,10 +168,7 @@ const FIXTURE_CANDIDATES: ModelCatalogCandidateDTO[] = [
       ],
       changes: [],
     },
-    variants: [{ id: 'turbo', promptCacheRetention: 'NONE' }, { id: 'thinking', reasoningEffort: 'HIGH', promptCacheRetention: 'NONE' }],
-    defaultVariant: 'turbo',
     supportIssues: [],
-    pricingSupported: true,
   },
   {
     id: 'models_dev_v2/acme/catalog-b',
@@ -181,10 +178,7 @@ const FIXTURE_CANDIDATES: ModelCatalogCandidateDTO[] = [
     limit: { context: 32768, output: 8192 },
     abilities: { tools: false, reasoning: false, inputModalities: ['TEXT'] },
     pricing: null,
-    variants: [],
-    defaultVariant: null,
     supportIssues: ['Pricing is not fully supported'],
-    pricingSupported: false,
   },
 ]
 

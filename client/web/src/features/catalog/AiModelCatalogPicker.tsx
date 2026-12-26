@@ -203,12 +203,6 @@ function CandidatePreview({ candidate }: { candidate: ModelCatalogCandidateDTO }
   if (abilities?.inputModalities?.length) {
     capabilityParts.push(abilities.inputModalities.join(', '))
   }
-  const variants = candidate.variants ?? []
-  const defaultVariant = candidate.defaultVariant ?? ''
-  const variantSummary = variants.length > 0 && defaultVariant
-    ? `${defaultVariant} · ${variants.map((variant) => variant.id).join(', ')}`
-    : t('ai.catalog.catalog.noVariants')
-
   return (
     <div className="catalog-candidate-preview">
       <span>
@@ -230,8 +224,7 @@ function CandidatePreview({ candidate }: { candidate: ModelCatalogCandidateDTO }
           })}
         </span>
       ) : <span>{t('ai.catalog.form.pricingUnpriced')}</span>}
-      <span>{variantSummary}</span>
-      {!candidate.pricingSupported ? (
+      {!candidate.pricing ? (
         <span className="inline-hint">{t('ai.catalog.catalog.unsupportedPricing')}</span>
       ) : null}
       {candidate.supportIssues.length > 0 ? (

@@ -65,7 +65,7 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -532,7 +532,7 @@ class PostgresqlCompactionChildTest {
                 () -> Duration.ofSeconds(5),
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             clock,
             scheduler,
             Runnable::run,
@@ -1400,7 +1400,7 @@ class PostgresqlCompactionChildTest {
                   () -> Duration.ofSeconds(5),
                   ModelStreamConfig.DEFAULT,
                   null,
-                  providerName -> ModelHttpErrorPolicy.DEFAULT),
+                  providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
               Clock.fixed(T1, ZoneOffset.UTC),
               scheduler,
               Runnable::run,

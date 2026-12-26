@@ -15,12 +15,18 @@ import java.util.List;
 class ModelHttpErrorPolicyTest {
 
   @Test
-  void defaultWhitelistMatchesDocumentedDefault() {
+  void defaultWhitelistMatchesDatabaseInitializationSeed() {
     assertEquals(
-        List.of(408, 429, 500, 502, 503, 504), ModelHttpErrorPolicy.DEFAULT.retryStatusCodes());
-    assertEquals(
-        ModelHttpErrorPolicy.DEFAULT_RETRY_STATUS_CODES,
-        ModelHttpErrorPolicy.DEFAULT.retryStatusCodes());
+        List.of(408, 429, 500, 502, 503, 504),
+        ModelHttpErrorPolicyTestFixture.DEFAULT_RETRY_STATUS_CODES);
+    ModelHttpErrorPolicy policy = ModelHttpErrorPolicyTestFixture.DEFAULT;
+    assertTrue(policy.allowsRetry(408));
+    assertTrue(policy.allowsRetry(429));
+    assertTrue(policy.allowsRetry(503));
+    assertFalse(policy.allowsRetry(401));
+    assertFalse(policy.allowsRetry(402));
+    assertFalse(policy.allowsRetry(403));
+    assertFalse(policy.allowsRetry(413));
   }
 
   @Test

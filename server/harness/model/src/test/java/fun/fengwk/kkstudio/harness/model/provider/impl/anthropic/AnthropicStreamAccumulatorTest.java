@@ -23,7 +23,6 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -499,9 +498,6 @@ class AnthropicStreamAccumulatorTest {
     assertFalse(ex.getMessage().contains("fake-provider-code"));
     assertFalse(ex.getMessage().contains("fake-request-id"));
     assertFalse(ex.getMessage().contains("fake-cf-ray"));
-    assertNull(ex.metadata().requestId());
-    assertNull(ex.metadata().cfRay());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex.metadata().transportStage());
   }
 
   @Test

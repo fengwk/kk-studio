@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
@@ -294,17 +293,6 @@ class AnthropicModelProviderUnitTest {
   /** 测试意图：用户 handler 抛错后流已封口：异常传播给调用方，之后不再回调 onError / onComplete。 */
   @Test
   void handlerFailureIsTerminalAndPropagates() {
-    Recording protocolFailure = new Recording();
-    protocolFailure.failOnProtocolEvent = true;
-    assertThrows(
-        ProviderException.class,
-        () ->
-            provider(
-                ScriptedSseTransport.events(new ServerSentEvent("message", "{\"type\":\"ping\"}")))
-                .stream(request, protocolFailure));
-    assertTrue(protocolFailure.errors.isEmpty());
-    assertEquals(0, protocolFailure.completions);
-
     Recording deltaFailure = new Recording();
     deltaFailure.failOnEvent = true;
     assertThrows(
@@ -375,19 +363,11 @@ class AnthropicModelProviderUnitTest {
     return new AnthropicModelProvider(transport, descriptor, "key");
   }
 
-  /** 记录全部回调的 handler；可配置在原生帧或增量处抛错以模拟用户 handler 失败。 */
+  /** 记录全部回调的 handler；可配置在增量处抛错以模拟用户 handler 失败。 */
   private static final class Recording implements ProviderStreamHandler {
     final List<ProviderException> errors = new ArrayList<>();
     int completions;
-    boolean failOnProtocolEvent;
     boolean failOnEvent;
-
-    @Override
-    public void onProtocolEvent(ProviderProtocolEvent event) {
-      if (failOnProtocolEvent) {
-        throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, "handler failed");
-      }
-    }
 
     @Override
     public void onEvent(ProviderStreamEvent event) {

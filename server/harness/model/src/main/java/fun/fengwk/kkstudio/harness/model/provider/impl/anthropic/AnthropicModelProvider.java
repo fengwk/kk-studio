@@ -1,23 +1,16 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-
-import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -34,12 +27,6 @@ public final class AnthropicModelProvider implements ModelProvider {
   private static final String API_KEY_HEADER = "x-api-key";
   private static final String AUTHORIZATION_HEADER = "Authorization";
 
-  /** SSE 既无 event name 也无 JSON {@code type} 时使用的稳定事件名。 */
-  private static final String DEFAULT_PROTOCOL_EVENT_TYPE = "anthropic.message.event";
-
-  private static final String DONE_DATA = "[DONE]";
-  private static final String DONE_PROTOCOL_EVENT_TYPE = "done";
-
   private final HttpSseTransport transport;
   private final ProviderDescriptor descriptor;
   private final String apiKey;
@@ -53,43 +40,6 @@ public final class AnthropicModelProvider implements ModelProvider {
     this.apiKey = apiKey;
     this.messagesUri = AnthropicEndpoints.resolveMessagesUri(descriptor.endpoint());
     this.encoder = new AnthropicRequestEncoder();
-  }
-
-  /** 把一条 transport SSE 帧还原为原生协议事件；payload 原样保留（含 blank 与 {@code [DONE]}）。 */
-  static ProviderProtocolEvent toProtocolEvent(ServerSentEvent event) {
-    Objects.requireNonNull(event, "event");
-    String data = event.data();
-    return new ProviderProtocolEvent(protocolEventType(event.event(), data), data);
-  }
-
-  /** 事件名优先级：非空 SSE event name → {@code [DONE]} 哨兵 → JSON {@code type} → 稳定默认名。 */
-  private static String protocolEventType(String eventName, String data) {
-    if (eventName != null && !eventName.isBlank()) {
-      return eventName;
-    }
-    if (data != null && DONE_DATA.equals(data.trim())) {
-      return DONE_PROTOCOL_EVENT_TYPE;
-    }
-    String jsonType = jsonTypeOf(data);
-    return jsonType != null ? jsonType : DEFAULT_PROTOCOL_EVENT_TYPE;
-  }
-
-  /** 仅用于从原生 payload 推导事件名；payload 本体不落日志、不进入 normalized 事件或 {@code ProviderResponse}。 */
-  private static String jsonTypeOf(String data) {
-    if (data == null || data.isBlank()) {
-      return null;
-    }
-    JsonNode payload;
-    try {
-      payload = JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, data);
-    } catch (JacksonException exception) {
-      return null;
-    }
-    JsonNode typeNode = payload == null ? null : payload.path("type");
-    if (typeNode == null || !typeNode.isString() || typeNode.stringValue().isBlank()) {
-      return null;
-    }
-    return typeNode.stringValue();
   }
 
   @Override
@@ -132,11 +82,7 @@ public final class AnthropicModelProvider implements ModelProvider {
         httpRequest,
         descriptor.modelCallTimeoutPolicy(),
         bridge,
-        event -> {
-          // 每条 transport SSE 帧先 exactly-once 原生回调，再进入 normalized/error 语义处理
-          bridge.emitProtocolEvent(toProtocolEvent(event));
-          accumulator.handleEvent(event.event(), event.data());
-        },
+        event -> accumulator.handleEvent(event.event(), event.data()),
         accumulator::finish,
         AnthropicErrorMapper::mapTransportException);
   }

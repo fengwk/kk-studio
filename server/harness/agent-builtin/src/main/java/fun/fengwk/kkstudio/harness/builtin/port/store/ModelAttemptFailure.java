@@ -9,11 +9,11 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * 一个已经失败并被调度重试的 Model attempt 的不可变审计事实。
+ * 一次已失败 Model attempt 的不可变审计事实（普通重试、组降级或组耗尽时记录）。
  *
- * <p>failed attempts 记录真实失败 attempt；普通单模型重试仍只接受 {@link
- * ModelInvocationError#retryCandidate()}。模型组切换到下一成员时，确定性 AUTHENTICATION / BILLING 也可作为审计进入， 但仍由
- * Invocation transition 限定只能随组推进。CONTEXT_LIMIT 与 CANCELLED 永不进入。它不是对话历史，也不参与任何 Provider request。
+ * <p>failed attempts 记录真实失败 attempt；普通重试要求 {@link
+ * ModelInvocationError#retryCandidate()}，组推进与组耗尽可追加非候选失败， 但均由 Invocation transition 限定。{@code
+ * CONTEXT_LIMIT} 与 {@code CANCELLED} 拒绝进入。审计不投影为发给模型的 Provider 消息。
  */
 public record ModelAttemptFailure(
     int attempt,

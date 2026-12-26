@@ -32,7 +32,7 @@ import org.slf4j.LoggerFactory;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicyTestFixture;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -464,7 +464,7 @@ class HarnessWorkDispatcherHandoffTest {
                 () -> Duration.ofSeconds(5),
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             clock,
             processorScheduler,
             Runnable::run,
@@ -585,7 +585,7 @@ class HarnessWorkDispatcherHandoffTest {
                 () -> Duration.ofSeconds(5),
                 ModelStreamConfig.DEFAULT,
                 null,
-                providerName -> ModelHttpErrorPolicy.DEFAULT),
+                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
             clock,
             processorScheduler,
             Runnable::run,

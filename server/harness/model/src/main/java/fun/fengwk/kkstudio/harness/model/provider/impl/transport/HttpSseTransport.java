@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.transport;
 
-import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 
@@ -98,13 +97,7 @@ public class HttpSseTransport {
     } catch (HttpTimeoutException e) {
       // 请求 timeout 就是响应头期限：连接阶段到期（HttpConnectTimeoutException）同样属于超时。
       throw new TransportException(
-          TransportErrorKind.TIMEOUT,
-          "Timed out waiting for response headers",
-          0,
-          null,
-          null,
-          e,
-          ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+          TransportErrorKind.TIMEOUT, "Timed out waiting for response headers", 0, null, null, e);
     } catch (OutboundProxyConflictException conflict) {
       throw new TransportException(
           TransportErrorKind.OUTBOUND_PROXY_CONFLICT,
@@ -112,17 +105,10 @@ public class HttpSseTransport {
           0,
           null,
           null,
-          null,
-          ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+          null);
     } catch (IOException e) {
       throw new TransportException(
-          TransportErrorKind.IO,
-          "Connection or network I/O failed",
-          0,
-          null,
-          null,
-          e,
-          ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+          TransportErrorKind.IO, "Connection or network I/O failed", 0, null, null, e);
     }
   }
 
@@ -144,8 +130,7 @@ public class HttpSseTransport {
           statusCode,
           expired ? null : error,
           headers,
-          null,
-          ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+          null);
     }
     String contentType = response.firstHeader("Content-Type");
     if (!isValidEventStreamContentType(contentType)) {
@@ -156,8 +141,7 @@ public class HttpSseTransport {
           statusCode,
           null,
           headers,
-          null,
-          ModelFailureMetadata.TransportStage.STREAM);
+          null);
     }
 
     IncrementalSseParser parser =
@@ -186,13 +170,7 @@ public class HttpSseTransport {
         throw new TransportException(TransportErrorKind.CANCELLED, "Stream read interrupted", e);
       }
       throw new TransportException(
-          TransportErrorKind.IO,
-          "I/O failure while reading SSE stream",
-          0,
-          null,
-          null,
-          e,
-          ModelFailureMetadata.TransportStage.STREAM);
+          TransportErrorKind.IO, "I/O failure while reading SSE stream", 0, null, null, e);
     }
   }
 
@@ -312,14 +290,7 @@ public class HttpSseTransport {
     void throwIfExpired() {
       String reason = expiredReason;
       if (reason != null) {
-        throw new TransportException(
-            TransportErrorKind.TIMEOUT,
-            reason,
-            0,
-            null,
-            null,
-            null,
-            ModelFailureMetadata.TransportStage.STREAM);
+        throw new TransportException(TransportErrorKind.TIMEOUT, reason, 0, null, null, null);
       }
     }
 
