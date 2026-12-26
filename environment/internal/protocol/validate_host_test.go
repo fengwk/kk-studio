@@ -16,8 +16,8 @@ func readyWithZone(zone string) *Envelope {
 			OperatingSystem: OperatingSystem_LINUX,
 			Architecture:    Architecture_AMD64,
 			TimeZone:        proto.String(zone),
-			UserName:        proto.String("daemon"),
-			HomeDirectory:   proto.String("/home/daemon"),
+			UserName:        proto.String("kkdaemon"),
+			HomeDirectory:   proto.String("/home/kkdaemon"),
 			TempDirectory:   proto.String("/tmp"),
 		},
 		RuntimeStatus: &RuntimeSnapshot{Revision: proto.Int64(1), Status: &RuntimeBody{DaemonVersion: proto.String("1.0.0"), Configuration: &ConfigurationStatus{AppliedVersion: proto.Int64(0)}}},
@@ -85,8 +85,8 @@ func TestValidateHostRejectsBlankIdentityFields(t *testing.T) {
 			OperatingSystem: OperatingSystem_LINUX,
 			Architecture:    Architecture_AMD64,
 			TimeZone:        proto.String("UTC"),
-			UserName:        proto.String("daemon"),
-			HomeDirectory:   proto.String("/home/daemon"),
+			UserName:        proto.String("kkdaemon"),
+			HomeDirectory:   proto.String("/home/kkdaemon"),
 			TempDirectory:   proto.String("/tmp"),
 		}
 	}
