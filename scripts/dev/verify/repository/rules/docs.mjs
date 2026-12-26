@@ -5,10 +5,6 @@ import { relativeFromRoot, walkDirectories, walkFiles } from './support/reposito
 
 const serverDocuments = [
   'README.md',
-  'canvas/README.md',
-  'canvas/function-runtime.md',
-  'canvas/graph-and-commands.md',
-  'canvas/spec.md',
   'chat-space/README.md',
   'chat-space/access-and-revocation.md',
   'chat-space/data-model.md',
@@ -100,7 +96,6 @@ export const documentNodes = {
   'docs/client/web/README.md': { role: 'arch', parent: 'docs/system-design.md' },
   'docs/environment/README.md': { role: 'arch', parent: 'docs/system-design.md' },
 
-  'docs/server/canvas/README.md': { role: 'arch', parent: 'docs/server/README.md' },
   'docs/server/chat-space/README.md': { role: 'arch', parent: 'docs/server/README.md' },
   'docs/server/harness/README.md': { role: 'arch', parent: 'docs/server/README.md' },
   'docs/server/ide/README.md': { role: 'arch', parent: 'docs/server/README.md' },
@@ -110,8 +105,6 @@ export const documentNodes = {
   'docs/dev/architecture-rules.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/docs-guide.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/testing-and-ci.md': { role: 'design', parent: 'docs/dev/README.md' },
-  'docs/server/canvas/function-runtime.md': { role: 'design', parent: 'docs/server/canvas/README.md' },
-  'docs/server/canvas/graph-and-commands.md': { role: 'design', parent: 'docs/server/canvas/README.md' },
   'docs/server/chat-space/access-and-revocation.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
   'docs/server/chat-space/directory-and-resources.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
   'docs/server/chat-space/membership-and-sharing.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
@@ -143,7 +136,6 @@ export const documentNodes = {
 
   'docs/connection-and-capabilities.md': { role: 'spec', parent: 'docs/system-design.md' },
   'docs/mux.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/server/canvas/spec.md': { role: 'spec', parent: 'docs/server/canvas/README.md' },
   'docs/server/chat-space/data-model.md': { role: 'spec', parent: 'docs/server/chat-space/README.md' },
   'docs/server/common.md': { role: 'spec', parent: 'docs/server/README.md' },
   'docs/environment/spec.md': { role: 'spec', parent: 'docs/environment/README.md' },
@@ -246,7 +238,6 @@ export function checkFixedLayout(context) {
     'docs/environment',
     'docs/operations',
     'docs/server',
-    'docs/server/canvas',
     'docs/server/chat-space',
     'docs/server/harness',
     'docs/server/ide',

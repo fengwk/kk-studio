@@ -6,7 +6,7 @@ import { isWithin, relativeFromRoot, walkFiles } from './support/repository.mjs'
 
 /**
  * Maven 模块与分层：apps -> platform -> harness -> common。表中是每个模块允许声明的内部生产依赖（artifactId 去掉
- * `kk-studio-` 前缀；除空间产品具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
+ * `kk-studio-` 前缀；产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
  * platform 与 harness 不在生产中依赖 apps，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
  */
 const mavenRoot = 'server'
@@ -34,34 +34,15 @@ export const moduleDependencies = {
     'platform-plugin-api',
     'platform-daemon-server',
   ],
-  'server/apps/canvas/spi': ['common'],
-  'server/apps/canvas/runtime': [
-    'common',
-    'work',
-    'canvas-spi',
-    'platform-plugin-api',
-    'platform-runtime',
-  ],
-  'server/apps/chat-space': ['common', 'platform-runtime', 'canvas-runtime', 'work'],
+  'server/apps/chat-space': ['common', 'platform-runtime', 'work'],
   'server/apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
-  'server/plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
-  'server/plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
   'server/plugins/minimax-mavis': ['common', 'platform-plugin-api'],
-  'server/plugins/opencli': ['common', 'canvas-spi', 'platform-plugin-api'],
   'server/web': null,
 }
 
-const appArtifactProducts = {
-  'canvas-spi': 'canvas',
-  'canvas-runtime': 'canvas',
-  ide: 'ide',
-  'chat-space': 'chat-space',
-}
-
-/** 插件只经平台插件 SPI 接触宿主：平台插件契约、Canvas Function SPI 与共享值类型。 */
+/** 插件只经平台插件 SPI 接触宿主：平台插件契约与共享值类型。 */
 const pluginImportPrefixes = [
   'fun.fengwk.kkstudio.platform.plugin.',
-  'fun.fengwk.kkstudio.canvas.function.',
   'fun.fengwk.kkstudio.common.',
 ]
 
@@ -160,9 +141,8 @@ export function checkModuleBoundaries(context) {
         continue
       }
       if (dependency.scope === 'test') {
-        const targetApp = appArtifactProducts[name]
         const currentApp = modulePath.startsWith('server/apps/') ? modulePath.split('/')[2] : null
-        if (currentApp && targetApp && targetApp !== currentApp && !allowed.includes(name)) {
+        if (currentApp && name !== currentApp && Object.hasOwn(moduleDependencies, `server/apps/${name}`)) {
           context.addError(`${pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
         }
         continue
