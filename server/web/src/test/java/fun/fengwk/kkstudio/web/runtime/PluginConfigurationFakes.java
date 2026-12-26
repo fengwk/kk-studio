@@ -15,8 +15,6 @@ final class PluginConfigurationFakes {
 
   private PluginConfigurationFakes() {}
 
-  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-
   static PluginConfigurationRepository repository(String... pluginIds) {
     PluginConfigurationRepository repository = mock(PluginConfigurationRepository.class);
     when(repository.findAll(any(UUID.class)))

@@ -124,7 +124,7 @@ class IdeViewServiceTest {
     chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
     when(chatSpaceAccess.visiblePlacement(any(), any()))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV.value(), null)));
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV.value(), "/workspace")));
     sessionBlobRefManager = mock(SessionBlobRefManager.class);
     blobRepository = mock(StorageBlobRepository.class);
     sessionBlobAccess =
@@ -837,7 +837,7 @@ class IdeViewServiceTest {
               if (authorizationChecks.incrementAndGet() == 2) {
                 return Optional.empty();
               }
-              return Optional.of(new Placement(UUID.randomUUID(), ENV.value(), null));
+              return Optional.of(new Placement(UUID.randomUUID(), ENV.value(), "/workspace"));
             })
         .when(chatSpaceAccess)
         .visiblePlacement(USER_ID, ATTACHMENT_SESSION_ID);

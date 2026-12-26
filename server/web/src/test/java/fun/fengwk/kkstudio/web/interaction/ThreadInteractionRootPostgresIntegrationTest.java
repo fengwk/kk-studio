@@ -1578,15 +1578,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       ThreadState thread,
       boolean humanInput,
       String argumentsJson,
-      boolean freeze) {
-    return attachWaiting(tx, thread, humanInput, argumentsJson, freeze, false, nextTime());
-  }
-
-  private UUID attachWaiting(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      boolean humanInput,
-      String argumentsJson,
       boolean freeze,
       boolean requestToolWork,
       Instant now) {
@@ -1890,10 +1881,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       return approval.toolInvocationId();
     }
     throw new AssertionError("unexpected interaction: " + item);
-  }
-
-  private static InteractionDTO.Approval approval(InteractionDTO item) {
-    return assertInstanceOf(InteractionDTO.Approval.class, item);
   }
 
   private static InteractionDTO.EnvironmentWait environmentWait(InteractionDTO item) {

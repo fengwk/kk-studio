@@ -47,8 +47,6 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
   private final Path workspace;
 
-  private final Path distributionDir;
-
   private final Path dataDir;
 
   private final Path stdoutLog;
@@ -73,7 +71,6 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
   private ProductionDaemonFixture(
       Path workspace,
-      Path distributionDir,
       Path dataDir,
       Path stdoutLog,
       Path stderrLog,
@@ -83,7 +80,6 @@ final class ProductionDaemonFixture implements AutoCloseable {
       String fixtureId,
       Process process) {
     this.workspace = workspace;
-    this.distributionDir = distributionDir;
     this.dataDir = dataDir;
     this.stdoutLog = stdoutLog;
     this.stderrLog = stderrLog;
@@ -181,7 +177,6 @@ final class ProductionDaemonFixture implements AutoCloseable {
       ProductionDaemonFixture fixture =
           new ProductionDaemonFixture(
               workspace,
-              distributionDir,
               dataDir,
               stdoutLog,
               stderrLog,

@@ -929,13 +929,11 @@ class NodeMuxConnectionsJettyTest {
   }
 
   private final class ProxyBackend {
-    final NodeMuxConnections connections;
     final Server server = new Server();
     final ServerConnector connector = new ServerConnector(server);
     final ProxyServlet servlet;
 
     ProxyBackend(NodeMuxConnections connections) {
-      this.connections = connections;
       servlet = new ProxyServlet(new ClusterMuxWebSocketController(connections));
       connector.setHost("127.0.0.1");
       connector.setPort(0);

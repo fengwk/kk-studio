@@ -663,7 +663,6 @@ class EnvironmentIdeControllerTest {
     }
 
     private static final String DAEMON_INSTANCE = "33333333-3333-3333-3333-333333333333";
-    private static final UUID LEASE = new UUID(0L, 77L);
 
     IdeCommand command;
 

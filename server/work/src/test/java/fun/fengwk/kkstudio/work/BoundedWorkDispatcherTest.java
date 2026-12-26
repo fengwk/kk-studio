@@ -684,7 +684,6 @@ class BoundedWorkDispatcherTest {
       implements ScheduledExecutorService {
 
     private final FakeFuture future = new FakeFuture();
-    private Runnable command;
     private long initialDelay;
     private long delay;
     private TimeUnit unit;
@@ -697,7 +696,6 @@ class BoundedWorkDispatcherTest {
       if (failNext) {
         throw new RejectedExecutionException("schedule rejected");
       }
-      this.command = command;
       this.initialDelay = initialDelay;
       this.delay = delay;
       this.unit = unit;

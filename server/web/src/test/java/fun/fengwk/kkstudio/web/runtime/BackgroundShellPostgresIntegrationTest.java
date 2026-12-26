@@ -360,9 +360,8 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> !store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId)).isEmpty(),
         "child is delegated");
-    UUID child =
-        store.readSnapshot(
-            tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    store.readSnapshot(
+        tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
     UUID id = onlyJob();
     awaitTrue(
         () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
