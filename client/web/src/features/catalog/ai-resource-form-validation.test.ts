@@ -344,7 +344,15 @@ describe('ai-resource-form-validation', () => {
   })
 
   describe('provider baseUrl validation', () => {
-    it.each(['api.openai.com/v1', 'not a url', 'https://user:pw@host/v1'])(
+    it.each([
+      'api.openai.com/v1',
+      'not a url',
+      'https://user:pw@host/v1',
+      'https://api.openai.com:0/v1',
+      'https://api.openai.com:65536/v1',
+      'https://api.openai.com:/v1',
+      'https://api\\openai.com/v1',
+    ])(
       'rejects invalid provider baseUrl %s on create and edit in fields.baseUrl',
       (invalidUrl) => {
         setLocale('zh-CN')
@@ -396,6 +404,8 @@ describe('ai-resource-form-validation', () => {
         'https://api.openai.com/v1',
         'http://[::1]:8080/v1/',
         'https://api.openai.com:8443/base%20path/v1',
+        'https://api.openai.com:1/v1',
+        'https://api.openai.com:65535/v1',
       ]) {
         expect(
           validate(

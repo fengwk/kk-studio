@@ -13,38 +13,18 @@ import type {
 function validateBaseUrl(value: string): string | null {
   const text = trimToNull(value)
   if (text === null) return null
-  if (
-    !/^https?:\/\//i.test(text) ||
-    /\s/.test(text) ||
-    text.includes('\\') ||
-    text.includes('?') ||
-    text.includes('#')
-  ) {
+  const authority = /^https?:\/\/([^/]+)/i.exec(text)?.[1]
+  if (!authority || /\s|[\\?#]/.test(text) || authority.includes('@') || authority.endsWith(':')) {
     throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
   }
-  const authorityStart = text.indexOf('://') + 3
-  const authorityEnd = text.indexOf('/', authorityStart)
-  const authority = authorityEnd === -1 ? text.slice(authorityStart) : text.slice(authorityStart, authorityEnd)
-  if (!authority || authority.includes('@')) {
-    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
-  }
-  let parsed: URL
   try {
-    parsed = new URL(text)
+    if (new URL(text).port !== '0') {
+      return text
+    }
   } catch {
-    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
+    // Fall through to the shared validation error.
   }
-  if (
-    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-    !parsed.hostname ||
-    parsed.username !== '' ||
-    parsed.password !== '' ||
-    parsed.search !== '' ||
-    parsed.hash !== ''
-  ) {
-    throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
-  }
-  return text
+  throw new DraftError('baseUrl', translate('ai.catalog.validation.providerBaseUrl'))
 }
 
 function timeoutToNull(value: string): string | null {

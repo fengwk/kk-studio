@@ -44,6 +44,10 @@ public final class ProviderEndpoint {
     if (uri.getHost() == null || uri.getHost().isBlank()) {
       throw new IllegalArgumentException("endpoint must contain a valid host");
     }
+    int port = uri.getPort();
+    if (rawAuthority.endsWith(":") || port == 0 || port > 65535) {
+      throw new IllegalArgumentException("endpoint port must be between 1 and 65535");
+    }
     String rawPath = uri.getRawPath();
     while (rawPath.endsWith("/")) {
       rawPath = rawPath.substring(0, rawPath.length() - 1);

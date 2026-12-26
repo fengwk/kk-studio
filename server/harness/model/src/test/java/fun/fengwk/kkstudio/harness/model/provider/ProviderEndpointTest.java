@@ -26,6 +26,17 @@ class ProviderEndpointTest {
   }
 
   @Test
+  void requiresExplicitPortsInRange() {
+    assertEquals(1, ProviderEndpoint.parse("https://example.test:1/v1").getPort());
+    assertEquals(65535, ProviderEndpoint.parse("https://example.test:65535/v1").getPort());
+    for (String port : new String[] {"0", "65536", ""}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> ProviderEndpoint.parse("https://example.test:" + port + "/v1"));
+    }
+  }
+
+  @Test
   void preservesIpv6PortAndEscapedBasePath() {
     URI ipv6WithPort = ProviderEndpoint.parse("http://[::1]:8443/v1/");
     assertEquals("http://[::1]:8443/v1", ipv6WithPort.toString());
