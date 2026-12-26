@@ -3,7 +3,7 @@ import { useI18n } from '@/shared/i18n'
 import { apiErrorDetail, isConflictError } from '@/shared/api/client'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import type {
   AgentDraft,
   ModelDraft,

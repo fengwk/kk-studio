@@ -1,7 +1,9 @@
 import type { ProviderDraft } from '@/features/catalog/ai-console-types'
 import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
-import { assembleHttpStatusCodeList } from '@/shared/lib/integer-list'
-import { isCanonicalNonNegativeSigned64 } from '@/shared/lib/decimal'
+import { DraftError } from '@/features/catalog/draft-error'
+import { assembleHttpStatusCodeList, IntegerListValidationError } from '@/shared/lib/integer-list'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { translate } from '@/shared/i18n'
 import type {
   ProviderCreateDTO,
   ProviderDTO,
@@ -11,10 +13,21 @@ import type {
 function timeoutToNull(value: string): string | null {
   const text = trimToNull(value)
   if (text === null) return null
-  if (!isCanonicalNonNegativeSigned64(text)) {
-    throw new Error('provider timeout must be a canonical non-negative integer')
+  if (!isCanonicalPositiveSigned64(text)) {
+    throw new DraftError('general', translate('ai.catalog.validation.providerTimeout'))
   }
   return text
+}
+
+function retryStatusCodes(items: (number | string)[]): number[] {
+  try {
+    return assembleHttpStatusCodeList(items)
+  } catch (error) {
+    if (error instanceof IntegerListValidationError) {
+      throw new DraftError('general', translate('ai.catalog.validation.httpStatusCodes'))
+    }
+    throw error
+  }
 }
 
 export function emptyProviderDraft(): ProviderDraft {
@@ -62,11 +75,11 @@ export function toEditableProvider(draft: ProviderDraft): ProviderCreateDTO {
     modelCallTimeoutMillis: timeoutToNull(draft.modelCallTimeoutMillis),
     modelCallIdleTimeoutMillis: timeoutToNull(draft.modelCallIdleTimeoutMillis),
     modelHttpRetryStatusCodes:
-      draft.modelHttpRetryStatusCodes === null
+      draft.modelHttpRetryStatusCodes == null
         ? null
-        : (Array.isArray(draft.modelHttpRetryStatusCodes)
-            ? assembleHttpStatusCodeList(draft.modelHttpRetryStatusCodes)
-            : null),
+        : Array.isArray(draft.modelHttpRetryStatusCodes)
+          ? retryStatusCodes(draft.modelHttpRetryStatusCodes)
+          : null,
   }
 }
 
@@ -76,8 +89,9 @@ export function toEditableProviderUpdate(
   const credential = trimToNull(draft.credential)
   const modelCallTimeoutMillis = timeoutToNull(draft.modelCallTimeoutMillis)
   const modelCallIdleTimeoutMillis = timeoutToNull(draft.modelCallIdleTimeoutMillis)
+  // 更新契约的超时字段必填，非空值同样须为正整数毫秒。
   if (modelCallTimeoutMillis === null || modelCallIdleTimeoutMillis === null) {
-    throw new Error('provider timeouts are required')
+    throw new DraftError('general', translate('ai.catalog.validation.providerTimeout'))
   }
   return {
     description: trimToNull(draft.description),
@@ -91,8 +105,8 @@ export function toEditableProviderUpdate(
     modelCallTimeoutMillis,
     modelCallIdleTimeoutMillis,
     modelHttpRetryStatusCodes:
-      draft.modelHttpRetryStatusCodes === null
+      draft.modelHttpRetryStatusCodes == null
         ? null
-        : assembleHttpStatusCodeList(draft.modelHttpRetryStatusCodes),
+        : retryStatusCodes(draft.modelHttpRetryStatusCodes),
   }
 }

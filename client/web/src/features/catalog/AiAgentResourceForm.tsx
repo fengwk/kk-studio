@@ -28,7 +28,7 @@ import {
 } from '@/features/catalog/agent-runtime-catalog'
 import { useLocalRuntimeProbe } from '@/features/catalog/useLocalRuntimeProbe'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import { useI18n } from '@/shared/i18n'
 import type {
   AgentDTO,

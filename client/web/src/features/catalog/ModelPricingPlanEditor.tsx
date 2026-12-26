@@ -5,6 +5,7 @@ import type { ModelDraft } from '@/features/catalog/ai-console-types'
 import { formatCatalogSupportIssue } from '@/features/catalog/catalog-utils'
 import { previewModelPricing } from '@/features/catalog/ai-model-pricing-preview'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
+import { DraftError } from '@/features/catalog/draft-error'
 import type { ModelPricingRuleDTO, ModelRateSetDTO } from '@/shared/api/generated/contracts'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { HelpHint } from '@/shared/ui/controls/HelpHint'
@@ -441,7 +442,10 @@ function PricingPreview({ value }: { value: ModelPricingDraft }) {
     }
     let pricing
     try { pricing = normalizePricingDraft(value) }
-    catch (cause) { setError(toUserFacingErrorMessage(cause)); return }
+    catch (cause) {
+      setError(cause instanceof DraftError ? cause.message : toUserFacingErrorMessage(cause))
+      return
+    }
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller

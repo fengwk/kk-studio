@@ -223,30 +223,7 @@ describe('ai-resource-form-validation', () => {
     expect(JSON.stringify(modelDraft)).toBe(snapshot)
   })
 
-  it('translates known backend errors into user-facing Chinese', () => {
-    expect(
-      toUserFacingErrorMessage(new Error('config.limit.context must be a positive integer')),
-    ).toBe('请填写有效的上下文窗口，必须为正整数')
-    expect(
-      toUserFacingErrorMessage(new Error('config.defaultVariant must match a variant id')),
-    ).toBe('请选择一个有效的默认预设')
-    expect(toUserFacingErrorMessage(new Error('duplicate variant id: fast'))).toBe('预设 ID 不能重复')
-    expect(toUserFacingErrorMessage(new ApiError('Unauthorized', 401))).toBe('没有权限执行此操作')
-  })
 
-  it('passes Chinese text through unchanged', () => {
-    expect(toUserFacingErrorMessage(new Error('已开启 Reasoning'))).toMatch(/Reasoning/)
-  })
-
-  it('maps reasoning effort and agent variant errors to their fields', () => {
-    expect(
-      toUserFacingErrorMessage(new Error('variant medium reasoningEffort must not exceed 64 characters')),
-    ).toBe('思考强度不能超过 64 个字符；留空使用提供商协议的默认值。')
-    expect(toUserFacingErrorMessage(new Error('variant must not be blank'))).toBe('请选择有效的模型预设')
-    expect(toUserFacingErrorMessage(new Error('unsupported provider type wire value: OPENAI'))).toBe(
-      '请选择有效的提供商类型',
-    )
-  })
 
   describe('protocolOptions form validation', () => {
     it('accepts valid protocolOptions JSON object on create', () => {
@@ -349,13 +326,20 @@ describe('ai-resource-form-validation', () => {
 
     it('supports English locale for protocolOptions validation error messages', () => {
       setLocale('en-US')
-      expect(
-        toUserFacingErrorMessage(new Error('variant fast protocolOptionsJson must be valid JSON')),
-      ).toBe('Variant "fast" protocolOptions must be valid JSON')
-      expect(
-        toUserFacingErrorMessage(new Error('variant fast protocolOptionsJson must be a JSON object')),
-      ).toBe('Variant "fast" protocolOptions must be a JSON object')
-      setLocale('zh-CN')
+      try {
+        const syntax = validate(
+          { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+          { modelDraft: model({ defaultVariant: 'fast', variants: [validVariant({ id: 'fast', protocolOptionsJson: '{bad' })] }) },
+        )
+        expect(syntax.fields.variants).toBe('Variant "fast" protocolOptions must be valid JSON')
+        const root = validate(
+          { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+          { modelDraft: model({ defaultVariant: 'fast', variants: [validVariant({ id: 'fast', protocolOptionsJson: '[1]' })] }) },
+        )
+        expect(root.fields.variants).toBe('Variant "fast" protocolOptions must be a JSON object')
+      } finally {
+        setLocale('zh-CN')
+      }
     })
   })
 
@@ -377,7 +361,7 @@ describe('ai-resource-form-validation', () => {
         },
       )
       expect(invalid.ok).toBe(false)
-      expect(invalid.message).toBe('模型调用超时必须是整数毫秒')
+      expect(invalid.message).toBe('模型调用超时必须是正整数毫秒')
       expect(invalid.fields.general).toBe(invalid.message)
 
       setLocale('en-US')
@@ -395,7 +379,7 @@ describe('ai-resource-form-validation', () => {
         },
       )
       expect(invalidEnglish.ok).toBe(false)
-      expect(invalidEnglish.message).toBe('Model call timeouts must be whole milliseconds')
+      expect(invalidEnglish.message).toBe('Model call timeouts must be positive whole milliseconds')
       setLocale('zh-CN')
     })
   })
@@ -483,26 +467,6 @@ describe('ai-resource-form-validation', () => {
   })
 
   describe('additional branches', () => {
-    it.each([
-      ['reasoningEffort is required', '思考强度不能超过 64 个字符；留空使用提供商协议的默认值。'],
-      ['variant must not be blank', '请选择有效的模型预设'],
-      ['at least one variant is required', '请至少添加一个模型预设，并填写预设 ID'],
-      ['duplicate variant id', '预设 ID 不能重复'],
-      ['config.defaultVariant is invalid', '请选择一个有效的默认预设'],
-      ['maxOutputTokens must not exceed context', '最大输出长度不能超过上下文窗口'],
-      ['contextWindow must be positive', '请填写有效的上下文窗口，必须为正整数'],
-      ['maxOutputTokens must be positive', '请填写有效的最大输出长度，必须为正整数'],
-      ['input modality is required', '请至少选择一种输入类型，建议保留 TEXT'],
-      ['providerName is required', '请选择提供商'],
-      ['providerType is invalid', '请选择有效的提供商类型'],
-      ['pricing.inputPerMillionTokens must not be negative', '请检查价格配置：必填费率、定价规则和生效日期。'],
-      ['modelName is required', '请选择默认模型'],
-      ['baseUrl is invalid', '请填写基础 URL'],
-      ['agent config tools must not contain duplicates: search', '工具名称冲突，请检查勾选项'],
-    ])('translates %s', (message, expected) => {
-      expect(toUserFacingErrorMessage(new Error(message))).toBe(expected)
-    })
-
     // 测试意图：HTTP 失败只按结构化 status/code 分类，标题文本不参与判断。
     it.each([
       [new ApiError('Request failed', undefined, 'network_error'), /网络异常/],
@@ -518,34 +482,11 @@ describe('ai-resource-form-validation', () => {
       expect(toUserFacingErrorMessage(error)).toMatch(expected)
     })
 
-    // 测试意图：普通 Error 只服务本地表单校验；带状态码字样的文本也不视为 HTTP 失败。
-    it('does not classify plain error text as an HTTP failure', () => {
-      expect(toUserFacingErrorMessage(new Error('401 Unauthorized'))).toBe(
-        '保存失败，请检查必填项后重试',
-      )
-      expect(toUserFacingErrorMessage(new Error('409 Conflict'))).toBe(
-        '保存失败，请检查必填项后重试',
-      )
-    })
-
-    it('handles empty, localized, and unknown non-Error values', () => {
-      expect(toUserFacingErrorMessage(undefined)).toBe('保存失败，请检查表单后重试')
-      expect(toUserFacingErrorMessage('服务返回了中文错误')).toBe('服务返回了中文错误')
-      expect(toUserFacingErrorMessage('opaque failure')).toBe('保存失败，请检查必填项后重试')
-    })
-
-    it('surfaces model name conflicts under a provider as readable Chinese', () => {
-      expect(
-        toUserFacingErrorMessage(
-          new Error('model name already exists: MiniMax-M2.7'),
-        ),
-      ).toBe('当前提供商下已存在同名模型，请换一个名称')
-    })
-
-    it('passes through other backend business English errors instead of a generic banner', () => {
-      expect(toUserFacingErrorMessage(new Error('invalid agent model: config is required'))).toBe(
-        'invalid agent model: config is required',
-      )
+    // 测试意图：没有 status 的普通 Error 或字符串一律走统一兜底，不按文本冒充 HTTP 分类。
+    it('falls back to saveForm for non-ApiError values and plain status-like text', () => {
+      for (const value of [new Error('401 Unauthorized'), new Error('409 Conflict'), undefined, 'opaque failure']) {
+        expect(toUserFacingErrorMessage(value)).toBe('保存失败，请检查表单后重试')
+      }
     })
 
     it.each([
@@ -581,21 +522,7 @@ describe('ai-resource-form-validation', () => {
       ).toBe(true)
     })
 
-    it('rejects duplicate input modalities through the serialization boundary', () => {
-      // validateResourceDraft 的本地预检只拦截空模态列表；重复项由 codec 序列化时拒绝。
-      // toUserFacingErrorMessage 将 "inputModalities ... duplicate" 翻译为输入类型文案，
-      // 但 mapError 无任何规则命中该原文（/modality/ 不匹配复数 inputModalities），落到 general。
-      const result = validate(
-        { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
-        { modelDraft: model({ inputModalities: ['TEXT', 'IMAGE', 'TEXT'] }) },
-      )
-      expect(result.ok).toBe(false)
-      expect(result.fields.general).toBe('请至少选择一种输入类型，建议保留 TEXT')
-    })
-
-    it('rejects one blank variant among valid ones', () => {
-      // 空白 variant id 在 codec 序列化时被拒绝（variant 2 id is required），
-      // mapError 将其同时映射到 variants 与 defaultVariant。
+    it('rejects one blank variant among valid ones on variants only', () => {
       const result = validate(
         { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
         {
@@ -609,8 +536,7 @@ describe('ai-resource-form-validation', () => {
         },
       )
       expect(result.ok).toBe(false)
-      expect(result.fields.variants).toBe('请至少添加一个模型预设，并填写预设 ID')
-      expect(result.fields.defaultVariant).toBe('请至少添加一个模型预设，并填写预设 ID')
+      expect(result.fields).toEqual({ variants: '请至少添加一个模型预设，并填写预设 ID' })
     })
 
     it('rejects invalid base rates without defaulting an unpriced model to zero', () => {
@@ -628,20 +554,57 @@ describe('ai-resource-form-validation', () => {
       ).ok).toBe(true)
     })
 
+    // 每个出错字段都用一次真实草稿输入触发，直接核对字段归属而非逐条复述文案。
     it.each([
-      [model({ variants: [] }), 'variants'],
-      [model({ contextWindow: '0' }), 'contextWindow'],
-      [model({ maxOutputTokens: '999999' }), 'maxOutputTokens'],
-      [model({ modelId: '   ' }), 'modelId'],
-      [model({ reasoning: true, variants: [{ ...model().variants[0]!, reasoningEffort: 'a'.repeat(65) }] }), 'variants'],
-      [model({ pricing: {
+      ['variants empty', model({ variants: [] }), 'variants'],
+      ['contextWindow', model({ contextWindow: '0' }), 'contextWindow'],
+      ['maxOutputTokens', model({ maxOutputTokens: '0' }), 'maxOutputTokens'],
+      ['inputLimit', model({ inputLimit: '0' }), 'inputLimit'],
+      ['inputModalities duplicate', model({ inputModalities: ['TEXT', 'TEXT'] }), 'inputModalities'],
+      ['modelId', model({ modelId: '   ' }), 'modelId'],
+      ['variants effort', model({ reasoning: true, variants: [{ ...model().variants[0]!, reasoningEffort: 'a'.repeat(65) }] }), 'variants'],
+      ['pricing', model({ pricing: {
         ...model().pricing,
         definition: { ...model().pricing.definition, base: { ...model().pricing.definition.base, input: '-1' } },
       } }), 'pricing'],
-    ] as Array<[ModelDraft, string]>)('maps invalid model body %# to %s', (modelDraft, field) => {
+    ] as Array<[string, ModelDraft, string]>)('maps model failure %s to %s field only', (_name, modelDraft, field) => {
       const result = validate({ kind: 'model', mode: 'create', resourceKind: 'MODEL' }, { modelDraft })
       expect(result.ok).toBe(false)
-      expect(result.fields).toHaveProperty(field)
+      expect(Object.keys(result.fields)).toEqual([field])
+      expect(result.fields[field as keyof typeof result.fields]).toMatch(/[\u4e00-\u9fff]/)
+      expect(result.message).toMatch(/[\u4e00-\u9fff]/)
+    })
+
+    it.each([
+      ['cooldown', 'cooldownSeconds', '2147483648'],
+      ['cooldown format', 'cooldownSeconds', '-1'],
+    ])('maps group %s failure to %s field', (_name, field, value) => {
+      const result = validate(
+        { kind: 'model', mode: 'create', resourceKind: 'GROUP' },
+        { modelGroupDraft: {
+          ...emptyModelGroupDraft(),
+          name: 'g',
+          members: [{ draftId: 'm1', modelName: 'model', variant: 'medium' }],
+          [field]: value,
+        } },
+      )
+      expect(result.ok).toBe(false)
+      expect(Object.keys(result.fields)).toEqual([field])
+    })
+
+    it('maps fallbackStatusCodes range and duplicate failures to fallbackStatusCodes', () => {
+      for (const codes of [[200], [429, 429]]) {
+        const result = validate(
+          { kind: 'model', mode: 'create', resourceKind: 'GROUP' },
+          { modelGroupDraft: {
+            ...emptyModelGroupDraft(),
+            name: 'g',
+            members: [{ draftId: 'm1', modelName: 'model', variant: 'medium' }],
+            fallbackStatusCodes: codes,
+          } },
+        )
+        expect(Object.keys(result.fields)).toEqual(['fallbackStatusCodes'])
+      }
     })
 
     it.each([
@@ -649,6 +612,8 @@ describe('ai-resource-form-validation', () => {
       [agent({ tools: ['read', 'read'] }), 'tools'],
       [agent({ skillIds: Array.from({ length: 129 }, (_, index) => `skill-${index}`) }), 'skillIds'],
       [agent({ subagentIds: ['dev', 'dev'] }), 'subagentIds'],
+      [agent({ defaultModelId: 'not-a-uuid' }), 'defaultModelId'],
+      [agent({ driver: 'local', runtime: 'claude', environmentId: 'not-a-uuid' }), 'environmentId'],
     ] as Array<[AgentDraft, string]>)('maps invalid agent body %# to %s', (agentDraft, field) => {
       const result = validate({ kind: 'agent', mode: 'create' }, { agentDraft })
       expect(result.ok).toBe(false)
@@ -692,4 +657,86 @@ it('validates the name and membership of a model group', () => {
   const modal = { kind: 'model', mode: 'create', resourceKind: 'GROUP' } as const
   expect(validate(modal, { modelGroupDraft: emptyModelGroupDraft() }).fields).toHaveProperty('name')
   expect(validate(modal, { modelGroupDraft: { ...emptyModelGroupDraft(), name: 'group' } }).fields).toHaveProperty('group')
+})
+
+describe('draft field validation regressions', () => {
+  it('reports output limit above context on maxOutputTokens with context-exceeded wording', () => {
+    setLocale('zh-CN')
+    const result = validate(
+      { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+      { modelDraft: model({ contextWindow: '128000', maxOutputTokens: '200000' }) },
+    )
+    expect(result).toEqual({
+      ok: false,
+      message: '最大输出长度不能超过上下文窗口',
+      fields: { maxOutputTokens: '最大输出长度不能超过上下文窗口' },
+    })
+  })
+
+  it('reports input limit above context on inputLimit instead of contextWindow', () => {
+    setLocale('zh-CN')
+    const result = validate(
+      { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+      { modelDraft: model({ contextWindow: '128000', inputLimit: '200000' }) },
+    )
+    expect(result.ok).toBe(false)
+    expect(result.fields.inputLimit).toBe('输入上限不能超过上下文窗口')
+    expect(result.fields.contextWindow).toBeUndefined()
+  })
+
+  it('requires positive provider timeouts and treats blank create timeout as default', () => {
+    setLocale('zh-CN')
+    const zero = validate(
+      { kind: 'provider', mode: 'create' },
+      { providerDraft: provider({ modelCallTimeoutMillis: '0' }) },
+    )
+    expect(zero).toMatchObject({ ok: false, message: '模型调用超时必须是正整数毫秒' })
+    expect(validate(
+      { kind: 'provider', mode: 'create' },
+      { providerDraft: provider({ modelCallTimeoutMillis: '' }) },
+    ).ok).toBe(true)
+  })
+
+  it('rejects token limits and cooldown above 2147483647 on their own fields', () => {
+    setLocale('zh-CN')
+    expect(validate(
+      { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+      { modelDraft: model({ contextWindow: '2147483648', maxOutputTokens: '8192' }) },
+    ).fields.contextWindow).toBeTruthy()
+    expect(validate(
+      { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+      { modelDraft: model({ contextWindow: '2147483647', maxOutputTokens: '2147483648' }) },
+    ).fields.maxOutputTokens).toBe('最大输出长度须为 1–2147483647 的整数')
+    const cooldown = validate(
+      { kind: 'model', mode: 'create', resourceKind: 'GROUP' },
+      { modelGroupDraft: {
+        ...emptyModelGroupDraft(),
+        name: 'g',
+        members: [{ draftId: 'm1', modelName: 'model', variant: 'medium' }],
+        cooldownSeconds: '2147483648',
+      } },
+    )
+    expect(cooldown.fields.cooldownSeconds).toBeTruthy()
+  })
+
+  it('rejects variant ids longer than 64 characters', () => {
+    setLocale('zh-CN')
+    const longId = 'v'.repeat(65)
+    const modelResult = validate(
+      { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
+      { modelDraft: model({ defaultVariant: longId, variants: [validVariant({ id: longId })] }) },
+    )
+    expect(modelResult).toMatchObject({ ok: false, fields: { variants: '预设 ID 不能超过 64 个字符' } })
+    const groupResult = validate(
+      { kind: 'model', mode: 'create', resourceKind: 'GROUP' },
+      { modelGroupDraft: { ...emptyModelGroupDraft(), name: 'g', members: [{ draftId: 'm1', modelName: 'model', variant: longId }] } },
+    )
+    expect(groupResult).toMatchObject({ ok: false, fields: { group: '预设 ID 不能超过 64 个字符' } })
+  })
+
+  it('localizes structured duplicate conflicts and falls back for opaque local errors', () => {
+    setLocale('zh-CN')
+    expect(toUserFacingErrorMessage(new Error('config.limit.context must be a positive integer')))
+      .toBe('保存失败，请检查表单后重试')
+  })
 })

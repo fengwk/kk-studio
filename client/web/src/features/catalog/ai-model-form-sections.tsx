@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import type { ModelDraft } from '@/features/catalog/ai-console-types'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { NumberInput } from '@/shared/ui/controls/NumberInput'

@@ -1,3 +1,5 @@
+import { DraftError } from '@/features/catalog/draft-error'
+import { translate, type TranslationKey } from '@/shared/i18n'
 import type {
   ModelPricingDTO,
   ModelPricingRuleDTO,
@@ -166,7 +168,7 @@ function cloneDefinition(pricing: PricingDefinitionDTO): PricingDefinitionDraft 
   for (const rule of pricing.rules) {
     if (rule.type === 'input_token_range') {
       if (rule.cacheWriteByTtl === null) {
-        throw new Error('cacheWriteByTtl must be an object when specified')
+        throw invalidPricing()
       }
       const ttl = rule.cacheWriteByTtl
       definition.inputTokenRanges.push({
@@ -199,7 +201,7 @@ function cloneDefinition(pricing: PricingDefinitionDTO): PricingDefinitionDraft 
         factors: newFactors(rule),
       })
     } else {
-      throw new Error(`Unsupported pricing rule type: ${rule.type}`)
+      throw invalidPricing()
     }
   }
   return definition
@@ -363,70 +365,67 @@ function validUtcDate(value: string): boolean {
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value
 }
 
-function normalizeDecimal(value: string, path: string, optional: boolean): string | null {
+function invalidPricing(key: TranslationKey = 'ai.catalog.validation.pricing'): DraftError {
+  return new DraftError('pricing', translate(key))
+}
+
+function normalizeDecimal(value: string, optional: boolean): string | null {
   const normalized = value.trim()
   if (!normalized && optional) return null
   if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(normalized)) {
-    throw new Error(`${path} must be a non-negative decimal`)
+    throw invalidPricing()
   }
   return normalized
 }
 
 /** TTL rows serialize to wire `seconds -> rate` pairs; duplicates are rejected instead of silently collapsing. */
-function normalizeTtlRows(rows: PricingTtlRow[], path: string, secondsMessage: string): Record<string, string> {
+function normalizeTtlRows(rows: PricingTtlRow[]): Record<string, string> {
   const ttl: Record<string, string> = {}
   for (const row of rows) {
     const seconds = row.seconds.trim()
-    if (!POSITIVE_SECONDS.test(seconds)) throw new Error(secondsMessage)
-    if (Object.hasOwn(ttl, seconds)) throw new Error(`${path} must not repeat ${seconds} seconds`)
+    if (!POSITIVE_SECONDS.test(seconds)) throw invalidPricing('ai.catalog.form.pricingTtlInvalid')
+    if (Object.hasOwn(ttl, seconds)) throw invalidPricing('ai.catalog.form.pricingTtlDuplicate')
     const rate = row.rate.trim()
-    if (!rate) throw new Error(`${path}.${seconds} rate is required`)
-    ttl[seconds] = normalizeDecimal(rate, `${path}.${seconds}`, false)!
+    if (!rate) throw invalidPricing('ai.catalog.form.pricingRateRequired')
+    ttl[seconds] = normalizeDecimal(rate, false)!
   }
   return ttl
 }
 
 function normalizeBase(rates: PricingRatesDraft): ModelRateSetDTO {
-  const input = normalizeDecimal(rates.input, 'pricing.base.input', false)!
-  const output = normalizeDecimal(rates.output, 'pricing.base.output', false)!
-  const cacheRead = normalizeDecimal(rates.cacheRead, 'pricing.base.cacheRead', false)!
-  const cacheWrite = normalizeDecimal(rates.cacheWrite, 'pricing.base.cacheWrite', true)
-  const cacheWriteByTtl = normalizeTtlRows(
-    rates.cacheWriteByTtl, 'pricing.base.cacheWriteByTtl', 'pricing.base.cacheWriteByTtl keys must be positive integer seconds',
-  )
+  const input = normalizeDecimal(rates.input, false)!
+  const output = normalizeDecimal(rates.output, false)!
+  const cacheRead = normalizeDecimal(rates.cacheRead, false)!
+  const cacheWrite = normalizeDecimal(rates.cacheWrite, true)
+  const cacheWriteByTtl = normalizeTtlRows(rates.cacheWriteByTtl)
   const normalized: ModelRateSetDTO = {
     input, output, cacheRead, cacheWrite, cacheWriteByTtl,
   }
   if (rates.reasoning === null) normalized.reasoning = null
   else if (rates.reasoning !== undefined) {
-    normalized.reasoning = normalizeDecimal(rates.reasoning, 'pricing.base.reasoning', false)!
+    normalized.reasoning = normalizeDecimal(rates.reasoning, false)!
   }
   return normalized
 }
 
-function normalizeFactors(factors: PricingFactorsDraft, path: string): Pick<
+function normalizeFactors(factors: PricingFactorsDraft): Pick<
   ModelPricingRuleDTO,
   'factor' | 'inputFactor' | 'outputFactor' | 'cacheReadFactor' | 'cacheWriteFactor' | 'reasoningFactor'
 > {
-  const factor = normalizeDecimal(factors.factor, `${path}.factor`, false)!
+  const factor = normalizeDecimal(factors.factor, false)!
   const output: ReturnType<typeof normalizeFactors> = { factor }
   for (const field of ['inputFactor', 'outputFactor', 'cacheReadFactor', 'cacheWriteFactor', 'reasoningFactor'] as const) {
-    const value = normalizeDecimal(factors[field], `${path}.${field}`, true)
+    const value = normalizeDecimal(factors[field], true)
     if (value !== null && value !== factor) output[field] = value
   }
   return output
 }
 
 function normalizeRuleDefinition(definition: PricingDefinitionDraft): ModelPricingDTO['rules'] {
-  const conflicts = findPricingConflicts(definition)
-  if (conflicts.length) throw new Error(`pricing rules conflict: ${conflicts[0]!.keys.join(', ')}`)
-  const ranges: ModelPricingRuleDTO[] = definition.inputTokenRanges.map((range, index) => {
+  if (findPricingConflicts(definition).length) throw invalidPricing()
+  const ranges: ModelPricingRuleDTO[] = definition.inputTokenRanges.map((range) => {
     const parsed = parseRangeBounds(range)
-    if ('issue' in parsed) {
-      throw new Error(`pricing.rules input range ${index + 1} ${
-        parsed.issue === 'missingBounds' ? 'requires at least one token bound'
-          : parsed.issue === 'nonIntegerBounds' ? 'requires integer token bounds' : 'has invalid token bounds'}`)
-    }
+    if ('issue' in parsed) throw invalidPricing()
     const { minInputTokens, maxInputTokensExclusive } = parsed.bounds
     const rule: ModelPricingRuleDTO = {
       type: 'input_token_range',
@@ -435,50 +434,46 @@ function normalizeRuleDefinition(definition: PricingDefinitionDraft): ModelPrici
     }
     for (const field of RANGE_RATE_FIELDS) {
       const value = range.rates[field]
-      if (value != null && value.trim() !== '') rule[field] = normalizeDecimal(value, `pricing.rules[${index}].${field}`, false)
+      if (value != null && value.trim() !== '') rule[field] = normalizeDecimal(value, false)
     }
     if (range.rates.reasoning === null) rule.reasoning = null
     else if (range.rates.reasoning != null && range.rates.reasoning.trim() !== '') {
-      rule.reasoning = normalizeDecimal(range.rates.reasoning, `pricing.rules[${index}].reasoning`, false)
+      rule.reasoning = normalizeDecimal(range.rates.reasoning, false)
     }
     if (range.cacheWriteTtlMode === 'unpartitioned') rule.cacheWriteByTtl = {}
     if (range.cacheWriteTtlMode === 'custom') {
-      if (range.cacheWriteByTtl.length === 0) {
-        throw new Error(`pricing.rules[${index}] custom TTL prices must have at least one row`)
-      }
-      rule.cacheWriteByTtl = normalizeTtlRows(
-        range.cacheWriteByTtl, `pricing.rules[${index}].TTL`, `pricing.rules[${index}] TTL must be positive seconds`,
-      )
+      if (range.cacheWriteByTtl.length === 0) throw invalidPricing()
+      rule.cacheWriteByTtl = normalizeTtlRows(range.cacheWriteByTtl)
     }
-    // Reported after the TTL branches so an empty custom table keeps its own message; the wording
-    // matches the server rule that rejects a range without any fee override.
-    if (!rangeOverridesRate(range)) throw new Error(`pricing.rules[${index}] must override at least one fee rate`)
+    if (!rangeOverridesRate(range)) {
+      throw invalidPricing('ai.catalog.form.pricingRangeOverrideRequired')
+    }
     return rule
   })
-  const serviceTiers = definition.serviceTiers.map((tier, index): ModelPricingRuleDTO => {
+  const serviceTiers = definition.serviceTiers.map((tier): ModelPricingRuleDTO => {
     const serviceTier = tier.serviceTier.trim()
-    if (!serviceTier) throw new Error(`pricing.rules service tier ${index + 1} is required`)
+    if (!serviceTier) throw invalidPricing()
     return {
       type: 'service_tier_multiplier', serviceTier,
-      ...normalizeFactors(tier.factors, `pricing.rules service tier ${index + 1}`),
+      ...normalizeFactors(tier.factors),
     }
   })
   const timezones = new Set(definition.timePeriods.map((period) => period.timezone.trim()).filter(Boolean))
-  if (timezones.size > 1) throw new Error('pricing.rules time periods must share one timezone')
-  const timePeriods = definition.timePeriods.map((period, index): ModelPricingRuleDTO => {
+  if (timezones.size > 1) throw invalidPricing()
+  const timePeriods = definition.timePeriods.map((period): ModelPricingRuleDTO => {
     const start = minuteOfDay(period.start)
     const end = minuteOfDay(period.end)
-    if (start == null || end == null || start >= end) throw new Error(`pricing.rules time period ${index + 1} must be a non-crossing time range`)
-    if (!period.timezone.trim()) throw new Error(`pricing.rules time period ${index + 1} timezone is required`)
+    if (start == null || end == null || start >= end) throw invalidPricing()
+    if (!period.timezone.trim()) throw invalidPricing()
     try { new Intl.DateTimeFormat('en-US', { timeZone: period.timezone }) }
-    catch { throw new Error(`pricing.rules time period ${index + 1} timezone must be an IANA time zone`) }
+    catch { throw invalidPricing() }
     const weekdays = [...new Set(period.weekdays)].sort((a, b) => a - b)
-    if (weekdays.some((day) => !Number.isInteger(day) || day < 1 || day > 7)) throw new Error('pricing.rules weekdays must be ISO 1..7')
+    if (weekdays.some((day) => !Number.isInteger(day) || day < 1 || day > 7)) throw invalidPricing()
     return {
       type: 'time_multiplier',
       ...(weekdays.length ? { weekdays } : {}),
       start: period.start, end: period.end, timezone: period.timezone,
-      ...normalizeFactors(period.factors, `pricing.rules time period ${index + 1}`),
+      ...normalizeFactors(period.factors),
     }
   })
   ranges.sort((left, right) => (left.minInputTokens ?? 0) - (right.minInputTokens ?? 0))
@@ -507,9 +502,9 @@ export function normalizePricingDraft(draft: ModelPricingDraft): ModelPricingDTO
   if (!hasConfiguredPricing(draft)) return undefined
   const definition = normalizeDefinition(draft.definition)
   const dates = new Set<string>()
-  const changes = draft.changes.map((change, index) => {
-    if (!validUtcDate(change.from)) throw new Error(`pricing.changes[${index}].from must be a UTC date`)
-    if (dates.has(change.from)) throw new Error(`duplicate pricing change date: ${change.from}`)
+  const changes = draft.changes.map((change) => {
+    if (!validUtcDate(change.from)) throw invalidPricing()
+    if (dates.has(change.from)) throw invalidPricing('ai.catalog.form.pricingDuplicateDate')
     dates.add(change.from)
     return { from: change.from, ...normalizeDefinition(change.definition) }
   }).sort((left, right) => left.from.localeCompare(right.from))
@@ -523,7 +518,7 @@ export function splitCrossMidnightPeriod(
 ): TimePeriodDraft[] {
   const start = minuteOfDay(period.start)
   const end = minuteOfDay(period.end)
-  if (start == null || end == null || start >= 1440 || start === end) throw new Error('time period must use valid distinct times')
+  if (start == null || end == null || start >= 1440 || start === end) throw invalidPricing()
   if (start < end) return [{ ...period, weekdays: [...period.weekdays], draftKey: createKey() }]
   if (end === 0) return [{ ...period, end: '24:00', weekdays: [...period.weekdays], draftKey: createKey() }]
   return [

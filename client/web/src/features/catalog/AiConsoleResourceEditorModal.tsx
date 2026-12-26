@@ -16,7 +16,7 @@ import type {
   ProviderDraft,
   ResourceModal,
 } from '@/features/catalog/ai-console-types'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import { resourceTitle } from '@/features/catalog/catalog-utils'
 import type { ModelDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'

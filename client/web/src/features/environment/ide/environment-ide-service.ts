@@ -1,5 +1,4 @@
-import { ApiError, request } from '@/shared/api/client'
-import { isRecord } from '@/shared/lib/value'
+import { problemError, request } from '@/shared/api/client'
 import type {
   EnvironmentIdeChangeDirectoryDTO,
   EnvironmentIdeCloseViewDTO,
@@ -36,11 +35,7 @@ async function requestIdeSession(sessionUrl: string, method: 'GET' | 'POST'): Pr
     signal: AbortSignal.timeout(60_000),
   })
   if (!response.ok) {
-    const problem: unknown = response.headers.get('content-type')?.split(';')[0] === 'application/problem+json'
-      ? await response.json()
-      : null
-    const reason = isRecord(problem) && typeof problem.reason === 'string' ? problem.reason : undefined
-    throw new ApiError('IDE session request failed', response.status, undefined, undefined, reason)
+    throw await problemError(response)
   }
   return response.json()
 }

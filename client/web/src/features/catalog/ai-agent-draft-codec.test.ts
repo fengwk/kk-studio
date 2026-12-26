@@ -127,8 +127,8 @@ describe('ai-agent-draft-codec', () => {
     expect(toEditableAgent(draft({ driver: 'local', defaultModelId: '', description: '', systemPrompt: '', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId, runtime: 'claude' }))).toMatchObject({
       description: null, defaultModelId: null,
     })
-    expect(() => toEditableAgent(draft({ name: ' ' }))).toThrow(/name/)
-    expect(() => toEditableAgent(draft({ defaultModelId: '' }))).toThrow(/required for builtin/)
+    expect(() => toEditableAgent(draft({ name: ' ' }))).toThrow(/请填写名称/)
+    expect(() => toEditableAgent(draft({ defaultModelId: '' }))).toThrow(/请选择模型/)
     expect(() => toEditableAgent(draft({ driver: 'local', environmentId: '', runtime: 'claude' }))).toThrow(/请为本地 Agent 选择环境/)
     expect(() => toEditableAgent(draft({ driver: 'local', environmentId: 'not-a-uuid', runtime: 'claude' }))).toThrow(/UUID/)
     expect(() => toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'node' }))).toThrow(/请选择本地运行时/)

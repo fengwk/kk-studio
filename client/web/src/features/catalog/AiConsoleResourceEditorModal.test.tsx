@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { ResourceEditorModal } from '@/features/catalog/AiConsoleResourceEditorModal'
 import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
@@ -123,9 +124,9 @@ describe('model create kind tabs', () => {
 it('keeps backend subagent errors at the field and reveals them', () => {
   setLocale('zh-CN')
   const props = baseProps()
-  render(<ResourceEditorModal {...props}
+  render(<QueryClientProvider client={new QueryClient()}><ResourceEditorModal {...props}
     modal={{ kind: 'agent', mode: 'edit', id: 'parent', name: 'Parent', expectedVersion: '1' }}
-    formError="Backend subagent rejection" fieldErrors={{ subagentIds: 'Backend subagent rejection' }} />)
+    formError="Backend subagent rejection" fieldErrors={{ subagentIds: 'Backend subagent rejection' }} /></QueryClientProvider>)
   const field = screen.getByRole('group', { name: '子 Agent' })
   expect(within(field).getByText('Backend subagent rejection')).toBeInTheDocument()
   expect(within(field).getByText('Backend subagent rejection')).toHaveAttribute('tabindex', '-1')

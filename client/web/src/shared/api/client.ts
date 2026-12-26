@@ -282,7 +282,7 @@ export async function executeFetch<T = unknown>(
   }
 }
 
-async function problemError(response: Response): Promise<ApiError> {
+export async function problemError(response: Response): Promise<ApiError> {
   let problem: Record<string, unknown> = {}
   if (response.headers.get('content-type')?.toLowerCase().split(';')[0]?.trim() === 'application/problem+json') {
     const text = await response.text()

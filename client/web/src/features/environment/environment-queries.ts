@@ -3,6 +3,7 @@ import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
 import { environmentService } from '@/features/environment/environment-service'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { environmentResourceQueryKeys, listLocalRuntimes } from './local-resources'
 
 /** 当前用户自己的环境卡片。 */
 export const ownEnvironmentsQuery = queryOptions({
@@ -27,4 +28,14 @@ export function environmentRuntimeQueryOptions(environment: EnvironmentDTO) {
     enabled: environment.status !== 'OFFLINE',
     refetchInterval: ENVIRONMENT_RUNTIME_REFRESH_INTERVAL_MS,
   }
+}
+
+/** 本机运行时探测：同一 Environment 的环境页、卡片与 Agent 表单共用同一缓存项。 */
+export function localRuntimesQueryOptions(environmentId: string) {
+  return queryOptions({
+    queryKey: environmentResourceQueryKeys.localRuntimes(environmentId),
+    queryFn: ({ signal }) => listLocalRuntimes(environmentId, signal),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
 }

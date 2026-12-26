@@ -1,4 +1,4 @@
-import { Check, Copy } from 'lucide-react'
+import { Check, CircleAlert, Copy } from 'lucide-react'
 import {
   memo,
   useCallback,
@@ -16,26 +16,29 @@ export type CopyButtonProps = {
   className?: string
   label?: string
   disabled?: boolean
-  /** 两种浏览器复制路径均失败时通知调用方展示可读反馈。 */
-  onError?: () => void
 }
 
-/** 纯复制按钮（可放在不同层级外壳上） */
+type CopyState = 'idle' | 'copied' | 'failed'
+
+const FEEDBACK_MS: Record<Exclude<CopyState, 'idle'>, number> = { copied: 1500, failed: 3000 }
+
+/** 纯复制按钮（可放在不同层级外壳上）：两种复制路径均失败时原地显示短暂失败状态。 */
 export const CopyButton = memo(function CopyButton({
   source,
   className,
   label,
   disabled = false,
-  onError,
 }: CopyButtonProps) {
   const { t } = useI18n()
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<CopyState>('idle')
   const [copying, setCopying] = useState(false)
   const mountedRef = useRef(true)
   const copyingRef = useRef(false)
   const resetTimerRef = useRef<number | null>(null)
   const effectiveLabel = label ?? t('shared.copy')
-  const copiedLabel = t('shared.copied')
+  const currentLabel = copyState === 'copied'
+    ? t('shared.copied')
+    : copyState === 'failed' ? t('shared.copyFailed') : effectiveLabel
 
   useEffect(() => {
     mountedRef.current = true
@@ -53,7 +56,7 @@ export const CopyButton = memo(function CopyButton({
     }
     copyingRef.current = true
     setCopying(true)
-    setCopied(false)
+    setCopyState('idle')
     if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current)
       resetTimerRef.current = null
@@ -64,30 +67,27 @@ export const CopyButton = memo(function CopyButton({
       return
     }
     setCopying(false)
-    if (!ok) {
-      onError?.()
-      return
-    }
-    setCopied(true)
+    const outcome: Exclude<CopyState, 'idle'> = ok ? 'copied' : 'failed'
+    setCopyState(outcome)
     resetTimerRef.current = window.setTimeout(() => {
       resetTimerRef.current = null
-      setCopied(false)
-    }, 1500)
-  }, [source, disabled, onError])
+      setCopyState('idle')
+    }, FEEDBACK_MS[outcome])
+  }, [source, disabled])
 
   return (
     <button
       type="button"
-      className={['md-code-copy', className].filter(Boolean).join(' ')}
-      aria-label={copied ? copiedLabel : effectiveLabel}
-      title={copied ? copiedLabel : effectiveLabel}
+      className={['md-code-copy', copyState === 'failed' && 'is-copy-failed', className].filter(Boolean).join(' ')}
+      aria-label={currentLabel}
+      title={currentLabel}
       disabled={disabled || copying}
       onClick={(event) => {
         event.stopPropagation()
         void onCopy()
       }}
     >
-      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      {copyState === 'copied' ? <Check aria-hidden="true" /> : copyState === 'failed' ? <CircleAlert aria-hidden="true" /> : <Copy aria-hidden="true" />}
     </button>
   )
 })

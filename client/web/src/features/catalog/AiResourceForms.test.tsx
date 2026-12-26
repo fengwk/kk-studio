@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentDraft, ModelDraft, ProviderDraft } from '@/features/catalog/ai-console-types'
 import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-codec'
@@ -903,7 +904,7 @@ describe('AiResourceForms', () => {
 
   it('shows the model prerequisite hint when no model is available', () => {
     render(
-      <AgentForm
+      <QueryClientProvider client={new QueryClient()}><AgentForm
         draft={{
           name: '',
           description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
@@ -912,7 +913,7 @@ describe('AiResourceForms', () => {
         }}
         models={[]}
         onChange={() => undefined}
-      />,
+      /></QueryClientProvider>,
     )
 
     expect(screen.getByText('需要先创建模型才能配置 Agent。')).toBeInTheDocument()
@@ -999,12 +1000,14 @@ function EditModelFormHarness() {
 }
 
 function AgentFormHarness() {
+  const [queryClient] = useState(() => new QueryClient())
   const [draft, setDraft] = useState<AgentDraft>({
     name: '', description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
     variant: 'default', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '', model: '',
     effort: '', nativeAgent: '', launchArgs: [],
   })
   return (
+    <QueryClientProvider client={queryClient}>
     <AgentForm
       draft={draft}
       models={[
@@ -1058,5 +1061,6 @@ function AgentFormHarness() {
       ]}
       onChange={setDraft}
     />
+    </QueryClientProvider>
   )
 }

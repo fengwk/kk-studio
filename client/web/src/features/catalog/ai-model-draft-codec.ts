@@ -3,6 +3,8 @@ import {
   newVariantDraft,
   trimToNull,
 } from '@/features/catalog/ai-resource-draft-primitives'
+import { DraftError, type ResourceFieldKey } from '@/features/catalog/draft-error'
+import { translate, type TranslationKey } from '@/shared/i18n'
 import {
   clonePricingDraft,
   emptyModelPricingDraft,
@@ -60,16 +62,16 @@ function parseProtocolOptionsJson(
   }
   const trimmed = raw.trim()
   if (new TextEncoder().encode(trimmed).length > 65536) {
-    throw new Error(`variant ${variantId} protocolOptionsJson must not exceed 65536 UTF-8 bytes`)
+    throw new DraftError('variants', translate('ai.catalog.validation.protocolOptionsTooLarge'))
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(trimmed)
   } catch {
-    throw new Error(`variant ${variantId} protocolOptionsJson must be valid JSON`)
+    throw new DraftError('variants', translate('ai.catalog.validation.protocolOptionsInvalidJson', { id: variantId }))
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`variant ${variantId} protocolOptionsJson must be a JSON object`)
+    throw new DraftError('variants', translate('ai.catalog.validation.protocolOptionsNotObject', { id: variantId }))
   }
   return trimmed
 }
@@ -113,34 +115,28 @@ export function toModelDraft(model: ModelDTO): ModelDraft {
   }
 }
 
-function requirePositiveInt(value: string, field: string): number {
+const MAX_TOKEN_LIMIT = 2147483647
+const MAX_VARIANT_ID_LENGTH = 64
+
+function requireTokenLimit(value: string, field: ResourceFieldKey, key: TranslationKey): number {
   const normalized = value.trim()
-  if (!/^[1-9]\d*$/.test(normalized)) {
-    throw new Error(`${field} must be a positive integer`)
-  }
   const parsed = Number(normalized)
-  if (!Number.isSafeInteger(parsed)) {
-    throw new Error(`${field} must be a safe positive integer`)
+  if (!/^[1-9]\d*$/.test(normalized) || parsed > MAX_TOKEN_LIMIT) {
+    throw new DraftError(field, translate(key))
   }
   return parsed
 }
 
-function normalizeModalities(
-  values: ReadonlyArray<ModelInputModality>,
-  field: string,
-): ModelInputModality[] {
-  if (values.length === 0) {
-    throw new Error(`${field} must contain at least one input modality`)
-  }
+function normalizeModalities(values: ReadonlyArray<ModelInputModality>): ModelInputModality[] {
   const seen = new Set<ModelInputModality>()
   for (const value of values) {
-    if (!AGENT_MODEL_MODALITY_SET.has(value)) {
-      throw new Error(`${field} contains unsupported value: ${value}`)
-    }
-    if (seen.has(value)) {
-      throw new Error(`${field} contains duplicate value: ${value}`)
+    if (!AGENT_MODEL_MODALITY_SET.has(value) || seen.has(value)) {
+      throw new DraftError('inputModalities', translate('ai.catalog.validation.inputModality'))
     }
     seen.add(value)
+  }
+  if (seen.size === 0) {
+    throw new DraftError('inputModalities', translate('ai.catalog.validation.inputModality'))
   }
   return [...values]
 }
@@ -150,21 +146,24 @@ function serializeVariants(
   reasoningEnabled = true,
 ): ModelVariantDTO[] {
   if (variants.length === 0) {
-    throw new Error('at least one variant is required')
+    throw new DraftError('variants', translate('ai.catalog.validation.variantAddOne'))
   }
   const ids = new Set<string>()
-  return variants.map((variant, index) => {
+  return variants.map((variant) => {
     const id = variant.id.trim()
     if (!id) {
-      throw new Error(`variant ${index + 1} id is required`)
+      throw new DraftError('variants', translate('ai.catalog.validation.variantAddOne'))
+    }
+    if (id.length > MAX_VARIANT_ID_LENGTH) {
+      throw new DraftError('variants', translate('ai.catalog.validation.variantIdLength'))
     }
     if (ids.has(id)) {
-      throw new Error(`duplicate variant id: ${id}`)
+      throw new DraftError('variants', translate('ai.catalog.validation.variantDuplicate'))
     }
     ids.add(id)
 
     if (!isPromptCacheRetention(variant.promptCacheRetention)) {
-      throw new Error(`variant ${id} promptCacheRetention must be selected from model capabilities`)
+      throw new DraftError('variants', translate('ai.catalog.validation.promptCacheRetention'))
     }
     const payload: ModelVariantDTO = {
       id,
@@ -173,7 +172,7 @@ function serializeVariants(
     const reasoningEffort = variant.reasoningEffort.trim()
     if (reasoningEnabled && reasoningEffort) {
       if (reasoningEffort.length > 64) {
-        throw new Error(`variant ${id} reasoningEffort must not exceed 64 characters`)
+        throw new DraftError('variants', translate('ai.catalog.validation.reasoningEnabled'))
       }
       payload.reasoningEffort = reasoningEffort
     }
@@ -186,28 +185,29 @@ function serializeVariants(
 }
 
 function buildModelConfig(draft: ModelDraft): ModelConfigDTO {
-  const contextWindow = requirePositiveInt(draft.contextWindow, 'config.limit.context')
-  const maxOutputTokens = requirePositiveInt(
-    draft.maxOutputTokens,
-    'config.limit.output',
+  const contextWindow = requireTokenLimit(
+    draft.contextWindow, 'contextWindow', 'ai.catalog.validation.contextWindow',
+  )
+  const maxOutputTokens = requireTokenLimit(
+    draft.maxOutputTokens, 'maxOutputTokens', 'ai.catalog.validation.maxOutput',
   )
   if (maxOutputTokens > contextWindow) {
-    throw new Error('config.limit.output must not exceed limit.context')
+    throw new DraftError('maxOutputTokens', translate('ai.catalog.validation.maxOutputContext'))
   }
   // 空白表示未设置：wire 上省略 limit.input，交给后端按“只受上下文窗口约束”处理。
   const inputLimitValue = draft.inputLimit.trim()
   const inputLimit = inputLimitValue
-    ? requirePositiveInt(inputLimitValue, 'config.limit.input')
+    ? requireTokenLimit(inputLimitValue, 'inputLimit', 'ai.catalog.validation.inputLimit')
     : undefined
   if (inputLimit !== undefined && inputLimit > contextWindow) {
-    throw new Error('config.limit.input must not exceed limit.context')
+    throw new DraftError('inputLimit', translate('ai.catalog.validation.inputLimitContext'))
   }
-  const modalities = normalizeModalities(draft.inputModalities, 'config.abilities.inputModalities')
+  const modalities = normalizeModalities(draft.inputModalities)
 
   const variants = serializeVariants(draft.variants, draft.reasoning)
   const defaultVariant = draft.defaultVariant.trim()
   if (!defaultVariant || !variants.some((variant) => variant.id === defaultVariant)) {
-    throw new Error('config.defaultVariant must match a variant id')
+    throw new DraftError('defaultVariant', translate('ai.catalog.validation.defaultVariant'))
   }
 
   const limit: ModelLimitDTO =
@@ -231,26 +231,26 @@ function buildModelConfig(draft: ModelDraft): ModelConfigDTO {
   }
 }
 
-function requireNonBlank(value: string, field: string): string {
-  const normalized = trimToNull(value)
-  if (!normalized) {
-    throw new Error(`${field} must not be blank`)
-  }
-  return normalized
-}
-
 /** MODEL 的完整可编辑属性：创建与 PUT 都整体替换，Provider 是必填属性而不是路径身份。 */
 export function toEditableModel(draft: ModelDraft): SingleModelCreateDTO {
   const providerName = draft.providerName.trim()
   if (!providerName) {
-    throw new Error('providerName is required')
+    throw new DraftError('providerName', translate('ai.catalog.validation.provider'))
+  }
+  const name = trimToNull(draft.name)
+  if (!name) {
+    throw new DraftError('name', translate('ai.catalog.validation.modelName'))
+  }
+  const modelId = trimToNull(draft.modelId)
+  if (!modelId) {
+    throw new DraftError('modelId', translate('ai.catalog.validation.modelId'))
   }
   return {
-    name: requireNonBlank(draft.name, 'name'),
+    name,
     type: 'MODEL',
     description: trimToNull(draft.description),
     providerName,
-    modelId: requireNonBlank(draft.modelId, 'modelId'),
+    modelId,
     config: buildModelConfig(draft),
   }
 }

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { StringTagInput } from './StringTagInput'
 
 describe('StringTagInput', () => {
@@ -31,6 +31,34 @@ describe('StringTagInput', () => {
     await user.click(screen.getByRole('button', { name: '移除 first' }))
     expect(screen.queryByText('first')).not.toBeInTheDocument()
     expect(screen.getByText('second')).toBeInTheDocument()
+  })
+
+  it('keeps one raw draft in value without losing trailing spaces while typing', async () => {
+    const user = userEvent.setup()
+    const changes: string[][] = []
+
+    function ControlledStringTagInput() {
+      const [value, setValue] = useState<string[]>(['first'])
+      return (
+        <StringTagInput
+          id="tags"
+          label="Tags"
+          value={value}
+          onChange={(next) => {
+            changes.push(next)
+            setValue(next)
+          }}
+        />
+      )
+    }
+
+    render(<ControlledStringTagInput />)
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Tags' })
+    await user.click(input)
+    await user.type(input, ' second ')
+    expect(input).toHaveValue(' second ')
+    expect(changes.at(-1)).toEqual(['first', ' second '])
+    expect(input.selectionStart).toBe(8)
   })
 
   it('keeps rejected pending text for submit validation and clears the error after correction', async () => {
@@ -88,7 +116,11 @@ describe('StringTagInput', () => {
   })
 
   it('does not commit a partial value while composing with an IME', () => {
-    render(<StringTagInput id="tags" label="Tags" value={[]} onChange={() => {}} validateEntry={() => 'Invalid'} />)
+    function ComposingInput() {
+      const [value, setValue] = useState<string[]>([])
+      return <StringTagInput id="tags" label="Tags" value={value} onChange={setValue} validateEntry={() => 'Invalid'} />
+    }
+    render(<ComposingInput />)
     const input = screen.getByRole('textbox', { name: 'Tags' })
     fireEvent.input(input, { target: { value: '拼' }, isComposing: true })
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
@@ -99,23 +131,25 @@ describe('StringTagInput', () => {
   })
 
   it('retains invalid pasted text instead of creating a tag', () => {
-    const onChange = vi.fn()
-    render(
-      <StringTagInput
-        id="tags"
-        label="Tags"
-        value={[]}
-        onChange={onChange}
-        validateEntry={() => 'Pasted value is invalid'}
-      />,
-    )
+    function PastedInput() {
+      const [value, setValue] = useState<string[]>([])
+      return (
+        <StringTagInput
+          id="tags"
+          label="Tags"
+          value={value}
+          onChange={setValue}
+          validateEntry={() => 'Pasted value is invalid'}
+        />
+      )
+    }
+    render(<PastedInput />)
 
     const input = screen.getByRole('textbox', { name: 'Tags' })
     fireEvent.input(input, { target: { value: 'bad' }, inputType: 'insertFromPaste' })
 
     expect(input).toHaveValue('bad')
     expect(screen.queryByText('bad')).not.toBeInTheDocument()
-    expect(onChange).toHaveBeenLastCalledWith(['bad'])
     expect(screen.getByRole('alert')).toHaveTextContent('Pasted value is invalid')
   })
 

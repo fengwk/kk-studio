@@ -758,10 +758,6 @@ export const settingsCatalog = {
       'Approximate amount of recent conversation, in tokens, kept verbatim when compacting; earlier content is merged into the summary. Models with a small context window use half the window instead.',
     'zh-CN': '压缩时保留原文的最近对话量，按 token 估算；更早的内容合并为摘要。上下文窗口较小的模型按窗口的一半计算。',
   },
-  'settings.field.modelSelection.unset': {
-    'en-US': 'Not set',
-    'zh-CN': '未设置',
-  },
   'settings.field.aiRuntime.subagentMaxDepth': {
     'en-US': 'Max depth',
     'zh-CN': '最大嵌套深度',

@@ -7,7 +7,7 @@ import { emptyModelDraft } from '@/features/catalog/ai-model-draft-codec'
 import { createPricingDraftKey, emptyModelPricingDraft } from '@/features/catalog/model-pricing-draft'
 import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-codec'
 import { emptyProviderDraft } from '@/features/catalog/ai-provider-draft-codec'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import type { ModelDraft } from '@/features/catalog/ai-console-types'
 import type {
   AgentDTO,

@@ -9,7 +9,7 @@ import { useFieldErrorId } from '@/shared/ui/controls/field-error'
 import type { ProviderType } from '@/shared/api/generated/contracts'
 import { PROVIDER_TYPE_VALUES } from '@/shared/api/generated/contracts'
 import type { ProviderDraft } from '@/features/catalog/ai-console-types'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import { useI18n } from '@/shared/i18n'
 
 import './catalog-form-layout.css'

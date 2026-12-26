@@ -63,10 +63,6 @@ export const resourcesCatalog = {
     'en-US': 'Edit Agent: {{name}}',
     'zh-CN': '编辑 Agent：{{name}}',
   },
-  'ai.catalog.action.createSession': {
-    'en-US': 'New Session',
-    'zh-CN': '新建会话',
-  },
   'ai.catalog.action.edit': {
     'en-US': 'Edit',
     'zh-CN': '编辑',
@@ -833,18 +829,10 @@ export const resourcesCatalog = {
     'en-US': 'Save failed. Check the form and try again.',
     'zh-CN': '保存失败，请检查表单后重试',
   },
-  'ai.catalog.validation.saveRequired': {
-    'en-US': 'Save failed. Check required fields and try again.',
-    'zh-CN': '保存失败，请检查必填项后重试',
-  },
   'ai.catalog.validation.reasoningEnabled': {
     'en-US':
       'Reasoning effort must not exceed 64 characters; leave empty to keep provider default.',
     'zh-CN': '思考强度不能超过 64 个字符；留空使用提供商协议的默认值。',
-  },
-  'ai.catalog.validation.variantRequired': {
-    'en-US': 'Select a valid Variant',
-    'zh-CN': '请选择有效的模型预设',
   },
   'ai.catalog.validation.variantAddOne': {
     'en-US': 'Add at least one Variant and enter its ID',
@@ -862,21 +850,9 @@ export const resourcesCatalog = {
     'en-US': 'Variant "{{ id }}" protocolOptions must be a JSON object',
     'zh-CN': '预设「{{ id }}」的原生协议选项必须是 JSON 对象',
   },
-  'ai.catalog.validation.protocolOptionsInvalidJsonSimple': {
-    'en-US': 'protocolOptions must be valid JSON',
-    'zh-CN': 'protocolOptions 必须是有效的 JSON',
-  },
-  'ai.catalog.validation.protocolOptionsNotObjectSimple': {
-    'en-US': 'protocolOptions must be a JSON object',
-    'zh-CN': 'protocolOptions 必须是 JSON 对象',
-  },
   'ai.catalog.validation.protocolOptionsTooLarge': {
     'en-US': 'Protocol options must not exceed 65536 UTF-8 bytes',
     'zh-CN': '原生协议选项不能超过 65536 UTF-8 字节',
-  },
-  'ai.catalog.validation.protocolOptionsStrict': {
-    'en-US': 'Protocol options must be a strict JSON object with no duplicate keys',
-    'zh-CN': '原生协议选项必须为无重复键的严格 JSON 对象',
   },
   'ai.catalog.validation.defaultVariant': {
     'en-US': 'Select a valid default Variant',
@@ -887,16 +863,24 @@ export const resourcesCatalog = {
     'zh-CN': '最大输出长度不能超过上下文窗口',
   },
   'ai.catalog.validation.contextWindow': {
-    'en-US': 'Enter a valid context window; it must be a positive integer',
-    'zh-CN': '请填写有效的上下文窗口，必须为正整数',
+    'en-US': 'Enter a context window between 1 and 2147483647',
+    'zh-CN': '上下文窗口须为 1–2147483647 的整数',
   },
   'ai.catalog.validation.maxOutput': {
-    'en-US': 'Enter a valid max output length; it must be a positive integer',
-    'zh-CN': '请填写有效的最大输出长度，必须为正整数',
+    'en-US': 'Enter a max output length between 1 and 2147483647',
+    'zh-CN': '最大输出长度须为 1–2147483647 的整数',
+  },
+  'ai.catalog.validation.inputLimit': {
+    'en-US': 'Enter an input limit between 1 and 2147483647',
+    'zh-CN': '输入上限须为 1–2147483647 的整数',
+  },
+  'ai.catalog.validation.inputLimitContext': {
+    'en-US': 'Input limit cannot exceed the context window',
+    'zh-CN': '输入上限不能超过上下文窗口',
   },
   'ai.catalog.validation.inputModality': {
-    'en-US': 'Select at least one input type; TEXT is recommended',
-    'zh-CN': '请至少选择一种输入类型，建议保留 TEXT',
+    'en-US': 'Select at least one input type without duplicates; TEXT is recommended',
+    'zh-CN': '请至少选择一种输入类型且不重复，建议保留 TEXT',
   },
   'ai.catalog.validation.modelId': {
     'en-US': 'Enter a Model ID',
@@ -922,21 +906,9 @@ export const resourcesCatalog = {
     'en-US': 'Select a Provider',
     'zh-CN': '请选择提供商',
   },
-  'ai.catalog.validation.providerType': {
-    'en-US': 'Select a valid Provider Type',
-    'zh-CN': '请选择有效的提供商类型',
-  },
   'ai.catalog.validation.providerTimeout': {
-    'en-US': 'Model call timeouts must be whole milliseconds',
-    'zh-CN': '模型调用超时必须是整数毫秒',
-  },
-  'ai.catalog.validation.model': {
-    'en-US': 'Select a Default Model',
-    'zh-CN': '请选择默认模型',
-  },
-  'ai.catalog.validation.baseUrl': {
-    'en-US': 'Enter a Base URL',
-    'zh-CN': '请填写基础 URL',
+    'en-US': 'Model call timeouts must be positive whole milliseconds',
+    'zh-CN': '模型调用超时必须是正整数毫秒',
   },
   'ai.catalog.validation.toolsConflict': {
     'en-US': 'Tool names conflict. Check the selected items.',
@@ -1024,5 +996,29 @@ export const resourcesCatalog = {
   'ai.catalog.validation.groupMembers': {
     'en-US': 'Add at least one model',
     'zh-CN': '请至少添加一个模型',
+  },
+  'ai.catalog.validation.variantIdLength': {
+    'en-US': 'Variant IDs must not exceed 64 characters',
+    'zh-CN': '预设 ID 不能超过 64 个字符',
+  },
+  'ai.catalog.validation.promptCacheRetention': {
+    'en-US': 'Select a supported cache retention option for each variant',
+    'zh-CN': '请为每个预设选择支持的缓存留存档位',
+  },
+  'ai.catalog.validation.httpStatusCodes': {
+    'en-US': 'HTTP status codes must be integers between 400 and 599 without duplicates',
+    'zh-CN': 'HTTP 状态码必须是 400–599 的整数且不能重复',
+  },
+  'ai.catalog.validation.cooldownSeconds': {
+    'en-US': 'Cooldown seconds must be an integer between 0 and 2147483647',
+    'zh-CN': '冷却秒数须为 0–2147483647 的整数',
+  },
+  'ai.catalog.validation.groupMemberInvalid': {
+    'en-US': 'Select a model and variant for every member without repeating a pair',
+    'zh-CN': '每个成员都须选择模型与预设，且组合不能重复',
+  },
+  'ai.catalog.validation.uuidFormat': {
+    'en-US': 'ID must be a valid UUID',
+    'zh-CN': 'ID 必须是有效的 UUID',
   },
 } satisfies LocaleCatalog

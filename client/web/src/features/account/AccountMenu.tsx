@@ -6,6 +6,7 @@ import { FieldError } from '@/shared/ui/controls/FieldError'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
 import { useAccount } from './account-context'
+import { isValidPassword } from './password'
 import { AccountInput } from './AccountField'
 import { UserAvatar } from './UserAvatar'
 import './AccountMenu.css'
@@ -64,7 +65,7 @@ function PasswordDialog({ title, onClose }: { title: string; onClose: () => void
     const data = new FormData(form)
     const currentPassword = String(data.get('current'))
     const newPassword = String(data.get('next'))
-    if (newPassword.length < 8 || newPassword.length > 128) {
+    if (!isValidPassword(newPassword)) {
       setErrors({ next: t('account.passwordLength') })
       return
     }

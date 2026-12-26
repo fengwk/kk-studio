@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, Cpu, Pencil, Server, ServerCog, Trash2, type LucideIcon } from 'lucide-react'
+import { Bot, Cpu, Pencil, Server, ServerCog, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { ResourceCard, type ResourceCardMetaRow } from '@/shared/ui/cards/ResourceCard'
@@ -25,35 +25,20 @@ export function ResourceCardLayout({
   icon,
   title,
   subtitle,
-  badge,
   rows,
   extraAction,
-  onStart,
   onEdit,
   onDelete,
   deletePending,
-  deleteDisabled = false,
-  deleteLabel,
-  deleteIcon: DeleteIcon = Trash2,
-  editAriaLabel,
-  deleteAriaLabel,
 }: {
   icon: ResourceIcon
   title: string
   subtitle: string
-  badge?: ReactNode
   rows: ResourceCardRow[]
   extraAction?: ReactNode
-  onStart?: () => void
   onEdit?: () => void
   onDelete?: () => void
   deletePending: boolean
-  /** 受保护资源（如系统内置）禁止删除时保持按钮可见但不可用。 */
-  deleteDisabled?: boolean
-  deleteLabel?: string
-  deleteIcon?: LucideIcon
-  editAriaLabel?: string
-  deleteAriaLabel?: string
 }) {
   const { t } = useI18n()
   const Icon = RESOURCE_ICONS[icon]
@@ -63,25 +48,14 @@ export function ResourceCardLayout({
       icon={<Icon aria-hidden="true" />}
       title={title}
       subtitle={subtitle}
-      badge={badge}
       meta={rows}
       actions={
         <>
           {extraAction}
-          {onStart ? (
-            <Button
-              size="compact"
-              aria-label={`${t('ai.catalog.action.createSession')} ${title}`}
-              onClick={onStart}
-            >
-              <ChevronRight aria-hidden="true" />
-              {t('ai.catalog.action.createSession')}
-            </Button>
-          ) : null}
           {onEdit && <Button
             variant="secondary"
             size="compact"
-            aria-label={editAriaLabel ?? `${t('ai.catalog.action.edit')} ${title}`}
+            aria-label={`${t('ai.catalog.action.edit')} ${title}`}
             onClick={onEdit}
           >
             <Pencil aria-hidden="true" />
@@ -91,12 +65,12 @@ export function ResourceCardLayout({
             variant="secondary"
             size="compact"
             danger
-            aria-label={deleteAriaLabel ?? `${t('ai.catalog.action.delete')} ${title}`}
+            aria-label={`${t('ai.catalog.action.delete')} ${title}`}
             onClick={onDelete}
-            disabled={deletePending || deleteDisabled}
+            disabled={deletePending}
           >
-            <DeleteIcon aria-hidden="true" />
-            {deleteLabel ?? t('ai.catalog.action.delete')}
+            <Trash2 aria-hidden="true" />
+            {t('ai.catalog.action.delete')}
           </Button>}
         </>
       }

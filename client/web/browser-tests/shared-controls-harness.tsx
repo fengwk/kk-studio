@@ -268,7 +268,6 @@ function ModalSection() {
       {open ? (
         <Dialog
           title="共享控件（弹层内）"
-          closeLabel="关闭"
           className="harness-dialog"
           onClose={() => setOpen(false)}
         >

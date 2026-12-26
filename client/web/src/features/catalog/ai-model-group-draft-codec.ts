@@ -1,6 +1,8 @@
 import type { ModelGroupDraft, ModelGroupMemberDraft } from '@/features/catalog/ai-console-types'
 import type { ModelDTO, ModelGroupCreateDTO } from '@/shared/api/generated/contracts'
 import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
+import { DraftError } from '@/features/catalog/draft-error'
+import { translate } from '@/shared/i18n'
 
 let memberDraftIdSeed = 0
 
@@ -40,14 +42,13 @@ export function toModelGroupDraft(model: ModelDTO): ModelGroupDraft {
   }
 }
 
+const MAX_INT32 = 2147483647
+
 function cooldownToNumber(value: string): number {
   const normalized = value.trim()
-  if (!/^(?:0|[1-9]\d*)$/.test(normalized)) {
-    throw new Error('cooldownSeconds must be a non-negative integer')
-  }
   const parsed = Number(normalized)
-  if (!Number.isSafeInteger(parsed)) {
-    throw new Error('cooldownSeconds must be a safe integer')
+  if (!/^(?:0|[1-9]\d*)$/.test(normalized) || parsed > MAX_INT32) {
+    throw new DraftError('cooldownSeconds', translate('ai.catalog.validation.cooldownSeconds'))
   }
   return parsed
 }
@@ -56,12 +57,12 @@ function statusCodes(value: (number | string)[]): number[] {
   const result: number[] = []
   for (const item of value) {
     if (typeof item !== 'number' || !Number.isInteger(item) || item < 400 || item > 599) {
-      throw new Error('fallbackStatusCodes must contain integers between 400 and 599')
+      throw new DraftError('fallbackStatusCodes', translate('ai.catalog.validation.httpStatusCodes'))
     }
     result.push(item)
   }
   if (new Set(result).size !== result.length) {
-    throw new Error('fallbackStatusCodes must not contain duplicates')
+    throw new DraftError('fallbackStatusCodes', translate('ai.catalog.validation.httpStatusCodes'))
   }
   return result
 }
@@ -73,19 +74,19 @@ export function toEditableModelGroup(draft: ModelGroupDraft): ModelGroupCreateDT
     variant: member.variant.trim(),
   }))
   if (members.length === 0) {
-    throw new Error('group.members must contain at least one member')
+    throw new DraftError('group', translate('ai.catalog.validation.groupMembers'))
   }
   const seen = new Set<string>()
-  for (const [index, member] of members.entries()) {
-    if (!member.modelName) {
-      throw new Error(`group.members[${index}].modelName is required`)
+  for (const member of members) {
+    if (!member.modelName || !member.variant) {
+      throw new DraftError('group', translate('ai.catalog.validation.groupMemberInvalid'))
     }
-    if (!member.variant) {
-      throw new Error(`group.members[${index}].variant is required`)
+    if (member.variant.length > 64) {
+      throw new DraftError('group', translate('ai.catalog.validation.variantIdLength'))
     }
     const key = `${member.modelName}\u0000${member.variant}`
     if (seen.has(key)) {
-      throw new Error(`duplicate group member: ${member.modelName} (${member.variant})`)
+      throw new DraftError('group', translate('ai.catalog.validation.groupMemberInvalid'))
     }
     seen.add(key)
   }
@@ -93,7 +94,7 @@ export function toEditableModelGroup(draft: ModelGroupDraft): ModelGroupCreateDT
     name: (() => {
       const name = trimToNull(draft.name)
       if (!name) {
-        throw new Error('name must not be blank')
+        throw new DraftError('name', translate('ai.catalog.validation.name'))
       }
       return name
     })(),

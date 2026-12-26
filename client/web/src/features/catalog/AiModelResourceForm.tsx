@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useState } from 'react'
 import type { ModelDraft } from '@/features/catalog/ai-console-types'
 import { variantOptionsFromDraft } from '@/features/catalog/ai-draft-variant-options'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import { VariantListEditor } from '@/features/catalog/AiVariantListEditor'
 import { ModelPricingPlanEditor } from '@/features/catalog/ModelPricingPlanEditor'
 import { CatalogEditorSection } from '@/features/catalog/CatalogEditorSection'
@@ -38,14 +38,12 @@ export function ModelForm({
   providers,
   fieldErrors = {},
   onChange,
-  loadRemoteModelIds,
 }: {
   draft: ModelDraft
   mode: 'create' | 'edit'
   providers: ProviderDTO[]
   fieldErrors?: Partial<Record<ResourceFieldKey, string>>
   onChange: (draft: ModelDraft) => void
-  loadRemoteModelIds?: (providerName: string) => Promise<string[]>
 }) {
   const { t } = useI18n()
   const [catalogOpen, setCatalogOpen] = useState(false)
@@ -175,7 +173,6 @@ export function ModelForm({
               <RemoteModelIdPicker
                 listId="model-remote-ids"
                 providerName={draft.providerName}
-                load={loadRemoteModelIds}
               />
             ) : null}
             {fieldErrors.modelId ? (

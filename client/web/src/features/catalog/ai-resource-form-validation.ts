@@ -17,31 +17,7 @@ import {
   toEditableProviderUpdate,
 } from '@/features/catalog/ai-resource-draft-codecs'
 import { translate } from '@/shared/i18n'
-
-export type ResourceFieldKey =
-  | 'name'
-  | 'modelId'
-  | 'providerName'
-  | 'baseUrl'
-  | 'contextWindow'
-  | 'inputLimit'
-  | 'maxOutputTokens'
-  | 'inputModalities'
-  | 'variants'
-  | 'defaultVariant'
-  | 'pricing'
-  | 'group'
-  | 'fallbackStatusCodes'
-  | 'cooldownSeconds'
-  | 'model'
-  | 'defaultModelId'
-  | 'environmentId'
-  | 'runtime'
-  | 'variant'
-  | 'tools'
-  | 'skillIds'
-  | 'subagentIds'
-  | 'general'
+import { DraftError, type ResourceFieldKey } from '@/features/catalog/draft-error'
 
 export interface ResourceFormValidationResult {
   ok: boolean
@@ -50,82 +26,14 @@ export interface ResourceFormValidationResult {
 }
 
 function mapError(error: unknown): ResourceFormValidationResult {
+  if (error instanceof DraftError) {
+    return { ok: false, message: error.message, fields: { [error.field]: error.message } }
+  }
   const message = toUserFacingErrorMessage(error)
-  const raw = error instanceof Error ? error.message : String(error ?? '')
-
-  if (/protocolOptions|原生协议选项/i.test(raw) || /protocolOptions|原生协议选项/.test(message)) {
-    return { ok: false, message, fields: { variants: message } }
-  }
-  if (/reasoningEffort|思考强度/i.test(raw) || /思考强度/.test(message)) {
-    return { ok: false, message, fields: { variants: message } }
-  }
-  if (/^variant must not be blank$/i.test(raw)) {
-    return { ok: false, message, fields: { variant: message } }
-  }
-  if (/defaultModelId/i.test(raw)) {
-    return { ok: false, message, fields: { defaultModelId: message } }
-  }
-  if (/environmentId|environment|环境/i.test(raw)) {
-    return { ok: false, message, fields: { environmentId: message } }
-  }
-  if (/skills|技能/i.test(raw)) {
-    return { ok: false, message, fields: { skillIds: message } }
-  }
-  if (/nativeAgent|原生 Agent|launchArgs|启动参数|runtime|运行时/i.test(raw)) {
-    return { ok: false, message, fields: { runtime: message } }
-  }
-  if (/modelId/i.test(raw)) {
-    return { ok: false, message, fields: { modelId: message } }
-  }
-  if (/variant|defaultVariant/i.test(raw)) {
-    return { ok: false, message, fields: { variants: message, defaultVariant: message } }
-  }
-  // limit.input 的“must not exceed”必须先于 maxOutputTokens 的 exceed 规则命中，否则被吞掉。
-  if (/limit\.input|inputLimit/i.test(raw)) {
-    return { ok: false, message, fields: { inputLimit: message } }
-  }
-  if (/maxOutputTokens|limit\.output|exceed/i.test(raw)) {
-    return { ok: false, message, fields: { maxOutputTokens: message } }
-  }
-  if (/contextWindow|limit\.context/i.test(raw)) {
-    return { ok: false, message, fields: { contextWindow: message } }
-  }
-  if (/modality/i.test(raw)) {
-    return { ok: false, message, fields: { inputModalities: message } }
-  }
-  if (/group\.members|fallbackStatusCodes|cooldownSeconds/i.test(raw)) {
-    return { ok: false, message, fields: { group: message } }
-  }
-  // 超时整数错误在 "non-negative" 上会命中下面的价格规则，必须先归到表单级提示。
-  if (/canonical non-negative integer/i.test(raw)) {
-    return { ok: false, message, fields: { general: message } }
-  }
-  if (/pricing|rate|condition|decimal|number|negative/i.test(raw)) {
-    return { ok: false, message, fields: { pricing: message } }
-  }
-  if (/providerName/i.test(raw)) {
-    return { ok: false, message, fields: { providerName: message } }
-  }
-  if (/\bmodel\b/i.test(raw)) {
-    return { ok: false, message, fields: { model: message } }
-  }
-  if (/baseUrl/i.test(raw)) {
-    return { ok: false, message, fields: { baseUrl: message } }
-  }
-  if (/tools/i.test(raw)) {
-    return { ok: false, message, fields: { tools: message } }
-  }
-  // subagents 必须先于通用 name 匹配命中：duplicate 文案包含英文 "names"。
-  if (/subagentIds|subagents/i.test(raw)) {
-    return { ok: false, message, fields: { subagentIds: message } }
-  }
-  if (/name/i.test(raw) && !/variant/i.test(raw)) {
-    return { ok: false, message, fields: { name: message } }
-  }
   return { ok: false, message, fields: { general: message } }
 }
 
-/** 提交前本地校验：按资源种类分派到各自的校验体，统一经 `mapError` 翻译契约错误。 */
+/** 提交前本地校验：按资源种类分派到各自的校验体；DraftError 落到对应字段，其余错误落到表单级提示。 */
 export function validateResourceDraft(
   modal: ResourceModal,
   drafts: {

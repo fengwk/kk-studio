@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DraftError } from '@/features/catalog/draft-error'
 import type { ModelPricingDTO } from '@/shared/api/generated/contracts'
 import {
   clonePricingDefinitionDraft,
@@ -146,18 +147,26 @@ describe('local model pricing draft', () => {
 
   it('rejects duplicate, blank or non-positive TTL seconds instead of silently merging rows', () => {
     const draft = emptyModelPricingDraft()
+    try {
+      draft.definition.base.cacheWriteByTtl = [{ draftKey: 'a', seconds: '1', rate: '-1' }]
+      normalizePricingDraft(draft)
+      expect.unreachable()
+    } catch (error) {
+      expect(error).toBeInstanceOf(DraftError)
+      expect((error as DraftError).field).toBe('pricing')
+    }
     setPricedBase(draft)
     draft.definition.base.cacheWriteByTtl = [
       { draftKey: 'a', seconds: '300', rate: '0.25' },
       { draftKey: 'b', seconds: '300', rate: '0.5' },
     ]
-    expect(() => normalizePricingDraft(draft)).toThrow(/must not repeat 300 seconds/)
+    expect(() => normalizePricingDraft(draft)).toThrow('该 TTL 时长重复。')
     draft.definition.base.cacheWriteByTtl = [{ draftKey: 'a', seconds: '300', rate: ' ' }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/pricing\.base\.cacheWriteByTtl\.300 rate is required/)
-    draft.definition.base.cacheWriteByTtl = [{ draftKey: 'a', seconds: '0', rate: '1' }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/cacheWriteByTtl keys must be positive integer seconds/)
-    draft.definition.base.cacheWriteByTtl = [{ draftKey: 'a', seconds: '', rate: '1' }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/cacheWriteByTtl keys must be positive integer seconds/)
+    expect(() => normalizePricingDraft(draft)).toThrow('请输入费率；零价请填 0。')
+    for (const seconds of ['0', '']) {
+      draft.definition.base.cacheWriteByTtl = [{ draftKey: 'a', seconds, rate: '1' }]
+      expect(() => normalizePricingDraft(draft)).toThrow('请输入正整数秒数。')
+    }
   })
 
   it('requires at least one TTL row for custom range prices and omits inherited rows', () => {
@@ -167,11 +176,11 @@ describe('local model pricing draft', () => {
       draftKey: 'range', minInputTokens: '0', maxInputTokensExclusive: '100', rates: {},
       cacheWriteTtlMode: 'custom', cacheWriteByTtl: [],
     }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/custom TTL prices must have at least one row/)
+    expect(() => normalizePricingDraft(draft)).toThrow('请检查价格配置')
     draft.definition.inputTokenRanges[0]!.cacheWriteByTtl = [{ draftKey: 'ttl', seconds: '0', rate: '1' }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/TTL must be positive seconds/)
+    expect(() => normalizePricingDraft(draft)).toThrow('请输入正整数秒数。')
     draft.definition.inputTokenRanges[0]!.cacheWriteByTtl = [{ draftKey: 'ttl', seconds: '600', rate: '' }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/pricing\.rules\[0\]\.TTL\.600 rate is required/)
+    expect(() => normalizePricingDraft(draft)).toThrow('请输入费率；零价请填 0。')
     draft.definition.inputTokenRanges[0]!.cacheWriteTtlMode = 'inherit'
     draft.definition.inputTokenRanges[0]!.rates = { input: '2' }
     expect(normalizePricingDraft(draft)!.rules[0]).not.toHaveProperty('cacheWriteByTtl')
@@ -186,7 +195,7 @@ describe('local model pricing draft', () => {
       cacheWriteTtlMode: 'inherit' as const, cacheWriteByTtl: [],
     }
     draft.definition.inputTokenRanges = [range]
-    expect(() => normalizePricingDraft(draft)).toThrow(/pricing\.rules\[0\] must override at least one fee rate/)
+    expect(() => normalizePricingDraft(draft)).toThrow('该输入档位至少需要设置一项价格')
 
     // 显式 0、已声明的 TTL 表（含空表）和显式 reasoning:null 都是合法覆盖，不能被误判。
     draft.definition.inputTokenRanges = [{ ...range, rates: { input: '0' } }]
@@ -260,10 +269,10 @@ describe('local model pricing draft', () => {
     expect(normalizePricingDraft(draft)?.changes.map((change) => change.from)).toEqual(['2027-01-01', '2027-03-01'])
     expect(() => normalizePricingDraft({
       ...draft, changes: [...draft.changes, { ...draft.changes[0]!, draftKey: 'duplicate' }],
-    })).toThrow(/duplicate pricing change date/)
+    })).toThrow('该生效日期已有调价方案。')
     expect(() => normalizePricingDraft({
       ...draft, changes: [{ ...draft.changes[0]!, from: '2027-02-30' }],
-    })).toThrow(/UTC date/)
+    })).toThrow('请检查价格配置')
   })
 
   it('rejects inconsistent timezone groups and bad rule factors', () => {
@@ -274,10 +283,10 @@ describe('local model pricing draft', () => {
       { draftKey: 'a', weekdays: [], start: '00:00', end: '12:00', timezone: 'UTC', factors },
       { draftKey: 'b', weekdays: [], start: '12:00', end: '24:00', timezone: 'Europe/Paris', factors },
     ]
-    expect(() => normalizePricingDraft(draft)).toThrow(/share one timezone/)
+    expect(() => normalizePricingDraft(draft)).toThrow('请检查价格配置')
     draft.definition.timePeriods[0]!.timezone = 'UTC'
     draft.definition.serviceTiers = [{ draftKey: 'tier', serviceTier: 'fast', factors: { ...factors, outputFactor: '-1' } }]
-    expect(() => normalizePricingDraft(draft)).toThrow(/non-negative decimal/)
+    expect(() => normalizePricingDraft(draft)).toThrow('请检查价格配置')
   })
 
 })

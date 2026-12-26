@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +12,8 @@ import type { EnvironmentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api
 import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
 import { testEnvironment } from '@/test-support/environment-test-fixtures'
 
-vi.mock('@/features/environment/local-resources', () => ({
+vi.mock('@/features/environment/local-resources', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/features/environment/local-resources')>(),
   listLocalRuntimes: vi.fn(async () => [
     { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },
     { runtime: 'codex', version: '0.9.0', installed: true, supported: true, nativeAgent: false },
@@ -70,9 +72,10 @@ const tool: ToolCatalogEntryDTO = {
 
 function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create', skillDirectory, onDraft }: { initial?: AgentDraft; skillDirectory?: CapabilityDirectory; onDraft?: (draft: AgentDraft) => void; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
   const [draft, setDraft] = useState(initial)
-  return <AgentForm draft={draft} mode={mode} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]}
+  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  return <QueryClientProvider client={queryClient}><AgentForm draft={draft} mode={mode} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]}
     skillRepositories={[testSkillRepository()]} capabilityDirectories={{ skills: skillDirectory }}
-    onChange={next => { setDraft(next); onDraft?.(next) }} />
+    onChange={next => { setDraft(next); onDraft?.(next) }} /></QueryClientProvider>
 }
 
 describe('AgentForm flat catalog contract', () => {

@@ -39,6 +39,13 @@
   border-color: var(--border-hover);
 }
 
+.md-code-copy.is-copy-failed {
+  color: var(--danger);
+  border-color: var(--danger);
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .md-code-copy svg {
   width: 14px;
   height: 14px;

@@ -57,48 +57,37 @@ describe('toUserFacingErrorMessage', () => {
     expect(toUserFacingErrorMessage(error)).toBe(en)
   })
 
-  // 测试意图：只有后端实际报告的 Agent 配置重复错误才显示冲突文案。
+  // 测试意图：重名冲突按 code='duplicate' 与后端真实 detail 前缀区分资源种类。
   it.each([
-    [
-      'agent config tools must not contain duplicates: search',
-      '工具名称冲突，请检查勾选项',
-      'Tool names conflict. Check the selected items.',
-    ],
-  ])('localizes Agent config validation detail: %s', (detail, zh, en) => {
-    const error = new ApiError('Unprocessable Entity', 422, 'validation', undefined, undefined, detail)
+    ['model name already exists: M', '当前提供商下已存在同名模型，请换一个名称'],
+    ['provider name already exists: p', '提供商名称已存在，请换一个名称'],
+    ['Agent name already exists', 'Agent 名称已存在，请换一个名称'],
+  ])('localizes duplicate detail %s', (detail, zh) => {
     setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(error)).toBe(zh)
-    setLocale('en-US')
-    expect(toUserFacingErrorMessage(error)).toBe(en)
+    expect(toUserFacingErrorMessage(new ApiError('Conflict', 409, 'duplicate', undefined, undefined, detail))).toBe(zh)
   })
 
-  // 测试意图：提及 skills/tools 本身不能误判为重复配置。
-  it('does not classify non-duplicate skill or tool errors as conflicts', () => {
+  // 测试意图：后端真实存在的工具重名 detail（无 reason）命中冲突文案；同样文本的普通 Error 不冒充后端。
+  it('localizes the real backend tools-duplicate detail only for ApiError', () => {
     setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(new Error('skills are unavailable'))).toBe(
-      '保存失败，请检查必填项后重试',
-    )
-    expect(toUserFacingErrorMessage(new Error('unknown agent tool: search'))).toBe(
-      'unknown agent tool: search',
-    )
+    const detail = 'agent config tools must not contain duplicates: search'
+    expect(toUserFacingErrorMessage(new ApiError('Bad Request', 400, 'validation', undefined, undefined, detail)))
+      .toBe('工具名称冲突，请检查勾选项')
+    expect(toUserFacingErrorMessage(new Error(detail))).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage(new Error('skills are unavailable'))).toBe('保存失败，请检查表单后重试')
   })
 
-  // 测试意图：字段校验失败没有状态码分类，改用后端去敏 detail 命中字段文案。
-  it('uses the sanitized detail of a validation failure for field wording', () => {
+  // 测试意图：未单独分类的 4xx 直接展示后端去敏 detail，无 detail 时用统一兜底文案。
+  it('shows backend detail verbatim for unmapped 4xx and falls back when there is no detail', () => {
+    setLocale('zh-CN')
     const validation = new ApiError(
-      'Unprocessable Entity',
-      422,
-      'validation',
-      undefined,
-      undefined,
-      'config.limit.context must be a positive integer',
+      'Bad Request', 400, 'validation', undefined, undefined,
+      'invalid agent model: config.limit.context must be a positive integer',
     )
-    setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(validation)).toBe('请填写有效的上下文窗口，必须为正整数')
-    setLocale('en-US')
-    expect(toUserFacingErrorMessage(validation)).toBe(
-      'Enter a valid context window; it must be a positive integer',
-    )
+    expect(toUserFacingErrorMessage(validation)).toBe('invalid agent model: config.limit.context must be a positive integer')
+    expect(toUserFacingErrorMessage(new ApiError('Bad Request', 400, 'validation'))).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage(undefined)).toBe('保存失败，请检查表单后重试')
+    expect(toUserFacingErrorMessage('plain string')).toBe('保存失败，请检查表单后重试')
   })
 
   // 测试意图：传输层没有 status，用 client 生成的稳定 code 识别，标题文本不参与。

@@ -499,10 +499,3 @@ div.is-error:not(.form-group) {
 .inline-hint.danger {
   color: var(--danger);
 }
-
-.model-selection-variant-label {
-  display: block;
-  margin-top: 8px;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-}

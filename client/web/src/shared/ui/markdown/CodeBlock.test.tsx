@@ -79,8 +79,9 @@ describe('CodeBlock copy behavior', () => {
     expect(document.body.querySelector('textarea')).toBeNull()
   })
 
-  it('keeps the idle state when fallback returns false', async () => {
-    // 浏览器明确报告 fallback 失败时不能显示误导性的 copied 状态。
+  it('shows a failure state that recovers when fallback returns false', async () => {
+    // 浏览器两种复制路径都失败时按钮自身给出短暂失败提示。
+    vi.useFakeTimers()
     setClipboard(undefined)
     setExecCommand(vi.fn().mockReturnValue(false))
     render(<CopyButton source="not copied" />)
@@ -88,13 +89,17 @@ describe('CodeBlock copy behavior', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制' }))
     await flushPromises()
 
-    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制失败' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '已复制' })).not.toBeInTheDocument()
     expect(document.body.querySelector('textarea')).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
   })
 
-  it('cleans the fallback textarea when execCommand throws', async () => {
-    // execCommand 异常也必须走 finally 清理 DOM，且保持未复制状态。
+  it('cleans the fallback textarea and shows failure when execCommand throws', async () => {
+    // execCommand 异常也必须走 finally 清理 DOM，并显示失败状态。
     setClipboard(undefined)
     setExecCommand(vi.fn(() => {
       throw new Error('unsupported')
@@ -104,7 +109,7 @@ describe('CodeBlock copy behavior', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制' }))
     await flushPromises()
 
-    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '复制失败' })).toBeInTheDocument()
     expect(document.body.querySelector('textarea')).toBeNull()
   })
 
@@ -143,36 +148,35 @@ describe('CodeBlock copy behavior', () => {
     expect(screen.getByRole('button', { name: '已复制' })).toBeEnabled()
   })
 
-  it('reports complete failure, clears stale success on retry and leaves no fallback DOM', async () => {
-    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new Error('denied'))
-    const onError = vi.fn()
+  it('shows failure after a previous success, clears stale failure on retry and leaves no fallback DOM', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined)
     setClipboard({ writeText })
     setExecCommand(vi.fn().mockReturnValue(false))
-    render(<CopyButton source="retry" onError={onError} />)
+    render(<CopyButton source="retry" />)
     fireEvent.click(screen.getByRole('button'))
     await flushPromises()
     expect(screen.getByRole('button')).toHaveAccessibleName('已复制')
     fireEvent.click(screen.getByRole('button'))
     expect(screen.getByRole('button')).toHaveAccessibleName('复制')
     await flushPromises()
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button')).toHaveAccessibleName('复制')
+    expect(screen.getByRole('button')).toHaveAccessibleName('复制失败')
     expect(document.body.querySelector('textarea')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '复制失败' }))
+    await flushPromises()
+    expect(screen.getByRole('button')).toHaveAccessibleName('已复制')
   })
 
-  it.each([true, false])('does not notify or schedule timers after pending copy unmount (success=%s)', async (success) => {
+  it.each([true, false])('does not schedule timers after pending copy unmount (success=%s)', async (success) => {
     vi.useFakeTimers()
     let complete!: () => void
     setClipboard({ writeText: () => new Promise<void>((resolve, reject) => {
       complete = success ? resolve : () => reject(new Error('denied'))
     }) })
     setExecCommand(vi.fn().mockReturnValue(false))
-    const onError = vi.fn()
-    const view = render(<CopyButton source="unmounted" onError={onError} />)
+    const view = render(<CopyButton source="unmounted" />)
     fireEvent.click(screen.getByRole('button'))
     view.unmount()
     await act(async () => complete())
-    expect(onError).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
     expect(document.body.querySelector('textarea')).toBeNull()
   })

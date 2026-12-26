@@ -1,7 +1,7 @@
 import type { ModelGroupDraft } from '@/features/catalog/ai-console-types'
 import type { SingleModelDTO, ModelDTO } from '@/shared/api/generated/contracts'
 import { ModelGroupMembersSection } from '@/features/catalog/ModelGroupMembersSection'
-import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
+import type { ResourceFieldKey } from '@/features/catalog/draft-error'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { TagInput } from '@/shared/ui/controls/TagInput'

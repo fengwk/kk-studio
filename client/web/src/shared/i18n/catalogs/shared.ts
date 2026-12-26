@@ -107,6 +107,10 @@ export const sharedCatalog = {
     'en-US': 'Copied',
     'zh-CN': '已复制',
   },
+  'shared.copyFailed': {
+    'en-US': 'Copy failed',
+    'zh-CN': '复制失败',
+  },
   'shared.completed': {
     'en-US': 'Completed',
     'zh-CN': '已完成',

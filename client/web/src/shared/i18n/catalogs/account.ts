@@ -15,7 +15,7 @@ export const accountCatalog = {
   'account.currentPassword': { 'en-US': 'Current password', 'zh-CN': '当前密码' },
   'account.newPassword': { 'en-US': 'New password', 'zh-CN': '新密码' },
   'account.confirmNewPassword': { 'en-US': 'Confirm new password', 'zh-CN': '确认新密码' },
-  'account.passwordLength': { 'en-US': 'Use 8–128 characters.', 'zh-CN': '密码长度须为 8–128 个字符。' },
+  'account.passwordLength': { 'en-US': 'Use 8–128 characters, not all whitespace.', 'zh-CN': '密码须为 8–128 个字符，且不能全是空白。' },
   'account.passwordMismatch': { 'en-US': 'The passwords do not match.', 'zh-CN': '两次输入的密码不一致。' },
   'account.wrongPassword': { 'en-US': 'Incorrect current password.', 'zh-CN': '当前密码错误。' },
   'users.create': { 'en-US': 'New user', 'zh-CN': '新建用户' },

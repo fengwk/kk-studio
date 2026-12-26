@@ -27,19 +27,14 @@ const dialogStack: symbol[] = []
 export interface DialogProps {
   /** 卡片上的额外类名；用于沿用各 feature 既有的宽度/布局修饰类。 */
   className?: string
-  /** 无障碍名称。与 ariaLabelledBy 二选一。 */
+  /** 无障碍名称。 */
   ariaLabel?: string
-  ariaLabelledBy?: string
   ariaDescribedBy?: string
   role?: 'dialog' | 'alertdialog'
-  /** 标准头部标题；与 header 二选一。 */
+  /** 标准头部标题。 */
   title?: ReactNode
   /** 标准头部标题前置图标。 */
   headerIcon?: ReactNode
-  /** 完全自定义头部（自带操作与关闭按钮），替代 title/headerIcon。 */
-  header?: ReactNode
-  /** 关闭按钮的无障碍名称。 */
-  closeLabel?: string
   /** 进行中的操作：禁止 Escape、遮罩点击与关闭按钮关闭。 */
   pending?: boolean
   onClose: () => void
@@ -58,13 +53,10 @@ export interface DialogProps {
 export function Dialog({
   className,
   ariaLabel,
-  ariaLabelledBy,
   ariaDescribedBy,
   role = 'dialog',
   title,
   headerIcon,
-  header,
-  closeLabel,
   pending = false,
   onClose,
   initialFocusSelector,
@@ -186,27 +178,25 @@ export function Dialog({
         aria-modal="true"
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
-        aria-labelledby={ariaLabel ? undefined : (ariaLabelledBy ?? (title !== undefined ? titleId : undefined))}
+        aria-labelledby={ariaLabel ? undefined : (title !== undefined ? titleId : undefined)}
         tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        {header ?? (
-          title !== undefined ? (
-            <div className="modal-header">
-              <div className="modal-header-title">
-                {headerIcon}
-                <h2 id={titleId}>{title}</h2>
-              </div>
-              <IconButton
-                label={closeLabel ?? t('shared.close')}
-                onClick={onClose}
-                disabled={pending}
-              >
-                <X aria-hidden="true" />
-              </IconButton>
+        {title !== undefined ? (
+          <div className="modal-header">
+            <div className="modal-header-title">
+              {headerIcon}
+              <h2 id={titleId}>{title}</h2>
             </div>
-          ) : null
-        )}
+            <IconButton
+              label={t('shared.close')}
+              onClick={onClose}
+              disabled={pending}
+            >
+              <X aria-hidden="true" />
+            </IconButton>
+          </div>
+        ) : null}
         {children}
       </div>
     </div>,

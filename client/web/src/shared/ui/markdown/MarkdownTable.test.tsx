@@ -142,7 +142,7 @@ describe('MarkdownRenderer table copy', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制表格' }))
     await flushPromises()
 
-    expect(screen.getByRole('button', { name: '复制表格' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制失败' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '已复制' })).toBeNull()
     expect(document.body.querySelector('textarea')).toBeNull()
   })

@@ -29,7 +29,11 @@ function sameItems(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((item, index) => item === right[index])
 }
 
-/** 字符串标签输入：输入内容随编辑即时写回；提供 candidates 时输入只用于检索，仅候选可以成为标签。 */
+/**
+ * 字符串标签输入：有候选时输入只作检索草稿，仅存于本地 searchText。
+ * 自由输入时草稿原文只存于 `value` 末位（`draftActive` 仅标记末位是草稿而非已提交标签），
+ * 因此输入中的首尾空格不被剥离、光标不跳动，外部重置 `value` 时草稿同时失效。
+ */
 export function StringTagInput({
   id,
   label,
@@ -48,29 +52,27 @@ export function StringTagInput({
   reorderable = false,
 }: StringTagInputProps) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [pending, setPending] = useState('')
+  const [searchText, setSearchText] = useState('')
+  const [draftActive, setDraftActive] = useState(false)
   const [rejected, setRejected] = useState(false)
   const [open, setOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
-  const [tracked, setTracked] = useState<{
-    value: readonly string[]
-    emitted: readonly string[] | null
-  }>({ value, emitted: null })
+  const lastEmittedRef = useRef(value)
 
-  if (!sameItems(value, tracked.value)) {
-    const externallyChanged = !(tracked.emitted != null && sameItems(value, tracked.emitted))
-    setTracked({ value, emitted: null })
-    if (externallyChanged) {
-      setPending('')
+  useEffect(() => {
+    if (!sameItems(value, lastEmittedRef.current)) {
+      lastEmittedRef.current = value
+      setDraftActive(false)
       setRejected(false)
     }
-  }
+  }, [value])
 
-  // Pending is also present as the last value so form codecs can validate it on submit.
-  const pendingEntry = pending.trim()
   const hasCandidates = candidates !== undefined
-  const hasPendingInValue = !hasCandidates && pendingEntry !== '' && value.at(-1) === pendingEntry
-  const committed = hasPendingInValue ? value.slice(0, -1) : value
+  const hasDraftInValue = !hasCandidates && draftActive
+  const draftRaw = hasDraftInValue ? (value.at(-1) ?? '') : ''
+  const committed = hasDraftInValue ? value.slice(0, -1) : value
+  const inputValue = hasCandidates ? searchText : draftRaw
+  const pendingEntry = inputValue.trim()
   const pendingError = pendingEntry && (rejected || error) ? validateEntry?.(pendingEntry, committed) : undefined
   const itemErrors = validateEntry
     ? committed.map((entry, index) => validateEntry(entry, committed.slice(0, index)))
@@ -99,25 +101,31 @@ export function StringTagInput({
   }, [candidates])
 
   const emit = (next: string[]) => {
-    setTracked((current) => ({ ...current, emitted: next }))
+    lastEmittedRef.current = next
     onChange(next)
   }
 
   const updatePending = (raw: string) => {
-    const entry = raw.trim()
-    setPending(raw)
     setRejected(false)
     setActiveIndex(-1)
-    if (!hasCandidates) {
-      emit(entry === '' ? committed : [...committed, entry])
+    if (hasCandidates) {
+      setSearchText(raw)
+      return
     }
+    setDraftActive(raw !== '')
+    emit(raw === '' ? committed : [...committed, raw])
   }
-  const commit = (raw = pending) => {
+  const commit = (raw = inputValue) => {
     const entry = raw.trim()
     setActiveIndex(-1)
     if (entry === '') {
-      setPending('')
       setRejected(false)
+      if (hasCandidates) {
+        setSearchText('')
+      } else {
+        setDraftActive(false)
+        if (hasDraftInValue) emit(committed)
+      }
       return
     }
     if (hasCandidates) {
@@ -131,12 +139,14 @@ export function StringTagInput({
       setRejected(true)
       return
     }
-    setPending('')
+    setDraftActive(false)
     setRejected(false)
+    emit([...committed, entry])
   }
   const selectCandidate = (candidate: TagCandidate) => {
     setActiveIndex(-1)
-    setPending('')
+    setSearchText('')
+    setRejected(false)
     emit([...committed, candidate.name])
   }
   const commitPastedList = (raw: string) => {
@@ -156,12 +166,12 @@ export function StringTagInput({
       nextCommitted.push(part)
     }
     if (firstRejected !== null && (max == null || nextCommitted.length < max)) {
-      setPending(firstRejected)
+      setDraftActive(true)
       setRejected(true)
       emit([...nextCommitted, firstRejected])
       return
     }
-    setPending('')
+    setDraftActive(false)
     setRejected(false)
     emit(nextCommitted)
   }
@@ -176,7 +186,7 @@ export function StringTagInput({
     }
     nextCommitted.splice(to, 0, moved)
     setActiveIndex(-1)
-    emit(hasPendingInValue ? [...nextCommitted, pendingEntry] : nextCommitted)
+    emit(hasDraftInValue ? [...nextCommitted, draftRaw] : nextCommitted)
   }
 
   const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
@@ -196,7 +206,7 @@ export function StringTagInput({
         containerClassName={['ui-tag-input', disabled && 'is-disabled'].filter(Boolean).join(' ')}
         committed={committed}
         invalidItems={itemErrors?.map(Boolean)}
-        inputValue={pending}
+        inputValue={inputValue}
         isInvalid={Boolean(invalid || localError)}
         disabled={disabled}
         inputDisabled={inputDisabled}
@@ -208,10 +218,8 @@ export function StringTagInput({
         describedBy={describedBy}
         onContainerClick={() => inputRef.current?.focus()}
         onFocus={() => {
-          if (!inputDisabled) {
-            if (hasCandidates) {
-              setOpen(true)
-            }
+          if (!inputDisabled && hasCandidates) {
+            setOpen(true)
           }
         }}
         onPaste={handlePaste}
@@ -271,7 +279,7 @@ export function StringTagInput({
             commit()
             return
           }
-          if (event.key === 'Backspace' && pending === '' && committed.length > 0) {
+          if (event.key === 'Backspace' && inputValue === '' && committed.length > 0) {
             event.preventDefault()
             const next = committed.slice(0, -1)
             setActiveIndex(-1)
@@ -280,7 +288,7 @@ export function StringTagInput({
         }}
         onBlur={() => {
           if (hasCandidates) {
-            setPending('')
+            setSearchText('')
           } else {
             commit()
           }
@@ -290,7 +298,7 @@ export function StringTagInput({
         onRemove={(index) => {
           const next = committed.filter((_, position) => position !== index)
           setActiveIndex(-1)
-          emit(hasPendingInValue ? [...next, pendingEntry] : next)
+          emit(hasDraftInValue ? [...next, draftRaw] : next)
         }}
         onMove={reorderable ? moveItem : undefined}
         inputRole={hasCandidates ? 'combobox' : undefined}

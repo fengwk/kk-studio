@@ -1,5 +1,6 @@
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
+import { DraftError } from '@/features/catalog/draft-error'
 import {
   isSupportedLocalRuntime,
   runtimeSupportsLaunchArgs,
@@ -31,7 +32,7 @@ function normalizeUnique(items: string[], kind: 'tools' | 'subagents'): string[]
     seen.add(value)
   }
   if (duplicates.size) {
-    throw new Error(translate('ai.catalog.validation.capabilityDuplicate', {
+    throw new DraftError(kind === 'tools' ? 'tools' : 'subagentIds', translate('ai.catalog.validation.capabilityDuplicate', {
       kind,
       names: [...duplicates].join(', '),
     }))
@@ -83,18 +84,18 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
 
 function editableProperties(draft: AgentDraft): AgentCreateDTO {
   const name = draft.name.trim()
-  if (!name) throw new Error('name must not be blank')
+  if (!name) throw new DraftError('name', translate('ai.catalog.validation.name'))
   const defaultModelId = trimToNull(draft.defaultModelId)
   if (defaultModelId && !UUID_PATTERN.test(defaultModelId)) {
-    throw new Error('defaultModelId must be a UUID')
+    throw new DraftError('defaultModelId', translate('ai.catalog.validation.uuidFormat'))
   }
   const skillIds = [...draft.skillIds]
   if (skillIds.length > MAX_AGENT_SKILLS) {
-    throw new Error(translate('ai.catalog.validation.skillsLimit', { max: MAX_AGENT_SKILLS }))
+    throw new DraftError('skillIds', translate('ai.catalog.validation.skillsLimit', { max: MAX_AGENT_SKILLS }))
   }
   const driver = draft.driver.trim() || 'builtin'
   if (driver === 'builtin') {
-    if (!defaultModelId) throw new Error('defaultModelId is required for builtin Agents')
+    if (!defaultModelId) throw new DraftError('defaultModelId', translate('ai.catalog.validation.agentModel'))
     return {
       name,
       description: trimToNull(draft.description),
@@ -114,28 +115,30 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
       launchArgs: [],
     }
   }
-  if (driver !== 'local') throw new Error('driver must be builtin or local')
+  if (driver !== 'local') {
+    throw new DraftError('general', translate('ai.catalog.validation.saveForm'))
+  }
   const environmentId = draft.environmentId.trim()
   if (!environmentId) {
-    throw new Error(translate('ai.catalog.validation.environmentId'))
+    throw new DraftError('environmentId', translate('ai.catalog.validation.environmentId'))
   }
   if (!UUID_PATTERN.test(environmentId)) {
-    throw new Error('environmentId must be a UUID')
+    throw new DraftError('environmentId', translate('ai.catalog.validation.uuidFormat'))
   }
   const runtime = trimToNull(draft.runtime)
   if (!runtime || !isSupportedLocalRuntime(runtime)) {
-    throw new Error(translate('ai.catalog.validation.localRuntime'))
+    throw new DraftError('runtime', translate('ai.catalog.validation.localRuntime'))
   }
   const nativeAgent = trimToNull(draft.nativeAgent)
   const launchArgs = [...draft.launchArgs]
   if (nativeAgent && runtime !== 'claude') {
-    throw new Error(translate('ai.catalog.validation.nativeAgentUnsupported'))
+    throw new DraftError('runtime', translate('ai.catalog.validation.nativeAgentUnsupported'))
   }
   if (launchArgs.length && !runtimeSupportsLaunchArgs(runtime)) {
-    throw new Error(translate('ai.catalog.validation.launchArgsUnsupported'))
+    throw new DraftError('runtime', translate('ai.catalog.validation.launchArgsUnsupported'))
   }
   if ((skillIds.length || draft.useProjectSkills) && !runtimeSupportsSkills(runtime)) {
-    throw new Error(translate('ai.catalog.validation.skillsUnsupportedRuntime'))
+    throw new DraftError('skillIds', translate('ai.catalog.validation.skillsUnsupportedRuntime'))
   }
   return {
     name,

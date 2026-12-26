@@ -76,8 +76,6 @@ export function ModelGroupMembersSection({
                 variantLabel={t('ai.catalog.form.groupMemberVariant', { index: index + 1 })}
                 modelPlaceholder={t('ai.catalog.form.groupMemberModelPlaceholder')}
                 variantPlaceholder={t('ai.catalog.form.groupMemberVariantPlaceholder')}
-                allowModelGroup={false}
-                showVariant
                 variantDisabled={!selected}
                 variantUnavailable={Boolean(member.variant) && !variants.includes(member.variant)}
                 onModelChange={(modelName) => {

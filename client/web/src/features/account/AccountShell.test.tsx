@@ -230,7 +230,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await user.type(screen.getByLabelText('新密码'), 'short')
     await user.type(screen.getByLabelText('确认新密码'), 'short')
     await user.click(screen.getByRole('button', { name: '保存' }))
-    expect(screen.getByText('密码长度须为 8–128 个字符。')).toBeInTheDocument()
+    expect(screen.getByText('密码须为 8–128 个字符，且不能全是空白。')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('新密码'))
     await user.type(screen.getByLabelText('新密码'), 'newpassword1')
@@ -265,6 +265,37 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     expect(confirmLogout).toHaveClass('btn-primary', 'danger')
     await user.click(confirmLogout)
     expect(signOut).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects whitespace-only passwords locally in change-password and create-user dialogs', async () => {
+    const user = userEvent.setup()
+    mockedRequest.mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/users') return USER_LIST
+      return {}
+    }) as unknown as typeof request)
+    renderWithQuery(
+      <AccountContext.Provider value={{ user: ADMIN_ACCOUNT, refresh: async () => {}, signOut: async () => {} }}>
+        <AccountMenu />
+        <UsersPage />
+      </AccountContext.Provider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'admin' }))
+    await user.click(screen.getByRole('menuitem', { name: '修改密码' }))
+    await user.type(screen.getByLabelText('当前密码'), 'oldpass123')
+    await user.type(screen.getByLabelText('新密码'), '        ')
+    await user.type(screen.getByLabelText('确认新密码'), '        ')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.getByText(/密码.*8–128/)).toBeInTheDocument()
+    expect(mockedRequest).not.toHaveBeenCalledWith('PUT /api/auth/password', expect.anything())
+    await user.click(within(screen.getByRole('dialog', { name: '修改密码' })).getByRole('button', { name: '取消' }))
+
+    await screen.findByRole('button', { name: '新建用户' })
+    await user.click(screen.getByRole('button', { name: '新建用户' }))
+    await user.type(screen.getByLabelText('用户名'), 'alice')
+    await user.type(screen.getByLabelText('密码'), '        ')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(mockedRequest).not.toHaveBeenCalledWith('POST /api/users', expect.anything())
   })
 
   it('UsersPage lists users, retries errors, validates/creates user, handles USERNAME_EXISTS/LAST_ADMIN, and confirms disable', async () => {
@@ -303,7 +334,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await user.type(screen.getByLabelText('密码'), '123')
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(screen.getByText(/输入 1–32 个小写字母/)).toBeInTheDocument()
-    expect(screen.getByText('密码长度须为 8–128 个字符。')).toBeInTheDocument()
+    expect(screen.getByText('密码须为 8–128 个字符，且不能全是空白。')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('用户名'))
     await user.type(screen.getByLabelText('用户名'), 'alice')

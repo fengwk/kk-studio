@@ -17,6 +17,7 @@ import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
 import { Badge } from '@/shared/ui/data/Badge'
 import { AccountField, AccountInput } from './AccountField'
 import { useAccount } from './account-context'
+import { isValidPassword } from './password'
 import { UserAvatar } from './UserAvatar'
 import './UsersPage.css'
 
@@ -92,7 +93,7 @@ function UserEditor({ item, create, onClose, onSaved }: {
     const password = String(data.get('password'))
     const next: typeof errors = {}
     if (!/^[a-z0-9][a-z0-9._-]{0,31}$/.test(username)) next.username = t('users.usernameFormat')
-    if ((!item || password) && (password.length < 8 || password.length > 128)) next.password = t('account.passwordLength')
+    if ((!item || password) && !isValidPassword(password)) next.password = t('account.passwordLength')
     setErrors(next)
     if (Object.keys(next).length) return
     if (item?.enabled && !enabled) setConfirm({ username, password })

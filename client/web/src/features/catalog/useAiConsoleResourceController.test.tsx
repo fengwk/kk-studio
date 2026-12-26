@@ -303,7 +303,7 @@ describe('useAiConsoleResourceController', () => {
     expect(screen.getByTestId('field-error')).toHaveTextContent('请填写名称')
 
     act(() => {
-      rejectUpdate(new Error('provider name already exists'))
+      rejectUpdate(new ApiError('Conflict', 409, 'duplicate', undefined, undefined, 'provider name already exists: p'))
     })
     await waitFor(() => {
       expect(screen.getByTestId('form-error')).toHaveTextContent('提供商名称已存在')
@@ -318,7 +318,7 @@ describe('useAiConsoleResourceController', () => {
     await ready()
 
     vi.mocked(agentService.updateProvider).mockRejectedValue(
-      new Error('provider name already exists'),
+      new ApiError('Conflict', 409, 'duplicate', undefined, undefined, 'provider name already exists: p'),
     )
     await user.click(screen.getByRole('button', { name: 'open-provider' }))
     await user.click(screen.getByRole('button', { name: 'submit' }))
@@ -363,7 +363,7 @@ describe('useAiConsoleResourceController', () => {
     })
   })
 
-  it('maps a rejected string to the generic required-fields error', async () => {
+  it('maps a rejected string to the generic form error', async () => {
     const user = userEvent.setup()
     renderHarness()
     await ready()
@@ -372,7 +372,7 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'open-model' }))
     await user.click(screen.getByRole('button', { name: 'submit' }))
     await waitFor(() => {
-      expect(screen.getByTestId('form-error')).toHaveTextContent('保存失败，请检查必填项后重试')
+      expect(screen.getByTestId('form-error')).toHaveTextContent('保存失败，请检查表单后重试')
     })
   })
 

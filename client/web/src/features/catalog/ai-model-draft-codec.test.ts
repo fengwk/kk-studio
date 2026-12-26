@@ -204,23 +204,23 @@ describe('ai-model-draft-codec', () => {
   /** 在发起 mutation 请求前，必须拒绝无效的 variant/default 关系。 */
   it('rejects empty, duplicate, unmatched, and invalid optional variants', () => {
     const base = draft().variants[0]
-    expect(() => buildModelConfig(draft({ variants: [] }))).toThrow(/at least one variant/i)
+    expect(() => buildModelConfig(draft({ variants: [] }))).toThrow('请至少添加一个模型预设，并填写预设 ID')
     expect(() =>
       buildModelConfig(
         draft({ variants: [base, { ...base, id: base.id }] }),
       ),
-    ).toThrow('duplicate variant id')
+    ).toThrow('预设 ID 不能重复')
     expect(() => buildModelConfig(draft({ defaultVariant: 'missing' }))).toThrow(
-      /defaultVariant must match/i,
+      '请选择一个有效的默认预设',
     )
     expect(() =>
       buildModelConfig(
         draft({ reasoning: true, variants: [{ ...base, reasoningEffort: 'a'.repeat(65) }] }),
       ),
-    ).toThrow(/reasoningEffort must not exceed 64 characters/)
+    ).toThrow('思考强度不能超过 64 个字符')
     expect(() =>
       buildModelConfig(draft({ inputModalities: ['TEXT', 'TEXT'] })),
-    ).toThrow('contains duplicate value')
+    ).toThrow('请至少选择一种输入类型')
   })
 
   /** 厂商自定义 reasoningEffort（如 MAX、xHigh）保留原始大小写且只 trim 空白，全空白被省略。 */
@@ -357,20 +357,20 @@ describe('ai-model-draft-codec', () => {
     base.pricing.definition.base.output = '2'
     base.pricing.definition.base.cacheRead = '0.1'
     base.pricing.definition.base.input = '-1'
-    expect(() => buildModelConfig(base)).toThrow(/pricing\.base\.input/)
+    expect(() => buildModelConfig(base)).toThrow('请检查价格配置')
     base.pricing.definition.base.input = '1'
     base.pricing.definition.base.output = 'NaN'
-    expect(() => buildModelConfig(base)).toThrow(/pricing\.base\.output/)
+    expect(() => buildModelConfig(base)).toThrow('请检查价格配置')
   })
 
   /** toEditableModel 拒绝 blank name。 */
   it('rejects blank name in toEditableModel', () => {
-    expect(() => toEditableModel(draft({ name: '   ' }))).toThrow(/name/)
+    expect(() => toEditableModel(draft({ name: '   ' }))).toThrow('请填写模型名称')
   })
 
   /** toEditableModel 拒绝空的 providerName。 */
   it('rejects blank providerName in toEditableModel', () => {
-    expect(() => toEditableModel(draft({ providerName: '' }))).toThrow(/providerName is required/)
+    expect(() => toEditableModel(draft({ providerName: '' }))).toThrow('请选择提供商')
   })
 
   it('rejects incomplete known pricing rather than silently treating unknown base fees as zero', () => {
@@ -381,14 +381,14 @@ describe('ai-model-draft-codec', () => {
       draftKey: 'range', minInputTokens: '0', maxInputTokensExclusive: '100', rates: { input: '0.5' },
       cacheWriteTtlMode: 'inherit', cacheWriteByTtl: [],
     })
-    expect(() => buildModelConfig(base)).toThrow(/pricing\.base\.cacheRead/)
+    expect(() => buildModelConfig(base)).toThrow('请检查价格配置')
     base.pricing.definition.base.cacheRead = '0.1'
     base.pricing.definition.base.cacheWriteByTtl = [{ draftKey: 'ttl', seconds: '0', rate: '1' }]
-    expect(() => buildModelConfig(base)).toThrow(/cacheWriteByTtl keys must be positive integer seconds/)
+    expect(() => buildModelConfig(base)).toThrow('请输入正整数秒数')
     // 本地保存校验拒绝一个费率都不覆盖的档位。
     base.pricing.definition.base.cacheWriteByTtl = []
     base.pricing.definition.inputTokenRanges[0]!.rates = {}
-    expect(() => buildModelConfig(base)).toThrow(/must override at least one fee rate/)
+    expect(() => buildModelConfig(base)).toThrow('该输入档位至少需要设置一项价格')
   })
 
   /** 缺失的 model 不会凭空生成 Variant ID。 */
@@ -416,20 +416,13 @@ describe('ai-model-draft-codec', () => {
     expect(buildModelConfig(blank).limit).not.toHaveProperty('input')
 
     // 非正整数、非数字与超过 context 的输入在提交前被拒绝。
-    expect(() => buildModelConfig(draft({ inputLimit: '0' }))).toThrow(
-      'config.limit.input must be a positive integer',
-    )
-    expect(() => buildModelConfig(draft({ inputLimit: '-5' }))).toThrow(
-      'config.limit.input must be a positive integer',
-    )
-    expect(() => buildModelConfig(draft({ inputLimit: '1.5' }))).toThrow(
-      'config.limit.input must be a positive integer',
-    )
-    expect(() => buildModelConfig(draft({ inputLimit: '999999999999999999999' }))).toThrow(
-      'config.limit.input must be a safe positive integer',
-    )
+    for (const value of ['0', '-5', '1.5', '999999999999999999999']) {
+      expect(() => buildModelConfig(draft({ inputLimit: value }))).toThrow(
+        '输入上限须为 1–2147483647 的整数',
+      )
+    }
     expect(() => buildModelConfig(draft({ inputLimit: '200001' }))).toThrow(
-      'config.limit.input must not exceed limit.context',
+      '输入上限不能超过上下文窗口',
     )
   })
 
@@ -483,16 +476,16 @@ describe('ai-model-draft-codec', () => {
 
     /** 格式错误、trailing tokens 与非 object 根在提交前被本地拒绝。 */
     it.each(['{bad}', '{} true'])('rejects invalid syntax %s', (raw) => {
-      expect(() => submitVariant(raw)).toThrow('protocolOptionsJson must be valid JSON')
+      expect(() => submitVariant(raw)).toThrow('预设「medium」的原生协议选项必须是有效的 JSON')
     })
     it.each(['null', '[]', '1', '"text"', 'true'])('rejects non-object root %s', (raw) => {
-      expect(() => submitVariant(raw)).toThrow('protocolOptionsJson must be a JSON object')
+      expect(() => submitVariant(raw)).toThrow('预设「medium」的原生协议选项必须是 JSON 对象')
     })
 
     /** 上限使用 UTF-8 字节而非 JS 字符个数；错误文案不携带原始值。 */
     it('rejects overlarge UTF-8 input without echoing the payload', () => {
       const raw = `{"x":"${'测'.repeat(22000)}"}`
-      expect(() => submitVariant(raw)).toThrow('protocolOptionsJson must not exceed 65536 UTF-8 bytes')
+      expect(() => submitVariant(raw)).toThrow('原生协议选项不能超过 65536 UTF-8 字节')
     })
 
     /** reasoning 禁用也能保留选项，清空选项则省略该字段。 */

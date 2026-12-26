@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import type { ProviderDraft } from '@/features/catalog/ai-console-types'
 import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
@@ -160,17 +161,19 @@ describe('Catalog 表单字段错误的可访问关联', () => {
 
   it('关联 Agent 表单的名称、模型、预设覆盖与能力目录错误', () => {
     render(
-      <AgentForm
-        draft={{ ...emptyAgentDraft(), defaultModelId: '00000000-0000-4000-8000-000000000001' }}
-        models={[modelFixture()]}
-        fieldErrors={{
-          name: '请填写名称',
-          defaultModelId: '请选择默认模型',
-          variant: '请选择预设覆盖',
-          tools: '请选择工具',
-        }}
-        onChange={() => undefined}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <AgentForm
+          draft={{ ...emptyAgentDraft(), defaultModelId: '00000000-0000-4000-8000-000000000001' }}
+          models={[modelFixture()]}
+          fieldErrors={{
+            name: '请填写名称',
+            defaultModelId: '请选择默认模型',
+            variant: '请选择预设覆盖',
+            tools: '请选择工具',
+          }}
+          onChange={() => undefined}
+        />
+      </QueryClientProvider>,
     )
 
     const nameInput = screen.getByRole('textbox', { name: '名称' })
