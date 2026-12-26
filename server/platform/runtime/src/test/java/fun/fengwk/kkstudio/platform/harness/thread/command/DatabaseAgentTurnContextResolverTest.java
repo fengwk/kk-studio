@@ -88,6 +88,46 @@ class DatabaseAgentTurnContextResolverTest {
   }
 
   @Test
+  void onlyDelegatedTurnsReceiveTheReportRule() {
+    DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
+    AgentRuntime runtime = runtime(List.of("read"), List.of());
+    String preparation = preparation(collaboration(), HostAgentContext.EMPTY).toString();
+    TurnIdentity direct = identity();
+    TurnIdentity delegated =
+        new TurnIdentity(
+            direct.turnId(),
+            direct.actorId(),
+            direct.spaceId(),
+            direct.agent(),
+            direct.placement(),
+            List.of(UUID.randomUUID()),
+            direct.acceptedHeadEntryId(),
+            direct.authorizationEpoch());
+    String report = "only your final message is delivered as the task report";
+
+    assertFalse(
+        prompt(
+                resolver.resolve(
+                    THREAD_ID,
+                    ROOT_SESSION_ID,
+                    mock(EntryPath.class),
+                    direct,
+                    runtime,
+                    preparation))
+            .contains(report));
+    assertTrue(
+        prompt(
+                resolver.resolve(
+                    THREAD_ID,
+                    ROOT_SESSION_ID,
+                    mock(EntryPath.class),
+                    delegated,
+                    runtime,
+                    preparation))
+            .contains(report));
+  }
+
+  @Test
   void exposesOnlyCurrentEnvironmentAndCloudSubagentsAndHidesTaskWhenNoneRemain() {
     DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
     var allowed =

@@ -16,6 +16,7 @@ public final class AgentTools {
 
   private AgentTools() {}
 
+  /** A subagent bound to an Environment is usable only by turns placed in that Environment. */
   public static boolean eligibleSubagent(SubagentRuntime subagent, @Nullable Placement placement) {
     return subagent.environmentId() == null
         || (placement != null && subagent.environmentId().equals(placement.environmentId()));

@@ -222,10 +222,13 @@ class BuiltinToolCatalogTest {
         descriptor.inputSchema());
     assertEquals(defaultTimeout, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
-    assertTrue(descriptor.description().contains("workdir"));
-    if ("read".equals(toolName)) {
-      assertTrue(descriptor.description().contains("resource://files/<uuid>"));
-    }
+    assertFalse(descriptor.inputSchema().required().contains("workdir"));
+    String path = descriptor.inputSchema().properties().get("path").description();
+    assertTrue(path.contains("absolute or relative to workdir"), path);
+    boolean search = "grep".equals(toolName) || "find".equals(toolName);
+    assertEquals(search, !descriptor.inputSchema().required().contains("path"));
+    assertEquals(search, path.contains("Defaults to workdir."), path);
+    assertEquals("read".equals(toolName), path.contains("resource://files/<uuid>"), path);
   }
 
   private static void assertEnvironmentTool(
@@ -251,7 +254,8 @@ class BuiltinToolCatalogTest {
     assertFalse(descriptor.description().isBlank());
     assertTrue(capability.inputSchema().required().contains("workdir"));
     assertFalse(descriptor.inputSchema().required().contains("workdir"));
-    assertTrue(descriptor.description().contains("frozen execution directory"));
+    String workdir = descriptor.inputSchema().properties().get("workdir").description();
+    assertTrue(workdir.contains("Defaults to the session cwd."), workdir);
     assertEquals(capability, envCapabilityTool.capability());
   }
 

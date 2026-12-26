@@ -1019,7 +1019,7 @@ class DatabaseTurnResolverTest {
             .spec();
 
     assertEquals(
-        List.of("1-role", "2-collaboration", "3-kk-cli", "4-skills", "6-host-rules"),
+        List.of("1-role", "2-collaboration", "3-kk-cli", "4-skills", "6-host-rules", "7-rules"),
         List.copyOf(spec.systemSections().keySet()));
   }
 

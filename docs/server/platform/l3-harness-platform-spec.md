@@ -111,7 +111,7 @@ HTTP 快照与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` �
 |---|---|
 | `1-role` | 回合身份中的 Agent 所有者 |
 | `4-skills`、`6-host-rules` | 回合身份放置环境中的环境所有者 |
-| `2-collaboration`、`3-kk-cli`、`5-subagents`、`platform` | 回合发起人 |
+| `2-collaboration`、`3-kk-cli`、`5-subagents`、`7-rules`、`platform` | 回合发起人 |
 
 正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的回合身份所有者授权；未知段落拒绝读取。`platform` 是本地 Agent 的平台说明段落，新建原生会话时写入。
 

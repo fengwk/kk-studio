@@ -38,10 +38,9 @@ public final class ToolArgumentCanonicalizer {
     properties.put(
         "workdir",
         new StringSchema(
-            "Working directory, absolute or relative to the frozen execution directory."));
+            "Working directory for this call, absolute or relative to the session cwd. Defaults to the session cwd."));
     if (properties.containsKey("path")) {
-      properties.put(
-          "path", new StringSchema("File or directory path, absolute or relative to workdir."));
+      properties.put("path", new StringSchema(pathDescription(name)));
     }
     if (BuiltinTools.SHELL.equals(name)) {
       properties.put(
@@ -57,6 +56,18 @@ public final class ToolArgumentCanonicalizer {
     }
     return new InputSchema(
         schema.description(), properties, required, schema.additionalProperties());
+  }
+
+  private static String pathDescription(String tool) {
+    return switch (tool) {
+      case BuiltinTools
+          .READ -> "File or directory path, absolute or relative to workdir, or a `resource://files/<uuid>` URI.";
+      case BuiltinTools
+          .GREP -> "File or focused directory to search, absolute or relative to workdir. Defaults to workdir. Avoid `/` and the home directory.";
+      case BuiltinTools
+          .FIND -> "Focused directory to search, absolute or relative to workdir. Defaults to workdir. Avoid `/` and the home directory.";
+      default -> "Text file path, absolute or relative to workdir.";
+    };
   }
 
   public static ToolCall canonicalize(ToolCall raw, ToolBinding binding) {

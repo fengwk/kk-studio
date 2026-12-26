@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** pi-base docs/tools/{read,write,edit,grep,find,lsp-*}.zh-CN.md 的路径与参数容错契约。 */
+/** 文件与 shell 工具的路径和参数容错契约。 */
 class ToolArgumentCanonicalizerTest {
   private ToolBinding binding(String tool) {
     var schema =
@@ -36,8 +36,6 @@ class ToolArgumentCanonicalizerTest {
             Map.of(
                 "path",
                 new StringSchema("path"),
-                "target",
-                new StringSchema("target"),
                 "workdir",
                 new StringSchema("workdir"),
                 "limit",

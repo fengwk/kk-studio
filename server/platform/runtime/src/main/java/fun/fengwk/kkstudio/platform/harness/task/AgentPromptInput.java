@@ -6,9 +6,14 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import java.util.List;
 import java.util.Objects;
 
-/** Frozen facts used to compose one BuiltinAgent system prompt. */
+/**
+ * Frozen facts used to compose one BuiltinAgent system prompt.
+ *
+ * @param delegated whether another agent delegated this turn and receives its final message
+ */
 public record AgentPromptInput(
     String agentInstructions,
+    boolean delegated,
     List<String> toolNames,
     List<SubagentBinding> subagents,
     CollaborationContext collaboration,

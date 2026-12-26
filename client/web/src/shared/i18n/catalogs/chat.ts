@@ -10,6 +10,7 @@ export const chatCatalog = {
   'ai.context.skills': { 'en-US': 'Skills', 'zh-CN': '技能' },
   'ai.context.subagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
   'ai.context.host': { 'en-US': 'Host rules', 'zh-CN': '宿主规则' },
+  'ai.context.rules': { 'en-US': 'Working rules', 'zh-CN': '工作规则' },
   'ai.context.platform': { 'en-US': 'Platform', 'zh-CN': '平台' },
   'ai.context.loading': { 'en-US': 'Loading…', 'zh-CN': '加载中…' },
   'ai.context.forbidden': { 'en-US': 'Not authorized', 'zh-CN': '无权查看' },

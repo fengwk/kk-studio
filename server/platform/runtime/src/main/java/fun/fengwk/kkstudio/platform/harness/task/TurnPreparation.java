@@ -143,8 +143,7 @@ public class TurnPreparation {
             .map(EnvironmentConnection::readyMetadata)
             .map(ready -> ready.hostInfo())
             .orElse(null);
-    boolean builtin = BuiltinExecution.DRIVER.equals(agent.driverId());
-    var config = builtin ? environment.getDaemonConfig() : null;
+    var config = environment.getDaemonConfig();
     var facts =
         new EnvironmentFacts(
             environment.getVersion(),

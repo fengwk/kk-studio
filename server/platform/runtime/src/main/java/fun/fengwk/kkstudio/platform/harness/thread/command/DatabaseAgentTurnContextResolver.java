@@ -93,11 +93,13 @@ public final class DatabaseAgentTurnContextResolver {
         planTools(agent.tools(), !subagentBindings.isEmpty(), environment, placement);
     Map<String, String> systemSections =
         composeSections(
-            agent,
-            toolBindings,
-            subagentBindings,
-            collaboration,
-            hostContext,
+            new AgentPromptInput(
+                agent.systemPrompt(),
+                !identity.delegationPath().isEmpty(),
+                toolBindings.stream().map(binding -> binding.descriptor().name()).toList(),
+                subagentBindings,
+                collaboration,
+                hostContext),
             requestPath,
             prepared != null);
     return new AgentTurnContext(subagentBindings, toolBindings, systemSections);
@@ -139,21 +141,8 @@ public final class DatabaseAgentTurnContextResolver {
   }
 
   private Map<String, String> composeSections(
-      Agent agent,
-      List<ToolBinding> toolBindings,
-      List<SubagentBinding> subagents,
-      CollaborationContext collaboration,
-      HostAgentContext hostContext,
-      EntryPath requestPath,
-      boolean freshHost) {
-    Map<String, String> fresh =
-        promptComposer.composeSections(
-            new AgentPromptInput(
-                agent.systemPrompt(),
-                toolBindings.stream().map(binding -> binding.descriptor().name()).toList(),
-                subagents,
-                collaboration,
-                hostContext));
+      AgentPromptInput input, EntryPath requestPath, boolean freshHost) {
+    Map<String, String> fresh = promptComposer.composeSections(input);
     if (freshHost) {
       return fresh;
     }

@@ -68,23 +68,29 @@ public final class AgentPromptComposer {
       sections.put(
           SystemSection.HOST_RULES.key(), render("6-host-rules.md", Map.of("rules", rules)));
     }
-    boolean shell = tools.contains(BuiltinTools.SHELL);
-    List<String> fileTools =
-        shell
-            ? FILE_TOOLS.stream().filter(tools::contains).map(name -> "`" + name + "`").toList()
-            : List.of();
-    sections.put(
-        SystemSection.RULES.key(),
-        render(
-            "7-rules.md",
-            Map.of(
-                "shell",
-                shell,
-                "fileTools",
-                fileTools.isEmpty() ? false : englishList(fileTools),
-                "bulkChanges",
-                tools.contains(BuiltinTools.EDIT) || tools.contains(BuiltinTools.WRITE))));
+    sections.put(SystemSection.RULES.key(), rules(tools, input.delegated()));
     return Collections.unmodifiableMap(sections);
+  }
+
+  private static String rules(Set<String> tools, boolean delegated) {
+    List<String> fileTools =
+        FILE_TOOLS.stream().filter(tools::contains).map(name -> "`" + name + "`").toList();
+    return render(
+        "7-rules.md",
+        Map.of(
+            "delegated",
+            delegated,
+            // The job tools are declared exactly when a declared tool can start background jobs.
+            "jobs",
+            tools.contains(BuiltinTools.JOB_LIST),
+            "shell",
+            tools.contains(BuiltinTools.SHELL),
+            "fileTools",
+            fileTools.isEmpty() ? false : englishList(fileTools),
+            "bulkChanges",
+            tools.contains(BuiltinTools.EDIT) || tools.contains(BuiltinTools.WRITE),
+            "askUser",
+            tools.contains(BuiltinTools.ASK_USER)));
   }
 
   private static String englishList(List<String> items) {

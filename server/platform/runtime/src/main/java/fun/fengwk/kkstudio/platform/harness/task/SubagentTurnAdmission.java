@@ -37,7 +37,7 @@ public class SubagentTurnAdmission {
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  /** An append can use the same locked delegation as the initial selection. */
+  /** Runs the action while the delegation is still locked, so an append commits under it. */
   public <T> T withSelection(
       UUID root,
       TurnIdentity parent,

@@ -7,5 +7,6 @@ export const SYSTEM_SECTION_LABELS = {
   [SKILLS_SECTION]: 'skills',
   '5-subagents': 'subagents',
   '6-host-rules': 'host',
+  '7-rules': 'rules',
   platform: 'platform',
 } as const

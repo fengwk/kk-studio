@@ -1,8 +1,8 @@
 # 内置工具与异步委派
 
-[Harness Runtime](../../../server/harness/runtime/pom.xml) 为 Builtin Agent 注册 13 项工具：11 项可在 Agent 中选配，内部工具 `job_list` 与 `job_cancel` 不计入可选配置，仅在当前执行提供 `task` 或 `shell` 时自动附带。工具参数使用 `snake_case`。
+[Harness Runtime](../../../server/harness/runtime/pom.xml) 为 Builtin Agent 注册 10 项工具：8 项可在 Agent 中选配，内部工具 `job_list` 与 `job_cancel` 不计入可选配置，仅在当前执行提供 `task` 或 `shell` 时自动附带。工具参数使用 `snake_case`。
 
-`read` 按路径路由（`ROUTED`）；其余文件、命令和 LSP 工具必须绑定执行环境（`REQUIRED`）。`task` 与 `ask_user` 由 Runtime 处理，工具本身无需绑定环境（`NONE`）。
+`read` 按路径路由（`ROUTED`）；其余文件和命令工具必须绑定执行环境（`REQUIRED`）。`task` 与 `ask_user` 由 Runtime 处理，工具本身无需绑定环境（`NONE`）。
 
 ```mermaid
 ---
@@ -11,13 +11,12 @@ title: 内置工具路由
 block-beta
   columns 1
 
-  ToolCall["Builtin Agent（11 项可选工具）"]:::info
+  ToolCall["Builtin Agent（8 项可选工具）"]:::info
 
   block:daemon["Environment Daemon"]
-    columns 3
+    columns 2
     HostFS["文件与检索<br>read / write / edit<br>find / grep"]
-    HostShell["命令执行<br>shell"]
-    HostLsp["代码智能<br>lsp_*"]
+    HostShell["命令执行<br>shell（含 kk-cli）"]
   end
 
   Blob["Platform 对象存储<br>read resource://"]:::ok
@@ -33,7 +32,19 @@ block-beta
   ToolCall --> rt
 ```
 
-## 11 项工具路由总览
+## 提示与参数的分工
+
+模型看到的说明分三处，各写各的内容，不重复：
+
+| 位置 | 内容 |
+| --- | --- |
+| [工具说明](../../../server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/tools) | 工具的能力、职责、返回内容和失败边界 |
+| 模型参数 Schema | 每个参数的含义、格式、默认值和上限 |
+| 系统提示 [`7-rules`](../../../server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/7-rules.md) | 何时选用哪个工具、如何等待后台任务、回执内容的信任边界、委派回合的报告要求 |
+
+`7-rules` 在每次规划时按最终声明的工具和本回合是否由其他 Agent 委派重新生成，只提到已声明的工具，与工具顺序无关，也不沿用历史段落。没有后台工具时不写等待规则，只有委派回合写明最终消息就是任务报告。技能清单独立成段，不引用任何工具。
+
+## 8 项可选工具路由总览
 
 | 工具 | 路径与输入要求 | 执行位置与核心特点 |
 | --- | --- | --- |
@@ -41,17 +52,16 @@ block-beta
 | `write` / `edit` | 宿主机路径（绝对或相对） | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
 | `find` / `grep` | 宿主机路径（绝对或相对；`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
 | `shell` | 默认执行冻结的 `cwd`，可用绝对或相对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），前台默认 **120 秒**、后台默认 **1800 秒**超时，自动注入 `kk-cli` IPC |
-| `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机路径（绝对或相对，自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
 | `task` | 无需路径，继承当前 Environment 与独立子历史 | 登记持久 Join 后立即返回；结果自动投递给父执行 |
 | `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
 
 ## 路径与执行参数
 
-- 文件与 LSP 工具接受可选 `workdir`，缺省为工具绑定中持久化的本次执行目录；相对 `workdir` 以该目录解析，相对 `path` 再以解析后的 `workdir` 为基准。`grep` / `find` 省略 `path` 时使用该目录。`shell` 只解析 `workdir`，不修改命令正文。
+- 文件工具接受可选 `workdir`，缺省为工具绑定中持久化的本次执行目录；相对 `workdir` 以该目录解析，相对 `path` 再以解析后的 `workdir` 为基准。`grep` / `find` 省略 `path` 时使用该目录。`shell` 只解析 `workdir`，不修改命令正文。
 - Server 在声明校验、权限、审批、同文件串行判断及重试中共用同一个参数归一化入口。路径先纯词法折叠 `.` / `..`，再匹配权限；越过根目录停在根。支持 Unix、Windows 盘符与 UNC；相对路径的分隔符语义取决于基准目录。`C:foo`、单反斜杠起始路径、空路径与 NUL 返回 `INVALID_TOOL_ARGUMENTS`，提示使用明确的绝对路径或环境内相对路径。
 - `shell` 与 `task` 的字符串参数在归一化后含 U+0000 时按 `INVALID_TOOL_ARGUMENTS` 拒绝，错误文本为 `argumentsJson does not match inputSchema: $.field must not contain NUL`；该调用不执行，回合继续并把该错误交回模型。其他工具参数不改写，也不额外拒绝 NUL。
-- URI 保持原文；Java 反编译的 `target` 若为本地路径也按同一目录解析，含 `jdt://` 的符号输出行保持原文。
-- 模型 Schema 与 Daemon Schema 分离：Server 删除文件及 LSP 参数中的 `workdir`，只下发解析后的绝对文件路径；`shell.workdir` 保留为绝对目录。Daemon Schema 不接受相对文件路径，也不新增 `workdir`。
+- URI 保持原文。
+- 模型 Schema 与 Daemon Schema 分离：Server 删除文件工具参数中的 `workdir`，只下发解析后的绝对文件路径；`shell.workdir` 保留为绝对目录。Daemon Schema 不接受相对文件路径，也不新增 `workdir`。
 - 执行前接受 Schema 指定的数字字符串与可缺省字段的显式 `null`；缺少 `path` 且 `file`、`filePath`、`file_path` 恰好出现一个时采用该字段。其他未知字段仍严格拒绝。归一化只产生执行副本，不改写模型调用历史；插件的路径字段不套用内置工具路径规则。
 
 ## 文件读取（`read`）
@@ -76,11 +86,7 @@ block-beta
 
 - **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），前台默认超时 **120 秒**、后台默认 **1800 秒**，上限均为 **24 小时**；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
 - **大输出落盘**：超出内联预算的大输出自动落盘至受管 Temp 并返回预览与 `details.textOutput.path`。
-
-## LSP 代码诊断与导航
-
-- **共享池复用**：按 `(项目根, server ID, 配置指纹)` 复用并去重并发初始化，查询前按需同步已打开与目标文件。
-- **超时与回收**：单次调用超时 **180 秒**，闲置 **5 分钟**按 `shutdown 1s → exit → 强制终止` 回收。
+- **`kk-cli` 命令**：子进程可直接调用 `kk-cli` 查询协作空间、其他环境、MCP、插件和语言服务。`kk-cli lsp` 提供跳转定义、工作区符号和 Java 反编译，由所在 Daemon 的共享语言服务器执行；Local Agent 使用同一组命令。
 
 ### 后台命令
 

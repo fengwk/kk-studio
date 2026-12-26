@@ -162,17 +162,22 @@ class AskUserToolTest {
     assertFalse(message.contains("which plan?"), "the error must not echo the questionnaire");
   }
 
-  /** 工具说明必须交代等待语义与冻结限制：模型只能按 schema 生成可冻结的问卷。 */
+  /** 工具说明交代等待、作答与拒答；字段规则由模型同时看到的 Schema 说明。 */
   @Test
-  void instructionsCarryTheFrozenContract() {
-    String instructions = new AskUserTool().descriptor().description();
+  void descriptionStatesTheSubmissionAndSchemaStatesTheFieldRules() {
+    ToolDescriptor descriptor = new AskUserTool().descriptor();
 
-    assertTrue(instructions.contains("`questions`"));
-    assertTrue(instructions.contains("`multiple: true`"));
-    assertTrue(instructions.contains("`recommended: true`"));
-    assertTrue(instructions.contains("never add an \"other\" option"));
-    assertTrue(instructions.contains("may decline"));
-    assertTrue(instructions.contains("never as `null`"));
+    String description = descriptor.description();
+    assertTrue(description.contains("wait for the user's submission"), description);
+    assertTrue(description.contains("explicit decline"), description);
+    assertTrue(description.contains("not a questionnaire submission"), description);
+
+    ObjectSchema question = itemsObject(descriptor.inputSchema().properties().get("questions"));
+    String options = question.properties().get("options").description();
+    assertTrue(options.contains("already accepts one free-form answer"), options);
+    ObjectSchema option = itemsObject(question.properties().get("options"));
+    String label = option.properties().get("label").description();
+    assertTrue(label.contains("unique within a question"), label);
   }
 
   private static String validate(AskUserTool tool, String argumentsJson) {
