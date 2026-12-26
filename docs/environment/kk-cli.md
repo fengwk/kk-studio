@@ -6,6 +6,8 @@
 
 ## 命令树总览
 
+不带参数或传 `--help` / `-h` 打印顶层用法。`daemon` 和六个执行期命令组单独输入时列出子命令，子命令后仅传帮助选项时打印用法，无需执行句柄。除下文单列的工具错误、远程退出和内部命令外，这些命令成功退出 `0`，失败向 stderr 写入 `kk-cli:` 开头的诊断并退出 `1`。
+
 ```text
 kk-cli
 ├── 1. Agent 执行期命令簇（仅活跃回合内有效，经本机 Execution IPC 鉴权）
@@ -91,7 +93,7 @@ flowchart TD
 
 Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在拉起子进程前会在内存中签发随机 256 位句柄并注入环境变量，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位：
 
-- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走独立流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、回合 ID 与冻结的会话 `cwd`，不限定具体操作：本机操作取决于对应能力是否启用，转发给 Studio 的操作由 Studio 逐次复核。**所属执行结束、取消、超时或权限撤销后，句柄立即失效**，且不随 Daemon 重启恢复。
+- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走 `POST /v1/exec` 流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、回合 ID 与冻结的会话 `cwd`，不限定具体操作：本机操作取决于对应能力是否启用，转发给 Studio 的操作由 Studio 逐次复核。**所属执行结束、取消、超时或本机撤销句柄后，句柄失效**，且不随 Daemon 重启恢复。
 - **二次复核与不重放**：`mcp` 与 `lsp` 由本机 Daemon 执行。`space`、`session`、`env` 与 `plugin` 涉及的 Studio 请求走当前 `READY` 连接的 `capabilities` 流（不转发本机 Bearer）；Studio 独立复核执行状态与当前成员和资产权限。连接中断导致结果未知时绝不自动重放。
 
 ### 1.1 `space` — 查看当前协作空间目录
@@ -115,7 +117,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 - **`session history` 参数与输出**：
   - `--thread <uuid>` 缺省为当前执行所属的根 `Thread`；也可传入同空间内其他可见用户 `Thread` 的规范 UUID。
-  - `--cursor <entryId>` 为上一页最后一条 `Entry` 的 UUID；返回 `{threadId, items, nextCursor}`，`items` 为标准 `HarnessSessionEntryDTO` 列表。
+  - `--cursor <entryId>` 为上一页最后一条 `Entry` 的 UUID；若该条目已不在目标分支当前路径中，返回参数错误。末页 `nextCursor` 为 `null`。返回 `{threadId, items, nextCursor}`，`items` 为标准 `HarnessSessionEntryDTO` 列表。
 - **`session export` 参数与输出**：
   - `<session-id>` 缺省为当前 `Session`；指定同空间其他可见 `Session` UUID 时按同一权限复核。
   - 文件以 `session-<sessionId>-history.md` 原子发布到冻结会话工作区的受管 Temp 目录（`<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`），stdout 返回 `{"path":"<宿主绝对路径>"}`，供 Agent 按需用 `read` 或 `grep` 分段检索。
@@ -129,9 +131,11 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | `kk-cli env exec --env <env> --workdir <dir> -- <cmd...>` | 在目标 Environment 指定的绝对 `workdir` 下执行外部命令，实时转发 `stdout` / `stderr`，并按下方退出语义退出。实现见 [`env_exec_cli.go`](../../environment/cmd/kk-cli/env_exec_cli.go)。 |
 
 - **`env cp` 传输与原子性**：
+  - 两端都须就绪。`src` 和 `dst` 分别按各自主机系统填写绝对路径。源须为普通文件，末段不能是符号链接。目标父目录须已存在且支持硬链接。Daemon 在目标目录暂存并校验长度、SHA-256 和发布授权后用硬链接发布，目标已存在时返回 `DESTINATION_EXISTS`，不覆盖。
   - Studio 校验源和目标的权限并签发端到端授权。Daemon 可复用已有对等连接；新建连接时先走中继，条件允许时再尝试 P2P。源与目标之一为本机时走本地读取或本地原子发布（`publish-local`）。
   - 成功时向 stdout 输出 `{"operationId":"<uuid>","status":"COMPLETE"}` 并返回退出码 `0`；非 `COMPLETE`（如 `FAILED`、`UNKNOWN`）时向 stderr 输出含 `operationId` 与状态的错误文本并以 `1` 退出。
 - **`env exec` 退出语义**：
+  - `--env` 为另一张已就绪且当前执行者有权使用的环境卡片 UUID，指定当前环境会被拒绝。工作目录和参数不能含 NUL。序列化后的 `ExecOpen` 最多 8 KiB。源端每 2 秒发送心跳，目标端租约 5 秒，执行最长 24 小时。
   - `--` 之后为完整 `argv`（不允许空命令），远端子进程从空 stdin 读取，CLI 不转发自己的 stdin。目标端返回 0–255 的退出码时 CLI 以该数值退出；非 Windows 上大于 255 的退出码输出 `remote command exited with status <code>` 并以 `1` 退出（Windows 原样传出）。远端未启动（`ExecNotStarted`，如 `TARGET_CHANGED` 拒绝或未发出 OPEN 的连接失败）、被终止无退出码或结果未知（`ExecUnknown`）时，CLI 输出带 `operationId` 的诊断并以 `1` 退出。执行请求发出后连接异常时，Daemon 不重发命令，只在最多 20 秒内查询操作状态，仍无法确认时按状态未知处理。
 
 ### 1.4 `mcp` 与 `plugin` — 工具发现与调用
@@ -145,7 +149,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 两类工具命令共用 [`environment/internal/toolcli`](../../environment/internal/toolcli/args.go) 的统一参数解析与渲染规则：
 
-- **列表展示**：按服务/插件名与工具名排序，以 TypeScript 风格输出签名与说明；可选参数超过 2 个时默认折叠，传 `--all-parameters` 展开全部参数。
+- **列表展示**：按服务/插件名与工具名排序，以 TypeScript 风格输出签名与说明；可选参数超过 2 个时默认折叠，传 `--all-parameters` 展开全部参数；该选项只能出现一次，最多指定一个目标过滤条件。
 - **调用标识符**：`<target>.<tool>` 按最长匹配前缀识别包含点号的服务/插件 ID。
 - **参数形式（二选一）**：
   - 键值形式：`key=value`、`--key value`、`--key=value`。传 `--key @path` 读取本地路径：`mcp` 按有界 ≤ 1 MiB UTF-8 文本读入，`plugin` 按目标参数 Schema 自动区分文本读取或对文件参数经 Studio 签名 PUT 流式直传，并改写为操作级 `resource://files/<id>` 引用。插件文件参数最多 32 个，总量不超过受管 Temp 的 2 GiB 配额。
@@ -176,11 +180,11 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 | 命令 | 关键参数与行为 |
 | --- | --- |
-| `kk-cli daemon bind --studio <origin> --env <uuid> [--card-root <dir>]` | 从 stdin 读取一行一次性绑定码（交互终端自动关闭回显），向 `<origin>/api/daemon/bind` 兑换凭据；仅接受受信 HTTPS 或回环 HTTP 且不跟随重定向。成功原子写入 `daemon.json` 与 `daemon.token`（POSIX 目录 `0700`，两个文件均为 `0600`），并输出 `Environment card bound.`。拒绝覆盖正在运行的卡片（检查 `daemon.lock`）。 |
-| `kk-cli daemon start <name\|uuid> [--card-root <dir>] [--runtime-dir <dir>]` | 按规范 UUID 或精确名称选择卡片（重名须用 UUID；可选参数跟在 selector 后）。独占取得 `daemon.lock`、启动本机 Execution IPC 并注册到 Studio。若 Studio 明确拒绝注册（如卡片失效或协议版本不兼容），向 stderr 输出停止说明并以 **`0`** 正常退出，阻止 systemd / launchd 无限重启。 |
-| `kk-cli daemon check <name\|uuid> [--card-root <dir>]` | 离线检查卡片元数据与凭据，并读取本地基础配置缓存，不修改卡片文件、不发起网络连接。 |
+| `kk-cli daemon bind --studio <origin> --env <uuid> [--card-root <dir>]` | 从 stdin 读取一行非空一次性绑定码，最多 4 KiB（交互终端自动关闭回显），向 `<origin>/api/daemon/bind` 兑换凭据；仅接受受信 HTTPS 或回环 HTTP 且不跟随重定向，HTTP 请求超时 20 秒。成功写入 `daemon.json` 与 `daemon.token`（POSIX 目录 `0700`，两个文件均为 `0600`），并输出 `Environment card bound.`。拒绝覆盖正在运行的卡片（检查 `daemon.lock`）。 |
+| `kk-cli daemon start <name\|uuid> [--card-root <dir>] [--runtime-dir <dir>]` | 按规范 UUID 或精确名称选择卡片（重名须用 UUID；可选参数跟在选择器后，`--runtime-dir` 必须为绝对路径）。独占取得 `daemon.lock`、启动本机 Execution IPC 并注册到 Studio。若 Studio 明确拒绝注册（如卡片失效或协议版本不兼容），向 stderr 输出停止说明并以 **`0`** 正常退出，阻止 systemd / launchd 无限重启。 |
+| `kk-cli daemon check <name\|uuid> [--card-root <dir>]` | 离线检查卡片元数据与凭据，并读取本地基础配置缓存，不修改卡片文件、不发起网络连接，成功时 stdout 无输出。 |
 
-- **默认卡片根与锁策略**：默认位于 `~/.kk-studio/environments/<uuid>/`；可用 `--card-root <绝对路径>` 覆盖（目录及父链须对当前用户私有）。同一账号下各卡片的安装、更新、绑定与卸载由单一外层锁 `~/.kk-studio/environments/install.lock` 串行保护（官方安装器已持锁时，调用 `daemon bind` 传入内部标志 `--install-lock-held` 以复用外层锁，运行锁 `daemon.lock` 仍独立检查）。
+- **默认卡片根与锁策略**：卡片根目录默认为 `~/.kk-studio/environments/`，每张卡片使用其下的 `<uuid>/`。可用 `--card-root <绝对路径>` 覆盖根目录（不能是文件系统根，目录及直接父目录须对当前用户私有）。同一根目录下各卡片的安装、更新、绑定与卸载由单一外层锁 `<card-root>/install.lock` 串行保护（官方安装器已持锁时，调用 `daemon bind` 传入内部标志 `--install-lock-held` 以复用外层锁，运行锁 `daemon.lock` 仍独立检查）。
 
 ### 2.2 `ide-recovery` — 本地 IDE 草稿恢复
 
@@ -216,6 +220,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 ## 参考文档
 
+- [Daemon 规格契约](spec.md#授权调用与恢复)：本机 IPC 请求、状态码与结果交付规则
 - [Mux](../mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
 
 ---

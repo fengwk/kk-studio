@@ -6,24 +6,42 @@
 
 - **工具链与运行时**：源码位于 [`environment/`](../../environment/)（Go `1.27.4`）；目标主机无需安装 Go、JDK 或 Node，发行包复用受管 code-server `4.150.0-kk.2` 内嵌的 Node `24.22.3`（详见 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json)）。
 - **协议唯一源**：Protobuf 协议源位于 [`server/platform/daemon-server/src/main/protocol`](../../server/platform/daemon-server/src/main/protocol)，Go 生成代码位于 [`environment/internal/protocol`](../../environment/internal/protocol/)。
-- **卡片目录与权限**：默认根 `~/.kk-studio/environments/<uuid>/`（可用 `--card-root` 覆盖），POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、`environmentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。
-- **双重锁与发行目录**：外层操作锁为 `~/.kk-studio/environments/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<uuid>/daemon.lock`。受管程序位于 `<uuid>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`。
+- **卡片目录与权限**：单卡目录为 `<card-root>/<uuid>/`，`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、`environmentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。
+- **双重锁与发行目录**：外层操作锁为 `<card-root>/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<uuid>/daemon.lock`。受管程序位于 `<uuid>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`。
 - **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存和更新临时目录。系统临时目录以环境 ID 和数据目录摘要区分，不跟随目录链接。仍有活动进程或无法确认时保留目录，清理失败记录警告。TypeScript 语言服务在持有安装锁时清理上次安装的暂存目录。
-- **卸载与离线删除**：停服后总是删除本卡片的 `skills/`，不跟随符号链接。卸载脚本传 `--delete-card-data`（Windows `-DeleteCardData`）在外层锁保护下停服并删除 `<uuid>/`；离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
+- **卸载与离线删除**：卸载脚本停服后删除本卡片的 `skills/`，不跟随符号链接。卸载脚本传 `--delete-card-data`（Windows `-DeleteCardData`）在外层锁保护下停服并删除 `<uuid>/`；离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
+
+新卡片先在同一根目录的私有暂存目录写入元数据与凭据，再发布整个目录。重新绑定已有卡片时，Daemon 在运行锁内复核元数据和凭据未变化，以元数据重命名为提交点；中断后在下次持锁打开卡片时恢复。本地恢复不撤销 Server 已完成的凭据兑换。
+
+## 在线更新
+
+`UPDATE` 要求 `operationId` 为小写 UUID，`targetVersion` 匹配 `[0-9A-Za-z._+-]{1,64}`，拒绝未知字段。Daemon 一次只接受一个更新，按以下顺序处理：
+
+1. 更新中，同 ID 不得改版本；同 ID 已准备好时重发 `UPDATE_PREPARED`，其余同目标请求只报告状态。不同目标返回 `UPDATE_FAILED`。
+2. 没有活动更新时，按 ID 查进程内回执缓存（最多 8 项），同参数重发回执，改参数报错。未命中且目标就是当前版本时只报告状态。
+3. 正在恢复或观察受管更新、有受保护的调用、IDE 命令、视图、清理或数据流占用，或未配置受管更新时返回 `UPDATE_FAILED`。接受后报告 `UPDATE_ACCEPTED`。`UPDATE_PREPARED` 仅表示已准备交接，在失败或进程退出前仍占用更新名额。
 
 ## 运行时与能力引擎限额
 
 | 子系统 | 关键限额与超时参数 |
 | --- | --- |
-| **Execution IPC** | 256 位随机内存 bearer；`POST /v1/call` 请求 ≤ **1 MiB**、响应 ≤ **4 MiB**、断连授权宽限 **15 秒** |
-| **本机 LSP** | 单次查询最多 **180 秒**，父调用可提前取消；共享语言服务器默认空闲 **5 分钟**后回收 |
+| **Execution IPC** | 256 位随机内存 bearer；请求 ≤ **1 MiB**；`/v1/call` JSON 成功响应 ≤ **4 MiB**；转发 Studio 的 `EXECUTION_CALL` 同时最多 64 个；仅宿主 MCP 在曾就绪后有 **15 秒**断连授权宽限 |
+| **本机 LSP** | 初始化默认 **180 秒**，单次查询最多 **180 秒**，父调用可提前取消；共享语言服务器默认空闲 **5 分钟**后回收 |
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | 写/编前 review ≤ **1 MiB**（超限落盘前拒绝）；工具内联输出 ≤ **50 KiB**（preview head 4 KiB / tail 8 KiB）；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
 | **文件读取与检索** | 目录响应 ≤ **48 KiB**；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；多行 `grep` 单文件 ≤ **64 MiB** |
-| **Agent 上下文（`agent.context`）** | `skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
+| **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。`skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
 | **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察） |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
-| **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单记录硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
+| **LocalAgent 探测与执行** | 运行时探测最多 4 路并发、每项 3 秒、响应 ≤ 8 KiB；模型、原生目录查询各 12 秒，响应分别 ≤ 128 KiB、2 MiB；`localAgent.maxConcurrentSessions` 默认 4，范围 1–128，越界返回 `VALIDATION_FAILED`；桥接单帧上限 8 MiB |
+| **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单份元数据硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
+
+## 授权、调用与恢复
+
+- 同一控制连接的 `GrantUpdate.sequence` 必须严格递增。先处理过期和显式撤销，再应用新授权。相同授权键的 `bindingEpoch` 改变时先撤销原授权。每次授予或续期从本机接收时起有效 10 分钟。
+- Execution IPC 只接受 `POST /v1/call` 和 `POST /v1/exec`，其他路径或方法返回 404。句柄无效返回 401。请求体只能有一个符合结构的 JSON 值，未知字段或超限返回 400。`/v1/call` 参数错误返回 400，禁止操作 403，不支持 501，MCP 授权不可用 503，可展示诊断（含响应超限）422，其他内部错误 500。
+- `/v1/exec` 要求非空 `target`、`workdir` 和首项非空的 `argv`。HTTP 200 仅表示开始返回 NDJSON，`stdout` 和 `stderr` 分块使用无填充标准 Base64，最后用 `done` 报告结果。单帧写入限时 10 秒，撤权后不再交付已取得的退出证据。
+- 原子调用按调用 ID 在 `runtime-invocations.json` 记录状态。恢复查询对当前运行中的调用重发 `STARTED`；有可重放终态时重发终态和已有退出证据。重启后记录仍为运行中或缺少终态正文时返回 `RECOVER_NOT_FOUND`，若已有未确认的退出证据仍补发 `EXECUTION_EXITED`。缺少结果不证明操作未执行。
 
 ## 技能同步与发现
 
@@ -79,7 +97,7 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 ## 文件检索参数与完整性
 
-`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`，不接受旧参数名。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
+`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
 
 ## 文件修改
 
@@ -87,17 +105,25 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 `write` 接收完整正文并保持传入换行；原 BOM 及其编码优先，否则内容声明决定编码，无声明为 UTF-8。已有非 UTF-8 声明必须保留或显式替换。末段符号链接拒绝；`edit` 修改解析后的真实文件。两者审批展示真实差异并校验 SHA-256，独立调用顺序执行，不构成跨调用事务。
 
+## 本地运行控制
+
+`abort`、`answer`、`steer`、`stop_job` 先按 `run_id` 和 `execution_id` 查找执行，不匹配返回 `UNKNOWN_EXECUTION`。`answer_json` 最多 16 KiB，必须能解析且 `kind` 非空，否则返回 `INVALID_ANSWER`。追加输入不得全为空白，最多 16 KiB；任务 ID 非空，最多 256 字节，参数不符返回 `INVALID_INPUT`。
+
+1. 每次运行按 `request_id` 去重，摘要不计 `receipt_only`。同 ID 不同内容返回 `REQUEST_CONFLICT`，正在准备或投递返回 `DELIVERY_PENDING`，已完成则返回已记录的错误码与回执。只查回执且未命中时，活动运行返回 `DELIVERY_UNKNOWN`，非活动返回 `NOT_ACTIVE`，不派发命令。
+2. 新控制只接受活动运行。追加输入要求原 Daemon 实例；问卷 ID 必须匹配当前问题（`STALE_QUESTION`），同一问题不得重复提交（`ANSWER_ALREADY_SUBMITTED`）。已记录和准备中的请求合计上限 32，`abort` 可用第 33 个名额，超限返回 `CAPACITY`。
+3. Daemon 先持久化投递意图，再释放服务锁调用原生进程，最后持锁保存结果。日志不可用返回 `JOURNAL_UNAVAILABLE`，不能据此推断命令未到达。
+
 ## 本地日志持久化与背压
 
 每次运行的 `local-turns/<runId>.json` 保存格式号 1、游标、终止与退出事实、控制回执及 Temp 持有关系，不包含事件正文。正文使用 `<runId>.events.<段号>`，每段最多 16 帧；每条记录为小端长度（4 字节）、游标（8 字节）、CRC32（4 字节）及 protobuf 正文。
 
 每帧先追加并 `fsync` 事件文件，再以私有文件原子写入流程（临时文件 `fsync`、关闭、重命名）发布元数据；二者成功后才通知订阅者。该流程不额外承诺目录 `fsync` 所覆盖的断电保证。写入或清理失败会关闭该日志的准入、ACK 与交付，重启前不使用不确定状态。并发会话名额只统计当前 Daemon 正在监管的运行；已结束、随 Daemon 崩溃中断或无法确认进程退出的运行，记录仍在保留窗口内但不占名额。
 
-内存事件预算仍为 1 MiB，超出后前移 floor。落盘删除整段，因此磁盘额外保留至多一个含已裁剪帧的边界段；段数及正文大小有界。ACK 立即推进内存游标并唤醒生产者，不单独重写元数据；下次持久化同时保存其进度。重连以 Server 已提交游标为准，早于 floor 的请求得到 `TRIMMED`。
+内存事件预算为 1 MiB，超出后前移 floor。落盘删除整段，因此磁盘额外保留至多一个含已裁剪帧的边界段；段数及正文大小有界。ACK 立即推进内存游标并唤醒生产者，不单独重写元数据；下次持久化同时保存其进度。重连以 Server 已提交游标为准，早于 floor 的请求得到 `TRIMMED`。
 
 消费方停滞时，最多等待一次 2 秒宽限；只有在 ACK 未前移且宽限实际到期后才标记宽限用尽。其他记录写入或控制回执的通知只唤醒检查，不提前消耗或重置截止时间。ACK 前移后，从新的停滞起点重新计时；宽限用尽后直接裁剪，直到 ACK 再次前移。离线不会为每个新帧重新等待，也不因事件体裁剪而结束执行。终止、退出及请求回执独立保留，不参与正文裁剪；终止事实的消息最多保留 4 KiB UTF-8，正常终止帧的事件流保留原始终止正文，若桥接 `ended` 帧的 `outcome` 不可解析或 `kind` 为空，则终止事实与事件流均写入合成的 `local_protocol_error` 失败 `ended` 帧。
 
-恢复只读取元数据承诺的连续游标范围。尾部不完整、校验失败或超出元数据 Last 的记录被截断；承诺范围内损坏或缺段时舍弃该范围并推进 floor 至 Last，报告 `TRIMMED`，不拼接损坏两侧。元数据中的终止、退出事实仍然有效。孤立事件文件及已过期记录的事件文件随启动清理或记录删除一起移除。私有权限校验、符号链接拒绝、128 条记录上限、24 小时过期及 Temp 持有规则保持不变。
+恢复只读取元数据承诺的连续游标范围。尾部不完整、校验失败或超出元数据 Last 的记录被截断；承诺范围内损坏或缺段时舍弃该范围并推进 floor 至 Last，报告 `TRIMMED`，不拼接损坏两侧。元数据中的终止、退出事实仍然有效。孤立事件文件及已过期记录的事件文件随启动清理或记录删除一起移除。恢复时检查私有权限并拒绝符号链接。
 
 Daemon 被强制终止后重新启动时，日志中仍在进行的运行不可能再产生事件，因此为其追加一条 `runtime_exited` 失败结束帧；没有观察到进程退出，退出事实保持未确认，由用户在 Studio 中决定是否放弃等待。Daemon 自行上报的结束帧与桥接帧格式相同，占用下一个序号。
 
