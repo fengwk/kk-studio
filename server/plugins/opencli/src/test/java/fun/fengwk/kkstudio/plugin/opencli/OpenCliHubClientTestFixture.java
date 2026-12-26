@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
-import tools.jackson.databind.ObjectMapper;
-
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
@@ -22,8 +20,7 @@ final class OpenCliHubClientTestFixture {
 
   private OpenCliHubClientTestFixture() {}
 
-  static OpenCliHubClient client(
-      OpenCliSettings settings, ObjectMapper mapper, PluginCredentialAccess credentials) {
+  static OpenCliHubClient client(OpenCliSettings settings, PluginCredentialAccess credentials) {
     HttpClient httpClient =
         HttpClient.newBuilder()
             .proxy(ProxySelector.getDefault())
@@ -32,24 +29,20 @@ final class OpenCliHubClientTestFixture {
                     Objects.requireNonNull(settings, "settings").connectTimeoutMillis()))
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
-    return new OwnedHttpClientHubClient(settings, mapper, credentials, httpClient);
+    return new OwnedHttpClientHubClient(settings, credentials, httpClient);
   }
 
   static OpenCliHubClient client(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      HttpClient httpClient) {
+      OpenCliSettings settings, PluginCredentialAccess credentials, HttpClient httpClient) {
+
     Objects.requireNonNull(httpClient, "httpClient");
-    return new OpenCliHubClient(settings, mapper, credentials, adapt(httpClient));
+    return new OpenCliHubClient(settings, credentials, adapt(httpClient));
   }
 
   static OpenCliHubClient client(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      PluginHttpClient httpClient) {
-    return new OpenCliHubClient(settings, mapper, credentials, httpClient);
+      OpenCliSettings settings, PluginCredentialAccess credentials, PluginHttpClient httpClient) {
+
+    return new OpenCliHubClient(settings, credentials, httpClient);
   }
 
   private static PluginHttpClient adapt(HttpClient httpClient) {
@@ -78,11 +71,9 @@ final class OpenCliHubClientTestFixture {
     private final HttpClient ownedClient;
 
     private OwnedHttpClientHubClient(
-        OpenCliSettings settings,
-        ObjectMapper mapper,
-        PluginCredentialAccess credentials,
-        HttpClient ownedClient) {
-      super(settings, mapper, credentials, adapt(ownedClient));
+        OpenCliSettings settings, PluginCredentialAccess credentials, HttpClient ownedClient) {
+
+      super(settings, credentials, adapt(ownedClient));
       this.ownedClient = ownedClient;
     }
 

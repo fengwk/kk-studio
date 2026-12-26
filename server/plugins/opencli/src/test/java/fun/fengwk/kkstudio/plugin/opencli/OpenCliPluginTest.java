@@ -11,8 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -34,7 +32,7 @@ import java.util.Set;
 class OpenCliPluginTest {
 
   private final PluginHttpClient httpClient = mock(PluginHttpClient.class);
-  private final OpenCliPlugin plugin = new OpenCliPlugin(JsonMapper.builder().build(), httpClient);
+  private final OpenCliPlugin plugin = new OpenCliPlugin(httpClient);
 
   @Test
   void descriptorMatchesContract() {
@@ -170,12 +168,5 @@ class OpenCliPluginTest {
 
     assertThatThrownBy(() -> plugin.outboundDestinations(config))
         .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void customObjectMapperConstructor() {
-    ObjectMapper mapper = JsonMapper.builder().build();
-    OpenCliPlugin customPlugin = new OpenCliPlugin(mapper, mock(PluginHttpClient.class));
-    assertEquals("opencli", customPlugin.descriptor().pluginId());
   }
 }

@@ -14,7 +14,6 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -82,7 +81,6 @@ class OpenCliConnectionCheckTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":false,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
-            JsonMapper.builder().build(),
             validCredentialAccess(),
             directHttpClient());
 
@@ -221,7 +219,6 @@ class OpenCliConnectionCheckTest {
                 "{\"enabled\":true,\"baseUrl\":\""
                     + baseUrl(server)
                     + "\",\"requestTimeoutMillis\":1000}"),
-            JsonMapper.builder().build(),
             validCredentialAccess(),
             directHttpClient());
 
@@ -241,7 +238,6 @@ class OpenCliConnectionCheckTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),
-            JsonMapper.builder().build(),
             validCredentialAccess(),
             httpClient);
 
@@ -272,7 +268,6 @@ class OpenCliConnectionCheckTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
-            JsonMapper.builder().build(),
             unavailable,
             directHttpClient());
 
@@ -323,7 +318,6 @@ class OpenCliConnectionCheckTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),
-            JsonMapper.builder().build(),
             validCredentialAccess(),
             httpClient);
 
@@ -368,7 +362,6 @@ class OpenCliConnectionCheckTest {
     OpenCliHubClient client =
         OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
-            JsonMapper.builder().build(),
             failing,
             directHttpClient());
 
@@ -400,7 +393,6 @@ class OpenCliConnectionCheckTest {
   private OpenCliHubClient clientFor(HttpServer server) {
     return OpenCliHubClientTestFixture.client(
         settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
-        JsonMapper.builder().build(),
         validCredentialAccess(),
         directHttpClient());
   }

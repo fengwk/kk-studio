@@ -43,21 +43,16 @@ final class OpenCliHubTransport {
   static final int MAX_ERROR_RESPONSE_BYTES = 4096;
 
   private static final String AUTH_REJECTED_ERROR = "OpenCLI Hub authentication rejected";
-  private static final ObjectMapper CREDENTIAL_MAPPER =
-      PluginHttpSupport.strictJson(JsonMapper.builder().build());
+  static final ObjectMapper MAPPER = PluginHttpSupport.strictJson(JsonMapper.builder().build());
 
-  private final ObjectMapper mapper;
   private final PluginCredentialAccess credentials;
   private final PluginHttpClient httpClient;
   private final Duration connectTimeout;
   private final URI origin;
 
   OpenCliHubTransport(
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      PluginHttpClient httpClient,
-      OpenCliSettings settings) {
-    this.mapper = Objects.requireNonNull(mapper, "mapper");
+      PluginCredentialAccess credentials, PluginHttpClient httpClient, OpenCliSettings settings) {
+
     this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
     this.connectTimeout = Duration.ofMillis(settings.connectTimeoutMillis());
@@ -153,7 +148,7 @@ final class OpenCliHubTransport {
             "success response Content-Type must be application/json");
       }
       byte[] bytes = readBounded(body, MAX_JSON_RESPONSE_BYTES, "JSON response");
-      JsonNode root = mapper.readTree(bytes);
+      JsonNode root = MAPPER.readTree(bytes);
       if (root == null || !root.isObject()) {
         throw OpenCliHubProtocol.malformed("Result envelope must be an object");
       }
@@ -305,7 +300,7 @@ final class OpenCliHubTransport {
   private ScopedCredential parseCredential(String payloadJson) {
     JsonNode root;
     try {
-      root = CREDENTIAL_MAPPER.readTree(payloadJson);
+      root = MAPPER.readTree(payloadJson);
     } catch (JacksonException exception) {
       log.warn(
           "failed to parse OpenCLI Hub credential payload type={}",

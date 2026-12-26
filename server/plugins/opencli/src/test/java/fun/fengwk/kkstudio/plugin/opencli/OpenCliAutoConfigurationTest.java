@@ -80,7 +80,7 @@ class OpenCliAutoConfigurationTest {
   }
 
   @Test
-  void wiresCustomObjectMapperWhenPresent() {
+  void registersPluginAlongsideHostObjectMapper() {
     ObjectMapper customMapper = JsonMapper.builder().build();
 
     runner

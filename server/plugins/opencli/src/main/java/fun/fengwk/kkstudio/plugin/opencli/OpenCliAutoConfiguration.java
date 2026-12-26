@@ -1,11 +1,8 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
@@ -20,9 +17,8 @@ public class OpenCliAutoConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  public OpenCliPlugin openCliPlugin(
-      ObjectProvider<ObjectMapper> objectMapperProvider, PluginHttpClient httpClient) {
-    ObjectMapper mapper = objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build());
-    return new OpenCliPlugin(mapper, httpClient);
+  public OpenCliPlugin openCliPlugin(PluginHttpClient httpClient) {
+
+    return new OpenCliPlugin(httpClient);
   }
 }

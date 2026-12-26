@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
@@ -35,8 +34,7 @@ class OpenCliInstanceTest {
             mock(PluginPromptResources.class));
 
     OpenCliInstance instance =
-        OpenCliInstance.create(
-            settings, JsonMapper.builder().build(), mock(PluginHttpClient.class), context);
+        OpenCliInstance.create(settings, mock(PluginHttpClient.class), context);
 
     assertNotNull(instance);
 
@@ -69,22 +67,11 @@ class OpenCliInstanceTest {
             mock(PluginPromptTasks.class),
             mock(PluginPromptResources.class));
 
-    assertThatThrownBy(
-            () ->
-                OpenCliInstance.create(
-                    null, JsonMapper.builder().build(), mock(PluginHttpClient.class), context))
+    assertThatThrownBy(() -> OpenCliInstance.create(null, mock(PluginHttpClient.class), context))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("settings");
 
-    assertThatThrownBy(
-            () -> OpenCliInstance.create(settings, null, mock(PluginHttpClient.class), context))
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("mapper");
-
-    assertThatThrownBy(
-            () ->
-                OpenCliInstance.create(
-                    settings, JsonMapper.builder().build(), mock(PluginHttpClient.class), null))
+    assertThatThrownBy(() -> OpenCliInstance.create(settings, mock(PluginHttpClient.class), null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("context");
   }
