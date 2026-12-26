@@ -2,9 +2,9 @@
  * 第一方内置工具定义与目录工厂。
  *
  * <p>本包提供内置工具目录工厂 {@link fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog}
- * 与内置工具实现，集中产出系统内置的 13 个统一工具（5 个文件工具、1 个 {@code shell}、3 个 LSP 工具、可选择的工具 {@code task}、人工输入工具 {@code
+ * 与内置工具实现，集中产出系统内置的 10 个统一工具（5 个文件工具、1 个 {@code shell}、可选择的工具 {@code task}、人工输入工具 {@code
  * ask_user}，以及内部工具 {@code job_list} 与 {@code job_cancel}）。其中 {@code read} 声明 ROUTED 环境关系，{@code
- * write}、{@code edit}、{@code grep}、{@code find}、{@code shell} 与 3 个 LSP 工具声明 REQUIRED 环境关系，{@code
+ * write}、{@code edit}、{@code grep}、{@code find} 与 {@code shell} 声明 REQUIRED 环境关系，{@code
  * ask_user}、{@code job_list} 与 {@code job_cancel} 声明 NONE。
  *
  * <p>不直接实现底层 Environment transport 或 Daemon 进程通信，不管理 durable 事务与持久化调度；{@code ask_user}

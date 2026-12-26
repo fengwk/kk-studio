@@ -62,17 +62,7 @@ class ToolArgumentCanonicalizerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "read",
-        "write",
-        "edit",
-        "grep",
-        "find",
-        "lsp_goto_definition",
-        "lsp_workspace_symbols",
-        "lsp_java_decompile"
-      })
+  @ValueSource(strings = {"read", "write", "edit", "grep", "find"})
   void resolvesEveryToolWithoutChangingHistoryAndIsIdempotent(String name) {
     ToolCall raw =
         new ToolCall(
@@ -335,21 +325,12 @@ class ToolArgumentCanonicalizerTest {
   }
 
   @Test
-  void preservesUrisAndCanonicalizesNamedBuiltinPaths() {
+  void preservesResourceUrisAndCanonicalizesLocalReadPaths() {
     assertEquals(
         "resource://files/id",
         JsonValues.readTree(
                 canonicalize("read", "{\"path\":\"resource://files/id\"}").argumentsJson())
             .path("path")
-            .asText());
-    assertEquals(
-        "jdt://contents/id",
-        JsonValues.readTree(
-                canonicalize(
-                        "lsp_java_decompile",
-                        "{\"path\":\"a.java\",\"target\":\"jdt://contents/id\"}")
-                    .argumentsJson())
-            .path("target")
             .asText());
     ToolCall relative = new ToolCall("call", "read", "{\"path\":\"relative\"}");
     assertEquals(

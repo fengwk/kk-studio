@@ -15,7 +15,7 @@ package fun.fengwk.kkstudio.harness.tool;
  * </table>
  *
  * <p>{@code read} 声明 {@link #ROUTED}，按 {@code path} 在平台资源读取与绑定环境间分流；{@link #REQUIRED} 用于 {@code
- * write}、{@code edit}、{@code grep}、{@code find}、{@code bash} 与 LSP 这类只能在环境上执行的工具。
+ * write}、{@code edit}、{@code grep}、{@code find}、{@code shell} 这类只能在环境上执行的工具。
  */
 public enum EnvironmentSupport {
   /** 始终在 Platform 执行，永不接收 Environment。 */

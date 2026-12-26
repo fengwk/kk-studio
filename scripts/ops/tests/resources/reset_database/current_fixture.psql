@@ -33,7 +33,7 @@ insert into agent (id, owner_user_id, name, description, driver, default_model_i
     ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001',
      'bound-agent', 'probe agent description', 'builtin', '00000000-0000-0000-0000-000000000003',
      'probe system prompt', null, 'probe-variant',
-     array['read', 'lsp_goto_definition'], false, null,
+     array['read', 'shell'], false, null,
      '2024-01-07 00:00:00.005+00', '2024-01-08 00:00:00.006+00', 4),
     ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001',
      'unbound-agent', null, 'local', null, null, '00000000-0000-0000-0000-000000000006',
