@@ -7,7 +7,7 @@
 ## 卡片模型与直接删除流程
 
 - **所有者与不可变名称**：每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改，UUID 作为连接路由、任务亲和性与宿主机卡片目录的稳定标识；部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
-- **在线保护与自动软删降级**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先校验版本和在线状态。离线环境存在 `durable_work.required_environment_id` 引用时直接软删除；该引用因模块依赖方向不设外键，由应用查询。不存在 Work 引用时按下图尝试物理删除：
+- **删除前先断开连接**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先锁定所有者名下的卡片并校验版本，再检查在线状态。`CONNECTING` 和 `READY` 在租约期内都阻止删除，成功删除返回 204。离线环境存在 `durable_work.required_environment_id` 引用时直接软删除；该引用因模块依赖方向不设外键，由应用查询。不存在 Work 引用时按下图尝试物理删除：
 
 ```mermaid
 ---
@@ -26,15 +26,29 @@ flowchart TD
 
 ## 在线路由租约、账号停用与宿主配置
 
-环境卡片的备注与完整 Daemon 配置分别存储在 `description`、`config`。连接记录的 `last_seen_at` 表示连接活跃时间，与配置或运维事件更新的 `updated_at` 分开维护；释放连接时活跃时间按租约边界截断，不等同于元数据更新时间。
+**卡片所有者是用户，连接持有者是 Server 节点。** `environment_connection` 每个环境最多一行，`cluster_node_id` 标识持有节点。该行还记录 Daemon 实例 ID、Noise 公钥、版本与宿主信息。以下三个值分别防止不同的并发冲突：
 
-- **定位节点。** `environment_connection` 以 `environment_id` 为主键。`cluster_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。连接断开时，持有节点通过围栏校验后立即释放路由租约，其他节点可立即重新准入；不保留重连宽限租约。最近接受的 READY 宿主信息仍保留。路由由 `environment.registry.EnvironmentOwnerRoutes` 解析：在同一条 SQL 快照中读取 `environment_connection`、左连 `cluster_node`，并用 `EnvironmentRouteOwnerSql.eligible` 校验归属账号启用状态与授权代次；READY 与 runtime（CONNECTING/READY）共用同一模板。
-- **避免旧连接覆盖新连接。** 就绪、心跳和断开都核对 `(environment_id, cluster_node_id, lease_token)`。普通心跳只续租，状态或配置错误变化时才发 `environment_changed`。租约自然到期没有写入通知，读取路由时仍须检查有效期。
-- **账号停用可逆断开**：停用提交后，路由读取、续租和准入按数据库中的账号状态判定，停用不改写连接行，也不删除注册凭据或绑定。停用期间使用有效凭据重连返回 `RetryLater`。
-  准入时在账号共享锁下记录归属账号的 `authorization_epoch`。停用会改变该值，即使同一毫秒内恢复，旧租约也会失效。Daemon 可凭原注册凭据获取新租约，无需重装。
-  提交后广播通知提示各节点复核并立即关闭无效连接；通知丢失时，订阅恢复对账和心跳仍会关闭旧连接。
+| 标识 | 何时检查 |
+| --- | --- |
+| 路由代次 `route_generation` | [连接准入](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentLeaseAdmission.java)时，预期代次必须匹配现有行；无记录时预期值须为空。成功后生成新代次，迟到的准入不能覆盖它。 |
+| 租约令牌 `lease_token` | 每次准入重新生成。就绪、心跳和断开都核对环境 ID、节点 ID 和令牌，旧连接不能续租或释放新连接。 |
+| 账号授权代次 `owner_authorization_epoch` | 准入时在所有者账号共享锁下记录账号的 `authorization_epoch`。路由与续租要求账号启用且两值相等。 |
+
+**连接与重连。** 卡片不存在、已删除或注册凭据无效时拒绝准入（`Rejected`）。凭据有效但所有者停用时返回 `RetryLater`。账号启用后，预期路由代次不匹配会被拒绝；匹配但原租约仍有效且账号代次未变时返回 `RetryLater`。准入成功先进入 `CONNECTING`，就绪后转为 `READY`。
+
+正常断开立即释放租约，不留重连宽限期，保留最近一次就绪的宿主信息。若节点失联未释放，单凭节点租约到期不能抢占仍有效的连接。账号停用则会改变账号代次，即使同一毫秒内恢复，原连接也不能继续使用。停用不删除绑定或注册凭据，恢复后 Daemon 可用原凭据重新准入，无需等旧租约到期。各节点收到通知后复核并关闭失效连接；通知丢失时由重新订阅和心跳复核。
+
+**请求发往哪里。** [环境路由查询](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentOwnerRoutes.java)在同一条 SQL 中读取连接并左连节点。卡片必须未删除，账号检查通过，连接的 `lease_until` 必须晚于数据库语句开始时间。执行、IDE 和升级要求 `READY`，只有查询运行快照也接受 `CONNECTING`。
+
+- 本机连接无需节点注册记录。转发到其他节点还要求已配置跨节点路由、目标节点租约有效且内部地址可用。查询运行态或启动升级找不到路由时返回 `503 ENVIRONMENT_UNAVAILABLE`，跨节点调用限时 5 秒。
+- 普通心跳续租并更新 `last_seen_at` 和 `updated_at`，不发 `environment_changed`。状态或配置错误变化会触发通知，租约自然到期则不会。释放时活跃时间按租约边界截断，不能用记录更新时间判断在线状态。
+
+### 配置与跨节点调用
+
+卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly` 限制数据通道只走中继。
+
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP、LSP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
-- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。准备好的宿主请求先按准备好的 Daemon 实例定位固定 READY 连接行，再经 `ClusterNodeRegistry.liveInternalOrigin` 取 owner 地址；它不合并为按环境查询当前 owner 路由。所有远程等待都在数据库事务外完成，避免占住连接池。
+- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。已完成准备的请求固定到当时的 Daemon 实例，先查该实例的 `READY` 连接，再查持有节点的有效内部地址，不能改发到刚接管环境的新实例。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
 ## 主机软件与平台技能
@@ -43,20 +57,32 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 
 | 请求 | 内容 |
 | --- | --- |
+| `GET /events` | 返回最近至多 200 条连接事件，没有连接记录时返回空列表。 |
+| `GET /runtime` | 连接尚在准备时也可请求运行快照；本次连接还没有快照时返回不可用，不沿用上次结果。 |
 | `GET /local-runtimes` | 查询安装状态、版本、支持状态与原生角色能力，不安装或升级软件。 |
 | `POST /local-runtimes/{runtime}/inventory` | 指定绝对 `cwd` 和 `kind`（`models`、`skills`、`commands`、`tools` 或 `mcpServers`）。显式发起，可能加载原生插件。结果区分 `ok`、`unsupported`、`unavailable`，`partial` 标识不完整；最多 256 项，不下发原生配置或凭据。 |
 | `GET /installed-skills` | 只读查看当前安装清单，每项含 `id`、`name` 和 `sha256`。 |
 | `POST /sync-skills` | 无请求体。更新已安装且仍允许的技能，删除其余安装项，返回实际清单。 |
 
-环境所有者才能管理该环境的技能副本。每轮有宿主的消息在读取 Agent 上下文前同步选中的技能；手动同步和仓库更新只刷新已安装项，不预装。上线、取消勾选、删除和共享关系变更会触发清理，只对在线（READY）的环境执行。通知可能丢失，每次同步都从数据库重新计算保留名单。保留名单由两部分组成：环境所有者，以及共享该环境的未归档空间成员，各自未删除 Agent 勾选的技能；环境所有者所在的未归档空间里，被共享的未删除 Agent 及其可委派子 Agent（传递闭包）勾选的技能，不包括这些 Agent 所有者的其他技能。停用账号的技能不保留。
+环境所有者才能管理该环境的技能副本。每轮有宿主的消息在读取 Agent 上下文前同步选中的技能；手动同步和仓库更新只刷新已安装项，不预装。上线、取消勾选、删除和共享关系变更会触发清理，只对在线（READY）的环境执行。通知可能丢失，每次同步都从数据库重新计算保留名单。共享 Agent 不会让该 Agent 所有者的其他技能自动获得保留资格。精确范围和同步失败处理见[技能库与同步](l3-harness-platform-spec.md#技能库与同步)。
 
 ## 一次性绑定码、安装卸载脚本与在线升级
 
-- **30 分钟一次性绑定码**：所有者签发绑定码（数据库仅存 SHA-256 摘要，每卡最多一个待兑换码）；安装器通过标准输入交给 `kk-cli daemon bind`，兑换接口 `POST /api/daemon/bind` 原子写入新注册令牌摘要并清码。
+1. 所有者调用 `POST /api/platform/environments/{id}/bind-codes`，正文提交 `expectedVersion`。签发不增加卡片版本，新码替换旧码，按数据库时间有效 30 分钟。数据库只存 SHA-256 摘要。
+2. 安装器通过标准输入把绑定码交给 `kk-cli daemon bind`。`POST /api/daemon/bind` 不使用浏览器登录态，请求体最多 4096 字节，JSON 只含字符串 `environmentId` 和 `bindCode`。
+3. Server 先锁定启用的所有者账号，再锁卡片并检查有效期。输入无效、卡片不可用、账号停用、绑定码错误或过期均返回 401。成功时原子清码、替换注册令牌摘要并将版本加一，返回环境 ID、名称、Daemon 注册令牌和 Server 公钥。签发与兑换响应均禁止缓存。
+
 - **免登录脚本端点**：
   - 安装脚本（`GET /api/platform/environments/{id}/install-script?os=`）：仅在 HTTPS 或回环 HTTP 下生成下载官方安装器的命令（绑定码通过 `KK_STUDIO_BIND_CODE` 环境变量传递，不进入 URL 或脚本正文）；非回环 HTTP 返回含错误退出提示的拒装脚本（`200 OK`）。
   - 卸载脚本（`GET /api/platform/environments/{id}/uninstall-script?os=&deleteCardData=`）：按需附加删除本机卡片目录开关，在统一外层操作锁 `~/.kk-studio/environments/install.lock` 保护下干净停服并移除目录。
-- **受管在线升级**：`POST /api/platform/environments/{id}/update-daemon` 下发与当前 Server 版本一致的官方 GitHub Release。下发前确认目标平台的归档、校验文件、平台元数据与许可证文件齐全；安装器校验归档的 SHA-256，在完成 **120 秒**就绪检查与 **60 秒**稳定在线验证后才提交，失败自动回滚。
+
+### 受管在线升级
+
+所有者调用 `POST /api/platform/environments/{id}/update-daemon`，不能指定版本或下载地址。Server 根据宿主平台选择与自身版本一致的官方 GitHub Release，确认归档、校验文件、平台元数据与许可证文件齐全。
+
+- 已是目标版本返回 `CURRENT`，同一目标正在更新返回 `IN_PROGRESS`，均不重复下发。
+- 没有可用发布、其他版本正在更新、有在途调用或仍有 Work 依赖该环境时拒绝启动。
+- `SENT_UNCONFIRMED` 只表示已发出命令，不代表升级成功。Server 不创建任务行，后续通过运行快照查看进度。安装器校验归档的 SHA-256，在完成 **120 秒**就绪检查与 **60 秒**稳定在线验证后才提交，失败自动回滚。
 
 ## `platform-daemon-server` 协议核心边界
 

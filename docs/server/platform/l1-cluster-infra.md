@@ -7,22 +7,26 @@
 ## 集群节点租约与心跳回收
 
 - **按配置开启集群模式**：节点启动时，仅当同时配置了 `kk-studio.cluster.internal-url` 与 `kk-studio.cluster.secret` 时才向 `cluster_node` 注册本机内部地址；缺省保持单节点模式，绝不从 HTTP `Host` 头猜测节点地址。
-- **心跳续租与定期回收**：每次心跳（默认 **15 秒**）先续约 `cluster_node` 租约（默认 **45 秒**，若行丢失立即补偿注册），再经 L1 钩子续约本机实时订阅。两者均成功后按 **60 秒**间隔在独立短事务中清理过期订阅与离线节点。
+- **注册与续租**：启用跨节点路由时，`heartbeat-interval`（默认 15 秒）至少为 1 毫秒且必须短于 `node-lease`（默认 45 秒）。首次注册失败会记录警告，下一次心跳重试。每次心跳先续约本机节点，记录不存在则重新注册；成功后再续约本机实时订阅。
+- **过期与回收**：租约到期即不能作为远端路由，删除记录则要等到过期时间超过一个 `node-lease`。两项续租都成功后，节点在独立短事务内先清理过期订阅，再回收离线节点。首次成功心跳即可清理，此后两次尝试至少间隔 60 秒。每批最多删除 128 个节点，跳过已锁定的行。
 - **停机先后顺序**：集群生命周期相位为 `Integer.MAX_VALUE - 2`（低于执行内核排空相位 `Integer.MAX_VALUE - 1`），保证启动时先注册节点、停机时先排空执行再释放订阅与注销节点。
 
-`cluster_node.id` 是节点实例身份，环境连接与实时订阅用 `cluster_node_id` 引用并在读取时连接节点租约校验。节点每次注册或心跳同时维护 `updated_at`，不单独保存重复的心跳时间；有效性仍按 `lease_until` 判断。离线节点回收只依据 `cluster_node` 自身租约，不锁定或检查 `environment_connection`；连接行保留，节点按同一 ID 重新登记后，未过期连接立即恢复路由与实时订阅。
+**节点租约和环境连接租约分开判断。** `cluster_node.id` 标识节点实例，环境连接和实时订阅通过 `cluster_node_id` 引用它。注册与心跳更新 `updated_at`，但节点是否有效取决于 `lease_until` 是否晚于数据库语句开始时间。
 
-L1 `cluster` 只维护节点自身事实：注册、心跳、注销、回收与 `ClusterNodeRegistry.liveInternalOrigin`。Environment owner 路由由 L2 环境域解析，在同一条 SQL 中读取 `environment_connection` 并左连 `cluster_node`，不把环境连接表访问放进 L1。
+L1 提供有效节点的内部地址，回收节点时不锁定或删除 `environment_connection`。L2 环境域在一条 SQL 中读取连接并左连节点。本机连接不要求节点注册；远端节点以同一 ID 重新注册后，仍满足连接租约和账号要求的环境才可重新路由。
 
 ## 跨节点内部认证与有界 RPC
 
-多节点之间直接通过受认证的复用连接通信，采用双层防护：**TLS 保护机密性与服务端身份，HMAC-SHA256 保护调用方身份与防重放**：
+多节点之间直接通过受认证的复用连接通信，采用双层防护：**TLS 保护机密性与服务端身份，HMAC-SHA256 验证请求来自共享密钥持有者并防止重放**：
 
 | 机制 | 精确约束 |
 | --- | --- |
-| **强制 HTTPS 直连** | `kk-studio.cluster.internal-url` 仅接受 `https://`（非 `https` 直接拒绝启动）；专用直连客户端不继承 JVM 或后端代理，通过 `kk-studio.cluster.ssl-bundle` 独立配置信任证书 |
+| **强制 HTTPS 直连** | `kk-studio.cluster.internal-url` 必须是 HTTPS 源地址，只允许主机、可选端口和可选尾斜线，不得含用户信息、其他路径、查询串或片段，否则启动失败。直连客户端不继承 JVM 或后端代理，`kk-studio.cluster.ssl-bundle` 留空时使用 JVM 默认信任 |
 | **HMAC 防重放** | 对请求方法、路径（含查询串）、目标节点、时间戳与 nonce 做 HMAC-SHA256 签名，校验时间戳偏差（默认 **30 秒**）并拒绝时间窗内的重复 nonce |
-| **有界节点 RPC（`NodeRpc`）** | 在节点间 Mux 连接上提供强类型、限长、有界超时的过程调用传输；受管环境域实现环境查询、宿主准备、运行态与更新路由及 Daemon Grant 同步/吊销处理器，L3 实现授权与 P2P 信令处理，另支撑 IDE 控制命令及超大实时载荷回拉 |
+| **连接复用** | [节点间 Mux](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/NodeMuxConnections.java) 的握手路径含来源节点 ID 和发布版本，因而也受签名保护。两端必须为不同节点且版本一致。连接握手限时 5 秒，空闲 60 秒后关闭 |
+| **节点 RPC** | [NodeRpc](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/NodeRpc.java) 按过程限制请求和响应字节数。调用方指定总超时，接收方另行限时，默认 35 秒，可按过程覆盖 |
+
+节点认证不能代替用户授权，具体业务模块负责检查权限。环境域处理宿主准备、运行态查询、升级和 Daemon 授权同步与吊销。L3 处理授权与 P2P 信令。IDE 控制命令和超大实时消息回拉也使用这条通道。
 
 ## 领域事件与提交后清理顺序
 
@@ -36,9 +40,12 @@ L1 `cluster` 只维护节点自身事实：注册、心跳、注销、回收与 
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
 | `ScopeAccessChanged` | ChatSpace | `scopeId`、可空的 `removedMemberId` 和 `assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
 
-领域事件在源事务内发布。提交后（`AFTER_COMMIT`），发布节点按 `@Order` 将匹配的处理放入本机队列，不等待处理完成。未在事务内发布的事件直接入队。专用线程按入队顺序逐项执行，各模块使用独立的短事务，同一线程不同时持有多个连接。并发提交之间以实际入队顺序为准；同一事件的模块撤权顺序见 [Harness 平台规格](l3-harness-platform-spec.md#网关实时流与授权参数)。
+领域事件通常在源事务内发布，提交后（`AFTER_COMMIT`）才调用匹配的监听器。没有事务时直接调用。`@Order` 决定监听器的调用顺序，不保证所有后台任务依次完成：
 
-队列最多等待 256 项。处理失败或队列已满、关闭导致拒绝时，节点记录日志，不回滚源事务、不阻止后续处理、不重放。专用线程的生命周期先于撤权事件发布组件启动，晚于这些组件停止。节点关闭时最多等待 5 秒处理队列中的任务；超时后记录并丢弃尚未开始的任务，并请求中断正在运行的任务。
+- 技能刷新监听器先在回调中找出受影响的环境，再交给独立的两个工作线程，最多排队 256 项。慢速上传不会阻塞执行撤权。
+- ChatSpace 和 Harness 把后续处理提交到同一个单线程队列，按实际入队顺序逐项执行，各自使用独立短事务。发布方不等待任务结束。具体顺序和失权判定见[执行资格与授权代次](l3-harness-platform-spec.md#执行资格与授权代次)。
+
+单线程队列最多等待 256 项。处理失败或队列已满、关闭导致拒绝时，节点记录日志，不回滚源事务、不阻止后续处理、不重放。专用线程的生命周期先于撤权事件发布组件启动，晚于这些组件停止。节点关闭时最多等待 5 秒处理队列中的任务；超时后记录并丢弃尚未开始的任务，并请求中断正在运行的任务。
 
 ## 双通道通知总线（`notification`）
 

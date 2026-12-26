@@ -1,6 +1,6 @@
 # L3 Harness 平台适配规格
 
-本篇定义 Platform L3 层的持久化表清单、锁阶梯与 `WorkTargetType` 排序、网关与实时流硬限额、事件停止顺序以及 `/api/harness` HTTP 接口表。
+实现或排查 `/api/harness` 请求时，用本规格核对请求字段、执行权限与失败条件。后台执行还须遵守下列事务锁序、任务分发、技能同步和数据传输限制。
 
 ## 持久化表与锁阶梯
 
@@ -60,15 +60,31 @@
 | **受管文件窗口读** | `TextReadWindow` 单次读取 `resource://files/<uuid>` ≤ **2000 行**且正文 ≤ **51200** 个 UTF-8 字节，自动判定二进制 |
 | **跨节点实时缓冲** | 载荷 UTF-8 > **7900 字节**时暂存产生节点缓冲（单事件 ≤ **2 MiB**、总计 ≤ **64 MiB**、TTL **30 秒**），发紧凑 `REFERENCE` 经 `NodeRpc` 回拉，失败退化为 `RESYNC`。每个接收节点最多同时处理 **32** 个对话分支的回拉，另可排队 **1024** 个分支；队列满时拒绝新分支的回拉（`RESOLVER_REJECTED`），仅对该分支触发 `RESYNC`。 |
 | **Relay / P2P 授权** | Connection grant 与 `file` / `exec` / `ide-data` stream grant 租期 **10 分钟**，每 **60 秒**续期 |
-| **事件撤权顺序** | 源事务提交后，Harness 撤权处理以 **`@Order(40)`** 入本机队列，由专用线程调用 Harness 自身的短事务，以 `ACCESS_REVOKED` 停止失权运行 |
-| **执行资格复核** | 启用 `workers-enabled` 的 Server 在一次复核结束 1 秒后取下一页，每页至多 32 个执行根，按根 ID 轮转。候选来自待执行 Work、未应用输入、活跃模型调用、未结束 Local 回合、未结算工具或 Join、未确认退出及已放弃的远端执行。单个只读快照批量读取当前回合、未退出执行各自的回合身份及相关账号、资产、成员、共享与委派关系。通知与定期复核按同一规则从 Thread 头部定位正在执行、等待继续或已排队的回合；未退出执行使用登记时的回合身份。定期复核不遍历历史回合，不锁定正常执行根 |
+
+受管资源读取在同一个短只读事务中先校验会话持有关系，再查询 Blob 元数据并确认其为 `ACTIVE`。文本分支在该事务结束后读取 S3 对象流，临时引用的增加与释放各用独立短事务。媒体分支只返回引用，不读取对象内容。
+
+### 执行资格与授权代次
+
+授权代次是数据库序列 `studio_authorization_epoch` 的值，不是时间戳、分支版本或进程 ID。按[执行授权检查](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/ExecutionGrants.java)，逐项比较回合所依赖的授权，不要求当前全局序号等于接纳时的值。
+
+| 对象 | 取值与判定 |
+| --- | --- |
+| **账号代次** | [账号持久化](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/StudioAccountRepository.java)仅在启用转停用时从序列取新值。恢复保留该值，不能恢复停用前的执行资格 |
 | **关系代次** | 成员、共享和委派关系每次新建都从 `studio_authorization_epoch` 取新序号；修改角色、重复共享、更新 Agent 时保留的委派边不改变已有行的序号。撤销直接删除关系，不依赖事件携带序号 |
 | **接纳代次** | 新回合在持有授权锁时读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)` 并冻结为 `authorizationEpoch`，不推进序列。追加和模型继续沿用原代次。新建或恢复为新回合的子任务先在授权锁内按父代次复核上游依赖，再冻结自己的代次 |
 | **跨环境操作** | 在持有环境授权锁时登记操作并记录当前序号，仅用于额外目标与复制来源。发放或续期授权、读取操作结果和批准本地发布时，复核回合及操作各自依赖的代次。撤权后重授不能恢复旧操作；仍有资格的回合可以发起新操作 |
-| **停止条件** | 仅疑似失权的根单独进入停止事务。取得 Harness 树与 Thread 锁后重读回合身份及依赖。成员、非自有的根 Agent 和环境共享、每条委派边必须存在且建立时的授权序号不大于接纳代次，资产未删除且所有者匹配。关系重建不恢复旧资格，归档、角色更新和无关撤权不使执行失权。操作者、Agent 所有者或放置环境所有者的账号缺失、停用，或其账号代次严格大于回合冻结值时，以 `ACCESS_REVOKED` 停止该回合。仅跨环境操作的目标或文件来源环境失权时，标记该执行代次，不关闭仍有资格的回合 |
-| **账号恢复** | 账号恢复不重新授权旧执行，账号代次更新由[账号持久化](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/StudioAccountRepository.java)负责；复核不等待真实退出，停止事务提交后沿用现有取消信号 |
 
-受管资源读取在同一个短只读事务中先校验会话持有关系，再查询 Blob 元数据并确认其为 `ACTIVE`。文本分支在该事务结束后读取 S3 对象流，临时引用的增加与释放各用独立短事务。媒体分支只返回引用，不读取对象内容。
+**停止条件。** 定期复核只对疑似失权的执行根开启停止事务。取得执行树与分支锁后重读回合身份及依赖：
+
+- 操作者、Agent 所有者和执行环境所有者的账号必须存在且启用，账号代次不得大于接纳代次。
+- 资产必须未删除且所有者匹配。成员关系、非自有根 Agent 和非自有环境的共享关系、每条委派关系都必须存在，建立时的授权序号不得大于接纳代次。
+- 任一条件不满足即以 `ACCESS_REVOKED` 停止该回合。重建关系不恢复旧资格，归档、角色更新和无关撤权不使执行失权。仅跨环境操作的额外目标或文件来源失权时，只标记该执行代次，不关闭仍有资格的回合。
+
+**复核时机与范围**
+
+1. 源事务提交后，匹配的监听器按技能刷新（`@Order(10)`）、ChatSpace（`20`）、Harness（`40`）的顺序分别安排本机任务，技能刷新独立执行。Harness 在独立短事务中处理撤权，提交后发出取消信号，不等待真实退出。
+2. `kk-studio.harness.runtime.workers-enabled=true` 时，Server 启动定期复核，首次延迟 1 秒，每轮结束 1 秒后取下一页，按根 ID 轮转，每页至多 32 个执行根。候选来自 `THREAD` 任务、未应用输入、活跃模型调用、未结束 Local 回合、未结算工具、后台任务或 Join，以及未标记失权的 `UNCONFIRMED` 执行和 `ABANDONED` 远端执行。
+3. 每页在一个 `REPEATABLE_READ` 只读事务内批量核对身份与授权，不锁定正常执行根。事件与定期复核都从分支头定位正在执行、等待继续或已排队的回合，不遍历历史回合。尚未退出的执行按登记时关联的 `TURN_START` 核对，不能用分支当前回合替代。
 
 ### 流级授权复核
 
@@ -79,25 +95,45 @@
 
 ## `/api/harness` HTTP 端点
 
-完整 DTO 契约以 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts) 为唯一来源：
+请求校验见[请求转换器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessRuntimeRequestMapper.java)，客户端字段类型见生成的 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)。
 
 | 分类 | 端点（前缀 `/api/harness`） | 用途 |
 | --- | --- | --- |
-| **回合与视图** | `POST /threads/{threadId}/turns`、`GET /threads/{threadId}`、`GET /threads/{threadId}/tree`、`GET /threads/{threadId}/local-models`、`GET /actor-threads` | 提交回合（必带 `Idempotency-Key`）、读线程快照（`afterEntryId`）与执行树、查 Local 模型、列活跃线程 |
+| **回合与视图** | `POST /threads/{threadId}/turns`、`GET /threads/{threadId}`、`GET /threads/{threadId}/tree`、`GET /threads/{threadId}/local-models`、`GET /actor-threads` | 提交回合（必带 `Idempotency-Key`）、读线程快照（`afterEntryId`）与执行树、查 Local 模型、列当前用户最近执行根 |
 | **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/{jobId}/cancel`、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
 | **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`POST /threads/{threadId}/local-turns/{runId}/question` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、提交 Local 原生问题 |
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
 | **Builtin 调试** | `GET /builtin/threads/{threadId}/request-summary`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 读取请求摘要与历史输出前的请求摘要（不含提示词、工具定义或冻结请求正文），主动触发检查点追帧 |
 
+### 回合接纳与控制权限
+
+操作者取自登录身份。能读快照不代表能控制执行。进入 Harness 锁序前，[使用权检查](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/SpaceAccess.java)先锁操作者与资产所有者账号，再按空间 ID 锁成员关系，按类型和 ID 锁资产，按父、子 Agent ID 锁委派关系，最后锁非自有资产的共享关系。平台随后锁定会话所在空间、环境和工作目录的对应记录。
+
+使用权检查发现账号停用、缺少成员资格、资产已删除、缺少必要的共享或委派关系时返回 404。目标空间归档返回 409 `SPACE_ARCHIVED`（停止例外）；发现资产所有者在加锁前后变化返回 409 `ASSET_OWNER_CHANGED`。
+
+| 请求 | 必填条件与结果 |
+| --- | --- |
+| 新回合 | `Idempotency-Key` 为 UUID，正文含 `contents`、`expectedHeadEntryId`、`agentId`，可带 `modelOverride`。分支头不符报 `TURN_HEAD_CHANGED`。合法重试返回原接纳回执，改用同一键提交不同请求报 `IDEMPOTENCY_KEY_REUSED` |
+| 追加消息 | 同样要求幂等键。正文只传 `turnId` 与 `contents`，不得混入新回合字段。已接纳的追加可在重新授权检查通过后重放回执；否则目标不活跃报 `TURN_TARGET_INACTIVE` |
+| 手动压缩 | 只对执行根开放。空闲时传 `expectedHeadEntryId`，按新执行授权；活跃时传 `turnId`，按原回合授权。两字段必须且只能提供一个，接纳返回 202 |
+| 切换免审批 | 不带 `turnId` 时检查分支所在空间和环境使用权；带 `turnId` 时检查原回合授权 |
+| 停止 | 提交 `turnId`、`stopRequestId`、非负 `expectedVersion`。首次停止按分支版本比较，冲突原因 `STALE_VERSION`。同一停止请求先核对目标回合并重放已有回执，不再比较当前版本。成功返回 202 |
+| 取消单个后台任务 | 路径指定 `jobId`，正文指定 `turnId`。先检查分支可见性，再由内核核对任务与操作者，成功返回 204 |
+| 放弃退出确认 | 路径指定 `executionId`，正文传非负 `expectedVersion`。可指向子任务，按该执行原身份授权。首次放弃要求分支已停止且版本匹配；已放弃或已确认退出可重复提交 |
+
+[原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若原代次已失效，或空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
+
+**停止例外：** 仍检查发起人、当前使用权和原身份对应的资产与位置，但允许空间已归档，不做原代次失效检查。这个例外不允许追加消息或恢复执行。
+
 ### 快照、执行树与待办投影
 
-Thread 快照的 durable 版本游标只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
+分支快照的持久化版本只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
 
 `GET /api/harness/interactions` 返回 `{items, nextCursor, freshnessAt}`，不返回总数。`items` 按 `(createdAt, id)` 升序，`limit` 默认 **50**、范围 **1..100**；每个来源从请求游标之后读取，收集到 `limit + 1` 条可见项即停止读取该来源。`nextCursor` 非空表示读取时还有下一页，原样回传后继续翻页。
 
 ### 当前用户最近执行事实
 
-`GET /api/harness/actor-threads` 按当前登录 actor 返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 是会话标题；非主分支再加上分支名，供活动列表和浏览器通知识别是哪个会话。`status` 保持现有 RUNNING / COMPLETED / FAILED 投影。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该 actor 自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
+`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 是会话标题；非主分支再加上分支名，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`COMPLETED` 或 `FAILED`。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该用户自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
 
 `lastExecution` 包含 `turnId`（TURN_START 的 identity.turnId）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭步骤；不采用其他成员或继承历史的结果。未关闭步骤不替换已关闭事实，同一 turnId 的后续步骤可以产生新的 endEntryId。失败原因不下发，避免把敏感错误内容带入系统通知。
 
@@ -109,9 +145,16 @@ Thread 快照的 durable 版本游标只在 `thread.version` 返回，它表示 
 
 `SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
 
-快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。HTTP 分支设置（线程快照 `branchSettings`、执行树节点与 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`；历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息、压缩结果与失败尝试记录的模型选择按记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`），不返回所有者与模型 UUID 组合的内部身份。线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
+快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。
 
-HTTP 快照与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结配置所有者时为 `null`；历史请求预览返回记录时间、模型名、非空基础 Entry 与同一 `messages` 结构，不返回提示词、工具清单、子 Agent 配置或冻结请求正文。
+- **分支选择。** HTTP 分支设置（线程快照 `branchSettings`、执行树节点与 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
+- **当前配置。** 线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`。
+- **历史记录。** 历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息、压缩结果与失败尝试记录的模型选择按记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`），不返回所有者与模型 UUID 组合的内部身份。
+- **上下文与压缩。** 线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。
+
+HTTP 快照与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响。
+
+模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结配置所有者时为 `null`；历史请求预览返回记录时间、模型名、非空基础 Entry 与同一 `messages` 结构，不返回提示词、工具清单、子 Agent 配置或冻结请求正文。
 
 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结回合身份核对所有者，无权或无法确定所有者返回 403：
 
