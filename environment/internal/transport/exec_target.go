@@ -41,7 +41,7 @@ type ExecTarget struct {
 	lease, hardLimit  time.Duration
 	mu                sync.Mutex
 	receipts          map[execKey]execReceipt
-	admitted          map[execKey]struct{}
+	admitted          map[execKey]int
 	history           map[string]struct{}
 	historyOrder      []string
 	historyNext       int
@@ -51,7 +51,7 @@ type ExecTarget struct {
 func NewExecTarget(processes native.Supervisor) *ExecTarget {
 	return &ExecTarget{
 		processes: processes, lease: execLease, hardLimit: execHardLimit,
-		receipts: make(map[execKey]execReceipt), admitted: make(map[execKey]struct{}), history: make(map[string]struct{}),
+		receipts: make(map[execKey]execReceipt), admitted: make(map[execKey]int), history: make(map[string]struct{}),
 	}
 }
 
@@ -62,12 +62,34 @@ func (t *ExecTarget) ServePeer(ctx context.Context, stream *mux.Stream, referenc
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	t.serve(ctx, stream, reference, params, &grant)
+	var admittedKey *execKey
+	if len(grant.ProtoReflect().GetUnknown()) == 0 && uuid.Canonical(grant.GetExecutionId()) &&
+		uuid.Canonical(grant.GetTurnId()) && uuid.Canonical(reference) {
+		key := execKey{grant.GetExecutionId(), grant.GetTurnId(), reference}
+		admittedKey = &key
+	}
+	reserved := false
+	defer func() {
+		if !reserved && admittedKey != nil {
+			t.releaseAdmitted(*admittedKey)
+		}
+	}()
+	t.serveWithReserveHook(ctx, stream, reference, params, &grant, func() {
+		reserved = true
+	})
 }
 
 func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.ExecStreamGrant) {
+	t.serveWithReserveHook(ctx, stream, reference, params, grant, nil)
+}
+
+func (t *ExecTarget) serveWithReserveHook(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.ExecStreamGrant, onReserve func()) {
 	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()
+	if ctx.Err() != nil {
+		_ = stream.Reset(mux.Cancel)
+		return
+	}
 	open := new(protocol.ExecOpen)
 	if stream.Type() != execStreamType || stream.Priority() != execPriority || len(params) > execMaxOpen ||
 		proto.Unmarshal(params, open) != nil || len(open.ProtoReflect().GetUnknown()) != 0 || open.Request == nil {
@@ -84,8 +106,15 @@ func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, reference st
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
+	if ctx.Err() != nil {
+		_ = stream.Reset(mux.Cancel)
+		return
+	}
 	key := execKey{grant.ExecutionId, grant.TurnId, reference}
 	admitted, existing := t.reserve(key, time.Now())
+	if onReserve != nil {
+		onReserve()
+	}
 	if !admitted {
 		if existing != nil && existing.GetState() != protocol.ExecOutcome_RUNNING {
 			if acceptExecBounded(stream.Context(), stream, time.Now().Add(execWriteLimit)) {
@@ -126,7 +155,7 @@ func validExecStart(start *protocol.ExecStart) bool {
 func (t *ExecTarget) RecordPeerAdmission(reference string, scope []byte) bool {
 	var grant protocol.ExecStreamGrant
 	if proto.Unmarshal(scope, &grant) != nil || len(grant.ProtoReflect().GetUnknown()) != 0 ||
-		!uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) {
+		!uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) || !uuid.Canonical(reference) {
 		return t.markReferenceAdmitted(reference)
 	}
 	return t.markAdmitted(execKey{grant.GetExecutionId(), grant.GetTurnId(), reference})
@@ -153,18 +182,29 @@ func (t *ExecTarget) markAdmitted(key execKey) bool {
 	if _, exists := t.receipts[key]; exists {
 		return true
 	}
-	if _, exists := t.admitted[key]; exists {
+	if count := t.admitted[key]; count > 0 {
+		t.admitted[key] = count + 1
 		return true
 	}
 	if _, previouslySeen := t.history[key.operationID]; previouslySeen || len(t.receipts)+len(t.admitted) >= execCapacity {
 		return false
 	}
-	t.rememberReferenceLocked(key.operationID)
 	if t.admitted == nil {
-		t.admitted = make(map[execKey]struct{})
+		t.admitted = make(map[execKey]int)
 	}
-	t.admitted[key] = struct{}{}
+	t.admitted[key] = 1
 	return true
+}
+
+func (t *ExecTarget) releaseAdmitted(key execKey) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	count := t.admitted[key]
+	if count <= 1 {
+		delete(t.admitted, key)
+		return
+	}
+	t.admitted[key] = count - 1
 }
 
 func (t *ExecTarget) reserve(key execKey, now time.Time) (bool, *protocol.ExecOutcome) {
@@ -181,15 +221,15 @@ func (t *ExecTarget) reserve(key execKey, now time.Time) (bool, *protocol.ExecOu
 		}
 		return false, proto.Clone(receipt.result).(*protocol.ExecOutcome)
 	}
-	_, admitted := t.admitted[key]
-	if admitted {
+	if t.admitted[key] > 0 {
 		delete(t.admitted, key)
-	} else if _, previouslySeen := t.history[key.operationID]; previouslySeen {
+	}
+	if _, previouslySeen := t.history[key.operationID]; previouslySeen {
 		t.mu.Unlock()
 		return false, &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
 	retainUntil := now.Add(t.hardLimit + execCleanupLimit + execRetention)
-	if len(t.receipts) >= execCapacity {
+	if len(t.receipts)+len(t.admitted) >= execCapacity {
 		t.mu.Unlock()
 		return false, nil
 	}
@@ -244,6 +284,9 @@ func (t *ExecTarget) statusOrNotStarted(key execKey, settle bool) *protocol.Exec
 	if !settle || t.historyIncomplete {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
+	if t.admitted[key] > 0 {
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
+	}
 	if _, previouslySeen := t.history[key.operationID]; previouslySeen {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
@@ -252,7 +295,7 @@ func (t *ExecTarget) statusOrNotStarted(key execKey, settle bool) *protocol.Exec
 			delete(t.receipts, existingKey)
 		}
 	}
-	if len(t.receipts) >= execCapacity || !t.rememberReferenceLocked(key.operationID) {
+	if len(t.receipts)+len(t.admitted) >= execCapacity || !t.rememberReferenceLocked(key.operationID) {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
 	outcome := &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}

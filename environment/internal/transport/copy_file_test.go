@@ -265,3 +265,194 @@ func TestPublishLocalCopyCleansUpBeforePublication(t *testing.T) {
 		})
 	}
 }
+
+func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	client, server := p2pTestMuxPair(t, ctx)
+	defer client.Close()
+	defer server.Close()
+
+	manager, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &ControlConnection{temporary: manager}
+	admit := RecordFilePeerAdmission(manager)
+
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "source.bin")
+	content := []byte("dual-path source bytes")
+	digest := sha256.Sum256(content)
+	if err := os.WriteFile(sourcePath, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	readParams, err := proto.Marshal(&protocol.FileOpen{Mode: "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	badModeParams, err := proto.Marshal(&protocol.FileOpen{Mode: "status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	badUploadSize := int64(len(content))
+	validUploadParams, err := proto.Marshal(&protocol.FileOpen{Mode: "upload", Size: &badUploadSize, Sha256: hex.EncodeToString(digest[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Exhaust well past copyOutcomeLimit (4096) with read-mode on dual-path grants,
+	// invalid params, relative write paths, and pre-canceled streams.
+	const iterations = 4096 + 32
+	for i := range iterations {
+		execID, turnID, opID := uuid.New(), uuid.New(), uuid.New()
+		writePath := filepath.Join(dir, "dest-"+opID+".bin")
+		if i%5 == 2 {
+			writePath = "relative/dest.bin"
+		}
+		fileGrant := &protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
+			ExecutionId: execID, TurnId: turnID, ReadPath: sourcePath, WritePath: writePath,
+		}}}
+		scope, err := proto.Marshal(fileGrant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !admit(opID, scope) {
+			t.Fatalf("RecordFilePeerAdmission refused at iteration %d (leaked copy admission slots)", i)
+		}
+		var (
+			params   []byte
+			serveCtx = ctx
+		)
+		switch i % 5 {
+		case 0:
+			// Dual-path grant opened in "read" mode: never enters BeginCopy.
+			params = readParams
+		case 1:
+			params = badModeParams
+		case 2:
+			params = validUploadParams // rejected due to relative WritePath
+		case 3:
+			params = []byte{0xff, 0xff} // invalid FileOpen protobuf
+		case 4:
+			params = validUploadParams
+			canceled, stop := context.WithCancel(ctx)
+			stop()
+			serveCtx = canceled // pre-canceled stream before BeginCopy
+		}
+		out, err := client.OpenStream(ctx, "file", nil, 2)
+		if err != nil {
+			t.Fatalf("OpenStream %d: %v", i, err)
+		}
+		in, err := server.AcceptStream(ctx)
+		if err != nil {
+			t.Fatalf("AcceptStream %d: %v", i, err)
+		}
+		if i%5 == 0 {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				conn.ServeFilePeer(serveCtx, in, opID, 0, params, scope)
+			}()
+			if _, err := out.WaitOpen(ctx); err != nil {
+				t.Fatalf("read WaitOpen %d: %v", i, err)
+			}
+			_ = out.CloseWrite()
+			if _, err := io.ReadAll(out); err != nil {
+				t.Fatalf("read body %d: %v", i, err)
+			}
+			<-done
+		} else {
+			conn.ServeFilePeer(serveCtx, in, opID, 0, params, scope)
+			_, _ = out.WaitOpen(ctx)
+			_ = out.Close()
+		}
+	}
+
+	// Dual-path grant: "read" mode FIRST followed by "upload" mode SECOND with the SAME operationID must succeed!
+	dualExec, dualTurn, dualOp := uuid.New(), uuid.New(), uuid.New()
+	dualDest := filepath.Join(dir, "dual-dest.bin")
+	dualScope, err := proto.Marshal(&protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
+		ExecutionId: dualExec, TurnId: dualTurn, ReadPath: sourcePath, WritePath: dualDest,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !admit(dualOp, dualScope) {
+		t.Fatal("dual-path read admission refused after >4096 early exits")
+	}
+	outR, err := client.OpenStream(ctx, "file", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inR, err := server.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		conn.ServeFilePeer(ctx, inR, dualOp, 0, readParams, dualScope)
+	}()
+	if _, err := outR.WaitOpen(ctx); err != nil {
+		t.Fatalf("dual read WaitOpen: %v", err)
+	}
+	_ = outR.CloseWrite()
+	gotRead, err := io.ReadAll(outR)
+	if err != nil || string(gotRead) != string(content) {
+		t.Fatalf("dual read = %q, %v", gotRead, err)
+	}
+	<-readDone
+
+	// Now upload using the same dual-path grant and operationID.
+	if !admit(dualOp, dualScope) {
+		t.Fatal("dual-path upload admission refused after read mode")
+	}
+	if status, started := manager.BeginCopy(dualExec, dualTurn, dualOp); !started || status != temp.CopyPending {
+		t.Fatalf("dual-path BeginCopy after read = %q, %t; want PENDING, true", status, started)
+	}
+	manager.FinishCopy(dualExec, dualTurn, dualOp, temp.CopyComplete)
+	if got := manager.CopyStatus(dualExec, dualTurn, dualOp); got != temp.CopyComplete {
+		t.Fatalf("dual-path CopyStatus = %q; want COMPLETE", got)
+	}
+	// Unseen operation can still settle NOT_STARTED (history not polluted by read/early rejects).
+	if got := manager.ReconcileCopyAbsent(uuid.New(), uuid.New(), uuid.New()); got != temp.CopyNotStarted {
+		t.Fatalf("unseen ReconcileCopyAbsent = %q; want NOT_STARTED", got)
+	}
+
+	// Concurrent same-key admission: Stream A early-rejects must NOT remove Stream B's pending admission.
+	concExec, concTurn, concOp := uuid.New(), uuid.New(), uuid.New()
+	concScope, err := proto.Marshal(&protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
+		ExecutionId: concExec, TurnId: concTurn, ReadPath: sourcePath, WritePath: filepath.Join(dir, "conc.bin"),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !admit(concOp, concScope) {
+		t.Fatal("concurrent stream A admission refused")
+	}
+	if !admit(concOp, concScope) {
+		t.Fatal("concurrent stream B admission refused")
+	}
+	outA, err := client.OpenStream(ctx, "file", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inA, err := server.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.ServeFilePeer(ctx, inA, concOp, 0, badModeParams, concScope)
+	_, _ = outA.WaitOpen(ctx)
+	_ = outA.Close()
+
+	// Stream B's admission must still protect against premature NOT_STARTED and allow BeginCopy.
+	if got := manager.ReconcileCopyAbsent(concExec, concTurn, concOp); got != temp.CopyUnknown {
+		t.Fatalf("pre-handler ReconcileCopyAbsent for stream B = %q; want UNKNOWN", got)
+	}
+	if status, started := manager.BeginCopy(concExec, concTurn, concOp); !started || status != temp.CopyPending {
+		t.Fatalf("stream B BeginCopy after stream A reject = %q, %t; want PENDING, true", status, started)
+	}
+}

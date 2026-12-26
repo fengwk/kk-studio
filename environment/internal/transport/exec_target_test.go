@@ -502,3 +502,160 @@ func openExecFixture(t *testing.T, ctx context.Context, session *mux.Session, gr
 	}
 	return stream
 }
+
+func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	client, server := p2pTestMuxPair(t, ctx)
+	defer client.Close()
+	defer server.Close()
+
+	target := NewExecTarget(nil)
+	workdir := t.TempDir()
+	otherDir := t.TempDir()
+	validParams, err := proto.Marshal(&protocol.ExecOpen{
+		Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{Workdir: workdir, Argv: []string{"true"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	badWorkdirParams, err := proto.Marshal(&protocol.ExecOpen{
+		Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{Workdir: otherDir, Argv: []string{"true"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Exhaust well past execCapacity (4096) with early rejections and pre-canceled streams.
+	for i := range execCapacity + 32 {
+		grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New(), Workdir: workdir}
+		scope, err := proto.Marshal(grant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opID := uuid.New()
+		if !target.RecordPeerAdmission(opID, scope) {
+			t.Fatalf("RecordPeerAdmission refused at iteration %d (leaked admitted slots=%d)", i, len(target.admitted))
+		}
+		var (
+			streamType = execStreamType
+			priority   = uint8(execPriority)
+			params     = badWorkdirParams
+			serveCtx   = ctx
+		)
+		switch i % 4 {
+		case 0:
+			params = badWorkdirParams // workdir mismatch
+		case 1:
+			params = []byte{0xff, 0xff, 0xff} // invalid ExecOpen protobuf
+		case 2:
+			streamType = "wrong-type" // wrong stream type
+		case 3:
+			params = validParams
+			canceled, stop := context.WithCancel(ctx)
+			stop()
+			serveCtx = canceled // pre-canceled stream before reserve
+		}
+		out, err := client.OpenStream(ctx, streamType, nil, priority)
+		if err != nil {
+			t.Fatalf("OpenStream %d: %v", i, err)
+		}
+		in, err := server.AcceptStream(ctx)
+		if err != nil {
+			t.Fatalf("AcceptStream %d: %v", i, err)
+		}
+		target.ServePeer(serveCtx, in, opID, 0, params, scope)
+		_, _ = out.WaitOpen(ctx)
+		_ = out.Close()
+	}
+
+	target.mu.Lock()
+	leaked := len(target.admitted)
+	target.mu.Unlock()
+	if leaked != 0 {
+		t.Fatalf("leaked exec admitted slots = %d; want 0", leaked)
+	}
+
+	// Fresh operation must still be admitted and reserved after > execCapacity early rejections.
+	freshGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New(), Workdir: workdir}
+	freshScope, err := proto.Marshal(freshGrant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshKey := execKey{freshGrant.ExecutionId, freshGrant.TurnId, uuid.New()}
+	if !target.RecordPeerAdmission(freshKey.operationID, freshScope) {
+		t.Fatal("fresh operation refused after early rejections")
+	}
+	if admitted, _ := target.reserve(freshKey, time.Now()); !admitted {
+		t.Fatal("fresh operation could not reserve after early rejections")
+	}
+	if !target.record(freshKey, &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}) {
+		t.Fatal("failed to record fresh operation outcome")
+	}
+	// Duplicate key replay must still return existing receipt and never re-run.
+	if admitted, existing := target.reserve(freshKey, time.Now()); admitted || existing.GetState() != protocol.ExecOutcome_EXITED {
+		t.Fatalf("duplicate reserve = %v, %v; want false, EXITED", admitted, existing)
+	}
+	// History must not have been polluted into incomplete state by early rejections.
+	unseenKey := execKey{uuid.New(), uuid.New(), uuid.New()}
+	if got := target.statusOrNotStarted(unseenKey, true); got.GetState() != protocol.ExecOutcome_NOT_STARTED {
+		t.Fatalf("unseen settle after early rejections = %v; want NOT_STARTED", got)
+	}
+
+	// Concurrent same-key admission: Stream A early-rejects must NOT delete Stream B's pending admission.
+	sharedGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New(), Workdir: workdir}
+	sharedScope, err := proto.Marshal(sharedGrant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedKey := execKey{sharedGrant.ExecutionId, sharedGrant.TurnId, uuid.New()}
+	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
+		t.Fatal("stream A admission refused")
+	}
+	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
+		t.Fatal("stream B admission refused")
+	}
+	// Pre-handler query while admitted must remain UNKNOWN even with settle=true.
+	if got := target.statusOrNotStarted(sharedKey, true); got.GetState() != protocol.ExecOutcome_UNKNOWN {
+		t.Fatalf("pre-handler settle = %v; want UNKNOWN", got)
+	}
+	outA, err := client.OpenStream(ctx, execStreamType, nil, execPriority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inA, err := server.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.ServePeer(ctx, inA, sharedKey.operationID, 0, badWorkdirParams, sharedScope)
+	_, _ = outA.WaitOpen(ctx)
+	_ = outA.Close()
+
+	// Stream B's admission must still be present (pre-handler still UNKNOWN) and consumable by reserve!
+	if got := target.statusOrNotStarted(sharedKey, true); got.GetState() != protocol.ExecOutcome_UNKNOWN {
+		t.Fatalf("stream B pre-handler settle after stream A reject = %v; want UNKNOWN", got)
+	}
+	if admitted, _ := target.reserve(sharedKey, time.Now()); !admitted {
+		t.Fatal("stream B could not reserve after stream A early reject")
+	}
+
+	// Reverse order: Stream C arrives for same key AFTER reserve, fails early, must NOT touch receipt.
+	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
+		t.Fatal("stream C admission for active key refused")
+	}
+	outC, err := client.OpenStream(ctx, execStreamType, nil, execPriority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inC, err := server.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.ServePeer(ctx, inC, sharedKey.operationID, 0, badWorkdirParams, sharedScope)
+	_, _ = outC.WaitOpen(ctx)
+	_ = outC.Close()
+	if got := target.status(sharedKey); got.GetState() != protocol.ExecOutcome_RUNNING {
+		t.Fatalf("active receipt altered by late rejected stream: %v", got)
+	}
+}
