@@ -212,7 +212,7 @@ usage() {
 Usage: $0 {start|stop|restart|status|logs|tail}
 
 Commands:
-  start    Package backend if stale, start backend, sync credentials for the e2e profile, then start frontend.
+  start    Package backend (reused only with DEV_SKIP_PACKAGE=true and current-revision stamp), start backend, sync e2e credentials, then start frontend.
   stop     Stop managed dev servers and, by default, listeners on dev ports.
   restart  Stop then start.
   status   Print process status and URLs.
@@ -412,8 +412,8 @@ start_all() {
   package_backend "$java_home"
   ensure_frontend_deps
 
-  # Backend 的日志文件按 CWD 解析：前面的步骤可能已经把 CWD 切到 frontend，所以启动
-  # 之前显式回到仓库根目录，日志才落在 $REPO_ROOT/logs。
+  # 前面的步骤可能已把 CWD 切到 frontend；启动前回到仓库根目录，使相对 DEV_WORK_DIR
+  # 与后端进程的相对路径按仓库根解析（日志写入 $BACKEND_LOG）。
   cd "$REPO_ROOT"
   step "Starting backend on $BACKEND_URL"
   read -r -a java_opts <<< "${JAVA_OPTS:-}"

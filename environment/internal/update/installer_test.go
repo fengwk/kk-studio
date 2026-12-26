@@ -210,6 +210,24 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	}
 }
 
+func TestWindowsFallbackLastOperationFailureWritesStderr(t *testing.T) {
+	value := InstallerConfig{EnvironmentID: installerTestEnvironmentID}
+	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, "kk-cli-update")
+	catchIndex := strings.LastIndex(action, "} catch {")
+	if catchIndex < 0 {
+		t.Fatal("Windows fallback write block has no catch")
+	}
+	rest := action[catchIndex:]
+	cleanupIndex := strings.Index(rest, "Unregister-ScheduledTask")
+	if cleanupIndex < 0 {
+		t.Fatal("fallback catch must be followed by scheduled task cleanup")
+	}
+	block := rest[:cleanupIndex]
+	if !strings.Contains(block, "[Console]::Error.WriteLine('update job: could not record the installer failure')") || strings.Contains(block, "catch { }") {
+		t.Fatalf("fallback write failure must be reported to stderr without aborting cleanup: %s", block)
+	}
+}
+
 func installerFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	home := t.TempDir()

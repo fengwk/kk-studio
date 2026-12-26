@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Run two checked Linux/amd64 archives through the local Z0 trusted-bind and installer lifecycle.
+# Install an older Linux/amd64 archive and update it to a newer one via the local Z0 lifecycle.
 set -euo pipefail
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
-Usage: scripts/daemon/smoke-candidate.sh <candidate-1.tar.gz> <candidate-2.tar.gz>
+Usage: scripts/daemon/smoke-candidate.sh <old-candidate.tar.gz> <new-candidate.tar.gz>
 
-Both inputs must be distinct, same-version Linux/amd64 release archives with adjacent .sha256
-files. Archive inspection and A1 execution use temporary containers. The host orchestrates the
-existing Z0 reliability stack
-for trusted HTTPS bind and authenticated READY checks. Install/update use the real installer,
-checked archives, actual kk-cli and a temporary systemctl shim; A1 runs against the installed
-Node and bridge after READY. No host HOME or Docker socket is mounted into tested containers.
+Inputs must be Linux/amd64 release archives of two different versions with adjacent .sha256
+files: the older version is installed first, then updated to the newer version. Archive
+inspection and A1 execution use temporary containers. The host orchestrates the existing Z0
+reliability stack for trusted HTTPS bind and authenticated READY checks. Install/update use the
+real installer, checked archives, actual kk-cli and a temporary systemctl shim; A1 runs against
+the installed Node and bridge after READY. No host HOME or Docker socket is mounted into tested
+containers.
 
 Requires Linux/amd64, local Docker/Compose v2, curl, Node, OpenSSL, JDK 21 keytool, and the Z0
 images z0-distributed-stack-app:local and z0-distributed-stack-daemon:entrypoint. Set JAVA_HOME
@@ -37,8 +38,10 @@ ARCHIVE_B=$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")
 ASSET_A=${ARCHIVE_A##*/}
 ASSET_B=${ARCHIVE_B##*/}
 [[ $ASSET_A =~ ^kk-cli-v([0-9A-Za-z._+-]+)-linux-amd64\.tar\.gz$ ]] || fail "expected kk-cli-v<version>-linux-amd64.tar.gz: $ASSET_A"
-VERSION=${BASH_REMATCH[1]}
-[ "$ASSET_A" = "$ASSET_B" ] || fail 'both same-version candidates must use the exact release asset name'
+VERSION_A=${BASH_REMATCH[1]}
+[[ $ASSET_B =~ ^kk-cli-v([0-9A-Za-z._+-]+)-linux-amd64\.tar\.gz$ ]] || fail "expected kk-cli-v<version>-linux-amd64.tar.gz: $ASSET_B"
+VERSION_B=${BASH_REMATCH[1]}
+[ "$VERSION_A" != "$VERSION_B" ] || fail 'the two candidates must have different versions (older first, newer second)'
 [ -s "$ARCHIVE_A" ] && [ -s "$ARCHIVE_B" ] || fail 'a candidate archive is missing or empty'
 [ -s "$ARCHIVE_A.sha256" ] && [ -s "$ARCHIVE_B.sha256" ] || fail 'an adjacent candidate SHA256 file is missing'
 
@@ -98,8 +101,9 @@ validation=$(docker run --rm --network none --tmpfs /tmp:rw,exec,nosuid,size=2g 
   --env HOME=/tmp/empty-home --entrypoint /bin/bash z0-distributed-stack-daemon:entrypoint -c '
 set -euo pipefail
 mkdir -p /tmp/empty-home /tmp/a /tmp/b
-for side in a b; do
-  archive=/candidate/$side/$1
+for entry in "a:$1" "b:$2"; do
+  side=${entry%%:*}
+  archive=/candidate/$side/${entry#*:}
   name=${archive##*/}
   read -r digest checksum_name _ <"$archive.sha256"
   case "$checksum_name" in \**) checksum_name=${checksum_name#?} ;; esac
@@ -109,7 +113,7 @@ for side in a b; do
   bash /scripts/daemon/smoke-archive.sh "$archive"
   tar -xzf "$archive" -C "/tmp/$side"
 done
-[ "$(sha256sum "/candidate/a/$1" | cut -d" " -f1)" != "$(sha256sum "/candidate/b/$1" | cut -d" " -f1)" ]
+[ "$(sha256sum "/candidate/a/$1" | cut -d" " -f1)" != "$(sha256sum "/candidate/b/$2" | cut -d" " -f1)" ]
 if cmp -s /tmp/a/kk-cli /tmp/b/kk-cli; then
   member=
   while IFS= read -r -d "" file; do
@@ -125,7 +129,7 @@ fi
 [[ $member =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "ERROR: cannot safely address differing member" >&2; exit 1; }
 member_sha=$(sha256sum "/tmp/b/$member"); member_sha=${member_sha%% *}
 printf "DISTINCT_MEMBER=%s\nDISTINCT_SHA256=%s\n" "$member" "$member_sha"
-' _ "$ASSET_A")
+' _ "$ASSET_A" "$ASSET_B")
 DISTINCT_MEMBER=$(printf '%s\n' "$validation" | awk -F= '/^DISTINCT_MEMBER=/ {print $2}' | tail -n 1)
 DISTINCT_SHA256=$(printf '%s\n' "$validation" | awk -F= '/^DISTINCT_SHA256=/ {print $2}' | tail -n 1)
 [[ $DISTINCT_MEMBER =~ ^[A-Za-z0-9._/-]+$ && $DISTINCT_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail 'archive validation did not report a differing installed member'
@@ -172,7 +176,14 @@ case $choice in
   2) side=b ;;
   *) echo 'unexpected candidate download sequence' >&2; exit 22 ;;
 esac
-cp "/candidate/$side/$asset" "$output"
+archive=$(printf '%s\n' /candidate/$side/*.tar.gz)
+base=${archive##*/}
+[ -f "$archive" ] || { echo 'candidate archive missing for this side' >&2; exit 22; }
+case "$asset" in
+  "$base") cp "$archive" "$output" ;;
+  "$base.sha256") cp "$archive.sha256" "$output" ;;
+  *) echo 'candidate curl shim rejected an unexpected asset for this step' >&2; exit 22 ;;
+esac
 SH
 cat >"$WORK/shims/systemctl" <<'SH'
 #!/bin/bash
@@ -321,15 +332,15 @@ wait_not_ready() {
 card_dir="/workspace/.kk-studio/environments/$daemon_id"
 wait_not_ready
 
-printf '\n==> installer install using candidate A and the real packaged kk-cli\n'
+printf '\n==> installer install using candidate A (version %s) and the real packaged kk-cli\n' "$VERSION_A"
 node "$REPO_ROOT/scripts/dev/verify/e2e/lib/stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$daemon_id" \
   | docker exec -i --user 10001:10001 "$RUNNER" /bin/bash -c '
     IFS= read -r KK_STUDIO_BIND_CODE || exit 1
     export KK_STUDIO_BIND_CODE
     exec /source/scripts/daemon/install.sh install --env "$1" --version "$2" --studio https://daemon-ingress:8443
-  ' _ "$daemon_id" "$VERSION"
+  ' _ "$daemon_id" "$VERSION_A"
 wait_ready
-[ "$(docker exec --user 10001:10001 "$RUNNER" "$card_dir/lib/kk-cli" --version)" = "kk-cli $VERSION" ] || fail 'installed kk-cli version does not match candidate'
+[ "$(docker exec --user 10001:10001 "$RUNNER" "$card_dir/lib/kk-cli" --version)" = "kk-cli $VERSION_A" ] || fail 'installed kk-cli version does not match candidate A'
 config_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)
 token_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)
 # Execute A1 only after READY, using Node and bridge from the installed lib.
@@ -343,8 +354,8 @@ docker exec --workdir /source/environment/internal/localagent --user 10001:10001
   | tee "$WORK/a1-test.log"
 grep -q '^--- PASS: TestNodeBridgeIntegration' "$WORK/a1-test.log" || fail 'A1 integration test did not report PASS'
 
-printf '\n==> installer update to candidate B (same version)\n'
-docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh update --env "$daemon_id" --version "$VERSION" >"$WORK/update.log" 2>&1 &
+printf '\n==> installer update to candidate B (version %s)\n' "$VERSION_B"
+docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh update --env "$daemon_id" --version "$VERSION_B" >"$WORK/update.log" 2>&1 &
 update_pid=$!
 wait_not_ready
 docker exec --user 10001:10001 "$RUNNER" touch /tmp/x2a-candidate-manager/restart-permitted
@@ -358,4 +369,4 @@ docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/instal
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)" = "$config_before" ] || fail 'uninstall changed bound card configuration'
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)" = "$token_before" ] || fail 'uninstall changed bound card credential'
 docker exec "$RUNNER" test ! -e "$card_dir/lib" || fail 'uninstall left the managed program directory'
-printf '\nCandidate smoke completed: version=%s, archives verified and installed member %s changed.\n' "$VERSION" "$DISTINCT_MEMBER"
+printf '\nCandidate smoke completed: %s -> %s, archives verified and installed member %s changed.\n' "$VERSION_A" "$VERSION_B" "$DISTINCT_MEMBER"

@@ -68,12 +68,12 @@ Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~
 | 子命令 | Unix / Windows 关键参数（Windows 用 `-Env`、`-Version`、`-Studio`、`-DeleteCardData`） | 说明 |
 | --- | --- | --- |
 | `install` | `--env <UUID> --version <ver> --studio <origin>`（另传 `KK_STUDIO_BIND_CODE`） | 绑定卡片、安装或重装发行版并启动常驻服务 |
-| `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，失败自动回滚 |
+| `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，失败自动回滚；拒绝与当前版本相同的目标版本 |
 | `status` | `--env <UUID>` | 退出码：`0` 表示服务管理器报告运行（Linux systemd active、macOS launchd 已加载、Windows 计划任务 Running），`1` 未安装或非受管，`3` 已安装但未运行或未加载 |
 | `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务、程序和本卡片的 `skills/`；默认保留该卡片的配置、凭据与用户数据，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
 | `help` | 无 | 打印精确用法 |
 
-常用验证时限环境变量：`DAEMON_VERIFY_TIMEOUT_SECONDS`（默认 `30`）、`DAEMON_VERIFY_STABLE_SECONDS`（默认 `3`）。
+常用验证时限环境变量：`DAEMON_VERIFY_TIMEOUT_SECONDS`（默认 `30`）、`DAEMON_VERIFY_STABLE_SECONDS`（默认 `3`），取值范围均为 0 到 3600 的整数。
 
 ## 固定布局与文件
 

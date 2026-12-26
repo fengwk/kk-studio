@@ -1362,7 +1362,7 @@ registerCase({
       assert(toolId, 'tool invocation did not enter RUNNING')
       assert(remoteExecutionId, 'remote execution was not registered before daemon crash')
 
-      // SIGKILL daemon-c so it cannot report an execution exit before its in-memory journal is lost.
+      // SIGKILL daemon-c 并重启原容器：进程内存丢失，容器文件与持久化日志保留。
       // 等待上限与准入时间依据：
       // 1. 同节点重连（daemon-ingress 首选 app-a，即原 owner 节点）：
       //    原节点命中 environment_connection.cluster_node_id = excluded.cluster_node_id，
@@ -1393,7 +1393,7 @@ registerCase({
       assert(finalTool?.status === 'UNKNOWN', `expected tool status UNKNOWN, got ${finalTool?.status}`)
 
       // 【退出事实模型预期（Exit Fact Model Invariant）】：
-      // Daemon 重启导致内存 journal 丢失，RECOVER 遇 NOT_FOUND，根据 X5 设计 §5 规则，远端代次严格保持 UNCONFIRMED（证据不足）。
+      // Daemon 重启后 RECOVER 返回 NOT_FOUND（未找到可恢复的执行记录）时证据不足，远端代次保持 UNCONFIRMED。
       // ThreadActivityEvaluator 在未确认代次存在时投影为 EXIT_PENDING，直到显式 abandon 才解除阻塞。
       const unconfirmed = finalSnapshot.unconfirmedExecutions || []
       assert(

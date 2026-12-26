@@ -15,8 +15,8 @@
 # 维护约定：本文件不实现业务步骤（顺序由入口持有）、不管理任何服务的生命周期、不打印任何行值；
 # 错误信息不回显可能带口令的连接设置值。
 #
-# 目标库的选择（psql -d、pg_dump --dbname、createdb --maintenance-db）是工具自身的行为，库名已在
-# 校验后由脚本打印；host/port/username/password 只经环境变量下发，其中 password 不出现在 argv。
+# 目标库以校验后的库名传给客户端（psql -d、pg_dump --dbname、createdb 位置参数）；
+# host/port/username/password 只经环境变量下发（PGHOST/PGPORT/PGUSER/PGPASSWORD），password 不出现在 argv。
 
 OPS_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 OPS_DIR=$(dirname "$OPS_LIB_DIR")
@@ -123,11 +123,11 @@ require_port() {
   fi
 }
 
-# 连接解析。三个入口共用的唯一一份映射实现：
+# 连接解析。reset-database.sh 的唯一一份映射实现：
 #
 #   优先级 CLI 非敏感参数 > VPS_POSTGRES_* > 标准 libpq（PG*/PGSERVICE）；
 #   结果只写进 PGHOST/PGPORT/PGUSER/PGDATABASE/PGPASSWORD 环境变量，由 psql、pg_dump、pg_restore、
-#   createdb 与私有 Python helper 继承；
+#   createdb 继承；
 #   口令没有参数形式：它只可能来自 VPS_POSTGRES_PASSWORD，或 libpq 自己的 PGPASSWORD/PGPASSFILE。
 #
 # 入参：CLI 提供的 host/port/username/database，空字符串表示该入口没有提供对应参数。

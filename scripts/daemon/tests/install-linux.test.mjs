@@ -669,6 +669,51 @@ exec "${realMv}" "$@"
       assert.ok(!existsSync(path.join(envRoot(fixture), 'lib')))
     }))
 
+  it('rejects non-release SHA256 formats even when the digest matches', { skip: process.platform === 'win32' }, () => {
+    const formats = [
+      (digest, asset) => `${digest.toUpperCase()}  ${asset}\n`,
+      (digest, asset) => `${digest} ${asset}\n`,
+      (digest, asset) => `${digest}   ${asset}\n`,
+      (digest, asset) => `${digest}\t${asset}\n`,
+      (digest, asset) => `${digest} *${asset}\n`,
+      (digest, asset) => `${digest}  ${asset}`,
+      (digest, asset) => `${digest}  ${asset}\n\n`,
+      (digest, asset) => `${digest}  ${asset}\r\n`,
+      (digest, asset) => `${digest}  other.tar.gz\n`,
+    ]
+    for (const [index, format] of formats.entries()) {
+      withTempDir((tmp) => {
+        const fixture = new InstallFixture(tmp)
+        fixture.bindCard()
+        const digest = sha256Of(path.join(fixture.httpDir, fixture.asset))
+        writeFileSync(path.join(fixture.httpDir, `${fixture.asset}.sha256`), format(digest, fixture.asset))
+        const result = fixture.run([
+          'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com',
+        ], { extraEnv: { KK_STUDIO_BIND_CODE: 'format-test-code' } })
+        assert.notEqual(result.status, 0, `format variant ${index} was accepted`)
+        assert.match(result.stderr, /SHA256 文件格式无效/, `format variant ${index}`)
+      })
+    }
+  })
+
+  it('documents and enforces the 0 to 3600 verification window range', { skip: process.platform === 'win32' }, () => {
+    withTempDir((tmp) => {
+      const fixture = new InstallFixture(tmp)
+      fixture.bindCard()
+      const help = fixture.run(['help'])
+      assert.equal(help.status, 0, help.stderr)
+      assert.match(help.stdout, /DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3[^\n]*0 to 3600/)
+      const curlLog = path.join(fixture.state, 'range-curl-log')
+      for (const name of ['DAEMON_VERIFY_TIMEOUT_SECONDS', 'DAEMON_VERIFY_STABLE_SECONDS']) {
+        const result = fixture.run(['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0'], {
+          extraEnv: { [name]: '3601', FAKE_CURL_LOG: curlLog },
+        })
+        assert.equal(result.status, 1)
+      }
+      assert.equal(existsSync(curlLog), false)
+    })
+  })
+
   it('rejects a version mismatch before publishing', () =>
     withInstall(({ fixture, install }) => {
       assert.notEqual(install({ FAKE_DAEMON_VERSION: '9.9.9' }).status, 0)

@@ -515,6 +515,64 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     ])
   })
 
+  it('rejects same-version updates before writing any recovery record', () => {
+    const prepare = functionBody('Prepare-UpgradeTransaction')
+    assertIncludesAll(prepare, [
+      '$script:UpgradeOldVersion = Get-InstalledVersion',
+      '$script:UpgradeOldVersion -ceq $script:TargetVersion',
+      'Throw-Failure "目标版本与当前版本相同；升级未开始。"',
+    ])
+    assertInOrder(
+      prepare,
+      'Assert-BoundedManagedProgram -Path $script:InstalledLib',
+      '$script:UpgradeOldVersion = Get-InstalledVersion',
+      'Throw-Failure "目标版本与当前版本相同；升级未开始。"',
+      'Register-UpgradeRecoveryTask',
+      'New-PrivateDirectory -Path $script:UpgradeTransaction',
+      'Write-UpgradeJournal',
+    )
+    assert.equal((prepare.match(/Get-InstalledVersion/g) ?? []).length, 1)
+  })
+
+  it('enforces and documents the 0 to 3600 verification window range', () => {
+    const window = functionBody('Get-NonnegativeEnvironmentInteger')
+    assertIncludesAll(window, ['$parsed -gt 3600'])
+    assert.match(window, /Throw-Failure[^\n]*3600/)
+    assertInOrder(window, '$parsed -gt 3600', 'return $parsed')
+    assertIncludesAll(functionBody('Write-Usage'), ['DAEMON_VERIFY_TIMEOUT_SECONDS', 'DAEMON_VERIFY_STABLE_SECONDS', '0 to 3600'])
+  })
+
+  it('requires the exact SHA256 format produced by prepare-release.sh', () => {
+    const download = functionBody('Get-ReleaseArchive')
+    assert.ok(download.includes('$pattern = "\\A([0-9a-f]{64})  " + [regex]::Escape($asset) + "\\n\\z"'), download)
+    assertIncludesNone(download, ['[0-9a-fA-F]{64}', '\\r?\\n'])
+  })
+
+  it('reports download, verify and version phases at the work actually running', () => {
+    assertInOrder(functionBody('Invoke-InstallCommon'), 'Get-ReleaseArchive', 'Assert-DownloadedArchive')
+    assertInOrder(
+      functionBody('Get-ReleaseArchive'),
+      '$script:Phase = "2/7 解析版本"',
+      '$script:PhaseCode = "version"',
+      'Assert-Version -Value $Version',
+      '$script:Phase = "3/7 下载归档"',
+      '$script:PhaseCode = "download"',
+      'Invoke-WebRequest -UseBasicParsing -Uri "$baseUri/$asset"',
+      '$script:Phase = "4/7 校验归档与绑定卡片"',
+      '$script:PhaseCode = "verify"',
+      '$checksum = [IO.File]::ReadAllText($checksumPath)',
+    )
+  })
+
+  it('warns to stderr when the final snapshot cannot be read and restores previous state', () => {
+    const recovery = functionBody('Invoke-UpgradeRecovery')
+    const finalBlock = recovery.slice(recovery.indexOf('$finalManifest ='))
+    assert.match(
+      finalBlock,
+      /catch\s*\{\s*\[Console\]::Error\.WriteLine\([^\n]*警告[^\n]*\)\s*\$script:UpgradeStateDirectoryName = "previous-state"\s*\$script:UpgradeStateFiles = \$script:UpgradeInitialStateFiles\s*\}/,
+    )
+  })
+
   it('requires a fresh exact live marker and preserves process plus generation for 60 seconds', () => {
     const marker = functionBody('Read-ManagedLiveMarker')
     assertIncludesAll(marker, [

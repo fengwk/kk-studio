@@ -126,7 +126,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 | 参数 / 约束 | 说明 |
 | --- | --- |
 | 模式 | `--dry-run`（仅预览计划）、`--yes`（跳过交互确认）、`--work-dir`（默认 `${XDG_STATE_HOME:-$HOME/.local/state}/kk-studio/maintenance/backup`）、`--cleanup-snapshots` |
-| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；要求目标库 owner + `CREATEDB` + `SET ROLE` + 全表可读，客户端工具主版本一致且不低于 17 |
+| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；超级用户可直接执行，非超级用户须为目标库 owner 且具 `CREATEDB`（`pg_dump` 在变更前验证完整备份可读）；脚本不校验客户端版本（仅测试要求客户端 ≥ 17 且主版本一致） |
 | 行为与测试 | 在仓库外生成并校验逻辑备份，将旧库改名冻结为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁连，按原元数据建空库（不执行 Flyway）；脚本测试：`node --test scripts/ops/tests/*.test.mjs` |
 
 新库验收稳定后，使用 `--cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库；开发栈临时卷与容器清理按运维文档执行。

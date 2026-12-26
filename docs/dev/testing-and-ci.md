@@ -88,10 +88,10 @@ node --test scripts/daemon/tests/*.test.mjs
 # 暂存并验收发行归档（code-server 4.150.0-kk.2 + Node 24.22.3，5 平台）
 bash scripts/daemon/prepare-release.sh v<version> <os> <arch>
 bash scripts/daemon/smoke-archive.sh <archive>
-# 编译 Linux/amd64 A1 测试并验收两份同版本候选归档（需本地 Z0 镜像）
+# 编译 Linux/amd64 A1 测试并验收两份不同版本的 Linux/amd64 候选归档：先安装旧版本再更新到新版本（需本地 Z0 镜像）
 (cd environment && CGO_ENABLED=0 go test -c ./internal/localagent -o /tmp/localagent.test)
 KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
-  bash scripts/daemon/smoke-candidate.sh <candidate-1.tar.gz> <candidate-2.tar.gz>
+  bash scripts/daemon/smoke-candidate.sh <old-candidate.tar.gz> <new-candidate.tar.gz>
 ```
 
 推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，两项只读检查并行执行：一项确认同提交 `main` 的 `docker-publish` 已整体成功，并核对该次构建的五个平台归档及摘要；另一项以上一发布 tag（首个发布使用固定基线提交）为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。两项都通过后才发布；手动触发只验证。

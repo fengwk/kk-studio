@@ -124,8 +124,8 @@ this card's entire directory. It does not delete the Studio card.
 
 Status exits 0 when the service is active/loaded, 1 when it is absent, 3 when it is installed
 but inactive/not loaded. Loaded is not a running-process check.
-DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 control fresh-install startup
-and stability windows (non-negative integers; 0 checks immediately). Managed updates wait up to
+DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 (integers in the range 0 to 3600)
+control fresh-install startup and stability windows (0 checks immediately). Managed updates wait up to
 120 seconds for a fresh .work/managed-live marker and require the same version, PID and generation
 to remain current for 60 seconds.
 EOF
@@ -516,15 +516,15 @@ download_daemon() {
   release_curl --output "$checksum" "$RELEASE_BASE/download/$RELEASE_TAG/$asset.sha256" ||
     fail "无法下载：正式版本 SHA256 获取失败。请检查网络后重试。"
   stage '4/7 校验解包配置' verify
-  expected=$(cat "$checksum")
+  expected=$(cat "$checksum"; printf x)
+  expected=${expected%x}
   pattern=${asset//./\\.}
   pattern=${pattern//+/\\+}
-  pattern="^([0-9a-fA-F]{64})[[:blank:]]+\\*?${pattern}$"
+  pattern="^([0-9a-f]{64})  ${pattern}"$'\n''$'
   [[ $expected =~ $pattern ]] || fail "校验失败：SHA256 文件格式无效。"
-  expected=${BASH_REMATCH[1]}
+  expected=${expected%% *}
   if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$DOWNLOADED_ARCHIVE");
   else require_cmd shasum; actual=$(shasum -a 256 "$DOWNLOADED_ARCHIVE"); fi
-  expected=$(printf '%s' "$expected" | tr 'A-F' 'a-f')
   [ "${actual%% *}" = "$expected" ] || fail "校验失败：SHA256 与正式版本不一致。"
 }
 run_daemon_check() {

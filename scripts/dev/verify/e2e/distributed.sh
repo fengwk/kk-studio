@@ -60,7 +60,8 @@ Commands:
   stop-app-a|stop-app-b  Gracefully stop app-a or app-b via SIGTERM.
   start-app-a|start-app-b Start app-a or app-b and wait for health.
   kill-app-a|kill-app-b  Force kill app-a or app-b via SIGKILL.
-  crash-restart-daemon-c Force-kill daemon-c and start a fresh process with an empty runtime journal.
+  crash-restart-daemon-c Force-kill daemon-c and restart the same container, keeping its
+                         files and persistent logs.
   replace-daemon-b      Stop B and bind/start Environment B in C's test workspace.
   restore-daemon-b      Restore the original B and C test services.
   verify                 Validate Compose config and network invariants without
@@ -326,7 +327,7 @@ cmd_kill_app_b() {
 
 cmd_crash_restart_daemon_c() {
   stack_require_docker
-  step "Force-restarting daemon-c with an empty runtime journal"
+  step "Force-restarting daemon-c in the same container (persistent logs kept)"
   compose kill -s SIGKILL daemon-c
   compose start daemon-c
 }

@@ -574,7 +574,7 @@ try {
         [IO.File]::WriteAllText($tmp, $json + [Environment]::NewLine)
         Move-Item -LiteralPath $tmp -Destination $current -Force
       }
-    } catch { }
+    } catch { [Console]::Error.WriteLine('update job: could not record the installer failure') }
   }
   Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Continue
   Remove-Item -LiteralPath %s -Recurse -Force -ErrorAction Continue

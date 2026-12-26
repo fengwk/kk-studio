@@ -71,13 +71,13 @@ usage() {
 Usage: scripts/ops/reset-database.sh [options]
 
 Back up, freeze and replace the target database with a completely empty database that keeps
-its owner, encoding, locale provider/settings, tablespace and connection limit.  The V1 schema
-is then applied by the external schema/Flyway initialization, not by this script.
+its owner, encoding, locale provider/settings, tablespace and connection limit.  The current
+schema is then applied by the external schema/Flyway initialization, not by this script.
 
 Options:
   --cleanup-snapshots
                    delete this target's frozen *_pre_<UTCstamp> databases instead of resetting
-  --work-dir PATH  owner-only backup directory (default: ~/.local/state/kk-studio/maintenance/backup)
+  --work-dir PATH  owner-only backup directory (default: ${XDG_STATE_HOME:-~/.local/state}/kk-studio/maintenance/backup)
   --yes            skip the interactive database-name confirmation
   --dry-run        read-only preflight and plan; writes nothing and changes nothing
   -h, --help       Show this help

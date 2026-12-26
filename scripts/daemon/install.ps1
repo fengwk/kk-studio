@@ -141,7 +141,7 @@ Uninstall stops and removes only this card's task, program and skills directory;
 credentials and other user data remain by default. Pass -DeleteCardData to explicitly remove this
 card's entire directory. It does not delete the Studio card.
 Status exits 0 when Running, 1 when absent, 3 otherwise.
-DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 are nonnegative integers.
+DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 are integers in the range 0 to 3600.
 '@ | Write-Host
 }
 
@@ -420,11 +420,11 @@ function Get-NonnegativeEnvironmentInteger {
         return $DefaultValue
     }
     if ($value -notmatch "^[0-9]+$") {
-        Throw-Failure "$Name must be a non-negative decimal integer: $value"
+        Throw-Failure "$Name must be a non-negative decimal integer in the range 0 to 3600: $value"
     }
     $parsed = 0
-    if (-not [int]::TryParse($value, [ref] $parsed)) {
-        Throw-Failure "$Name is too large: $value"
+    if (-not [int]::TryParse($value, [ref] $parsed) -or $parsed -gt 3600) {
+        Throw-Failure "$Name must be in the range 0 to 3600: $value"
     }
     return $parsed
 }
@@ -1011,6 +1011,8 @@ function Get-ReleaseArchive {
         [Net.ServicePointManager]::SecurityProtocol =
             $savedProtocol -bor [Net.SecurityProtocolType]::Tls12
         # The generated command always pins the official release; no mutable latest is resolved.
+        $script:Phase = "2/7 解析版本"
+        $script:PhaseCode = "version"
         Assert-Version -Value $Version
         $tag = "v$($script:TargetVersion)"
         $script:ResolvedReleaseTag = $tag
@@ -1019,6 +1021,8 @@ function Get-ReleaseArchive {
         $asset = "kk-cli-$tag-windows-amd64.tar.gz"
         $baseUri = "https://github.com/fengwk/kk-studio/releases/download/$tag"
         $proxyArguments = Get-ManagedProxyArguments -Uri $baseUri
+        $script:Phase = "3/7 下载归档"
+        $script:PhaseCode = "download"
         $script:DownloadDirectory = Join-Path ([IO.Path]::GetTempPath()) (
             "kk-studio-release-" + [Guid]::NewGuid().ToString("N")
         )
@@ -1036,8 +1040,10 @@ function Get-ReleaseArchive {
             if ($_.Exception -is [System.InvalidOperationException]) { throw }
             Throw-Failure "无法下载：正式版本获取失败。请检查网络后重试。"
         }
+        $script:Phase = "4/7 校验归档与绑定卡片"
+        $script:PhaseCode = "verify"
         $checksum = [IO.File]::ReadAllText($checksumPath)
-        $pattern = "\A([0-9a-fA-F]{64})  " + [regex]::Escape($asset) + "\r?\n\z"
+        $pattern = "\A([0-9a-f]{64})  " + [regex]::Escape($asset) + "\n\z"
         if ($checksum -cnotmatch $pattern) {
             Throw-Failure "校验失败：SHA256 文件格式无效。"
         }
@@ -1589,6 +1595,11 @@ function Refresh-ManagedCodeStateSnapshot {
 function Prepare-UpgradeTransaction {
     param([Parameter(Mandatory = $true)][string] $StagedLib)
     Assert-BoundedManagedProgram -Path $StagedLib
+    Assert-BoundedManagedProgram -Path $script:InstalledLib
+    $script:UpgradeOldVersion = Get-InstalledVersion
+    if ($script:UpgradeOldVersion -ceq $script:TargetVersion) {
+        Throw-Failure "目标版本与当前版本相同；升级未开始。"
+    }
     $helperDirectory = Join-Path $script:WorkDirectory "managed-recovery-helper"
     New-PrivateDirectory -Path $helperDirectory
     Copy-PrivateFile -Source (Join-Path $StagedLib "kk-cli.exe") `
@@ -1601,8 +1612,6 @@ function Prepare-UpgradeTransaction {
         Throw-Failure "检测到未完成的受管更新恢复记录；拒绝覆盖或并发恢复。"
     }
     New-PrivateDirectory -Path $script:UpgradeTransaction
-    Assert-BoundedManagedProgram -Path $script:InstalledLib
-    $script:UpgradeOldVersion = Get-InstalledVersion
     Copy-Item -LiteralPath $script:InstalledLib -Destination (Join-Path $script:UpgradeTransaction "previous-lib") -Recurse
     Set-Acl -LiteralPath (Join-Path $script:UpgradeTransaction "previous-lib") -AclObject (New-PrivateAcl -Directory)
     $previousLib = Join-Path $script:UpgradeTransaction "previous-lib"
@@ -1830,6 +1839,7 @@ function Invoke-UpgradeRecovery {
             }
         }
         catch {
+            [Console]::Error.WriteLine("警告：读取最终快照失败，继续使用更新前的快照。")
             $script:UpgradeStateDirectoryName = "previous-state"
             $script:UpgradeStateFiles = $script:UpgradeInitialStateFiles
         }
@@ -1926,14 +1936,8 @@ function Invoke-InstallCommon {
     Assert-ManagedLayout -HasTask ($null -ne $existing)
 
     $existingCard = Test-Path -LiteralPath $script:EnvironmentRoot -PathType Container
-    $script:Phase = "2/7 解析版本"
-    $script:PhaseCode = "version"
     Get-ReleaseArchive
-    $script:Phase = "3/7 下载归档"
-    $script:PhaseCode = "download"
     Assert-DownloadedArchive
-    $script:Phase = "4/7 校验归档与绑定卡片"
-    $script:PhaseCode = "verify"
     if ($Operation -eq "update") {
         Invoke-DaemonCheck -StagedLib $script:StagedLib
     }
