@@ -30,12 +30,12 @@ flowchart TD
 图中的 Owner 指持有目标环境在线连接的 Server 节点。主站通过 Server 发起开窗、切目录等控制命令，控制连接不走 P2P。编辑器通过独立站点（IDE Origin）嵌入主站，加载和使用时有三条路径：
 
 - **核心静态文件**（`/ide-static/{version}/lib/vscode/**`）：随 Server 打包，任意节点可直接返回，一年内按版本缓存，无需访问宿主机。
-- **入口页和动态请求**（`/ide/{envId}/{viewId}/**`）：网关校验视图 Cookie 后，经 `ide-http` 转给 Owner，再由 Daemon 访问本机 code-server。Server 通过 `IdeStreamOpen` 指定 `staticBase`，Daemon 将静态路径 `/ide-static/{version}` 注入入口页。
+- **入口页和动态请求**（`/ide/{envId}/{viewId}/**`）：非 Owner 网关经 `ide-http` 转给 Owner。Owner 处理票据兑换和会话续期，核验视图 Cookie 与访问权后才通过 Daemon 访问本机 code-server。Server 通过 `IdeStreamOpen` 指定 `staticBase`，Daemon 将静态路径 `/ide-static/{version}` 注入入口页。
 - **编辑器实时数据**（`ide-data`）：文件读写、终端、语言服务和扩展通信经 `MessagePort` 在 iframe 与主站页面间传递。主站页面与 Daemon 先通过 Server 中继，再尝试 P2P；直连不可用时仍可中继。
 
 ## 视图控制、权威快照与安全回收
 
-开窗要同时确认用户可用该环境、当前标签页确实在申请使用该视图。Owner 向浏览器事件连接所在节点核实使用声明。Daemon 上报视图状态和版本（`revision`），Server 缓存快照；浏览器断线不等于宿主上的视图已关闭。
+视图隔离的是窗口状态，不是宿主文件权限。开窗要同时确认用户可用该环境、当前标签页确实在申请使用该视图。Owner 向浏览器事件连接所在节点核实使用声明。Daemon 上报视图状态和版本（`revision`），Server 缓存快照；浏览器断线不等于宿主上的视图已关闭。
 
 [会话隔离与生命周期](session-and-isolation.md) 说明如何重连原视图、续期和处理失权。[IDE 规格契约](spec.md) 列出控制命令、管理接口、错误码和跨节点转发规则。
 
