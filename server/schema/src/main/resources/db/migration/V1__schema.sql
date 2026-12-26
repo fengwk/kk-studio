@@ -569,7 +569,6 @@ create table harness_thread (
         references studio_user (id) on delete restrict
 );
 
-create index idx_harness_thread_yolo_user on harness_thread (yolo_enabled_by_user_id);
 create index idx_harness_thread_parent
     on harness_thread (parent_thread_id);
 create index idx_harness_thread_session
@@ -1236,7 +1235,6 @@ create table temp_upload (
 create index idx_temp_upload_expiry on temp_upload (expires_at, id);
 create index idx_temp_upload_session on temp_upload (session_id);
 create index idx_temp_upload_environment on temp_upload (environment_id);
-create index idx_temp_upload_owner on temp_upload (owner_user_id);
 
 comment on table temp_upload is '宿主临时上传回执';
 comment on column temp_upload.id is '宿主管理文件标识，同时为上传回执主键';

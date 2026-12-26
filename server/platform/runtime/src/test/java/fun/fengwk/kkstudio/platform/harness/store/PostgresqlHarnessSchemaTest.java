@@ -593,7 +593,6 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_session",
             "idx_harness_thread_stop_receipt_root_request",
             "idx_harness_thread_stop_receipt_turn_end",
-            "idx_harness_thread_yolo_user",
             "idx_harness_tool_invocation_pending",
             "idx_harness_tool_invocation_thread",
             "idx_harness_tool_invocation_turn_start",
