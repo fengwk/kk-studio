@@ -209,8 +209,9 @@ main().catch((error) => {
 '
 
 if [[ "$WITH_APP" == "true" ]]; then
-  step "Checking OpenCLI connection and offline Chat Space"
+  step "Checking global Blob upload, OpenCLI connection and offline Chat Space"
   OFFLINE_TEST_APP_URL="http://127.0.0.1:${OFFLINE_TEST_APP_PORT:-18088}" \
+  OFFLINE_TEST_IMAGE_FIXTURE="$REPO_ROOT/server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png" \
     node "$SCRIPT_DIR/offline-smoke.mjs" "${SESSION_ARGS[@]}"
 fi
 

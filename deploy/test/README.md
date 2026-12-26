@@ -74,9 +74,10 @@ project 名：
 默认应用镜像 tag 为 `kk-studio-app:offline-test`；同名旧镜像 tag 会被本次构建更新。
 脚本接受 `--with-app`、`--with-session` 与 `-h` / `--help`；`--with-session` 同时启用应用，并额外运行依赖 READY Environment 的会话 smoke；其它参数报错退出。
 
-`--with-app` 在步骤 6 之后检查应用契约：
+`--with-app` 在步骤 6 之后用仓库内极小 PNG fixture（[`server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png`](../../server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png)）检查应用契约：
 
-- 管理员登录、默认 ChatSpace、stub Catalog 创建，以及 `opencli` 插件配置生效与连通性检查；
+- 全局 Blob `reserve -> checksummed create-only PUT -> complete`，验证首次写入成功、不同内容的
+  重复写入被 MinIO 拒绝、original 字节不变、URL DTO 不暴露 bucket/key；
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
 这条 smoke 使用容器内 mock，不需要浏览器登录或真实 Provider 凭据，也不提交付费请求。

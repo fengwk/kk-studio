@@ -27,6 +27,7 @@ import {
   waitForQuiescentAllowingTool,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
+import { uploadPng } from '../lib/image-attachment.mjs'
 import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import { createCaseAdder, findCase } from '../lib/registry.mjs'
 import {
@@ -897,8 +898,8 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
     modelIdSuffix: def.idSuffix,
     level: 'L2',
     title: `${def.title} 真实图片输入`,
-    requires: ['real', 'tools', 'storage'],
-    docs: `把纯红 PNG 写入 DAEMON_ENV_ROOT，创建开启 read 工具的临时 Agent，让 ${def.modelName}（${def.variant}）调用 read 读图并用一个英文单词回答颜色；断言 read 成功且结果含图片、无 ASSISTANT_ERROR、回复含 red、七字段用量完整，并记录脱敏结果`,
+    requires: ['real', 'storage'],
+    docs: `向 ${def.modelName}（${def.variant}）发送纯红 PNG 的 USER_MESSAGE 附件，要求用一个英文单词回答颜色；断言无 ASSISTANT_ERROR、回复含 red、七字段用量完整，并记录脱敏结果`,
     async run(ctx) {
       const { modelName, variant, model } = await resolveRealModel(ctx, def)
       assert(model.config?.abilities?.inputModalities?.includes('IMAGE'), `${modelName} must declare IMAGE input`)
@@ -906,11 +907,78 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
       let agent = null
       let space = null
       let sessionId = null
-      let fixturePath = null
       try {
         agent = (await ctx.call('POST', '/api/platform/agents', {
           name,
           description: `Temporary image input agent for ${def.title}.`,
+          systemPrompt: 'Answer the user directly without calling tools.',
+          driver: 'builtin',
+          defaultModelId: model.id,
+          variant,
+          tools: [],
+          skillIds: [],
+          useProjectSkills: false,
+          subagentIds: [],
+          launchArgs: [],
+        })).json
+        space = { id: await ctx.createSpace(name) }
+        const message = [{ type: 'TEXT', text: 'What color is the image? Reply with exactly one English word.' }]
+        const upload = await uploadPng(ctx, RED_PNG, 'red.png')
+        message.push({ type: 'ATTACHMENT', uploadId: upload.id })
+        const environments = await listEnvironments(ctx)
+        const environment = environments.find((candidate) => candidate.status === 'READY')
+        assert(environment, 'ChatSpace image session requires a READY Environment')
+        const created = await createChatSpaceSession(ctx, space.id, {
+          idempotencyKey: cid(),
+          title: name,
+          environmentId: environment.id,
+          cwd: '/',
+          agentId: agent.id,
+          contents: message,
+        })
+        sessionId = created.sessionId
+        const threadId = String(created.threadId)
+        const thread = await waitForQuiescentThread(ctx, threadId, { timeoutMs: 180_000, intervalMs: 500 })
+        assert(thread.status === 'IDLE', `image input thread not IDLE: ${thread.status}`)
+        const { entries } = await getThreadSnapshot(ctx, threadId)
+        assert(!entries.some((entry) => entryType(entry) === 'ASSISTANT_ERROR'), 'unexpected ASSISTANT_ERROR for image input')
+        const assistant = normalAssistantEntries(entries).at(-1)
+        assert(assistant && /\bred\b/i.test(messageText(assistant)), 'expected assistant reply to contain red')
+        const usage = parseEntryPayload(assistant).assistantMetadata?.usage
+        assertAssistantUsage(usage, { requirePositiveIO: true })
+        const { inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, cacheWriteByTtl, providerTotalTokens } = usage
+        ctx.writeArtifact(`real-image-input-${def.idSuffix}.json`, safeDiagnosticJson({
+          modelName,
+          variant,
+          matchedExpectedColor: true,
+          usage: { inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, cacheWriteByTtl, providerTotalTokens },
+        }, 2))
+      } finally {
+        await cleanupChatSpaceSession(ctx, space?.id, sessionId)
+        await cleanupAgent(ctx, agent)
+      }
+    },
+  })
+
+  registerCase({
+    id: `real.tool_read_image.${def.idSuffix}`,
+    modelIdSuffix: def.idSuffix,
+    level: 'L2',
+    title: `${def.title} 真实 read 工具读图`,
+    requires: ['real', 'tools', 'storage'],
+    docs: `把纯红 PNG 写入 DAEMON_ENV_ROOT，创建开启 read 工具的临时 Agent，让 ${def.modelName}（${def.variant}）调用 read 读图并用一个英文单词回答颜色；断言 read 成功且结果含图片、无 ASSISTANT_ERROR、回复含 red、七字段用量完整，并记录脱敏结果`,
+    async run(ctx) {
+      const { modelName, variant, model } = await resolveRealModel(ctx, def)
+      assert(model.config?.abilities?.inputModalities?.includes('IMAGE'), `${modelName} must declare IMAGE input`)
+      const name = `e2e-read-image-${def.idSuffix}-${cid().slice(0, 8)}`
+      let agent = null
+      let space = null
+      let sessionId = null
+      let fixturePath = null
+      try {
+        agent = (await ctx.call('POST', '/api/platform/agents', {
+          name,
+          description: `Temporary read-tool image agent for ${def.title}.`,
           systemPrompt: 'Call the read tool on the requested image path, then reply with exactly one English word naming its color.',
           driver: 'builtin',
           defaultModelId: model.id,
@@ -952,16 +1020,16 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           timeoutMs: 180_000,
           intervalMs: 500,
         })
-        assert(thread.status === 'IDLE', `image input thread not IDLE: ${thread.status}`)
+        assert(thread.status === 'IDLE', `tool read image thread not IDLE: ${thread.status}`)
         const { entries } = await getThreadSnapshot(ctx, threadId)
-        assert(!entries.some((entry) => entryType(entry) === 'ASSISTANT_ERROR'), 'unexpected ASSISTANT_ERROR for image input')
+        assert(!entries.some((entry) => entryType(entry) === 'ASSISTANT_ERROR'), 'unexpected ASSISTANT_ERROR for tool read image')
         requireReadImageResource(entries)
         const assistant = normalAssistantEntries(entries).at(-1)
         assert(assistant && /\bred\b/i.test(messageText(assistant)), 'expected assistant reply to contain red')
         const usage = parseEntryPayload(assistant).assistantMetadata?.usage
         assertAssistantUsage(usage, { requirePositiveIO: true })
         const { inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, cacheWriteByTtl, providerTotalTokens } = usage
-        ctx.writeArtifact(`real-image-input-${def.idSuffix}.json`, safeDiagnosticJson({
+        ctx.writeArtifact(`real-tool-read-image-${def.idSuffix}.json`, safeDiagnosticJson({
           modelName,
           variant,
           matchedExpectedColor: true,

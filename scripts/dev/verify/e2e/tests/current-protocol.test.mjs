@@ -215,8 +215,10 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
 
 test('only cases creating a session require a READY Environment for the attachment and debug contracts', () => {
   for (const [id, requires] of [
+    ['session.attachment_missing_session', []],
     ['thread.request_summary_missing_thread', []],
-    ['session.attachment_sign_and_stream', ['host-mock', 'tools']],
+    ['session.attachment_sign_and_stream', ['tools']],
+    ['session.tool_read_image_sign_and_stream', ['host-mock', 'tools']],
     ['thread.request_summary_contract', ['host-mock', 'tools']],
   ]) {
     const entry = getCase(id)
@@ -225,7 +227,7 @@ test('only cases creating a session require a READY Environment for the attachme
   }
 })
 
-test('session.attachment_sign_and_stream reads TINY_PNG via mock read tool, approves WAITING_APPROVAL, and checks all session resource boundaries', async (t) => {
+test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool, approves WAITING_APPROVAL, and checks all session resource boundaries', async (t) => {
   const { createServer } = await import('node:http')
   const { readdirSync, readFileSync } = await import('node:fs')
   const { HttpError } = await import('../lib/http.mjs')
@@ -476,7 +478,7 @@ test('session.attachment_sign_and_stream reads TINY_PNG via mock read tool, appr
     }
   }
 
-  await getCase('session.attachment_sign_and_stream').run(wrapCtx(true))
+  await getCase('session.tool_read_image_sign_and_stream').run(wrapCtx(true))
 
   assert.ok(writtenBytes && writtenBytes.equals(TINY_PNG), 'must write TINY_PNG to DAEMON_ENV_ROOT')
   assert.equal(mockToolCallArgs?.name, 'read')
@@ -489,10 +491,8 @@ test('session.attachment_sign_and_stream reads TINY_PNG via mock read tool, appr
   assert.equal(readdirSync(directory).length, 0, 'temp PNG must be removed in finally')
   const nonMemberHits = notFoundChecks.filter((item) => !item.isMember)
   const unrelatedHits = notFoundChecks.filter((item) => item.isMember && item.session === unrelatedSessionId)
-  const missingHits = notFoundChecks.filter((item) => item.isMember && item.session !== unrelatedSessionId && item.session !== heldSessionId)
   assert.deepEqual(nonMemberHits.map((item) => item.endpoint).sort(), ['download-url', 'preview-url', 'resources'])
   assert.deepEqual(unrelatedHits.map((item) => item.endpoint).sort(), ['download-url', 'preview-url', 'resources'])
-  assert.deepEqual(missingHits.map((item) => item.endpoint).sort(), ['download-url', 'preview-url', 'resources'])
 })
 
 test('distributed lease projection compares capability name/enabled state and requires enabled fs.read', async () => {

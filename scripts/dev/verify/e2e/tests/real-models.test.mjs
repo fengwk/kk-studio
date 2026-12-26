@@ -69,17 +69,23 @@ test('四指定模型声明式定义与 MINIMAX_ANTHROPIC_M3 契约值严格对�
 })
 
 test('真实图片用例仅注册给 seed 声明 IMAGE 输入的模型', () => {
-  // 用 seed 目录对照矩阵，防止图片能力与付费、存储门禁漂移。
+  // 用 seed 目录对照矩阵，防止图片能力与付费、存储、工具门禁漂移。
   const catalog = JSON.parse(readFileSync(path.join(REPO_ROOT,
     'server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/pi-model-catalog.json'), 'utf8'))
-  const expectedIds = REAL_MODEL_DEFINITIONS.filter((def) => {
+  const imageModels = REAL_MODEL_DEFINITIONS.filter((def) => {
     const model = catalog.find((entry) => entry.provider === def.providerName && entry.name === def.modelName)
     assert.ok(model, `missing seed model: ${def.modelName}`)
     return model.config.abilities.inputModalities.includes('IMAGE')
-  }).map((def) => `real.image_input.${def.idSuffix}`)
-  const imageCases = ALL_CASES.filter((entry) => entry.id.startsWith('real.image_input.'))
-  assert.deepEqual(imageCases.map((entry) => entry.id), expectedIds)
-  for (const entry of imageCases) {
+  })
+  const directCases = ALL_CASES.filter((entry) => entry.id.startsWith('real.image_input.'))
+  assert.deepEqual(directCases.map((entry) => entry.id), imageModels.map((def) => `real.image_input.${def.idSuffix}`))
+  for (const entry of directCases) {
+    assert.equal(entry.level, 'L2')
+    assert.deepEqual([...entry.requires].sort(), ['real', 'storage'])
+  }
+  const readCases = ALL_CASES.filter((entry) => entry.id.startsWith('real.tool_read_image.'))
+  assert.deepEqual(readCases.map((entry) => entry.id), imageModels.map((def) => `real.tool_read_image.${def.idSuffix}`))
+  for (const entry of readCases) {
     assert.equal(entry.level, 'L2')
     assert.deepEqual([...entry.requires].sort(), ['real', 'storage', 'tools'])
   }
@@ -124,7 +130,7 @@ test('ui-smoke 必须引用共享契约且杜绝硬编码裸露的 MiniMax 供�
 const sharedRealIds = ['real.stop_partial_continue', 'branch.same_session_new_thread', 'real.task_delegation', 'tool.read_turn']
 
 function expectedModelIds(def) {
-  const kinds = ['text_cache', 'reasoning_levels', ...(def.imageInput ? ['image_input'] : [])]
+  const kinds = ['text_cache', 'reasoning_levels', ...(def.imageInput ? ['image_input', 'tool_read_image'] : [])]
   return kinds.map((kind) => `real.${kind}.${def.idSuffix}`)
 }
 
@@ -145,6 +151,7 @@ test('real selection narrows API inventory and uses the same model in UI, preser
     select('--real', '--with-storage'),
     [
       ...REAL_MODEL_DEFINITIONS.flatMap((def) => [
+        ...(def.imageInput ? [`real.image_input.${def.idSuffix}`] : []),
         `real.reasoning_levels.${def.idSuffix}`,
         `real.text_cache.${def.idSuffix}`,
       ]),
@@ -193,12 +200,13 @@ test('every real case sends all required Agent fields', async () => {
         assert.deepEqual(body.launchArgs, [])
       }
       if (id === 'real.task_delegation') assert.deepEqual(created[1].subagentIds, [childId])
-      if (id.startsWith('real.image_input.')) assert.deepEqual(created[0].tools, ['read'])
+      if (id.startsWith('real.image_input.')) assert.deepEqual(created[0].tools, [])
+      if (id.startsWith('real.tool_read_image.')) assert.deepEqual(created[0].tools, ['read'])
     }
   }
 })
 
-test('real.image_input reads RED_PNG via read tool, approves WAITING_APPROVAL, and requires a succeeded image tool_result', async (t) => {
+test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVAL, and requires a succeeded image tool_result', async (t) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-real-image-'))
   const previousRoot = process.env.DAEMON_ENV_ROOT
   process.env.DAEMON_ENV_ROOT = directory
@@ -284,7 +292,7 @@ test('real.image_input reads RED_PNG via read tool, approves WAITING_APPROVAL, a
       }
       throw new Error(`unexpected ${method} ${route}`)
     }
-    await getCase('real.image_input.minimax_anthropic').run({
+    await getCase('real.tool_read_image.minimax_anthropic').run({
       daemonEnv: 'tool-e2e',
       call: handle,
       request: (route, { method = 'GET', body } = {}) => handle(method, route, body),

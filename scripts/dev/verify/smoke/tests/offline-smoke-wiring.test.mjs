@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
@@ -14,6 +14,7 @@ import {
   listChatSpaces,
   createStubCatalog,
   initializeOpencliPlugin,
+  uploadBlob,
 } from '../offline-smoke.mjs'
 
 const REPOSITORY_ROOT = repositoryRoot()
@@ -237,6 +238,72 @@ test('test intent: the stub catalog uses the unified SecretUpdate credential and
     subagentIds: [],
     launchArgs: [],
   })
+})
+
+test('test intent: blob upload reads the current PENDING/READY union and enforces create-only PUT', async () => {
+  const image = Buffer.alloc(24)
+  image.writeUInt32BE(2, 16)
+  image.writeUInt32BE(3, 20)
+  const sha256 = createHash('sha256').update(image).digest('hex')
+  const uploadId = randomUUID()
+  const blobId = randomUUID()
+  const reservation = {
+    type: 'PENDING',
+    id: uploadId,
+    expiresAt: 1700000000000,
+    presignedPut: {
+      method: 'PUT',
+      url: 'http://uploads.local/object',
+      headers: {
+        'if-none-match': '*',
+        'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64'),
+      },
+      expiresAt: 1700000001000,
+      mediaType: 'image/png',
+      sizeBytes: String(image.length),
+    },
+  }
+  const completed = { type: 'READY', id: uploadId, blobId, expiresAt: 1700000002000 }
+  const requests = []
+  const jsonCall = async (method, requestPath, body = null) => {
+    requests.push([method, requestPath, body])
+    return requestPath.endsWith('/complete') ? completed : reservation
+  }
+  const uploads = []
+  const statuses = [200, 409, 400]
+  const fetchImpl = async (url, init) => {
+    uploads.push([url, init])
+    return { status: statuses.shift() }
+  }
+
+  const result = await uploadBlob({ jsonCall }, image, fetchImpl)
+
+  assert.equal(result.blobId, blobId)
+  assert.deepEqual(requests, [
+    [
+      'POST',
+      '/api/platform/storage/uploads',
+      {
+        filename: 'tiny.png',
+        mediaType: 'image/png',
+        originalWidth: 2,
+        originalHeight: 3,
+        storedWidth: 2,
+        storedHeight: 3,
+        sizeBytes: String(image.length),
+        sha256,
+      },
+    ],
+    ['POST', `/api/platform/storage/uploads/${uploadId}/complete`, null],
+  ])
+  assert.deepEqual(
+    uploads.map(([url, init]) => [url, init.method, init.headers['if-none-match']]),
+    [
+      ['http://uploads.local/object', 'PUT', '*'],
+      ['http://uploads.local/object', 'PUT', '*'],
+      ['http://uploads.local/object', 'PUT', '*'],
+    ],
+  )
 })
 
 // 统一初始化契约：GET 坐标 -> PUT 秘密补丁 -> 状态轮询。
