@@ -27,7 +27,7 @@ The generated protobuf messages are tested against all 32 binary fixtures under 
 
 The release archive includes the Go executable `kk-cli`, the managed code-server runtime, the Local Agent bridge, the IDE extension, and license notices. The Studio install command runs the official installer, which passes the one-time binding code on stdin to the staged `kk-cli daemon bind --studio <origin> --env <uuid>` before publishing the program and starting the service. The bind command reads one line from non-terminal stdin or prompts without echo on a terminal. It refuses to rebind a running card; the installer stops the managed service first when reinstalling. Successful redemption invalidates the old registration credential. `kk-cli daemon start <name|uuid>` resolves a card by exact name or UUID and runs its assembled Daemon while holding the per-card instance lock. `--card-root` selects an alternate card store; `--runtime-dir <path>` may follow the selector to locate the runtime distribution. State and configuration defaults are scoped to each card. OS services start the Daemon through `kk-cli daemon start` (directly on Windows, through the per-card managed launcher on Linux/macOS). The card layout uses private files and permissions; see [Environment Daemon](../docs/environment/README.md) and [installation and operation](../docs/operations/environment-daemon.md).
 
-`internal/runtime` owns configuration readiness, heartbeats, capability invocation, cancellation/replay, result encoding, and host facts. Bash resolution uses the Daemon process `PATH`, and each command runs through `bash -lc`. Standalone LSP and IDE recovery helpers remain in the `kk-cli` top-level helper namespace.
+`internal/runtime` owns configuration readiness, heartbeats, capability invocation, cancellation/replay, result encoding, and host facts. Bash resolution uses the Daemon process `PATH`, and each command runs through `bash -lc`. Builtin shell and Local Agent executions use `kk-cli lsp` over authorized local Execution IPC, not Studio RPC. The negotiated `lsp` feature controls availability and carries language-server configuration. Host maintenance is independent of execution handles: `--lsp-profiles`, `--install-lsp`, `--lsp-config`, and `ide-recovery` can run directly on the host.
 
 ### TypeScript LSP profile
 
@@ -52,7 +52,7 @@ Successful built-in `write` and `edit` operations notify LSP and queue a coalesc
 | `internal/skillset` | Confined project skill discovery, bounded SKILL.md parsing and metadata validation. |
 | `internal/skillstore` | Validates and replaces Studio skill packages in the current card, and removes interrupted staging directories. |
 | `internal/hostmcp` | Host MCP runtime (stdio/HTTP) assembled from `lsp` and `toolcli`. |
-| `internal/lsp` | Language-server discovery, pinned TypeScript profile materials, process sessions, and LSP capabilities. |
+| `internal/lsp` | Language-server discovery, pinned TypeScript profile materials, pooled process sessions, local query execution, and file support reporting. |
 | `internal/capability` | Capability registry, version negotiation, and stream dispatch above `runtime`, `mux`, and `protocol`. |
 | `internal/runtime` | Session/capability orchestration, hot config, cancellation/replay, and host facts. |
 | `internal/localagent` | Local Agent bridge supervision, per-turn ledger persistence, and reconnect reconciliation. |

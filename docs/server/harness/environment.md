@@ -37,9 +37,9 @@ sequenceDiagram
   end
 ```
 
-## 13 项原子能力与协议级能力
+## 10 项原子能力与协议级能力
 
-- **标识与 Schema 唯一源**：`EnvironmentId` 为规范小写 UUID；能力 ID 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`（≤ 128 字符）。全部 13 项原子能力的入参 Schema 与 `agent.context.output.json` 存放于 [`schemas/`](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas)，入参 Schema 由自动化脚本同步到 Go Daemon。
+- **标识与 Schema 唯一源**：`EnvironmentId` 为规范小写 UUID；能力 ID 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`（≤ 128 字符）。全部 10 项原子能力的入参 Schema 与 `agent.context.output.json` 存放于 [`schemas/`](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas)，入参 Schema 由自动化脚本同步到 Go Daemon。
 
 | 类别 | 能力 ID | 默认超时 | 可见性与核心约束 |
 | --- | --- | --- | --- |
@@ -47,10 +47,9 @@ sequenceDiagram
 | 审批预览 | `fs.edit.preview`、`fs.write.preview` | `1m` | 内部；只读生成真实 diff 与原文件 SHA-256 |
 | 目录检索 | `fs.grep`、`fs.find-files` | `15s` | 公开；Daemon Go 原生实现并遵守 `.gitignore` |
 | 进程执行 | `process.exec` | `2m`（后台 `30m`） | 公开；唯一接受 `workdir` 与可选执行身份（用于注入 `kk-cli` IPC） |
-| 语言服务 | `lsp.goto-definition`、`lsp.workspace-symbols`、`lsp.java-decompile` | `3m` | 公开；由 Daemon 共享 LSP 池执行 |
 | 宿主信息 | `agent.context`、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 个选中技能、另可读取 ≤ 128 个项目技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
 
-- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。
+- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp`（版本 2）用于协商启用状态和下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
 
 ## 调用恢复与重放限制
 

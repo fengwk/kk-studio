@@ -140,7 +140,7 @@ LSP 客户端已内嵌在 `kk-cli` 中，启动时采样非交互登录 Bash 环
 ~/.kk-studio/environments/<UUID>/lib/kk-cli --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
 ```
 
-将 `--lsp-config` 输出的 JSON 填入环境卡片的 LSP 设置即可生效。
+把 `--lsp-config` 输出的 JSON 填入环境卡片的 LSP 设置并保存，检查 `lsp` 能力是否已启用及配置是否成功应用。安装只准备语言服务器文件，不会自动更新卡片。管理命令从主机终端直接运行，不需要 Agent 执行句柄；查询用的 [`kk-cli lsp`](../environment/kk-cli.md#15-lsp--定义工作区符号与-java-类) 只在该 Daemon 的活跃 Builtin 或 Local 执行内可用。
 
 ## 本地 IDE 草稿恢复
 

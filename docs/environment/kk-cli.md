@@ -2,7 +2,7 @@
 
 `kk-cli` 是 Environment Daemon 的 Go 可执行文件（源码入口 [`environment/cmd/kk-cli/main.go`](../../environment/cmd/kk-cli/main.go)），随每张 Environment 卡片安装于 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。
 
-在主机终端绑定或离线检查卡片，直接查第二节「宿主机守护与运维命令簇」。第一节的 `space`、`session`、`env`、`mcp` 和 `plugin` 需要 Daemon 给子进程注入的短期 IPC 句柄，普通终端没有这个句柄。第三节仅供官方安装脚本、Daemon 或 LSP 管理命令内部调用。
+在主机终端绑定或离线检查卡片，直接查第二节「宿主机守护与运维命令簇」。第一节的 `space`、`session`、`env`、`mcp`、`plugin` 和 `lsp` 需要 Daemon 给子进程注入的短期 IPC 句柄，普通终端没有这个句柄。第三节仅供官方安装脚本、Daemon 或 LSP 管理命令内部调用。
 
 ## 命令树总览
 
@@ -21,9 +21,13 @@ kk-cli
 │   ├── mcp
 │   │   ├── list [<server>] [--all-parameters]           # 列出宿主已启用 MCP 服务的工具签名与参数说明
 │   │   └── call <server>.<tool> [args...]               # 调用本机宿主 MCP 工具（由 Daemon 直接执行）
-│   └── plugin
-│       ├── list [<plugin>] [--all-parameters]           # 列出当前执行 Actor 可用的 Studio 插件工具清单
-│       └── call <plugin>.<tool> [args...]               # 调用 Studio 侧插件工具（支持文件流式上传与产物回传）
+│   ├── plugin
+│   │   ├── list [<plugin>] [--all-parameters]           # 列出当前执行 Actor 可用的 Studio 插件工具清单
+│   │   └── call <plugin>.<tool> [args...]               # 调用 Studio 侧插件工具（支持文件流式上传与产物回传）
+│   └── lsp
+│       ├── goto-definition <path> <line> [<character>] # 查找定义
+│       ├── workspace-symbols <path> <query> [<limit>]   # 查找工作区符号
+│       └── java-decompile <path> <target>               # 通过 JDTLS 查看 Java 类
 │
 ├── 2. 宿主机守护与运维命令簇（宿主机直接调用或由 OS 服务托管）
 │   ├── daemon
@@ -52,16 +56,16 @@ kk-cli
 
 ```mermaid
 ---
-title: kk-cli 命令路由
+title: 命令路由
 ---
 flowchart TD
   subgraph Exec["Agent 执行期"]
-    CLI1["space · session · env<br>mcp · plugin"]
+    CLI1["space · session · env<br>mcp · plugin · lsp"]
   end
 
   subgraph Daemon["宿主 Daemon"]
     IPC["Execution IPC"]
-    MCP["宿主 MCP"]
+    Local["宿主 MCP · LSP"]
     E2E["file / exec 对等流"]
   end
 
@@ -75,7 +79,7 @@ flowchart TD
   end
 
   CLI1 -- "Bearer" --> IPC
-  IPC -- "mcp.*" --> MCP
+  IPC -- "mcp.* / lsp.*" --> Local
   IPC -- "直连 / 中继" --> E2E
   IPC -- "转发" --> API
   CLI2 --> Disk
@@ -87,8 +91,8 @@ flowchart TD
 
 Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在拉起子进程前会在内存中签发随机 256 位句柄并注入环境变量，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位：
 
-- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走独立流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、回合 ID、冻结的会话 `cwd` 与允许操作清单；**命令返回、取消或超时后句柄立即失效**，且不随 Daemon 重启恢复。
-- **二次复核与不重放**：除 `mcp` 在本机直接执行外，其余操作均由 Daemon 经当前 `READY` 连接的 `capabilities` 流转发给 Studio（不转发本机 Bearer）；Studio 每次独立复核执行状态与当前成员/资产权限。连接中断导致结果未知时绝不自动重放。
+- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走独立流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、回合 ID、冻结的会话 `cwd` 与允许操作清单；**所属执行结束、取消、超时或权限撤销后，不能再使用该授权**，且不随 Daemon 重启恢复。
+- **二次复核与不重放**：`mcp` 与 `lsp` 由本机 Daemon 执行。`space`、`session`、`env` 与 `plugin` 涉及的 Studio 请求走当前 `READY` 连接的 `capabilities` 流（不转发本机 Bearer）；Studio 独立复核执行状态与当前成员和资产权限。连接中断导致结果未知时绝不自动重放。
 
 ### 1.1 `space` — 查看当前协作空间目录
 
@@ -149,6 +153,18 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 - **输出与错误格式**：
   - 短文本直接打印至 stdout；内联图片/音频/二进制、超过 64 KiB 的文本及插件下载物原子落盘到 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` 并输出绝对路径。
   - 工具调用失败与参数错误统一输出结构化 JSON `{"target":"...","tool":"...","issue":"..."}` 至 stdout 并以退出码 `1` 退出。`issue` 是工具或 Studio 给出的失败说明（工具正文为空时为 `tool execution failed`，调用发出后断连无法确认结果时为 `tool result is unknown; call was not retried`）；失败结果中超过 64 KiB 的文本与二进制同样写入 Temp 并输出绝对路径。
+
+### 1.5 `lsp` — 定义、工作区符号与 Java 类
+
+| 命令 | 参数与结果 |
+| --- | --- |
+| `kk-cli lsp goto-definition <path> <line> [<character>]` | 行和字符均从 1 开始；字符按 Unicode 码点计数，默认 1。Daemon 按与语言服务器协商的位置编码转换。逐行返回定义的位置，有行列时格式为 `路径或 URI:行:列`；未找到时输出 `No results found`。 |
+| `kk-cli lsp workspace-symbols <path> <query> [<limit>]` | 用文件定位工作区并搜索符号。`query` 不能为空白；含空格时作为一个 Shell 参数传入。`limit` 为 0–500 的整数，默认 50。每行格式为 `名称 (种类) - URI`；0 或无结果时输出 `No symbols found`。 |
+| `kk-cli lsp java-decompile <path> <target>` | `path` 须属于配置了 JDTLS 的工作区。`target` 可以是 `jdt://` URI、包含该 URI 的查询结果行、`file://` URI 或本机类文件路径。含空格的 URI 或结果行须作为一个参数传入。返回类的文本内容。 |
+
+- **本机路径**：`path` 是当前 Daemon 主机上工作区内的现有文件，用于选择语言服务器和项目根。CLI 按自身进程的工作目录将相对 `path` 和本机文件形式的 `target` 转为绝对路径；URI 和包含 `jdt://` URI 的结果行保留原样。路径不是相对浏览器或 Studio Server 解析，也不以 `path` 的父目录解析 `target`。
+- **调用与授权**：Builtin 通过 `shell` 调用，Local Agent 使用本次运行已有的执行句柄。Daemon 校验执行仍活跃、该句柄允许对应操作且 `lsp` 能力已协商启用。查询只在该 Daemon 上执行，不经 Studio RPC，不能指定其他环境。每项查询内部限时 180 秒，受所属执行和调用方的较短时限及取消约束；例如 Builtin 前台 `shell` 默认只有 120 秒。
+- **IPC 与退出**：操作分别为 `lsp.goto-definition`、`lsp.workspace-symbols`、`lsp.java-decompile`；`Request.Args` 仅按顺序携带位置参数，不含组名或子命令；Daemon 校验数量和值。成功向 stdout 输出文本；参数无效、无可用语言服务、授权失效或结果放入 IPC 响应后超过 4 MiB 时，以非零状态退出并给出诊断，不泄漏底层敏感错误，也不静默截断结果。
 
 ---
 
