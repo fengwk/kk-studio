@@ -402,7 +402,11 @@ test('shows empty directory, environment, and agent guidance', async ({ browser 
     await add.click()
     await expect(directory.getByRole('menu')).toHaveCSS('animation-name', 'none')
     await expect(directory.getByRole('menuitem', { name: 'New session' })).toBeFocused()
-    await expect(directory.locator('[role="menuitem"] svg')).toHaveCount(3)
+    const actions = directory.getByRole('menuitem')
+    await expect(actions).toHaveText(['New session', 'New folder'])
+    for (const action of await actions.all()) {
+      await expect(action.locator('svg')).toBeVisible()
+    }
     const menu = await directory.getByRole('menu').boundingBox()
     const panel = await directory.boundingBox()
     expect(menu!.x).toBeGreaterThanOrEqual(panel!.x)
