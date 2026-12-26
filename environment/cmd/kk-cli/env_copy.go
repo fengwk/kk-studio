@@ -80,7 +80,7 @@ func runDaemonCopy(ctx context.Context, core daemonCopyRuntime, identity executi
 		if err != nil {
 			return nil, nil, err
 		}
-		return connection.CopyStreamOpener(peer), release, nil
+		return connection.CopyStreamOpener(peer, *target), release, nil
 	}
 	result := func(status string) (json.RawMessage, error) {
 		return json.Marshal(copyResult{OperationID: id, Status: status})

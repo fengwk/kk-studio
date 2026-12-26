@@ -28,15 +28,24 @@ type peerCopyOpener struct {
 	connection *ControlConnection
 	key        []byte
 	acquired   *mux.Session
+	allowP2P   bool
 }
 
 // CopyStreamOpener opens copy streams on the selected route. The caller keeps its peer lease.
-func (c *ControlConnection) CopyStreamOpener(acquired *mux.Session) StreamOpener {
-	return peerCopyOpener{c, acquired.PeerStatic(), acquired}
+func (c *ControlConnection) CopyStreamOpener(acquired *mux.Session, target PeerTarget) StreamOpener {
+	return peerCopyOpener{c, acquired.PeerStatic(), acquired, target.P2P != nil}
+}
+
+func (p peerCopyOpener) selected() *mux.Session {
+	session, route := p.connection.currentPeer(p.key)
+	if route == peerP2P && !p.allowP2P {
+		return nil
+	}
+	return session
 }
 
 func (p peerCopyOpener) OpenStream(ctx context.Context, name string, params []byte, priority uint8) (*mux.Stream, error) {
-	session, _ := p.connection.currentPeer(p.key)
+	session := p.selected()
 	if session == nil {
 		session = p.acquired
 	}
@@ -44,7 +53,7 @@ func (p peerCopyOpener) OpenStream(ctx context.Context, name string, params []by
 	if stream == nil && err != nil && ctx.Err() == nil {
 		// With no assigned stream, Mux did not dispatch OPEN. Never retry errors
 		// from WaitOpen or the transfer itself: the peer may have admitted them.
-		if replacement, _ := p.connection.currentPeer(p.key); replacement != nil && replacement != session {
+		if replacement := p.selected(); replacement != nil && replacement != session {
 			return replacement.OpenStream(ctx, name, params, priority)
 		}
 	}

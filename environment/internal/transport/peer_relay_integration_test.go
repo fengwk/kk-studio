@@ -108,7 +108,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	initiatorCtx, stopInitiator := context.WithCancel(context.Background())
 	defer stopInitiator()
 	initiator := &ControlConnection{session: initiatorSession, localKey: initiatorKey, ctx: initiatorCtx}
-	peerTarget := PeerTarget{
+	peerTarget := PeerTarget{P2P: &PeerNetwork{},
 		EnvironmentID: environmentID, DaemonInstanceID: uuid.New(),
 		PublicKey: base64.RawURLEncoding.EncodeToString(targetKey.Public),
 	}
@@ -136,7 +136,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 
 	// Replace the selected relay after the caller acquired its lease but before
 	// copy OPEN, as when a local source is still being hashed during upgrade.
-	copyPeer := initiator.CopyStreamOpener(peer)
+	copyPeer := initiator.CopyStreamOpener(peer, peerTarget)
 	direct, directTarget := grantTestMuxPair(t, ctx, initiatorKey, targetKey)
 	defer direct.Close()
 	defer directTarget.Close()

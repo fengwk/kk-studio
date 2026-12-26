@@ -22,6 +22,7 @@ const busyPeriod = 5 * time.Minute
 func TestReplacedRouteKeepsServingItsStreams(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		pair := newRetirePair(t)
+		pair.peer.P2P = &PeerNetwork{}
 		relay, release, err := pair.initiator.PeerSession(t.Context(), pair.peer)
 		if err != nil {
 			t.Fatal(err)
