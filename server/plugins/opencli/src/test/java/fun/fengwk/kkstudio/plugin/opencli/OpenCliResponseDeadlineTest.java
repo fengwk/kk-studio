@@ -369,14 +369,7 @@ class OpenCliResponseDeadlineTest {
 
     OpenCliHubClient client(long requestTimeoutMillis) {
       OpenCliSettings settings =
-          new OpenCliSettings(
-              true,
-              origin(),
-              1000,
-              (int) requestTimeoutMillis,
-              121_000,
-              OpenCliTestSettings.defaults().gptImage2(),
-              OpenCliTestSettings.defaults().seedance());
+          new OpenCliSettings(true, origin(), 1000, (int) requestTimeoutMillis, 121_000);
       PluginCredentialAccess credentials = fakeCredentialAccess("test-api-key");
       return OpenCliHubClientTestFixture.client(settings, credentials, http);
     }

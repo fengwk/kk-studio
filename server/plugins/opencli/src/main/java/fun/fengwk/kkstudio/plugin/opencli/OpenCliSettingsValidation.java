@@ -2,11 +2,7 @@ package fun.fengwk.kkstudio.plugin.opencli;
 
 import java.net.URI;
 
-/**
- * {@link OpenCliSettings} 及其嵌套 record 共享的无状态字段级校验工具。
- *
- * <p>本类不持有任何 static 常量或状态，只提供纯函数校验，供顶层 record 与嵌套 record 复用。
- */
+/** OpenCLI 配置字段校验。 */
 final class OpenCliSettingsValidation {
 
   private OpenCliSettingsValidation() {}
@@ -46,20 +42,5 @@ final class OpenCliSettingsValidation {
       throw new IllegalArgumentException(field + " must be an HTTP(S) origin without path");
     }
     return trimmed;
-  }
-
-  static String requireOptionalBoundedText(String value, int maxLength, String field) {
-    if (value == null) {
-      return null;
-    }
-    if (!value.equals(value.strip())) {
-      throw new IllegalArgumentException(field + " must not contain surrounding whitespace");
-    }
-    String stripped = value.strip();
-    if (stripped.isEmpty() || stripped.length() > maxLength) {
-      throw new IllegalArgumentException(
-          field + " must be absent or 1.." + maxLength + " characters");
-    }
-    return stripped;
   }
 }

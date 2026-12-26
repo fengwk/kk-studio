@@ -15,7 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.function.LongFunction;
 
-/** {@link OpenCliSettings} 及其嵌套 record 的配置解析与原范围约束单元测试。 */
+/** OpenCLI 配置解析与范围约束。 */
 class OpenCliSettingsTest {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -29,37 +29,16 @@ class OpenCliSettingsTest {
     assertEquals(5000L, s.connectTimeoutMillis());
     assertEquals(120000L, s.requestTimeoutMillis());
     assertEquals(130000L, s.longPollTimeoutMillis());
-
-    assertFalse(s.gptImage2().paidEnabled());
-    assertEquals(900, s.gptImage2().askTimeoutSeconds());
-    assertEquals(960000L, s.gptImage2().hubExecutionTimeoutMillis());
-    assertEquals(1200000L, s.gptImage2().maxWaitMillis());
-
-    assertFalse(s.seedance().enabled());
-    assertNull(s.seedance().workspaceId());
-    assertEquals(0, s.seedance().retry());
-    assertNull(s.seedance().maxCredits());
-    assertEquals(600000L, s.seedance().hubExecutionTimeoutMillis());
-    assertEquals(30000L, s.seedance().statusPollIntervalMillis());
-    assertEquals(1800000L, s.seedance().maxWaitMillis());
   }
 
   @Test
   void validConfigurationsPass() {
     OpenCliSettings settings =
-        new OpenCliSettings(
-            true,
-            "https://hub.example.com",
-            10000L,
-            60000L,
-            150000L,
-            new OpenCliSettings.GptImage2(true, 600, 700000L, 1000000L),
-            new OpenCliSettings.Seedance(true, "ws-1", 2, null, 500000L, 20000L, 1000000L));
+        new OpenCliSettings(true, "https://hub.example.com", 10000L, 60000L, 150000L);
 
     assertTrue(settings.enabled());
     assertEquals("https://hub.example.com", settings.baseUrl());
     assertEquals(10000L, settings.connectTimeoutMillis());
-    assertEquals("ws-1", settings.seedance().workspaceId());
   }
 
   @Test
@@ -101,86 +80,20 @@ class OpenCliSettingsTest {
   }
 
   @Test
-  void gptImage2Validation() {
-    assertBound(1L, 1740L, "askTimeoutSeconds", a -> gpt(a, 0));
-    assertThatThrownBy(() -> gpt(30999L, 1))
-        .hasMessage("hubExecutionTimeoutMillis must be between 31000 and 1800000");
-    assertThatThrownBy(() -> gpt(1800001L, 1))
-        .hasMessage("hubExecutionTimeoutMillis must be between 31000 and 1800000");
-    assertThatThrownBy(() -> gpt(31000L, 1)).hasMessageContaining("must exceed askTimeoutSeconds");
-    assertDoesNotThrow(() -> gpt(32000L, 1));
-    assertDoesNotThrow(() -> gpt(1800000L, 1));
-    assertBound(1000L, 7200000L, "maxWaitMillis", w -> gpt(w, 2));
-
-    assertThatThrownBy(() -> new OpenCliSettings.GptImage2(false, 100, 130000L, 1200000L))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining(
-            "gptImage2.hubExecutionTimeoutMillis must exceed askTimeoutSeconds plus OpenCLI padding");
-    assertDoesNotThrow(() -> new OpenCliSettings.GptImage2(false, 100, 131000L, 1200000L));
-  }
-
-  @Test
-  void seedanceValidation() {
-    assertThatThrownBy(
-            () -> new OpenCliSettings.Seedance(true, null, 0, null, 600000L, 30000L, 1800000L))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("seedance.workspaceId is required when seedance is enabled");
-
-    for (String invalidWs : List.of("", "a".repeat(257), " ws ")) {
-      assertThatThrownBy(
-              () ->
-                  new OpenCliSettings.Seedance(
-                      false, invalidWs, 0, null, 600000L, 30000L, 1800000L))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
-    assertDoesNotThrow(
-        () ->
-            new OpenCliSettings.Seedance(
-                false, "a".repeat(256), 0, null, 600000L, 30000L, 1800000L));
-    assertDoesNotThrow(
-        () -> new OpenCliSettings.Seedance(false, null, 0, 0, 600000L, 30000L, 1800000L));
-    assertThatThrownBy(
-            () -> new OpenCliSettings.Seedance(false, null, 0, -1, 600000L, 30000L, 1800000L))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("maxCredits must be between 0 and 2147483647");
-
-    assertBound(0L, 5L, "retry", r -> seed(r, 0));
-    assertBound(1000L, 1800000L, "hubExecutionTimeoutMillis", e -> seed(e, 1));
-    assertBound(1L, 300000L, "statusPollIntervalMillis", p -> seed(p, 2));
-    assertBound(1000L, 14400000L, "maxWaitMillis", w -> seed(w, 3));
-
-    assertThatThrownBy(
-            () -> new OpenCliSettings.Seedance(false, null, 0, null, 600000L, 50000L, 50000L))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("seedance.statusPollIntervalMillis must be less than maxWaitMillis");
-  }
-
-  @Test
   void parseJsonSuccess() {
     ObjectNode node = defaultJsonNode();
     node.put("enabled", true)
         .put("baseUrl", "https://hub.kkstudio.fun")
         .put("connectTimeoutMillis", 6000L);
-    ((ObjectNode) node.get("gptImage2")).put("paidEnabled", true);
-    ((ObjectNode) node.get("seedance"))
-        .put("enabled", true)
-        .put("workspaceId", "ws-prod")
-        .put("maxCredits", 15);
 
     OpenCliSettings settings = OpenCliSettings.parse(node.toString());
     assertTrue(settings.enabled());
     assertEquals("https://hub.kkstudio.fun", settings.baseUrl());
     assertEquals(6000L, settings.connectTimeoutMillis());
-    assertTrue(settings.gptImage2().paidEnabled());
-    assertTrue(settings.seedance().enabled());
-    assertEquals("ws-prod", settings.seedance().workspaceId());
-    assertEquals(15, settings.seedance().maxCredits());
 
     OpenCliSettings defaultResolved = OpenCliSettings.parse(defaultJsonNode().toString());
     assertFalse(defaultResolved.enabled());
     assertNull(defaultResolved.baseUrl());
-    assertNull(defaultResolved.seedance().workspaceId());
-    assertNull(defaultResolved.seedance().maxCredits());
   }
 
   @Test
@@ -223,31 +136,13 @@ class OpenCliSettingsTest {
         url,
         v.length > 0 ? v[0] : 5000L,
         v.length > 1 ? v[1] : 120000L,
-        v.length > 2 ? v[2] : 130000L,
-        OpenCliTestSettings.defaults().gptImage2(),
-        OpenCliTestSettings.defaults().seedance());
+        v.length > 2 ? v[2] : 130000L);
   }
 
   private static OpenCliSettings withRootField(long val, int index) {
     long[] v = new long[] {5000L, 120000L, 130000L};
     v[index] = val;
     return create(false, null, v);
-  }
-
-  private static OpenCliSettings.GptImage2 gpt(long v, int idx) {
-    return new OpenCliSettings.GptImage2(
-        false, idx == 0 ? (int) v : 1, idx == 1 ? v : 1800000L, idx == 2 ? v : 1200000L);
-  }
-
-  private static OpenCliSettings.Seedance seed(long v, int idx) {
-    return new OpenCliSettings.Seedance(
-        false,
-        null,
-        idx == 0 ? (int) v : 0,
-        null,
-        idx == 1 ? v : 600000L,
-        idx == 2 ? v : 1L,
-        idx == 3 ? v : 1800000L);
   }
 
   private static void assertBound(long min, long max, String fieldName, LongFunction<?> factory) {

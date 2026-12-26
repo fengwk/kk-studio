@@ -18,10 +18,6 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
-        <dependency>
-            <groupId>fun.fengwk.kk-studio</groupId>
-            <artifactId>kk-studio-canvas-spi</artifactId>
-        </dependency>
     </dependencies>
 
     <build>
@@ -47,10 +43,6 @@
                                         <include>fun.fengwk.kkstudio.plugin.opencli.OpenCliInstance</include>
                                         <include>fun.fengwk.kkstudio.plugin.opencli.OpenCliConnectionCheck</include>
                                         <include>fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration</include>
-                                        <include>fun.fengwk.kkstudio.plugin.opencli.GptImage2CanvasFunctionAdapter</include>
-                                        <include>fun.fengwk.kkstudio.plugin.opencli.SeedanceCanvasFunctionAdapter</include>
-                                        <include>fun.fengwk.kkstudio.plugin.opencli.OpenCliReferenceUploader</include>
-                                        <include>fun.fengwk.kkstudio.plugin.opencli.OpenCliAdapterState</include>
                                     </includes>
                                     <limits>
                                         <limit>
