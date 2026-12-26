@@ -1545,7 +1545,7 @@ registerCase({
     const expectedNames = [
       'agent.context', 'exec', 'file', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep',
       'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'ide', 'local-agent', 'lsp',
-      'lsp.goto-definition', 'lsp.java-decompile', 'lsp.workspace-symbols', 'mcp', 'process.exec',
+      'mcp', 'process.exec',
     ]
     const capabilities = match.capabilities || []
     assert(

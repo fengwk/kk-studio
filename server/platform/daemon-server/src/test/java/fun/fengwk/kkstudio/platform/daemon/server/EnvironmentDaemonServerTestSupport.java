@@ -1260,9 +1260,6 @@ final class EnvironmentDaemonServerTestSupport {
             EnvironmentCapabilityIds.PROCESS_EXEC,
             EnvironmentCapabilityIds.FS_GREP,
             EnvironmentCapabilityIds.FS_FIND_FILES,
-            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
             EnvironmentCapabilityIds.AGENT_CONTEXT,
             EnvironmentCapabilityIds.HOST_DIRECTORIES)
         .stream()

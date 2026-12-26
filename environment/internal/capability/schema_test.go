@@ -17,7 +17,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	want := []string{
 		"agent.context",
 		"fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep", "fs.read", "fs.write", "fs.write.preview", "host.directories",
-		"lsp.goto-definition", "lsp.java-decompile", "lsp.workspace-symbols", "process.exec",
+		"process.exec",
 	}
 	if len(schemas) != len(want) {
 		t.Fatalf("got %d schemas, want %d", len(schemas), len(want))
@@ -64,21 +64,5 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 		if _, exists := schema.Properties["glob"]; exists {
 			t.Fatalf("%s still declares glob", id)
 		}
-	}
-
-	var position struct {
-		Description string `json:"description"`
-	}
-	var definition struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-	}
-	if err := json.Unmarshal(schemas["lsp.goto-definition"], &definition); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(definition.Properties["character"], &position); err != nil {
-		t.Fatal(err)
-	}
-	if position.Description != "1-based Unicode code-point column at the target position. Defaults to 1." {
-		t.Fatalf("character description=%q", position.Description)
 	}
 }
