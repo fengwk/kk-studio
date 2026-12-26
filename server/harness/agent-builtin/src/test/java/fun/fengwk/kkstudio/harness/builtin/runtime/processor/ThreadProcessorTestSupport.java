@@ -1401,7 +1401,7 @@ public final class ThreadProcessorTestSupport {
       if (autoConsistent) {
         // 按 candidate path 的最终 branch 事实自动构造一致 spec；压缩 turn 按冻结 preparation 构造 CompactionResolved。
         if (preparation != null) {
-          return new TurnResolver.CompactionResolved(4096L);
+          return new TurnResolver.CompactionResolved(4096);
         }
         return new TurnResolver.Resolved(requestFor(path));
       }

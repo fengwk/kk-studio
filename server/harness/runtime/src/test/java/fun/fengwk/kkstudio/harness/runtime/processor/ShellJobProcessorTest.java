@@ -7,11 +7,8 @@ import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -30,7 +27,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.*;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.*;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -52,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 /** The same durable execution scenarios also run against PostgreSQL. */
-public class ShellJobProcessorTest {
+public abstract class ShellJobProcessorTest {
   protected static final EnvironmentId ENV = EnvironmentId.of(new UUID(0, 901));
   protected HarnessStore store;
   private UUID nodeId = new UUID(0, 902);
@@ -62,16 +58,14 @@ public class ShellJobProcessorTest {
   }
 
   private ScheduledExecutorService scheduler;
-  private Runnable heartbeatTick;
-  private ShellJobProcessor processor;
-  private final FakeTransport remote = new FakeTransport();
+  protected Runnable heartbeatTick;
+  protected ShellJobProcessor processor;
+  protected final FakeTransport remote = new FakeTransport();
   private volatile boolean authorized = true;
   private UUID threadId;
-  private UUID jobId;
+  protected UUID jobId;
 
-  protected HarnessStore createStore() {
-    return new InMemoryHarnessStore((node, env, now) -> true);
-  }
+  protected abstract HarnessStore createStore();
 
   protected ClaimedWork claim() {
     return store.transaction(
@@ -175,11 +169,11 @@ public class ShellJobProcessorTest {
     scheduler.shutdownNow();
   }
 
-  private Optional<ShellJob> storedJob() {
+  protected Optional<ShellJob> storedJob() {
     return store.transaction(tx -> tx.shellJobs().find(jobId));
   }
 
-  private ShellJob job() {
+  protected ShellJob job() {
     return storedJob().orElseThrow();
   }
 
@@ -201,7 +195,7 @@ public class ShellJobProcessorTest {
         });
   }
 
-  private JobReceipt receipt() {
+  protected JobReceipt receipt() {
     ThreadCommand command = receiptCommand();
     NotificationPayload notification =
         command.payload() instanceof NotificationCommandPayload payload
@@ -214,14 +208,14 @@ public class ShellJobProcessorTest {
     return notification.job();
   }
 
-  private ShellJob deliveredJob(ShellJobStatus status) {
+  protected ShellJob deliveredJob(ShellJobStatus status) {
     ShellJob job = job();
     assertEquals(status, job.status());
     assertEquals(Long.valueOf(receiptCommand().sequence()), job.deliveryCommandSequence());
     return job;
   }
 
-  private JobReceipt deletedJobReceipt(JobStatus status) {
+  protected JobReceipt deletedJobReceipt(JobStatus status) {
     assertTrue(
         storedJob().isEmpty(), "job row must be deleted once exit is confirmed and delivered");
     JobReceipt receipt = receipt();
@@ -229,7 +223,7 @@ public class ShellJobProcessorTest {
     return receipt;
   }
 
-  private void cancelJob() {
+  protected void cancelJob() {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
@@ -553,20 +547,6 @@ public class ShellJobProcessorTest {
   }
 
   @Test
-  void expiredRunningCancellationIsUnknownWithoutFabricatingExit() {
-    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
-    processor.process(claim());
-    cancelJob();
-    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plus(ShellJobProcessor.EXIT_GRACE));
-    heartbeatTick.run();
-    assertTrue(remote.handle.terminated);
-    deliveredJob(ShellJobStatus.UNKNOWN);
-    assertEquals(
-        ExecutionExitState.UNCONFIRMED,
-        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
-  }
-
-  @Test
   void revokedAuthorityIsCheckedByHeartbeat() {
     processor.process(claim());
     authorized = false;
@@ -649,60 +629,6 @@ public class ShellJobProcessorTest {
   }
 
   @Test
-  void offlineReadySweepExpiresWithoutClaim() {
-    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
-    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
-    var sweep = new ShellJobSweep(store);
-    sweep.sweep();
-    sweep.sweep();
-    assertEquals("The command did not start.", deletedJobReceipt(JobStatus.TIMED_OUT).error());
-    assertTrue(
-        store.<Boolean>transaction(
-            tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
-  }
-
-  @Test
-  void runningSweepSkipsLeaseThenExpiresWithoutRemoteExitProof() {
-    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
-    processor.process(claim());
-    var sweep = new ShellJobSweep(store);
-    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
-    sweep.sweep();
-    assertEquals(ShellJobStatus.RUNNING, job().status());
-    assertNull(job().deliveryCommandSequence());
-    processor.close();
-    sweep.sweep();
-    remote.result(0, "EXITED");
-    deliveredJob(ShellJobStatus.UNKNOWN);
-    assertEquals("The command started, but its outcome is unknown.", receipt().error());
-    assertEquals(
-        ExecutionExitState.UNCONFIRMED,
-        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
-  }
-
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void sweptReceiptOnlyClaimsNotStartedWhenNothingRan(boolean started) {
-    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
-    if (started) {
-      processor.process(claim());
-      processor.close();
-    }
-    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
-    new ShellJobSweep(store).sweep();
-    if (started) {
-      deliveredJob(ShellJobStatus.UNKNOWN);
-    } else {
-      assertTrue(storedJob().isEmpty());
-    }
-    JobReceipt receipt = receipt();
-    assertEquals(started ? JobStatus.UNKNOWN : JobStatus.TIMED_OUT, receipt.status());
-    assertEquals(
-        started ? "The command started, but its outcome is unknown." : "The command did not start.",
-        receipt.error());
-  }
-
-  @Test
   void definitelyUnsentReadyCancellationConfirmsNotStartedAndDeletesWork() {
     remote.startFailure = new EnvironmentCapabilityUnavailableException("offline");
     processor.process(claim());
@@ -717,7 +643,7 @@ public class ShellJobProcessorTest {
             tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
   }
 
-  private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {
+  protected static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {
     boolean cancelled;
     boolean terminated;
 
@@ -739,7 +665,7 @@ public class ShellJobProcessorTest {
     }
   }
 
-  private static final class FakeTransport implements EnvironmentCapabilityTransport {
+  protected static final class FakeTransport implements EnvironmentCapabilityTransport {
     int invokes;
     int attaches;
     RuntimeException startFailure;

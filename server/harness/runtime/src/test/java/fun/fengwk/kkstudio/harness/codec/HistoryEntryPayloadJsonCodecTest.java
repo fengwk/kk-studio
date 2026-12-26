@@ -735,11 +735,10 @@ class HistoryEntryPayloadJsonCodecTest {
 
   @Test
   void roundTripsCompactionStartMetadataInsideTurnStart() {
-    // A completed compaction freezes its trigger, execution, budget, and branch identities on
-    // TURN_START.
+    // A completed compaction freezes its trigger and branch identities on TURN_START.
     CompactionStart start =
         new CompactionStart(
-            CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, 2048L, id(50L), id(3L), id(2L));
+            CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, id(50L), id(3L), id(2L));
     TurnStartPayload payload =
         new TurnStartPayload(TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, start, null);
 

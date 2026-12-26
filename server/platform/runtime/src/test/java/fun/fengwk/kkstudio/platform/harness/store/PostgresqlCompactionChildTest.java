@@ -493,7 +493,7 @@ class PostgresqlCompactionChildTest {
               CompactionPreparation preparation,
               String preparationJson) {
             if (preparation != null) {
-              return new TurnResolver.CompactionResolved(4096L);
+              return new TurnResolver.CompactionResolved(4096);
             }
             if (compactionRequired.compareAndSet(true, false)) {
               return new TurnResolver.CompactionRequired(CONTEXT_WINDOW);
@@ -571,8 +571,6 @@ class PostgresqlCompactionChildTest {
     // 父 TURN_START.compaction 的 run group 完整
     CompactionStart compaction = startPayload.compaction();
     assertNotNull(compaction);
-    assertNotNull(compaction.outputBudget());
-    assertTrue(compaction.outputBudget() > 0);
     assertNotNull(compaction.childThreadId());
     assertNotNull(compaction.joinInvocationId());
     assertEquals(CompactionTrigger.THRESHOLD, compaction.trigger());
@@ -624,7 +622,8 @@ class PostgresqlCompactionChildTest {
           // 压缩子的创建来源与约束经 PostgreSQL 持久化后原样读回。
           assertEquals(ThreadKind.COMPACTION, childThread.kind());
           assertFalse(childThread.allowsAutoCompaction());
-          assertEquals(compaction.outputBudget().intValue(), childThread.maxOutputTokens());
+          assertNotNull(childThread.maxOutputTokens());
+          assertTrue(childThread.maxOutputTokens() > 0);
           assertEquals(parentId, join.parentThreadId());
           assertEquals(childThreadId, join.childThreadId());
           assertFalse(join.matched());
@@ -797,7 +796,7 @@ class PostgresqlCompactionChildTest {
         List.of(
             "historical user " + "h".repeat(50_000),
             "historical assistant " + "a".repeat(50_000),
-            CompactionBranchPrompts.instruction(frozenOutputBudget(parentId))),
+            CompactionBranchPrompts.instruction(childMaxOutputTokens(childThreadId))),
         request.messages().stream().map(PostgresqlCompactionChildTest::messageText).toList());
   }
 
@@ -1215,8 +1214,8 @@ class PostgresqlCompactionChildTest {
   }
 
   /**
-   * 意图：父 COMPACTION TURN_START 冻结的 outputBudget 是压缩子每一次请求的权威上限。子自身解析出的更大预算被收紧到冻结值， variant
-   * 档位保留，TURN_START 冻结的实际预算与落库 spec 一致。
+   * 意图：压缩子 Thread 冻结的 maxOutputTokens 是压缩子每一次请求的权威上限。子自身解析出的更大预算被收紧到该冻结值， variant 档位保留，落库 spec
+   * 的实际预算与之一致。
    */
   @Test
   void compactionChildFirstRequestBudgetIsCappedAndVariantRetentionPreserved() {
@@ -1231,7 +1230,7 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
-    assertEquals(4096L, frozenOutputBudget(parentId));
+    assertEquals(4096, childMaxOutputTokens(child.childThreadId()));
 
     processNext(child.childThreadId());
     // 反证前提：resolver 确实给压缩子提出了更大的预算与会话级 cache（否则本用例不构成收紧证据）。
@@ -1246,8 +1245,8 @@ class PostgresqlCompactionChildTest {
   }
 
   /**
-   * 意图：压缩子的工具 loop 续作回合（工具回合闭合后的 CONTINUATION 模型轮）同样只由 durable 冻结事实收紧——resolver 给出的预算低于父 冻结预算时保持
-   * min 语义（绝不抬高到父预算），variant 档位保留，TURN_START 与实际 spec 一致。
+   * 意图：压缩子的工具 loop 续作回合（工具回合闭合后的 CONTINUATION 模型轮）同样只由 durable 冻结事实收紧——resolver 给出的预算低于子
+   * maxOutputTokens 时保持 min 语义（绝不抬高到子冻结上限），variant 档位保留，落库 spec 与之一致。
    */
   @Test
   void compactionChildToolLoopContinuationTurnIsCappedAndVariantRetentionPreserved() {
@@ -1688,16 +1687,10 @@ class PostgresqlCompactionChildTest {
         base.imageInputTier());
   }
 
-  /** 父路径上冻结的压缩输出预算。 */
-  private long frozenOutputBudget(UUID parentId) {
-    return store.transaction(
-        tx -> {
-          ThreadState parent = tx.threads().find(parentId).orElseThrow();
-          TurnStartPayload start =
-              (TurnStartPayload) tx.entries().find(parent.headEntryId()).orElseThrow().payload();
-          assertNotNull(start.compaction(), "parent head must be a compaction turn start");
-          return start.compaction().outputBudget();
-        });
+  /** 压缩子 Thread 上冻结的压缩输出预算。 */
+  private int childMaxOutputTokens(UUID childThreadId) {
+    return store.readSnapshot(
+        tx -> tx.threads().find(childThreadId).orElseThrow().maxOutputTokens());
   }
 
   /**

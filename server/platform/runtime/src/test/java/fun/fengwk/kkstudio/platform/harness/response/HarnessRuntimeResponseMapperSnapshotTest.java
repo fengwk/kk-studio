@@ -387,7 +387,6 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 new CompactionStart(
                     CompactionMode.SUMMARY,
                     CompactionTrigger.USER_REQUEST,
-                    1024L,
                     root.id(),
                     id(77),
                     id(78)),

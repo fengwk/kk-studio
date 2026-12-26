@@ -1567,7 +1567,7 @@ class HarnessRuntimeManualCompactionTest {
     }
 
     static TurnResolution.Compaction compaction() {
-      return new TurnResolution.Compaction(new CompactionResolution(4096L));
+      return new TurnResolution.Compaction(new CompactionResolution(4096));
     }
   }
 }

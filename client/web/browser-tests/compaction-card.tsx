@@ -63,7 +63,6 @@ function compactionTurn(summaryText: string): HarnessSessionEntryDTO[] {
       compaction: {
         mode: 'SUMMARY',
         trigger: 'THRESHOLD',
-        outputBudget: 4096,
         cutEntryId: 'cut-1',
         childThreadId: null,
         joinInvocationId: null,

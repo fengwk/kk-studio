@@ -17,7 +17,6 @@ class CompactionStartTest {
   @Test
   void acceptsPendingAndResolvedRunGroup() {
     CompactionStart pending = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
-    assertNull(pending.outputBudget());
     assertNull(pending.childThreadId());
     assertNull(pending.joinInvocationId());
     assertEquals(CompactionMode.SUMMARY, pending.mode());
@@ -26,15 +25,14 @@ class CompactionStartTest {
     assertEquals(CompactionMode.NATIVE, nativeRequest.mode());
     assertEquals(CompactionTrigger.USER_REQUEST, nativeRequest.trigger());
     assertNull(nativeRequest.cutEntryId());
-    assertNull(nativeRequest.outputBudget());
     assertNull(nativeRequest.childThreadId());
     assertNull(nativeRequest.joinInvocationId());
 
     CompactionStart resolved =
         new CompactionStart(
-            CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, 4096L, id(4L), id(100L), id(101L));
+            CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, id(4L), id(100L), id(101L));
 
-    assertEquals(4096L, resolved.outputBudget());
+    assertEquals(id(4L), resolved.cutEntryId());
     assertEquals(id(100L), resolved.childThreadId());
     assertEquals(id(101L), resolved.joinInvocationId());
   }
@@ -45,12 +43,12 @@ class CompactionStartTest {
         IllegalArgumentException.class,
         () ->
             new CompactionStart(
-                CompactionMode.NATIVE, CompactionTrigger.THRESHOLD, null, null, null, null));
+                CompactionMode.NATIVE, CompactionTrigger.THRESHOLD, null, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new CompactionStart(
-                CompactionMode.NATIVE, CompactionTrigger.USER_REQUEST, null, id(3L), null, null));
+                CompactionMode.NATIVE, CompactionTrigger.USER_REQUEST, id(3L), null, null));
   }
 
   @Test
@@ -59,21 +57,6 @@ class CompactionStartTest {
         IllegalArgumentException.class,
         () ->
             new CompactionStart(
-                CompactionMode.SUMMARY,
-                CompactionTrigger.THRESHOLD,
-                null,
-                id(4L),
-                id(100L),
-                id(101L)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new CompactionStart(
-                CompactionMode.SUMMARY,
-                CompactionTrigger.THRESHOLD,
-                -1L,
-                id(4L),
-                id(100L),
-                id(101L)));
+                CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, id(4L), id(100L), null));
   }
 }

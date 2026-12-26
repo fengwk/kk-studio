@@ -18,7 +18,11 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -66,7 +70,7 @@ class HistoryNormalizationTest {
 
     assertEquals(
         StopClose.REUSE_ASSISTANT_RESULT,
-        HistoryNormalization.stopClose(entryPath, turnOf(entryPath)));
+        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
 
     // history cut suffix 只补 TURN_END，不写第二个 assistant 结果。
     List<Entry> suffix = HistoryNormalization.suffix(entryPath, path.ids(), NOW);
@@ -93,7 +97,7 @@ class HistoryNormalizationTest {
 
       assertEquals(
           StopClose.REUSE_ASSISTANT_RESULT,
-          HistoryNormalization.stopClose(entryPath, turnOf(entryPath)));
+          HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
     }
   }
 
@@ -107,13 +111,13 @@ class HistoryNormalizationTest {
 
     EntryPath incomplete = path.build();
     assertEquals(
-        StopClose.HISTORY_CUT, HistoryNormalization.stopClose(incomplete, turnOf(incomplete)));
+        StopClose.HISTORY_CUT, HistoryNormalization.stopClose(incomplete.openTurn().orElseThrow()));
 
     path.append(assistant.id(), toolResult(assistant));
     EntryPath complete = path.build();
     assertEquals(
         StopClose.REUSE_ASSISTANT_RESULT,
-        HistoryNormalization.stopClose(complete, turnOf(complete)));
+        HistoryNormalization.stopClose(complete.openTurn().orElseThrow()));
   }
 
   @Test
@@ -122,7 +126,8 @@ class HistoryNormalizationTest {
     Entry root = withoutInput.root();
     withoutInput.turnStart(TurnStartReason.INPUT, root.id());
     EntryPath empty = withoutInput.build();
-    assertEquals(StopClose.HISTORY_CUT, HistoryNormalization.stopClose(empty, turnOf(empty)));
+    assertEquals(
+        StopClose.HISTORY_CUT, HistoryNormalization.stopClose(empty.openTurn().orElseThrow()));
 
     PathBuilder withInput = new PathBuilder();
     Entry inputRoot = withInput.root();
@@ -130,11 +135,53 @@ class HistoryNormalizationTest {
     withInput.append(turn.id(), new MessagePayload(AgentMessage.user("hi"), null, null));
     EntryPath ready = withInput.build();
     assertEquals(
-        StopClose.APPEND_CANCEL_BARRIER, HistoryNormalization.stopClose(ready, turnOf(ready)));
+        StopClose.APPEND_CANCEL_BARRIER,
+        HistoryNormalization.stopClose(ready.openTurn().orElseThrow()));
   }
 
-  private static Entry turnOf(EntryPath path) {
-    return path.openTurnStart().orElseThrow();
+  @Test
+  void nativeCompactionResultBeforeTurnEndIsReusedByStopClose() {
+    // 原生压缩结果已写入、TURN_END 尚未写入：它已是本回合唯一结果，Stop 不得再补取消屏障。
+    PathBuilder path = new PathBuilder();
+    Entry root = path.root();
+    Entry turn =
+        path.append(
+            root.id(),
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION,
+                settings(),
+                OWNER_THREAD_ID,
+                CompactionStart.nativeRequest(),
+                null));
+    path.append(
+        turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L, null, null, null));
+    EntryPath entryPath = path.build();
+
+    assertEquals(
+        StopClose.REUSE_ASSISTANT_RESULT,
+        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
+  }
+
+  @Test
+  void inputTurnAdoptingBetweenTurnNotificationCountsAsInputForStopClose() {
+    // 回合间通知由紧随的 INPUT 回合接纳：回合内虽无 USER 消息也已有输入，可直接写取消屏障按 STOPPED 关闭。
+    PathBuilder path = new PathBuilder();
+    Entry root = path.root();
+    Entry notification =
+        path.append(
+            root.id(),
+            new NotificationPayload(
+                new UUID(0L, 500L),
+                NotificationKind.TASK_BUDGET,
+                OWNER_THREAD_ID,
+                null,
+                new TaskBudget(1, 10)));
+    path.turnStart(TurnStartReason.INPUT, notification.id());
+    EntryPath entryPath = path.build();
+
+    assertEquals(
+        StopClose.APPEND_CANCEL_BARRIER,
+        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
   }
 
   private static MessagePayload assistantWithToolCall() {

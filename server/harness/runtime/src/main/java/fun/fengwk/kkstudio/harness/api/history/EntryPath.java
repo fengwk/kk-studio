@@ -137,6 +137,15 @@ public record EntryPath(List<Entry> entries) {
     return settings;
   }
 
+  /** 用 {@link TurnPathValidator} 归约当前未关闭 Turn 的事实；没有未关闭 Turn 时返回 {@link Optional#empty()}。 */
+  public Optional<OpenTurn> openTurn() {
+    TurnPathValidator turns = new TurnPathValidator();
+    for (int i = 1; i < entries.size(); i++) {
+      turns.visit(entries.get(i));
+    }
+    return Optional.ofNullable(turns.openTurn());
+  }
+
   /** 返回当前尚未被 TURN_END 关闭的 TURN_START Entry；没有 open Turn 时返回 {@link Optional#empty()}。 */
   public Optional<Entry> openTurnStart() {
     for (int i = entries.size() - 1; i >= 0; i--) {

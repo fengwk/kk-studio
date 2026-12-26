@@ -67,7 +67,6 @@ function compactionStart(
     compaction: {
       mode: 'SUMMARY',
       trigger: 'THRESHOLD',
-      outputBudget: 4096,
       cutEntryId,
       childThreadId,
       joinInvocationId: '00000000-0000-4000-8000-0000000000ff',

@@ -156,14 +156,14 @@ public final class LocalHistoryWriter {
             }
             writer.end(TurnEndOutcome.COMPLETED, false, null, null);
           } else if (kind.equals("aborted")) {
-            if (!compact) {
+            if (!compact || (closeRequestId != null && !writer.compacted)) {
               writer.add(
                   new AssistantErrorPayload(
                       new AssistantError(
                           AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
                       null));
             }
-            writer.endStopped(compact ? null : closeRequestId, stopReason);
+            writer.endStopped(closeRequestId, stopReason);
           } else {
             throw new IllegalStateException(
                 "Failed executions must close their step before Finish");

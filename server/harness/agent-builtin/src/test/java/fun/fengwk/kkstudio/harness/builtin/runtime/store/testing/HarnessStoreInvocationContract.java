@@ -2600,7 +2600,6 @@ public abstract class HarnessStoreInvocationContract {
               new CompactionStart(
                   CompactionMode.SUMMARY,
                   CompactionTrigger.THRESHOLD,
-                  4096L,
                   cutEntryId,
                   childThreadId,
                   joinInvocationId);

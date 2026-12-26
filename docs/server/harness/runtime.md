@@ -94,6 +94,8 @@ flowchart TD
 
 `STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生，并带 `closeRequestId`。需要单独记录停止边界时，Runtime 写入 `STOP` 起止记录和取消错误，不调用模型。
 
+本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先按 history cut 以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动在停止时已写出带本次 `closeRequestId` 的 `STOPPED` `TURN_END`（含 Local 原生压缩回合）时直接采用，不重复关闭或另起停止回合。
+
 ### 物理退出账本
 
 停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_TURN`）和后台 shell（`JOB`）每次执行的退出记录。
@@ -151,7 +153,7 @@ Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度�
 
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
-- **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
+- **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。算出的摘要 `outputBudget` 只冻结在压缩子 Thread 的 `maxOutputTokens`（创建后不可变），压缩子请求与父回合摘要结算都读取该字段；父 `TURN_START` 的压缩元数据只保存模式、触发原因、切点、子 Thread 与 Join 标识，不重复保存预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
 - **空闲手动压缩**：按当前分支设置（含模型覆盖）解析当前 Agent 与上下文窗口；可用性查询与提交共用同一判定，不单独解析 Agent 默认模型。
 - **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
 

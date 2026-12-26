@@ -450,7 +450,7 @@ class ManualCompactionLifecycleRegressionTest {
         EntryPath path,
         CompactionPreparation preparation,
         String preparationJson) {
-      return new CompactionResolved(4096L);
+      return new CompactionResolved(4096);
     }
   }
 }

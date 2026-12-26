@@ -125,6 +125,18 @@ final class TurnPathValidator {
     nativeCompactionSeen = false;
   }
 
+  /** 当前未关闭 Turn 的归约事实；没有未关闭 Turn 时返回 null。 */
+  OpenTurn openTurn() {
+    return openTurnStart == null
+        ? null
+        : new OpenTurn(
+            openTurnStart,
+            assistantResultEntry,
+            toolCalls == null ? List.of() : toolCalls,
+            expectedCallIndex,
+            inputSeen);
+  }
+
   /** COMPACTION branch：内部指令必须恰在首轮 INPUT 出现一次，续轮必须已见过它。 */
   private void requireCompactionBranchInstructionOrder() {
     if (openReason == TurnStartReason.COMPACTION_BRANCH_INPUT) {

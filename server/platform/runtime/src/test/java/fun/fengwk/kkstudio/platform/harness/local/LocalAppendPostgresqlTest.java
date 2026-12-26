@@ -26,11 +26,13 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.*;
@@ -772,6 +774,96 @@ class LocalAppendPostgresqlTest {
     var plan = LocalAgentDriver.decodePlan(compactionTurn.plan());
     assertTrue(plan.compact());
     assertEquals("native-append", plan.nativeSessionId());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void stoppingLocalNativeCompactionClosesTurnOnceWithStopBoundary(boolean withNativeResult) {
+    completeTurn();
+    journal.yield(claim, true, true);
+    var binding = binding();
+    var runtime = localRuntime();
+    runtime.compactThread(idleCompaction(head(), binding.preparation(), identity()));
+    UUID compactionStartId =
+        store.readSnapshot(
+            tx -> {
+              UUID currentHead = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
+              return tx.entries().loadPath(currentHead).openTurnStart().orElseThrow().id();
+            });
+    if (withNativeResult) {
+      store.transaction(
+          tx -> {
+            var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+            var compactionRun =
+                privateStore(tx).openTurns(seed.threadId()).stream()
+                    .filter(turn -> LocalAgentDriver.decodePlan(turn.plan()).compact())
+                    .findFirst()
+                    .orElseThrow();
+            new LocalHistoryWriter()
+                .write(
+                    tx,
+                    privateStore(tx).lock(compactionRun.id()).orElseThrow(),
+                    thread,
+                    List.of(
+                        new LocalStepAction.WriteCompaction(
+                            new LocalStepFrame.Compaction("epoch", 1, "manual", 100L, 50L, 10L))),
+                    ignored -> {
+                      throw new AssertionError();
+                    },
+                    null,
+                    null);
+            return null;
+          });
+    }
+    UUID stopRequestId = UUID.randomUUID();
+    var start =
+        store.readSnapshot(
+            tx -> (TurnStartPayload) tx.entries().find(compactionStartId).orElseThrow().payload());
+    long version =
+        store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
+    var stopped =
+        runtime.stopTurn(
+            new TurnStopCommand(
+                seed.threadId(),
+                start.identity().actorId(),
+                start.identity().turnId(),
+                stopRequestId,
+                version));
+    var path =
+        store.readSnapshot(
+            tx -> {
+              UUID head = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
+              return tx.entries().loadPath(head);
+            });
+    assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
+    assertTrue(path.openTurnStart().isEmpty());
+    assertEquals(
+        0,
+        path.entries().stream()
+            .filter(
+                e ->
+                    e.payload() instanceof TurnStartPayload s && s.reason() == TurnStartReason.STOP)
+            .count());
+    Entry compactionEndEntry =
+        path.entries().stream()
+            .filter(
+                e ->
+                    e.payload() instanceof TurnEndPayload end
+                        && compactionStartId.equals(end.turnStartEntryId()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(compactionEndEntry.id(), path.head().id());
+    TurnEndPayload end = (TurnEndPayload) compactionEndEntry.payload();
+    assertEquals(TurnEndOutcome.STOPPED, end.outcome());
+    assertEquals(TurnEndReason.USER_STOP, end.reason());
+    assertEquals(stopRequestId, end.closeRequestId());
+    assertEquals(
+        compactionEndEntry.id(),
+        stopped.stoppedThreads().stream()
+            .filter(r -> r.threadId().equals(seed.threadId()))
+            .findFirst()
+            .orElseThrow()
+            .stoppedTurnEndEntryId());
   }
 
   @Test

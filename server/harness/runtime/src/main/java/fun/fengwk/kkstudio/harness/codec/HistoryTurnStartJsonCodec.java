@@ -21,8 +21,7 @@ final class HistoryTurnStartJsonCodec {
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private static final Set<String> COMPACTION_START_FIELDS =
-      orderedSet(
-          "mode", "trigger", "outputBudget", "cutEntryId", "childThreadId", "joinInvocationId");
+      orderedSet("mode", "trigger", "cutEntryId", "childThreadId", "joinInvocationId");
 
   private HistoryTurnStartJsonCodec() {}
 
@@ -30,11 +29,6 @@ final class HistoryTurnStartJsonCodec {
     ObjectNode node = NODES.objectNode();
     node.put("mode", start.mode().name());
     node.put("trigger", start.trigger().name());
-    if (start.outputBudget() == null) {
-      node.putNull("outputBudget");
-    } else {
-      node.put("outputBudget", start.outputBudget());
-    }
     if (start.cutEntryId() == null) {
       node.putNull("cutEntryId");
     } else {
@@ -68,7 +62,6 @@ final class HistoryTurnStartJsonCodec {
             CompactionTrigger.class,
             JsonCodecSupport.text(node, "trigger"),
             "TURN_START.compaction.trigger"),
-        JsonCodecSupport.nullablePositiveLong(node, "outputBudget", "TURN_START.compaction"),
         HistoryValueCodecs.nullablePositiveId(node, "cutEntryId", "TURN_START.compaction"),
         HistoryValueCodecs.nullablePositiveId(node, "childThreadId", "TURN_START.compaction"),
         HistoryValueCodecs.nullablePositiveId(node, "joinInvocationId", "TURN_START.compaction"));

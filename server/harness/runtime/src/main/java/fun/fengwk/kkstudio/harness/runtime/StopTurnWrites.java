@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.OpenTurn;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -74,12 +75,12 @@ final class StopTurnWrites {
       Instant now,
       TurnIdentity identity,
       TurnEndReason reason) {
-    Optional<Entry> openTurn = path.openTurnStart();
+    Optional<OpenTurn> openTurn = path.openTurn();
     if (isForeignOpenTurn(path, thread.id())) {
       if (queuedNotifications.isEmpty()) {
         return new NodeStop(touchVersionAsStopped(tx, thread, now), null);
       }
-      TurnStartPayload start = (TurnStartPayload) openTurn.orElseThrow().payload();
+      TurnStartPayload start = (TurnStartPayload) openTurn.orElseThrow().start().payload();
       if (start.reason() == TurnStartReason.STOP) {
         // 公开 fork 入口只接受闭合边界；不为异常共享 STOP 前缀伪造原 owner 的关闭身份。
         throw new IllegalStateException(
@@ -102,12 +103,13 @@ final class StopTurnWrites {
     }
     EntryPath base = path;
     if (openTurn.isPresent()) {
-      Entry turn = openTurn.get();
-      HistoryNormalization.StopClose close = HistoryNormalization.stopClose(path, turn);
+      OpenTurn turn = openTurn.get();
+      HistoryNormalization.StopClose close = HistoryNormalization.stopClose(turn);
       if (close != HistoryNormalization.StopClose.HISTORY_CUT) {
         // 本 Thread 的 open Turn 已不可能再被模型推进，但前缀足以按 STOPPED 合法关闭：已有完整 assistant 结果就直接复用它，
         // 尚无 assistant 结果才追加取消屏障；既不新增第二个 TURN_START，也不伪造模型完成。
-        return closeOwnOpenTurnAsStopped(tx, thread, path, turn, close, stopRequestId, now, reason);
+        return closeOwnOpenTurnAsStopped(
+            tx, thread, path, turn.start(), close, stopRequestId, now, reason);
       }
       // 前缀不能按 STOPPED 关闭（尚无输入的空 INPUT Turn，或工具结果缺失的 assistant 结果）：先按既有 history normalization
       // 语义收尾（必要时补写 synthetic HISTORY_CUT ToolResult，再以 CANCELLED/HISTORY_CUT 关闭），随后照常写 STOP
@@ -290,13 +292,14 @@ final class StopTurnWrites {
       UUID stopRequestId,
       Instant now,
       TurnEndReason reason) {
-    Entry turn =
-        path.openTurnStart()
+    OpenTurn openTurn =
+        path.openTurn()
             .orElseThrow(() -> new IllegalStateException("model stop requires an open TURN_START"));
+    Entry turn = openTurn.start();
     UUID barrierId = driverStop.barrierEntryId();
     if (barrierId == null) {
       if (!isOwnedBy(turn, thread.id())
-          || HistoryNormalization.stopClose(path, turn)
+          || HistoryNormalization.stopClose(openTurn)
               != HistoryNormalization.StopClose.REUSE_ASSISTANT_RESULT) {
         throw new IllegalStateException(
             "active driver generation must provide a stop barrier for thread " + thread.id());

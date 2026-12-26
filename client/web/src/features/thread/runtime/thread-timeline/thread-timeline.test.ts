@@ -364,7 +364,6 @@ describe('compaction summary projection', () => {
             compaction: {
               mode: 'SUMMARY',
               trigger: 'THRESHOLD',
-              outputBudget: 4096,
               cutEntryId,
               childThreadId: 'child-thread-1',
               joinInvocationId: 'join-1',

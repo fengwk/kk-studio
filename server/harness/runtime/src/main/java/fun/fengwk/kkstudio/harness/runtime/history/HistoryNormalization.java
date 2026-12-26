@@ -2,18 +2,13 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
-import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.OpenTurn;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.spi.driver.HistoryPayloadMapper;
 
@@ -45,18 +40,18 @@ public final class HistoryNormalization {
     Objects.requireNonNull(sourcePath, "sourcePath");
     Objects.requireNonNull(idAllocator, "idAllocator");
     Objects.requireNonNull(now, "now");
-    if (sourcePath.openTurnStart().isEmpty()) {
+    OpenTurn openTurn = sourcePath.openTurn().orElse(null);
+    if (openTurn == null) {
       return List.of();
     }
-    Entry turn = sourcePath.openTurnStart().orElseThrow();
+    Entry turn = openTurn.start();
     UUID sessionId = sourcePath.root().sessionId();
     List<Entry> suffix = new ArrayList<>();
     UUID parentId = sourcePath.head().id();
-    Entry assistant = assistantResultInTurn(sourcePath, turn);
-    if (assistant != null && assistant.payload() instanceof MessagePayload message) {
-      List<ToolCallMessageContent> calls = toolCalls(message);
-      int present = countToolResultsAfter(sourcePath, assistant.id());
-      for (int callIndex = present; callIndex < calls.size(); callIndex++) {
+    Entry assistant = openTurn.assistantResult();
+    if (assistant != null) {
+      List<ToolCallMessageContent> calls = openTurn.toolCalls();
+      for (int callIndex = openTurn.toolResultCount(); callIndex < calls.size(); callIndex++) {
         UUID entryId = idAllocator.get();
         suffix.add(
             new Entry(
@@ -92,112 +87,25 @@ public final class HistoryNormalization {
   }
 
   /**
-   * 判定 open Turn 能否按 STOPPED 关闭：已有 assistant 结果时必须工具结果完整；尚无 assistant 结果时 INPUT Turn 必须先有
-   * USER/CUSTOM 输入，其它 reason 允许直接产生取消屏障。
+   * 判定 open Turn 能否按 STOPPED 关闭：已有 assistant 结果（含原生压缩结果）时必须工具结果完整；尚无 assistant 结果时 INPUT Turn
+   * 必须先有输入（含被其接纳的通知），其它 reason 允许直接产生取消屏障。
    */
-  public static StopClose stopClose(EntryPath path, Entry openTurn) {
-    Objects.requireNonNull(path, "path");
+  public static StopClose stopClose(OpenTurn openTurn) {
     Objects.requireNonNull(openTurn, "openTurn");
-    Entry assistant = assistantResultInTurn(path, openTurn);
+    Entry assistant = openTurn.assistantResult();
     if (assistant == null) {
-      if (openTurn.payload() instanceof TurnStartPayload start
-          && start.reason() == TurnStartReason.INPUT
-          && !inputSeen(path, openTurn)) {
-        return StopClose.HISTORY_CUT;
-      }
-      return StopClose.APPEND_CANCEL_BARRIER;
+      TurnStartPayload start = (TurnStartPayload) openTurn.start().payload();
+      return start.reason() == TurnStartReason.INPUT && !openTurn.hasInput()
+          ? StopClose.HISTORY_CUT
+          : StopClose.APPEND_CANCEL_BARRIER;
     }
-    if (assistant.payload() instanceof MessagePayload message) {
+    if (assistant.payload() instanceof MessagePayload) {
       // 只有 ASSISTANT MESSAGE 可能带 tool call：它的 tool 结果必须已成完整前缀。
-      return countToolResultsAfter(path, assistant.id()) == toolCalls(message).size()
+      return openTurn.toolResultCount() == openTurn.toolCalls().size()
           ? StopClose.REUSE_ASSISTANT_RESULT
           : StopClose.HISTORY_CUT;
     }
-    // ASSISTANT_ERROR / ASSISTANT_ABORTED / COMPACTION 本身就是该 Turn 唯一且完整的 assistant 结果。
+    // ASSISTANT_ERROR / ASSISTANT_ABORTED / COMPACTION / NATIVE_COMPACTION 本身就是该 Turn 唯一且完整的结果。
     return StopClose.REUSE_ASSISTANT_RESULT;
-  }
-
-  /**
-   * open Turn 内唯一的 assistant 结果 Entry（ASSISTANT MESSAGE / ASSISTANT_ERROR / ASSISTANT_ABORTED /
-   * COMPACTION）。
-   */
-  private static Entry assistantResultInTurn(EntryPath path, Entry turn) {
-    boolean inTurn = false;
-    for (Entry entry : path.entries()) {
-      if (entry.id().equals(turn.id())) {
-        inTurn = true;
-        continue;
-      }
-      if (!inTurn) {
-        continue;
-      }
-      EntryPayload payload = entry.payload();
-      if (payload instanceof MessagePayload message
-          && message.message().role() == AgentMessageRole.ASSISTANT) {
-        return entry;
-      }
-      if (payload instanceof AssistantErrorPayload
-          || payload instanceof AssistantAbortedPayload
-          || payload instanceof CompactionPayload) {
-        return entry;
-      }
-      if (payload instanceof TurnEndPayload) {
-        return null;
-      }
-    }
-    return null;
-  }
-
-  /** open Turn 内是否已有 USER 或 CUSTOM MESSAGE（INPUT Turn 在产生 assistant 结果前必须已有输入）。 */
-  private static boolean inputSeen(EntryPath path, Entry turn) {
-    boolean inTurn = false;
-    for (Entry entry : path.entries()) {
-      if (entry.id().equals(turn.id())) {
-        inTurn = true;
-        continue;
-      }
-      if (!inTurn) {
-        continue;
-      }
-      if (entry.payload() instanceof TurnEndPayload) {
-        return false;
-      }
-      if (entry.payload() instanceof CustomMessagePayload) {
-        return true;
-      }
-      if (entry.payload() instanceof MessagePayload message
-          && (message.message().role() == AgentMessageRole.USER
-              || message.message().role() == AgentMessageRole.TOOL)) {
-        return message.message().role() == AgentMessageRole.USER;
-      }
-    }
-    return false;
-  }
-
-  private static int countToolResultsAfter(EntryPath path, UUID assistantEntryId) {
-    int count = 0;
-    boolean after = false;
-    for (Entry entry : path.entries()) {
-      if (entry.id().equals(assistantEntryId)) {
-        after = true;
-        continue;
-      }
-      if (after
-          && entry.payload() instanceof MessagePayload message
-          && message.message().role() == AgentMessageRole.TOOL) {
-        count++;
-      }
-    }
-    return count;
-  }
-
-  private static List<ToolCallMessageContent> toolCalls(MessagePayload message) {
-    List<ToolCallMessageContent> calls = new ArrayList<>();
-    for (var content : message.message().contents()) {
-      if (content instanceof ToolCallMessageContent call) {
-        calls.add(call);
-      }
-    }
-    return calls;
   }
 }

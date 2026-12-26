@@ -53,7 +53,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
         new UserMessageCommandPayload(userMessage("queued input")));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.results.add(new TurnResolver.CompactionRequired(CONTEXT_WINDOW));
-    fixture.resolver.results.add(new TurnResolver.CompactionResolved(4096L));
+    fixture.resolver.results.add(new TurnResolver.CompactionResolved(4096));
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 

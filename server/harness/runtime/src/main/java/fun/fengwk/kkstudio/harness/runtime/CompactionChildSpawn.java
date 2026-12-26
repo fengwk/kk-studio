@@ -27,8 +27,8 @@ import java.util.UUID;
 /**
  * 压缩子执行的启动：自动压缩与手动压缩共用，直接写入同 Session 的压缩分支、首条命令与 {@link JoinDelivery#SETTLE_OWNER_TURN} Join。
  *
- * <p>压缩子 Thread 以 {@link ThreadKind#COMPACTION} 创建，不计入子任务并发额度；其冻结的输出上限等于父压缩 turn 冻结的
- * outputBudget。调用方已持有父执行树的锁（含父 Thread），并已确认父可压缩、无活动压缩且切点位于当前路径。
+ * <p>压缩子 Thread 以 {@link ThreadKind#COMPACTION} 创建，不计入子任务并发额度；其 {@code maxOutputTokens}
+ * 冻结本次压缩的输出上限。 调用方已持有父执行树的锁（含父 Thread），并已确认父可压缩、无活动压缩且切点位于当前路径。
  */
 public final class CompactionChildSpawn {
 
@@ -61,7 +61,6 @@ public final class CompactionChildSpawn {
     CustomMessageCommandPayload payload =
         new CustomMessageCommandPayload(AgentMessage.user(prompt), identity);
     String requestHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
-    int outputCap = (int) Math.min(resolved.outputBudget(), Integer.MAX_VALUE);
     Instant now = tx.now();
 
     UUID settingsEntryId = tx.nextId();
@@ -84,7 +83,7 @@ public final class CompactionChildSpawn {
             parentThread.rootThreadId(),
             null,
             ThreadKind.COMPACTION,
-            outputCap,
+            resolved.outputBudget(),
             ThreadExecutionControl.RUNNABLE,
             0L,
             1L,
@@ -112,11 +111,6 @@ public final class CompactionChildSpawn {
                 null));
 
     return new CompactionStart(
-        CompactionMode.SUMMARY,
-        preparation.trigger(),
-        resolved.outputBudget(),
-        preparation.cutEntryId(),
-        threadId,
-        joinId);
+        CompactionMode.SUMMARY, preparation.trigger(), preparation.cutEntryId(), threadId, joinId);
   }
 }

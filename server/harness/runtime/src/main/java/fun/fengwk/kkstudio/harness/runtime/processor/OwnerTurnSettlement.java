@@ -80,7 +80,7 @@ final class OwnerTurnSettlement {
                 () ->
                     new IllegalStateException(
                         "matched compaction join produced no receipt: " + join.invocationId()));
-    EntryPayload resultPayload = resultPayload(tx, join, receipt, start);
+    EntryPayload resultPayload = resultPayload(tx, join, receipt);
     if (resultPayload instanceof CompactionPayload summary) {
       resultPayload =
           CompactionJobs.append(
@@ -112,10 +112,7 @@ final class OwnerTurnSettlement {
 
   /** 把 Join 结果折成一个结果 payload：取消 / 失败落 AssistantError，成功落压缩评估结果。 */
   private static EntryPayload resultPayload(
-      HarnessStore.Transaction tx,
-      ThreadJoin join,
-      ThreadJoinReceipt receipt,
-      CompactionStart start) {
+      HarnessStore.Transaction tx, ThreadJoin join, ThreadJoinReceipt receipt) {
     if (receipt.outcome() == ThreadJoinOutcome.CANCELLED) {
       return new AssistantErrorPayload(
           new AssistantError(AssistantError.CANCELLED_CODE, "compaction branch was stopped"), null);
@@ -125,8 +122,9 @@ final class OwnerTurnSettlement {
           receipt.error() != null ? receipt.error() : "compaction child thread failed";
       return new AssistantErrorPayload(new AssistantError("COMPACTION_FAILED", errorMessage), null);
     }
+    int maxOutputTokens = tx.threads().find(join.childThreadId()).orElseThrow().maxOutputTokens();
     return CompactionResultEvaluator.evaluate(
-        receipt.report(), finalAnswerMetadata(tx, join), start.outputBudget());
+        receipt.report(), finalAnswerMetadata(tx, join), maxOutputTokens);
   }
 
   private static TurnEndOutcome outcomeOf(EntryPayload resultPayload, ThreadJoinReceipt receipt) {

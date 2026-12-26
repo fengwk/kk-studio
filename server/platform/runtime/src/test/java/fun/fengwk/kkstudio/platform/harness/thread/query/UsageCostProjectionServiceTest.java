@@ -835,7 +835,6 @@ class UsageCostProjectionServiceTest {
             new CompactionStart(
                 CompactionMode.SUMMARY,
                 CompactionTrigger.THRESHOLD,
-                1024L,
                 ROOT_ID,
                 new UUID(0L, 50L),
                 new UUID(0L, 51L)),

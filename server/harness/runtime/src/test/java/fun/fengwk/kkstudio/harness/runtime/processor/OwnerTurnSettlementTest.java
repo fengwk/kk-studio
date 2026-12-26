@@ -72,7 +72,7 @@ class OwnerTurnSettlementTest {
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final String SUMMARY = "summary of the compacted history";
-  private static final long OUTPUT_BUDGET = 4_096L;
+  private static final int OUTPUT_BUDGET = 4_096;
 
   /** 测试意图：自动压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
   @Test
@@ -161,7 +161,6 @@ class OwnerTurnSettlementTest {
         new CompactionStart(
             CompactionMode.SUMMARY,
             CompactionTrigger.THRESHOLD,
-            OUTPUT_BUDGET,
             id(1L),
             id(5_000L),
             fixture.joinId());
@@ -223,6 +222,18 @@ class OwnerTurnSettlementTest {
                         tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId()));
   }
 
+  /** 测试意图：摘要预算上限以 Join 子 Thread 冻结的 maxOutputTokens 为准。 */
+  @Test
+  void settlementEvaluatesSummaryAgainstChildMaxOutputTokens() {
+    Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.COMPLETED, 1);
+
+    settle(fixture);
+
+    EntryPath path = settledPath(fixture);
+    assertEquals(TurnEndOutcome.FAILED, ((TurnEndPayload) path.head().payload()).outcome());
+    assertEquals("COMPACTION_BUDGET_EXCEEDED", errorPayload(path).error().code());
+  }
+
   private static Work threadWork(Fixture fixture) {
     return fixture
         .store()
@@ -253,6 +264,11 @@ class OwnerTurnSettlementTest {
   }
 
   private static Fixture fixture(CompactionTrigger trigger, ChildTerminal terminal) {
+    return fixture(trigger, terminal, OUTPUT_BUDGET);
+  }
+
+  private static Fixture fixture(
+      CompactionTrigger trigger, ChildTerminal terminal, int childMaxOutputTokens) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setNow(NOW);
     UUID childThreadId = id(5_000L);
@@ -260,7 +276,7 @@ class OwnerTurnSettlementTest {
     UUID ownerThreadId = store.transaction(tx -> seedOwner(tx, trigger, childThreadId, joinId));
     store.transaction(
         tx -> {
-          seedChild(tx, childThreadId, joinId, ownerThreadId, terminal);
+          seedChild(tx, childThreadId, joinId, ownerThreadId, terminal, childMaxOutputTokens);
           return null;
         });
     return claimOwner(store, ownerThreadId, joinId);
@@ -351,8 +367,7 @@ class OwnerTurnSettlementTest {
     tx.threads().update(afterTurn);
     UUID compactionStartId = tx.nextId();
     CompactionStart compaction =
-        new CompactionStart(
-            CompactionMode.SUMMARY, trigger, OUTPUT_BUDGET, rootEntryId, childThreadId, joinId);
+        new CompactionStart(CompactionMode.SUMMARY, trigger, rootEntryId, childThreadId, joinId);
     tx.entries()
         .insert(
             new Entry(
@@ -372,7 +387,8 @@ class OwnerTurnSettlementTest {
       UUID childThreadId,
       UUID joinId,
       UUID ownerThreadId,
-      ChildTerminal terminal) {
+      ChildTerminal terminal,
+      int childMaxOutputTokens) {
     UUID sessionId = tx.nextId();
     UUID rootEntryId = tx.nextId();
     tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
@@ -437,7 +453,7 @@ class OwnerTurnSettlementTest {
             ownerThreadId,
             null,
             ThreadKind.COMPACTION,
-            100,
+            childMaxOutputTokens,
             ThreadExecutionControl.RUNNABLE,
             1L,
             2L,

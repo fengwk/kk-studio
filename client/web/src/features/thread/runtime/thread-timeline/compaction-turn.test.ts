@@ -30,7 +30,6 @@ function turnStart(startEntryId: string, cutEntryId: string): HarnessSessionEntr
     compaction: {
       trigger: 'THRESHOLD',
       execution: null,
-      outputBudget: 1024,
       cutEntryId,
       childThreadId: `${startEntryId}-child`,
       joinInvocationId: `${startEntryId}-join`,

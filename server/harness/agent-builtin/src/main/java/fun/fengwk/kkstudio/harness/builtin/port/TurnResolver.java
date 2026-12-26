@@ -72,9 +72,9 @@ public interface TurnResolver {
   }
 
   /** 压缩 turn 解析成功：输出预算由当前 Agent 模型与压缩配置确定。 */
-  record CompactionResolved(long outputBudget) implements Result {
+  record CompactionResolved(int outputBudget) implements Result {
     public CompactionResolved {
-      if (outputBudget <= 0L) {
+      if (outputBudget <= 0) {
         throw new IllegalArgumentException("outputBudget must be positive");
       }
     }

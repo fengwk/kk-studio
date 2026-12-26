@@ -589,7 +589,7 @@ class HarnessRuntimeTreeLockTest {
               CompactionPreparation preparation,
               String preparationJson) {
             if (preparation != null) {
-              return new TurnResolver.CompactionResolved(4096L);
+              return new TurnResolver.CompactionResolved(4096);
             }
             return new TurnResolver.Resolved(HarnessRuntimeTestSupport.modelRequest());
           }
