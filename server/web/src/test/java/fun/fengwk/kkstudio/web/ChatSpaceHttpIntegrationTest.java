@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,6 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -38,11 +40,14 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -226,6 +231,70 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(get(path).cookie(alice))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(0));
+  }
+
+  @Test
+  void archivingPreventsNewUploadsAndLateReceiptsButKeepsExistingReads() {
+    var spaces = context.getBean(ChatSpaceService.class);
+    var uploads = context.getBean(TempRelayAuthorization.class);
+    var space = spaces.create(aliceId, "Files");
+    UUID env = environment(aliceId, "archive-files");
+    var daemon =
+        new RelayTypes.Daemon(
+            env, UUID.randomUUID(), UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
+    String binding = "a".repeat(64);
+    var saved = publication(env);
+    var first =
+        uploads.authorizeUpload(
+            aliceId, space.id(), daemon, "/workspace", null, binding, saved.operationId());
+    uploads.trackUpload(first);
+    uploads.register(daemon, saved);
+    var pending = publication(env);
+    var inFlight =
+        uploads.authorizeUpload(
+            aliceId, space.id(), daemon, "/workspace", null, binding, pending.operationId());
+    uploads.trackUpload(inFlight);
+    var archived = spaces.setArchived(aliceId, space.id(), space.version(), true);
+    assertEquals(
+        saved.entryId(),
+        uploads.authorizeRead(aliceId, space.id(), saved.entryId()).managedEntryId());
+    assertEquals(
+        "TEMP_RELAY_DENIED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    uploads.authorizeUpload(
+                        aliceId,
+                        space.id(),
+                        daemon,
+                        "/workspace",
+                        null,
+                        binding,
+                        UUID.randomUUID()))
+            .reason());
+    assertEquals(
+        "SPACE_ARCHIVED",
+        assertThrows(DomainException.class, () -> uploads.register(daemon, pending)).reason());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from temp_upload where id = ?", Integer.class, pending.entryId()));
+    spaces.setArchived(aliceId, space.id(), archived.version(), false);
+    uploads.authorizeUpload(
+        aliceId, space.id(), daemon, "/workspace", null, binding, UUID.randomUUID());
+  }
+
+  private Publication publication(UUID env) {
+    UUID entry = UUID.randomUUID();
+    return new Publication(
+        UUID.randomUUID(),
+        entry,
+        "notes.txt",
+        "text/plain",
+        5L,
+        "b".repeat(64),
+        ".kk-studio/temp/" + env + "/" + entry + "/notes.txt",
+        clock.instant().plusSeconds(3600));
   }
 
   @Test

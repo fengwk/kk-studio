@@ -2,10 +2,17 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -18,6 +25,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -28,6 +36,8 @@ public final class TempRelayAuthorization {
   private static final Pattern WINDOWS_ABSOLUTE =
       Pattern.compile("(?:[A-Za-z]:[/\\\\]|\\\\\\\\).*", Pattern.DOTALL);
   private final SpaceAccess access;
+  private final SpaceRelations relations;
+  private final TransactionTemplate writes;
   private final TempUploadReceiptService receipts;
   private final Clock clock;
   private final ConcurrentHashMap<UploadKey, PendingUpload> pendingUploads =
@@ -40,8 +50,15 @@ public final class TempRelayAuthorization {
   private record PendingUpload(UploadGrant grant, Instant expiresAt) {}
 
   public TempRelayAuthorization(
-      SpaceAccess access, TempUploadReceiptService receipts, Clock clock) {
+      SpaceAccess access,
+      SpaceRelations relations,
+      TempUploadReceiptService receipts,
+      Clock clock,
+      PlatformTransactionManager transactions) {
     this.access = access;
+    this.relations = relations;
+    this.writes = new TransactionTemplate(transactions);
+    this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.receipts = receipts;
     this.clock = clock;
   }
@@ -62,7 +79,9 @@ public final class TempRelayAuthorization {
     }
     Binding binding =
         new Binding(actor, space, session, creationKeyHash, currentTarget.environmentId(), cwd);
-    if (!allowed(binding)) {
+    if (!access.canUploadTemp(actor, currentTarget.environmentId(), space)
+        || (session != null
+            && !placement(binding).equals(access.visiblePlacement(actor, session).orElse(null)))) {
       throw denied();
     }
     return new UploadGrant(binding, currentTarget, operationId);
@@ -92,18 +111,8 @@ public final class TempRelayAuthorization {
       pendingUploads.remove(key, pending);
       return null;
     }
-    UUID receipt = register(pending.grant(), authenticatedTarget, publication);
-    if (receipt != null) {
-      pendingUploads.remove(key, pending);
-    }
-    return receipt;
-  }
-
-  /** Validate a publication against a grant obtained from the trusted control-plane registry. */
-  public UUID register(UploadGrant grant, Daemon authenticatedTarget, Publication publication) {
-    if (!grant.target.equals(authenticatedTarget)
-        || !grant.operationId.equals(publication.operationId())
-        || !allowed(grant.binding)) {
+    UploadGrant grant = pending.grant();
+    if (!grant.target.equals(authenticatedTarget)) {
       throw denied();
     }
     var registration =
@@ -119,7 +128,28 @@ public final class TempRelayAuthorization {
         || !registration.reference().relativePath().equals(publication.relativePath())) {
       throw denied();
     }
-    return receipts.register(registration);
+    UUID receipt =
+        writes.execute(
+            status -> {
+              // Publication can arrive after a space was archived or a share was revoked.
+              Binding binding = registration.binding();
+              access.lockUse(
+                  binding.userId(),
+                  binding.spaceId(),
+                  List.of(new Asset(AssetKind.ENVIRONMENT, binding.environmentId())),
+                  false);
+              if (binding.sessionId() != null
+                  && !placement(binding)
+                      .equals(
+                          relations
+                              .lockPlacement(binding.spaceId(), binding.sessionId())
+                              .orElse(null))) {
+                throw denied();
+              }
+              return receipts.register(registration);
+            });
+    pendingUploads.remove(key, pending);
+    return receipt;
   }
 
   public void forgetUpload(Daemon target, UUID operationId) {
@@ -131,17 +161,8 @@ public final class TempRelayAuthorization {
         target.environmentId(), target.instanceId(), target.generation(), operationId);
   }
 
-  private boolean allowed(Binding binding) {
-    return access.canUseEnv(binding.userId(), binding.environmentId(), binding.spaceId())
-        && (binding.sessionId() == null
-            || access
-                .visiblePlacement(binding.userId(), binding.sessionId())
-                .filter(
-                    placement ->
-                        binding.spaceId().equals(placement.spaceId())
-                            && binding.environmentId().equals(placement.environmentId())
-                            && binding.cwd().equals(placement.cwd()))
-                .isPresent());
+  private static Placement placement(Binding binding) {
+    return new Placement(binding.spaceId(), binding.environmentId(), binding.cwd());
   }
 
   private static DomainException denied() {
