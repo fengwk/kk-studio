@@ -374,7 +374,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     // 全局模型 PUT 拒绝未知字段。
     mockMvc
         .perform(
-            put(modelPath(providerName, modelName))
+            put(modelPath(modelName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(modelUpdateBody.toString()))
         .andExpect(status().isBadRequest());
@@ -384,7 +384,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         data(
             mockMvc
                 .perform(
-                    put(modelPath(providerName, modelName))
+                    put(modelPath(modelName))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(modelUpdate)))
                 .andExpect(status().isOk())
@@ -405,7 +405,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     modelUpdate.setExpectedVersion(0L);
     mockMvc
         .perform(
-            put(modelPath(providerName, modelName))
+            put(modelPath(modelName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(modelUpdate)))
         .andExpect(status().isConflict())
@@ -469,7 +469,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     // 测试意图：验证 DELETE /api/platform/models/{*modelName}?expectedVersion=... 在被 Agent
     // 引用时拒绝删除，返回 409 Conflict。
     mockMvc
-        .perform(delete(modelPath(providerName, modelName)).param("expectedVersion", "1"))
+        .perform(delete(modelPath(modelName)).param("expectedVersion", "1"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("in_use"))
         .andExpect(jsonPath("$.errors.resource").doesNotExist());
@@ -488,7 +488,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     // 测试意图：验证 DELETE /api/platform/models/{*modelName}?expectedVersion=... 解除引用后成功
     // CAS 硬删除，返回 204 NoContent。
     mockMvc
-        .perform(delete(modelPath(providerName, modelName)).param("expectedVersion", "1"))
+        .perform(delete(modelPath(modelName)).param("expectedVersion", "1"))
         .andExpect(status().isNoContent());
     // catch-all 路由将集合路径解析为空名称；不接受 query 参数代替路径身份。
     mockMvc
@@ -755,7 +755,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         data(
             mockMvc
                 .perform(
-                    put(modelPath(providerName, oldModelName))
+                    put(modelPath(oldModelName))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(renameUpdate)))
                 .andExpect(status().isOk())
@@ -769,7 +769,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     // 2. 验证旧路径更新返回 404
     mockMvc
         .perform(
-            put(modelPath(providerName, oldModelName))
+            put(modelPath(oldModelName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(renameUpdate)))
         .andExpect(status().isNotFound());
@@ -821,7 +821,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     conflictRename.setExpectedVersion(1L);
     mockMvc
         .perform(
-            put(modelPath(providerName, newModelName))
+            put(modelPath(newModelName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(conflictRename)))
         .andExpect(status().isConflict())
@@ -871,7 +871,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     staleRename.setExpectedVersion(0L);
     mockMvc
         .perform(
-            put(modelPath(providerName, newModelName))
+            put(modelPath(newModelName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(staleRename)))
         .andExpect(status().isConflict())
@@ -887,7 +887,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     invalidRename.setExpectedVersion(1L);
     mockMvc
         .perform(
-            put(modelPath(providerName, newModelName))
+            put(modelPath(newModelName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(invalidRename)))
         .andExpect(status().isBadRequest())
@@ -1123,7 +1123,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     throw new AssertionError("missing page result: " + name);
   }
 
-  private static URI modelPath(String providerName, String modelName) {
+  private static URI modelPath(String modelName) {
     // provider 不是路径身份的一部分；URI 预编码保留名称中的空格及斜杠。
     return URI.create(
         "/api/platform/models/" + UriUtils.encodePath(modelName, StandardCharsets.UTF_8));

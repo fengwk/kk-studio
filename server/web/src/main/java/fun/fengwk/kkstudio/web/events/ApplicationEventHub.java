@@ -524,8 +524,6 @@ final class ApplicationEventHub implements AutoCloseable {
       fanout(state, new Signal.Resync());
       return;
     }
-    NotificationInvalidationSource.Event.Changed changed =
-        (NotificationInvalidationSource.Event.Changed) event;
     switch (state.key.kind()) {
       case ENVIRONMENTS -> fanout(state, new Signal.EnvironmentChanged());
       default -> throw new IllegalStateException("unexpected invalidation resource: " + state.key);

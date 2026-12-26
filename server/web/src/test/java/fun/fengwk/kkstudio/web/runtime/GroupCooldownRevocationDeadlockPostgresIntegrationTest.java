@@ -192,7 +192,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                     List.of(new HarnessUserMessageContentDTO.TextDTO("start real child task"))))
             .threadId();
 
-    HarnessWorkDispatcher dispatcher = startDispatcher();
+    startDispatcher();
     UUID childThreadId = null;
     UUID parentId = parent.getId();
     long deadlocksBefore = deadlockCount();

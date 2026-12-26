@@ -1312,20 +1312,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     throw new AssertionError("Daemon did not reach READY: " + readLog());
   }
 
-  private UUID daemonInstanceId(String environment) {
-    return jdbc
-        .queryForList(
-            """
-        select daemon_instance_id from environment_connection
-        where environment_id = ? and status = 'READY' and lease_until > statement_timestamp()
-        """,
-            UUID.class,
-            UUID.fromString(environment))
-        .stream()
-        .findFirst()
-        .orElse(null);
-  }
-
   private String hostRules(UUID session) throws Exception {
     return jdbc.queryForObject(
         "select payload #>> '{sections,6-host-rules}' from harness_entry where session_id=? and kind='SYSTEM' order by sequence desc limit 1",

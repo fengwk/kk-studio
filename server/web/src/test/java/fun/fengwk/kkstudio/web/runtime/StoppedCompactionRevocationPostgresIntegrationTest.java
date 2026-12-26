@@ -856,10 +856,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     return store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
   }
 
-  private long threadVersion(UUID threadId) {
-    return store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().version());
-  }
-
   private ThreadExecutionControl threadStateControl(UUID threadId) {
     return store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().executionControl());
   }

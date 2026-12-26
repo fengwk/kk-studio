@@ -4,7 +4,6 @@ import static org.eclipse.jetty.server.Request.getRemoteAddr;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -2050,7 +2049,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())),
           relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
-      long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
+      Long.parseLong(opened.path("bindingEpoch").asText());
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
@@ -2203,17 +2202,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         encoder.encodeToString(publicKey), encoder.encodeToString(scalar));
   }
 
-  private static String daemonWireConfig(JsonNode environmentConfig) throws IOException {
-    Map<String, JsonNode> config = new LinkedHashMap<>();
-    for (String key : List.of("bashExecutable", "lsp", "proxyUrl")) {
-      JsonNode value = environmentConfig.path(key);
-      if (!value.isMissingNode() && !value.isNull()) {
-        config.put(key, value);
-      }
-    }
-    return JsonMapper.builder().build().writeValueAsString(config);
-  }
-
   private Map<String, Object> browserConfiguration(
       Path playwright,
       String environmentId,
@@ -2352,18 +2340,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   private String openViewBody(
-      String environmentId,
-      UUID viewId,
-      UUID browserSessionId,
-      EventIdentity identity,
-      UUID claimId,
-      String mode)
-      throws IOException {
-    return openViewBody(environmentId, viewId, browserSessionId, identity, claimId, mode, null);
-  }
-
-  private String openViewBody(
-      String environmentId,
       UUID viewId,
       UUID browserSessionId,
       EventIdentity identity,
@@ -2372,7 +2348,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       Long expectedEpochOverride)
       throws IOException {
     return openViewBody(
-        environmentId,
         viewId,
         browserSessionId,
         identity,
@@ -2383,7 +2358,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   private String openViewBody(
-      String environmentId,
       UUID viewId,
       UUID browserSessionId,
       EventIdentity identity,
@@ -2576,8 +2550,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       long expectedEpoch,
       String expectedDaemonInstance)
       throws IOException {
-    String body =
-        openViewBody(environmentId, viewId, browserSessionId, identity, claimId, "create", 0L);
+    String body = openViewBody(viewId, browserSessionId, identity, claimId, "create", 0L);
     Response response =
         browser
             .newCall(
@@ -2635,14 +2608,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
                 .put(
                     RequestBody.create(
                         openViewBody(
-                            environmentId,
-                            viewId,
-                            browserSessionId,
-                            identity,
-                            claimId,
-                            mode,
-                            null,
-                            directory),
+                            viewId, browserSessionId, identity, claimId, mode, null, directory),
                         JSON))
                 .build())
         .execute();
@@ -2777,20 +2743,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             .execute();
     try (response) {
       assertTrue(response.code() >= 400, message + " (status " + response.code() + ")");
-    }
-  }
-
-  /** 旧 epoch 的入口票据不能在接管后换取新 cookie。 */
-  private void assertEntryRejected(String entryUrl) throws IOException {
-    Response response =
-        browser.newCall(new Request.Builder().url(entryUrl).get().build()).execute();
-    try (response) {
-      assertTrue(
-          response.code() >= 400,
-          "the old bootstrap ticket must be rejected (status " + response.code() + ")");
-      assertNull(
-          response.header("Set-Cookie"),
-          "the old bootstrap ticket must not issue another session cookie");
     }
   }
 

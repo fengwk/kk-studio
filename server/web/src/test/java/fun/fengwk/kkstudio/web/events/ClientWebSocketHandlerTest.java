@@ -301,7 +301,7 @@ class ClientWebSocketHandlerTest {
         });
   }
 
-  private void handleMessage(Object ignoredSession, String payload) {
+  private void handleMessage(String payload) {
     connection.handle(payload, request -> {}, ignored -> {});
   }
 
@@ -579,9 +579,9 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(release));
     connection = openEvents();
     ConnectionIdentity identity = connectedIdentity();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
     recorder.complete(0);
-    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    handleMessage(textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     recorder.complete(1);
     assertTrue(browserUseRegistry.usage(identity).isPresent());
 
@@ -610,10 +610,9 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
     var interactions =
         textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
-    handleMessage(null, interactions);
+    handleMessage(interactions);
     recorder.complete(0);
-    handleMessage(
-        null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
+    handleMessage(textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
     recorder.complete(1);
     verify(releaseInteractions, never()).close();
     verify(releaseEnvironments, never()).run();
@@ -626,7 +625,7 @@ class ClientWebSocketHandlerTest {
     verify(releaseEnvironments, never()).run();
     recorder.complete(2);
     int sentBeforeDuplicateSubscribe = recorder.sent.size();
-    handleMessage(null, interactions);
+    handleMessage(interactions);
     assertEquals(sentBeforeDuplicateSubscribe, recorder.sent.size());
   }
 
@@ -652,7 +651,7 @@ class ClientWebSocketHandlerTest {
     recorder.deferAdmissions = true;
     connection = openEvents();
     handleMessage(
-        null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"" + resource + "\"}}"));
+        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"" + resource + "\"}}"));
 
     UUID oldRoot = UUID.randomUUID();
     UUID newRoot = UUID.randomUUID();
@@ -696,7 +695,7 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
     ConnectionIdentity identity = connectedIdentity();
 
-    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    handleMessage(textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     assertEquals(1, recorder.sent.size());
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", recorder.sent.get(0));
@@ -704,20 +703,20 @@ class ClientWebSocketHandlerTest {
     assertEquals(1L, browserUseRegistry.usage(identity).orElseThrow().revision());
 
     // 同 revision 同内容幂等 ack，不改变登记。
-    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    handleMessage(textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", recorder.sent.get(1));
     recorder.complete(1);
 
     // 同 revision 不同内容拒绝，但连接保持可用。
-    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", UUID.randomUUID(), 5L)));
+    handleMessage(textMessage(ideUseFrame(IDE_DOCUMENT, "1", UUID.randomUUID(), 5L)));
     assertEquals(
         "{\"type\":\"error\",\"code\":\"IDE_USE_REJECTED\",\"message\":\"ide-use revision must"
             + " increase and keep identical content for the same revision\"}",
         recorder.sent.get(2));
     recorder.complete(2);
 
-    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "2", IDE_CLAIM, 6L)));
+    handleMessage(textMessage(ideUseFrame(IDE_DOCUMENT, "2", IDE_CLAIM, 6L)));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"2\",\"intents\":[]}", recorder.sent.get(3));
     recorder.complete(3);
@@ -726,7 +725,7 @@ class ClientWebSocketHandlerTest {
     assertEquals(6L, accepted.views().getFirst().bindingEpoch());
 
     // 已固定的 document 不能在同一物理连接上改变。
-    handleMessage(null, textMessage(ideUseFrame(UUID.randomUUID(), "3", IDE_CLAIM, 7L)));
+    handleMessage(textMessage(ideUseFrame(UUID.randomUUID(), "3", IDE_CLAIM, 7L)));
     assertEquals(
         "{\"type\":\"error\",\"code\":\"IDE_USE_REJECTED\",\"message\":\"browserSessionId is fixed for"
             + " this connection\"}",
@@ -749,12 +748,12 @@ class ClientWebSocketHandlerTest {
       String pending =
           ideUseFrame(IDE_DOCUMENT, revision, IDE_CLAIM, 5L)
               .replace("\"bindingEpoch\":\"5\"", "\"action\":\"create\"");
-      handleMessage(null, textMessage(pending));
+      handleMessage(textMessage(pending));
       assertEquals(expected.formatted(revision), recorder.sent.get(i));
       recorder.complete(i);
     }
 
-    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "9", IDE_CLAIM, 5L)));
+    handleMessage(textMessage(ideUseFrame(IDE_DOCUMENT, "9", IDE_CLAIM, 5L)));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"9\",\"intents\":[]}", recorder.sent.get(2));
   }
@@ -762,7 +761,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void threadSubscribeAcknowledgesWithZeroCursor() throws Exception {
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     JsonNode ack = JsonMapper.builder().build().readTree(recorder.sent.get(0));
     assertEquals("subscribed", ack.path("type").asText());
@@ -775,7 +774,7 @@ class ClientWebSocketHandlerTest {
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
     connection = openEvents();
 
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     assertTrue(recorder.sent.getFirst().contains("RESOURCE_NOT_FOUND"));
     verify(harnessVisibility).visibleThreads(any(), eq(List.of(THREAD)));
@@ -785,8 +784,8 @@ class ClientWebSocketHandlerTest {
   @Test
   void duplicateSubscribeIsIdempotent() {
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
     verify(realtimeSource, times(1)).subscribe(any(), any(), any());
@@ -800,8 +799,8 @@ class ClientWebSocketHandlerTest {
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
     connection = openEvents();
 
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
-    handleMessage(null, textMessage(unsubscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(unsubscribeFrame(THREAD)));
 
     verify(versionHandle).close();
     verify(realtimeHandle).close();
@@ -824,8 +823,8 @@ class ClientWebSocketHandlerTest {
         .subscribeSpace(any(), any());
     rebuildHandler(2);
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
-    handleMessage(null, textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
     assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
 
@@ -834,7 +833,6 @@ class ClientWebSocketHandlerTest {
             AssertionError.class,
             () ->
                 handleMessage(
-                    null,
                     textMessage(
                         "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
                             + THREAD
@@ -864,8 +862,8 @@ class ClientWebSocketHandlerTest {
     browserUseRegistry = registry;
     rebuildHandler(2);
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
-    handleMessage(null, textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
     assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
 
@@ -874,7 +872,6 @@ class ClientWebSocketHandlerTest {
             RuntimeException.class,
             () ->
                 handleMessage(
-                    null,
                     textMessage(
                         "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
                             + THREAD
@@ -896,7 +893,7 @@ class ClientWebSocketHandlerTest {
     AutoCloseable release = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(release));
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
     recorder.completeFirst();
 
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
@@ -910,7 +907,7 @@ class ClientWebSocketHandlerTest {
   @Test
   void invalidFrameSendsErrorThenFailsEventsStream() throws Exception {
     connection = openEvents();
-    handleMessage(null, textMessage("{\"op\":\"subscribe\"}"));
+    handleMessage(textMessage("{\"op\":\"subscribe\"}"));
 
     assertEquals(1, recorder.sent.size());
     assertEquals(
@@ -925,7 +922,7 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenThrow(new IllegalArgumentException("unknown thread: " + THREAD));
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     assertEquals(1, recorder.sent.size());
     assertEquals(
@@ -938,7 +935,7 @@ class ClientWebSocketHandlerTest {
 
     // 连接保持：后续合法帧仍被处理。
     doReturn(subscribed(() -> {})).when(threadSnapshotSource).subscribe(any(), any());
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
     assertEquals(2, recorder.sent.size());
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
@@ -968,7 +965,6 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
 
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -999,12 +995,12 @@ class ClientWebSocketHandlerTest {
         "{\"type\":\"%s\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}}";
     for (int i = 0; i < 2; i++) {
       if (i > 0) {
-        handleMessage(null, textMessage(frame.formatted("unsubscribe")));
+        handleMessage(textMessage(frame.formatted("unsubscribe")));
       }
-      handleMessage(null, textMessage(frame.formatted("subscribe")));
+      handleMessage(textMessage(frame.formatted("subscribe")));
       recorder.complete(2 * i);
       recorder.complete(2 * i + 1);
-      handleMessage(null, textMessage(frame.formatted("refresh")));
+      handleMessage(textMessage(frame.formatted("refresh")));
     }
     assertEquals(2, tasks.size());
     tasks.remove().run();
@@ -1027,7 +1023,6 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
 
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1062,7 +1057,6 @@ class ClientWebSocketHandlerTest {
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1076,7 +1070,7 @@ class ClientWebSocketHandlerTest {
   void chatSpaceSubscriptionAndDeliveryRecheckMembership() throws Exception {
     UUID spaceId = UUID.randomUUID();
     connection = openEvents();
-    handleMessage(null, textMessage(chatSpaceSubscribeFrame(spaceId)));
+    handleMessage(textMessage(chatSpaceSubscribeFrame(spaceId)));
     assertTrue(recorder.sent.stream().anyMatch(frame -> frame.contains("\"type\":\"subscribed\"")));
     verify(chatSpaceAccess, times(2)).isMember(EVENT_NODE, spaceId);
     recorder.complete(0);
@@ -1122,7 +1116,7 @@ class ClientWebSocketHandlerTest {
             "{\"kind\":\"chat-spaces\"}");
     int index = 0;
     for (String resource : unsupported) {
-      handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
+      handleMessage(textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
       assertEquals(index + 1, recorder.sent.size());
       assertTrue(
           recorder.sent.get(index).contains("\"code\":\"INVALID_REFRESH_RESOURCE\""),
@@ -1132,7 +1126,6 @@ class ClientWebSocketHandlerTest {
     }
 
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1150,12 +1143,12 @@ class ClientWebSocketHandlerTest {
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     String resource = "{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}";
-    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + resource + "}"));
+    handleMessage(textMessage("{\"type\":\"subscribe\",\"resource\":" + resource + "}"));
     recorder.completeFirst();
 
     // 不推进时钟：下一次正常 refresh 自身必须发现登录已撤销。
     when(accounts.authenticate("test-session")).thenReturn(Optional.empty());
-    handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
+    handleMessage(textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
 
     verify(hub, never()).requestThreadSnapshot(any());
     verify(release).close();
@@ -1176,18 +1169,18 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
     String tree = "{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}";
     String space = "{\"kind\":\"chat-space\",\"id\":\"" + CHAT_SPACE_KEY.id() + "\"}";
-    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + tree + "}"));
+    handleMessage(textMessage("{\"type\":\"subscribe\",\"resource\":" + tree + "}"));
     recorder.completeFirst();
     assertTrue(recorder.sent.getLast().contains("\"name\":\"snapshot\""));
     recorder.complete(1);
-    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + space + "}"));
+    handleMessage(textMessage("{\"type\":\"subscribe\",\"resource\":" + space + "}"));
     recorder.complete(2);
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
     when(chatSpaceAccess.isMember(EVENT_NODE, CHAT_SPACE_KEY.id())).thenReturn(false);
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
-    handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
+    handleMessage(textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
     verify(hub, never()).requestThreadTreeSnapshot(any());
     verify(releaseTree).close();
@@ -1218,7 +1211,6 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
 
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1228,7 +1220,6 @@ class ClientWebSocketHandlerTest {
     recorder.complete(1);
 
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1236,7 +1227,6 @@ class ClientWebSocketHandlerTest {
     assertTrue(recorder.sent.get(2).contains("\"name\":\"snapshot\""));
     recorder.complete(2);
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1258,7 +1248,7 @@ class ClientWebSocketHandlerTest {
               return (AutoCloseable) () -> {};
             });
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     resync.get().run();
     assertEquals(1, recorder.sent.size(), "resync frame must wait behind the in-flight ack");
@@ -1329,7 +1319,7 @@ class ClientWebSocketHandlerTest {
         "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
             + THREAD
             + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000002\"}";
-    handleMessage(null, textMessage(subscribe));
+    handleMessage(textMessage(subscribe));
     assertEquals(1, recorder.sent.size());
     recorder.complete(0);
     assertEquals(2, recorder.sent.size());
@@ -1341,7 +1331,6 @@ class ClientWebSocketHandlerTest {
     assertFalse(incremental.has("cursor"));
 
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}}"));
     recorder.complete(1);
@@ -1378,7 +1367,7 @@ class ClientWebSocketHandlerTest {
         "the oversized fixture must really exceed the derived single-frame budget");
     rebuildHandler(DEFAULT_SENDER_CAPACITY, maxBytes);
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     assertEquals(1, recorder.sent.size(), "the oversized catch-up waits behind the subscribed ACK");
     recorder.complete(0);
@@ -1434,7 +1423,7 @@ class ClientWebSocketHandlerTest {
     hub = threadHub(publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY, snapshotRefBudget(versionedSnapshot(7L, "small")));
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
     recorder.complete(0);
     assertEquals(2, recorder.sent.size());
 
@@ -1452,8 +1441,8 @@ class ClientWebSocketHandlerTest {
     recorder.complete(2);
 
     // 退订后重新订阅同一 version：去重状态已清除，因此可以重新提示。
-    handleMessage(null, textMessage(unsubscribeFrame(THREAD)));
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(unsubscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
     assertEquals(4, recorder.sent.size(), "resubscribe acks before the ref");
     recorder.complete(3);
     assertEquals(5, recorder.sent.size());
@@ -1463,7 +1452,6 @@ class ClientWebSocketHandlerTest {
 
     // 显式 refresh 不在去重契约内：同一 version 仍不重复提示。
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}}"));
     assertEquals(5, recorder.sent.size(), "refresh must not clear the overflow dedup state");
@@ -1492,7 +1480,6 @@ class ClientWebSocketHandlerTest {
             ignored -> List.of(oversized.get() ? largeTreeNode("large") : smallTreeNode("small")));
     connection = openEvents();
     handleMessage(
-        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1526,7 +1513,7 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     connection.close();
 
@@ -1541,7 +1528,7 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
     connection = openEvents();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     handler.shutdown();
 
@@ -1554,7 +1541,7 @@ class ClientWebSocketHandlerTest {
 
     // 幂等：再次 shutdown 与后续帧均安全。
     handler.shutdown();
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
   }
 
@@ -1563,7 +1550,7 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
     connection.close();
 
-    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(textMessage(subscribeFrame(THREAD)));
 
     // 关闭后的帧不得再登记订阅或建立上游。
     verify(threadSnapshotSource, never()).subscribe(any(), any());
@@ -1588,8 +1575,7 @@ class ClientWebSocketHandlerTest {
 
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
-      Future<?> frame =
-          executor.submit(() -> handleMessage(null, textMessage(subscribeFrame(THREAD))));
+      Future<?> frame = executor.submit(() -> handleMessage(textMessage(subscribeFrame(THREAD))));
       assertTrue(establishing.await(5, TimeUnit.SECONDS), "subscribe must reach hub establish");
       executor.submit(() -> connection.close()).get(5, TimeUnit.SECONDS);
       establishDone.countDown();

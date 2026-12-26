@@ -178,10 +178,6 @@ class PluginCatalogWiringTest {
     return new CredentialFixture(store, access);
   }
 
-  private static void registerHost(AnnotationConfigApplicationContext context) {
-    registerHost(context, credentialFixture());
-  }
-
   private static void registerHost(
       AnnotationConfigApplicationContext context, CredentialFixture credentials) {
     context.addBeanFactoryPostProcessor(new PropertySourcesPlaceholderConfigurer());

@@ -698,8 +698,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     // The paused schedule still references the agent; deleting soft-deletes it and releases the
     // name.
-    String agentName =
-        jdbc.queryForObject("select name from agent where id=?", String.class, agentId);
+    jdbc.queryForObject("select name from agent where id=?", String.class, agentId);
     mvc.perform(
             delete("/api/platform/agents/" + agentId)
                 .cookie(alice)

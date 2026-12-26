@@ -667,7 +667,6 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                   .build());
       return new AgentTurnSubscription() {
         int index;
-        long acknowledged = open.getCommittedCursor();
 
         @Override
         public AgentTurnEvent readEvent() {
@@ -675,9 +674,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         }
 
         @Override
-        public void acknowledge(long cursor) {
-          acknowledged = cursor;
-        }
+        public void acknowledge(long cursor) {}
 
         @Override
         public void finish() {}

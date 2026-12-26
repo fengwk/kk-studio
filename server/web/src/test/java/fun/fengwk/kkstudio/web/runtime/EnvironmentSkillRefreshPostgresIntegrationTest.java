@@ -119,12 +119,10 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
   private UUID bobSkillM;
   private UUID carolSkill;
   private UUID daveSkill;
-  private UUID agentA;
   private UUID agentB;
   private UUID agentC;
   private UUID agentB2;
   private UUID agentB3;
-  private UUID agentD2;
   private UUID agentC1;
   private UUID agentD;
   private UUID bobModel;
@@ -401,12 +399,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     carolSkill = SkillTestData.insertSkill(jdbcClient, carol, "carol-skill");
     daveSkill = SkillTestData.insertSkill(jdbcClient, dave, "dave-skill");
 
-    agentA = localAgent(alice, aliceHome, "alice-agent", List.of(aliceSkill), List.of());
+    localAgent(alice, aliceHome, "alice-agent", List.of(aliceSkill), List.of());
     agentC = builtinAgent(bob, "bob-subagent", List.of(bobSkillL), List.of());
     agentB = builtinAgent(bob, "bob-agent", List.of(bobSkillK), List.of(agentC));
     agentB2 = localAgent(bob, bobHome, "bob-agent-2", List.of(bobSkillK2), List.of());
     agentB3 = localAgent(bob, bobHome, "bob-agent-3", List.of(bobSkillK3), List.of());
-    agentD2 = localAgent(bob, bobHome, "bob-unshared", List.of(bobSkillM), List.of());
+    localAgent(bob, bobHome, "bob-unshared", List.of(bobSkillM), List.of());
     agentC1 = localAgent(carol, carolHome, "carol-agent", List.of(carolSkill), List.of());
     agentD = localAgent(dave, daveHome, "dave-agent", List.of(daveSkill), List.of());
 
