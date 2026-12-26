@@ -149,8 +149,6 @@ jobs:
         uses: ./.github/actions/repository-script-tests
         env:
           GO_BIN: go
-        with:
-          globs: scripts/*/tests/*.test.mjs scripts/dev/verify/*/tests/*.test.mjs deploy/test/mock/*.test.mjs
 
   # Daemon 静态构建、跨平台测试与安装脚本门禁由可复用工作流提供。
   daemon_ci:
