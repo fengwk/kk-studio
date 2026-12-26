@@ -36,6 +36,7 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -155,7 +156,9 @@ public abstract class WebPostgresTestSupport {
     pausedLifecycles.forEach(SmartLifecycle::stop);
     pluginCatalogRuntime.clear();
     try (Connection conn = newConnection()) {
+      byte[] studioKey = studioKey(conn);
       resetAndMigrateDevDatabase(conn);
+      restoreStudioKey(conn, studioKey);
       verifyDevSeed(conn);
     }
     adminCredentials.setToken(
@@ -339,6 +342,23 @@ public abstract class WebPostgresTestSupport {
       st.execute("create schema public");
     }
     migrateDevDatabase(conn);
+  }
+
+  private static byte[] studioKey(Connection conn) throws SQLException {
+    try (Statement st = conn.createStatement();
+        ResultSet rs = st.executeQuery("select mux_static_key from system_setting where id = 1")) {
+      rs.next();
+      return rs.getBytes(1);
+    }
+  }
+
+  /** 本 Context 启动时已读入 Studio 密钥；重建后写回同一份，测试中再启动的节点才与它共用密钥。 */
+  private static void restoreStudioKey(Connection conn, byte[] key) throws SQLException {
+    try (PreparedStatement st =
+        conn.prepareStatement("update system_setting set mux_static_key = ? where id = 1")) {
+      st.setBytes(1, key);
+      st.executeUpdate();
+    }
   }
 
   private static void verifyDevSeed(Connection conn) throws SQLException {

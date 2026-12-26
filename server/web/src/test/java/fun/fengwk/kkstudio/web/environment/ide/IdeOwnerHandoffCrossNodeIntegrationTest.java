@@ -80,7 +80,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -150,7 +149,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private UUID ownerNodeId;
 
   private ProductionDaemonFixture daemon;
-  private Path records;
   private CarrierSwitch carrier;
   private ConfigurableApplicationContext nodeB;
   private final BlockingQueue<Observation> nodeBCommands = new LinkedBlockingQueue<>();
@@ -376,7 +374,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             issued.environmentName(),
             issued.studioPublicKey(),
             issued.token());
-    records = Files.createTempDirectory("r4-ide-owner-handoff-records-");
+    Path records = Files.createTempDirectory("r4-ide-owner-handoff-records-");
     if (Files.getFileStore(records).supportsFileAttributeView("posix")) {
       Files.setPosixFilePermissions(records, PosixFilePermissions.fromString("rwx------"));
     }
@@ -610,7 +608,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   }
 
   @AfterEach
-  void closeFixtures() throws IOException {
+  void closeFixtures() {
     if (daemon != null) {
       daemon.close();
       daemon = null;
@@ -623,14 +621,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       nodeB.close();
       jdbc.update("delete from cluster_node where id = ?", nodeBNodeId);
       nodeB = null;
-    }
-    if (records != null) {
-      try (var paths = Files.walk(records)) {
-        for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-          Files.deleteIfExists(path);
-        }
-      }
-      records = null;
     }
   }
 
