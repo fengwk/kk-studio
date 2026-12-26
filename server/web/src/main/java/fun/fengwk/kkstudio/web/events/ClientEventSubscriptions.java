@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,21 +18,25 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
-/**
- * 单条 events 流的订阅与推送状态：订阅句柄、两棵树投影状态、单帧溢出簿记、准入复核与资源帧入队。
- *
- * <p>与 {@link ClientEventConnection} 共用构造传入的 {@code closeLock}，订阅、溢出与延迟释放都由该锁保护；
- * 登录复核、授权失败与背压收尾经所属连接执行。
- */
+/** 连接的 closeLock 保护订阅索引与溢出版本；树投影各自加锁，按推进游标的顺序入队。 */
 @Slf4j
 final class ClientEventSubscriptions {
 
-  record ActiveSubscription(Subscription handle) {}
+  /** 回调和排队帧按实例识别订阅，不能仅凭资源键匹配重订后的订阅。 */
+  private static final class ActiveSubscription {
+    private final ResourceKey resource;
+    private Subscription handle;
+    private ChatSpaceTreeEventPublisher.State chatSpaceTree;
+    private ThreadTreeEventPublisher.State threadTree;
+    private Long overflowedSnapshotVersion;
 
-  private final ReentrantLock closeLock;
+    private ActiveSubscription(ResourceKey resource) {
+      this.resource = resource;
+    }
+  }
+
   private final ApplicationEventHub hub;
   private final EventFrameCodec codec;
   private final EventStreamSender sender;
@@ -43,24 +46,11 @@ final class ClientEventSubscriptions {
   private final HarnessVisibility harnessVisibility;
   private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
   private final ThreadTreeEventPublisher threadTreePublisher;
-  private final Executor chatSpaceTreeExecutor;
+  private final Executor treeExecutor;
   private final ClientEventConnection connection;
-  private final Map<ResourceKey, ChatSpaceTreeEventPublisher.State> chatSpaceTreeStates =
-      new HashMap<>();
-  private final Map<ResourceKey, ThreadTreeEventPublisher.State> threadTreeStates = new HashMap<>();
   private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
 
-  /**
-   * 单帧超限的 Thread 溢出簿记：记录本连接本订阅已按 {@code snapshot-ref} 逻辑交付的版本，同版本不重复提示，正常快照 或 unsubscribe 清除。只在
-   * closeLock 内读写。
-   */
-  private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
-
-  /** 等待最外层解锁后执行的动作，只在 closeLock 内读写。 */
-  private final List<Runnable> pendingActions = new ArrayList<>();
-
   ClientEventSubscriptions(
-      ReentrantLock closeLock,
       ApplicationEventHub hub,
       EventFrameCodec codec,
       EventStreamSender sender,
@@ -70,7 +60,6 @@ final class ClientEventSubscriptions {
       HarnessVisibility harnessVisibility,
       ClientEventConnection.TreeProjection treeProjection,
       ClientEventConnection connection) {
-    this.closeLock = closeLock;
     this.hub = hub;
     this.codec = codec;
     this.sender = sender;
@@ -80,7 +69,7 @@ final class ClientEventSubscriptions {
     this.harnessVisibility = harnessVisibility;
     this.chatSpaceTreePublisher = treeProjection.chatSpaceTreePublisher();
     this.threadTreePublisher = treeProjection.threadTreePublisher();
-    this.chatSpaceTreeExecutor = treeProjection.executor();
+    this.treeExecutor = treeProjection.executor();
     this.connection = connection;
   }
 
@@ -102,7 +91,7 @@ final class ClientEventSubscriptions {
         connection.authorizationFailed(error);
         return;
       }
-      lockClose();
+      connection.lockClose();
       try {
         if (connection.isClosed()) {
           return;
@@ -116,7 +105,7 @@ final class ClientEventSubscriptions {
           return;
         }
       } finally {
-        unlockClose();
+        connection.unlockClose();
       }
       if (installSubscription(
           resource, treeRootId, afterEntryId, afterTreeVersion, afterTreeCursor, revision)) {
@@ -135,216 +124,186 @@ final class ClientEventSubscriptions {
       long revision) {
     ResourceKey routeResource =
         treeRootId == null ? resource : new ResourceKey(ResourceKind.THREAD_TREE, treeRootId);
-    final Subscription handle;
-    ActiveSubscription[] current = new ActiveSubscription[1];
+    ActiveSubscription subscription = new ActiveSubscription(resource);
     try {
-      handle =
-          hub.subscribe(
-              routeResource,
-              signal -> {
-                if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
-                    && (signal instanceof Signal.ChatSpaceTreeChanged
-                        || signal instanceof Signal.Resync)) {
-                  try {
-                    chatSpaceTreeExecutor.execute(
-                        () -> processChatSpaceTreeHint(resource, current[0]));
-                  } catch (RejectedExecutionException rejected) {
-                    deliverSignal(resource, current[0], new Signal.Resync());
-                  }
-                } else if (resource.kind() == ResourceKind.THREAD_TREE
-                    && (signal instanceof Signal.ThreadTreeChanged
-                        || signal instanceof Signal.ThreadTreeRefreshRequested
-                        || signal instanceof Signal.Resync)) {
-                  boolean refresh = signal instanceof Signal.ThreadTreeRefreshRequested;
-                  try {
-                    chatSpaceTreeExecutor.execute(
-                        () -> processThreadTreeHint(resource, current[0], refresh));
-                  } catch (RejectedExecutionException rejected) {
-                    deliverSignal(resource, current[0], new Signal.Resync());
-                  }
-                } else {
-                  deliverSignal(resource, current[0], signal);
-                }
-              },
-              afterEntryId);
+      // Hub buffers signals until activate(), after the handle and projection are installed.
+      subscription.handle =
+          hub.subscribe(routeResource, signal -> onSignal(subscription, signal), afterEntryId);
     } catch (IllegalArgumentException error) {
-      lockClose();
+      connection.lockClose();
       try {
         if (!connection.isClosed()) {
           resourceNotFound(resource);
         }
       } finally {
-        unlockClose();
+        connection.unlockClose();
       }
       return true;
     }
-    ChatSpaceTreeEventPublisher.Initial treeInitial = null;
-    ThreadTreeEventPublisher.Initial threadTreeInitial = null;
-    StudioPrincipal treeActor = null;
+    String treeCursor = null;
+    Signal initialSignal = null;
     if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
         || resource.kind() == ResourceKind.THREAD_TREE) {
-      treeActor = connection.recheckAuthentication();
+      StudioPrincipal treeActor = connection.recheckAuthentication();
       if (treeActor == null) {
-        handle.close();
+        subscription.handle.close();
         return true;
       }
-      UUID authorizedRoot = treeRootId;
       if (resource.kind() == ResourceKind.THREAD_TREE) {
+        UUID authorizedRoot;
         try {
           authorizedRoot = visibleThreadRoot(treeActor, resource.id());
         } catch (RuntimeException error) {
-          handle.close();
+          subscription.handle.close();
           connection.authorizationFailed(error);
           return true;
         }
         if (authorizedRoot == null || !authorizedRoot.equals(treeRootId)) {
-          handle.close();
+          subscription.handle.close();
           resourceNotFound(resource);
           return true;
         }
       }
       try {
         if (resource.kind() == ResourceKind.CHAT_SPACE_TREE && chatSpaceTreePublisher != null) {
-          treeInitial =
+          var initial =
               chatSpaceTreePublisher.initialize(
                   treeActor.userId(), resource.id(), afterTreeVersion);
+          subscription.chatSpaceTree =
+              chatSpaceTreePublisher.state(userId, resource.id(), initial.current());
+          treeCursor = initial.current().treeVersion();
+          initialSignal = initialSignal(initial);
         } else if (resource.kind() == ResourceKind.THREAD_TREE && threadTreePublisher != null) {
-          threadTreeInitial =
-              threadTreePublisher.initialize(treeActor, treeRootId, afterTreeCursor);
+          var initial = threadTreePublisher.initialize(treeActor, treeRootId, afterTreeCursor);
+          subscription.threadTree =
+              threadTreePublisher.state(treeActor, treeRootId, initial.cursor(), initial.current());
+          treeCursor = initial.cursor();
+          initialSignal = initialSignal(initial);
         } else {
           throw new IllegalStateException("tree event publisher is unavailable");
         }
       } catch (RuntimeException error) {
-        handle.close();
+        subscription.handle.close();
         log.warn("Tree baseline projection failed for {}", resource, error);
         enqueueResourceError(
             EventFrameCodec.TREE_SNAPSHOT_FAILED, "authoritative tree snapshot failed", resource);
         return true;
       }
     }
-    ActiveSubscription installed = null;
-    lockClose();
+    connection.lockClose();
     try {
-      if (!connection.isClosed()
-          && accessRevision.get() == revision
-          && !subscriptions.containsKey(resource)) {
-        ActiveSubscription subscription = new ActiveSubscription(handle);
-        current[0] = subscription;
-        subscriptions.put(resource, subscription);
-        if (treeInitial != null) {
-          chatSpaceTreeStates.put(
-              resource, chatSpaceTreePublisher.state(userId, resource.id(), treeInitial.current()));
+      if (connection.isClosed()
+          || accessRevision.get() != revision
+          || subscriptions.putIfAbsent(resource, subscription) != null) {
+        connection.runAfterUnlock(subscription.handle::close);
+        return false;
+      }
+      String ack =
+          treeCursor == null
+              ? codec.subscribed(resource, subscription.handle.cursor())
+              : codec.subscribed(resource, treeCursor);
+      if (!sender.enqueue(ack, admission(subscription, null))) {
+        connection.failBackpressure();
+      } else {
+        if (initialSignal != null) {
+          enqueueSignal(subscription, initialSignal);
         }
-        if (threadTreeInitial != null) {
-          threadTreeStates.put(
-              resource,
-              threadTreePublisher.state(
-                  treeActor, treeRootId, threadTreeInitial.cursor(), threadTreeInitial.current()));
-        }
-        String treeCursor =
-            treeInitial != null
-                ? treeInitial.current().treeVersion()
-                : threadTreeInitial == null ? null : threadTreeInitial.cursor();
-        String ack =
-            treeCursor == null
-                ? codec.subscribed(resource, handle.cursor())
-                : codec.subscribed(resource, treeCursor);
-        if (!sender.enqueue(ack, admission(resource, subscription, null))) {
-          connection.failBackpressure();
-        } else {
-          Signal initialSignal =
-              treeInitial != null
-                  ? treeInitial.resync()
-                      ? new Signal.Resync()
-                      : treeInitial.snapshot() != null
-                          ? new Signal.ChatSpaceTreeSnapshot(treeInitial.snapshot())
-                          : treeInitial.delta() != null
-                              ? new Signal.ChatSpaceTreeDelta(treeInitial.delta())
-                              : null
-                  : threadTreeInitial != null
-                      ? threadTreeInitial.resync()
-                          ? new Signal.Resync()
-                          : threadTreeInitial.snapshot() != null
-                              ? new Signal.ThreadTreeSnapshot(
-                                  threadTreeInitial.cursor(), threadTreeInitial.snapshot())
-                              : threadTreeInitial.delta() != null
-                                  ? new Signal.ThreadTreeDelta(threadTreeInitial.delta())
-                                  : null
-                      : null;
-          if (initialSignal != null) {
-            enqueueSignal(resource, subscription, initialSignal);
-          }
-          // Keep the buffered batch ahead of live deliveries through deliverSignal.
-          handle.activate();
-        }
-        installed = subscription;
+        // Keep the buffered batch ahead of live deliveries through deliverSignal.
+        subscription.handle.activate();
       }
     } finally {
-      unlockClose();
+      connection.unlockClose();
     }
-    if (installed == null) {
-      handle.close();
-      return false;
-    }
-    handle.requestInitialSnapshot();
+    subscription.handle.requestInitialSnapshot();
     return true;
   }
 
-  private void processChatSpaceTreeHint(ResourceKey resource, ActiveSubscription subscription) {
-    final ChatSpaceTreeEventPublisher.State treeState;
-    lockClose();
-    try {
-      if (connection.isClosed()
-          || subscription == null
-          || subscriptions.get(resource) != subscription) {
-        return;
-      }
-      treeState = chatSpaceTreeStates.get(resource);
-    } finally {
-      unlockClose();
+  private static Signal initialSignal(ChatSpaceTreeEventPublisher.Initial initial) {
+    if (initial.resync()) {
+      return new Signal.Resync();
     }
-    if (treeState == null) {
+    if (initial.snapshot() != null) {
+      return new Signal.ChatSpaceTreeSnapshot(initial.snapshot());
+    }
+    return initial.delta() == null ? null : new Signal.ChatSpaceTreeDelta(initial.delta());
+  }
+
+  private static Signal initialSignal(ThreadTreeEventPublisher.Initial initial) {
+    if (initial.resync()) {
+      return new Signal.Resync();
+    }
+    if (initial.snapshot() != null) {
+      return new Signal.ThreadTreeSnapshot(initial.cursor(), initial.snapshot());
+    }
+    return initial.delta() == null ? null : new Signal.ThreadTreeDelta(initial.delta());
+  }
+
+  private void onSignal(ActiveSubscription subscription, Signal signal) {
+    Runnable hint;
+    if (subscription.chatSpaceTree != null
+        && (signal instanceof Signal.ChatSpaceTreeChanged || signal instanceof Signal.Resync)) {
+      hint = () -> processChatSpaceTreeHint(subscription);
+    } else if (subscription.threadTree != null
+        && (signal instanceof Signal.ThreadTreeChanged
+            || signal instanceof Signal.ThreadTreeRefreshRequested
+            || signal instanceof Signal.Resync)) {
+      hint =
+          () ->
+              processThreadTreeHint(
+                  subscription, signal instanceof Signal.ThreadTreeRefreshRequested);
+    } else {
+      deliverSignal(subscription, signal);
       return;
     }
+    try {
+      treeExecutor.execute(hint);
+    } catch (RejectedExecutionException rejected) {
+      deliverSignal(subscription, new Signal.Resync());
+    }
+  }
+
+  private boolean isActive(ActiveSubscription subscription) {
+    connection.lockClose();
+    try {
+      return !connection.isClosed() && subscriptions.get(subscription.resource) == subscription;
+    } finally {
+      connection.unlockClose();
+    }
+  }
+
+  private void processChatSpaceTreeHint(ActiveSubscription subscription) {
+    if (!isActive(subscription)) {
+      return;
+    }
+    var treeState = subscription.chatSpaceTree;
     Signal signal;
     treeState.lock.lock();
     try {
       try {
         ChatSpaceTreeEventPublisher.Advance advance = chatSpaceTreePublisher.advance(treeState);
-        signal =
-            advance.resync()
-                ? new Signal.Resync()
-                : advance.delta() == null ? null : new Signal.ChatSpaceTreeDelta(advance.delta());
+        if (advance.resync()) {
+          signal = new Signal.Resync();
+        } else {
+          signal = advance.delta() == null ? null : new Signal.ChatSpaceTreeDelta(advance.delta());
+        }
       } catch (RuntimeException error) {
-        log.warn("ChatSpace tree projection failed for {}", resource, error);
+        log.warn("ChatSpace tree projection failed for {}", subscription.resource, error);
         signal = new Signal.ChatSpaceTreeSnapshotFailed();
       }
       // Keep cursor advancement and frame enqueue in the same per-tree order.
       if (signal != null) {
-        deliverSignal(resource, subscription, signal);
+        deliverSignal(subscription, signal);
       }
     } finally {
       treeState.lock.unlock();
     }
   }
 
-  private void processThreadTreeHint(
-      ResourceKey resource, ActiveSubscription subscription, boolean refresh) {
-    final ThreadTreeEventPublisher.State treeState;
-    lockClose();
-    try {
-      if (connection.isClosed()
-          || subscription == null
-          || subscriptions.get(resource) != subscription) {
-        return;
-      }
-      treeState = threadTreeStates.get(resource);
-    } finally {
-      unlockClose();
-    }
-    if (treeState == null) {
+  private void processThreadTreeHint(ActiveSubscription subscription, boolean refresh) {
+    if (!isActive(subscription)) {
       return;
     }
+    var treeState = subscription.threadTree;
     Signal signal;
     treeState.lock.lock();
     try {
@@ -357,92 +316,43 @@ final class ClientEventSubscriptions {
           signal = delta == null ? null : new Signal.ThreadTreeDelta(delta);
         }
       } catch (RuntimeException error) {
-        log.warn("Thread tree projection failed for {}", resource, error);
+        log.warn("Thread tree projection failed for {}", subscription.resource, error);
         signal = new Signal.ThreadTreeSnapshotFailed();
       }
       // Keep cursor advancement and frame enqueue in the same per-tree order.
       if (signal != null) {
-        deliverSignal(resource, subscription, signal);
+        deliverSignal(subscription, signal);
       }
     } finally {
       treeState.lock.unlock();
     }
   }
 
-  private void deliverSignal(ResourceKey resource, ActiveSubscription subscription, Signal signal) {
-    lockClose();
+  private void deliverSignal(ActiveSubscription subscription, Signal signal) {
+    connection.lockClose();
     try {
-      if (connection.isClosed()
-          || subscription == null
-          || subscriptions.get(resource) != subscription) {
+      if (connection.isClosed() || subscriptions.get(subscription.resource) != subscription) {
         return;
       }
-      if (!enqueueSignal(resource, subscription, signal)
-          && signal instanceof Signal.ThreadSnapshot) {
+      if (!enqueueSignal(subscription, signal) && signal instanceof Signal.ThreadSnapshot) {
         // The publisher advances its cursor only after successful enqueue.
         throw new IllegalStateException("thread snapshot was not queued");
       }
     } finally {
-      unlockClose();
+      connection.unlockClose();
     }
   }
 
   void unsubscribe(ResourceKey resource) {
-    lockClose();
+    connection.lockClose();
     try {
-      ActiveSubscription subscription = subscriptions.get(resource);
+      ActiveSubscription subscription = subscriptions.remove(resource);
       if (subscription != null) {
         sender.discardMatching(guard -> ((FrameAdmission) guard).subscription == subscription);
-        detach(resource);
-        runAfterUnlock(subscription.handle()::close);
+        connection.runAfterUnlock(subscription.handle::close);
       }
     } finally {
-      unlockClose();
-    }
-  }
-
-  private void detach(ResourceKey resource) {
-    overflowedSnapshotVersions.remove(resource);
-    chatSpaceTreeStates.remove(resource);
-    threadTreeStates.remove(resource);
-    subscriptions.remove(resource);
-  }
-
-  /** 获取与连接共用的 closeLock；返回时调用方持有该锁，必须通过 {@link #unlockClose()} 释放。 */
-  void lockClose() {
-    closeLock.lock();
-  }
-
-  /** 调用方持有 closeLock；动作在最外层 {@link #unlockClose()} 释放该锁之后执行。 */
-  void runAfterUnlock(Runnable action) {
-    pendingActions.add(action);
-  }
-
-  /** 释放 closeLock；最外层释放后逐个执行排队动作，全部执行后抛出首个异常并附带其余异常。 */
-  void unlockClose() {
-    List<Runnable> actions = List.of();
-    if (closeLock.getHoldCount() == 1 && !pendingActions.isEmpty()) {
-      actions = List.copyOf(pendingActions);
-      pendingActions.clear();
-    }
-    closeLock.unlock();
-    Throwable fatal = null;
-    for (Runnable action : actions) {
-      try {
-        action.run();
-      } catch (RuntimeException | Error error) {
-        if (fatal == null) {
-          fatal = error;
-        } else {
-          fatal.addSuppressed(error);
-        }
-      }
-    }
-    if (fatal instanceof RuntimeException runtime) {
-      throw runtime;
-    }
-    if (fatal instanceof Error error) {
-      throw error;
+      connection.unlockClose();
     }
   }
 
@@ -457,7 +367,7 @@ final class ClientEventSubscriptions {
     boolean thread = resource.kind() == ResourceKind.THREAD;
     boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
     final ActiveSubscription subscription;
-    lockClose();
+    connection.lockClose();
     try {
       if (connection.isClosed()) {
         return;
@@ -478,7 +388,7 @@ final class ClientEventSubscriptions {
         return;
       }
     } finally {
-      unlockClose();
+      connection.unlockClose();
     }
     final boolean readable;
     try {
@@ -488,17 +398,17 @@ final class ClientEventSubscriptions {
       return;
     }
     if (!readable) {
-      deny(resource, subscription);
+      deny(subscription);
       return;
     }
     boolean requested =
         thread
-            ? hub.requestThreadSnapshot(subscription.handle())
-            : hub.requestThreadTreeSnapshot(subscription.handle());
+            ? hub.requestThreadSnapshot(subscription.handle)
+            : hub.requestThreadTreeSnapshot(subscription.handle);
     if (requested) {
       return;
     }
-    lockClose();
+    connection.lockClose();
     try {
       if (!connection.isClosed() && subscriptions.get(resource) == subscription) {
         enqueueResourceError(
@@ -509,7 +419,7 @@ final class ClientEventSubscriptions {
             resource);
       }
     } finally {
-      unlockClose();
+      connection.unlockClose();
     }
   }
 
@@ -517,15 +427,15 @@ final class ClientEventSubscriptions {
     enqueueResourceError(EventFrameCodec.RESOURCE_NOT_FOUND, "Resource not found", resource);
   }
 
-  private void deny(ResourceKey resource, ActiveSubscription subscription) {
-    lockClose();
+  private void deny(ActiveSubscription subscription) {
+    connection.lockClose();
     try {
-      if (!connection.isClosed() && subscriptions.get(resource) == subscription) {
-        unsubscribe(resource);
-        resourceNotFound(resource);
+      if (!connection.isClosed() && subscriptions.get(subscription.resource) == subscription) {
+        unsubscribe(subscription.resource);
+        resourceNotFound(subscription.resource);
       }
     } finally {
-      unlockClose();
+      connection.unlockClose();
     }
   }
 
@@ -544,39 +454,37 @@ final class ClientEventSubscriptions {
    * @return 该资源是否已接受本次投递（正常帧或 {@code snapshot-ref}，含同版本去重）；真实失败或已关闭时为 {@code false}，Thread
    *     发布器据此决定是否推进订阅游标
    */
-  private boolean enqueueSignal(
-      ResourceKey resource, ActiveSubscription subscription, Signal signal) {
-    Signal delivered = signal;
+  private boolean enqueueSignal(ActiveSubscription subscription, Signal signal) {
+    ResourceKey resource = subscription.resource;
     String frame;
-    if (delivered instanceof Signal.ThreadSnapshotFailed) {
+    if (signal instanceof Signal.ThreadSnapshotFailed) {
       frame =
           codec.error(
               EventFrameCodec.THREAD_SNAPSHOT_FAILED,
               "authoritative thread snapshot failed",
               resource);
-    } else if (delivered instanceof Signal.Resync) {
+    } else if (signal instanceof Signal.Resync) {
       frame = codec.resync(resource);
-    } else if (delivered instanceof Signal.ThreadTreeSnapshotFailed
-        || delivered instanceof Signal.ChatSpaceTreeSnapshotFailed) {
+    } else if (signal instanceof Signal.ThreadTreeSnapshotFailed
+        || signal instanceof Signal.ChatSpaceTreeSnapshotFailed) {
       String message =
-          delivered instanceof Signal.ThreadTreeSnapshotFailed
+          signal instanceof Signal.ThreadTreeSnapshotFailed
               ? "authoritative thread-tree snapshot failed"
               : "authoritative chat-space tree snapshot failed";
       frame = codec.error(EventFrameCodec.TREE_SNAPSHOT_FAILED, message, resource);
     } else {
-      frame = codec.event(resource, delivered);
+      frame = codec.event(resource, signal);
     }
-    BooleanSupplier guard = admission(resource, subscription, delivered);
+    BooleanSupplier guard = admission(subscription, signal);
     if (!sender.enqueue(frame, guard)) {
-      if (sender.exceedsFrameBudget(frame) && isOversizedSnapshotFrame(delivered)) {
-        return enqueueSnapshotRef(resource, delivered, guard);
+      if (sender.exceedsFrameBudget(frame) && isOversizedSnapshotFrame(signal)) {
+        return enqueueSnapshotRef(subscription, signal, guard);
       }
       connection.failBackpressure();
       return false;
     }
-    if (isOversizedSnapshotFrame(delivered)) {
-      // 正常快照已交付：该资源不处于溢出提示状态。
-      overflowedSnapshotVersions.remove(resource);
+    if (signal instanceof Signal.ThreadSnapshot) {
+      subscription.overflowedSnapshotVersion = null;
     }
     return true;
   }
@@ -598,44 +506,42 @@ final class ClientEventSubscriptions {
    *
    * @return ref 已入队或同版本已逻辑交付时为 {@code true}；入队失败（已以 BACKPRESSURE 收尾）时为 {@code false}
    */
-  private boolean enqueueSnapshotRef(ResourceKey resource, Signal signal, BooleanSupplier guard) {
+  private boolean enqueueSnapshotRef(
+      ActiveSubscription subscription, Signal signal, BooleanSupplier guard) {
     Long version = null;
     if (signal instanceof Signal.ThreadSnapshot snapshot) {
       version = snapshot.snapshot().getVersion();
-      if (version != null && version.equals(overflowedSnapshotVersions.get(resource))) {
-        return true; // 同一版本已逻辑交付：不重复提示，也不制造 HTTP 回读循环。
+      if (version != null && version.equals(subscription.overflowedSnapshotVersion)) {
+        return true;
       }
     }
-    // 严格 codec 要求 Thread 必须携带真实 version；缺失即编码错误，不在此合成或回退任何替代值。
-    if (!sender.enqueue(codec.snapshotRef(resource, version), guard)) {
+    if (!sender.enqueue(codec.snapshotRef(subscription.resource, version), guard)) {
       connection.failBackpressure();
       return false;
     }
-    if (version != null) {
-      overflowedSnapshotVersions.put(resource, version);
-    }
+    subscription.overflowedSnapshotVersion = version;
     return true;
   }
 
   void reviewSubscriptions() {
-    final Map<ResourceKey, ActiveSubscription> current;
-    lockClose();
+    final List<ActiveSubscription> current;
+    connection.lockClose();
     try {
       if (connection.isClosed()) {
         return;
       }
-      current = Map.copyOf(subscriptions);
+      current = List.copyOf(subscriptions.values());
     } finally {
-      unlockClose();
+      connection.unlockClose();
     }
     StudioPrincipal actor = connection.recheckAuthentication();
     if (actor == null) {
       return;
     }
     try {
-      for (var entry : current.entrySet()) {
-        if (!canRead(entry.getKey(), actor)) {
-          deny(entry.getKey(), entry.getValue());
+      for (var subscription : current) {
+        if (!canRead(subscription.resource, actor)) {
+          deny(subscription);
         }
       }
     } catch (RuntimeException error) {
@@ -643,29 +549,25 @@ final class ClientEventSubscriptions {
     }
   }
 
-  private BooleanSupplier admission(
-      ResourceKey resource, ActiveSubscription subscription, Signal signal) {
-    return switch (resource.kind()) {
+  private BooleanSupplier admission(ActiveSubscription subscription, Signal signal) {
+    return switch (subscription.resource.kind()) {
       case THREAD, THREAD_TREE, CANVAS, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
-          resource, subscription, null);
+          subscription, null);
       case ACTOR_THREADS -> new FrameAdmission(
-          resource,
           subscription,
           signal instanceof Signal.ActorThreadsChanged changed ? changed.rootThreadId() : null);
       case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
-          ? new FrameAdmission(resource, subscription, changed.rootThreadId())
+          ? new FrameAdmission(subscription, changed.rootThreadId())
           : null;
       case CHAT_SPACES, ENVIRONMENTS -> null;
     };
   }
 
   private final class FrameAdmission implements BooleanSupplier {
-    private final ResourceKey resource;
     private final ActiveSubscription subscription;
     private final UUID eventRoot;
 
-    private FrameAdmission(ResourceKey resource, ActiveSubscription subscription, UUID eventRoot) {
-      this.resource = resource;
+    private FrameAdmission(ActiveSubscription subscription, UUID eventRoot) {
       this.subscription = subscription;
       this.eventRoot = eventRoot;
     }
@@ -674,13 +576,8 @@ final class ClientEventSubscriptions {
     public boolean getAsBoolean() {
       while (true) {
         long revision = accessRevision.get();
-        lockClose();
-        try {
-          if (connection.isClosed() || subscriptions.get(resource) != subscription) {
-            return false;
-          }
-        } finally {
-          unlockClose();
+        if (!isActive(subscription)) {
+          return false;
         }
         StudioPrincipal actor = connection.recheckAuthentication();
         if (actor == null) {
@@ -691,8 +588,8 @@ final class ClientEventSubscriptions {
             if (!harnessVisibility.canReadExecutionRoot(actor, eventRoot)) {
               return false;
             }
-          } else if (!canRead(resource, actor)) {
-            deny(resource, subscription);
+          } else if (!canRead(subscription.resource, actor)) {
+            deny(subscription);
             return false;
           }
         } catch (RuntimeException error) {
@@ -723,17 +620,15 @@ final class ClientEventSubscriptions {
           .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
           .isPresent();
       case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
-      case CHAT_SPACES -> true;
-      case ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
+      case CHAT_SPACES, ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
     };
   }
 
   /** 在 closeLock 内清空全部订阅状态；句柄在最外层解锁之后逐个释放。 */
   void detachAll() {
-    subscriptions.values().forEach(subscription -> runAfterUnlock(subscription.handle()::close));
+    subscriptions
+        .values()
+        .forEach(subscription -> connection.runAfterUnlock(subscription.handle::close));
     subscriptions.clear();
-    chatSpaceTreeStates.clear();
-    threadTreeStates.clear();
-    overflowedSnapshotVersions.clear();
   }
 }
