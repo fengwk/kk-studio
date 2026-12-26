@@ -19,7 +19,6 @@ function makeThread(overrides: Partial<HarnessThreadDTO> = {}): HarnessThreadDTO
     headEntryId: 'entry-1',
     rootThreadId: 't-1',
     yoloEnabled: false,
-    nextCommandSequence: '1',
     version: '1',
     status: 'IDLE',
     executionControl: 'RUNNABLE',
@@ -74,10 +73,6 @@ function makeSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): Harnes
   const thread = overrides.thread ?? makeThread()
   return {
     jobs: [],
-    version: overrides.version ?? thread.version,
-    thread,
-    baseEntryId: overrides.baseEntryId !== undefined ? overrides.baseEntryId : null,
-    entries: overrides.entries ?? [makeEntry(thread.headEntryId)],
     queuedCommands: [],
     activeAssistantOutput: null,
     generationFailures: [],
@@ -85,6 +80,9 @@ function makeSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): Harnes
     stopReceipts: [],
     unconfirmedExecutions: [],
     ...overrides,
+    thread,
+    baseEntryId: overrides.baseEntryId !== undefined ? overrides.baseEntryId : null,
+    entries: overrides.entries ?? [makeEntry(thread.headEntryId)],
   }
 }
 
@@ -155,12 +153,10 @@ describe('thread-snapshot-cache', () => {
 
     it('retains cached when cached version is newer than incoming delta (old version does not overwrite)', () => {
       const cached = makeSnapshot({
-        version: '10',
         thread: makeThread({ version: '10', headEntryId: 'entry-2' }),
         entries: [makeEntry('entry-1'), makeEntry('entry-2', 'entry-1')],
       })
       const incomingDelta = makeSnapshot({
-        version: '5',
         thread: makeThread({ version: '5', headEntryId: 'entry-2' }),
         baseEntryId: 'entry-1',
         entries: [makeEntry('entry-2', 'entry-1')],
@@ -171,7 +167,7 @@ describe('thread-snapshot-cache', () => {
 
     it('splices delta onto base prefix and normalizes baseEntryId to null', () => {
       const cached = makeSnapshot({
-        version: '2',
+        thread: makeThread({ version: '2' }),
         entries: [
           makeEntry('entry-1'),
           makeEntry('entry-2', 'entry-1'),
@@ -179,24 +175,24 @@ describe('thread-snapshot-cache', () => {
         ],
       })
       const incomingDelta = makeSnapshot({
-        version: '3',
+        thread: makeThread({ version: '3' }),
         baseEntryId: 'entry-2',
         entries: [makeEntry('entry-3', 'entry-2')],
       })
       const merged = mergeThreadSnapshotCache(cached, incomingDelta)
       expect(merged).toBeDefined()
-      expect(merged?.version).toBe('3')
+      expect(merged?.thread.version).toBe('3')
       expect(merged?.baseEntryId).toBeNull()
       expect(merged?.entries.map((e) => e.entryId)).toEqual(['entry-1', 'entry-2', 'entry-3'])
     })
 
     it('merges idempotently by entryId without duplicate append', () => {
       const cached = makeSnapshot({
-        version: '2',
+        thread: makeThread({ version: '2' }),
         entries: [makeEntry('entry-1'), makeEntry('entry-2', 'entry-1')],
       })
       const incomingDelta = makeSnapshot({
-        version: '3',
+        thread: makeThread({ version: '3' }),
         baseEntryId: 'entry-2',
         entries: [
           makeEntry('entry-2', 'entry-1'),
@@ -210,7 +206,7 @@ describe('thread-snapshot-cache', () => {
 
     it('updates current metadata even when delta is empty on same version checkpoint', () => {
       const cached = makeSnapshot({
-        version: '5',
+        thread: makeThread({ version: '5' }),
         entries: [makeEntry('entry-1')],
         activeAssistantOutput: null,
       })
@@ -228,13 +224,13 @@ describe('thread-snapshot-cache', () => {
         updatedAt: 1000,
       }
       const incomingDelta = makeSnapshot({
-        version: '5',
+        thread: makeThread({ version: '5' }),
         baseEntryId: 'entry-1',
         entries: [],
         activeAssistantOutput: activeOutput,
       })
       const merged = mergeThreadSnapshotCache(cached, incomingDelta)
-      expect(merged?.version).toBe('5')
+      expect(merged?.thread.version).toBe('5')
       expect(merged?.baseEntryId).toBeNull()
       expect(merged?.entries).toHaveLength(1)
       expect(merged?.entries).toBe(cached.entries)
@@ -243,27 +239,27 @@ describe('thread-snapshot-cache', () => {
 
     it('normalizes baseEntryId to null for full snapshot replacement', () => {
       const cached = makeSnapshot({
-        version: '1',
+        thread: makeThread({ version: '1' }),
         entries: [makeEntry('entry-1')],
       })
       const incomingFull = makeSnapshot({
-        version: '2',
+        thread: makeThread({ version: '2' }),
         baseEntryId: null,
         entries: [makeEntry('entry-1'), makeEntry('entry-2', 'entry-1')],
       })
       const merged = mergeThreadSnapshotCache(cached, incomingFull)
-      expect(merged?.version).toBe('2')
+      expect(merged?.thread.version).toBe('2')
       expect(merged?.baseEntryId).toBeNull()
       expect(merged?.entries).toHaveLength(2)
     })
 
     it('retains cached if cached version is newer than incoming full snapshot', () => {
       const cached = makeSnapshot({
-        version: '5',
+        thread: makeThread({ version: '5' }),
         entries: [makeEntry('entry-5')],
       })
       const incomingFull = makeSnapshot({
-        version: '4',
+        thread: makeThread({ version: '4' }),
         baseEntryId: null,
         entries: [makeEntry('entry-1')],
       })
@@ -294,7 +290,6 @@ describe('thread-snapshot-cache', () => {
       const queryClient = new QueryClient()
       const threadId = 'thread-1'
       const cached = makeSnapshot({
-        version: '5',
         thread: makeThread({ threadId, headEntryId: 'e-1', version: '5' }),
         entries: [makeEntry('e-1')],
         activeAssistantOutput: activeOutput('1'),
@@ -335,7 +330,6 @@ describe('thread-snapshot-cache', () => {
       const queryClient = new QueryClient()
       const threadId = 'thread-1'
       const cachedSnapshot = makeSnapshot({
-        version: '1',
         thread: makeThread({ threadId, headEntryId: 'e-1', version: '1' }),
         baseEntryId: null,
         entries: [makeEntry('e-1')],
@@ -343,7 +337,6 @@ describe('thread-snapshot-cache', () => {
       queryClient.setQueryData(queryKeys.threads.snapshot(threadId), cachedSnapshot)
 
       const deltaSnapshot = makeSnapshot({
-        version: '2',
         thread: makeThread({ threadId, headEntryId: 'e-2', version: '2' }),
         baseEntryId: 'e-1',
         entries: [makeEntry('e-2', 'e-1')],
@@ -355,7 +348,7 @@ describe('thread-snapshot-cache', () => {
         afterEntryId: 'e-1',
         signal: undefined,
       })
-      expect(result.version).toBe('2')
+      expect(result.thread.version).toBe('2')
       expect(result.baseEntryId).toBeNull()
       expect(result.entries.map((e) => e.entryId)).toEqual(['e-1', 'e-2'])
     })
@@ -364,7 +357,6 @@ describe('thread-snapshot-cache', () => {
       const queryClient = new QueryClient()
       const threadId = 'thread-1'
       const initialCached = makeSnapshot({
-        version: '1',
         thread: makeThread({ threadId, headEntryId: 'e-1', version: '1' }),
         baseEntryId: null,
         entries: [makeEntry('e-1')],
@@ -373,14 +365,12 @@ describe('thread-snapshot-cache', () => {
 
       // 模拟在途请求期间，缓存被更新到了更高版本 version: '5'
       const updatedCached = makeSnapshot({
-        version: '5',
         thread: makeThread({ threadId, headEntryId: 'e-5', version: '5' }),
         baseEntryId: null,
         entries: [makeEntry('e-1'), makeEntry('e-5', 'e-1')],
       })
 
       const inFlightDelta = makeSnapshot({
-        version: '2',
         thread: makeThread({ threadId, headEntryId: 'e-2', version: '2' }),
         baseEntryId: 'e-1',
         entries: [makeEntry('e-2', 'e-1')],
@@ -394,7 +384,7 @@ describe('thread-snapshot-cache', () => {
 
       const result = await fetchThreadSnapshot(queryClient, threadId)
       // 验证旧 version 的 delta 不会覆盖已更新的最新缓存
-      expect(result.version).toBe('5')
+      expect(result.thread.version).toBe('5')
       expect(result.entries.map((e) => e.entryId)).toEqual(['e-1', 'e-5'])
     })
 
@@ -402,7 +392,6 @@ describe('thread-snapshot-cache', () => {
       const queryClient = new QueryClient()
       const threadId = 'thread-1'
       const cachedSnapshot = makeSnapshot({
-        version: '1',
         thread: makeThread({ threadId, headEntryId: 'e-1', version: '1' }),
         baseEntryId: null,
         entries: [makeEntry('e-1')],
@@ -420,7 +409,6 @@ describe('thread-snapshot-cache', () => {
       const queryClient = new QueryClient()
       const threadId = 'thread-1'
       const cachedSnapshot = makeSnapshot({
-        version: '1',
         thread: makeThread({ threadId, headEntryId: 'e-1', version: '1' }),
         baseEntryId: null,
         entries: [makeEntry('e-1')],
@@ -428,13 +416,11 @@ describe('thread-snapshot-cache', () => {
       queryClient.setQueryData(queryKeys.threads.snapshot(threadId), cachedSnapshot)
 
       const deltaWithMissingBase = makeSnapshot({
-        version: '5',
         thread: makeThread({ threadId, headEntryId: 'e-5', version: '5' }),
         baseEntryId: 'e-ancient',
         entries: [makeEntry('e-5', 'e-ancient')],
       })
       const fullSnapshot = makeSnapshot({
-        version: '5',
         thread: makeThread({ threadId, headEntryId: 'e-5', version: '5' }),
         baseEntryId: null,
         entries: [makeEntry('e-1'), makeEntry('e-ancient'), makeEntry('e-5')],
@@ -452,7 +438,7 @@ describe('thread-snapshot-cache', () => {
         signal: undefined,
       })
       expect(harnessService.getThreadSnapshot).toHaveBeenCalledTimes(2)
-      expect(result.version).toBe('5')
+      expect(result.thread.version).toBe('5')
       expect(result.entries.map((e) => e.entryId)).toEqual(['e-1', 'e-ancient', 'e-5'])
     })
   })

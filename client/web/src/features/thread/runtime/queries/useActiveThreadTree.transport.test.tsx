@@ -22,9 +22,6 @@ const resource = { kind: 'thread-tree', id: CHILD } as const
 function node(threadId: string, parentThreadId: string | null): HarnessThreadTreeNodeDTO {
   return {
     threadId,
-    headEntryId: '00000000-0000-4000-8000-000000000010',
-    version: '1',
-    currentActorId: null,
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name: 'main',

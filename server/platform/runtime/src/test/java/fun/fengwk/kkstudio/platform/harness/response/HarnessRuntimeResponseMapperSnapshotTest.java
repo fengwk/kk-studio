@@ -593,7 +593,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
         HarnessRuntimeResponseMapper.toSnapshotDto(
             snapshot, usageCosts, HarnessResponseCatalog.Lookup.empty());
 
-    assertEquals(3L, dto.getVersion());
+    assertEquals(3L, dto.getThread().getVersion());
     assertEquals(3, dto.getEntries().size());
     assertEquals(
         List.of(EntryType.ROOT, EntryType.TURN_START, EntryType.MESSAGE),

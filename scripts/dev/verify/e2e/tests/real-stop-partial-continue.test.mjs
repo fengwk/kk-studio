@@ -107,7 +107,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     threadId,
     sessionId,
     headEntryId: rootEntryId,
-    nextCommandSequence: '1',
     version: '0',
     status: 'IDLE',
     executionControl: 'RUNNABLE',
@@ -117,6 +116,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     name: 'stop-partial-mock',
   }
   let entries = [sessionEntry('ROOT', {})]
+  let commandSequence = '1'
   let phase = 'idle'
   let agentRecord = null
   let firstStopRequest = null
@@ -246,7 +246,8 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         assert.equal(Object.hasOwn(options.body, 'turnId'), false)
         assert.equal(options.body.contents.length, 1)
         const text = options.body.contents[0].text
-        const sequence = thread.nextCommandSequence
+        const sequence = commandSequence
+        commandSequence = (BigInt(commandSequence) + 1n).toString()
         if (phase === 'idle') {
           assert.match(text, /STOP-PARTIAL-/)
           const user = messageEntry('USER', text)
@@ -254,7 +255,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           thread = {
             ...thread,
             headEntryId: user.entryId,
-            nextCommandSequence: (BigInt(sequence) + 1n).toString(),
             version: (BigInt(thread.version) + 1n).toString(),
             status: 'RUNNING',
           }
@@ -282,7 +282,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           thread = {
             ...thread,
             headEntryId: user.entryId,
-            nextCommandSequence: (BigInt(sequence) + 1n).toString(),
             executionControl: 'RUNNABLE',
             status: 'RUNNING',
             version: (BigInt(thread.version) + 1n).toString(),
@@ -401,7 +400,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           thread = {
             ...thread,
             headEntryId: stoppedTurnEndEntryId,
-            nextCommandSequence: (BigInt(thread.nextCommandSequence) + 1n).toString(),
             version: (BigInt(thread.version) + 1n).toString(),
             executionControl: 'STOPPED',
             status: 'RUNNING',

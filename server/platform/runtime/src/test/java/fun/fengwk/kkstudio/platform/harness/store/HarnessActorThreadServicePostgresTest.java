@@ -326,8 +326,6 @@ class HarnessActorThreadServicePostgresTest {
       }
     }
     assertEquals(currentActor == null ? null : currentActor.toString(), row.getCurrentActorId());
-    assertEquals(full.thread().headEntryId().toString(), row.getHeadEntryId());
-    assertEquals(full.thread().version(), row.getVersion());
     assertEquals(full.thread().updatedAt(), row.getUpdatedAt());
   }
 

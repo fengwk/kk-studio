@@ -23,7 +23,6 @@ test('threadParentIdOf/threadIdOf enforce the immutable execution parent relatio
     name: 'main',
     rootThreadId: threadId,
     yoloEnabled: false,
-    nextCommandSequence: '1',
     version: '0',
     status: 'IDLE',
     executionControl: 'RUNNABLE',
@@ -53,7 +52,6 @@ test('threadIdOf accepts the four runtime states independently of execution cont
     name: 'main',
     rootThreadId: threadId,
     yoloEnabled: false,
-    nextCommandSequence: '1',
     version: '0',
   }
   for (const status of ['RUNNING', 'EXIT_PENDING', 'WAITING', 'IDLE']) {
@@ -99,7 +97,6 @@ test('thread YOLO wire is an explicit boolean with an immutable execution root',
     name: 'main',
     rootThreadId: sampleId(),
     yoloEnabled: false,
-    nextCommandSequence: '1',
     version: '0',
     status: 'IDLE',
     executionControl: 'RUNNABLE',

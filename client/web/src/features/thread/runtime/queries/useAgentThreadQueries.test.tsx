@@ -23,7 +23,6 @@ function snapshot(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: '1',
     thread: {
       threadId: id,
       name: 'Thread',
@@ -32,7 +31,6 @@ function snapshot(
       parentThreadId: id === ROOT ? null : ROOT,
       rootThreadId: ROOT,
       yoloEnabled: false,
-      nextCommandSequence: '1',
       version: '1',
       status: 'RUNNING',
       executionControl: 'RUNNABLE',

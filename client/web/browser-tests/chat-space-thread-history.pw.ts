@@ -47,7 +47,6 @@ function snapshot(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: '1',
     activeTurnId: null,
     currentActorId: null,
     thread: {
@@ -58,7 +57,6 @@ function snapshot(
       parentThreadId: null,
       rootThreadId: threadId,
       yoloEnabled: false,
-      nextCommandSequence: '1',
       version: '1',
       status: 'IDLE',
       executionControl: 'RUNNABLE',
@@ -86,7 +84,7 @@ function snapshot(
 }
 
 function threadTreeNode(threadId: string) {
-  return [{ threadId, headEntryId: ROOT_ENTRY_ID, version: '1', currentActorId: null, kind: 'USER',
+  return [{ threadId, kind: 'USER',
     parentThreadId: null, name: 'assistant', agentId: BRANCH_SETTINGS.agentId, agentName: 'assistant',
     driver: BRANCH_SETTINGS.driver, execution: BRANCH_SETTINGS.execution, modelName: BRANCH_SETTINGS.modelName, variant: BRANCH_SETTINGS.variant,
     status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1 }]
@@ -169,7 +167,7 @@ async function mockHistorySpace(context: BrowserContext) {
         },
       },
     ])
-    if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, total: 0, freshnessAt: null })
+    if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, freshnessAt: null })
     if (path === '/api/platform/agents' && method === 'GET') return json([
       { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
         launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },

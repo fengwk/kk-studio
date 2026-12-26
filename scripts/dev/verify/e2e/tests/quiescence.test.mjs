@@ -47,7 +47,6 @@ test('active work and cursor changes reset the quiescent candidate', () => {
 
   for (const threadChange of [
     { headEntryId: '00000000-0000-0000-0000-000000000003' },
-    { nextCommandSequence: '3' },
     { version: '8' },
   ]) {
     const changed = {
@@ -65,7 +64,6 @@ function quiescentSnapshot() {
     thread: {
       threadId: '00000000-0000-0000-0000-000000000001',
       headEntryId: '00000000-0000-0000-0000-000000000002',
-      nextCommandSequence: '2',
       version: '7',
       status: 'IDLE',
       executionControl: 'RUNNABLE',

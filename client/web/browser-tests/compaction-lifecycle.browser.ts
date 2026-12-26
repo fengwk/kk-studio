@@ -42,7 +42,6 @@ function entry(
 function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: stopped ? '8' : '7',
     activeTurnId: stopped ? null : TURN_ID,
     baseEntryId: null,
     thread: {
@@ -53,7 +52,6 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
       headEntryId: stopped ? '00000000-0000-4000-8000-000000000018' : '00000000-0000-4000-8000-000000000017',
       rootThreadId: ROOT_ID,
       yoloEnabled: false,
-      nextCommandSequence: '3',
       version: stopped ? '8' : '7',
       status: stopped ? 'IDLE' : 'RUNNING',
       executionControl: stopped ? 'STOPPED' : 'RUNNABLE',

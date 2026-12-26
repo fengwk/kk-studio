@@ -16,7 +16,6 @@ const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', h
   headEntryId: headEntryId ?? cid(),
   name: 'main',
   parentThreadId: null,
-  nextCommandSequence: '2',
   version: '1',
   status,
   executionControl,

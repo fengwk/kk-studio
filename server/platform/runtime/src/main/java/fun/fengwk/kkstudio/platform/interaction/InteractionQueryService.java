@@ -35,11 +35,11 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** 待办与 total 使用同一可见范围。批量解析每页候选的持久执行根和成员权限，仅为返回的条目补齐展示信息。 */
+/** 待办使用同一可见范围。批量解析每页候选的持久执行根和成员权限，仅为返回的条目补齐展示信息。 */
 @Service
 public class InteractionQueryService {
 
-  static final int COUNT_PAGE_SIZE = 200;
+  static final int SOURCE_PAGE_SIZE = 200;
   static final int MAX_LIMIT = 100;
 
   private static final Comparator<InteractionCursor> ORDER =
@@ -96,10 +96,7 @@ public class InteractionQueryService {
 
   private record VisibleItem(InteractionCursor key, Supplier<InteractionDTO> projection) {}
 
-  /**
-   * Each sorted source keeps at most limit + 1 visible items after the cursor while counting its
-   * full scope.
-   */
+  /** Each sorted source reads after the cursor and stops at limit + 1 visible items. */
   private final class Scan {
     private final HarnessRuntime runtime;
     private final StudioPrincipal principal;
@@ -109,7 +106,6 @@ public class InteractionQueryService {
     private final ArrayList<VisibleItem> firstItems = new ArrayList<>();
     private final Map<EnvironmentId, Optional<Instant>> readyLeases = new HashMap<>();
     private final Map<EnvironmentId, String> environmentNames = new HashMap<>();
-    private int total;
 
     private Scan(
         HarnessRuntime runtime,
@@ -135,17 +131,16 @@ public class InteractionQueryService {
         var last = firstItems.get(limit - 1).key();
         dto.setNextCursor(InteractionCursor.encode(last.createdAt(), last.id()));
       }
-      dto.setTotal(total);
       dto.setFreshnessAt(freshnessAt());
       return dto;
     }
 
     private void scanManual() {
-      var current = InteractionCursor.start();
-      int streamStart = firstItems.size();
+      var current = after;
+      int collected = 0;
       while (true) {
         var page =
-            runtime.listPendingInteractions(current.createdAt(), current.id(), COUNT_PAGE_SIZE);
+            runtime.listPendingInteractions(current.createdAt(), current.id(), SOURCE_PAGE_SIZE);
         var rows = page.interactions();
         if (rows.isEmpty()) {
           return;
@@ -155,10 +150,12 @@ public class InteractionQueryService {
         for (var row : rows) {
           var thread = visible.get(row.threadId());
           if (inScope(thread)) {
-            total++;
             var key = new InteractionCursor(row.createdAt(), row.invocationId());
-            if (include(key, streamStart)) {
+            if (ORDER.compare(key, after) > 0) {
               firstItems.add(new VisibleItem(key, () -> manualDto(row, thread)));
+              if (++collected > limit) {
+                return;
+              }
             }
           }
         }
@@ -171,12 +168,16 @@ public class InteractionQueryService {
     }
 
     private void scanLocal() {
-      var current = InteractionCursor.start();
-      int streamStart = firstItems.size();
+      var current = after;
+      int collected = 0;
       while (true) {
         var rows =
             localQuestions.page(
-                principal.userId(), rootFilter, current.createdAt(), current.id(), COUNT_PAGE_SIZE);
+                principal.userId(),
+                rootFilter,
+                current.createdAt(),
+                current.id(),
+                SOURCE_PAGE_SIZE);
         if (rows.isEmpty()) {
           return;
         }
@@ -186,9 +187,8 @@ public class InteractionQueryService {
         for (var row : rows) {
           var thread = visible.get(row.threadId());
           if (inScope(thread)) {
-            total++;
             var key = new InteractionCursor(row.createdAt(), row.interactionId());
-            if (include(key, streamStart)) {
+            if (ORDER.compare(key, after) > 0) {
               firstItems.add(
                   new VisibleItem(
                       key,
@@ -206,10 +206,13 @@ public class InteractionQueryService {
                               row.answerRequestId(),
                               row.argumentsJson(),
                               row.createdAt())));
+              if (++collected > limit) {
+                return;
+              }
             }
           }
         }
-        if (rows.size() < COUNT_PAGE_SIZE) {
+        if (rows.size() < SOURCE_PAGE_SIZE) {
           return;
         }
         var last = rows.getLast();
@@ -218,12 +221,12 @@ public class InteractionQueryService {
     }
 
     private void scanEnvironment() {
-      var current = InteractionCursor.start();
-      int streamStart = firstItems.size();
+      var current = after;
+      int collected = 0;
       while (true) {
         var page =
             runtime.listEnvironmentWaitCandidates(
-                current.createdAt(), current.id(), COUNT_PAGE_SIZE);
+                current.createdAt(), current.id(), SOURCE_PAGE_SIZE);
         var rows = page.waits();
         if (rows.isEmpty()) {
           return;
@@ -235,12 +238,14 @@ public class InteractionQueryService {
           var thread = visible.get(row.rootThreadId());
           if (isVisibleRoot(thread, row.rootThreadId())
               && readyLease(row.environmentId()).isEmpty()) {
-            total++;
             var key =
                 new InteractionCursor(
                     row.representativeCreatedAt(), row.representativeInvocationId());
-            if (include(key, streamStart)) {
+            if (ORDER.compare(key, after) > 0) {
               firstItems.add(new VisibleItem(key, () -> environmentDto(row, thread)));
+              if (++collected > limit) {
+                return;
+              }
             }
           }
         }
@@ -252,10 +257,6 @@ public class InteractionQueryService {
             new InteractionCursor(
                 last.representativeCreatedAt(), last.representativeInvocationId());
       }
-    }
-
-    private boolean include(InteractionCursor key, int streamStart) {
-      return firstItems.size() - streamStart <= limit && ORDER.compare(key, after) > 0;
     }
 
     private Map<UUID, VisibleThread> visibleThreads(Collection<UUID> ids) {
@@ -274,7 +275,7 @@ public class InteractionQueryService {
       Instant earliest = null;
       EnvironmentWorkFreshness afterScope = null;
       while (true) {
-        var scopes = harness.environmentWorkFreshness(rootFilter, afterScope, COUNT_PAGE_SIZE);
+        var scopes = harness.environmentWorkFreshness(rootFilter, afterScope, SOURCE_PAGE_SIZE);
         if (scopes.isEmpty()) {
           return earliest;
         }
@@ -288,7 +289,7 @@ public class InteractionQueryService {
                 earlier(earliest, readyLease(EnvironmentId.of(scope.environmentId())).orElse(null));
           }
         }
-        if (scopes.size() < COUNT_PAGE_SIZE) {
+        if (scopes.size() < SOURCE_PAGE_SIZE) {
           return earliest;
         }
         afterScope = scopes.getLast();

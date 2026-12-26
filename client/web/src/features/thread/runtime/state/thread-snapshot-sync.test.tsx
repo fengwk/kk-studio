@@ -38,7 +38,6 @@ function activeOutput(sequence: string): HarnessActiveAssistantOutputDTO {
 function snapshot(version = '1'): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version,
     thread: {
       threadId: THREAD,
       name: 'Thread',
@@ -47,7 +46,6 @@ function snapshot(version = '1'): HarnessThreadSnapshotDTO {
       parentThreadId: null,
       rootThreadId: THREAD,
       yoloEnabled: false,
-      nextCommandSequence: '1',
       version,
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
@@ -164,7 +162,7 @@ describe('useThreadSnapshotSync', () => {
       data: { ...snapshot(), activeAssistantOutput: activeOutput('7') },
     }))
     await waitFor(() => expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.activeAssistantOutput?.sequence).toBe('7'))
-    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.version).toBe('1')
+    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.thread.version).toBe('1')
     expect(get).not.toHaveBeenCalled()
     expect(result.current[0].error).toBeNull()
   })
@@ -187,7 +185,7 @@ describe('useThreadSnapshotSync', () => {
 
     await act(async () => socket.emitServer(snapshotFrame(delta)))
 
-    await waitFor(() => expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.version).toBe('3'))
+    await waitFor(() => expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.thread.version).toBe('3'))
     expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.entries.map((entry) => entry.entryId))
       .toEqual([ENTRY, first.entryId, second.entryId])
     expect(getThreadSnapshot).not.toHaveBeenCalled()
@@ -419,7 +417,7 @@ describe('useThreadSnapshotSync', () => {
     const { unmount } = renderHook(() => useThreadSnapshotSync(THREAD, true), { wrapper })
     const socket = sockets.openLatest()
     act(() => socket.emitServer({ type: 'resync', resource: { kind: 'thread', id: THREAD } }))
-    await waitFor(() => expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.version).toBe('2'))
+    await waitFor(() => expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.thread.version).toBe('2'))
     expect(get).toHaveBeenCalledTimes(1)
     expect(socket.sentMessages()).toEqual([
       { type: 'subscribe', resource: { kind: 'thread', id: THREAD }, afterEntryId: ENTRY },
@@ -442,7 +440,7 @@ describe('useThreadSnapshotSync', () => {
     await waitFor(() => expect(result.current.error).not.toBeNull())
     expect(get).toHaveBeenCalledTimes(1)
     expect(socket.sentMessages()).toHaveLength(3)
-    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.version).toBe('2')
+    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.thread.version).toBe('2')
 
     await act(async () => socket.emitServer(snapshotFrame(snapshot('3'))))
     expect(result.current.error).toBeNull()
@@ -501,7 +499,7 @@ describe('useThreadSnapshotSync', () => {
       type: 'connected', eventNodeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       connectionId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', heartbeatIntervalMillis: '20000',
     }))
-    const corrupt = snapshotFrame({ ...snapshot(), version: 1 })
+    const corrupt = snapshotFrame({ ...snapshot(), thread: { ...snapshot().thread, version: 1 } })
     await act(async () => socket.emitRawServer(JSON.stringify(corrupt)))
     expect(get).toHaveBeenCalledTimes(1)
     expect(result.current.error).toBeNull()
@@ -637,7 +635,7 @@ describe('useThreadSnapshotSync', () => {
     const socket = sockets.openLatest()
     act(() => socket.emitServer({ type: 'resync', resource: { kind: 'thread', id: THREAD } }))
     await waitFor(() => expect(result.current.error).toBe('offline'))
-    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.version).toBe('1')
+    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.thread.version).toBe('1')
     expect(socket.sentMessages().at(-1)).toMatchObject({ type: 'subscribe', afterEntryId: ENTRY })
     // The automatic retry is bounded even when the fresh subscription immediately reports the gap again.
     await act(async () => socket.emitServer({ type: 'resync', resource: { kind: 'thread', id: THREAD } }))
@@ -646,7 +644,7 @@ describe('useThreadSnapshotSync', () => {
 
     act(() => result.current.retry())
     await waitFor(() => expect(result.current.error).toBeNull())
-    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.version).toBe('2')
+    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(queryKeys.threads.snapshot(THREAD))?.thread.version).toBe('2')
     expect(get).toHaveBeenCalledTimes(2)
     expect(socket.sentMessages().at(-1)).toEqual({
       type: 'subscribe', resource: { kind: 'thread', id: THREAD }, afterEntryId: ENTRY,

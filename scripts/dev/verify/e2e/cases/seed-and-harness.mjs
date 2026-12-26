@@ -223,7 +223,7 @@ registerCase({
   level: 'L1',
   requires: ['host-mock', 'tools'],
   title: 'Request Summary 所有权、空闲与进行中消息快照',
-  docs: '创建 Thread 需 READY Environment。GET /api/harness/builtin/threads/{threadId}/request-summary 只返回 {messages}：空闲或查看者不是冻结配置所有者时 messages 为 null，进行中时返回 [{role, contentCount}] 具体消息；读取不改变 head/version/nextCommandSequence、不入队命令、不写 Entry 且只调用 Provider 一次。',
+  docs: '创建 Thread 需 READY Environment。GET /api/harness/builtin/threads/{threadId}/request-summary 只返回 {messages}：空闲或查看者不是冻结配置所有者时 messages 为 null，进行中时返回 [{role, contentCount}] 具体消息；读取不改变 head/version、不入队命令、不写 Entry 且只调用 Provider 一次。',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `REQUEST-SUMMARY-${suffix}`
@@ -332,7 +332,6 @@ function assertSnapshotUnchanged(before, after, label) {
   assert(
     String(after.thread.headEntryId) === String(before.thread.headEntryId)
       && String(after.thread.version) === String(before.thread.version)
-      && String(after.thread.nextCommandSequence) === String(before.thread.nextCommandSequence)
       && (after.queuedCommands || []).length === (before.queuedCommands || []).length
       && (after.entries || []).length === (before.entries || []).length,
     `${label}: ${JSON.stringify({ before: before.thread, after: after.thread })}`,

@@ -115,7 +115,6 @@ function threadFixture(
     parentThreadId: null,
     rootThreadId: threadId,
     yoloEnabled,
-    nextCommandSequence: '1',
     version: '0',
     status: 'IDLE',
     executionControl: 'RUNNABLE',
@@ -133,7 +132,6 @@ function snapshotOf(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: currentThread.version,
     thread: currentThread,
     activeTurnId: 'turn-1',
     baseEntryId: null,

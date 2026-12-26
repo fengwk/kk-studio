@@ -203,9 +203,7 @@ public class HarnessThreadService {
           var lookup =
               responseCatalog.lookup(
                   nodes.stream().map(node -> node.branchSettings()).toList(), List.of(), List.of());
-          var result =
-              HarnessRuntimeResponseMapper.toThreadTreeDtos(
-                  nodes, treeActorQuery.currentActors(threadIds), lookup);
+          var result = HarnessRuntimeResponseMapper.toThreadTreeDtos(nodes, lookup);
           var names = treeActorQuery.agentEnvironmentNames(threadIds);
           result.forEach(
               dto -> dto.setAgentEnvironmentName(names.get(UUID.fromString(dto.getThreadId()))));
@@ -517,7 +515,6 @@ public class HarnessThreadService {
   }
 
   private static void applyAgentEnvironment(HarnessThreadDTO dto, @Nullable String name) {
-    dto.setAgentEnvironmentName(name);
     dto.getBranchSettings().setAgentEnvironmentName(name);
   }
 }

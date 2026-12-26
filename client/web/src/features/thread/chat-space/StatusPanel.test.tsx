@@ -30,9 +30,9 @@ vi.mock('@/features/thread/runtime/interactions/InteractionCardBody', () => ({
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 const space = { id: 'other-space', title: 'Other space', version: '1', treeVersion: '1' }
 const thread = (threadId: string, status: string) => ({
-  threadId, sessionId: 'session', name: threadId, headEntryId: 'head', status,
+  threadId, name: threadId, status,
   chatSpaceId: space.id, chatSpaceName: space.title,
-  currentActorId: 'actor', version: '1', updatedAt: 1767225600000,
+  currentActorId: 'actor', updatedAt: 1767225600000,
 })
 
 describe('StatusPanel', () => {

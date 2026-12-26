@@ -64,11 +64,8 @@ function interactionFields(item) {
   return INPUT_FIELDS
 }
 
-/**
- * InteractionPageDTO 精确字段集合：total 是同一过滤条件下的真实待处理总数，与当前页长度无关；
- * freshnessAt 是 required-nullable 的权威回读时刻。
- */
-const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'total', 'freshnessAt']
+/** InteractionPageDTO 精确字段集合；freshnessAt 是 required-nullable 的权威回读时刻。 */
+const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'freshnessAt']
 
 const RECEIPT_FIELDS = [
   'threadId',
@@ -127,7 +124,6 @@ async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThr
   const items = []
   const seen = new Set()
   let cursor = ''
-  let total = null
   for (let page = 0; page < maxPages; page++) {
     const filter = rootThreadId ? `&rootThreadId=${encodeURIComponent(rootThreadId)}` : ''
     const query = `?limit=${pageSize}${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
@@ -144,20 +140,6 @@ async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThr
     }
     assert(Array.isArray(page$.items), JSON.stringify(page$))
     assert(page$.items.length <= pageSize, JSON.stringify(page$))
-    // total 是同一过滤条件下的真实待处理总数，不是首页长度：页内、跨页都必须稳定且不小于已返回条数。
-    assert(Number.isInteger(page$.total) && page$.total >= page$.items.length, JSON.stringify(page$))
-    assert(
-      total === null || page$.total === total,
-      `interaction total must stay stable across pages: ${JSON.stringify({ total, pageTotal: page$.total })}`,
-    )
-    if (total === null && rootThreadId === null) {
-      // 未过滤时 total 与遍历出的全集必须一致（遍历上限内）。
-      assert(
-        page$.total >= items.length + page$.items.length,
-        JSON.stringify({ total: page$.total, seen: items.length, page: page$.items.length }),
-      )
-    }
-    total = page$.total
     for (let index = 0; index < page$.items.length; index++) {
       const interaction = page$.items[index]
       assertExactFields(interaction, interactionFields(interaction), 'interaction')
@@ -223,7 +205,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
   requires: ['host-mock', 'tools'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按工具名冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），条目携带所属 ChatSpace 的 spaceId；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 turnId 和与路径 invocation 相等的 questionId，DECLINE 只携带 turnId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按工具名冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页只含当前页 items、游标 nextCursor 与可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 返回 400；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），条目携带所属 ChatSpace 的 spaceId；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 turnId 和与路径 invocation 相等的 questionId，DECLINE 只携带 turnId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -326,7 +308,7 @@ registerCase({
           && filtered.items[0].toolInvocationId === pending.toolInvocationId
           && filtered.items[0].threadId === threadId
           && filtered.items[0].rootThreadId === threadId
-          && filtered.total === 1,
+          && filtered.nextCursor == null,
         `root filter must return exactly the pending interaction of that root: ${JSON.stringify(filtered)}`,
       )
       // 过滤器身份必须是已存在的执行根：不存在的 Thread 404，非法 canonical 与非根 400。

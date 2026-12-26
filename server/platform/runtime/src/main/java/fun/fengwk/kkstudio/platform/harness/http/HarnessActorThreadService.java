@@ -72,12 +72,9 @@ public class HarnessActorThreadService {
       var active = status.activeTurn();
       HarnessActorThreadDTO dto = new HarnessActorThreadDTO();
       dto.setThreadId(thread.id().toString());
-      dto.setSessionId(thread.sessionId().toString());
       String session = sessions.get(thread.sessionId());
       dto.setName(
           thread.name().equals(Names.rootThreadName()) ? session : session + " · " + thread.name());
-      dto.setHeadEntryId(thread.headEntryId().toString());
-      dto.setVersion(thread.version());
       dto.setUpdatedAt(thread.updatedAt());
       dto.setCurrentActorId(active == null ? null : active.actorId().toString());
       UUID spaceId = visible.get(thread.id()).placement().spaceId();

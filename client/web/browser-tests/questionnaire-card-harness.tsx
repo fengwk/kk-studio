@@ -152,7 +152,7 @@ export function FencedInteractionList() {
       if (reconciliationReadCount === 2) {
         throw new Error('Interaction service unavailable')
       }
-      return { items: [fencedInput], nextCursor: null, total: 1 }
+      return { items: [fencedInput], nextCursor: null }
     },
   })
   return (

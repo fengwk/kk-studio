@@ -134,7 +134,6 @@ function threadFixture(
     headEntryId: 'h1',
     parentThreadId: null,
     rootThreadId: THREAD_ID, yoloEnabled,
-    nextCommandSequence: '1',
     version: '0',
     status: 'IDLE',
     executionControl: 'RUNNABLE',
@@ -152,7 +151,6 @@ function snapshotOf(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: currentThread.version,
     activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     thread: currentThread,
     baseEntryId: null,
@@ -1218,7 +1216,6 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(result.current.disabled).toBe(false))
     expect(result.current.contextWindow).toBe(128000)
     expect(result.current.thread?.headEntryId).toBe('h1')
-    expect(result.current.thread?.nextCommandSequence).toBe('1')
   })
 
   it('derives Branch Usage from the current snapshot entries and their read-time cost projection', async () => {
@@ -2048,7 +2045,7 @@ describe('useAgentThreadController', () => {
   })
 
   it('deferred send without cursor: switching to thread B never triggers an automatic retry', async () => {
-    const threadA = threadFixture({ threadId: THREAD_ID, headEntryId: 'h1', nextCommandSequence: '1' })
+    const threadA = threadFixture({ threadId: THREAD_ID, headEntryId: 'h1' })
     const threadB = threadFixture({ threadId: THREAD_ID_2 })
     vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) =>
       snapshotOf(tid === THREAD_ID_2 ? threadB : threadA))

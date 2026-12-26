@@ -114,10 +114,6 @@ export function threadIdOf(thread) {
     typeof thread.name === 'string' && thread.name.trim().length > 0,
     `Thread name must be non-blank: ${JSON.stringify(thread)}`,
   )
-  assert(
-    thread.nextCommandSequence && /^[1-9]\d*$/.test(String(thread.nextCommandSequence)),
-    `nextCommandSequence starts at 1: ${JSON.stringify(thread)}`,
-  )
   nonNegativeDecimal(thread.version, 'version')
   // 执行控制只有 RUNNABLE / STOPPED；status 只描述本 Thread 自身，二者正交。
   assert(
@@ -638,7 +634,6 @@ export function observeQuiescentSnapshot(previousKey, snapshot) {
   const key = [
     thread.threadId,
     thread.headEntryId,
-    thread.nextCommandSequence,
     thread.version,
   ].map(String).join('\u0000')
   return { key, stable: key === previousKey }

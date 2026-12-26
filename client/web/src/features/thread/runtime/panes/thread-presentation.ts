@@ -34,7 +34,7 @@ export function threadIdentity(projection: Pick<ThreadProjection, 'thread'>): st
   if (!settings) {
     return null
   }
-  const environmentName = thread?.agentEnvironmentName ?? settings.agentEnvironmentName
+  const environmentName = settings.agentEnvironmentName
   return [
     formatAgentLabel(settings.agentName, environmentName),
     formatBranchModelLabel(settings, translate('ai.runtime.composer.agentDefault')),

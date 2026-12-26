@@ -34,9 +34,6 @@ const BRANCHED_THREAD_ID = 'cccccccc-2222-4333-8444-555555555555'
 function treeNode(threadId: string, parentThreadId: string | null = null) {
   return {
     threadId,
-    headEntryId: ROOT_ENTRY,
-    version: '1',
-    currentActorId: null,
     kind: parentThreadId == null ? 'USER' as const : 'SUBAGENT' as const,
     parentThreadId,
     name: 'Main',
@@ -68,7 +65,6 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
   } satisfies HarnessThreadSnapshotDTO['entries'][number]
   return {
     jobs: [],
-    version: '1',
     activeTurnId: null,
     thread: {
       threadId: THREAD,
@@ -78,7 +74,6 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
       parentThreadId: null,
       rootThreadId: THREAD,
       yoloEnabled: false,
-      nextCommandSequence: '1',
       version: '1',
       status: 'IDLE',
       executionControl: 'RUNNABLE',
@@ -307,9 +302,6 @@ describe('ThreadPaneRenderer', () => {
     const treeNodes = [
       {
         threadId: THREAD,
-        headEntryId: ROOT_ENTRY,
-        version: '1',
-        currentActorId: null,
         kind: 'USER' as const,
         parentThreadId: null,
         name: 'Main',
@@ -328,9 +320,6 @@ describe('ThreadPaneRenderer', () => {
       },
       {
         threadId: CHILD_THREAD,
-        headEntryId: ROOT_ENTRY,
-        version: '1',
-        currentActorId: null,
         kind: 'SUBAGENT' as const,
         parentThreadId: THREAD,
         name: 'Child worker',
@@ -485,7 +474,7 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(option).toBeEnabled())
 
     act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), {
-      ...base, version: '2', activeTurnId: 'turn-running',
+      ...base, activeTurnId: 'turn-running',
       thread: { ...base.thread, version: '2', status: 'RUNNING' },
     } satisfies HarnessThreadSnapshotDTO))
     await waitFor(() => expect(screen.getByRole('option', { name: /^compact\b/i }))
@@ -493,7 +482,7 @@ describe('ThreadPaneRenderer', () => {
     expect(availability).toHaveBeenCalledTimes(1)
 
     act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), {
-      ...base, version: '3',
+      ...base,
       thread: { ...base.thread, version: '3', headEntryId: TURN_END_ENTRY },
     } satisfies HarnessThreadSnapshotDTO))
     await waitFor(() => expect(availability).toHaveBeenCalledTimes(2))
@@ -517,8 +506,7 @@ describe('ThreadPaneRenderer', () => {
       return []
     }) as unknown as typeof apiClient.request)
     const treeNodes = [{
-      threadId: THREAD, headEntryId: ROOT_ENTRY, version: '1', currentActorId: null,
-      kind: 'USER' as const, parentThreadId: null, name: 'Main',
+      threadId: THREAD, kind: 'USER' as const, parentThreadId: null, name: 'Main',
       agentId: 'agent-assistant', agentName: 'agent', driver: 'builtin', execution: null,
       modelName: 'MiniMax', variant: 'default', status: 'IDLE' as const,
       executionControl: 'RUNNABLE' as const, turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 0,
@@ -694,7 +682,7 @@ describe('ThreadPaneRenderer', () => {
     // Another pane starts a turn with a different Agent while this picker is open.
     const base = idleThreadWithSentMessage()
     const running: HarnessThreadSnapshotDTO = {
-      ...base, version: '2', activeTurnId: 'turn-running',
+      ...base, activeTurnId: 'turn-running',
       thread: { ...base.thread, version: '2', status: 'RUNNING',
         branchSettings: { ...base.thread.branchSettings, agentName: 'Running Agent' } },
     }
@@ -775,7 +763,7 @@ describe('ThreadPaneRenderer', () => {
     vi.spyOn(interactionService, 'listInteractions').mockResolvedValue({
       items: [question, { ...question, interactionId: 'stale-interaction', turnId: 'earlier-turn',
         argumentsJson: JSON.stringify({ questions: [{ id: 'old-choice', question: 'Earlier question', options: [{ label: 'No' }] }] }) }],
-      total: 2, nextCursor: null, freshnessAt: null,
+      nextCursor: null, freshnessAt: null,
     })
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
 
@@ -922,7 +910,6 @@ describe('ThreadPaneRenderer', () => {
     const baseSnapshot = idleThreadWithSentMessage()
     const runningSnapshot: HarnessThreadSnapshotDTO = {
       ...baseSnapshot,
-      version: '4',
       activeTurnId: 'turn-running',
       thread: {
         ...baseSnapshot.thread,
@@ -938,7 +925,6 @@ describe('ThreadPaneRenderer', () => {
     const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {
       ...runningSnapshot,
       unconfirmedExecutions: runningSnapshot.unconfirmedExecutions.map(exit => ({ ...exit, expectedVersion: '5' })),
-      version: '5',
       thread: {
         ...runningSnapshot.thread,
         headEntryId: TURN_END_ENTRY,
@@ -1003,7 +989,6 @@ describe('ThreadPaneRenderer', () => {
     const baseSnapshot = idleThreadWithSentMessage()
     const runningSnapshot: HarnessThreadSnapshotDTO = {
       ...baseSnapshot,
-      version: '4',
       activeTurnId: 'turn-running',
       thread: {
         ...baseSnapshot.thread,

@@ -55,7 +55,6 @@ function snapshot(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: '7',
     activeTurnId,
     baseEntryId: null,
     thread: {
@@ -66,7 +65,6 @@ function snapshot(
       headEntryId: END_ID,
       rootThreadId: ROOT_ID,
       yoloEnabled: false,
-      nextCommandSequence: '3',
       version: '7',
       status,
       executionControl: 'RUNNABLE',
@@ -226,7 +224,6 @@ describe('CompactionBranchView', () => {
     const initialRunning = snapshot('RUNNING')
     const exitPendingStopped: HarnessThreadSnapshotDTO = {
       ...initialRunning,
-      version: '8',
       thread: {
         ...initialRunning.thread,
         version: '8',

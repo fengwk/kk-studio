@@ -260,14 +260,14 @@ async function applyLiveSnapshot(
   advanceThreadSnapshotEpoch(queryClient, threadId)
   queryClient.setQueryData(key, merged)
   if (entry.attemptedOverflowVersion != null) {
-    if (compareDecimal(incoming.version, entry.attemptedOverflowVersion) < 0) {
+    if (compareDecimal(incoming.thread.version, entry.attemptedOverflowVersion) < 0) {
       // A sendable older snapshot does not resolve the known overflow gap.
       return
     }
     entry.attemptedOverflowVersion = null
   }
   if (entry.coveredOverflowVersion != null
-    && compareDecimal(incoming.version, entry.coveredOverflowVersion) >= 0) {
+    && compareDecimal(incoming.thread.version, entry.coveredOverflowVersion) >= 0) {
     entry.coveredOverflowVersion = null
   }
   entry.recoveryAttempted = false
@@ -330,10 +330,10 @@ function requestRecovery(
         throw new Error('The restored Thread snapshot could not be merged')
       }
       if (entry.attemptedOverflowVersion != null) {
-        if (compareDecimal(merged.version, entry.attemptedOverflowVersion) < 0) {
+        if (compareDecimal(merged.thread.version, entry.attemptedOverflowVersion) < 0) {
           throw new Error('The restored Thread snapshot does not cover the missing version')
         }
-        entry.coveredOverflowVersion = merged.version
+        entry.coveredOverflowVersion = merged.thread.version
       }
       advanceThreadSnapshotEpoch(queryClient, threadId)
       queryClient.setQueryData(key, merged)

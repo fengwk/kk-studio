@@ -1213,11 +1213,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       assertEquals("snapshot-ref", ref.path("type").asText());
       assertEquals("thread", ref.path("resource").path("kind").asText());
       assertEquals(oversizedThread, ref.path("resource").path("id").asText());
-      // version 是顶层字段且等于权威 HTTP 快照的真实 DTO version，不是合成 cursor。
-      assertEquals(oversizedSnapshot.path("version").asText(), ref.path("version").asText());
+      // version 是 ref 顶层字段且取快照 thread.version，不是合成 cursor。
       assertEquals(
-          oversizedSnapshot.path("version").asText(),
-          oversizedSnapshot.path("thread").path("version").asText());
+          oversizedSnapshot.path("thread").path("version").asText(), ref.path("version").asText());
       assertTrue(ref.path("version").isString());
       assertFalse(ref.has("name"));
       assertFalse(ref.has("data"));

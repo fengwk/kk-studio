@@ -343,7 +343,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     try (var client = HttpClient.newHttpClient()) {
       var adminPage = getInteractionPage(client, admin.token(), "", 200);
-      assertEquals(1, adminPage.get("total").asInt());
+      assertEquals(1, adminPage.get("items").size());
       var archivedItem =
           adminPage
               .get("items")
@@ -361,7 +361,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                       unplaced.threadId().toString().equals(item.get("rootThreadId").asText())));
       getInteractionPage(client, admin.token(), "?rootThreadId=" + unplaced.threadId(), 404);
       var viewerPage = getInteractionPage(client, viewer.token(), "", 200);
-      assertEquals(1, viewerPage.get("total").asInt());
       assertEquals(1, viewerPage.get("items").size());
       assertEquals(visible.toString(), viewerPage.at("/items/0/spaceId").asText());
       getInteractionPage(client, viewer.token(), "?rootThreadId=" + own.threadId(), 404);
@@ -456,7 +455,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     String cursor = null;
     for (int pageNumber = 0; pageNumber < 3; pageNumber++) {
       var page = queryService.listInteractions(viewer, null, cursor, 100);
-      assertEquals(expected.size(), page.getTotal());
       assertEquals(pageNumber < 2 ? 100 : 1, page.getItems().size());
       page.getItems().stream().map(InteractionDTO::rootThreadId).forEach(actual::add);
       cursor = page.getNextCursor();
@@ -469,7 +467,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     jdbc.update("update studio_user set disabled_at = now() where id = ?", viewerId);
     var disabled = queryService.listInteractions(viewer, null, null, 100);
-    assertEquals(0, disabled.getTotal());
     assertTrue(disabled.getItems().isEmpty());
     assertNull(disabled.getNextCursor());
   }
@@ -557,7 +554,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
               return null;
             });
         var afterAck = frames.nextSnapshot();
-        assertEquals(initial.path("version"), afterAck.path("version"));
+        assertEquals(
+            initial.path("thread").path("version"), afterAck.path("thread").path("version"));
         var remaining = afterAck.path("unconfirmedExecutions");
         assertEquals(1, remaining.size());
         assertEquals(target, remaining.get(0));
@@ -1048,15 +1046,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertFalse(
         all.stream().anyMatch(item -> ownerless.threadId().toString().equals(item.rootThreadId())));
 
-    // total 是同过滤条件下的真实可见分组数，而不是首页长度。
     InteractionPageDTO firstPage = queryService.listInteractions(PRINCIPAL, null, null, 2);
     assertEquals(2, firstPage.getItems().size());
-    assertEquals(3, firstPage.getTotal());
     assertNotNull(firstPage.getNextCursor());
     InteractionPageDTO secondPage =
         queryService.listInteractions(PRINCIPAL, null, firstPage.getNextCursor(), 2);
     assertEquals(1, secondPage.getItems().size());
-    assertEquals(3, secondPage.getTotal());
     assertNull(secondPage.getNextCursor());
 
     // 环境上线：R1/R2 的待领取事实立即消失（无写事件），只剩另一环境的分组。
@@ -1072,7 +1067,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEnvironmentWait(afterReady.get(0), third.threadId(), secondEnvironmentId, 1, null, null);
     // limit=1 必须跨过多个在线候选分组，而不是在过滤后丢失后面的离线分组。
     InteractionPageDTO filteredPage = queryService.listInteractions(PRINCIPAL, null, null, 1);
-    assertEquals(1, filteredPage.getTotal());
+    assertNull(filteredPage.getNextCursor());
     assertEquals(third.threadId().toString(), filteredPage.getItems().getFirst().rootThreadId());
     assertEquals(
         jdbc.queryForObject(
@@ -1087,11 +1082,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     jdbc.update(
         "update environment_connection set status = 'CONNECTING' where environment_id = ?",
         firstEnvironmentId);
-    assertEquals(3, queryService.listInteractions(PRINCIPAL, null, null, 1).getTotal());
+    assertEquals(3, drain(null, 10).size());
     jdbc.update(
         "update environment_connection set status = 'READY' where environment_id = ?",
         firstEnvironmentId);
-    assertEquals(1, queryService.listInteractions(PRINCIPAL, null, null, 1).getTotal());
+    assertEquals(1, drain(null, 10).size());
 
     // 模拟已过期的租约：不写任何等待行，分组按原始事实重新出现。
     markEnvironmentOffline(firstEnvironmentId);
@@ -1210,7 +1205,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertTrue(tool.path("waitingForEnvironment").asBoolean());
     assertTrue(tool.has("environmentWaitFreshnessAt"));
     assertTrue(tool.path("environmentWaitFreshnessAt").isNull());
-    String version = offline.path("version").asText();
+    String version = offline.path("thread").path("version").asText();
     UUID node = UUID.randomUUID();
     markEnvironmentReady(environmentId, node);
     jdbc.update(
@@ -1224,10 +1219,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, seed.invocationId());
     var before = store.transaction(tx -> tx.work().find(target)).orElseThrow();
     var online = snapshotHttp(mvc, seed.threadId());
-    assertEquals(version, online.path("version").asText());
+    assertEquals(version, online.path("thread").path("version").asText());
     var onlineTool = online.path("toolInvocations").get(0);
     assertFalse(onlineTool.path("waitingForEnvironment").asBoolean());
-    assertEquals(0, queryService.listInteractions(PRINCIPAL, null, null, 1).getTotal());
+    assertTrue(queryService.listInteractions(PRINCIPAL, null, null, 1).getItems().isEmpty());
     // 新字段与既有 Instant 用同一真实 HTTP mapper，epoch 时间戳而非独立字符串转换。
     assertTrue(onlineTool.path("environmentWaitFreshnessAt").isNumber());
     assertEquals(
@@ -1241,9 +1236,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                     Boolean.class,
                     environmentId)),
         "database environment lease must naturally expire");
-    assertEquals(1, queryService.listInteractions(PRINCIPAL, null, null, 1).getTotal());
+    assertEquals(1, queryService.listInteractions(PRINCIPAL, null, null, 1).getItems().size());
     var expired = snapshotHttp(mvc, seed.threadId());
-    assertEquals(version, expired.path("version").asText());
+    assertEquals(version, expired.path("thread").path("version").asText());
     assertTrue(expired.path("toolInvocations").get(0).path("waitingForEnvironment").asBoolean());
     assertTrue(expired.path("toolInvocations").get(0).path("environmentWaitFreshnessAt").isNull());
     assertEquals(before, store.transaction(tx -> tx.work().find(target)).orElseThrow());

@@ -884,7 +884,6 @@ test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', (
     sessionId: '33333333-3333-4333-8333-333333333333',
     headEntryId: '44444444-4444-4444-8444-444444444444',
     name: 'main',
-    nextCommandSequence: '1',
     version: '0',
   })
 

@@ -44,7 +44,6 @@ import {
   hasExactFields,
   isTreeCursor,
   isUuidList,
-  parseCursor,
 } from './protocol-fields'
 
 /** 契约类型的字段清单：契约增减字段或改变可选性时，清单不同步则编译失败。 */
@@ -59,7 +58,7 @@ function hasDtoFields<T>(value: unknown, fields: DtoFields<T>): boolean {
 
 export function isThreadSnapshot(value: unknown, threadId: string): value is HarnessThreadSnapshotDTO {
   if (!isRecord(value) || !hasDtoFields<HarnessThreadSnapshotDTO>(value, {
-    version: 'required', thread: 'required', activeTurnId: 'optional', currentActorId: 'optional',
+    thread: 'required', activeTurnId: 'optional', currentActorId: 'optional',
     localRuntimeCapabilities: 'optional', baseEntryId: 'required', entries: 'required',
     queuedCommands: 'required', activeAssistantOutput: 'required', generationFailures: 'required',
     toolInvocations: 'required', jobs: 'required', stopReceipts: 'required',
@@ -68,8 +67,7 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
     return false
   }
   const snapshot = value as unknown as HarnessThreadSnapshotDTO
-  return typeof snapshot.version === 'string' && CANONICAL_DECIMAL.test(snapshot.version)
-    && isThreadDTO(snapshot.thread, threadId, snapshot.version)
+  return isThreadDTO(snapshot.thread, threadId)
     && (snapshot.activeTurnId == null || isCanonicalUuid(snapshot.activeTurnId))
     && (snapshot.currentActorId == null || isCanonicalUuid(snapshot.currentActorId))
     && (snapshot.localRuntimeCapabilities == null || isLocalRuntimeCapabilities(snapshot.localRuntimeCapabilities))
@@ -140,27 +138,25 @@ function isBranchSettingsDto(value: unknown): boolean {
     && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
 }
 
-function isThreadDTO(value: unknown, threadId: string, version: string): boolean {
+function isThreadDTO(value: unknown, threadId: string): boolean {
   if (!hasDtoFields<HarnessThreadDTO>(value, {
-    agentEnvironmentName: 'optional', threadId: 'required', parentThreadId: 'required', name: 'required',
+    threadId: 'required', parentThreadId: 'required', name: 'required',
     sessionId: 'required', headEntryId: 'required', rootThreadId: 'required', yoloEnabled: 'required',
-    nextCommandSequence: 'required', version: 'required', status: 'required', executionControl: 'required',
+    version: 'required', status: 'required', executionControl: 'required',
     branchSettings: 'required', contextWindow: 'required', createdAt: 'required', updatedAt: 'required',
   }) || !isRecord(value)) {
     return false
   }
   return value.threadId === threadId
-    && value.version === version
+    && typeof value.version === 'string'
+    && CANONICAL_DECIMAL.test(value.version)
     && isCanonicalUuid(value.threadId)
     && (value.parentThreadId === null || isCanonicalUuid(value.parentThreadId))
     && isCanonicalUuid(value.sessionId)
     && isCanonicalUuid(value.headEntryId)
     && isCanonicalUuid(value.rootThreadId)
     && typeof value.name === 'string'
-    && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
     && typeof value.yoloEnabled === 'boolean'
-    && typeof value.nextCommandSequence === 'string'
-    && CANONICAL_DECIMAL.test(value.nextCommandSequence)
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as (typeof THREAD_RUNTIME_STATUS_VALUES)[number])
     && THREAD_EXECUTION_CONTROL_VALUES.includes(value.executionControl as (typeof THREAD_EXECUTION_CONTROL_VALUES)[number])
     && isBranchSettingsDto(value.branchSettings)
@@ -343,16 +339,12 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
     return false
   }
   return hasDtoFields<HarnessThreadTreeNodeDTO>(value, {
-    agentEnvironmentName: 'optional', threadId: 'required', headEntryId: 'required', version: 'required',
-    currentActorId: 'required', kind: 'required', parentThreadId: 'required', name: 'required',
-    agentId: 'required', agentName: 'required', driver: 'required', execution: 'required', modelName: 'required',
-    variant: 'required', status: 'required', executionControl: 'required',
+    agentEnvironmentName: 'optional', threadId: 'required', kind: 'required', parentThreadId: 'required',
+    name: 'required', agentId: 'required', agentName: 'required', driver: 'required', execution: 'required',
+    modelName: 'required', variant: 'required', status: 'required', executionControl: 'required',
     turnCount: 'required', toolCallCount: 'required', outcome: 'required', updatedAt: 'required',
   })
     && isCanonicalUuid(value.threadId)
-    && isCanonicalUuid(value.headEntryId)
-    && parseCursor(value.version) != null
-    && (value.currentActorId === null || isCanonicalUuid(value.currentActorId))
     && (value.parentThreadId === null || isCanonicalUuid(value.parentThreadId))
     && THREAD_KIND_VALUES.includes(value.kind as HarnessThreadTreeNodeDTO['kind'])
     && typeof value.name === 'string'

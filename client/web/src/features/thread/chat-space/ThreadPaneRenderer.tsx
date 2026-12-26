@@ -218,7 +218,7 @@ function RootPane({
   const thread = projection.thread
   const threadSettings = thread?.branchSettings
   const selectedAgent = settings.selectedAgent
-  const threadEnvironmentName = thread?.agentEnvironmentName ?? threadSettings?.agentEnvironmentName ?? null
+  const threadEnvironmentName = threadSettings?.agentEnvironmentName ?? null
   const displayModel = resolveDisplayModel({
     activeTurn: Boolean(activeTurnId),
     threadSettings,

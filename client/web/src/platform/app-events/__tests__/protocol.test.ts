@@ -26,11 +26,10 @@ const MODEL_ID = '11111111-2222-4333-8444-555555555559'
 
 function threadSnapshot(version = '43') {
   return {
-    version,
     thread: {
       threadId: THREAD_ID, name: 'Thread', sessionId: SESSION_ID, rootThreadId: THREAD_ID,
       parentThreadId: null, headEntryId: HEAD_ID, version, yoloEnabled: false,
-      nextCommandSequence: '1', status: 'IDLE', executionControl: 'RUNNABLE',
+      status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
         agentId: AGENT_ID, agentName: 'agent', driver: 'builtin', execution: null, modelName: null, variant: null,
       }, contextWindow: 200_000, createdAt: 0, updatedAt: 0,
@@ -362,8 +361,7 @@ describe('decodeServerMessage', () => {
   it('decodes execution-tree baselines and deltas with opaque cursors', () => {
     const cursor = 'a'.repeat(64)
     const node = {
-      threadId: THREAD_ID, headEntryId: THREAD_ID, version: '3', currentActorId: null,
-      kind: 'USER',
+      threadId: THREAD_ID, kind: 'USER',
       parentThreadId: null,
       name: 'root',
       agentId: AGENT_ID,
@@ -538,7 +536,7 @@ describe('decodeServerMessage', () => {
     const bound = (name: unknown) => ({
       ...snapshot,
       thread: {
-        ...snapshot.thread, agentEnvironmentName: name,
+        ...snapshot.thread,
         branchSettings: { ...snapshot.thread.branchSettings, agentEnvironmentName: name },
       },
     })
@@ -547,8 +545,7 @@ describe('decodeServerMessage', () => {
     expect(decodeServerMessage(JSON.stringify(frame(bound(1))))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
 
     const node = {
-      agentEnvironmentName: 'archlinux', threadId: THREAD_ID, headEntryId: THREAD_ID, version: '3',
-      currentActorId: null, kind: 'USER', parentThreadId: null, name: 'root',
+      agentEnvironmentName: 'archlinux', threadId: THREAD_ID, kind: 'USER', parentThreadId: null, name: 'root',
       agentId: AGENT_ID, agentName: 'agent', driver: 'local', execution: { driver: 'local', settings: { model: 'local-model' }, modelName: 'local-model' },
       modelName: 'local-model', variant: null, status: 'RUNNING', executionControl: 'RUNNABLE',
       turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
@@ -1007,14 +1004,12 @@ describe('decodeServerMessage', () => {
 })
 
 describe('backend wire samples', () => {
-  it('reports numeric Thread snapshot versions and next command sequences as scoped errors', () => {
+  it('reports numeric Thread snapshot versions as scoped errors', () => {
     const data = threadSnapshot()
     // 匹配的数字 version 不能绕过校验（RegExp 会把数字强转为字符串）；
     // 但它是可定位资源的坏载荷：只让该 Thread 失效，不拖垮整条连接。
     for (const invalid of [
-      { ...data, version: 43, thread: { ...data.thread, version: 43 } },
       { ...data, thread: { ...data.thread, version: 43 } },
-      { ...data, thread: { ...data.thread, nextCommandSequence: 1 } },
     ]) {
       expect(decodeServerMessage(JSON.stringify({
         type: 'event', resource: threadResource, name: 'snapshot', data: invalid,

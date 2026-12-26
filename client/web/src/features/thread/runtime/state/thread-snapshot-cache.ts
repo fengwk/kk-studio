@@ -86,13 +86,13 @@ export function getSnapshotCursor(
 /**
  * Snapshot 缓存合并纯函数：
  * - incoming 是全量快照（baseEntryId === null）：
- *   - 若当前缓存 version 更新，保留当前缓存；
+ *   - 若当前缓存 thread.version 更新，保留当前缓存；
  *   - 否则替换，归一 baseEntryId 为 null。
  * - incoming 是增量快照（baseEntryId !== null）：
  *   - 若当前缓存不存在、Thread 不匹配或 base 不在当前链上，返回 undefined（表示缺基线，绝不存为完整快照）；
- *   - 若当前缓存 version 更新，保留当前缓存；
+ *   - 若当前缓存 thread.version 更新，保留当前缓存；
  *   - 否则保留到 base 的 prefix 再接 delta，按 id 幂等合并，归一 baseEntryId 为 null；
- *   - empty delta 仍更新所有当前 metadata，同 version 新 checkpoint 不能跳过。
+ *   - empty delta 仍更新所有当前 metadata，同 thread.version 新 checkpoint 不能跳过。
  */
 export function mergeThreadSnapshotCache(
   cached: HarnessThreadSnapshotDTO | undefined,
@@ -104,7 +104,7 @@ export function mergeThreadSnapshotCache(
       return undefined
     }
 
-    const versionComparison = compareDecimal(cached.version, incoming.version)
+    const versionComparison = compareDecimal(cached.thread.version, incoming.thread.version)
     if (versionComparison > 0) {
       return cached
     }
@@ -141,7 +141,7 @@ export function mergeThreadSnapshotCache(
 
   // 全量快照（baseEntryId === null）
   if (cached && cached.thread.threadId === incoming.thread.threadId) {
-    const versionComparison = compareDecimal(cached.version, incoming.version)
+    const versionComparison = compareDecimal(cached.thread.version, incoming.thread.version)
     if (versionComparison > 0) {
       return cached
     }

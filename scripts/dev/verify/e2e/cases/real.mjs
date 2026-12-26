@@ -1370,7 +1370,7 @@ registerCase({
   level: 'L3',
   title: 'ChatSpace 同会话分支与续写（真实模型）',
   requires: ['real', 'branch'],
-  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：通过 ChatSpace Thread 分支 API 在 TURN_END 切点创建同会话分支并提交新首轮消息；路径仍包含切点及此前的 assistant，且产生独立回复；源 Thread 的 head/version/nextCommandSequence 不变；以相同 Idempotency-Key 重放创建请求返回原分支。',
+  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：通过 ChatSpace Thread 分支 API 在 TURN_END 切点创建同会话分支并提交新首轮消息；路径仍包含切点及此前的 assistant，且产生独立回复；源 Thread 的 head/version 不变；以相同 Idempotency-Key 重放创建请求返回原分支。',
   async run(ctx) {
     const selectedModel = await requireSharedRealModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -1432,7 +1432,6 @@ registerCase({
       const mainBefore = {
         headEntryId: current.headEntryId,
         version: current.version,
-        nextCommandSequence: current.nextCommandSequence,
       }
       const branchUserText = '在分支上只回复单词 BRANCH，不要调用工具。'
       const branchKey = cid()
@@ -1466,8 +1465,7 @@ registerCase({
       const mainAfter = await getThread(ctx, mainTid)
       assert(
         String(mainAfter.headEntryId) === String(mainBefore.headEntryId)
-          && String(mainAfter.version) === String(mainBefore.version)
-          && String(mainAfter.nextCommandSequence) === String(mainBefore.nextCommandSequence),
+          && String(mainAfter.version) === String(mainBefore.version),
         safeDiagnosticJson({ before: mainBefore, after: mainAfter }),
       )
 

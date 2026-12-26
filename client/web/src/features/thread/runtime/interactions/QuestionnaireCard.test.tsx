@@ -130,7 +130,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     fireEvent.click(screen.getAllByRole('radio')[0])
     fireEvent.click(screen.getByRole('button', { name: '提交回答' }))
     const reload = await screen.findByRole('button', { name: '重新载入' })
-    render(<ActiveInteractionList read={async () => ({ items: [], nextCursor: null, total: 0 })} />, { wrapper })
+    render(<ActiveInteractionList read={async () => ({ items: [], nextCursor: null })} />, { wrapper })
     fireEvent.click(reload)
     await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
     expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
@@ -476,12 +476,11 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
       rootThreadId: 'thread-1', spaceId: 'thread-1', toolCallId: 'call-1', toolName: 'ask',
       argumentsJson: SINGLE_ARGUMENTS, createdAt: 1,
     }
-    const read = vi.fn(async () => ({ items: [fencedInput], nextCursor: null, total: 1 }))
+    const read = vi.fn(async () => ({ items: [fencedInput], nextCursor: null }))
     queryClient.setQueryData<InteractionPageDTO>(queryKeys.interactions.list('thread-1', null, 50), {
       items: [fencedInput],
       nextCursor: null,
-      total: 1,
-    })
+      })
     interactionDraftStore.updateQuestionDraft(interactionId, 0, () => ({
       selectedLabels: ['本周日凌晨'],
       customText: '',

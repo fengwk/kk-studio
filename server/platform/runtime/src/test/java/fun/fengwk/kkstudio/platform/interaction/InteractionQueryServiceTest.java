@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -48,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /** 待处理交互统一查询用例 {@link InteractionQueryService} 的单元测试。 */
 class InteractionQueryServiceTest {
@@ -152,7 +154,7 @@ class InteractionQueryServiceTest {
 
   private void manualPage(List<PendingInteraction> rows, boolean hasMore) {
     when(runtime.listPendingInteractions(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE))
+            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(rows, hasMore));
   }
 
@@ -189,17 +191,34 @@ class InteractionQueryServiceTest {
     assertEquals(childSession.toString(), dto.sessionId());
     assertEquals(root.toString(), dto.rootThreadId());
     assertEquals(SPACE.toString(), dto.spaceId());
-    assertEquals(1, page.getTotal());
     verify(access).visibleThreads(ACTOR, List.of(child, hidden));
     verify(runtime, never()).getThreadHistory(any(UUID.class));
   }
 
-  /**
-   * The complete count scans both streams in fixed 200-row pages, independently of the result
-   * limit.
-   */
+  /** 一页结果只需每个来源的 limit + 1 条可见项，不继续读取后续来源页。 */
   @Test
-  void scansAndCountsEachPendingStreamInCountPages() {
+  void stopsReadingSourceAfterLimitPlusOneVisibleItems() {
+    UUID source = id(19);
+    UUID session = id(23);
+    Instant at = Instant.parse("2026-03-01T10:00:00Z");
+    visibleWorkspace(source, source, session);
+    List<PendingInteraction> rows =
+        IntStream.range(0, InteractionQueryService.SOURCE_PAGE_SIZE)
+            .mapToObj(i -> waiting(id(1000 + i), source, session, at.plusSeconds(i)))
+            .toList();
+    manualPage(rows, true);
+
+    InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 1);
+
+    assertEquals(1, page.getItems().size());
+    assertEquals(InteractionCursor.encode(at, id(1000)), page.getNextCursor());
+    verify(runtime, times(1))
+        .listPendingInteractions(any(), any(), eq(InteractionQueryService.SOURCE_PAGE_SIZE));
+  }
+
+  /** 后续页直接从请求游标读取并按游标之后的顺序返回。 */
+  @Test
+  void readsFollowingPagesFromRequestedCursor() {
     UUID firstSource = id(20);
     UUID secondSource = id(21);
     UUID thirdSource = id(22);
@@ -211,23 +230,22 @@ class InteractionQueryServiceTest {
     visibleWorkspace(firstSource, firstSource, session);
     visibleWorkspace(secondSource, secondSource, session);
     visibleWorkspace(thirdSource, thirdSource, session);
-    manualPage(List.of(first, second), true);
+    manualPage(List.of(first, second), false);
+    when(runtime.listPendingInteractions(at, id(24), InteractionQueryService.SOURCE_PAGE_SIZE))
+        .thenReturn(new PendingInteractionPage(List.of(second, third), false));
     when(runtime.listPendingInteractions(
-            at.plusSeconds(1), id(25), InteractionQueryService.COUNT_PAGE_SIZE))
+            at.plusSeconds(1), id(25), InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(List.of(third), false));
 
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 1);
+    InteractionPageDTO secondPage = service.listInteractions(ACTOR, null, page.getNextCursor(), 1);
+    InteractionPageDTO thirdPage =
+        service.listInteractions(ACTOR, null, secondPage.getNextCursor(), 1);
 
-    assertEquals(1, page.getItems().size());
-    assertEquals(3, page.getTotal());
-    verify(runtime)
-        .listPendingInteractions(Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE);
-    verify(runtime)
-        .listPendingInteractions(
-            at.plusSeconds(1), id(25), InteractionQueryService.COUNT_PAGE_SIZE);
-    verify(runtime)
-        .listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE);
+    assertEquals(id(24).toString(), input(page.getItems().getFirst()).toolInvocationId());
+    assertEquals(id(25).toString(), input(secondPage.getItems().getFirst()).toolInvocationId());
+    assertEquals(id(26).toString(), input(thirdPage.getItems().getFirst()).toolInvocationId());
+    assertNull(thirdPage.getNextCursor());
   }
 
   /** An invisible tail cannot justify a cursor or supply its key. */
@@ -246,11 +264,12 @@ class InteractionQueryServiceTest {
     visibleWorkspace(firstSource, firstSource, session);
     visibleWorkspace(laterSource, laterSource, session);
     manualPage(List.of(first, hidden, later), false);
+    when(runtime.listPendingInteractions(firstAt, id(34), InteractionQueryService.SOURCE_PAGE_SIZE))
+        .thenReturn(new PendingInteractionPage(List.of(hidden, later), false));
 
     InteractionPageDTO firstPage = service.listInteractions(ACTOR, null, null, 1);
 
     assertEquals(firstAt.toEpochMilli() + ":" + id(34), firstPage.getNextCursor());
-    assertEquals(2, firstPage.getTotal());
 
     InteractionPageDTO secondPage =
         service.listInteractions(ACTOR, null, firstPage.getNextCursor(), 1);
@@ -290,7 +309,7 @@ class InteractionQueryServiceTest {
 
   /** An authorized root filter applies to both streams and excludes other visible roots. */
   @Test
-  void explicitRootLimitsItemsTotalAndFreshness() {
+  void explicitRootLimitsItemsAndFreshness() {
     UUID root = id(44);
     UUID child = id(45);
     UUID otherRoot = id(46);
@@ -304,13 +323,12 @@ class InteractionQueryServiceTest {
         false);
     var otherWait = environmentWait(otherRoot, at, id(82), 3);
     when(runtime.listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE))
+            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(otherWait), false));
-    when(placements.environmentWorkFreshness(root, null, InteractionQueryService.COUNT_PAGE_SIZE))
+    when(placements.environmentWorkFreshness(root, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(List.of(new EnvironmentWorkFreshness(root, id(83), at.plusSeconds(5))));
 
     var page = service.listInteractions(ACTOR, root, null, 1);
-    assertEquals(1, page.getTotal());
     assertEquals(root.toString(), input(page.getItems().getFirst()).rootThreadId());
     assertEquals(at.plusSeconds(5), page.getFreshnessAt());
     assertNull(page.getNextCursor());
@@ -338,9 +356,7 @@ class InteractionQueryServiceTest {
     assertEquals(SPACE.toString(), dto.spaceId());
   }
 
-  /**
-   * Manual and environment waits share one ordered result and both contribute to the exact total.
-   */
+  /** Manual and environment waits share one ordered cursor sequence. */
   @Test
   void mergesEnvironmentWaitAndManualInteractionBySharedKey() {
     UUID root = id(55);
@@ -352,18 +368,19 @@ class InteractionQueryServiceTest {
     visibleWorkspace(root, root, session);
     when(environmentService.requireName(EnvironmentId.parse(ENVIRONMENT_ID))).thenReturn("dev");
     when(runtime.listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE))
+            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(waiting), false));
     manualPage(List.of(manual), false);
+    when(runtime.listPendingInteractions(
+            environmentAt, id(57), InteractionQueryService.SOURCE_PAGE_SIZE))
+        .thenReturn(new PendingInteractionPage(List.of(manual), false));
 
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 1);
 
-    assertEquals(2, page.getTotal());
     assertEquals(environmentAt, page.getItems().getFirst().createdAt());
     assertEquals(3, environmentWait(page.getItems().getFirst()).waitingCount());
     assertEquals(InteractionCursor.encode(environmentAt, id(57)), page.getNextCursor());
     var next = service.listInteractions(ACTOR, null, page.getNextCursor(), 1);
-    assertEquals(2, next.getTotal());
     assertEquals(id(58).toString(), input(next.getItems().getFirst()).toolInvocationId());
     assertNull(next.getNextCursor());
   }
@@ -380,7 +397,7 @@ class InteractionQueryServiceTest {
     PendingEnvironmentWait readyCandidate = environmentWait(visibleRoot, now, id(63), 1);
     visibleWorkspace(visibleRoot, visibleRoot, visibleSession);
     when(runtime.listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE))
+            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(readyCandidate), false));
     when(environmentService.findReadyLeaseUntil(EnvironmentId.parse(ENVIRONMENT_ID)))
         .thenReturn(Optional.of(now.plusSeconds(30)));
@@ -396,7 +413,6 @@ class InteractionQueryServiceTest {
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 5);
 
     assertEquals(0, page.getItems().size());
-    assertEquals(0, page.getTotal());
     assertEquals(now.plusSeconds(30), page.getFreshnessAt());
     verify(environmentService).findReadyLeaseUntil(EnvironmentId.parse(ENVIRONMENT_ID));
     verify(environmentService, never()).findReadyLeaseUntil(EnvironmentId.of(id(65)));
@@ -413,7 +429,6 @@ class InteractionQueryServiceTest {
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 5);
 
     assertEquals(0, page.getItems().size());
-    assertEquals(0, page.getTotal());
     verify(access).visibleThreads(ACTOR, List.of(root, child));
     verifyNoInteractions(environmentService);
   }

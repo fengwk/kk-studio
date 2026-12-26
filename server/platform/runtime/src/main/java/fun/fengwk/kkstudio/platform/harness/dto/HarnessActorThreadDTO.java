@@ -12,21 +12,16 @@ import java.time.Instant;
 @Data
 @JsonPropertyOrder({
   "threadId",
-  "sessionId",
   "name",
-  "headEntryId",
   "status",
   "currentActorId",
   "chatSpaceId",
   "chatSpaceName",
-  "version",
   "updatedAt"
 })
 public class HarnessActorThreadDTO {
   private String threadId;
-  private String sessionId;
   private String name;
-  private String headEntryId;
   private String status;
   private String currentActorId;
 
@@ -36,7 +31,6 @@ public class HarnessActorThreadDTO {
   @JsonProperty("chatSpaceName")
   private String spaceName;
 
-  private long version;
   private Instant updatedAt;
 
   /** Latest closed execution owned by this actor; null while the thread is not IDLE. */

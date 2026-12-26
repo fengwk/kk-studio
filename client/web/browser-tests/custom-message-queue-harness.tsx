@@ -124,7 +124,6 @@ export function CustomMessageQueueHarness() {
       headEntryId: entries.at(-1)?.entryId ?? 'head',
       rootThreadId: HARNESS_ROOT_THREAD_ID,
       yoloEnabled: false,
-      nextCommandSequence: '3',
       version: '1',
       status: 'RUNNING',
       executionControl: 'RUNNABLE',

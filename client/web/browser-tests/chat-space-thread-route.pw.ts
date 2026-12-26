@@ -129,14 +129,12 @@ function mockThreadSnapshot(
   ] : []
   return {
     jobs: [],
-    version: threadVersion,
     activeTurnId: null,
     currentActorId: null,
     thread: {
       threadId, name: 'assistant', sessionId,
       headEntryId: localTurn ? LOCAL_TURN_END_ENTRY_ID : sentMessage || tempAttachment ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
-      parentThreadId: null, rootThreadId: threadId, yoloEnabled, nextCommandSequence: '1',
-      version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
+      parentThreadId: null, rootThreadId: threadId, yoloEnabled, version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
       executionControl: localTurn ? 'STOPPED' : 'RUNNABLE',
       branchSettings,
       contextWindow: 128_000,
@@ -153,7 +151,7 @@ function mockThreadSnapshot(
 }
 
 function mockThreadTreeNode(threadId: string) {
-  return [{ threadId, headEntryId: ROOT_ENTRY_ID, version: '1', currentActorId: null, kind: 'USER',
+  return [{ threadId, kind: 'USER',
     parentThreadId: null, name: 'assistant', agentId: BRANCH_SETTINGS.agentId, agentName: 'assistant',
     driver: BRANCH_SETTINGS.driver, execution: BRANCH_SETTINGS.execution, modelName: BRANCH_SETTINGS.modelName, variant: BRANCH_SETTINGS.variant,
     status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 1 }]
@@ -178,7 +176,7 @@ async function mockChatSpace(
     if (overrideAgents && threadId === THREAD_ID && text) {
       const version = String(sentRequests.length + 1)
       const headEntryId = completedHead(sentRequests.length)
-      return { ...snapshot, version,
+      return { ...snapshot,
         thread: { ...snapshot.thread, headEntryId, version },
         entries: snapshot.entries.map(entry => entry.entryId === TURN_END_ENTRY_ID ? { ...entry, entryId: headEntryId } : entry),
       }
@@ -390,11 +388,10 @@ async function mockChatSpace(
       return json({})
     }
     if (path === '/api/harness/actor-threads' && method === 'GET' && crossSpace) return json([
-      { threadId: THREAD_ID, sessionId: SESSION_ID, name: 'A root', headEntryId: ROOT_ENTRY_ID, status: 'RUNNING', currentActorId: USER_ID,
-        chatSpaceId: SPACE_ID, chatSpaceName: 'Research room', version: '1', updatedAt: 1767225600000 },
-      ...(!otherSpaceDenied ? [{ threadId: OTHER_THREAD_ID, sessionId: OTHER_SESSION_ID, name: 'B running root', headEntryId: ROOT_ENTRY_ID,
-        status: 'RUNNING', currentActorId: USER_ID, chatSpaceId: OTHER_SPACE_ID, chatSpaceName: 'Space B directory title',
-        version: '1', updatedAt: 1767225600000 }] : []),
+      { threadId: THREAD_ID, name: 'A root', status: 'RUNNING', currentActorId: USER_ID,
+        chatSpaceId: SPACE_ID, chatSpaceName: 'Research room', updatedAt: 1767225600000 },
+      ...(!otherSpaceDenied ? [{ threadId: OTHER_THREAD_ID, name: 'B running root',
+        status: 'RUNNING', currentActorId: USER_ID, chatSpaceId: OTHER_SPACE_ID, chatSpaceName: 'Space B directory title', updatedAt: 1767225600000 }] : []),
     ])
     if (path === '/api/harness/interactions' && method === 'GET') {
       const root = url.searchParams.get('rootThreadId')
@@ -404,7 +401,7 @@ async function mockChatSpace(
         spaceId: OTHER_SPACE_ID,
         toolCallId: 'call-1', toolName: 'shell', argumentsJson: '{"command":"pwd"}', queuedSameFileCount: 0, createdAt: 1767225600000,
       }] : []
-      return json({ items, nextCursor: null, total: items.length, freshnessAt: null })
+      return json({ items, nextCursor: null, freshnessAt: null })
     }
 
     if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {

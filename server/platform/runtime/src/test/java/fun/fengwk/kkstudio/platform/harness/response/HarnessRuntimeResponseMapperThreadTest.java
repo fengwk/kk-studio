@@ -61,7 +61,6 @@ class HarnessRuntimeResponseMapperThreadTest {
     // 根 Thread 没有执行父关系：DTO 必须显式 null 而不是空串。
     assertNull(dto.getParentThreadId());
     assertEquals(idText(1), dto.getHeadEntryId());
-    assertEquals(4L, dto.getNextCommandSequence());
     assertEquals(3L, dto.getVersion());
     // 根 Thread 是自身的执行根并携带自己的 YOLO 开关。
     assertEquals(dto.getThreadId(), dto.getRootThreadId());
@@ -184,7 +183,6 @@ class HarnessRuntimeResponseMapperThreadTest {
     List<HarnessThreadTreeNodeDTO> nodes =
         HarnessRuntimeResponseMapper.toThreadTreeDtos(
             List.of(parent, continuing),
-            Map.of(parent.thread().id(), id(99)),
             new HarnessResponseCatalog.Lookup(
                 Map.of(AGENT_ID, "demo-agent"),
                 Map.of(),
@@ -198,9 +196,6 @@ class HarnessRuntimeResponseMapperThreadTest {
     HarnessThreadTreeNodeDTO node = nodes.get(0);
     assertEquals(id(1).toString(), node.getThreadId());
     assertEquals(id(2).toString(), node.getParentThreadId());
-    assertEquals(parent.thread().headEntryId().toString(), node.getHeadEntryId());
-    assertEquals(parent.thread().version(), node.getVersion());
-    assertEquals(idText(99), node.getCurrentActorId());
     assertEquals(parent.thread().name(), node.getName());
     assertEquals("demo-agent", node.getAgentName());
     assertEquals("gpt-5", node.getModelName());
@@ -217,9 +212,6 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(0, node.getToolCallCount());
     assertNull(node.getOutcome());
     assertEquals(parent.thread().updatedAt(), node.getUpdatedAt());
-    assertEquals(continuing.thread().headEntryId().toString(), nodes.get(1).getHeadEntryId());
-    assertEquals(continuing.thread().version(), nodes.get(1).getVersion());
-    assertNull(nodes.get(1).getCurrentActorId());
     assertEquals(ThreadRuntimeStatus.RUNNING, nodes.get(1).getStatus());
     assertEquals(ThreadExecutionControl.RUNNABLE, nodes.get(1).getExecutionControl());
     assertEquals(1, nodes.get(1).getTurnCount());
@@ -242,7 +234,7 @@ class HarnessRuntimeResponseMapperThreadTest {
             new EntryPathMetrics(1, 0));
     HarnessThreadTreeNodeDTO node =
         HarnessRuntimeResponseMapper.toThreadTreeDtos(
-                List.of(exitPending), Map.of(), HarnessResponseCatalog.Lookup.empty())
+                List.of(exitPending), HarnessResponseCatalog.Lookup.empty())
             .getFirst();
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, node.getStatus());
     assertNull(node.getOutcome());
@@ -263,7 +255,7 @@ class HarnessRuntimeResponseMapperThreadTest {
             new EntryPathMetrics(1, 0));
     List<HarnessThreadTreeNodeDTO> nodes =
         HarnessRuntimeResponseMapper.toThreadTreeDtos(
-            List.of(waitingWithTurnEnd), Map.of(), HarnessResponseCatalog.Lookup.empty());
+            List.of(waitingWithTurnEnd), HarnessResponseCatalog.Lookup.empty());
     assertEquals(ThreadRuntimeStatus.WAITING, nodes.getFirst().getStatus());
     assertNull(nodes.getFirst().getOutcome());
   }

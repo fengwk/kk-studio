@@ -58,7 +58,6 @@ function entry(
 
 export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
   jobs: [],
-  version: '3',
   activeTurnId: LOCAL_COMPOSER_ACTIVE_TURN_START_ID,
   baseEntryId: null,
   thread: {
@@ -69,7 +68,6 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
     headEntryId: '00000000-0000-4000-8000-000000000113',
     rootThreadId: LOCAL_COMPOSER_THREAD_ID,
     yoloEnabled: false,
-    nextCommandSequence: '1',
     version: '3',
     status: 'RUNNING',
     executionControl: 'RUNNABLE',
@@ -140,9 +138,6 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
 
 export const LOCAL_COMPOSER_THREAD_TREE: HarnessThreadTreeNodeDTO[] = [{
   threadId: LOCAL_COMPOSER_THREAD_ID,
-  headEntryId: '00000000-0000-4000-8000-000000000113',
-  version: '3',
-  currentActorId: null,
   kind: 'USER',
   parentThreadId: null,
   name: 'Local composer example',

@@ -25,7 +25,7 @@
 | 项目 | 精确契约 |
 | --- | --- |
 | **每连接软策略快照** | 连接建立时冻结 `applicationEventQueueCapacity`、`applicationEventMaxBytes`、`applicationEventSendTimeoutMillis`、`applicationEventHeartbeatIntervalMillis`；队列满载、字节超限或发送超时均以 **`BACKPRESSURE`** 重置 `events` 流 |
-| **大快照降级** | `thread` 快照或 `thread-tree`、`chat-space-tree` 的快照或增量超过单帧预算时发 `snapshot-ref`，客户端通过 HTTP 回读。`thread` 必带顶层 `version`（真实快照版本的规范十进制字符串），同一订阅同版本去重，正常快照或取消订阅清除去重记录；两种树均不带 `version` |
+| **大快照降级** | `thread` 快照或 `thread-tree`、`chat-space-tree` 的快照或增量超过单帧预算时发 `snapshot-ref`，客户端通过 HTTP 回读。`thread` 的 `snapshot-ref` 帧必带顶层 `version`（取快照 `thread.version` 的规范十进制字符串），同一订阅同版本去重，正常快照或取消订阅清除去重记录；两种树均不带 `version` |
 | **权限复核失权** | `chat_space_access` 通知与监听重连触发订阅复核，发送带 ID 资源帧前再校验登录与可见性，失权移除订阅并返回 **`RESOURCE_NOT_FOUND`** |
 | **跨节点实时租约** | 首个本地 `thread` 订阅在 `realtime_subscription` 登记 **45 秒**租约，每 **15 秒**续租 |
 | **IDE 使用证明** | `events` 流传输 `ide-use` / `ide-use-accepted`；连接注销时向曾获准环境发布瞬时 `ide_connection_ended` 触发旧代次数据流释放 |

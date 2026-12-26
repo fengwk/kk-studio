@@ -29,11 +29,10 @@ const SNAPSHOT_NEXT_HEAD = 'eeeeeeee-0000-4000-8000-000000000003'
 function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version,
     thread: {
       threadId, name: 'Thread', sessionId: SNAPSHOT_SESSION, rootThreadId: threadId,
       parentThreadId: null, headEntryId: SNAPSHOT_HEAD, version, yoloEnabled: false,
-      nextCommandSequence: '1', status: 'IDLE', executionControl: 'RUNNABLE',
+      status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
         agentId: '11111111-0000-4000-8000-000000000001',
         agentName: 'agent',
@@ -297,8 +296,7 @@ describe('ApplicationEventManager', () => {
     const base = 'a'.repeat(64)
     const next = 'b'.repeat(64)
     const node = {
-      threadId: TREE_A.id, headEntryId: TREE_A.id, version: '1', currentActorId: null,
-      kind: 'USER', parentThreadId: null, name: 'Main',
+      threadId: TREE_A.id, kind: 'USER', parentThreadId: null, name: 'Main',
       agentId: '11111111-0000-4000-8000-000000000001', agentName: 'Agent', driver: 'builtin',
       execution: null, modelName: 'model', variant: null,
       status: 'IDLE', executionControl: 'RUNNABLE',
@@ -307,7 +305,7 @@ describe('ApplicationEventManager', () => {
     manager.subscribe(TREE_A, listener)
     socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: base })
     socket.emitServer({ type: 'event', resource: TREE_A, name: 'snapshot', cursor: base, data: { nodes: [node] } })
-    const running = { ...node, version: '2', status: 'RUNNING', currentActorId: TREE_A.id } as const
+    const running = { ...node, status: 'RUNNING' } as const
     socket.emitServer({ type: 'event', resource: TREE_A, name: 'delta', cursor: next,
       data: { fromCursor: base, nodes: [running], removedThreadIds: [] } })
     expect(listener.onEvent).toHaveBeenLastCalledWith('snapshot', { nodes: [running] }, next)

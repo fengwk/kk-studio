@@ -88,24 +88,17 @@ public final class HarnessRuntimeResponseMapper {
    * <p>只取名称、当前模型、运行状态和当前路径计数；不序列化 Entry、Command 或 Tool 载荷。
    */
   public static List<HarnessThreadTreeNodeDTO> toThreadTreeDtos(
-      List<ThreadTreeNode> nodes,
-      Map<UUID, UUID> currentActorIds,
-      HarnessResponseCatalog.Lookup lookup) {
+      List<ThreadTreeNode> nodes, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(nodes, "nodes");
-    Objects.requireNonNull(currentActorIds, "currentActorIds");
     Objects.requireNonNull(lookup, "lookup");
-    return mapAll(nodes, node -> toThreadTreeNodeDto(node, currentActorIds, lookup));
+    return mapAll(nodes, node -> toThreadTreeNodeDto(node, lookup));
   }
 
   private static HarnessThreadTreeNodeDTO toThreadTreeNodeDto(
-      ThreadTreeNode node, Map<UUID, UUID> currentActorIds, HarnessResponseCatalog.Lookup lookup) {
+      ThreadTreeNode node, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(node, "node");
     HarnessThreadTreeNodeDTO dto = new HarnessThreadTreeNodeDTO();
     dto.setThreadId(node.thread().id().toString());
-    dto.setHeadEntryId(node.thread().headEntryId().toString());
-    dto.setVersion(node.thread().version());
-    UUID currentActorId = currentActorIds.get(node.thread().id());
-    dto.setCurrentActorId(currentActorId == null ? null : currentActorId.toString());
     dto.setKind(node.thread().kind());
     dto.setParentThreadId(
         node.thread().parentThreadId() == null ? null : node.thread().parentThreadId().toString());
@@ -148,7 +141,6 @@ public final class HarnessRuntimeResponseMapper {
     dto.setHeadEntryId(snapshot.thread().headEntryId().toString());
     dto.setRootThreadId(snapshot.thread().rootThreadId().toString());
     dto.setYoloEnabled(snapshot.thread().yoloEnabled());
-    dto.setNextCommandSequence(snapshot.thread().nextCommandSequence());
     dto.setVersion(snapshot.thread().version());
     ThreadRuntimeStatus status = snapshot.runtimeStatus();
     dto.setStatus(status);
@@ -457,7 +449,6 @@ public final class HarnessRuntimeResponseMapper {
     Objects.requireNonNull(usageCosts, "usageCosts");
     Objects.requireNonNull(lookup, "lookup");
     HarnessThreadSnapshotDTO dto = new HarnessThreadSnapshotDTO();
-    dto.setVersion(snapshot.thread().version());
     dto.setThread(toThreadDto(snapshot, lookup));
     dto.setBaseEntryId(
         snapshot.entrySlice().baseEntryId() == null

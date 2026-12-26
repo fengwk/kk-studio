@@ -53,7 +53,7 @@
  *
  * 只有「连资源都无法定位」的帧才是连接级协议违规：畸形 JSON、未知 type、错误外层字段集、
  * 非法 resource、非法 resource/name 组合，或 cursor 的出现与否与组合不匹配（树事件必带，
- * 其余必不带）。envelope 合法但载荷值不合规（如 Thread snapshot 的 version 非字符串）时，解码器直接返回携带该资源的稳定
+ * 其余必不带）。envelope 合法但载荷值不合规（如 Thread snapshot 的 thread.version 非字符串）时，解码器直接返回携带该资源的稳定
  * {@link INVALID_EVENT_PAYLOAD} 错误；坏载荷与原始值永不进入 listener，物理连接与其他资源
  * 继续工作。
  */

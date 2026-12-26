@@ -30,7 +30,6 @@ vi.mock('@/shared/api/harness-service', () => ({
 function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: '1',
     thread: {
       threadId: CHILD_THREAD_ID,
       parentThreadId: ROOT_THREAD_ID,
@@ -39,7 +38,6 @@ function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): H
       headEntryId: 'entry-1',
       rootThreadId: ROOT_THREAD_ID,
       yoloEnabled: false,
-      nextCommandSequence: '3',
       version: '1',
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
@@ -445,7 +443,6 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     const base = mockChildSnapshot()
     const stopped: HarnessThreadSnapshotDTO = {
       ...base,
-      version: '7',
       activeTurnId: 'turn-child',
       thread: {
         ...base.thread,

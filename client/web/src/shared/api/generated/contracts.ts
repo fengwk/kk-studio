@@ -921,14 +921,11 @@ export interface HarnessActiveToolDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO */
 export interface HarnessActorThreadDTO {
   threadId: string
-  sessionId: string
   name: string
-  headEntryId: string
   status: string
   currentActorId: string
   chatSpaceId: string
   chatSpaceName: string
-  version: string
   updatedAt: number
   lastExecution: HarnessLastExecutionDTO | null
 }
@@ -1196,7 +1193,6 @@ export interface HarnessThreadCompactResultDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO */
 export interface HarnessThreadDTO {
-  agentEnvironmentName?: string | null
   threadId: string
   parentThreadId: string | null
   name: string
@@ -1204,7 +1200,6 @@ export interface HarnessThreadDTO {
   headEntryId: string
   rootThreadId: string
   yoloEnabled: boolean
-  nextCommandSequence: string
   version: string
   status: ThreadRuntimeStatus
   executionControl: ThreadExecutionControl
@@ -1216,7 +1211,6 @@ export interface HarnessThreadDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO */
 export interface HarnessThreadSnapshotDTO {
-  version: string
   thread: HarnessThreadDTO
   activeTurnId?: string | null
   currentActorId?: string | null
@@ -1266,9 +1260,6 @@ export interface HarnessThreadStreamCatchupDTO {
 export interface HarnessThreadTreeNodeDTO {
   agentEnvironmentName?: string | null
   threadId: string
-  headEntryId: string
-  version: string
-  currentActorId: string | null
   kind: ThreadKind
   parentThreadId: string | null
   name: string
@@ -1510,7 +1501,6 @@ export const INTERACTION_LOCAL_QUESTION_ANSWER_STATUS_VALUES: readonly Interacti
 export interface InteractionPageDTO {
   items: InteractionDTO[]
   nextCursor?: string | null
-  total: number
   freshnessAt?: number | null
 }
 

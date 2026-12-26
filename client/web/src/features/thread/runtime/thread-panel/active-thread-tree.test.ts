@@ -18,9 +18,6 @@ function node(
 ): ActiveThreadTreeNode {
   return {
     threadId,
-    headEntryId: `${threadId}-head`,
-    version: '1',
-    currentActorId: null,
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name: threadId,

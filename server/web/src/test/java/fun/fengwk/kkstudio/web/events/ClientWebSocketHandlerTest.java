@@ -1373,7 +1373,7 @@ class ClientWebSocketHandlerTest {
     assertEquals("snapshot-ref", ref.path("type").asText());
     assertEquals("thread", ref.path("resource").path("kind").asText());
     assertEquals(THREAD.toString(), ref.path("resource").path("id").asText());
-    // version 是顶层字段（与 resource 同级）且取真实 DTO value，不是合成 cursor。
+    // version 是 ref 顶层字段（与 resource 同级）且取 thread.version，不是合成 cursor。
     assertEquals("7", ref.path("version").asText());
     assertTrue(ref.path("version").isString());
     assertFalse(ref.has("name"));
@@ -1387,7 +1387,7 @@ class ClientWebSocketHandlerTest {
     JsonNode healthy = JsonMapper.builder().build().readTree(recorder.sent.get(2));
     assertEquals("event", healthy.path("type").asText());
     assertEquals("snapshot", healthy.path("name").asText());
-    assertEquals("8", healthy.path("data").path("version").asText());
+    assertEquals("8", healthy.path("data").path("thread").path("version").asText());
     recorder.complete(2);
 
     // 正常快照交付后溢出簿记已清除：即使同一 version 再溢出也必须重新提示。
@@ -1877,10 +1877,10 @@ class ClientWebSocketHandlerTest {
     return snapshot;
   }
 
-  /** 带真实 DTO version 的最小 Thread 快照。 */
+  /** 带真实 thread.version 的最小 Thread 快照。 */
   private static HarnessThreadSnapshotDTO versionedSnapshot(long version, String name) {
     HarnessThreadSnapshotDTO snapshot = snapshotWithName(name);
-    snapshot.setVersion(version);
+    snapshot.getThread().setVersion(version);
     return snapshot;
   }
 

@@ -69,7 +69,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
             assistantMetadata: { usage: { ...usage, extraProviderData: 'excluded' } } }),
           entry('TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ]
-        thread = { ...thread, headEntryId: entries.at(-1).entryId, nextCommandSequence: '2', version: '1' }
+        thread = { ...thread, headEntryId: entries.at(-1).entryId, version: '1' }
         return response({ sessionId, threadId, initialCommandId: randomUUID(), treeVersion: '1' })
       }
       if (method === 'POST' && url === `/api/harness/threads/${thread?.threadId}/turns`) {
@@ -87,7 +87,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         const end = { outcome: 'COMPLETED', continueModel: false }
         if (requestCount === 2 && fault === 'outcome') end.outcome = 'FAILED'
         if (requestCount === 2 && fault === 'continueModel') end.continueModel = true
-        const sequence = thread.nextCommandSequence
+        const sequence = String(requestCount)
         entries.push(
           entry('TURN_START', {}),
           entry('MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text }] } }),
@@ -95,8 +95,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
             assistantMetadata: { usage: { ...usage, extraProviderData: 'excluded' } } }),
         )
         if (!(requestCount === 2 && fault === 'missingEnd')) entries.push(entry('TURN_END', end))
-        thread = { ...thread, headEntryId: entries.at(-1).entryId,
-          nextCommandSequence: (BigInt(sequence) + 1n).toString(), version: String(requestCount) }
+        thread = { ...thread, headEntryId: entries.at(-1).entryId, version: String(requestCount) }
         return response({ sessionId: thread.sessionId, threadId: thread.threadId,
           turnId: randomUUID(), commandSequence: sequence })
       }

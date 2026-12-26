@@ -122,9 +122,9 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/harness/actor-threads' && method === 'GET') {
       await route.fulfill({ json: [
-          { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: state.analysisCompleted ? 'COMPLETED' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767225600000 },
-          { threadId: 'f5000000-0000-4000-8000-000000000002', sessionId: SESSION_ID, name: 'Failed run', headEntryId: 'f6000000-0000-4000-8000-000000000002', status: 'FAILED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767222000000 },
-          { threadId: 'f5000000-0000-4000-8000-000000000003', sessionId: SESSION_ID, name: 'Completed run', headEntryId: 'f6000000-0000-4000-8000-000000000003', status: 'COMPLETED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767218400000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000001', name: 'Running analysis', status: state.analysisCompleted ? 'COMPLETED' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767225600000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000002', name: 'Failed run', status: 'FAILED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767222000000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000003', name: 'Completed run', status: 'COMPLETED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767218400000 },
         ] })
       return
     }
@@ -193,7 +193,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === '/api/harness/interactions' && method === 'GET') {
-      await route.fulfill({ json: { items: [], nextCursor: null, total: 0, freshnessAt: null } })
+      await route.fulfill({ json: { items: [], nextCursor: null, freshnessAt: null } })
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {

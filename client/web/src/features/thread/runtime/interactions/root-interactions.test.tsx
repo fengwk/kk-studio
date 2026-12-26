@@ -80,7 +80,7 @@ describe('执行根 pane 的审批卡审查位', () => {
   })
 
   function page(items: InteractionDTO[]): InteractionPageDTO {
-    return { items, nextCursor: null, total: items.length, freshnessAt: null }
+    return { items, nextCursor: null, freshnessAt: null }
   }
 
   it('审批存在但审批卡未渲染时工具卡显示差异，卡片挂载后让出、卸载后恢复', async () => {

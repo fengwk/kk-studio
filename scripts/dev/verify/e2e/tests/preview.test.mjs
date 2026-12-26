@@ -164,7 +164,6 @@ function requestSummaryFixture() {
         parentThreadId: null,
         name: 'main',
         version: '1',
-        nextCommandSequence: '1',
         status: 'IDLE',
         executionControl: 'RUNNABLE',
         rootThreadId: threadId,

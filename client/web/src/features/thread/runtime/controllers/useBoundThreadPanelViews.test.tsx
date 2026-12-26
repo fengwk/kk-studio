@@ -33,7 +33,7 @@ function boundController(): BoundThreadPanelController {
     thread: {
       threadId: 'thread', name: 'main', sessionId: 'session', headEntryId: 'head',
       parentThreadId: null, rootThreadId: 'thread', yoloEnabled: false,
-      nextCommandSequence: '1', version: '1', status: 'RUNNING',
+      version: '1', status: 'RUNNING',
       executionControl: 'RUNNABLE', branchSettings: {
         agentId: 'agent-1',
         agentName: 'agent',

@@ -25,9 +25,6 @@ function treeNode(
 ): HarnessThreadTreeNodeDTO {
   return {
     threadId,
-    headEntryId: '10000000-0000-4000-8000-000000000001',
-    version: '1',
-    currentActorId: null,
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name,

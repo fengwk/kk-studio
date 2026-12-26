@@ -86,7 +86,6 @@ class InteractionControllerTest {
                 "dev",
                 2,
                 Instant.parse("2026-03-01T10:00:01Z"))));
-    page.setTotal(2);
     when(queryService.listInteractions(PRINCIPAL, null, null, 50)).thenReturn(page);
 
     mvc.perform(get("/api/harness/interactions"))
@@ -103,8 +102,7 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.items[1].type").value("ENVIRONMENT_WAIT"))
         .andExpect(jsonPath("$.items[1].environmentId").value("env-1"))
         .andExpect(jsonPath("$.items[1].waitingCount").value(2))
-        .andExpect(jsonPath("$.items[1].toolInvocationId").doesNotExist())
-        .andExpect(jsonPath("$.total").value(2));
+        .andExpect(jsonPath("$.items[1].toolInvocationId").doesNotExist());
 
     verify(queryService).listInteractions(PRINCIPAL, null, null, 50);
   }

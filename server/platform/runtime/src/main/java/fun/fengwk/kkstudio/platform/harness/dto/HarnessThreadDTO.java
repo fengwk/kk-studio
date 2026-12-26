@@ -22,9 +22,6 @@ import java.time.Instant;
  */
 @Data
 public class HarnessThreadDTO {
-  /** 冻结执行身份对应的环境名；内置 Agent 为 null。 */
-  private @Nullable String agentEnvironmentName;
-
   /** Thread 主键：canonical UUID string。 */
   private String threadId;
 
@@ -46,9 +43,6 @@ public class HarnessThreadDTO {
 
   /** 执行根的 YOLO 开关；子代理恒为 false，其有效值取自执行根。 */
   private boolean yoloEnabled;
-
-  /** 已分配的 command sequence 高水位 +1（strict positive integer）。 */
-  private Long nextCommandSequence;
 
   /** PostgreSQL authoritative durable projection cursor (non-negative bigint)。 */
   private Long version;

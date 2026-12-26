@@ -527,10 +527,7 @@ export async function runComposerMatrix(ui) {
               waitForThreadSnapshot(page, threadId, (snapshot) => {
                 bootstrapped = true
                 assert(snapshot?.thread?.threadId === threadId, 'snapshot belongs to the wrong Thread')
-                assertDecimalVersion(snapshot.version, 'snapshot.version')
                 assertDecimalVersion(snapshot.thread.version, 'snapshot.thread.version')
-                assertDecimalVersion(snapshot.thread.nextCommandSequence, 'snapshot.thread.nextCommandSequence')
-                assert(snapshot.version === snapshot.thread.version, 'snapshot versions differ')
               }),
               (async () => {
                 const response = await page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 })

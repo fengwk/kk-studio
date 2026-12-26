@@ -648,12 +648,8 @@ export function assertThreadSettings(accepted, testCase, agent) {
     firstAccepted && String(thread.threadId) === String(firstAccepted.threadId),
     'Thread identity mismatch',
   )
-  // 首条 USER command 已接受：nextCommandSequence 精确为 2，version 至少 1。
+  // 首条 USER command 已接受：version 至少 1。
   // 不锁定瞬时 status/head（processor 可能已异步消费）。
-  assert(
-    String(thread.nextCommandSequence) === '2',
-    `Thread nextCommandSequence must be 2: ${JSON.stringify(thread)}`,
-  )
   assert(
     BigInt(thread.version) >= 1n,
     `Thread version must be at least 1: ${JSON.stringify(thread)}`,

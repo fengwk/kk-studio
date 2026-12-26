@@ -196,7 +196,6 @@ function acceptedEnvelope(chat, model) {
       threadId,
       sessionId: cid(),
       headEntryId: cid(),
-      nextCommandSequence: '2',
       version: '1',
       parentThreadId: null,
       rootThreadId: threadId,

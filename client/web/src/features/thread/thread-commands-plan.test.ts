@@ -33,7 +33,6 @@ function thread(overrides: Partial<HarnessThreadDTO> = {}): HarnessThreadDTO {
     parentThreadId: null,
     rootThreadId: 't1',
     yoloEnabled: false,
-    nextCommandSequence: '1',
     version: '0',
     status: 'IDLE',
     executionControl: 'RUNNABLE',

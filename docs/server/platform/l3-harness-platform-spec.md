@@ -87,9 +87,15 @@
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
 | **Builtin 调试** | `GET /builtin/threads/{threadId}/request-summary`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 读取请求摘要与历史输出前的请求摘要（不含提示词、工具定义或冻结请求正文），主动触发检查点追帧 |
 
+### 快照、执行树与待办投影
+
+Thread 快照的 durable 版本游标只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
+
+`GET /api/harness/interactions` 返回 `{items, nextCursor, freshnessAt}`，不返回总数。`items` 按 `(createdAt, id)` 升序，`limit` 默认 **50**、范围 **1..100**；每个来源从请求游标之后读取，收集到 `limit + 1` 条可见项即停止读取该来源。`nextCursor` 非空表示读取时还有下一页，原样回传后继续翻页。
+
 ### 当前用户最近执行事实
 
-`GET /api/harness/actor-threads` 按当前登录 actor 返回最近 50 个执行根，并按空间可见性过滤。`name` 是会话标题；非主分支再加上分支名，供活动列表和浏览器通知识别是哪个会话。`status` 保持现有 RUNNING / COMPLETED / FAILED 投影。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该 actor 自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
+`GET /api/harness/actor-threads` 按当前登录 actor 返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 是会话标题；非主分支再加上分支名，供活动列表和浏览器通知识别是哪个会话。`status` 保持现有 RUNNING / COMPLETED / FAILED 投影。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该 actor 自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
 
 `lastExecution` 包含 `turnId`（TURN_START 的 identity.turnId）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭步骤；不采用其他成员或继承历史的结果。未关闭步骤不替换已关闭事实，同一 turnId 的后续步骤可以产生新的 endEntryId。失败原因不下发，避免把敏感错误内容带入系统通知。
 

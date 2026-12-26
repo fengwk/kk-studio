@@ -45,7 +45,7 @@ class ThreadTreeEventPublisherTest {
     assertFalse(resumed.resync());
     assertEquals(baseline.cursor(), resumed.delta().fromCursor());
     assertEquals("root", resumed.delta().nodes().getFirst().getThreadId());
-    assertEquals(5, resumed.delta().nodes().getFirst().getVersion());
+    assertEquals(5L, resumed.delta().nodes().getFirst().getUpdatedAt().getEpochSecond());
     assertEquals("added", resumed.delta().nodes().get(1).getThreadId());
     assertEquals(List.of("child"), resumed.delta().removedThreadIds());
   }
@@ -98,13 +98,11 @@ class ThreadTreeEventPublisherTest {
     return new ThreadTreeEventPublisher(threads, JsonMapper.builder().build());
   }
 
-  private static HarnessThreadTreeNodeDTO node(String id, long version) {
+  private static HarnessThreadTreeNodeDTO node(String id, long updatedOffset) {
     HarnessThreadTreeNodeDTO node = new HarnessThreadTreeNodeDTO();
     node.setThreadId(id);
-    node.setHeadEntryId("head-" + version);
-    node.setVersion(version);
     node.setName(id);
-    node.setUpdatedAt(Instant.EPOCH.plusSeconds(version));
+    node.setUpdatedAt(Instant.EPOCH.plusSeconds(updatedOffset));
     return node;
   }
 }

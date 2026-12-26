@@ -69,7 +69,6 @@ describe('useInteractionsController', () => {
     return {
       items,
       nextCursor,
-      total: items.length,
       freshnessAt: null,
     }
   }
@@ -685,8 +684,7 @@ describe('useInteractionsController', () => {
       const base = Date.now()
       const listSpy = vi
         .spyOn(interactionService, 'listInteractions')
-        .mockResolvedValue({ items: [mockItem1], nextCursor: null, total: 1,
-          freshnessAt: base + 5_000 })
+        .mockResolvedValue({ items: [mockItem1], nextCursor: null, freshnessAt: base + 5_000 })
 
       const { result } = renderHook(() => useInteractionsController(null, 10), { wrapper })
       await act(async () => {

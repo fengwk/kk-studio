@@ -21,7 +21,6 @@ const AGENT_ID = '66666666-2222-4333-8444-555555555555'
 function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands'] = []): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    version: '1',
     thread: {
       threadId: THREAD_ID,
       parentThreadId: ROOT_THREAD_ID,
@@ -30,7 +29,6 @@ function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands
       headEntryId: 'head-1',
       rootThreadId: ROOT_THREAD_ID,
       yoloEnabled: false,
-      nextCommandSequence: '3',
       version: '1',
       status: 'IDLE',
       executionControl: 'RUNNABLE',
@@ -203,7 +201,6 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
       updatedAt: 0,
     }
     const initial = createSnapshot()
-    initial.version = '1'
     initial.thread.threadId = LIVE_THREAD_ID
     initial.thread.rootThreadId = LIVE_THREAD_ID
     initial.thread.parentThreadId = LIVE_ROOT_THREAD_ID
@@ -258,7 +255,6 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
 
     const live = {
       ...initial,
-      version: '2',
       thread: { ...initial.thread, version: '2' },
     }
     await act(async () => socket.emitServer({
@@ -268,7 +264,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
       data: live,
     }))
     await waitFor(() => expect(result.current.snapshotQuery.error).toBeNull())
-    expect(result.current.snapshotQuery.data?.version).toBe('2')
+    expect(result.current.snapshotQuery.data?.thread.version).toBe('2')
     expect(result.current.messagesError).toBeNull()
   })
 })

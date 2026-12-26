@@ -9,20 +9,14 @@ import java.util.List;
 /**
  * Coherent Thread 快照投影。
  *
- * <p>Thread、Entry、Command 与当前 Assistant 输出来自同一数据库快照；{@code version} 是 Thread 结构与控制状态的 durable
- * invalidation cursor，不是整个响应的 ETag。{@code activeAssistantOutput} 的 contents/sequence 可在同一 {@code
- * version} 内推进。{@code entries} 是本次读取返回的完整历史或增量，当前 Thread、队列、输出、工具与退出事实始终完整。手动压缩可用性由独立 advisory
+ * <p>Thread、Entry、Command 与当前 Assistant 输出来自同一数据库快照；{@code thread.version} 是 Thread 结构与控制状态的
+ * durable invalidation cursor，不是整个响应的 ETag。{@code activeAssistantOutput} 的 contents/sequence
+ * 可在同一版本内推进。{@code entries} 是本次读取返回的完整历史或增量，当前 Thread、队列、输出、工具与退出事实始终完整。手动压缩可用性由独立 advisory
  * 端点按需返回，不在本快照内计算。工具的 requiredEnvironmentId / waitingForEnvironment 是随后从 Work 与环境租约读取的瞬时
- * sidecar，不属于 version 所保证的 durable 快照。列表默认为不可变空列表。
+ * sidecar，不属于 thread.version 所保证的 durable 快照。列表默认为不可变空列表。
  */
 @Data
 public class HarnessThreadSnapshotDTO {
-  /**
-   * Thread 结构与控制状态的 durable invalidation cursor：strict non-negative integer，等于 {@link #thread} 的
-   * version；不是完整快照 ETag。
-   */
-  private Long version;
-
   /** 同一数据库快照下的完整 Thread 投影。 */
   private HarnessThreadDTO thread;
 

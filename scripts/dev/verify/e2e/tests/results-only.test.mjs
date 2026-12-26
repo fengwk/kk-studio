@@ -98,7 +98,7 @@ async function fixture(t, { failLogin = false } = {}) {
       if (url === threadPath) return json({
         thread: { threadId, sessionId, headEntryId: entries.at(-1).entryId, name: 'fixture', status: 'IDLE',
           executionControl: 'RUNNABLE', yoloEnabled: false, rootThreadId: threadId, parentThreadId: null,
-          nextCommandSequence: '2', version: '1' },
+          version: '1' },
         entries, activeAssistantOutput: null,
       })
       if (url === '/mock-provider/responses') return echo()

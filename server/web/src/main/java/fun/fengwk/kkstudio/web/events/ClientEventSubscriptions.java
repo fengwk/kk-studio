@@ -498,10 +498,10 @@ final class ClientEventSubscriptions {
   }
 
   /**
-   * 按资源提示“快照放不进单帧”：Thread 携带快照的真实 DTO version，执行树不带 version。
+   * 按资源提示“快照放不进单帧”：Thread 携带快照的 thread.version，执行树不带 version。
    *
    * <p>同一订阅内重复的相同 Thread 版本只提示一次；提示入队成功即视为该资源的逻辑交付，客户端据此回读 HTTP 权威事实并重新基准，因此不暂停订阅、不清空后续事实。version
-   * 一律取快照的真实 DTO 值，严格 codec 拒绝缺失值，不在此合成或回退任何替代值。
+   * 一律取快照的 thread.version，严格 codec 拒绝缺失值，不在此合成或回退任何替代值。
    *
    * @return ref 已入队或同版本已逻辑交付时为 {@code true}；入队失败（已以 BACKPRESSURE 收尾）时为 {@code false}
    */
@@ -509,7 +509,7 @@ final class ClientEventSubscriptions {
       ActiveSubscription subscription, Signal signal, BooleanSupplier guard) {
     Long version = null;
     if (signal instanceof Signal.ThreadSnapshot snapshot) {
-      version = snapshot.snapshot().getVersion();
+      version = snapshot.snapshot().getThread().getVersion();
       if (version != null && version.equals(subscription.overflowedSnapshotVersion)) {
         return true;
       }
