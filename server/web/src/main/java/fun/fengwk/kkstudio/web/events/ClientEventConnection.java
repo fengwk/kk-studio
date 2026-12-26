@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.P2pOffer;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -72,6 +73,7 @@ final class ClientEventConnection {
   final AtomicBoolean accessReviewRunning = new AtomicBoolean();
   private long lastPeriodicAuthenticationCheckNanos;
   private final ReentrantLock closeLock = new ReentrantLock();
+  private final List<Runnable> pendingActions = new ArrayList<>();
   private final ClientEventSubscriptions subscriptions;
   private long lastHeartbeatNanos;
   private volatile boolean closed;
@@ -103,7 +105,6 @@ final class ClientEventConnection {
     this.lastPeriodicAuthenticationCheckNanos = nowNanos;
     this.subscriptions =
         new ClientEventSubscriptions(
-            closeLock,
             hub,
             codec,
             sender,
@@ -116,8 +117,45 @@ final class ClientEventConnection {
     this.lastHeartbeatNanos = nowNanos;
   }
 
+  void lockClose() {
+    closeLock.lock();
+  }
+
+  /** 调用方持有 closeLock；动作在最外层 {@link #unlockClose()} 释放该锁之后执行。 */
+  void runAfterUnlock(Runnable action) {
+    pendingActions.add(action);
+  }
+
+  /** 释放 closeLock；最外层释放后逐个执行排队动作，全部执行后抛出首个异常并附带其余异常。 */
+  void unlockClose() {
+    List<Runnable> actions = List.of();
+    if (closeLock.getHoldCount() == 1 && !pendingActions.isEmpty()) {
+      actions = List.copyOf(pendingActions);
+      pendingActions.clear();
+    }
+    closeLock.unlock();
+    Throwable fatal = null;
+    for (Runnable action : actions) {
+      try {
+        action.run();
+      } catch (RuntimeException | Error error) {
+        if (fatal == null) {
+          fatal = error;
+        } else {
+          fatal.addSuppressed(error);
+        }
+      }
+    }
+    if (fatal instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    if (fatal instanceof Error error) {
+      throw error;
+    }
+  }
+
   void start() {
-    subscriptions.lockClose();
+    lockClose();
     try {
       if (closed) {
         return;
@@ -128,7 +166,7 @@ final class ClientEventConnection {
         failBackpressure();
       }
     } finally {
-      subscriptions.unlockClose();
+      unlockClose();
     }
   }
 
@@ -187,7 +225,7 @@ final class ClientEventConnection {
     if (closed || recheckAuthentication() == null) {
       return;
     }
-    subscriptions.lockClose();
+    lockClose();
     try {
       if (closed) {
         return;
@@ -208,7 +246,7 @@ final class ClientEventConnection {
         }
       }
     } finally {
-      subscriptions.unlockClose();
+      unlockClose();
     }
   }
 
@@ -219,7 +257,7 @@ final class ClientEventConnection {
   }
 
   void heartbeat(long nowNanos) {
-    subscriptions.lockClose();
+    lockClose();
     try {
       if (closed
           || nowNanos - lastHeartbeatNanos
@@ -229,7 +267,7 @@ final class ClientEventConnection {
       lastHeartbeatNanos = nowNanos;
       enqueueHeartbeat();
     } finally {
-      subscriptions.unlockClose();
+      unlockClose();
     }
   }
 
@@ -305,7 +343,7 @@ final class ClientEventConnection {
   }
 
   void close() {
-    subscriptions.lockClose();
+    lockClose();
     try {
       if (closed) {
         return;
@@ -315,10 +353,9 @@ final class ClientEventConnection {
       sender.discard();
       subscriptions.detachAll();
       List<EnvironmentId> endedEnvironments = browserUseRegistry.unregister(identity, generation);
-      subscriptions.runAfterUnlock(
-          () -> browserUseRegistry.publishConnectionEnded(identity, endedEnvironments));
+      runAfterUnlock(() -> browserUseRegistry.publishConnectionEnded(identity, endedEnvironments));
     } finally {
-      subscriptions.unlockClose();
+      unlockClose();
     }
   }
 

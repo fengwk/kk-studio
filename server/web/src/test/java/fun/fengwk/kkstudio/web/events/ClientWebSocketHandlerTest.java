@@ -231,6 +231,10 @@ class ClientWebSocketHandlerTest {
   }
 
   private void rebuildHandler(int capacity, long maxBytes) throws Exception {
+    rebuildHandler(capacity, maxBytes, Runnable::run);
+  }
+
+  private void rebuildHandler(int capacity, long maxBytes, Executor treeExecutor) throws Exception {
     if (heartbeatScheduler != null) {
       heartbeatScheduler.shutdownNow();
     }
@@ -279,7 +283,7 @@ class ClientWebSocketHandlerTest {
             relays,
             null,
             threadTreePublisher,
-            Runnable::run,
+            treeExecutor,
             Runnable::run);
     recorder = new SentRecorder(capacity, maxBytes);
     sender = recorder.sender;
@@ -984,6 +988,39 @@ class ClientWebSocketHandlerTest {
         BASE.toString(), snapshot.path("data").path("nodes").get(0).path("threadId").asText());
     verify(executionTree).subscribe(eq(BASE), any());
     verify(treeThreadService).getTree(any(StudioPrincipal.class), eq(BASE));
+  }
+
+  @Test
+  void queuedTreeRefreshCannotProjectOrDeliverAfterResubscribe() throws Exception {
+    // 控制树任务执行时机，让旧订阅的刷新在同名新订阅激活后到达。
+    var tasks = new ArrayDeque<Runnable>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
+    var executionTree = mock(NotificationInvalidationSource.class);
+    when(harnessChanges.executionTree()).thenReturn(executionTree);
+    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
+    when(treeThreadService.getTree(any(StudioPrincipal.class), eq(THREAD)))
+        .thenReturn(List.of(treeNode("root")));
+    connection = openEvents();
+    String frame =
+        "{\"type\":\"%s\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}}";
+    for (int i = 0; i < 2; i++) {
+      if (i > 0) {
+        handleMessage(null, textMessage(frame.formatted("unsubscribe")));
+      }
+      handleMessage(null, textMessage(frame.formatted("subscribe")));
+      recorder.complete(2 * i);
+      recorder.complete(2 * i + 1);
+      handleMessage(null, textMessage(frame.formatted("refresh")));
+    }
+    assertEquals(2, tasks.size());
+    tasks.remove().run();
+    verify(treeThreadService, times(2)).getTree(any(StudioPrincipal.class), eq(THREAD));
+    assertEquals(4, recorder.sent.size());
+    tasks.remove().run();
+    assertEquals(5, recorder.sent.size());
+    assertEquals(
+        "snapshot",
+        JsonMapper.builder().build().readTree(recorder.sent.get(4)).path("name").asText());
   }
 
   @Test
