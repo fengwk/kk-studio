@@ -117,7 +117,9 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.environment.FakeLanguageServer;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -128,6 +130,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1201,6 +1204,49 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
+  // A model reaches language servers through kk-cli in its shell.
+  @Test
+  void shellQueriesTheConfiguredLanguageServer(@TempDir Path temp) throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    var admin = accounts.login("kkstudio", PASSWORD);
+    Path workdir = Files.createDirectory(temp.resolve("workspace"));
+    Path source =
+        Files.writeString(workdir.resolve("Sample.java"), "class Sample {\n  int a;\n}\n");
+    var languageServer = new FakeLanguageServer(temp, nodeExecutable());
+    Environment environment =
+        createEnvironment(http, studio, admin.token(), "shell-lsp", languageServer.daemonConfig());
+    Path binary =
+        DaemonBinary.build(
+            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    Path cardRoot = temp.resolve("cards");
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), environment));
+
+    try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
+      awaitCapabilities(environment.id(), EnvironmentCapabilityIds.PROCESS_EXEC.value(), "lsp");
+      UUID space = chatSpaces.create(ADMIN_ID, "shell-lsp-" + UUID.randomUUID()).id();
+      Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
+      claimToolWork(seed, environment.id().value());
+      registerExecution(seed, environment.id().value());
+
+      CapabilityOutcome outcome =
+          invokeCliProcessExec(
+              environment.id(), binary, workdir, seed, "lsp goto-definition Sample.java 2 7");
+
+      assertFalse(outcome.error(), outcome.text());
+      assertEquals(source.toRealPath() + ":2:7", outcome.text().strip());
+      assertEquals(List.of("1:6"), languageServer.queries());
+    }
+  }
+
+  private static Path nodeExecutable() {
+    return Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
+        .map(directory -> Path.of(directory, "node"))
+        .filter(Files::isExecutable)
+        .findFirst()
+        .orElseThrow(() -> new IllegalStateException("node must be on PATH"));
+  }
+
   @Test
   void realCliCopyRejectsWrongDigestAndRecoversLostPublicationReceipt(@TempDir Path temp)
       throws Exception {
@@ -1397,6 +1443,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
       throws Exception {
+    return createEnvironment(http, studio, token, name, Map.of());
+  }
+
+  private Environment createEnvironment(
+      HttpClient http, URI studio, String token, String name, Map<String, Object> daemonConfig)
+      throws Exception {
     HttpRequest request =
         HttpRequest.newBuilder(studio.resolve("/api/platform/environments"))
             .timeout(Duration.ofSeconds(15))
@@ -1405,7 +1457,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             .header("Content-Type", "application/json")
             .POST(
                 HttpRequest.BodyPublishers.ofString(
-                    mapper.writeValueAsString(Map.of("name", name, "daemonConfig", Map.of()))))
+                    mapper.writeValueAsString(Map.of("name", name, "daemonConfig", daemonConfig))))
             .build();
     HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
     assertEquals(201, response.statusCode(), response.body());
@@ -1444,6 +1496,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void awaitReady(EnvironmentId environment) throws Exception {
+    awaitCapabilities(environment, EnvironmentCapabilityIds.PROCESS_EXEC.value(), "exec", "file");
+  }
+
+  private void awaitCapabilities(EnvironmentId environment, String... capabilities)
+      throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
     boolean negotiated = false;
     while (System.nanoTime() < deadline && !negotiated) {
@@ -1451,11 +1508,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           Boolean.TRUE.equals(
                   jdbc.queryForObject(
                       "select exists (select 1 from environment_connection "
-                          + "where environment_id = ? and enabled_capabilities "
-                          + "@> jsonb_build_array(cast(? as text), 'exec', 'file'))",
+                          + "where environment_id = ? and enabled_capabilities @> cast(? as jsonb))",
                       Boolean.class,
                       environment.value(),
-                      EnvironmentCapabilityIds.PROCESS_EXEC.value()))
+                      mapper.writeValueAsString(capabilities)))
               && daemonServer.connectionIdentity(environment).isPresent();
       if (!negotiated) {
         Thread.sleep(50);
@@ -1463,7 +1519,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     }
     assertTrue(
         negotiated,
-        "real daemon did not become READY with process.exec, exec, and file enabled: "
+        "real daemon did not become READY with "
+            + Arrays.toString(capabilities)
+            + " enabled: "
             + environment);
   }
 

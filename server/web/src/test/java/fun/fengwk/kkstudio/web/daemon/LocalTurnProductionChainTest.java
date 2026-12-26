@@ -87,6 +87,7 @@ import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.environment.FakeLanguageServer;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -245,6 +246,56 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertEnvironmentDiscovery(fixture.environment());
       workers.start();
       assertRejectedSteerQueues(files, fixture.actor(), fixture.environment(), fixture.agent());
+    } finally {
+      workers.stop();
+      stopDaemon(daemon);
+    }
+  }
+
+  // A Local Agent reaches the same language servers through kk-cli in its own process tree.
+  @Test
+  void localTurnQueriesTheConfiguredLanguageServer(@TempDir Path files) throws Exception {
+    Path workdir = Files.createDirectory(files.resolve("work"));
+    Path source = Files.writeString(workdir.resolve("Sample.java"), "class Sample {}\n");
+    var languageServer = new FakeLanguageServer(files, localAgentTestNode());
+    var fixture = registerLocalFixture("lsp-fixture");
+    UUID environment = fixture.environment();
+    jdbc.update(
+        "update environment set config = cast(? as jsonb) where id = ?",
+        json.writeValueAsString(languageServer.daemonConfig()),
+        environment);
+    Path log = daemonLog(recordsDir(files), environment);
+    Process daemon =
+        launchDaemon(repositoryRoot(), files, environment, fixture.token(), log, origin());
+    try {
+      awaitReady(daemon, environment, log);
+      await(
+          () ->
+              jdbc.queryForList(
+                          "select 1 from environment_connection where environment_id = ? and enabled_capabilities @> '[\"lsp\"]'",
+                          Integer.class,
+                          environment)
+                      .isEmpty()
+                  ? null
+                  : Boolean.TRUE,
+          "lsp capability");
+      workers.start();
+      Root root = place(fixture.actor(), environment, workdir);
+      String turn = startAtHead("/api/harness/threads/" + root.thread(), fixture.agent());
+      question(root.thread(), turn);
+
+      CliResult result =
+          runAuthorizedCli(
+              files.resolve("distribution/kk-cli"),
+              workdir,
+              workdir.resolve("fixture-cli-auth-" + activeNativeSession(turn) + ".json"),
+              "lsp",
+              "goto-definition",
+              "Sample.java",
+              "1");
+
+      assertEquals(new CliResult(0, source.toRealPath() + ":1:1\n"), result);
+      assertEquals(List.of("0:0"), languageServer.queries());
     } finally {
       workers.stop();
       stopDaemon(daemon);
