@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,16 +34,17 @@ type peerDialEntry struct {
 	target PeerTarget
 	key    []byte
 
-	leases     int
-	session    *mux.Session
-	route      peerRoute
-	changed    chan struct{}
-	cancel     context.CancelFunc
-	idle       *time.Timer
-	upgrading  bool
-	p2pRetryAt time.Time
-	p2pDelay   time.Duration
-	err        error
+	leases        int
+	relayOnly     int
+	session       *mux.Session
+	route         peerRoute
+	changed       chan struct{}
+	cancel        context.CancelFunc
+	idle          *time.Timer
+	cancelUpgrade context.CancelFunc
+	p2pRetryAt    time.Time
+	p2pDelay      time.Duration
+	err           error
 }
 
 // PeerSession acquires a reusable session to target. The returned release
@@ -80,33 +82,60 @@ func (c *ControlConnection) PeerSession(ctx context.Context, target PeerTarget) 
 		return nil, nil, errors.New("peer key identifies a different target")
 	}
 	entry.leases++
+	relayOnly := target.P2P == nil
+	release := sync.OnceFunc(func() { c.releasePeerLease(entry, relayOnly) })
+	wake := entry.leases == 1
+	if relayOnly {
+		entry.relayOnly++
+		if entry.relayOnly == 1 {
+			if entry.cancelUpgrade != nil {
+				entry.cancelUpgrade()
+			}
+			if _, route := c.currentPeer(key); route == peerP2P {
+				c.releasePeer(key)
+			}
+			// A policy switch is not a connection failure.
+			if entry.route == peerP2P {
+				entry.session, entry.route = nil, ""
+			}
+			wake = true
+		}
+	} else if prev := entry.target.P2P; prev == nil || prev.DaemonUDPPort != target.P2P.DaemonUDPPort || !slices.Equal(prev.StunUrls, target.P2P.StunUrls) {
+		entry.target.P2P = target.P2P
+		if entry.cancelUpgrade != nil {
+			entry.cancelUpgrade()
+		}
+		entry.p2pRetryAt = time.Time{}
+		entry.p2pDelay = peerP2PMinDelay
+		wake = true
+	}
 	if entry.idle != nil {
 		entry.idle.Stop()
 		entry.idle = nil
 	}
-	if entry.leases == 1 {
+	if wake {
 		signalPeerEntry(entry)
 	}
 	state.mu.Unlock()
 
 	for {
 		if err := ctx.Err(); err != nil {
-			c.releasePeerLease(key, entry)
+			release()
 			return nil, nil, err
 		}
 		state.mu.Lock()
 		if c.ctx.Err() != nil {
 			state.mu.Unlock()
-			c.releasePeerLease(key, entry)
+			release()
 			return nil, nil, context.Cause(c.ctx)
 		}
 		// Only the registered route can accept new users; an old session may
-		// still be draining. Acquisitions never start or cancel P2P attempts.
+		// still be draining.
 		session, _ := c.currentPeer(key)
 		if session == nil && entry.err != nil {
 			err := entry.err
 			state.mu.Unlock()
-			c.releasePeerLease(key, entry)
+			release()
 			return nil, nil, err
 		}
 		if entry.cancel == nil {
@@ -118,7 +147,7 @@ func (c *ControlConnection) PeerSession(ctx context.Context, target PeerTarget) 
 		changed := entry.changed
 		state.mu.Unlock()
 		if session != nil {
-			return session, c.peerLease(key, entry), nil
+			return session, release, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -139,25 +168,23 @@ func sessionDraining(session *mux.Session) bool {
 	}
 }
 
-func (c *ControlConnection) peerLease(key []byte, entry *peerDialEntry) func() {
-	var once sync.Once
-	return func() {
-		once.Do(func() { c.releasePeerLease(key, entry) })
-	}
-}
-
-func (c *ControlConnection) releasePeerLease(key []byte, entry *peerDialEntry) {
+func (c *ControlConnection) releasePeerLease(entry *peerDialEntry, relayOnly bool) {
+	key := entry.key
 	state := &c.peerDialState
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if entry.leases > 0 {
-		entry.leases--
+	entry.leases--
+	if relayOnly {
+		entry.relayOnly--
+		if entry.relayOnly == 0 && entry.leases > 0 {
+			signalPeerEntry(entry)
+		}
 	}
 	if entry.leases != 0 || state.peers[string(key)] != entry {
 		return
 	}
 	// A short gap between users does not reset the cached connection's
-	// handshake or backoff. Only eviction cancels a handshake in progress.
+	// handshake or backoff. A stricter policy still cancels a pending upgrade.
 	signalPeerEntry(entry)
 	if entry.idle != nil {
 		entry.idle.Stop()
@@ -229,22 +256,24 @@ func (c *ControlConnection) runPeerDial(ctx context.Context, entry *peerDialEntr
 		switch {
 		case session != nil:
 			relayDelay = peerReconnectMinDelay
-			if route == peerRelay && entry.target.P2P != nil && entry.leases > 0 && !entry.upgrading {
+			if route == peerRelay && entry.target.P2P != nil && entry.leases > 0 && entry.relayOnly == 0 && entry.cancelUpgrade == nil {
 				if time.Now().Before(entry.p2pRetryAt) {
 					retryAt = entry.p2pRetryAt
 				} else {
-					entry.upgrading = true
-					go c.upgradePeerP2P(ctx, entry)
+					upgradeCtx, cancel := context.WithCancel(ctx)
+					entry.cancelUpgrade = cancel
+					go c.upgradePeerP2P(upgradeCtx, entry, entry.target)
 				}
 			}
-		case entry.upgrading || entry.leases == 0:
+		case entry.cancelUpgrade != nil && entry.relayOnly == 0 || entry.leases == 0:
 			// The answerer can retire the relay before the offerer publishes
 			// the direct session. Wait for that attempt, not another relay OPEN.
 		case time.Now().Before(relayRetryAt):
 			retryAt = relayRetryAt
 		default:
+			target := entry.target
 			state.mu.Unlock()
-			candidate, err := c.dialRelayOrAdopt(ctx, entry)
+			candidate, err := c.dialRelayOrAdopt(ctx, target, entry.key)
 			state.mu.Lock()
 			if ctx.Err() != nil {
 				state.mu.Unlock()
@@ -258,7 +287,7 @@ func (c *ControlConnection) runPeerDial(ctx context.Context, entry *peerDialEntr
 				if current != nil {
 					_ = candidate.Close()
 				} else {
-					c.registerPeer(candidate, entry.key, peerRelay, true)
+					c.registerPeerLocked(candidate, entry.key, peerRelay, true)
 				}
 			} else if current == nil && err != nil {
 				if isTargetChanged(err) {
@@ -282,7 +311,7 @@ func (c *ControlConnection) runPeerDial(ctx context.Context, entry *peerDialEntr
 }
 
 // A nil result without error means an inbound session arrived while dialing.
-func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, entry *peerDialEntry) (*mux.Session, error) {
+func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, target PeerTarget, key []byte) (*mux.Session, error) {
 	type result struct {
 		session *mux.Session
 		err     error
@@ -291,7 +320,7 @@ func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, entry *peerDia
 	defer cancel()
 	results := make(chan result)
 	go func() {
-		session, err := c.dialRelay(dialCtx, entry.target, entry.key)
+		session, err := c.dialRelay(dialCtx, target, key)
 		select {
 		case results <- result{session, err}:
 		case <-dialCtx.Done():
@@ -307,7 +336,7 @@ func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, entry *peerDia
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-ticker.C:
-			if session, _ := c.currentPeer(entry.key); session != nil {
+			if session, _ := c.currentPeer(key); session != nil {
 				return nil, nil
 			}
 		case result := <-results:
@@ -321,11 +350,18 @@ func isTargetChanged(err error) bool {
 	return errors.As(err, &muxErr) && muxErr.Code == mux.RefusedStream && muxErr.Reason == "TARGET_CHANGED"
 }
 
-func (c *ControlConnection) upgradePeerP2P(ctx context.Context, entry *peerDialEntry) {
-	p2p, err := c.dialP2P(ctx, entry.target)
+func (c *ControlConnection) upgradePeerP2P(ctx context.Context, entry *peerDialEntry, target PeerTarget) {
+	p2p, err := c.dialP2P(ctx, target)
+	c.finishPeerUpgrade(ctx, entry, p2p, err)
+}
+
+func (c *ControlConnection) finishPeerUpgrade(ctx context.Context, entry *peerDialEntry, p2p *mux.Session, err error) {
 	state := &c.peerDialState
 	state.mu.Lock()
 	defer state.mu.Unlock()
+	defer entry.cancelUpgrade()
+	entry.cancelUpgrade = nil
+	defer signalPeerEntry(entry)
 	if ctx.Err() != nil {
 		if p2p != nil {
 			_ = p2p.Close()
@@ -333,7 +369,7 @@ func (c *ControlConnection) upgradePeerP2P(ctx context.Context, entry *peerDialE
 		return
 	}
 	if err == nil && p2p != nil {
-		c.registerPeer(p2p, entry.key, peerP2P, true)
+		c.registerPeerLocked(p2p, entry.key, peerP2P, true)
 	}
 	if session, route := c.currentPeer(entry.key); route == peerP2P {
 		entry.session, entry.route = session, route
@@ -342,8 +378,6 @@ func (c *ControlConnection) upgradePeerP2P(ctx context.Context, entry *peerDialE
 		entry.p2pRetryAt = time.Now().Add(jitterPeerDelay(entry.p2pDelay))
 		entry.p2pDelay = nextPeerDelay(entry.p2pDelay, peerP2PMaxDelay)
 	}
-	entry.upgrading = false
-	signalPeerEntry(entry)
 }
 
 func waitPeerChange(ctx context.Context, changed <-chan struct{}, session *mux.Session, retryAt time.Time) {

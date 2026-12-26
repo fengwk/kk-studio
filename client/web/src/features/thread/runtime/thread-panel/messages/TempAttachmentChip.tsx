@@ -3,6 +3,7 @@ import { readTempFile, TempFileError, type TempFileRoute } from '@/platform/mux/
 import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
 import { FileGrantError, type ApplicationEventManager } from '@/platform/app-events/manager'
 import { useI18n } from '@/shared/i18n'
+import { ArchivedSpaceContext } from '../../archived-space-context'
 import './resource-attachments.css'
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -27,6 +28,7 @@ function failureStatus(error: unknown): TempAttachmentStatus {
 export function TempAttachmentChip({ name, receiptId }: { name: string; receiptId: string }) {
   const { t } = useI18n()
   const access = useContext(TempAttachmentContext)
+  const archived = useContext(ArchivedSpaceContext)
   const [status, setStatus] = useState<TempAttachmentStatus>('idle')
   const [saved, setSaved] = useState(false)
   const [route, setRoute] = useState<TempFileRoute | null>(null)
@@ -34,7 +36,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
   useEffect(() => () => active.current?.abort(), [receiptId, access])
 
   async function run(action: 'download' | 'save') {
-    if (!access || active.current) return
+    if (!access || active.current || (action === 'save' && archived)) return
     const controller = new AbortController()
     active.current = controller
     setStatus('busy')
@@ -95,7 +97,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
   return <span className="resource-attachment-link is-file">
     <button type="button" className="resource-attachment-download" aria-label={t('ai.runtime.message.downloadResource', { name })}
       disabled={unavailable || busy} onClick={() => void run('download')}>{name}</button>
-    {saved ? <span role="status">{t('ai.runtime.message.resourceSaved')}</span> : access && !unavailable &&
+    {saved ? <span role="status">{t('ai.runtime.message.resourceSaved')}</span> : access && !archived && !unavailable &&
       <button type="button" className="resource-attachment-download" disabled={busy}
         onClick={() => void run('save')}>{t('ai.runtime.message.saveResource')}</button>}
     {route && <span role="status">{t('ai.runtime.composer.transferRoute', {

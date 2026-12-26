@@ -12,11 +12,13 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
@@ -45,14 +47,20 @@ class TempRelayAuthorizationTest {
           UUID.randomUUID(),
           RelayTypes.encodePublicKey(new byte[32]));
   private final SpaceAccess access = mock(SpaceAccess.class);
+  private final SpaceRelations relations = mock(SpaceRelations.class);
   private final TempUploadReceiptService receipts = mock(TempUploadReceiptService.class);
   private final TempRelayAuthorization authorization =
-      new TempRelayAuthorization(access, receipts, Clock.fixed(NOW, ZoneOffset.UTC));
+      new TempRelayAuthorization(
+          access,
+          relations,
+          receipts,
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          mock(PlatformTransactionManager.class));
 
   // Environment use alone never grants a different space's session or another cwd.
   @Test
   void rejectsSendsOutsideAuthorizedPlacement() {
-    when(access.canUseEnv(user, environment, space)).thenReturn(true);
+    when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), environment, CWD)));
     assertThrows(
@@ -75,7 +83,7 @@ class TempRelayAuthorizationTest {
   // or reports from a different route cannot be turned into receipts.
   @Test
   void registersOnlyVerifiedPublicationForTheGrantedRouteAndOperation() {
-    when(access.canUseEnv(user, environment, space)).thenReturn(true);
+    when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
@@ -96,12 +104,21 @@ class TempRelayAuthorizationTest {
     Instant expires = NOW.plusSeconds(3600);
     var report =
         new Publication(operation, entry, "file.txt", "text/plain", 19, SHA256, path, expires);
-    assertThrows(DomainException.class, () -> authorization.register(grant, reconnected, report));
+    authorization.trackUpload(grant);
+    assertNull(authorization.register(reconnected, report));
+    byte[] differentKey = new byte[32];
+    differentKey[0] = 1;
+    var wrongKey =
+        new Daemon(
+            environment,
+            daemon.instanceId(),
+            daemon.generation(),
+            RelayTypes.encodePublicKey(differentKey));
+    assertThrows(DomainException.class, () -> authorization.register(wrongKey, report));
     assertThrows(
         DomainException.class,
         () ->
             authorization.register(
-                grant,
                 daemon,
                 new Publication(
                     operation,
@@ -123,7 +140,14 @@ class TempRelayAuthorizationTest {
             SHA256,
             expires);
     when(receipts.register(expected)).thenReturn(entry);
-    assertEquals(entry, authorization.register(grant, daemon, report));
+    when(relations.lockPlacement(space, session))
+        .thenReturn(Optional.of(new Placement(space, environment, "/moved")));
+    assertThrows(DomainException.class, () -> authorization.register(daemon, report));
+    verifyNoInteractions(receipts);
+    when(relations.lockPlacement(space, session))
+        .thenReturn(Optional.of(new Placement(space, environment, CWD)));
+    assertEquals(entry, authorization.register(daemon, report));
+    assertNull(authorization.register(daemon, report));
     var registration = ArgumentCaptor.forClass(Registration.class);
     verify(receipts).register(registration.capture());
     assertEquals(expected, registration.getValue());
@@ -131,7 +155,7 @@ class TempRelayAuthorizationTest {
 
   @Test
   void resolvesPublicationByCurrentDaemonRouteAndOperationIdWithoutTicketReference() {
-    when(access.canUseEnv(user, environment, space)).thenReturn(true);
+    when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
@@ -165,12 +189,14 @@ class TempRelayAuthorizationTest {
                 report.expiresAt())));
     verifyNoInteractions(receipts);
 
+    when(relations.lockPlacement(space, session))
+        .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     when(receipts.register(any(Registration.class))).thenReturn(entry);
     assertEquals(entry, authorization.register(daemon, report));
   }
 
   @Test
-  void delegatesReadToS2UsingTheAuthenticatedActorAndRequestedSpace() {
+  void delegatesReadUsingTheAuthenticatedActorAndRequestedSpace() {
     UUID receiptId = UUID.randomUUID();
     authorization.authorizeRead(user, space, receiptId);
     verify(receipts).authorizeRead(user, space, receiptId);

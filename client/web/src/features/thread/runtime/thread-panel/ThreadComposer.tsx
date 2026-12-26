@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -39,6 +40,7 @@ import { useComposerOverlays } from '@/features/thread/runtime/thread-panel/useC
 import { useComposerPalette } from '@/features/thread/runtime/thread-panel/useComposerPalette'
 import { useComposerSubmissionSettle } from '@/features/thread/runtime/thread-panel/useComposerSubmissionSettle'
 import { useComposerToast } from '@/features/thread/runtime/thread-panel/useComposerToast'
+import { ArchivedSpaceContext } from '../archived-space-context'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import './thread-composer.css'
@@ -63,7 +65,7 @@ export function ThreadComposer({
   ref,
   parts,
   pending,
-  disabled,
+  disabled: inputDisabled,
   sendDisabled,
   attachmentsDisabled = false,
   attachmentsUnavailableShared = false,
@@ -76,13 +78,15 @@ export function ThreadComposer({
   queuedUserMessages = EMPTY_USER_MESSAGES,
   tempUpload,
   focusOnEscape = false,
-  onCommandPaletteVisibilityChange,
-  active = true,
+  active: paneActive = true,
   restoreOnActivate = true,
   settings,
   scope,
 }: ThreadComposerProps) {
   const { t } = useI18n()
+  const archived = useContext(ArchivedSpaceContext)
+  const active = paneActive && !archived
+  const disabled = inputDisabled || archived
   const containerRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const editorApiRef = useRef<ComposerEditorHandle>(null)
@@ -153,7 +157,6 @@ export function ThreadComposer({
     closeControlMenu,
     closeOverlay,
     dismissOverlays,
-    handleLeaveRegion,
   } = useComposerOverlays({ active, slashMode: slashQuery != null })
 
   // 组合焦点状态机：定时重试/覆盖层关闭后恢复/active 恢复/Escape/pending
@@ -169,10 +172,10 @@ export function ThreadComposer({
     disabled,
     active,
     restoreOnActivate,
-    focusOnEscape,
+    focusOnEscape: focusOnEscape && active,
     pending,
     closeOverlay,
-    onLeaveRegion: handleLeaveRegion,
+    onLeaveRegion: dismissOverlays,
   })
 
   /** 切换底栏设置菜单；可选把焦点还给编辑器（菜单关闭后继续键入）。 */
@@ -247,8 +250,6 @@ export function ThreadComposer({
     onSubmit: submit,
   })
 
-  useComposerPaletteVisibilityNotice(paletteOpen, onCommandPaletteVisibilityChange)
-
   // 焦点留在编辑器：由编辑器声明所属 listbox 与当前命令项，读屏据此播报游标位置。
   const activeCommand = paletteOpen ? filteredCommands[activeIndex] : undefined
   const activeCommandOptionId = activeCommand
@@ -303,6 +304,9 @@ export function ThreadComposer({
   function handleEditorMouseDown() {
     setControlMenu(null)
   }
+
+  // 草稿附件通过 localId 引用上传注册表；归档时只卸载编辑器与菜单。
+  if (archived) return null
 
   return (
     <div
@@ -367,22 +371,4 @@ export function ThreadComposer({
       />
     </div>
   )
-}
-
-/**
- * 命令表可见性的轻量通知：打开与关闭各通知一次，卸载时若仍打开则补发一次关闭。
- * 调用方据此暂停/恢复外层快捷键，不发起任何网络请求。
- */
-function useComposerPaletteVisibilityNotice(
-  paletteOpen: boolean,
-  onVisibilityChange?: (visible: boolean) => void,
-) {
-  useEffect(() => {
-    onVisibilityChange?.(paletteOpen)
-    return () => {
-      if (paletteOpen) {
-        onVisibilityChange?.(false)
-      }
-    }
-  }, [paletteOpen, onVisibilityChange])
 }

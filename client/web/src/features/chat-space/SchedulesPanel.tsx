@@ -35,8 +35,8 @@ const hasIsoControl = (text: string) => Array.from(text).some(char => {
   return code <= 0x1f || (code >= 0x7f && code <= 0x9f)
 })
 
-export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, onOpenThread }: {
-  spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
+export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, drawerOpen, onOpenThread }: {
+  writable: boolean; spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
   onOpenThread: (threadId: string) => void
 }) {
   const { t } = useI18n()
@@ -101,6 +101,10 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
     if (!frozenCreation) setDraft(current => current ? { ...current, ...patch } : current)
   }
   const closeEditor = () => { setDraft(undefined); setFrozenCreation(undefined); setError('') }
+  if (!writable && draft) closeEditor()
+  // A lost response may arrive after archiving closed the editor.
+  if (!draft && frozenCreation) setFrozenCreation(undefined)
+  const writeDisabled = !writable || busy
   const beginCreate = () => {
     setEditing(undefined); setError('')
     setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', cwd: '' } })
@@ -170,7 +174,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
     await refresh()
   }
   async function save() {
-    if (!draft || busy || (!frozenCreation && (resourcesLoading || resourcesError))) return
+    if (!draft || writeDisabled || (!frozenCreation && (resourcesLoading || resourcesError))) return
     const value = frozenCreation?.body ?? validate(draft)
     if (!value) return
     setBusy(true); setError('')
@@ -229,7 +233,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
 
   return <section className="chat-space-schedules">
     <div className="chat-space-schedule-toolbar">
-      <Button variant="secondary" size="compact" className="chat-space-touch" onClick={beginCreate} disabled={busy}>
+      <Button variant="secondary" size="compact" className="chat-space-touch" onClick={beginCreate} disabled={writeDisabled}>
         <Plus aria-hidden="true" />{t('chatSpace.scheduleCreate')}
       </Button>
     </div>
@@ -240,7 +244,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
         if (members.isError) void members.refetch()
       }}>{t('shared.retry')}</Button>} />}
     {schedules.isSuccess && schedules.data.length === 0 && <p className="chat-space-section-note">{t('chatSpace.scheduleEmpty')}</p>}
-    {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} busy={busy} retryRun={pendingRuns?.has(item.id) ?? false}
+    {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} writeDisabled={writeDisabled} retryRun={pendingRuns?.has(item.id) ?? false}
       onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} onOpenThread={onOpenThread} />)}
     {error && !draft && <FieldError role="alert">{error}</FieldError>}
     {draft && <ScheduleEditor spaceId={spaceId} draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
@@ -249,8 +253,8 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
   </section>
 }
 
-function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, onToggle, onDelete, onRun, spaceId, onOpenThread }: {
-  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; busy: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string; onOpenThread: (threadId: string) => void
+function ScheduleRow({ item, isCreator, isSpaceOwner, writeDisabled, retryRun, onEdit, onToggle, onDelete, onRun, spaceId, onOpenThread }: {
+  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; writeDisabled: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string; onOpenThread: (threadId: string) => void
 }) {
   const { t } = useI18n()
   const [showHistory, setShowHistory] = useState(false)
@@ -263,10 +267,10 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, on
   return <article className="chat-space-schedule-row">
     <div className="chat-space-space-asset"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('chatSpace.scheduleNext')} ${formatBackendDate(item.nextDueAt)}` : ''}</span><span>{t(item.enabled ? 'chatSpace.scheduleEnabled' : 'chatSpace.schedulePaused')}</span></div>
     <div className="chat-space-space-actions">
-      {isCreator && <Button variant="secondary" size="compact" disabled={busy} onClick={onEdit}>{t('chatSpace.scheduleEdit')}</Button>}
-      {(isCreator || (isSpaceOwner && item.enabled)) && <Button variant="secondary" size="compact" disabled={busy} onClick={onToggle}>{t(item.enabled ? 'chatSpace.schedulePause' : 'chatSpace.scheduleEnable')}</Button>}
-      {isCreator && <Button variant="secondary" size="compact" disabled={busy} onClick={onRun}>{t(retryRun ? 'chatSpace.retryRun' : 'chatSpace.scheduleRun')}</Button>}
-      {(isCreator || isSpaceOwner) && <Button variant="secondary" size="compact" disabled={busy} onClick={onDelete}>{t('chatSpace.delete')}</Button>}
+      {isCreator && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onEdit}>{t('chatSpace.scheduleEdit')}</Button>}
+      {(isCreator || (isSpaceOwner && item.enabled)) && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onToggle}>{t(item.enabled ? 'chatSpace.schedulePause' : 'chatSpace.scheduleEnable')}</Button>}
+      {isCreator && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onRun}>{t(retryRun ? 'chatSpace.retryRun' : 'chatSpace.scheduleRun')}</Button>}
+      {(isCreator || isSpaceOwner) && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onDelete}>{t('chatSpace.delete')}</Button>}
       <Button variant="secondary" size="compact" onClick={() => setShowHistory(value => !value)}>{t('chatSpace.scheduleHistory')}</Button>
     </div>
     {showHistory && <div aria-label={t('chatSpace.scheduleRecords')}>

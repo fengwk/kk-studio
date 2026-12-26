@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function renderPanel(tree: ChatSpaceTreeDTO, onOpenThread = vi.fn()) {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const panel = (id = spaceId, collapsed = false) => <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
-    <QueryClientProvider client={query}><SchedulesPanel spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} onOpenThread={onOpenThread} /></QueryClientProvider>
+    <QueryClientProvider client={query}><SchedulesPanel writable spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} onOpenThread={onOpenThread} /></QueryClientProvider>
   </MemoryRouter>
   return { ...render(panel()), panel, query }
 }

@@ -29,8 +29,8 @@ export function SpaceMenu({ current, spaces, select, create, members }: {
     if (key === 'Tab') close()
     else closeAndRestoreFocus()
   })
-  const active = spaces.filter(space => !space.archivedAt)
-  const inactive = spaces.filter(space => space.archivedAt)
+  const active = spaces.filter(space => space.archivedAt == null)
+  const inactive = spaces.filter(space => space.archivedAt != null)
   const item = (space: ChatSpaceDTO) => <button type="button" role="menuitem" tabIndex={-1} key={space.id} data-ui-focus="row"
     aria-current={space.id === current.id || undefined}
     onClick={() => { closeAndRestoreFocus(); if (space.id !== current.id) select(space.id) }}>
