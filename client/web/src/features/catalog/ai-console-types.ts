@@ -106,6 +106,8 @@ export interface AgentDraft {
   skillIds: string[]
   /** Also load skills found in the working directory. */
   useProjectSkills: boolean
+  /** Allow cross-session delegation when initiated by the owner. */
+  allowDelegation: boolean
   /** Stable Agent UUIDs. */
   subagentIds: string[]
   /** Stable Environment UUID for Local Agents; empty for Builtin Agents. */

@@ -25,6 +25,7 @@ export interface AgentCreateDTO {
   tools: string[]
   skillIds: string[]
   useProjectSkills: boolean
+  allowDelegation: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -49,6 +50,7 @@ export interface AgentDTO {
   tools: string[]
   skillIds: string[]
   useProjectSkills: boolean
+  allowDelegation: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -84,6 +86,7 @@ export interface AgentUpdateDTO {
   tools: string[]
   skillIds: string[]
   useProjectSkills: boolean
+  allowDelegation: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null

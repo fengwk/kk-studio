@@ -20,7 +20,7 @@ import { setLocale } from '@/shared/i18n'
 const EMPTY_AGENT_DRAFT: AgentDraft = {
   name: '', description: '', driver: 'builtin', systemPrompt: '',
   defaultModelId: '00000000-0000-4000-8000-000000000001', variant: '',
-  tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
+  tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
   nativeAgent: '', launchArgs: [],
 }
 
