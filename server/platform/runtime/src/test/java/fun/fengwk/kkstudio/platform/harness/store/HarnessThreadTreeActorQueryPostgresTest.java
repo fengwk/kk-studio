@@ -52,6 +52,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
         "update harness_entry set payload=jsonb_set(payload,'{identity}',?::jsonb) where id=?",
         identity,
         TURN_START_ID);
+    assertEquals(List.of(environment), query.placementEnvironments(THREAD_ID));
     assertEquals(
         "archlinux", query.agentEnvironmentNames(List.of(THREAD_ID, id(99))).get(THREAD_ID));
     jdbc.update("update environment set name='mi-ubuntu' where id=?", environment);
@@ -59,6 +60,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update(
         "update harness_entry set payload=jsonb_set(payload,'{identity,agent,driverId}','\"builtin\"'::jsonb) where id=?",
         TURN_START_ID);
+    assertTrue(query.placementEnvironments(THREAD_ID).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of(THREAD_ID)).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of()).isEmpty());
   }

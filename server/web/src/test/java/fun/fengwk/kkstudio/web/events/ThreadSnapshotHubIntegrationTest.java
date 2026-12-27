@@ -15,10 +15,10 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -28,8 +28,11 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -54,6 +57,8 @@ class ThreadSnapshotHubIntegrationTest {
   private ScheduledExecutorService scheduler;
   private AtomicReference<Consumer<NotificationInvalidationSource.Event>> threadInvalidation;
   private AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentInvalidation;
+  private final AtomicReference<AtomicReference<Consumer<NotificationInvalidationSource.Event>>>
+      environmentsPublisherRef = new AtomicReference<>(new AtomicReference<>());
   private ApplicationEventHub hub;
 
   @BeforeEach
@@ -74,10 +79,17 @@ class ThreadSnapshotHubIntegrationTest {
               return subscribed(() -> {});
             });
     when(realtimeSource.subscribe(eq(THREAD), any(), any())).thenReturn(() -> {});
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> publisherEnv =
+        new AtomicReference<>();
+
     when(environments.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
-              environmentInvalidation.set(invocation.getArgument(1));
+              if (invocation.getArgument(0) != null) {
+                environmentInvalidation.set(invocation.getArgument(1));
+              } else {
+                environmentsPublisherRef.get().set(invocation.getArgument(1));
+              }
               return (Runnable) () -> {};
             });
   }
@@ -99,6 +111,7 @@ class ThreadSnapshotHubIntegrationTest {
     AtomicBoolean notifyDuringRead = new AtomicBoolean(true);
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               reads.add(cursors);
@@ -145,7 +158,8 @@ class ThreadSnapshotHubIntegrationTest {
             });
     hub =
         createHub(
-            new ThreadSnapshotPublisher(Runnable::run, (id, cursors) -> List.of(), scheduler),
+            new ThreadSnapshotPublisher(
+                index(), Runnable::run, (id, cursors) -> List.of(), scheduler),
             () -> 8);
 
     Subscription subscription = hub.subscribe(THREAD_KEY, ignored -> {}, null);
@@ -163,6 +177,7 @@ class ThreadSnapshotHubIntegrationTest {
     List<Signal> received = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               requested.addAll(cursors);
@@ -196,6 +211,7 @@ class ThreadSnapshotHubIntegrationTest {
     List<Signal> received = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (id, cursors) -> {
               var snapshot = snapshot(HEAD);
@@ -219,36 +235,69 @@ class ThreadSnapshotHubIntegrationTest {
   }
 
   @Test
-  void environmentChangeRefreshesThreadSidecarWithoutChangingDurableHead() {
+  void environmentChangeRefreshesOnlyDependentThreads() {
+    UUID envA = UUID.fromString("00000000-0000-0000-0000-000000000020");
+    UUID envB = UUID.fromString("00000000-0000-0000-0000-000000000021");
+    UUID otherThread = UUID.fromString("00000000-0000-0000-0000-000000000010");
+    NotificationInvalidationHub realEnvSource = new NotificationInvalidationHub();
+    Map<UUID, Integer> counts = new HashMap<>();
     Queue<Runnable> tasks = new ArrayDeque<>();
-    AtomicInteger projection = new AtomicInteger();
-    List<Signal> received = new ArrayList<>();
+    List<Signal> receivedA = new ArrayList<>();
+    List<Signal> receivedB = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            new ThreadEnvironmentIndex(
+                realEnvSource, (id, s) -> id.equals(THREAD) ? Set.of(envA) : Set.of(envB)),
             tasks::add,
             (threadId, cursors) -> {
-              HarnessThreadSnapshotDTO snapshot = snapshot(HEAD);
-              ToolInvocationDTO tool = new ToolInvocationDTO();
-              tool.setEnvironmentWaitFreshnessAt(null);
-              tool.setWaitingForEnvironment(projection.incrementAndGet() > 1);
-              snapshot.setToolInvocations(List.of(tool));
-              return cursors.stream().map(ignored -> snapshot).toList();
+              counts.merge(threadId, 1, Integer::sum);
+              return cursors.stream().map(ignored -> snapshot(HEAD)).toList();
             },
             scheduler);
+    when(realtimeSource.subscribe(eq(otherThread), any(), any())).thenReturn(() -> {});
+    when(threadSnapshots.subscribe(eq(otherThread), any())).thenReturn(() -> {});
     hub = createHub(publisher, () -> 8);
-    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, BASE);
-    subscription.activate();
-    subscription.requestInitialSnapshot();
-    tasks.remove().run();
+    // publisher index subscribes directly to realEnvSource (not hub.environments mock)
+    Subscription subA = hub.subscribe(THREAD_KEY, receivedA::add, BASE);
+    Subscription subB =
+        hub.subscribe(new ResourceKey(ResourceKind.THREAD, otherThread), receivedB::add, null);
+    subA.activate();
+    subA.requestInitialSnapshot();
+    if (!tasks.isEmpty()) {
+      tasks.remove().run();
+    }
+    while (!tasks.isEmpty()) {
+      tasks.remove().run();
+    }
+    subB.activate();
+    subB.requestInitialSnapshot();
+    while (!tasks.isEmpty()) {
+      tasks.remove().run();
+    }
+    int initialA = receivedA.size(), initialB = receivedB.size();
+    assertEquals(1, initialA);
+    assertEquals(1, initialB);
 
-    environmentInvalidation
-        .get()
-        .accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
-    tasks.remove().run();
+    realEnvSource.onNotification(envB.toString());
+    while (!tasks.isEmpty()) {
+      tasks.remove().run();
+    }
+    assertEquals(1, counts.get(THREAD), "unrelated environment must not re-project A");
+    realEnvSource.onNotification(envA.toString());
+    while (!tasks.isEmpty()) {
+      tasks.remove().run();
+    }
+    assertEquals(2, counts.get(THREAD));
+    assertEquals(2, counts.get(otherThread));
 
-    assertEquals(2, received.size());
-    assertEquals(2, projection.get());
-    subscription.close();
+    realEnvSource.broadcastResync();
+    while (!tasks.isEmpty()) {
+      tasks.remove().run();
+    }
+    assertEquals(3, counts.get(THREAD));
+    assertEquals(3, counts.get(otherThread));
+    subA.close();
+    subB.close();
   }
 
   @Test
@@ -257,6 +306,7 @@ class ThreadSnapshotHubIntegrationTest {
     List<UUID> requested = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               requested.addAll(cursors);
@@ -282,6 +332,7 @@ class ThreadSnapshotHubIntegrationTest {
         realtimeSource,
         realtimeSubscriptions,
         environments,
+        new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
         capacity,
         publisher,
         ignored -> {},
@@ -308,5 +359,9 @@ class ThreadSnapshotHubIntegrationTest {
     snapshot.setEntries(List.of());
     snapshot.setToolInvocations(List.of());
     return snapshot;
+  }
+
+  static ThreadEnvironmentIndex index() {
+    return new ThreadEnvironmentIndex(new NotificationInvalidationHub(), (id, s) -> Set.of());
   }
 }

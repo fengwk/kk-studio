@@ -10,6 +10,8 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifications;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
@@ -18,6 +20,7 @@ import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSour
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
@@ -29,6 +32,8 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import javax.sql.DataSource;
 
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -106,13 +111,9 @@ public class ApplicationEventConfiguration {
       bus.subscribe(
           executionTree.channel(), executionTree.onNotification(), executionTree.onResync());
       bus.subscribe(interactions.channel(), interactions.onNotification(), interactions.onResync());
-      // 环境 id 不能定位执行根，所以环境变更需要全量对账待处理交互。
       bus.subscribe(
           EnvironmentChangeNotifications.CHANNEL,
-          payload -> {
-            environmentChangeNotifications.onNotification(payload);
-            interactions.onResync().run();
-          },
+          environmentChangeNotifications::onNotification,
           environmentChangeNotifications::broadcastResync);
       bus.subscribe(
           PluginConfigurationService.CHANGED_TOPIC,
@@ -139,6 +140,7 @@ public class ApplicationEventConfiguration {
       RealtimeEventSource realtimeSource,
       RealtimeSubscriptionService realtimeSubscriptions,
       EnvironmentChangeNotifications environmentChangeNotifications,
+      HarnessPlacementQuery placements,
       Supplier<ApplicationEventSettings> settingsProvider,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       HarnessThreadService threadService,
@@ -149,6 +151,7 @@ public class ApplicationEventConfiguration {
         realtimeSource,
         realtimeSubscriptions,
         environmentChangeNotifications,
+        new EnvironmentInteractionResolver(eventWorker, placements::interactionRootsForEnvironment),
         () -> settingsProvider.get().queueCapacity(),
         threadSnapshotPublisher,
         threadService::requireExistingThread,
@@ -170,10 +173,23 @@ public class ApplicationEventConfiguration {
 
   @Bean
   public ThreadSnapshotPublisher threadSnapshotPublisher(
+      EnvironmentChangeNotifications notifications,
+      SpaceRelations spaces,
+      HarnessThreadTreeActorQuery actors,
       HarnessThreadService threadService,
       @Qualifier("applicationEventTreeExecutor") Executor executor,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService scheduler) {
-    return new ThreadSnapshotPublisher(executor, threadService::getSnapshots, scheduler);
+    var index =
+        new ThreadEnvironmentIndex(
+            notifications,
+            (threadId, snapshot) -> {
+              var ids = new HashSet<>(actors.placementEnvironments(threadId));
+              spaces
+                  .placement(UUID.fromString(snapshot.getThread().getSessionId()))
+                  .ifPresent(binding -> ids.add(binding.environmentId()));
+              return ids;
+            });
+    return new ThreadSnapshotPublisher(index, executor, threadService::getSnapshots, scheduler);
   }
 
   /** 节点共享的出站查权与租约清理资源，不把 JDBC 转移到传输、保活或 LISTEN 线程。 */

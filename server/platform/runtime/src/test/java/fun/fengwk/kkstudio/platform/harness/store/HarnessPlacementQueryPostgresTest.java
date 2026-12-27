@@ -177,6 +177,11 @@ class HarnessPlacementQueryPostgresTest {
     work(rootA, envB, future, null);
     work(rootB, envA, future, null);
 
+    var roots = query.interactionRootsForEnvironment(envA);
+    assertEquals(2, roots.size());
+    assertTrue(roots.containsAll(List.of(rootA, rootB)));
+    assertEquals(List.of(rootA), query.interactionRootsForEnvironment(envB));
+    assertTrue(query.interactionRootsForEnvironment(environment(3)).isEmpty());
     var first = new EnvironmentWorkFreshness(rootA, envA, lease);
     var second = new EnvironmentWorkFreshness(rootA, envB, future);
     var other = new EnvironmentWorkFreshness(rootB, envA, future);

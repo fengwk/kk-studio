@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -99,6 +100,7 @@ class ApplicationEventHubTest {
             realtimeSource,
             realtimeSubscriptions,
             environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
@@ -416,6 +418,7 @@ class ApplicationEventHubTest {
             realtimeSource,
             realtimeSubscriptions,
             environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
@@ -441,7 +444,21 @@ class ApplicationEventHubTest {
 
   @Test
   void interactionsAndEnvironmentsFanOutAsGlobalHintResources() {
-    // 测试意图：交互与 Environment 是全局资源，单个上游事件向全部本地订阅者投递一次最小失效信号。
+    List<Signal> interactionSignals = new ArrayList<>();
+    List<Signal> environmentSignals = new ArrayList<>();
+    UUID related = UUID.randomUUID();
+    hub =
+        new ApplicationEventHub(
+            harnessChanges,
+            realtimeSource,
+            realtimeSubscriptions,
+            environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, id -> List.of(related)),
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            spaces,
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     AtomicReference<Consumer<NotificationInvalidationSource.Event>> interactionsConsumer =
         new AtomicReference<>();
     AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentsConsumer =
@@ -450,7 +467,7 @@ class ApplicationEventHubTest {
         .thenAnswer(
             inv -> {
               interactionsConsumer.set(inv.getArgument(1));
-              return subscribed(() -> {});
+              return (Runnable) () -> {};
             });
     when(environmentChangeSource.subscribe(any(), any()))
         .thenAnswer(
@@ -458,9 +475,22 @@ class ApplicationEventHubTest {
               environmentsConsumer.set(inv.getArgument(1));
               return (Runnable) () -> {};
             });
-
-    List<Signal> interactionSignals = new ArrayList<>();
-    List<Signal> environmentSignals = new ArrayList<>();
+    NotificationInvalidationHub realInteractions = new NotificationInvalidationHub();
+    NotificationInvalidationHub realEnvironments = new NotificationInvalidationHub();
+    when(harnessChanges.interactions()).thenReturn(realInteractions);
+    hub.close();
+    hub =
+        new ApplicationEventHub(
+            harnessChanges,
+            realtimeSource,
+            realtimeSubscriptions,
+            realEnvironments,
+            new EnvironmentInteractionResolver(Runnable::run, id -> List.of(related)),
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            spaces,
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     Subscription interactionsSub =
         hub.subscribe(
             new ResourceKey(ResourceKind.INTERACTIONS, null), interactionSignals::add, null);
@@ -471,15 +501,17 @@ class ApplicationEventHubTest {
     environmentsSub.activate();
 
     UUID rootThreadId = UUID.randomUUID();
-    interactionsConsumer
-        .get()
-        .accept(new NotificationInvalidationSource.Event.Changed(rootThreadId));
-    environmentsConsumer
-        .get()
-        .accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
-    environmentsConsumer.get().accept(new NotificationInvalidationSource.Event.Resync());
+    UUID env = UUID.randomUUID();
+    realInteractions.onNotification(rootThreadId.toString());
+    realEnvironments.onNotification(env.toString());
+    realEnvironments.broadcastResync();
 
-    assertEquals(List.of(new Signal.InteractionsChanged(rootThreadId)), interactionSignals);
+    assertEquals(
+        List.of(
+            new Signal.InteractionsChanged(rootThreadId),
+            new Signal.InteractionsChanged(related),
+            new Signal.Resync()),
+        interactionSignals);
     assertEquals(List.of(new Signal.EnvironmentChanged(), new Signal.Resync()), environmentSignals);
   }
 
@@ -493,6 +525,7 @@ class ApplicationEventHubTest {
             realtimeSource,
             realtimeSubscriptions,
             environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
@@ -562,6 +595,7 @@ class ApplicationEventHubTest {
     when(environmentChangeSource.subscribe(any(), any()))
         .thenReturn(environmentRelease::incrementAndGet);
     hub.subscribe(THREAD_KEY, sink(), null);
+    hub.subscribe(new ResourceKey(ResourceKind.ENVIRONMENTS, null), sink(), null);
 
     Logger logger = (Logger) LoggerFactory.getLogger(ApplicationEventHub.class);
     ListAppender<ILoggingEvent> logs = new ListAppender<>();

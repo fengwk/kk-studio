@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -43,6 +45,7 @@ class ThreadSnapshotPublisherTest {
     AtomicInteger deliveries = new AtomicInteger();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               requestedCursors.add(cursors);
@@ -76,6 +79,7 @@ class ThreadSnapshotPublisherTest {
     var executor = Executors.newSingleThreadExecutor();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             executor,
             (threadId, cursors) -> {
               synchronized (requestedCursors) {
@@ -125,6 +129,7 @@ class ThreadSnapshotPublisherTest {
     ThreadSnapshotPublisher.Handle[] handleRef = new ThreadSnapshotPublisher.Handle[1];
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               if (projections.incrementAndGet() == 1) {
@@ -156,6 +161,7 @@ class ThreadSnapshotPublisherTest {
     Queue<Runnable> tasks = new ArrayDeque<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               throw new IllegalStateException("sensitive-projection-detail");
@@ -191,6 +197,7 @@ class ThreadSnapshotPublisherTest {
     AtomicInteger failures = new AtomicInteger();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> cursors.stream().map(ignored -> snapshot(HEAD)).toList(),
             Executors.newSingleThreadScheduledExecutor());
@@ -238,6 +245,7 @@ class ThreadSnapshotPublisherTest {
     AtomicInteger deliveries = new AtomicInteger();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               requestedCursors.add(cursors);
@@ -274,6 +282,7 @@ class ThreadSnapshotPublisherTest {
     AtomicInteger currentDeliveries = new AtomicInteger();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             tasks::add,
             (threadId, cursors) -> {
               projections.incrementAndGet();
@@ -316,6 +325,7 @@ class ThreadSnapshotPublisherTest {
     scheduler.setRemoveOnCancelPolicy(true);
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             command -> {
               tasks.add(command);
               if (submissions.incrementAndGet() > 1) {
@@ -366,5 +376,9 @@ class ThreadSnapshotPublisherTest {
     snapshot.setEntries(List.of());
     snapshot.setToolInvocations(List.of());
     return snapshot;
+  }
+
+  static ThreadEnvironmentIndex index() {
+    return new ThreadEnvironmentIndex(new NotificationInvalidationHub(), (id, s) -> Set.of());
   }
 }

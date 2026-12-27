@@ -23,7 +23,7 @@ final class ApplicationEventResourceState {
   final Set<ApplicationEventLocalSubscription> subscribers = new HashSet<>();
   final List<Signal> early = new ArrayList<>();
   Runnable threadSnapshotInvalidationRelease;
-  Runnable threadEnvironmentInvalidationRelease;
+  Runnable interactionEnvironmentRelease;
   final Map<ApplicationEventLocalSubscription, ThreadSnapshotPublisher.Handle>
       threadSnapshotHandles = new HashMap<>();
   AutoCloseable realtimeHandle;

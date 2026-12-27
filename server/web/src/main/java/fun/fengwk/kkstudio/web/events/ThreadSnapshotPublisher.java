@@ -29,10 +29,14 @@ final class ThreadSnapshotPublisher {
   private final ScheduledExecutorService scheduler;
   private final Map<UUID, State> states = new LinkedHashMap<>();
 
+  private final ThreadEnvironmentIndex environments;
+
   ThreadSnapshotPublisher(
+      ThreadEnvironmentIndex environments,
       Executor executor,
       BiFunction<UUID, List<UUID>, List<HarnessThreadSnapshotDTO>> projector,
       ScheduledExecutorService scheduler) {
+    this.environments = Objects.requireNonNull(environments);
     this.executor = Objects.requireNonNull(executor, "executor");
     this.projector = Objects.requireNonNull(projector, "projector");
     this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
@@ -49,6 +53,7 @@ final class ThreadSnapshotPublisher {
   private final class State {
     private final UUID threadId;
     private final Map<Subscriber, Subscriber> subscribers = new LinkedHashMap<>();
+    private ThreadEnvironmentIndex.Watch watch;
     private boolean running;
     private boolean projecting;
     private boolean dirty;
@@ -104,6 +109,7 @@ final class ThreadSnapshotPublisher {
         List<BatchEntry> batch;
         List<UUID> cursors;
         long batchSequence;
+        ThreadEnvironmentIndex.Watch current;
         synchronized (states) {
           if (subscribers.isEmpty()) {
             running = false;
@@ -113,6 +119,7 @@ final class ThreadSnapshotPublisher {
           }
           dirty = false;
           projecting = true;
+          current = watch;
           batchSequence = requestSequence;
           batch =
               subscribers.keySet().stream()
@@ -128,14 +135,17 @@ final class ThreadSnapshotPublisher {
         List<HarnessThreadSnapshotDTO> snapshots;
         Map<UUID, HarnessThreadSnapshotDTO> snapshotsByCursor = new LinkedHashMap<>();
         try {
+          current.begin();
           snapshots = projector.apply(threadId, cursors);
           if (snapshots.size() != cursors.size()) {
             throw new IllegalStateException("snapshot projection count does not match cursors");
           }
+          current.update(threadId, snapshots);
           for (int i = 0; i < cursors.size(); i++) {
             snapshotsByCursor.put(cursors.get(i), snapshots.get(i));
           }
         } catch (RuntimeException failure) {
+          current.abort();
           log.warn(
               "thread snapshot projection failed; threadId={}; errorType={}",
               threadId,
@@ -325,6 +335,9 @@ final class ThreadSnapshotPublisher {
           return;
         }
         state = states.computeIfAbsent(threadId, State::new);
+        if (state.subscribers.isEmpty()) {
+          state.watch = environments.watch(state::request);
+        }
         active = true;
         state.subscribers.put(this, this);
       }
@@ -356,8 +369,11 @@ final class ThreadSnapshotPublisher {
           return;
         }
         state.subscribers.remove(this);
-        if (state.subscribers.isEmpty() && !state.running) {
-          state.cleanupIfUnused();
+        if (state.subscribers.isEmpty()) {
+          state.watch.close();
+          if (!state.running) {
+            state.cleanupIfUnused();
+          }
         }
       }
     }

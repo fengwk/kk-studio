@@ -175,6 +175,7 @@ final class ApplicationEventHub implements AutoCloseable {
   private final RealtimeSubscriptionService realtimeSubscriptions;
   private final Consumer<UUID> releaseRealtimeLease;
   private final NotificationInvalidationSource environmentChangeSource;
+  private final EnvironmentInteractionResolver interactionResolver;
   private final IntSupplier maxBufferedSignals;
   private final ThreadSnapshotPublisher threadSnapshotPublisher;
   private final Consumer<UUID> threadValidator;
@@ -200,6 +201,7 @@ final class ApplicationEventHub implements AutoCloseable {
       RealtimeEventSource realtimeSource,
       RealtimeSubscriptionService realtimeSubscriptions,
       NotificationInvalidationSource environmentChangeSource,
+      EnvironmentInteractionResolver interactionResolver,
       IntSupplier maxBufferedSignals,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<UUID> threadValidator,
@@ -213,6 +215,7 @@ final class ApplicationEventHub implements AutoCloseable {
         Objects.requireNonNull(realtimeSubscriptions, "realtimeSubscriptions");
     this.environmentChangeSource =
         Objects.requireNonNull(environmentChangeSource, "environmentChangeSource");
+    this.interactionResolver = Objects.requireNonNull(interactionResolver);
     this.maxBufferedSignals = Objects.requireNonNull(maxBufferedSignals, "maxBufferedSignals");
     this.threadSnapshotPublisher =
         Objects.requireNonNull(threadSnapshotPublisher, "threadSnapshotPublisher");
@@ -402,8 +405,6 @@ final class ApplicationEventHub implements AutoCloseable {
             harnessChanges
                 .threadSnapshots()
                 .subscribe(state.key.id(), ignored -> requestThreadSnapshots(state));
-        state.threadEnvironmentInvalidationRelease =
-            environmentChangeSource.subscribe(null, ignored -> requestThreadSnapshots(state));
         state.realtimeHandle =
             realtimeSource.subscribe(
                 state.key.id(),
@@ -444,6 +445,10 @@ final class ApplicationEventHub implements AutoCloseable {
             harnessChanges
                 .interactions()
                 .subscribe(null, event -> fanout(state, interactionSignal(event)));
+        // Subscribe environment listener before work queries can run.
+        state.interactionEnvironmentRelease =
+            environmentChangeSource.subscribe(
+                null, event -> interactionResolver.resolve(event, signal -> fanout(state, signal)));
       }
       case ENVIRONMENTS -> state.invalidationRelease =
           environmentChangeSource.subscribe(null, event -> fanoutInvalidation(state, event));
@@ -626,7 +631,7 @@ final class ApplicationEventHub implements AutoCloseable {
 
   private static void closeUpstreams(ApplicationEventResourceState state) {
     closeQuietly(state.key, state.threadSnapshotInvalidationRelease);
-    closeQuietly(state.key, state.threadEnvironmentInvalidationRelease);
+    closeQuietly(state.key, state.interactionEnvironmentRelease);
     for (ThreadSnapshotPublisher.Handle handle : state.threadSnapshotHandles.values()) {
       closeQuietly(state.key, handle);
     }

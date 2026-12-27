@@ -139,6 +139,21 @@ public class HarnessPlacementQuery {
         .list();
   }
 
+  /** Same READY scope as interaction freshness, including leased and future work. */
+  public List<UUID> interactionRootsForEnvironment(UUID environmentId) {
+    return jdbc.sql(
+            """
+        select distinct t.root_thread_id
+        from durable_work w
+        join harness_tool_invocation i on w.target_kind = 'TOOL' and w.target_id = i.id
+        join harness_thread t on t.id = i.thread_id
+        where i.status = 'READY' and w.required_environment_id = :environment
+        """)
+        .param("environment", environmentId)
+        .query(UUID.class)
+        .list();
+  }
+
   public record EnvironmentWorkFreshness(
       UUID rootId, UUID environmentId, @Nullable Instant workChangeAt) {}
 

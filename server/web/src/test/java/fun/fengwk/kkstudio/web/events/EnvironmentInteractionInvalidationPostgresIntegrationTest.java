@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
-/** 真实 PostgreSQL 通知回归：环境 id 只能驱动环境 changed 与交互 resync，执行根才驱动交互 changed。 */
+/** 真实 PostgreSQL 通知回归：环境 changed 与重连 resync 分离，执行根才驱动交互 changed，环境 id 绝不作为交互 root。 */
 class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Autowired private ApplicationEventHub hub;
@@ -45,7 +45,9 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
 
       UUID environmentId = UUID.randomUUID();
       UUID rootThreadId = UUID.randomUUID();
+      UUID unrelatedRoot = UUID.randomUUID();
       assertNotEquals(rootThreadId, environmentId);
+      assertNotEquals(unrelatedRoot, rootThreadId);
       UUID ownerId = WebAccountTestFixture.adminUserId(jdbc);
       jdbc.update(
           "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?,"
@@ -56,15 +58,16 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
           "notification-routing",
           "test-token-" + environmentId);
       long initialInteractionResyncs = countResyncs(interactionSignals);
+      // Valid environment with no matching READY work emits no interaction signal; use
+      // EnvironmentChanged + fence.
       notifyUntil(
           () ->
-              countResyncs(interactionSignals) > initialInteractionResyncs
-                  && environmentSignals.stream()
-                      .anyMatch(signal -> signal instanceof Signal.EnvironmentChanged),
+              environmentSignals.stream()
+                  .anyMatch(signal -> signal instanceof Signal.EnvironmentChanged),
           EnvironmentChangeNotifications.CHANNEL,
           environmentId.toString());
 
-      // 同一 LISTEN 连接的后续根通知也是投递围栏，避免只在环境回调的中途检查负断言。
+      // 同一 LISTEN 连接的后续根通知也是投递围栏（前面已断言无 Resync，故围栏成立），避免只在环境回调的中途检查负断言。
       notifyUntil(
           () ->
               interactionSignals.stream()
@@ -81,7 +84,10 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
                       signal instanceof Signal.InteractionsChanged changed
                           && !rootThreadId.equals(changed.rootThreadId())),
           "an environment id must never be delivered as an interaction root");
-      assertTrue(countResyncs(interactionSignals) > initialInteractionResyncs);
+      assertEquals(
+          0,
+          countResyncs(interactionSignals) - initialInteractionResyncs,
+          "valid environment ID resolves matching roots without a global interaction resync");
 
       long interactionResyncsBefore = countResyncs(interactionSignals);
       long environmentResyncsBefore = countResyncs(environmentSignals);

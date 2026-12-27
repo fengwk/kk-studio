@@ -5,6 +5,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -72,6 +73,19 @@ public class HarnessThreadTreeActorQuery {
         .list()
         .forEach(entry -> agentIds.put(entry.getKey(), entry.getValue()));
     return Map.copyOf(agentIds);
+  }
+
+  /** Frozen placement may differ from the current session binding. */
+  public Collection<UUID> placementEnvironments(UUID threadId) {
+    return jdbc.sql(
+            CURRENT_IDENTITY_CTE
+                + """
+        select (facts #>> '{placement,environmentId}')::uuid from identity
+        where facts #>> '{agent,driverId}'='local' and facts #>> '{placement,environmentId}' is not null
+        """)
+        .param("ids", List.of(threadId))
+        .query(UUID.class)
+        .list();
   }
 
   /** One bulk query resolves frozen local execution placement without matching Agent names. */

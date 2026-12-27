@@ -60,6 +60,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
@@ -82,6 +83,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
@@ -171,6 +173,7 @@ class ClientWebSocketHandlerTest {
             realtimeSource,
             realtimeSubscriptions,
             environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
@@ -179,6 +182,11 @@ class ClientWebSocketHandlerTest {
     browserUseRegistry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     nowNanos = new AtomicLong(1_000_000_000L);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
+  }
+
+  private static ThreadEnvironmentIndex index() {
+    return new ThreadEnvironmentIndex(
+        new NotificationInvalidationHub(), (id, snapshot) -> Set.of());
   }
 
   private static Runnable subscribed(AutoCloseable handle) {
@@ -1099,6 +1107,7 @@ class ClientWebSocketHandlerTest {
             realtimeSource,
             realtimeSubscriptions,
             environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {
@@ -1335,6 +1344,7 @@ class ClientWebSocketHandlerTest {
     List<List<UUID>> cursorsSeen = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             Runnable::run,
             (threadId, cursors) -> {
               cursorsSeen.add(cursors);
@@ -1360,6 +1370,7 @@ class ClientWebSocketHandlerTest {
             realtimeSource,
             realtimeSubscriptions,
             environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
             () -> DEFAULT_SENDER_CAPACITY,
             publisher,
             ignored -> {},
@@ -1408,6 +1419,7 @@ class ClientWebSocketHandlerTest {
     AtomicReference<HarnessThreadSnapshotDTO> current = new AtomicReference<>(oversizedSnapshot);
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             Runnable::run,
             (threadId, cursors) -> cursors.stream().map(cursor -> current.get()).toList(),
             snapshotScheduler);
@@ -1464,6 +1476,7 @@ class ClientWebSocketHandlerTest {
     AtomicBoolean delta = new AtomicBoolean();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             Runnable::run,
             (threadId, cursors) ->
                 cursors.stream()
@@ -1825,6 +1838,7 @@ class ClientWebSocketHandlerTest {
     snapshotScheduler = Executors.newSingleThreadScheduledExecutor();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
+            index(),
             executor,
             (threadId, cursors) ->
                 cursors.stream()
@@ -1938,6 +1952,7 @@ class ClientWebSocketHandlerTest {
         realtimeSource,
         realtimeSubscriptions,
         environmentChangeSource,
+        new EnvironmentInteractionResolver(Runnable::run, ignored -> List.of()),
         () -> DEFAULT_SENDER_CAPACITY,
         publisher,
         ignored -> {},
