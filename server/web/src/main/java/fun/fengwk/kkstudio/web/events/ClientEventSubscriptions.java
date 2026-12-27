@@ -257,7 +257,11 @@ final class ClientEventSubscriptions {
     try {
       treeExecutor.execute(hint);
     } catch (RejectedExecutionException rejected) {
-      deliverSignal(subscription, new Signal.Resync());
+      deliverSignal(
+          subscription,
+          signal instanceof Signal.ThreadTreeRefreshRequested
+              ? new Signal.ThreadTreeSnapshotFailed()
+              : new Signal.Resync());
     }
   }
 

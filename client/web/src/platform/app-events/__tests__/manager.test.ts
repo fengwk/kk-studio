@@ -292,7 +292,7 @@ describe('ApplicationEventManager', () => {
   it('applies an execution-tree delta and requests one baseline for an unprovable gap', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()
-    const listener = { onEvent: vi.fn() }
+    const listener = { onEvent: vi.fn(), onError: vi.fn() }
     const base = 'a'.repeat(64)
     const next = 'b'.repeat(64)
     const node = {
@@ -316,6 +316,15 @@ describe('ApplicationEventManager', () => {
     socket.emitServer({ type: 'resync', resource: TREE_A })
     expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: TREE_A }, { type: 'refresh', resource: TREE_A }])
     expect(listener.onEvent).toHaveBeenCalledTimes(2)
+    expect(listener.onError).not.toHaveBeenCalled()
+
+    socket.emitServer({ type: 'error', resource: TREE_A, code: 'TREE_SNAPSHOT_FAILED', message: 'busy' })
+    expect(listener.onError).toHaveBeenCalledWith('TREE_SNAPSHOT_FAILED', 'busy')
+    expect(socket.sentMessages()).toHaveLength(2)
+    socket.emitServer({ type: 'resync', resource: TREE_A })
+    socket.emitServer({ type: 'resync', resource: TREE_A })
+    expect(socket.sentMessages()).toHaveLength(3)
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'refresh', resource: TREE_A })
   })
 
   it('refcounts the same listener on one resource: first release keeps the wire subscription', () => {

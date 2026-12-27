@@ -1013,6 +1013,53 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
+  void rejectedTreeHintRequestsResyncButRejectedRefreshReportsFailureAndAllowsRetry()
+      throws Exception {
+    var rejecting = new AtomicBoolean(true);
+    rebuildHandler(
+        DEFAULT_SENDER_CAPACITY,
+        TEST_MAX_BYTES,
+        task -> {
+          if (rejecting.get()) {
+            throw new RejectedExecutionException("saturated");
+          }
+          task.run();
+        });
+    var executionTree = mock(NotificationInvalidationSource.class);
+    var change = new AtomicReference<Consumer<NotificationInvalidationSource.Event>>();
+    when(harnessChanges.executionTree()).thenReturn(executionTree);
+    when(executionTree.subscribe(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              change.set(invocation.getArgument(1));
+              return subscribed(() -> {});
+            });
+    connection = openEvents();
+    String frame =
+        "{\"type\":\"%s\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}}";
+    handleMessage(textMessage(frame.formatted("subscribe")));
+    recorder.complete(0);
+    recorder.complete(1);
+
+    change.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    var mapper = JsonMapper.builder().build();
+    assertEquals("resync", mapper.readTree(recorder.sent.get(2)).path("type").asText());
+    recorder.complete(2);
+    handleMessage(textMessage(frame.formatted("refresh")));
+    var failure = mapper.readTree(recorder.sent.get(3));
+    assertEquals("error", failure.path("type").asText());
+    assertEquals("TREE_SNAPSHOT_FAILED", failure.path("code").asText());
+    assertEquals(
+        mapper.readTree(frame.formatted("refresh")).path("resource"), failure.path("resource"));
+    recorder.complete(3);
+
+    rejecting.set(false);
+    handleMessage(textMessage(frame.formatted("refresh")));
+    assertEquals("snapshot", mapper.readTree(recorder.sent.get(4)).path("name").asText());
+    verify(treeThreadService, times(2)).getTree(any(StudioPrincipal.class), eq(THREAD));
+  }
+
+  @Test
   void threadTreeBaselineFailureIsReportedWithoutResync() throws Exception {
     NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);

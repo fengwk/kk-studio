@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessThreadTreeNodeDTO } from '@/shared/api/generated/contracts'
@@ -218,7 +218,7 @@ describe('execution tree transport contract', () => {
     expect(transport).not.toHaveBeenCalled()
   })
 
-  it('falls back to refresh after a delta cursor gap', async () => {
+  it('lets the user retry a rejected gap refresh and resumes deltas on the new baseline', async () => {
     const { client, sockets } = renderActiveTree()
     const socket = sockets.openLatest()
     await waitFor(() => expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource }]))
@@ -228,7 +228,23 @@ describe('execution tree transport contract', () => {
       data: { fromCursor: CURSOR_1, nodes: initial, removedThreadIds: [] },
     }))
     await waitFor(() => expect(socket.sentMessages().at(-1)).toEqual({ type: 'refresh', resource }))
+    act(() => socket.emitServer({ type: 'error', resource, code: 'TREE_SNAPSHOT_FAILED', message: 'busy' }))
+    const alert = await screen.findByRole('alert')
+    expect(socket.sentMessages()).toHaveLength(2)
     expect(client.getQueryData(['threads', 'tree', CHILD])).toEqual(initial)
+    fireEvent.click(within(alert).getByRole('button'))
+    expect(socket.sentMessages()).toHaveLength(3)
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'refresh', resource })
+    snapshot(socket, initial, CURSOR_3)
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByTestId('tree-state')).toHaveTextContent('ready:1')
+    const updated = { ...node(CHILD, ROOT), status: 'IDLE' } as const
+    act(() => socket.emitServer({
+      type: 'event', resource, name: 'delta', cursor: '4'.repeat(64),
+      data: { fromCursor: CURSOR_3, nodes: [updated], removedThreadIds: [] },
+    }))
+    await waitFor(() => expect(screen.getByTestId('tree-state')).toHaveTextContent('ready:0'))
+    expect(socket.sentMessages()).toHaveLength(3)
     expect(transport).not.toHaveBeenCalled()
   })
 
