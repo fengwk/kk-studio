@@ -447,7 +447,7 @@ func (x *Invoke) GetExecution() *ExecutionIdentity {
 type ExecutionIdentity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ExecutionId   string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	TurnId        string                 `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	ControlId     string                 `protobuf:"bytes,2,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	Cwd           string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -490,9 +490,9 @@ func (x *ExecutionIdentity) GetExecutionId() string {
 	return ""
 }
 
-func (x *ExecutionIdentity) GetTurnId() string {
+func (x *ExecutionIdentity) GetControlId() string {
 	if x != nil {
-		return x.TurnId
+		return x.ControlId
 	}
 	return ""
 }
@@ -2125,7 +2125,7 @@ type EnvOperationKey struct {
 	Kind              EnvOperationKey_Kind   `protobuf:"varint,1,opt,name=kind,proto3,enum=kkstudio.environment.control.EnvOperationKey_Kind" json:"kind,omitempty"`
 	OperationId       string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	SourceExecutionId string                 `protobuf:"bytes,3,opt,name=source_execution_id,json=sourceExecutionId,proto3" json:"source_execution_id,omitempty"`
-	TurnId            string                 `protobuf:"bytes,4,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	ControlId         string                 `protobuf:"bytes,4,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2181,9 +2181,9 @@ func (x *EnvOperationKey) GetSourceExecutionId() string {
 	return ""
 }
 
-func (x *EnvOperationKey) GetTurnId() string {
+func (x *EnvOperationKey) GetControlId() string {
 	if x != nil {
-		return x.TurnId
+		return x.ControlId
 	}
 	return ""
 }
@@ -2350,10 +2350,11 @@ const file_host_proto_rawDesc = "" +
 	"\x0f_timeout_millisB\x10\n" +
 	"\x0e_expected_fileB\x13\n" +
 	"\x11_max_output_bytesB\x13\n" +
-	"\x11_image_input_tier\"a\n" +
+	"\x11_image_input_tier\"g\n" +
 	"\x11ExecutionIdentity\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x17\n" +
-	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x10\n" +
+	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x1d\n" +
+	"\n" +
+	"control_id\x18\x02 \x01(\tR\tcontrolId\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\"\xe7\x01\n" +
 	"\rExecutionCall\x12M\n" +
 	"\texecution\x18\x01 \x01(\v2/.kkstudio.environment.control.ExecutionIdentityR\texecution\x12\x1c\n" +
@@ -2495,12 +2496,13 @@ const file_host_proto_rawDesc = "" +
 	"\n" +
 	"operations\x18\x02 \x03(\v2-.kkstudio.environment.control.EnvOperationKeyR\n" +
 	"operations\x120\n" +
-	"\x14settle_operation_ids\x18\x03 \x03(\tR\x12settleOperationIds\"\xf7\x01\n" +
+	"\x14settle_operation_ids\x18\x03 \x03(\tR\x12settleOperationIds\"\xfd\x01\n" +
 	"\x0fEnvOperationKey\x12F\n" +
 	"\x04kind\x18\x01 \x01(\x0e22.kkstudio.environment.control.EnvOperationKey.KindR\x04kind\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12.\n" +
-	"\x13source_execution_id\x18\x03 \x01(\tR\x11sourceExecutionId\x12\x17\n" +
-	"\aturn_id\x18\x04 \x01(\tR\x06turnId\"0\n" +
+	"\x13source_execution_id\x18\x03 \x01(\tR\x11sourceExecutionId\x12\x1d\n" +
+	"\n" +
+	"control_id\x18\x04 \x01(\tR\tcontrolId\"0\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04EXEC\x10\x01\x12\b\n" +

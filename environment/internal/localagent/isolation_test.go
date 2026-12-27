@@ -357,7 +357,7 @@ func TestServiceLaunchAndProbePanicIsolation(t *testing.T) {
 	runID := uuid.New()
 	auth := &p.LocalLaunchAuthorization{
 		ExecutionId:      uuid.New(),
-		TurnId:           uuid.New(),
+		ControlId:        uuid.New(),
 		DaemonInstanceId: route.Instance,
 		RouteGeneration:  route.Generation,
 		IssuedAtMillis:   time.Now().UnixMilli(),

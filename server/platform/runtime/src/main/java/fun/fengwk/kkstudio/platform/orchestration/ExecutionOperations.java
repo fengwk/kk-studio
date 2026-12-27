@@ -92,7 +92,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
     UUID turnId;
     try {
       executionId = UUID.fromString(identity.getExecutionId());
-      turnId = UUID.fromString(identity.getTurnId());
+      turnId = UUID.fromString(identity.getControlId());
     } catch (IllegalArgumentException invalidIdentity) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }

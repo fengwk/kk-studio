@@ -26,7 +26,7 @@ func TestAdmitInvokeCarriesExecutionCWD(t *testing.T) {
 	envelope := &protocol.Envelope{Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{
 		CapabilityId: stringPtr("process.exec"), ArgumentsJson: stringPtr(`{"command":"true"}`),
 		TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720),
-		Execution: &protocol.ExecutionIdentity{ExecutionId: "execution", TurnId: "turn", Cwd: "/session/project"},
+		Execution: &protocol.ExecutionIdentity{ExecutionId: "execution", ControlId: "turn", Cwd: "/session/project"},
 	}}}
 	call, _, admitted, err := r.admitInvoke(testInvocationID, envelope)
 	if !admitted || err != nil {
@@ -55,7 +55,7 @@ func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 	resultCh := make(chan json.RawMessage, 1)
 	errorCh := make(chan error, 1)
 	go func() {
-		result, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: "/session/cwd"}, executionipc.Request{Operation: executionipc.EnvList})
+		result, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: "/session/cwd"}, executionipc.Request{Operation: executionipc.EnvList})
 		resultCh <- result
 		errorCh <- callErr
 	}()
@@ -74,7 +74,7 @@ func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if sent.MessageType != protocol.MessageType_EXECUTION_CALL || sent.GetExecutionCall().GetExecution().GetExecutionId() != "execution" || sent.GetExecutionCall().GetExecution().GetTurnId() != "turn" || sent.GetExecutionCall().GetExecution().GetCwd() != "/session/cwd" {
+	if sent.MessageType != protocol.MessageType_EXECUTION_CALL || sent.GetExecutionCall().GetExecution().GetExecutionId() != "execution" || sent.GetExecutionCall().GetExecution().GetControlId() != "turn" || sent.GetExecutionCall().GetExecution().GetCwd() != "/session/cwd" {
 		t.Fatalf("execution call = %v", sent)
 	}
 	if err := r.handleExecutionResult(active, &protocol.Envelope{
@@ -114,7 +114,7 @@ func TestForwardExecutionStopsOnDisconnect(t *testing.T) {
 	r.mu.Unlock()
 	done := make(chan error, 1)
 	go func() {
-		_, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: "/session/cwd"}, executionipc.Request{Operation: executionipc.EnvList})
+		_, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: "/session/cwd"}, executionipc.Request{Operation: executionipc.EnvList})
 		done <- callErr
 	}()
 	deadline := time.After(time.Second)

@@ -13,12 +13,12 @@ import (
 
 func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	registry := new(Registry)
-	firstIdentity := Identity{ExecutionID: "execution-one", TurnID: "turn-one", CWD: testCWD(t)}
+	firstIdentity := Identity{ExecutionID: "execution-one", ControlID: "turn-one", CWD: testCWD(t)}
 	firstHandle, _, err := registry.Issue(t.Context(), firstIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondIdentity := Identity{ExecutionID: "execution-two", TurnID: "turn-two", CWD: testCWD(t)}
+	secondIdentity := Identity{ExecutionID: "execution-two", ControlID: "turn-two", CWD: testCWD(t)}
 	secondHandle, revokeSecond, err := registry.Issue(t.Context(), secondIdentity)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
 
 func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T) {
 	registry := new(Registry)
-	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T)
 
 func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	registry := new(Registry)
-	handle, revoke, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	handle, revoke, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestGrantEndsWithItsContext(t *testing.T) {
 	registry := new(Registry)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	handle, _, err := registry.Issue(ctx, Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(ctx, Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func assertInactiveHandle(t *testing.T, addr, handle string) {
 // Only errors written for the user cross IPC, and an oversized result is refused rather than cut.
 func TestCallShowsOnlyDiagnostics(t *testing.T) {
 	registry := new(Registry)
-	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

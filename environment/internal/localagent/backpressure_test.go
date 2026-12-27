@@ -23,7 +23,7 @@ func TestOfflineBackpressureWaitsOnce(t *testing.T) {
 		}
 		defer func() { s.StopAdmission(); s.Wait() }()
 		id := uuid.New()
-		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 		s.records[id] = r
 		raw := json.RawMessage(`{"type":"text","text":"` + strings.Repeat("x", bodyBudget/2) + `"}`)
 		start := time.Now()
@@ -56,7 +56,7 @@ func TestSustainedFrames(t *testing.T) {
 			}
 			defer func() { s.StopAdmission(); s.Wait() }()
 			id, execution := uuid.New(), uuid.New()
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 			s.records[id] = r
 			sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
 			if err != nil {

@@ -270,7 +270,7 @@ class ExecutionOperationsTest {
         .setExecution(
             ExecutionIdentity.newBuilder()
                 .setExecutionId(EXECUTION.toString())
-                .setTurnId(turn.toString())
+                .setControlId(turn.toString())
                 .setCwd(CWD))
         .setOperation(operation)
         .addAllArgs(List.of(args))

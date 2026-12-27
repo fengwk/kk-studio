@@ -780,7 +780,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   key ->
                       startOperationId.toString().equals(key.getOperationId())
                           && stopSeed.remoteId().toString().equals(key.getSourceExecutionId())
-                          && stopSeed.turnId().toString().equals(key.getTurnId())));
+                          && stopSeed.turnId().toString().equals(key.getControlId())));
       assertEquals(execReceipt.query().getRequestId(), execReceipt.result().getRequestId());
       assertEquals(
           startOperationId.toString(), execReceipt.receipt().getOperation().getOperationId());
@@ -1338,7 +1338,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   key ->
                       operationId.equals(key.getOperationId())
                           && seed.remoteId().toString().equals(key.getSourceExecutionId())
-                          && seed.turnId().toString().equals(key.getTurnId())));
+                          && seed.turnId().toString().equals(key.getControlId())));
       assertEquals(copyReceipt.query().getRequestId(), copyReceipt.result().getRequestId());
       assertEquals(operationId, copyReceipt.receipt().getOperation().getOperationId());
       assertEquals(EnvOperationKey.Kind.COPY, copyReceipt.receipt().getOperation().getKind());

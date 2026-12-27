@@ -39,7 +39,7 @@ class DaemonConnectionSessionReceiptsTest {
           .setKind(EnvOperationKey.Kind.COPY)
           .setOperationId(new UUID(0L, 3L).toString())
           .setSourceExecutionId(new UUID(0L, 4L).toString())
-          .setTurnId(new UUID(0L, 5L).toString())
+          .setControlId(new UUID(0L, 5L).toString())
           .build();
   private static final EnvOperationReceiptQuery QUERY =
       EnvOperationReceiptQuery.newBuilder().setRequestId(REQUEST_ID).addOperations(COPY).build();

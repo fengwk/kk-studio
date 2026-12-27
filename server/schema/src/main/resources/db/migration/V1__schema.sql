@@ -1145,7 +1145,7 @@ create table harness_env_operation_exit (
     execution_id                uuid            not null,
     kind                        varchar(8)      not null,
     source_execution_id         uuid            not null,
-    turn_id                     uuid            not null,
+    control_id                     uuid            not null,
     copy_from_environment_id    uuid,
     receipt_environment_id      uuid            not null,
     receipt_daemon_instance_id  uuid            not null,
@@ -1199,7 +1199,7 @@ comment on table harness_env_operation_exit is '跨环境操作的冻结身份�
 comment on column harness_env_operation_exit.execution_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
 comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
 comment on column harness_env_operation_exit.source_execution_id is '发起操作的原受管执行 UUID，不从父退出事实推断';
-comment on column harness_env_operation_exit.turn_id is '无外键：回合身份无独立数据表；发起时冻结的回合 UUID';
+comment on column harness_env_operation_exit.control_id is '无外键：源执行的控制目标 UUID，跨回合保持不变，不是历史条目 ID';
 comment on column harness_env_operation_exit.copy_from_environment_id is 'COPY 的文件来源 Environment；EXEC 为空';
 comment on column harness_env_operation_exit.receipt_environment_id is '实际执行命令或发布文件的证据宿主 Environment';
 comment on column harness_env_operation_exit.receipt_daemon_instance_id is '无外键：Daemon 实例不存储于 PostgreSQL；受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写';

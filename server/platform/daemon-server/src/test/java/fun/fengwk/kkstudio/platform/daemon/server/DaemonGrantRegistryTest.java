@@ -644,7 +644,7 @@ class DaemonGrantRegistryTest {
             .setCopy(
                 FileCopyGrant.newBuilder()
                     .setExecutionId(UUID.randomUUID().toString())
-                    .setTurnId(UUID.randomUUID().toString())
+                    .setControlId(UUID.randomUUID().toString())
                     .setReadPath(readPath)
                     .setWritePath(writePath))
             .build()

@@ -165,7 +165,7 @@ final class DaemonProtoMapping {
       invoke.setExecution(
           ExecutionIdentity.newBuilder()
               .setExecutionId(execution.executionId().toString())
-              .setTurnId(execution.turnId().toString())
+              .setControlId(execution.turnId().toString())
               .setCwd(execution.cwd())
               .build());
     }

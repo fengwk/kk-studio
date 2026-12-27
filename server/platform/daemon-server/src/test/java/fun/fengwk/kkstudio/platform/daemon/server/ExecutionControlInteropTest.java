@@ -111,7 +111,7 @@ class ExecutionControlInteropTest {
               assertEquals(ENVIRONMENT_ID, source);
               assertEquals(
                   execution.executionId().toString(), call.getExecution().getExecutionId());
-              assertEquals(execution.turnId().toString(), call.getExecution().getTurnId());
+              assertEquals(execution.turnId().toString(), call.getExecution().getControlId());
               assertEquals(execution.cwd(), call.getExecution().getCwd());
               if ("plugin.call".equals(call.getOperation())) {
                 assertEquals(List.of("fixture.media"), call.getArgsList());

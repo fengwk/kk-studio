@@ -102,8 +102,8 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	lspRequests := make(chan executionipc.Request, 1)
 	forwarder := new(executionForwarder)
 	ipc, err := executionipc.Listen(registry, func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if identity.ExecutionID != "523e4567-e89b-42d3-a456-426614174000" || identity.TurnID != "66666666-6666-4666-8666-666666666666" {
-			t.Errorf("IPC identity does not preserve authorization: execution=%s turn=%s", identity.ExecutionID, identity.TurnID)
+		if identity.ExecutionID != "523e4567-e89b-42d3-a456-426614174000" || identity.ControlID != "66666666-6666-4666-8666-666666666666" {
+			t.Errorf("IPC identity does not preserve authorization: execution=%s turn=%s", identity.ExecutionID, identity.ControlID)
 		}
 		if request.Operation == executionipc.LSPGotoDefinition {
 			lspRequests <- request
@@ -201,9 +201,9 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	executionID := "523e4567-e89b-42d3-a456-426614174000"
 	instanceID := "623e4567-e89b-42d3-a456-426614174000"
 	generation := "723e4567-e89b-42d3-a456-426614174000"
-	turnID := "823e4567-e89b-42d3-a456-426614174000"
-	authorization := &protocol.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
-	start := &protocol.LocalTurnControl{RunId: turnID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
+	controlID := "823e4567-e89b-42d3-a456-426614174000"
+	authorization := &protocol.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
+	start := &protocol.LocalTurnControl{RunId: controlID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
 		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture"}, Authorization: authorization,
 	}}}
 	started := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, start, true)
@@ -218,7 +218,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		t.Fatal("MCP call did not reach the local server")
 	}
 	active := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
-		RunId: turnID, RequestId: "attach-during-mcp-call",
+		RunId: controlID, RequestId: "attach-during-mcp-call",
 		Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
 	}, false)
 	if active.ErrorCode != "" || active.State != protocol.LocalTurnState_LOCAL_TURN_RUNNING {
@@ -266,7 +266,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	}
 	waitForLocalCwd(t, ctx, func() bool {
 		return localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
-			RunId: turnID, RequestId: "attach-after-completion",
+			RunId: controlID, RequestId: "attach-after-completion",
 			Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
 		}, false).State == protocol.LocalTurnState_LOCAL_TURN_EXITED
 	})

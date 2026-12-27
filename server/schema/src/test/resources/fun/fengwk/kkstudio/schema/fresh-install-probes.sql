@@ -757,7 +757,7 @@ insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,in
     values(pg_temp.uid(113),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(40),'UNCONFIRMED',now());
 insert into harness_env_operation_exit(execution_id,kind,source_execution_id,
-    turn_id,copy_from_environment_id,receipt_environment_id,receipt_daemon_instance_id,probe_until,next_probe_at)
+    control_id,copy_from_environment_id,receipt_environment_id,receipt_daemon_instance_id,probe_until,next_probe_at)
     values(pg_temp.uid(112),'EXEC',pg_temp.uid(110),pg_temp.uid(82),
         null,pg_temp.uid(41),pg_temp.uid(114),now()+interval '1 hour',now()),
           (pg_temp.uid(113),'COPY',pg_temp.uid(110),pg_temp.uid(82),

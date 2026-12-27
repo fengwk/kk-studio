@@ -10,7 +10,7 @@ func validateOperationKeys(requestID string, keys []*EnvOperationKey, settleIDs 
 	seen := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
 		if key == nil || key.Kind != EnvOperationKey_EXEC && key.Kind != EnvOperationKey_COPY ||
-			!canonicalUUID.MatchString(key.OperationId) || !canonicalUUID.MatchString(key.SourceExecutionId) || !canonicalUUID.MatchString(key.TurnId) {
+			!canonicalUUID.MatchString(key.OperationId) || !canonicalUUID.MatchString(key.SourceExecutionId) || !canonicalUUID.MatchString(key.ControlId) {
 			return invalid("invalid env operation key")
 		}
 		if _, duplicate := seen[key.OperationId]; duplicate {

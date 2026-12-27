@@ -8,7 +8,7 @@ option java_outer_classname = "ExecProto";
 
 message ExecStreamGrant {
   string execution_id = 1;
-  string turn_id = 2;
+  string control_id = 2;
   string workdir = 3;
 }
 

@@ -136,7 +136,7 @@ func (*startTestHost) Inventory(context.Context, string, string, string) (*p.Loc
 	return &p.LocalInventoryResult{Kind: p.LocalInventoryResult_OK, Partial: true, Items: []*p.LocalInventoryItem{{Name: "review", Description: "Review code"}}}, nil
 }
 
-func TestInventoryWithoutTurnID(t *testing.T) {
+func TestInventoryWithoutControlID(t *testing.T) {
 	service := startTestService(t, &startTestHost{}, 1)
 	request := &p.LocalTurnControl{RequestId: "inventory-request", Action: &p.LocalTurnControl_Inventory{Inventory: &p.LocalInventoryQuery{Runtime: "claude", Cwd: t.TempDir(), Kind: "skills"}}}
 	result := service.Control(t.Context(), Route{Instance: "instance", Generation: "generation"}, request, false)

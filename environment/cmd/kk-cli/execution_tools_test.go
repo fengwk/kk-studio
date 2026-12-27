@@ -64,7 +64,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	}, nil, nil, manager, nil, storage)
 
 	registry := &executionipc.Registry{}
-	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: workspace}
+	identity := executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: workspace}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.SetAuthority(bus.Status)
 	handler := executionTools(nil, nil, nil, manager, nil, nil)
 	registry := &executionipc.Registry{}
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestExecutionToolsReportsPluginDownloadFailureAsIssue(t *testing.T) {
 	}, nil, networks, nil, nil, storage)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := handler(ctx, executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})
+	result, err := handler(ctx, executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})
 	if err != nil || string(result) != `{"issue":"the tool finished, but its result could not be saved; the call was not retried"}` {
 		t.Fatalf("download failure result = %s, %v", result, err)
 	}

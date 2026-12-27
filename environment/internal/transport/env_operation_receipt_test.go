@@ -17,7 +17,7 @@ func TestExecReceiptObserveAndSettle(t *testing.T) {
 			target := NewExecTarget(nil)
 			execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
 			key := execKey{execution, turn, operation}
-			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, TurnId: turn, OperationId: operation}
+			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 			got := receiptForOperation(target, nil, query, settle).GetExec()
 			if settle {
 				if got.GetState() != protocol.ExecOutcome_NOT_STARTED {
@@ -40,7 +40,7 @@ func TestExecReceiptObserveAndSettle(t *testing.T) {
 
 // Checks that an instance without an exec target only observes absent exec, and settles it as NOT_STARTED.
 func TestExecReceiptWithoutExecTarget(t *testing.T) {
-	query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), TurnId: uuid.New(), OperationId: uuid.New()}
+	query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: uuid.New(), OperationId: uuid.New()}
 	if got := receiptForOperation(nil, nil, query, false).GetExec().GetState(); got != protocol.ExecOutcome_UNKNOWN {
 		t.Fatalf("observed exec without target = %s; want UNKNOWN", got)
 	}
@@ -59,14 +59,14 @@ func TestExecReceiptPreservesEvidence(t *testing.T) {
 			if admitted, _ := target.reserve(key, time.Now()); !admitted || !target.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}) {
 				t.Fatal("failed to create completed reference")
 			}
-			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, TurnId: turn, OperationId: operation}
+			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 
 			expired := NewExecTarget(nil)
 			expired.receipts[key] = execReceipt{retainUntil: time.Now().Add(-time.Second), result: &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}}
 			if got := receiptForOperation(expired, nil, query, settle).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("expired receipt = %s; want UNKNOWN", got.GetState())
 			}
-			otherScope := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), TurnId: turn, OperationId: operation}
+			otherScope := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: turn, OperationId: operation}
 			if got := receiptForOperation(target, nil, otherScope, settle).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("same reference under another scope = %s; want UNKNOWN", got.GetState())
 			}
@@ -97,11 +97,11 @@ func TestExecReceiptPreservesEvidence(t *testing.T) {
 				history.rememberReferenceLocked(string(rune(i + 1)))
 			}
 			history.mu.Unlock()
-			missing := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), TurnId: uuid.New(), OperationId: uuid.New()}
+			missing := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: uuid.New(), OperationId: uuid.New()}
 			if got := receiptForOperation(history, nil, missing, true).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN || !history.historyIncomplete {
 				t.Fatalf("overflow receipt = %s, incomplete=%t; want UNKNOWN and incomplete history", got.GetState(), history.historyIncomplete)
 			}
-			if got := receiptForOperation(history, nil, &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), TurnId: uuid.New(), OperationId: uuid.New()}, true).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
+			if got := receiptForOperation(history, nil, &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: uuid.New(), OperationId: uuid.New()}, true).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("subsequent receipt with incomplete history = %s; want UNKNOWN", got.GetState())
 			}
 		})
@@ -117,7 +117,7 @@ func TestExecReceiptBeforeHandler(t *testing.T) {
 			if !exec.markAdmitted(key) {
 				t.Fatal("failed to record admission")
 			}
-			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: key.executionID, TurnId: key.turnID, OperationId: key.operationID}
+			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: key.executionID, ControlId: key.controlID, OperationId: key.operationID}
 			if got := receiptForOperation(exec, nil, query, settle).GetExec().GetState(); got != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("pre-handler receipt = %s; want UNKNOWN", got)
 			}
@@ -138,7 +138,7 @@ func TestCopyReceiptObserveAndSettleAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
-				query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, TurnId: turn, OperationId: operation}
+				query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 				got := receiptForOperation(nil, manager, query, settle).GetCopy()
 				want := protocol.EnvOperationReceipt_UNKNOWN
 				if settle {
@@ -183,7 +183,7 @@ func TestCopyReceiptPreservesKnownStates(t *testing.T) {
 						manager.FinishCopy(execution, turn, operation, state)
 					}
 				}
-				query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, TurnId: turn, OperationId: operation}
+				query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 				got := receiptForOperation(nil, manager, query, settle).GetCopy()
 				want := protocol.EnvOperationReceipt_CopyOutcome(protocol.EnvOperationReceipt_CopyOutcome_value[state])
 				if got != want {
@@ -206,7 +206,7 @@ func TestCopyReceiptBeforeHandler(t *testing.T) {
 			if !manager.MarkCopyAdmitted(execution, turn, operation) {
 				t.Fatal("failed to record pre-handler admission")
 			}
-			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, TurnId: turn, OperationId: operation}
+			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 			if got := receiptForOperation(nil, manager, query, settle).GetCopy(); got != protocol.EnvOperationReceipt_UNKNOWN {
 				t.Fatalf("pre-handler receipt = %s; want UNKNOWN", got)
 			}
@@ -229,7 +229,7 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	copyOperation, execOperation := uuid.New(), uuid.New()
 	copyKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: copyOperation}
 	execGrantKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: execOperation}
-	scope, err := proto.Marshal(&protocol.ExecStreamGrant{ExecutionId: execution, TurnId: turn})
+	scope, err := proto.Marshal(&protocol.ExecStreamGrant{ExecutionId: execution, ControlId: turn})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +240,8 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copyQuery := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, TurnId: turn, OperationId: copyOperation}
-	execQuery := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, TurnId: turn, OperationId: execOperation}
+	copyQuery := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, ControlId: turn, OperationId: copyOperation}
+	execQuery := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, ControlId: turn, OperationId: execOperation}
 	if got := receiptForOperation(exec, manager, copyQuery, true).GetCopy(); got != protocol.EnvOperationReceipt_NOT_STARTED {
 		t.Fatalf("settled copy receipt = %s; want NOT_STARTED", got)
 	}
