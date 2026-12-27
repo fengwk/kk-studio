@@ -504,33 +504,6 @@ func (w *searchOutputWriter) Finish(call runtime.CapabilityCall, outcome search.
 	return result
 }
 
-func (p Provider) formatSearchResult(call runtime.CapabilityCall, cwd string, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) runtime.CapabilityResult {
-	writer := newSearchOutputWriter(p.Temp, cwd, call.InvocationID)
-	defer writer.Close()
-	for _, record := range outcome.Results {
-		if err := writer.WriteRecord(record); err != nil {
-			return searchCapabilityError(call.InvocationID, err)
-		}
-	}
-	return writer.Finish(call, outcome, limit, emptyText, limitUnit)
-}
-
-// searchResultText renders records and notices into one string for small unit-test assertions.
-func searchResultText(call runtime.CapabilityCall, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) string {
-	var out strings.Builder
-	for i, record := range outcome.Results {
-		if i > 0 {
-			out.WriteByte('\n')
-		}
-		out.WriteString(record)
-	}
-	_ = writeSearchNotices(call, outcome, limit, emptyText, limitUnit, out.Len() > 0, func(chunk string) error {
-		out.WriteString(chunk)
-		return nil
-	})
-	return out.String()
-}
-
 // writeSearchNotices streams the notices that describe a search outcome directly to emit without
 // joining all search records in memory first.
 func writeSearchNotices(call runtime.CapabilityCall, outcome search.SearchOutcome, limit int, emptyText, limitUnit string, hasContent bool, emit func(string) error) error {
@@ -546,7 +519,6 @@ func writeSearchNotices(call runtime.CapabilityCall, outcome search.SearchOutcom
 		hasContent = true
 		return emit(notice)
 	}
-	resultCount := max(len(outcome.Results), outcome.ResultCount)
 	skippedCount := max(len(outcome.Skipped), outcome.SkippedCount)
 	tooLargeCount := max(len(outcome.TooLarge), outcome.TooLargeCount)
 	rejectedCount := max(len(outcome.Rejected), outcome.RejectedCount)
@@ -576,7 +548,7 @@ func writeSearchNotices(call runtime.CapabilityCall, outcome search.SearchOutcom
 			return err
 		}
 	}
-	if resultCount == 0 && outcome.IgnoreSkippedCount > 0 {
+	if outcome.ResultCount == 0 && outcome.IgnoreSkippedCount > 0 {
 		if err := appendPart("\n", formatHintList("No matches. Not searched because of ignore rules: ", outcome.IgnoreSkipped, outcome.IgnoreSkippedCount)); err != nil {
 			return err
 		}

@@ -20,11 +20,10 @@ func TestNoFilesReadAfterLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var readPaths []string
-	reader := func(ctx context.Context, path string) ([]byte, func(), bool, error) {
+	outcome, err := collectGrep(context.Background(), root, "x", true, false, "", 1, func(path string) (func(), error) {
 		readPaths = append(readPaths, filepath.Base(path))
-		return readPooledContext(ctx, path)
-	}
-	outcome, err := grepContextWithReader(context.Background(), root, "x", true, false, "", 1, reader)
+		return func() {}, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,7 @@ func TestGrepExactLimitReportsLimitReached(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("x\nx\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContextWithReadLease(context.Background(), root, "x", true, false, "", 2, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), root, "x", true, false, "", 2, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +55,10 @@ func TestReadPooledReaderStopsAtDeadlineChunkBoundary(t *testing.T) {
 	ctx := &deadlineAfterFirstCheckContext{Context: context.Background()}
 	reader := &deadlineChunkReader{}
 	closeCalls := 0
-	data, release, timedOut, err := readPooledReader(ctx, reader, func() error {
+	data, release, timedOut, err := readPooledReaderLimit(ctx, reader, func() error {
 		closeCalls++
 		return nil
-	})
+	}, maxMultilineFileBytes+1)
 	defer release()
 	if err != nil || !timedOut || string(data) != "partial" || reader.reads != 1 || closeCalls != 1 {
 		t.Fatalf("data=%q timeout=%v reads=%d closes=%d err=%v", data, timedOut, reader.reads, closeCalls, err)
@@ -96,13 +95,13 @@ func TestFindContextReturnsPartialOnDeadlineAndCancellationError(t *testing.T) {
 	}
 	deadline, cancelDeadline := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer cancelDeadline()
-	outcome, err := FindContext(deadline, root, "", 0)
+	outcome, err := collectFind(deadline, root, "", 0)
 	if err != nil || !outcome.Incomplete || outcome.StopReason != "TIMED_OUT" || len(outcome.Results) != 0 {
 		t.Fatalf("outcome=%#v err=%v", outcome, err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := FindContext(cancelled, root, "", 0); !errors.Is(err, context.Canceled) {
+	if _, err := collectFind(cancelled, root, "", 0); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation error=%v", err)
 	}
 }
@@ -138,27 +137,40 @@ func TestFindCollectsUnreadablePathsAsSkipped(t *testing.T) {
 
 func TestSearchTimeoutPreservesCurrentFilePartialAndStopsScheduling(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("match line\nnext\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "b.txt"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var readPaths []string
-	reader := func(_ context.Context, path string) ([]byte, func(), bool, error) {
+	ctx := &deadlineFlagContext{Context: context.Background()}
+	var readPaths, results []string
+	outcome, err := GrepStreamWithReadLease(ctx, root, "match", true, false, "", 10, func(path string) (func(), error) {
 		readPaths = append(readPaths, filepath.Base(path))
-		return []byte("match line\n"), func() {}, true, nil
-	}
-	outcome, err := grepContextWithReader(ctx, root, "match", true, false, "", 10, reader)
+		return func() {}, nil
+	}, func(record string) error {
+		results = append(results, record)
+		ctx.expired = true
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(outcome.Results, []string{"a.txt:1:match line"}) || outcome.StopReason != "TIMED_OUT" || !outcome.Incomplete {
-		t.Fatalf("outcome=%#v", outcome)
+	if !reflect.DeepEqual(results, []string{"a.txt:1:match line"}) || outcome.ResultCount != 1 || outcome.StopReason != "TIMED_OUT" || !outcome.Incomplete {
+		t.Fatalf("results=%v outcome=%#v", results, outcome)
 	}
 	if !reflect.DeepEqual(readPaths, []string{"a.txt"}) {
 		t.Fatalf("read paths=%v", readPaths)
 	}
+}
+
+type deadlineFlagContext struct {
+	context.Context
+	expired bool
+}
+
+func (ctx *deadlineFlagContext) Err() error {
+	if ctx.expired {
+		return context.DeadlineExceeded
+	}
+	return nil
 }

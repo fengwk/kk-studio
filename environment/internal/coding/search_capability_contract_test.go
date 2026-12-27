@@ -114,8 +114,15 @@ func TestGrepIgnoreSources(t *testing.T) {
 func TestSearchNotSearchedCompleteText(t *testing.T) {
 	outcome := search.SearchOutcome{BinaryCount: 20, Skipped: []string{"locked/"}, TooLarge: []string{"big.txt"}, Rejected: []string{"unsupported.txt"}, RejectedCount: 1}
 	want := "Not searched:\nbinary: 20\nunreadable: 1 (locked/)\nsize limit: 1 (big.txt)\ndeclared encoding unavailable: 1 (unsupported.txt)"
-	if got := searchResultText(runtime.CapabilityCall{}, outcome, 100, "No matches found", "matches"); got != want {
-		t.Fatalf("got %q want %q", got, want)
+	var got strings.Builder
+	if err := writeSearchNotices(runtime.CapabilityCall{}, outcome, 100, "No matches found", "matches", false, func(chunk string) error {
+		got.WriteString(chunk)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got.String() != want {
+		t.Fatalf("got %q want %q", got.String(), want)
 	}
 }
 

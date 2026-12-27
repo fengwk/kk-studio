@@ -68,7 +68,10 @@ func TestIgnoreRulesAgainstGitOracle(t *testing.T) {
 	put(t, root, ".git/info/exclude", "excluded.local\n")
 	put(t, root, "excluded.local", "")
 
-	m := newIgnoreMatcherAt(root, root)
+	m, loadErr := newIgnoreMatcherAtChecked(root, root)
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
 	gitMatcher := ignorealt.New()
 	// Load candidate B in shallow-to-deep order; oracle tests match behavior, not loader behavior.
 	gitMatcher.AddPatterns("", []byte("*.tmp\n!keep.tmp\nignored/\n!ignored/keep.txt\n/anchored\n**/middle/**\n**/tail\n[ab].dat\n\\#hash\n\\!bang\nspace\\ \ntrail   \n"))
@@ -131,7 +134,7 @@ func TestSearchOrderingGlobAndParallelLimit(t *testing.T) {
 	for _, n := range []string{"a-c", "a/b", "a/bb", "a/x.go", "b/x.go", "x.java", "deep/x.java"} {
 		put(t, root, n, "func main() {}\n")
 	}
-	got, err := FindContext(context.Background(), root, "", 0)
+	got, err := collectFind(context.Background(), root, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +143,7 @@ func TestSearchOrderingGlobAndParallelLimit(t *testing.T) {
 		t.Fatalf("Find order = %v; want %v", got, want)
 	}
 	for pattern, expected := range map[string][]string{"*.java": {"deep/x.java", "x.java"}, "**/*.go": {"a/x.go", "b/x.go"}, "{*.java,*.go}": {"a/x.go", "b/x.go", "deep/x.java", "x.java"}, "[ab]-c": {"a-c"}, "!*.java": {"a/b", "a/bb", "a/x.go", "a-c", "b/x.go"}} {
-		got, err = FindContext(context.Background(), root, pattern, 0)
+		got, err = collectFind(context.Background(), root, pattern, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +168,7 @@ func TestSearchOrderingGlobAndParallelLimit(t *testing.T) {
 			}
 		}
 	}
-	if _, err = FindContext(context.Background(), root, "[", 0); err == nil {
+	if _, err = collectFind(context.Background(), root, "[", 0); err == nil {
 		t.Fatal("invalid glob accepted")
 	}
 	if rgErr == nil {
@@ -174,11 +177,11 @@ func TestSearchOrderingGlobAndParallelLimit(t *testing.T) {
 			t.Fatalf("rg invalid glob output=%q err=%v", out, e)
 		}
 	}
-	all, err := FindContext(context.Background(), root, "", 0)
+	all, err := collectFind(context.Background(), root, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := FindContext(context.Background(), root, "", 3)
+	first, err := collectFind(context.Background(), root, "", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +202,7 @@ func TestGrepMatchesRipgrep(t *testing.T) {
 		literal, ic bool
 	}{{"func main", true, false}, {"func \\w+", false, false}, {"func main", true, true}, {"^func main$", false, false}, {"^$", false, false}}
 	for _, tc := range cases {
-		got, err := GrepContextWithReadLease(context.Background(), root, tc.pattern, tc.literal, tc.ic, "", 100, unmanagedReadLease)
+		got, err := collectGrep(context.Background(), root, tc.pattern, tc.literal, tc.ic, "", 100, unmanagedReadLease)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,11 +238,11 @@ func TestGrepMatchesRipgrep(t *testing.T) {
 			t.Errorf("grep %q got %v; rg %v", tc.pattern, actual, expected)
 		}
 	}
-	all, err := GrepContextWithReadLease(context.Background(), root, "func", true, false, "", 0, unmanagedReadLease)
+	all, err := collectGrep(context.Background(), root, "func", true, false, "", 0, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := GrepContextWithReadLease(context.Background(), root, "func", true, false, "", 2, unmanagedReadLease)
+	first, err := collectGrep(context.Background(), root, "func", true, false, "", 2, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +264,7 @@ func TestRepositoryDiscoveryIgnoresGitCeilingDirectories(t *testing.T) {
 	searchRoot := filepath.Join(repo, "sub", "search")
 	put(t, repo, "sub/search/hidden.tmp", "")
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Join(repo, "sub"))
-	got, err := FindContext(context.Background(), searchRoot, "", 0)
+	got, err := collectFind(context.Background(), searchRoot, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,21 +296,21 @@ func TestIgnoreAncestorExplicitRootSymlinkAndNoGit(t *testing.T) {
 			t.Fatalf("git oracle %s = %v, %v; want ignored", rel, ignored, e)
 		}
 	}
-	got, err := FindContext(context.Background(), searchRoot, "", 0)
+	got, err := collectFind(context.Background(), searchRoot, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got.Results, []string{".gitignore", ".hidden"}) {
 		t.Fatalf("ancestor/info/hidden ignore result=%v", got)
 	}
-	got, err = FindContext(context.Background(), filepath.Join(searchRoot, "ignored"), "", 0)
+	got, err = collectFind(context.Background(), filepath.Join(searchRoot, "ignored"), "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got.Results, []string{"file.txt"}) {
 		t.Fatalf("explicit ignored root=%v", got)
 	}
-	got, err = FindContext(context.Background(), searchRoot, "**/ignored/**", 0)
+	got, err = collectFind(context.Background(), searchRoot, "**/ignored/**", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +318,7 @@ func TestIgnoreAncestorExplicitRootSymlinkAndNoGit(t *testing.T) {
 		t.Fatalf("glob re-included ignored paths: %v", got)
 	}
 	if err := os.Symlink(filepath.Join(searchRoot, ".hidden"), filepath.Join(searchRoot, "link")); err == nil {
-		got, err = FindContext(context.Background(), searchRoot, "", 0)
+		got, err = collectFind(context.Background(), searchRoot, "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,7 +333,7 @@ func TestIgnoreAncestorExplicitRootSymlinkAndNoGit(t *testing.T) {
 	put(t, noGit, ".ignore", "hidden.log\n")
 	put(t, noGit, "hidden.log", "")
 	put(t, noGit, "hidden.tmp", "")
-	got, err = FindContext(context.Background(), noGit, "", 0)
+	got, err = collectFind(context.Background(), noGit, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +363,7 @@ func TestIgnoreBoundariesAgainstGit(t *testing.T) {
 	}
 	assertFind := func(name, root string, expected []string) {
 		t.Helper()
-		got, err := FindContext(context.Background(), root, "", 0)
+		got, err := collectFind(context.Background(), root, "", 0)
 		if err != nil {
 			t.Fatalf("%s find: %v", name, err)
 		}
@@ -380,7 +383,7 @@ func TestIgnoreBoundariesAgainstGit(t *testing.T) {
 			t.Fatalf("Git oracle under ancestor ignore=%v", want)
 		}
 		assertFind("ancestor ignore", repo, want)
-		got, err := GrepContextWithReadLease(context.Background(), repo, "needle", true, false, "", 0, unmanagedReadLease)
+		got, err := collectGrep(context.Background(), repo, "needle", true, false, "", 0, unmanagedReadLease)
 		if err != nil || len(got.Results) != 2 {
 			t.Fatalf("grep with ancestor ignore=%v err=%v", got, err)
 		}
@@ -489,7 +492,7 @@ func TestLinkedWorktreeCommonExclude(t *testing.T) {
 	if err != nil || !want {
 		t.Fatalf("git oracle linked exclude = %v, %v", want, err)
 	}
-	got, err := FindContext(context.Background(), linked, "", 0)
+	got, err := collectFind(context.Background(), linked, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -105,7 +105,7 @@ func TestMultilineGrepAgainstNaiveRandomized(t *testing.T) {
 		if err := os.WriteFile(publicFile, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		out, err := GrepContextWithReadLease(context.Background(), publicFile, pat, false, false, "", limit, unmanagedReadLease)
+		out, err := collectGrep(context.Background(), publicFile, pat, false, false, "", limit, unmanagedReadLease)
 		if err != nil {
 			t.Fatalf("public grep: %v", err)
 		}

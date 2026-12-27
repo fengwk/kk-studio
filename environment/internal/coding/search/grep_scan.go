@@ -1,7 +1,6 @@
 package search
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -19,7 +18,6 @@ type grepScan struct {
 	ctx        context.Context
 	spec       patternSpec
 	acquire    func(string) (func(), error)
-	read       fileReader
 	root       string
 	directFile bool
 	limit      int
@@ -74,9 +72,6 @@ func (s *grepScan) scanFile(rel string) (bool, error) {
 		return s.stopAtContext(err)
 	}
 	path, display := s.fileAndDisplay(rel)
-	if s.read != nil {
-		return s.scanFileViaReader(path, display)
-	}
 	if s.spec.multiline {
 		return s.scanMultilineLease(path, display)
 	}
@@ -185,60 +180,6 @@ func (s *grepScan) fileReadError(display string, err error) (bool, error) {
 	}
 	s.addSkipped(display)
 	return false, nil
-}
-
-func (s *grepScan) scanFileViaReader(path, display string) (bool, error) {
-	if s.spec.multiline {
-		info, err := os.Stat(path)
-		if err != nil {
-			s.addSkipped(display)
-			return false, nil
-		}
-		if info.Size() > maxMultilineFileBytes {
-			s.addTooLarge(display)
-			return false, nil
-		}
-	}
-	data, release, readTimedOut, err := s.read(s.ctx, path)
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return true, err
-		}
-		s.addSkipped(display)
-		return false, nil
-	}
-	defer release()
-
-	if s.spec.multiline {
-		if len(data) > maxMultilineFileBytes {
-			s.addTooLarge(display)
-			return false, nil
-		}
-		// Keep context.Background() during in-memory scan so a reader that canceled ctx
-		// after returning bytes still finishes the returned buffer before finishFile reports Canceled.
-		return s.scanMultilineBuffer(path, display, data, readTimedOut, context.Background())
-	}
-
-	decoder, decodeErr := textcodec.NewReader(path, bytes.NewReader(data))
-	if decodeErr != nil {
-		return s.skipRejected(path, decodeErr)
-	}
-	remaining := 0
-	if s.limit > 0 {
-		remaining = s.limit - s.outcome.ResultCount
-		if remaining <= 0 {
-			return s.finishFile(readTimedOut, true)
-		}
-	}
-	streamRes, err := scanSingleLineStream(context.Background(), decoder, display, s.spec, remaining, s.emitCounted)
-	if err != nil {
-		return true, err
-	}
-	if streamRes.tooLarge {
-		s.addTooLarge(display)
-		return false, nil
-	}
-	return s.finishFile(readTimedOut || streamRes.timedOut, streamRes.limitReached)
 }
 
 func (s *grepScan) scanMultilineBuffer(path, display string, data []byte, readTimedOut bool, matchCtx context.Context) (bool, error) {

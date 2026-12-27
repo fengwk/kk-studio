@@ -49,7 +49,7 @@ func TestOpenGuardsRejectSymlinkSwaps(t *testing.T) {
 			t.Fatal(err)
 		}
 		swapped := false
-		out, err := GrepContextWithReadLease(t.Context(), root, pattern, false, false, "", 10, func(p string) (func(), error) {
+		out, err := collectGrep(t.Context(), root, pattern, false, false, "", 10, func(p string) (func(), error) {
 			if !swapped && filepath.Base(p) == targetName {
 				swapped = true
 				if err := os.Remove(target); err != nil {

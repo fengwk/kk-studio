@@ -26,8 +26,6 @@ func (m sessionMember) isLive() bool { return m.State != "Z" && m.State != "X" &
 
 // Darwin does not support Linux's child-subreaper behavior; orphaned children
 // are reparented to launchd rather than adopted by this process.
-func directChildren(ownerPID int, excludedPIDs []int) ([]sessionMember, error) { return nil, nil }
-
 func convergeAdoptedChildren(ctx context.Context, ownerPID int, grace time.Duration, excludedPIDs []int) error {
 	return nil
 }

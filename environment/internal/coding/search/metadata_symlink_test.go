@@ -46,7 +46,7 @@ func TestExcludeSymlinkFollowedAndGitignoreSymlinkIgnored(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	found, err := FindContext(t.Context(), root, "*", 10)
+	found, err := collectFind(t.Context(), root, "*", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestExcludeSymlinkFollowedAndGitignoreSymlinkIgnored(t *testing.T) {
 	if len(found.Results) != len(wantFound) || found.Results[0] != wantFound[0] || found.Results[1] != wantFound[1] {
 		t.Fatalf("find results=%q want %q", found.Results, wantFound)
 	}
-	grep, err := GrepContextWithReadLease(t.Context(), root, "needle", true, false, "*", 10, unmanagedReadLease)
+	grep, err := collectGrep(t.Context(), root, "needle", true, false, "*", 10, unmanagedReadLease)
 	if err != nil || len(grep.Results) != 2 {
 		t.Fatalf("grep results=%q err=%v", grep.Results, err)
 	}
@@ -93,7 +93,7 @@ func TestGitPointerAndCommonDirSymlinksFollowedLikeGit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	found, err := FindContext(t.Context(), root, "*.txt", 10)
+	found, err := collectFind(t.Context(), root, "*.txt", 10)
 	if err != nil || len(found.Results) != 1 || found.Results[0] != "keep.txt" {
 		t.Fatalf("pointer/commondir symlink rules not applied: %+v err=%v", found, err)
 	}

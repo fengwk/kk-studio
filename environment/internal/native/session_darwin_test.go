@@ -172,14 +172,6 @@ func TestDarwinDoesNotAdoptOrphans(t *testing.T) {
 		{name: "excluded children", excludedPIDs: []int{os.Getpid()}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			children, err := directChildren(os.Getpid(), testCase.excludedPIDs)
-			if err != nil {
-				t.Fatalf("directChildren() error = %v", err)
-			}
-			if len(children) != 0 {
-				t.Fatalf("directChildren() returned %d adopted children on Darwin", len(children))
-			}
-
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			if err := convergeAdoptedChildren(ctx, os.Getpid(), 0, testCase.excludedPIDs); err != nil {

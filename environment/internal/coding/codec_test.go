@@ -212,15 +212,21 @@ func TestGrepDecodesAndListsRejectedFiles(t *testing.T) {
 		t.Fatalf("direct=%#v", direct)
 	}
 	var rejectedErr *search.RejectedError
-	if _, err := search.GrepContextWithReadLease(context.Background(), rejected, "target", true, false, "", 10, (Provider{}).acquireReadPath); !errors.As(err, &rejectedErr) || rejectedErr.Path != rejected {
+	if _, err := search.GrepStreamWithReadLease(context.Background(), rejected, "target", true, false, "", 10, (Provider{}).acquireReadPath, nil); !errors.As(err, &rejectedErr) || rejectedErr.Path != rejected {
 		t.Fatalf("search err=%v", err)
 	}
 	paths := make([]string, 12)
 	for index := range paths {
 		paths[index] = fmt.Sprintf("/repo/%02d", index)
 	}
-	summary := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "rejected"}, t.TempDir(), search.SearchOutcome{Rejected: paths, RejectedCount: len(paths)}, 10, "No matches found", "matches")
-	if text := summary.Contents[0].Text; !strings.HasPrefix(text, "No matches found\n\nNot searched:\ndeclared encoding unavailable: 12 (/repo/00") || strings.Contains(text, "/repo/10") {
+	var summary strings.Builder
+	if err := writeSearchNotices(runtime.CapabilityCall{InvocationID: "rejected"}, search.SearchOutcome{Rejected: paths, RejectedCount: len(paths)}, 10, "No matches found", "matches", false, func(chunk string) error {
+		summary.WriteString(chunk)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if text := summary.String(); !strings.HasPrefix(text, "No matches found\n\nNot searched:\ndeclared encoding unavailable: 12 (/repo/00") || strings.Contains(text, "/repo/10") {
 		t.Fatalf("text=%q", text)
 	}
 }

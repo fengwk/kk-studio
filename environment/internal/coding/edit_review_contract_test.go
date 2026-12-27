@@ -312,7 +312,7 @@ func TestNumberedDiff50000LineChangesRemainMinimal(t *testing.T) {
 
 func assertEdgeDiff(t *testing.T, oldLines, newLines []string, count int) {
 	t.Helper()
-	diff, err := numberedDiff(strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n")
+	diff, err := numberedDiffWithBudget(strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestNumberedDiffLargeChangedRegionEmitsCompleteReplacements(t *testing.T) {
 		oldLines[i] = fmt.Sprintf("old_%d", i)
 		newLines[i] = fmt.Sprintf("new_%d", i)
 	}
-	diff, err := numberedDiff(strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n")
+	diff, err := numberedDiffWithBudget(strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,14 +356,14 @@ func TestNumberedDiffLargeChangedRegionEmitsCompleteReplacements(t *testing.T) {
 }
 
 func TestNumberedDiffPureAddAndDelete(t *testing.T) {
-	add, err := numberedDiff("header\n", "header\nline1\nline2\nline3\n")
+	add, err := numberedDiffWithBudget("header\n", "header\nline1\nline2\nline3\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if add != "  1|header\n+ 2|line1\n+ 3|line2\n+ 4|line3" {
 		t.Fatalf("add diff=%q", add)
 	}
-	remove, err := numberedDiff("line1\nline2\nline3\n", "")
+	remove, err := numberedDiffWithBudget("line1\nline2\nline3\n", "", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,14 +373,14 @@ func TestNumberedDiffPureAddAndDelete(t *testing.T) {
 }
 
 func TestNumberedDiffPureInsertionAndDeletion(t *testing.T) {
-	insert, err := numberedDiff("alpha\nomega\n", "alpha\ninserted1\ninserted2\nomega\n")
+	insert, err := numberedDiffWithBudget("alpha\nomega\n", "alpha\ninserted1\ninserted2\nomega\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(insert, "+ 2|inserted1") || !strings.Contains(insert, "+ 3|inserted2") || strings.Contains(insert, "-") {
 		t.Fatalf("insert diff=%q", insert)
 	}
-	remove, err := numberedDiff("alpha\ninserted1\ninserted2\nomega\n", "alpha\nomega\n")
+	remove, err := numberedDiffWithBudget("alpha\ninserted1\ninserted2\nomega\n", "alpha\nomega\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestNumberedDiffPureInsertionAndDeletion(t *testing.T) {
 }
 
 func TestNumberedDiffContextAtUnterminatedEOF(t *testing.T) {
-	diff, err := numberedDiff("line1\nline2", "LINE1\nline2")
+	diff, err := numberedDiffWithBudget("line1\nline2", "LINE1\nline2", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestNumberedDiffContextAtUnterminatedEOF(t *testing.T) {
 }
 
 func TestNumberedDiffRepeatedLinesAlignChangedLine(t *testing.T) {
-	diff, err := numberedDiff("dup\ndup\ndup\ndup\n", "dup\nchanged\ndup\ndup\n")
+	diff, err := numberedDiffWithBudget("dup\ndup\ndup\ndup\n", "dup\nchanged\ndup\ndup\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestNumberedDiffLeadingAndTrailingContextBoundaries(t *testing.T) {
 		{name: "trailing-five", content: "old\nc1\nc2\nc3\nc4\nc5\n", want: []string{" 2|c1", " 5|c4", "..."}, avoid: []string{" 6|c5"}, omitted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			diff, err := numberedDiff(tc.content, strings.Replace(tc.content, "old", "new", 1))
+			diff, err := numberedDiffWithBudget(tc.content, strings.Replace(tc.content, "old", "new", 1), maxReviewBytes)
 			if err != nil {
 				t.Fatal(err)
 			}

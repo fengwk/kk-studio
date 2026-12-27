@@ -153,7 +153,7 @@ func TestInvalidSearchRegexIsInputRejection(t *testing.T) {
 func TestExtendedRegexModeDiagnosticIsModelVisible(t *testing.T) {
 	root := t.TempDir()
 	pattern := "(?x)é"
-	_, diagnosticErr := search.GrepContextWithReadLease(context.Background(), root, pattern, false, false, "", 0, (Provider{}).acquireReadPath)
+	_, diagnosticErr := search.GrepStreamWithReadLease(context.Background(), root, pattern, false, false, "", 0, (Provider{}).acquireReadPath, nil)
 	if diagnosticErr == nil || !strings.HasPrefix(diagnosticErr.Error(), "invalid regex:") {
 		t.Fatalf("extended-mode search error=%v", diagnosticErr)
 	}
@@ -321,7 +321,9 @@ func TestFormatSearchSkippedPathSummary(t *testing.T) {
 		{"truncated", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, "Not searched:\nunreadable: 11 (a, b, c, d, e, f, g, h, i, j)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: tc.name}, cwd, search.SearchOutcome{Skipped: tc.skipped}, 10, "No matches found", "matches")
+			writer := newSearchOutputWriter(nil, cwd, tc.name)
+			result := writer.Finish(runtime.CapabilityCall{InvocationID: tc.name}, search.SearchOutcome{Skipped: tc.skipped}, 10, "No matches found", "matches")
+			writer.Close()
 			if result.Error || result.Contents[0].Text != tc.want {
 				t.Fatalf("result=%#v want text=%q", result, tc.want)
 			}
@@ -331,13 +333,21 @@ func TestFormatSearchSkippedPathSummary(t *testing.T) {
 
 func TestLargeSearchResultUsesManagedOutput(t *testing.T) {
 	provider := testProvider(t)
-	cwd := t.TempDir()
-	lines := make([]string, inlineOutputLines+1)
+	file := filepath.Join(t.TempDir(), "large.txt")
+	const matchCount = inlineOutputLines + 1
+	if err := os.WriteFile(file, []byte(strings.Repeat("match\n", matchCount)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolvedFile, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make([]string, matchCount)
 	for i := range lines {
-		lines[i] = "path.txt:1:match"
+		lines[i] = fmt.Sprintf("%s:%d:match", filepath.ToSlash(resolvedFile), i+1)
 	}
 	text := strings.Join(lines, "\n")
-	result := provider.formatSearchResult(runtime.CapabilityCall{InvocationID: "large"}, cwd, search.SearchOutcome{Results: lines}, 5000, "No matches found", "matches")
+	result := invokeCoding(t, provider, "fs.grep", map[string]any{"path": file, "pattern": "match", "literal": true, "limit": 5000}, nil)
 	if result.Error || !strings.Contains(result.Contents[0].Text, "[Full output:") {
 		t.Fatalf("result=%#v", result)
 	}
@@ -350,18 +360,19 @@ func TestLargeSearchResultUsesManagedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := details.TextOutput.Path
-	if full := readManagedText(t, provider, cwd, path); full != text {
+	if full := readManagedText(t, provider, filepath.Dir(resolvedFile), path); full != text {
 		t.Fatalf("managed bytes=%d want=%d", len(full), len(text))
 	}
 	for _, tc := range []struct {
-		id   string
-		args map[string]any
+		id       string
+		args     map[string]any
+		wantLine string
 	}{
-		{"fs.read", map[string]any{"path": path, "offset": 2001, "limit": 1}},
-		{"fs.grep", map[string]any{"path": path, "pattern": "match", "limit": 1}},
+		{"fs.read", map[string]any{"path": path, "offset": 2001, "limit": 1}, lines[2000]},
+		{"fs.grep", map[string]any{"path": path, "pattern": "match", "limit": 1}, lines[0]},
 	} {
 		result := invokeCoding(t, provider, tc.id, tc.args, nil)
-		if result.Error || !strings.Contains(result.Contents[0].Text, lines[0]) {
+		if result.Error || !strings.Contains(result.Contents[0].Text, tc.wantLine) {
 			t.Fatalf("%s could not read managed output: %#v", tc.id, result)
 		}
 	}
@@ -371,14 +382,19 @@ func TestLargeSearchResultUsesManagedOutput(t *testing.T) {
 func TestEmptySearchResultIgnoreHint(t *testing.T) {
 	cwd := t.TempDir()
 	outcome := search.SearchOutcome{IgnoreSkipped: []string{"/repo/.env"}, IgnoreSkippedCount: 1}
-	result := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "empty"}, cwd, outcome, 10, "No matches found", "matches")
+	emptyWriter := newSearchOutputWriter(nil, cwd, "empty")
+	result := emptyWriter.Finish(runtime.CapabilityCall{InvocationID: "empty"}, outcome, 10, "No matches found", "matches")
+	emptyWriter.Close()
 	want := "No matches found\n[No matches. Not searched because of ignore rules: /repo/.env]"
 	if result.Error || result.Contents[0].Text != want {
 		t.Fatalf("text=%q want=%q", result.Contents[0].Text, want)
 	}
 
-	outcome.Results = []string{"a.txt:1:match"}
-	result = Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "match"}, cwd, outcome, 10, "No matches found", "matches")
+	outcome.ResultCount = 1
+	matchWriter := newSearchOutputWriter(nil, cwd, "match")
+	_ = matchWriter.WriteRecord("a.txt:1:match")
+	result = matchWriter.Finish(runtime.CapabilityCall{InvocationID: "match"}, outcome, 10, "No matches found", "matches")
+	matchWriter.Close()
 	if result.Error || result.Contents[0].Text != "a.txt:1:match" {
 		t.Fatalf("non-empty result has ignore hint: %q", result.Contents[0].Text)
 	}

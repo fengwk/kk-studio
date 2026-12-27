@@ -30,7 +30,7 @@ func TestNumberedDiffNoNewlineMarker(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := numberedDiff(test.old, test.new)
+			got, err := numberedDiffWithBudget(test.old, test.new, maxReviewBytes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,7 +51,7 @@ func TestDiffEdgeContext(t *testing.T) {
 	}
 	newLines[0] = "first changed"
 	newLines[29] = "last changed"
-	got, err := numberedDiff(strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n")
+	got, err := numberedDiffWithBudget(strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n", maxReviewBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestNumberedDiffMultihunkContextBoundary(t *testing.T) {
 		wantOmitted bool
 	}{{8, false}, {9, true}} {
 		old, next := makeInput(tc.gap)
-		got, err := numberedDiff(old, next)
+		got, err := numberedDiffWithBudget(old, next, maxReviewBytes)
 		if err != nil {
 			t.Fatal(err)
 		}

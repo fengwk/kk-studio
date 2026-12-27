@@ -37,10 +37,6 @@ func readPooledContext(ctx context.Context, path string) ([]byte, func(), bool, 
 	return readPooledReaderLimit(ctx, f, f.Close, maxMultilineFileBytes+1)
 }
 
-func readPooledReader(ctx context.Context, reader io.Reader, closeReader func() error) ([]byte, func(), bool, error) {
-	return readPooledReaderLimit(ctx, reader, closeReader, maxMultilineFileBytes+1)
-}
-
 func readPooledReaderLimit(ctx context.Context, reader io.Reader, closeReader func() error, maxBytes int64) ([]byte, func(), bool, error) {
 	buf := (*fileBuffers.Get().(*[]byte))[:0]
 	released := false
@@ -629,18 +625,6 @@ func (c *lineCollector) formatAt(pos int) (string, bool) {
 	matchOffset := min(max(0, pos-start), len(line))
 	text := centeredExcerptBytes(line, matchOffset)
 	return fmt.Sprintf("%s:%d:%s", c.path, c.number, text), true
-}
-
-func centeredExcerpt(line string, matchStart int) string {
-	if len(line) <= excerptWindowRunes {
-		return line
-	}
-	offset := 0
-	for runes := 0; runes < matchStart && offset < len(line); runes++ {
-		_, size := utf8.DecodeRuneInString(line[offset:])
-		offset += size
-	}
-	return centeredExcerptWindow([]byte(line), offset, false, false)
 }
 
 func centeredExcerptBytes(line []byte, matchByteOffset int) string {

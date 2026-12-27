@@ -20,7 +20,7 @@ func TestSearchFIFOWithoutWriter(t *testing.T) {
 		if err := syscall.Mkfifo(path, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := GrepContextWithReadLease(t.Context(), path, "target", true, false, "", 10, nil); !errors.Is(err, ErrNotRegular) {
+		if _, err := collectGrep(t.Context(), path, "target", true, false, "", 10, nil); !errors.Is(err, ErrNotRegular) {
 			t.Fatalf("direct grep: %v", err)
 		}
 		if _, err := readBoundedFile(path, maxGitPointerFileBytes); !errors.Is(err, ErrNotRegular) {
@@ -31,15 +31,15 @@ func TestSearchFIFOWithoutWriter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "text"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	check := func(out SearchOutcome, err error) {
+	check := func(out collectedOutcome, err error) {
 		t.Helper()
 		if err != nil || out.ResultCount != 1 || out.SkippedCount != 2 || !slices.Equal(out.Skipped, pipes) {
 			t.Fatalf("outcome=%+v err=%v", out, err)
 		}
 	}
-	check(FindContext(t.Context(), root, "*", 10))
+	check(collectFind(t.Context(), root, "*", 10))
 	leases, releases := 0, 0
-	check(GrepContextWithReadLease(t.Context(), root, "target", true, false, "", 10, func(string) (func(), error) {
+	check(collectGrep(t.Context(), root, "target", true, false, "", 10, func(string) (func(), error) {
 		leases++
 		return func() { releases++ }, nil
 	}))
@@ -66,7 +66,7 @@ func TestExcludeSymlinkToFIFOIsNonblocking(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	start := time.Now()
-	out, err := FindContext(ctx, root, "*.txt", 10)
+	out, err := collectFind(ctx, root, "*.txt", 10)
 	if err != nil || time.Since(start) > time.Second || len(out.Results) != 1 || out.Results[0] != "visible.txt" {
 		t.Fatalf("exclude FIFO symlink blocked or failed: out=%+v err=%v elapsed=%v", out, err, time.Since(start))
 	}
@@ -95,7 +95,7 @@ func TestGrepFIFOSwapAfterDiscovery(t *testing.T) {
 				root = dir
 			}
 			releases := 0
-			out, err := GrepContextWithReadLease(ctx, root, tc.pattern, true, false, "", 10, func(string) (func(), error) {
+			out, err := collectGrep(ctx, root, tc.pattern, true, false, "", 10, func(string) (func(), error) {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}

@@ -568,15 +568,6 @@ func validGitDir(gitDir string) bool {
 	return true
 }
 
-// newIgnoreMatcherAt builds a directory-scoped matcher (retained for unit tests).
-func newIgnoreMatcherAt(baseRoot, directory string) *ignoreMatcher {
-	m, err := newIgnoreMatcherAtChecked(baseRoot, directory)
-	if err != nil {
-		return &ignoreMatcher{root: baseRoot, matcher: ignorealt.New()}
-	}
-	return m
-}
-
 // newIgnoreMatcherAtChecked builds an immutable directory-scoped matcher under bounded ignore-file
 // budgets and returns a budget error if any ignore rule file exceeds its size limit.
 func newIgnoreMatcherAtChecked(baseRoot, directory string) (*ignoreMatcher, error) {

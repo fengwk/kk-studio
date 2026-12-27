@@ -652,10 +652,6 @@ func unchangedFileError(err error) error {
 	return err
 }
 
-func numberedDiff(oldText, newText string) (string, error) {
-	return numberedDiffWithBudget(oldText, newText, 0)
-}
-
 // numberedDiffWithBudget computes a numbered unified diff and aborts early whenever the diff
 // mathematically or incrementally exceeds maxBytes (zero means unbounded).
 func numberedDiffWithBudget(oldText, newText string, maxBytes int) (string, error) {

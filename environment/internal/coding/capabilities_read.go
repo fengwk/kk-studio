@@ -212,12 +212,6 @@ func (h *maxStringHeap) Pop() any {
 	return item
 }
 
-// directoryPage collects the entries that fit in one response and reports the last entry shown.
-// An entry that overflows the bound on its own is an error, not a silently empty page.
-func directoryPage(names []string, offset, limit, prefixBytes int) ([]string, int, error) {
-	return directoryPageWithTotal(names, len(names), offset, limit, prefixBytes)
-}
-
 func directoryPageWithTotal(names []string, total, offset, limit, prefixBytes int) ([]string, int, error) {
 	start := offset - 1
 	end := min(len(names), start+limit)

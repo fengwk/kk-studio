@@ -25,7 +25,7 @@ func TestFindLimitDoesNotRetainUnboundedPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	outcome, err := FindContext(context.Background(), root, "*.txt", 1)
+	outcome, err := collectFind(context.Background(), root, "*.txt", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,13 +81,13 @@ func TestGrepDenseMatchesStopAtLimitWithoutFullFileAlloc(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Warm up pooled buffers before measuring.
-			if _, err := GrepContextWithReadLease(context.Background(), file, tc.pattern, tc.literal, false, "", 1, unmanagedReadLease); err != nil {
+			if _, err := collectGrep(context.Background(), file, tc.pattern, tc.literal, false, "", 1, unmanagedReadLease); err != nil {
 				t.Fatal(err)
 			}
 			runtime.GC()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			outcome, err := GrepContextWithReadLease(context.Background(), file, tc.pattern, tc.literal, false, "", 1, unmanagedReadLease)
+			outcome, err := collectGrep(context.Background(), file, tc.pattern, tc.literal, false, "", 1, unmanagedReadLease)
 			runtime.ReadMemStats(&after)
 			if err != nil {
 				t.Fatal(err)
@@ -111,7 +111,7 @@ func TestGrepSingleLineVsMultilineLimitCounting(t *testing.T) {
 	}
 
 	// Single-line limit counts matching lines (1 line for limit=1).
-	single, err := GrepContextWithReadLease(context.Background(), file, "x", true, false, "", 1, unmanagedReadLease)
+	single, err := collectGrep(context.Background(), file, "x", true, false, "", 1, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestGrepSingleLineVsMultilineLimitCounting(t *testing.T) {
 	}
 
 	// Multiline limit counts matches: one (?s).+ match covers all 4096 lines.
-	multi, err := GrepContextWithReadLease(context.Background(), file, "(?s).+", false, false, "", 1, unmanagedReadLease)
+	multi, err := collectGrep(context.Background(), file, "(?s).+", false, false, "", 1, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,13 +143,13 @@ func TestGrepLongLineExcerptAvoidsFullRuneSliceAllocation(t *testing.T) {
 	}
 
 	// Warm up before measuring.
-	if _, err := GrepContextWithReadLease(context.Background(), file, "NEEDLE", true, false, "", 1, unmanagedReadLease); err != nil {
+	if _, err := collectGrep(context.Background(), file, "NEEDLE", true, false, "", 1, unmanagedReadLease); err != nil {
 		t.Fatal(err)
 	}
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	outcome, err := GrepContextWithReadLease(context.Background(), file, "NEEDLE", true, false, "", 1, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), file, "NEEDLE", true, false, "", 1, unmanagedReadLease)
 	runtime.ReadMemStats(&after)
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestGrepLongLineChunkBoundaryAndNearEndExcerpts(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.line+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			outcome, err := GrepContextWithReadLease(context.Background(), path, tc.pattern, true, tc.ignoreCase, "", 1, unmanagedReadLease)
+			outcome, err := collectGrep(context.Background(), path, tc.pattern, true, tc.ignoreCase, "", 1, unmanagedReadLease)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +231,7 @@ func TestGrepRegexOversizedSingleLineReportedInTooLarge(t *testing.T) {
 	if err := os.WriteFile(path, bytes.Repeat([]byte("a"), maxRegexLineBytes+1024), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContextWithReadLease(context.Background(), root, "needle[0-9]+", false, false, "", 10, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), root, "needle[0-9]+", false, false, "", 10, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestGrepSpecialEncodingsStreaming(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	outcome, err := GrepContextWithReadLease(context.Background(), root, "目标", true, false, "", 10, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), root, "目标", true, false, "", 10, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestGrepBoundsRejectedAndTooLargePathSamples(t *testing.T) {
 		}
 		big.Close()
 	}
-	outcome, err := GrepContextWithReadLease(context.Background(), root, "target\nnext", true, false, "", 10, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), root, "target\nnext", true, false, "", 10, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestFindBoundsOversizedGitIgnoreAndGitMetadataReads(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, ".gitignore"), bytes.Repeat([]byte("# comment\n"), 220_000), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		outcome, err := FindContext(context.Background(), root, "*.txt", 10)
+		outcome, err := collectFind(context.Background(), root, "*.txt", 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +352,7 @@ func TestFindBoundsOversizedGitIgnoreAndGitMetadataReads(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("ok\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		outcome, err := FindContext(context.Background(), root, "*.txt", 10)
+		outcome, err := collectFind(context.Background(), root, "*.txt", 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -380,7 +380,7 @@ func TestSearchDiscoveryBudgetExhaustionReportsExplicitReason(t *testing.T) {
 	})
 
 	maxDiscoveryDirEntries = 25
-	outcome, err := FindContext(context.Background(), root, "*.txt", 100)
+	outcome, err := collectFind(context.Background(), root, "*.txt", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestSearchDiscoveryBudgetExhaustionReportsExplicitReason(t *testing.T) {
 
 	maxDiscoveryDirEntries = oldMaxDir
 	maxDiscoveryPendingBytes = 100
-	outcome, err = GrepContextWithReadLease(context.Background(), root, "needle", true, false, "*.txt", 100, unmanagedReadLease)
+	outcome, err = collectGrep(context.Background(), root, "needle", true, false, "*.txt", 100, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,14 +419,14 @@ func TestSearchConcurrentCallsRaceAndCancelSafety(t *testing.T) {
 		wg.Add(3)
 		go func() {
 			defer wg.Done()
-			out, err := FindContext(context.Background(), root, "*.txt", 10)
+			out, err := collectFind(context.Background(), root, "*.txt", 10)
 			if err != nil || len(out.Results) != 10 || !out.LimitReached || out.Results[0] != "dir-00/file-00.txt" {
 				errs <- fmt.Errorf("find unexpected: out=%#v err=%v", out, err)
 			}
 		}()
 		go func() {
 			defer wg.Done()
-			out, err := GrepContextWithReadLease(context.Background(), root, "needle", true, false, "*.txt", 10, unmanagedReadLease)
+			out, err := collectGrep(context.Background(), root, "needle", true, false, "*.txt", 10, unmanagedReadLease)
 			if err != nil || len(out.Results) != 10 || !out.LimitReached || out.Results[0] != "dir-00/file-00.txt:2:needle" {
 				errs <- fmt.Errorf("grep unexpected: out=%#v err=%v", out, err)
 			}
@@ -436,13 +436,13 @@ func TestSearchConcurrentCallsRaceAndCancelSafety(t *testing.T) {
 			if idx%2 == 0 {
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
-				if _, err := GrepContextWithReadLease(ctx, root, "needle", true, false, "", 10, unmanagedReadLease); !errors.Is(err, context.Canceled) {
+				if _, err := collectGrep(ctx, root, "needle", true, false, "", 10, unmanagedReadLease); !errors.Is(err, context.Canceled) {
 					errs <- fmt.Errorf("canceled grep err=%v", err)
 				}
 			} else {
 				ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
 				defer cancel()
-				out, err := FindContext(ctx, root, "*.txt", 10)
+				out, err := collectFind(ctx, root, "*.txt", 10)
 				if err != nil || !out.Incomplete || out.StopReason != "TIMED_OUT" {
 					errs <- fmt.Errorf("timed out find out=%#v err=%v", out, err)
 				}
@@ -465,7 +465,7 @@ func BenchmarkGrepDenseLimitOne(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		out, err := GrepContextWithReadLease(context.Background(), file, "x", true, false, "", 1, unmanagedReadLease)
+		out, err := collectGrep(context.Background(), file, "x", true, false, "", 1, unmanagedReadLease)
 		if err != nil || len(out.Results) != 1 {
 			b.Fatalf("out=%#v err=%v", out, err)
 		}
@@ -496,7 +496,7 @@ func BenchmarkFindLimitOne(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		out, err := FindContext(context.Background(), root, "*.txt", 1)
+		out, err := collectFind(context.Background(), root, "*.txt", 1)
 		if err != nil || len(out.Results) != 1 {
 			b.Fatalf("out=%#v err=%v", out, err)
 		}

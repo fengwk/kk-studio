@@ -27,7 +27,7 @@ func TestGrepContextReportsRejectedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	outcome, err := GrepContextWithReadLease(context.Background(), root, "target", true, false, "", 10, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), root, "target", true, false, "", 10, unmanagedReadLease)
 	if err != nil {
 		t.Fatalf("GrepContext: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestGrepContextReportsRejectedDirectFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`<meta charset="utf-16le">x`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = GrepContextWithReadLease(context.Background(), path, "x", true, false, "", 10, unmanagedReadLease)
+	_, err = collectGrep(context.Background(), path, "x", true, false, "", 10, unmanagedReadLease)
 	var rejected *RejectedError
 	if !errors.As(err, &rejected) || rejected.Path != path {
 		t.Fatalf("err=%v", err)
@@ -78,7 +78,7 @@ func TestGrepLoneCRLineNumbersMatchRead(t *testing.T) {
 		"three": "cr.txt:3:three",
 		"four":  "cr.txt:4:four",
 	} {
-		outcome, err := GrepContextWithReadLease(context.Background(), root, pattern, true, false, "", 10, unmanagedReadLease)
+		outcome, err := collectGrep(context.Background(), root, pattern, true, false, "", 10, unmanagedReadLease)
 		if err != nil {
 			t.Fatalf("%s: %v", pattern, err)
 		}
@@ -86,7 +86,7 @@ func TestGrepLoneCRLineNumbersMatchRead(t *testing.T) {
 			t.Fatalf("%s: results=%q want %q", pattern, outcome.Results, want)
 		}
 	}
-	outcome, err := GrepContextWithReadLease(context.Background(), root, "one\rtwo\nthree", true, false, "", 10, unmanagedReadLease)
+	outcome, err := collectGrep(context.Background(), root, "one\rtwo\nthree", true, false, "", 10, unmanagedReadLease)
 	if err != nil {
 		t.Fatalf("multiline: %v", err)
 	}

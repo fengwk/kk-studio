@@ -104,7 +104,7 @@ func TestDirectoryPagination(t *testing.T) {
 	}
 }
 
-// Verifies directoryPage accumulates the byte length of all entries already included on the page,
+// Verifies directoryPageWithTotal accumulates the byte length of all entries already included on the page,
 // enforcing maxDirectoryResponseBytes (48 KiB) across the whole response while still rejecting a
 // single oversized first entry.
 func TestDirectoryPageEnforcesCumulativeByteBudget(t *testing.T) {
@@ -113,7 +113,7 @@ func TestDirectoryPageEnforcesCumulativeByteBudget(t *testing.T) {
 	for index := range 400 {
 		names = append(names, fmt.Sprintf("entry-%04d-%s", index, strings.Repeat("x", 180)))
 	}
-	page, actualEnd, err := directoryPage(names, 1, len(names), prefixBytes)
+	page, actualEnd, err := directoryPageWithTotal(names, len(names), 1, len(names), prefixBytes)
 	if err != nil {
 		t.Fatalf("directoryPage unexpected error: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestDirectoryPageEnforcesCumulativeByteBudget(t *testing.T) {
 	}
 
 	oversized := []string{strings.Repeat("y", maxDirectoryResponseBytes)}
-	if _, _, err := directoryPage(oversized, 1, 1, prefixBytes); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	if _, _, err := directoryPageWithTotal(oversized, 1, 1, 1, prefixBytes); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("oversized first entry error = %v, want byte limit rejection", err)
 	}
 }
