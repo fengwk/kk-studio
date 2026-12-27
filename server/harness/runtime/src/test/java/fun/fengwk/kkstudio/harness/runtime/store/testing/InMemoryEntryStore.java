@@ -19,11 +19,9 @@ import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -69,6 +67,25 @@ final class InMemoryEntryStore implements EntryStore {
       nextPath.add(entry);
       new EntryPath(nextPath);
     }
+    append(entry);
+  }
+
+  @Override
+  public void insertForkEntries(UUID rootEntryId, List<Entry> entries) {
+    tx.checkOpen();
+    List<Entry> candidate = new ArrayList<>(entries.size() + 1);
+    candidate.add(loadPath(rootEntryId).head());
+    candidate.addAll(entries);
+    EntryPath path = new EntryPath(candidate);
+    List<Entry> copied = path.entries().subList(1, path.entries().size());
+    for (Entry entry : copied) {
+      MillisecondTime.requireMillisecondPrecision(entry.createdAt());
+      InMemoryHarnessTransaction.requireAbsent(state.entries, entry.id(), "entry");
+    }
+    copied.forEach(this::append);
+  }
+
+  private void append(Entry entry) {
     state.entries.put(entry.id(), entry);
     state.entrySequences.put(entry.id(), ++state.nextEntrySequence);
   }
@@ -318,29 +335,18 @@ final class InMemoryEntryStore implements EntryStore {
   public int delete(UUID sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
-    int total = 0;
-    while (true) {
-      // 叶子优先：只删除本 Session 内未被任何（同 Session）Entry 引用为 parent 的 Entry，逐层剥到 ROOT。
-      Set<UUID> referencedParents = new HashSet<>();
-      for (Entry entry : state.entries.values()) {
-        if (entry.sessionId().equals(sessionId) && entry.parentEntryId() != null) {
-          referencedParents.add(entry.parentEntryId());
-        }
-      }
-      Set<UUID> deletable = new HashSet<>();
-      for (Entry entry : state.entries.values()) {
-        if (entry.sessionId().equals(sessionId) && !referencedParents.contains(entry.id())) {
-          deletable.add(entry.id());
-        }
-      }
-      if (deletable.isEmpty()) {
-        return total;
-      }
-      for (UUID entryId : deletable) {
-        state.entries.remove(entryId);
-        state.entrySequences.remove(entryId);
-        total++;
-      }
-    }
+    int before = state.entries.size();
+    state
+        .entries
+        .values()
+        .removeIf(
+            entry -> {
+              if (!entry.sessionId().equals(sessionId)) {
+                return false;
+              }
+              state.entrySequences.remove(entry.id());
+              return true;
+            });
+    return before - state.entries.size();
   }
 }

@@ -367,6 +367,16 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     }
   }
 
+  void batchUpdateJdbc(String sql, List<Object[]> rows) {
+    try {
+      jdbc.batchUpdate(sql, rows);
+    } catch (DataIntegrityViolationException error) {
+      throw remember(integrityViolation(error));
+    } catch (DataAccessException error) {
+      throw remember(error);
+    }
+  }
+
   public int updateJdbc(String sql, Object... arguments) {
     try {
       return jdbc.update(sql, arguments);

@@ -67,10 +67,10 @@ final class SessionForkCopy {
       newIds.put(source.id(), newId);
       Entry copied =
           new Entry(newId, newSessionId, parentId, remapPayload(tx, shared, newIds), now);
-      tx.entries().insert(copied);
       parentId = newId;
       copiedEntries.add(copied);
     }
+    tx.entries().insertForkEntries(newRootEntryId, copiedEntries);
     return List.copyOf(copiedEntries);
   }
 

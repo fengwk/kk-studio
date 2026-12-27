@@ -28,6 +28,8 @@ import java.util.function.Predicate;
 /** Entry 聚合的 PostgreSQL 实现。 */
 final class PostgresqlEntryStore implements EntryStore {
 
+  private static final int FORK_BATCH_SIZE = 256;
+
   private final PostgresqlHarnessTransaction tx;
 
   /**
@@ -282,6 +284,47 @@ final class PostgresqlEntryStore implements EntryStore {
       throw new IllegalArgumentException("entry " + entry.parentEntryId() + " does not exist");
     }
     tx.entryPathCache().put(entry.id(), candidatePath);
+  }
+
+  @Override
+  public void insertForkEntries(UUID rootEntryId, List<Entry> entries) {
+    tx.checkOpen();
+    List<Entry> candidate = new ArrayList<>(entries.size() + 1);
+    candidate.add(loadPath(rootEntryId).head());
+    candidate.addAll(entries);
+    EntryPath path = new EntryPath(candidate);
+    int turns = 0;
+    int tools = 0;
+    List<Object[]> batch = new ArrayList<>(FORK_BATCH_SIZE);
+    for (int i = 1; i < path.entries().size(); i++) {
+      Entry entry = path.entries().get(i);
+      EntryPathMetrics increment = EntryPathMetrics.increment(entry);
+      turns += increment.turnCount();
+      tools += increment.toolCallCount();
+      batch.add(
+          new Object[] {
+            entry.id(),
+            entry.sessionId(),
+            entry.parentEntryId(),
+            entry.payload().type().name(),
+            PostgresqlHarnessRows.ENTRY_PAYLOADS.encode(entry.payload()),
+            PostgresqlHarnessRows.timestamp(entry.createdAt()),
+            turns,
+            tools
+          });
+      if (batch.size() == FORK_BATCH_SIZE || i == path.entries().size() - 1) {
+        tx.batchUpdateJdbc(
+            """
+            insert into harness_entry (
+                id, session_id, parent_entry_id, kind, payload, created_at,
+                path_turn_count, path_tool_call_count
+            ) values (?, ?, ?, ?, cast(? as jsonb), ?, ?, ?)
+            """,
+            batch);
+        batch.clear();
+      }
+    }
+    tx.entryPathCache().put(path.head().id(), path);
   }
 
   @Override
@@ -602,33 +645,13 @@ final class PostgresqlEntryStore implements EntryStore {
         invocationId.toString());
   }
 
-  /** 删除指定 Session 下的全部 Entry 节点（叶子优先逐层删除），并同步驱逐事务内缓存。 */
+  /** 删除指定 Session 下的全部 Entry 节点，并同步驱逐事务内缓存。 */
   @Override
   public int delete(UUID sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));
-    int total = 0;
-    while (true) {
-      // 叶子优先：同一语句只删除父不在批内的行（parent FK 顺序天然成立），逐层剥到 ROOT。
-      int deleted =
-          tx.updateJdbc(
-              """
-              delete from harness_entry e
-              where e.session_id = ?
-                and not exists (
-                    select 1
-                    from harness_entry child
-                    where child.session_id = e.session_id
-                      and child.parent_entry_id = e.id
-                )
-              """,
-              sessionId);
-      total += deleted;
-      if (deleted == 0) {
-        return total;
-      }
-    }
+    return tx.updateJdbc("delete from harness_entry where session_id = ?", sessionId);
   }
 
   private static BranchSettings settingsOf(Entry entry) {

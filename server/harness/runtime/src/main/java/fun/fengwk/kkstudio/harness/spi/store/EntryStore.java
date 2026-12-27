@@ -21,6 +21,9 @@ public interface EntryStore {
   /** 追加一个不可变 Entry；非法序列抛 {@link IllegalArgumentException}。 */
   void insert(Entry entry);
 
+  /** 从已写入的 ROOT 追加 Fork 复制链（不含 ROOT）；写入前一次校验完整路径，空列表不写入。 */
+  void insertForkEntries(UUID rootEntryId, List<Entry> entries);
+
   /** 按 id 读取 Entry；不存在返回 {@link Optional#empty()}。 */
   Optional<Entry> find(UUID id);
 
@@ -75,6 +78,6 @@ public interface EntryStore {
   /** 按原 ToolInvocation id 反查已物化的 ToolResult MESSAGE Entry。 */
   Optional<Entry> findToolResultByInvocationId(UUID sessionId, UUID invocationId);
 
-  /** 删除 Session 全部 Entry 并返回行数；以叶子优先顺序删除。 */
+  /** 删除 Session 全部 Entry 并返回行数；调用方须先清理外部引用。 */
   int delete(UUID sessionId);
 }
