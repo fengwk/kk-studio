@@ -8,10 +8,7 @@ import path from 'node:path'
 // Cross-feature entry points currently allowed; `entry/*` allows the whole feature-owned slice.
 // New dependencies require review.
 const featureDependencies = {
-  settings: [
-    'extensions/PluginsTab',
-    'catalog/agent-capability-candidates',
-  ],
+  settings: ['catalog/agent-capability-candidates'],
   thread: ['account/account-context', 'catalog', 'environment/DaemonUpgradeButton', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField', 'chat-space/SidebarSection'],
   catalog: ['environment/environment-queries', 'environment/local-resources', 'account/account-context', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/useAgentSharingSkills'],
   environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/SidebarSection', 'chat-space/useSpaceWrite', 'chat-space/useAgentSharingSkills'],

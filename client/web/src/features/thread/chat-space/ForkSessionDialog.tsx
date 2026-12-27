@@ -4,7 +4,7 @@ import { normalizeThreadName } from '@/features/thread/thread-name'
 import { HostDirectoryField } from '@/features/chat-space/HostDirectoryField'
 import { chatSpaceEnvironmentsQuery } from '@/features/chat-space/queries'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
-import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
+import { apiErrorDetail, isDefiniteWriteFailure, request } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceForksRequest, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
@@ -15,6 +15,8 @@ import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { Select } from '@/shared/ui/controls/Select'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
+
+type ForkAttempt = { spaceId: string; body: ChatSpaceForksRequest; key: string }
 
 type GroupItem = ChatSpaceTreeDTO['groups'][number]
 
@@ -60,14 +62,14 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const [environmentId, setEnvironmentId] = useState(placement.environmentId)
   const [cwd, setCwd] = useState(placement.cwd)
   const [continueWithoutDraft, setContinueWithoutDraft] = useState(false)
-  const [frozen, setFrozen] = useState<{ body: ChatSpaceForksRequest; key: string }>()
+  const [frozen, setFrozen] = useState<ForkAttempt>()
   const normalizedTitle = normalizeThreadName(name)
   const tree = useQuery(chatSpaceTreeQuery(space.id))
   const sourceGroupId = useMemo(
     () => tree.data?.sessions.find(item => item.id === sourceSessionId)?.groupId ?? '',
     [sourceSessionId, tree.data?.sessions],
   )
-  const selectedGroupId = groupSelection ?? sourceGroupId
+  const selectedGroupId = frozen ? frozen.body.groupId ?? '' : groupSelection ?? sourceGroupId
   const groupOptions = useMemo(
     () => [{ value: '', label: t('chatSpace.scheduleRoot') }, ...formatFolderOptions(tree.data?.groups ?? [])],
     [t, tree.data?.groups],
@@ -77,15 +79,10 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const inheritedEnvironmentOffline = environmentId === placement.environmentId
     && environments.data?.some(item => item.id === placement.environmentId && item.status !== 'READY') === true
   const mutation = useMutation({
-    mutationFn: ({ body, key }: { body: ChatSpaceForksRequest; key: string }) => request(
-      'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId: space.id }, body }, { idempotencyKey: key },
+    mutationFn: ({ spaceId, body, key }: ForkAttempt) => request(
+      'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId }, body }, { idempotencyKey: key },
     ),
     retry: false,
-    onError: failure => {
-      if (failure instanceof ApiError && failure.status != null && failure.status >= 400 && failure.status < 500) {
-        setFrozen(undefined)
-      }
-    },
   })
   useEffect(() => { inputRef.current?.select() }, [])
 
@@ -94,13 +91,14 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       : null
   const absoluteCwd = /^(\/|[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(cwd.trim())
   const canCreate = normalizedTitle != null && (!hasUnsent || continueWithoutDraft)
-    && absoluteCwd && readyEnvironments.some(item => item.id === environmentId)
+    && !environments.isError && !environments.isPending && absoluteCwd && readyEnvironments.some(item => item.id === environmentId)
   const disabled = mutation.isPending || frozen != null
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (mutation.isPending) return
     const attempt = frozen ?? (canCreate && normalizedTitle ? {
+      spaceId: space.id,
       body: {
         sourceSessionId, sourceThreadId, turnEndEntryId, title: normalizedTitle,
         environmentId, cwd,
@@ -110,7 +108,12 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     } : undefined)
     if (!attempt) return
     setFrozen(attempt)
-    mutation.mutate(attempt, { onSuccess: ({ threadId }) => onCreated(threadId) })
+    mutation.mutate(attempt, {
+      onSuccess: ({ threadId }) => onCreated(threadId),
+      onError: failure => {
+        if (isDefiniteWriteFailure(failure, !!frozen)) setFrozen(undefined)
+      },
+    })
   }
 
   const environmentOptions = readyEnvironments.map(item => ({ value: item.id, label: item.name }))
@@ -153,7 +156,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       {error && <FieldError id={`${inputId}-error`} role="alert">{error}</FieldError>}
       <div className="turn-cut-actions">
         <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>{t('shared.cancel')}</Button>
-        <Button type="submit" disabled={!frozen && (!canCreate || environments.isPending || environments.isError)} loading={mutation.isPending}>
+        <Button type="submit" disabled={!frozen && !canCreate} loading={mutation.isPending}>
           {t(frozen ? 'chatSpace.retryCreation' : 'ai.runtime.branch.create')}
         </Button>
       </div>

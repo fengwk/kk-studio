@@ -1,9 +1,7 @@
 import { modelOverrideOfExecution } from '@/shared/api/contracts/ai-runtime'
 import type { BranchDraft } from '@/features/thread/thread-settings'
-import { copyBranchDraft } from '@/features/thread/thread-commands-request'
 import {
   hasMessageContent,
-  partsKey,
   partsToMessageContents,
   trimMessageParts,
   type ComposerPart,
@@ -12,16 +10,11 @@ import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/gen
 import type { HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { createUuid } from '@/shared/lib/uuid'
 
-/** Existing Thread message submission plus the local retry identity and recovery state. */
+/** The entire request identity: destination, immutable payload and idempotency key. */
 export interface CommandBatchPlan {
+  threadId: string
   turnRequest: HarnessThreadTurnRequest
   idempotencyKey: string
-  identity: string
-  targetDraft: BranchDraft
-}
-
-function createCommandId(): string {
-  return createUuid()
 }
 
 export function createStopRequestId(): string {
@@ -35,7 +28,7 @@ export function buildMessageBatchPlan(options: {
   createCommandId?: () => string
   activeTurnId?: string | null
 }): CommandBatchPlan {
-  const createId = options.createCommandId ?? createCommandId
+  const createId = options.createCommandId ?? createUuid
   const payloadParts = trimMessageParts(options.parts)
   if (!hasMessageContent(payloadParts)) {
     throw new Error('A turn submission requires message content')
@@ -60,15 +53,5 @@ export function buildMessageBatchPlan(options: {
         ...(modelOverride ? { modelOverride } : {}),
         contents,
       }
-  return {
-    turnRequest,
-    idempotencyKey,
-    identity: JSON.stringify({
-      threadId: options.thread.threadId,
-      turnRequest,
-      branchDraft: options.draft,
-      parts: partsKey(payloadParts),
-    }),
-    targetDraft: copyBranchDraft(options.draft),
-  }
+  return { threadId: options.thread.threadId, turnRequest, idempotencyKey }
 }

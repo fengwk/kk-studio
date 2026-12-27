@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
-import {
-  buildThreadEventTimeline,
-  type ThreadEventRecord,
-} from '@/features/thread/runtime/thread-timeline/thread-events'
+import type { ThreadEventRecord } from './thread-events'
+import { buildThreadEventTimeline } from './thread-events.fixture'
 import { eventStatusText } from '@/features/thread/runtime/thread-timeline/thread-events-types'
 import type {
   RealtimeModelStream,

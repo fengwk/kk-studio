@@ -381,7 +381,7 @@ test('web plugin import guard rejects forbidden static import in isolation', () 
     const mainFile = path.join(mirrorWebMainDir, 'StaticImportGuard.java')
     writeFileSync(
       mainFile,
-      'package fun.fengwk.kkstudio.web.plugin;\nimport static fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus.*;\npublic class StaticImportGuard {}\n',
+      'package fun.fengwk.kkstudio.web.plugin;\nimport static fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind.*;\npublic class StaticImportGuard {}\n',
     )
     assert.throws(
       () => {

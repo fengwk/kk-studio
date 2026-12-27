@@ -37,13 +37,13 @@ import java.util.Objects;
 @Slf4j
 final class OpenCliHubTransport {
 
-  /** Hub 随执行结果返回两路输出，每路默认最多 1048576 个字符，JSON 转义后每个字符最多 6 字节。 */
   static final int MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024;
 
   static final int MAX_ERROR_RESPONSE_BYTES = 4096;
 
   private static final String AUTH_REJECTED_ERROR = "OpenCLI Hub authentication rejected";
-  static final ObjectMapper MAPPER = PluginHttpSupport.strictJson(JsonMapper.builder().build());
+  private static final ObjectMapper MAPPER =
+      PluginHttpSupport.strictJson(JsonMapper.builder().build());
 
   private final PluginCredentialAccess credentials;
   private final PluginHttpClient httpClient;
@@ -53,50 +53,13 @@ final class OpenCliHubTransport {
   OpenCliHubTransport(
       PluginCredentialAccess credentials, PluginHttpClient httpClient, OpenCliSettings settings) {
 
-    this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+    this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.connectTimeout = Duration.ofMillis(settings.connectTimeoutMillis());
     this.origin = configuredOrigin(settings);
   }
 
-  HttpRequest.Builder request(String pathAndQuery) {
-    if (origin == null) {
-      throw new OpenCliHubException(Kind.INDETERMINATE, "OpenCLI Hub baseUrl is not configured");
-    }
-    return HttpRequest.newBuilder(origin.resolve(pathAndQuery));
-  }
-
-  /** 产物 URL 必须与 Hub 同源、位于 {@code /api/resources/} 下且不含 dot segment。 */
-  URI resolveResourceUri(String value) {
-    if (origin == null) {
-      throw new OpenCliHubException(Kind.INDETERMINATE, "OpenCLI Hub baseUrl is not configured");
-    }
-    if (value == null || value.isBlank()) {
-      throw OpenCliHubProtocol.malformed("execution resource has no contentUrl/downloadUrl");
-    }
-    URI parsed;
-    try {
-      parsed = URI.create(value);
-    } catch (IllegalArgumentException exception) {
-      throw OpenCliHubProtocol.malformed("execution resource URL is invalid", exception);
-    }
-    URI resolved = parsed.isAbsolute() ? parsed : origin.resolve(parsed);
-    URI normalized = resolved.normalize();
-    if (!sameOrigin(origin, resolved)
-        || resolved.getUserInfo() != null
-        || resolved.getFragment() != null
-        || resolved.getRawPath() == null
-        || !resolved.getRawPath().startsWith("/api/resources/")
-        || OpenCliHubProtocol.hasDotSegment(resolved.getPath())
-        || normalized.getRawPath() == null
-        || !normalized.getRawPath().startsWith("/api/resources/")) {
-      throw OpenCliHubProtocol.malformed(
-          "execution resource URL must stay on the configured origin under /api/resources/");
-    }
-    return resolved;
-  }
-
-  static URI configuredOrigin(OpenCliSettings settings) {
+  private static URI configuredOrigin(OpenCliSettings settings) {
     return settings.baseUrl() == null || settings.baseUrl().isBlank()
         ? null
         : normalizeOrigin(URI.create(settings.baseUrl()));
@@ -118,12 +81,6 @@ final class OpenCliHubTransport {
     }
   }
 
-  private static boolean sameOrigin(URI left, URI right) {
-    return left.getScheme().equalsIgnoreCase(right.getScheme())
-        && left.getHost().equalsIgnoreCase(right.getHost())
-        && effectivePort(left) == effectivePort(right);
-  }
-
   private static int effectivePort(URI uri) {
     return uri.getPort() == -1 ? defaultPort(uri.getScheme()) : uri.getPort();
   }
@@ -132,20 +89,25 @@ final class OpenCliHubTransport {
     return "https".equalsIgnoreCase(scheme) ? 443 : 80;
   }
 
-  /** 与凭据无关的请求：仍走同一鉴权发送路径后再解包信封。 */
-  JsonNode sendEnvelope(HttpRequest.Builder requestBuilder, Duration timeout) {
-    return sendEnvelope(credential -> requestBuilder, timeout);
-  }
-
-  /** 发送 HTTP 请求并校验解包 OpenCLI Hub 标准响应信封中的业务数据。 */
-  JsonNode sendEnvelope(CredentialedRequest requestFactory, Duration timeout) {
-    Response result = send(requestFactory, timeout);
+  JsonNode probe(Duration timeout) {
+    Response result = send(timeout);
     PluginHttpClient.Response response = result.response();
-    try (InputStream body = result.body()) {
+    try (DeadlineResponseBody body = result.body()) {
       String contentType = response.headers().firstValue("Content-Type").orElse("");
-      if (!contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
+      if (!"application/json".equalsIgnoreCase(contentType.split(";", 2)[0].strip())) {
         throw OpenCliHubProtocol.malformed(
             "success response Content-Type must be application/json");
+      }
+      try {
+        var length = response.headers().firstValueAsLong("Content-Length");
+        if (length.isPresent()) {
+          if (length.getAsLong() < 0) {
+            throw OpenCliHubProtocol.malformed("invalid Content-Length");
+          }
+          body.expectLength(length.getAsLong());
+        }
+      } catch (NumberFormatException invalid) {
+        throw OpenCliHubProtocol.malformed("invalid Content-Length");
       }
       byte[] bytes = readBounded(body, MAX_JSON_RESPONSE_BYTES, "JSON response");
       JsonNode root = MAPPER.readTree(bytes);
@@ -163,25 +125,19 @@ final class OpenCliHubTransport {
     }
   }
 
-  /** 与凭据无关的请求：仍走同一鉴权发送路径，但不解包信封。 */
-  Response send(HttpRequest.Builder requestBuilder, Duration timeout) {
-    return send(credential -> requestBuilder, timeout);
-  }
-
   /**
    * 统一鉴权发送：每次请求独立解析凭据并构造 Bearer Header； 401/403 触发 rejectUsed CAS 并抛出去敏 HTTP 错误；统一管理 response
    * deadline，并在任何失败路径上释放已取得的响应正文。
    */
-  Response send(CredentialedRequest requestFactory, Duration timeout) {
+  private Response send(Duration timeout) {
     PluginCredentialSnapshot snapshot = resolveCredential();
-    ScopedCredential credential = parseCredential(snapshot.payloadJson());
+    String apiKey = parseCredential(snapshot.payloadJson());
     HttpRequest request;
     try {
       request =
-          requestFactory
-              .build(credential)
-              .copy()
-              .header("Authorization", PluginHttpSupport.bearer(credential.apiKey()))
+          HttpRequest.newBuilder(origin.resolve("/api/resources/dates"))
+              .GET()
+              .header("Authorization", PluginHttpSupport.bearer(apiKey))
               .timeout(timeout)
               .build();
     } catch (IllegalArgumentException exception) {
@@ -292,12 +248,7 @@ final class OpenCliHubTransport {
     return snapshot;
   }
 
-  /**
-   * 从同一次 scoped snapshot 的载荷严格解析本次请求真正使用的凭据：必需 {@code apiKey} 与可选 {@code instanceId}。
-   *
-   * <p>载荷形状是宿主实际写入的秘密 JSON 对象，只允许这两个声明字段；任何其它字段、类型不符或越界都 fail closed。
-   */
-  private ScopedCredential parseCredential(String payloadJson) {
+  private String parseCredential(String payloadJson) {
     JsonNode root;
     try {
       root = MAPPER.readTree(payloadJson);
@@ -307,50 +258,20 @@ final class OpenCliHubTransport {
           exception.getClass().getSimpleName());
       throw invalidCredential();
     }
-    if (root == null || !root.isObject() || !root.has("apiKey")) {
+    if (root == null || !root.isObject() || root.size() != 1 || !root.has("apiKey")) {
       throw invalidCredential();
-    }
-    String instanceId = null;
-    for (String field : root.propertyNames()) {
-      if (!"apiKey".equals(field) && !"instanceId".equals(field)) {
-        throw invalidCredential();
-      }
     }
     JsonNode apiKeyNode = root.get("apiKey");
     if (!apiKeyNode.isTextual() || apiKeyNode.textValue().isBlank()) {
       throw invalidCredential();
     }
-    JsonNode instanceIdNode = root.get("instanceId");
-    if (instanceIdNode != null) {
-      if (!instanceIdNode.isTextual()) {
-        throw invalidCredential();
-      }
-      instanceId = requireInstanceId(instanceIdNode.textValue());
-    }
-    return new ScopedCredential(validateApiKey(apiKeyNode.textValue()), instanceId);
-  }
 
-  /** 私有身份沿用部署期 1..36 字符约束；非法取值只以固定去敏错误暴露，绝不回显取值。 */
-  private static String requireInstanceId(String value) {
-    String id = value.strip();
-    if (id.isEmpty() || id.length() > 36) {
-      throw invalidCredential();
-    }
-    return id;
+    return apiKeyNode.textValue();
   }
 
   private static OpenCliHubException invalidCredential() {
     return new OpenCliHubException(
         Kind.CREDENTIAL_UNAVAILABLE, "OpenCLI Hub credential payload is invalid");
-  }
-
-  private static String validateApiKey(String apiKey) {
-    try {
-      PluginHttpSupport.bearer(apiKey);
-      return apiKey;
-    } catch (IllegalArgumentException error) {
-      throw invalidCredential();
-    }
   }
 
   private void rejectUsed(PluginCredentialSnapshot snapshot) {
@@ -395,21 +316,5 @@ final class OpenCliHubTransport {
     }
   }
 
-  /** 一次请求真正使用的 scoped 凭据：同一份 snapshot 解析出的认证密钥与可选私有身份；永不回显取值。 */
-  record ScopedCredential(String apiKey, String instanceId) {
-
-    @Override
-    public String toString() {
-      return "ScopedCredential[<redacted>]";
-    }
-  }
-
-  /** 出网请求构造器：在真正鉴权发送前用本次解析出的 scoped 凭据补全请求。 */
-  @FunctionalInterface
-  interface CredentialedRequest {
-
-    HttpRequest.Builder build(ScopedCredential credential);
-  }
-
-  record Response(PluginHttpClient.Response response, DeadlineResponseBody body) {}
+  private record Response(PluginHttpClient.Response response, DeadlineResponseBody body) {}
 }

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,12 +11,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.common.schema.InputNormalizer;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
@@ -27,9 +31,7 @@ import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 class PlatformResourceReadGatewayTest {
@@ -43,7 +45,7 @@ class PlatformResourceReadGatewayTest {
           "read",
           "Read a resource",
           "read",
-          new InputSchema(null, Map.of("path", new StringSchema(null)), Set.of("path"), false),
+          EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ).inputSchema(),
           ToolSideEffect.READ_ONLY,
           Duration.ZERO);
 
@@ -58,6 +60,47 @@ class PlatformResourceReadGatewayTest {
     assertTrue(result.error());
     verify(reader, never())
         .readResource(any(), any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "\"limit\":-1",
+        "\"limit\":2001",
+        "\"offset\":0",
+        "\"offset\":2147483648",
+        "\"column_offset\":0"
+      })
+  void invalidWindowNeverFallsBackToDefaults(String field) {
+    PlatformResourceContentReader reader = mock(PlatformResourceContentReader.class);
+    var request = request(RESOURCE_URI, context(ROOT_SESSION_ID), "," + field);
+    ToolResult result = gateway(reader).read(request, ignored -> {});
+    assertTrue(result.error());
+    verify(reader, never())
+        .readResource(any(), any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"offset\":1.5", "\"limit\":true"})
+  void rejectsWrongTypesAtRequestBoundary(String field) {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> request(RESOURCE_URI, context(ROOT_SESSION_ID), "," + field));
+  }
+
+  @Test
+  void passesBoundaryValuesAndOptionalNullToReader() {
+    PlatformResourceContentReader reader = mock(PlatformResourceContentReader.class);
+    var request =
+        request(
+            RESOURCE_URI,
+            context(ROOT_SESSION_ID),
+            ",\"offset\":2147483647,\"limit\":2000,\"column_offset\":null");
+    when(reader.readResource(
+            any(), any(), any(), eq(Integer.MAX_VALUE), eq(2000), eq(null), any(), any()))
+        .thenReturn(new PlatformResourceContentReader.ResourceRead.Text("content"));
+    var result = gateway(reader).read(request, ignored -> {});
+    assertEquals("content", ((TextResultContent) result.contents().getFirst()).text());
   }
 
   @Test
@@ -117,9 +160,18 @@ class PlatformResourceReadGatewayTest {
   }
 
   private static ToolExecutionRequest request(String path, ToolExecutionContext context) {
+    return request(path, context, "");
+  }
+
+  private static ToolExecutionRequest request(
+      String path, ToolExecutionContext context, String fields) {
     return new ToolExecutionRequest(
         DESCRIPTOR,
-        new ToolCall("call-read", "read", "{\"path\":\"" + path + "\"}"),
+        new ToolCall(
+            "call-read",
+            "read",
+            InputNormalizer.normalize(
+                "{\"path\":\"" + path + "\"" + fields + "}", DESCRIPTOR.inputSchema())),
         Duration.ofSeconds(30),
         context);
   }

@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import type { SelectOption } from '@/shared/lib/select-option'
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
-import { ApiError, apiErrorDetail, isConflictReason, request } from '@/shared/api/client'
+import { apiErrorDetail, isDefiniteWriteFailure, isConflictReason, request } from '@/shared/api/client'
 import type { ChatSpaceBranchCreateDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
@@ -17,6 +17,8 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 export type BranchCut = { expectedHeadEntryId: string } | { turnEndEntryId: string }
 
 type BranchAttempt = {
+  path: { spaceId: string; sourceId: string }
+  retrying: boolean
   body: ChatSpaceBranchCreateDTO
   key: string
 }
@@ -54,20 +56,17 @@ export function CreateBranchDialog({
   }, [])
 
   const create = useMutation({
-    mutationFn: ({ body, key }: BranchAttempt) => request(
+    mutationFn: ({ path, body, key }: BranchAttempt) => request(
       'POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches',
-      { path: { spaceId, sourceId: sourceThreadId }, body },
+      { path, body },
       { idempotencyKey: key },
     ),
     retry: false,
     onSuccess: ({ threadId }) => onCreated(threadId),
   })
 
-  const isFourHundredError = create.error instanceof ApiError
-    && create.error.status != null
-    && create.error.status >= 400
-    && create.error.status < 500
-  const frozen = create.isError && !isFourHundredError ? create.variables : undefined
+  const frozen = create.isError && !isDefiniteWriteFailure(create.error, create.variables.retrying)
+    ? create.variables : undefined
   const knownConflict = isConflictReason(create.error, 'THREAD_NAME_CONFLICT')
   const error = frozen
     ? t('chatSpace.createOutcomeUnknown')
@@ -87,12 +86,14 @@ export function CreateBranchDialog({
     if (create.isPending) return
 
     if (frozen) {
-      create.mutate(frozen)
+      create.mutate({ ...frozen, retrying: true })
       return
     }
     if (!canCreate || normalizedTitle == null) return
 
     create.mutate({
+      path: { spaceId, sourceId: sourceThreadId },
+      retrying: false,
       body: {
         title: normalizedTitle,
         ...cut,

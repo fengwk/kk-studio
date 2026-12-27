@@ -302,24 +302,23 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByRole('button', { name: '停止全部' })).toBeNull()
   })
 
-  it('preserves an unknown submission without offering replay while archived', () => {
+  it('preserves an unknown submission without offering replay while archived', async () => {
     const pending = {
       threadId: THREAD, idempotencyKey: 'unknown-turn', unknownOutcome: true,
       turnRequest: { expectedHeadEntryId: MESSAGE_ENTRY, agentId: 'agent-assistant', contents: [{ type: 'TEXT' as const, text: 'draft' }] },
-      targetDraft: { agentId: 'agent-assistant', execution: null, yoloEnabled: false },
       localDraft: [createTextPart('draft')],
     }
-    saveBoundPendingMessage('u-test', THREAD, pending)
+    await saveBoundPendingMessage('u-test', THREAD, pending)
     try {
       const { setArchived, onUnsentChange } = renderThreadPane()
       setArchived(true)
-      expect(onUnsentChange).toHaveBeenLastCalledWith(true)
+      await waitFor(() => expect(onUnsentChange).toHaveBeenLastCalledWith(true))
       expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
-      expect(loadBoundPendingMessage('u-test', THREAD)).toEqual(pending)
+      expect(await loadBoundPendingMessage('u-test', THREAD)).toEqual(pending)
       setArchived(false)
       expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
     } finally {
-      clearBoundPendingMessage('u-test', THREAD, pending.idempotencyKey)
+      await clearBoundPendingMessage('u-test', THREAD, pending.idempotencyKey)
     }
   })
 

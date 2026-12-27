@@ -1,5 +1,6 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { setLocale } from '@/shared/i18n'
 import { BrowserNotifications } from './BrowserNotifications'
 const mocks = vi.hoisted(() => ({
   executions: {} as Record<string, (...args: never[]) => void>,
@@ -12,11 +13,10 @@ const manager = {
   subscribeConnectionState: (listener: typeof mocks.connection) => { mocks.connection = listener; return vi.fn() },
 }
 const user = { id: 'me' }
-const t = (key: string) => key
+
 vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user }) }))
 vi.mock('@/platform/app-events', () => ({ useApplicationEvents: () => manager }))
 vi.mock('react-router', () => ({ useNavigate: () => mocks.navigate }))
-vi.mock('@/shared/i18n', () => ({ useI18n: () => ({ t }) }))
 vi.mock('@/shared/api/client', () => ({ request: mocks.request }))
 vi.mock('@/shared/api/interaction-service', () => ({ interactionService: { listInteractions: mocks.list } }))
 vi.mock('@/app/browser-notifications', async importOriginal => ({
@@ -31,6 +31,16 @@ beforeEach(() => {
   mocks.list.mockResolvedValue({ items: [{ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'id', toolName: 'read' }] })
 })
 const changed = () => mocks.listeners.onEvent('changed' as never)
+it('keeps notification subscriptions and translates new events after switching language', async () => {
+  render(<BrowserNotifications />)
+  const { listeners, executions } = mocks
+  await act(async () => { listeners.onSubscribed() })
+  act(() => setLocale('en-US'))
+  expect(mocks.listeners).toBe(listeners)
+  expect(mocks.executions).toBe(executions)
+  await act(async () => { changed() })
+  expect(mocks.show.mock.calls[0][3]).toBe('Waiting for approval: read')
+})
 it('ignores initial/recovery snapshots; sends fresh hints once and navigates', async () => {
   render(<BrowserNotifications />)
   act(() => {
@@ -77,7 +87,7 @@ it('renders question status and resets after failed reads', async () => {
   mocks.list.mockResolvedValue({ items: [{ type: 'INPUT', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'question' }] })
   act(changed)
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
-  expect(mocks.show.mock.calls[0][3]).toBe('settings.notifications.question')
+  expect(mocks.show.mock.calls[0][3]).toBe('等待回答问卷')
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
   mocks.list.mockRejectedValue(Error('offline'))
   act(changed)
@@ -106,7 +116,7 @@ it('notifies changed execution ends, suppresses recovery, and shares simultaneou
   rows = [{ ...rows[0], lastExecution: { turnId: 'turn', endEntryId: 'end3', outcome: 'FAILED', endedAt: 3 } }]
   act(() => mocks.executions.onEvent('changed' as never))
   await waitFor(() => expect(mocks.show).toHaveBeenCalledTimes(2))
-  expect(mocks.show.mock.calls[1][3]).toBe('settings.notifications.failed')
+  expect(mocks.show.mock.calls[1][3]).toBe('执行失败')
   mocks.show.mock.calls[1][4]()
   expect(mocks.navigate).toHaveBeenCalledWith('/spaces/space?thread=root')
 })

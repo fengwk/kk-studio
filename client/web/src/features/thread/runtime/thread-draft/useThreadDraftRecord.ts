@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import { prependCancelledMessages } from '@/features/thread/runtime/state/cancelled-message-parts'
 import type { BoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
 import {
@@ -21,7 +21,7 @@ interface ThreadDraftRecordInput {
   bindingEpochRef: MutableRefObject<number>
   isStillBound: (originThreadId: string, originEpoch: number) => boolean
   stopReceipts: readonly HarnessStoppedThreadReceiptDTO[]
-  setActionError: (message: string | null) => void
+  setActionError: Dispatch<SetStateAction<string | null>>
 }
 
 /**
@@ -46,7 +46,7 @@ export function useThreadDraftRecord({
   const draftRef = useRef<ComposerPart[]>(draft)
   // 每次用户编辑自增：回执合并完成时据此判断编辑区是否已被更新的输入取代。
   const draftRevisionRef = useRef(0)
-  const submissionRef = useRef<{ key: string; revision: number } | null>(null)
+  const submissionRef = useRef<{ key: string; revision: number; local: boolean } | null>(null)
   // 挂载时的初始草稿（面板当前一律传空）；重绑时用它清空，避免上一 Thread 的草稿泄漏。
   const initialPartsRef = useRef(initialParts)
   // 合并失败、尚未恢复的回执；仅由可见的手动重试再次投递，不做自动无限重试。
@@ -90,7 +90,7 @@ export function useThreadDraftRecord({
         // 记录是权威：编辑区为空才采纳内容；用户先编辑过就保留用户输入。
         const adoptParts = draftRevisionRef.current === 0 && !hasMessageContent(draftRef.current)
         if (adoptParts) {
-          submissionRef.current = record.submissionKey ? { key: record.submissionKey, revision: 0 } : null
+          submissionRef.current = record.submissionKey ? { key: record.submissionKey, revision: 0, local: false } : null
           draftRef.current = record.parts
           setDraftState(record.parts)
         }
@@ -155,7 +155,7 @@ export function useThreadDraftRecord({
 
   /** 消息已冻结进未决请求：清空 composer 并落盘，不计作用户编辑。 */
   function clearSubmittedParts(key: string): void {
-    submissionRef.current = { key, revision: ++draftRevisionRef.current }
+    submissionRef.current = { key, revision: ++draftRevisionRef.current, local: true }
     persistParts([], key)
     draftRef.current = []
     setDraftState([])
@@ -182,21 +182,31 @@ export function useThreadDraftRecord({
     originThreadId: string,
     originEpoch: number,
     pending: BoundPendingMessage,
+    rejected: boolean,
   ): Promise<void> {
+    // 持久化的 submissionKey 只能证明草稿归属，不能恢复原面板的上传注册表。
+    const local = submissionRef.current?.key === pending.idempotencyKey && submissionRef.current.local
+    const parts = local ? pending.localDraft : pending.localDraft.filter((part) => part.type !== 'attachment')
     let storeFailed = false
     try {
-      await restoreThreadDraftParts(originUserId, originThreadId, pending.localDraft, pending.idempotencyKey)
+      await restoreThreadDraftParts(originUserId, originThreadId, parts, pending.idempotencyKey)
     } catch {
       storeFailed = true
     }
     // await 之后重新校验身份：原 Thread 的失败消息绝不回填进新 Thread 的编辑区。
     // 只要本面板草稿仍归属本次提交且编辑区为空，IndexedDB 失败也不得让用户输入从界面丢失。
-    if (isStillBound(originThreadId, originEpoch) && ownsSubmission(pending.idempotencyKey) && !hasMessageContent(draftRef.current)) {
-      draftRef.current = pending.localDraft
-      setDraftState(pending.localDraft)
-    } else if (storeFailed && isStillBound(originThreadId, originEpoch)) {
-      // 未消费的输入没能回到编辑区或持久记录：明确告知用户，而不是当作已恢复。
-      setActionError(t('ai.runtime.action.draftRestoreFailed'))
+    if (!isStillBound(originThreadId, originEpoch)) return
+    function appendError(message: string) {
+      setActionError((detail) => detail ? `${detail} ${message}` : message)
+    }
+    if (ownsSubmission(pending.idempotencyKey) && !hasMessageContent(draftRef.current)) {
+      draftRef.current = parts
+      setDraftState(parts)
+    } else if (storeFailed) {
+      appendError(t('ai.runtime.action.draftRestoreFailed'))
+    }
+    if (rejected && parts.length !== pending.localDraft.length) {
+      appendError(t('ai.runtime.action.reattachFiles'))
     }
   }
 
@@ -325,6 +335,7 @@ export function useThreadDraftRecord({
   return {
     draft,
     draftRef,
+    draftRevisionRef,
     draftRestoreError,
     setDraft,
     clearSubmittedParts,

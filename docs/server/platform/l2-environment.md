@@ -74,7 +74,7 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 
 - **免登录脚本端点**：
   - 安装脚本（`GET /api/platform/environments/{id}/install-script?os=`）：仅在 HTTPS 或回环 HTTP 下生成下载官方安装器的命令（绑定码通过 `KK_STUDIO_BIND_CODE` 环境变量传递，不进入 URL 或脚本正文）；非回环 HTTP 返回含错误退出提示的拒装脚本（`200 OK`）。
-  - 卸载脚本（`GET /api/platform/environments/{id}/uninstall-script?os=&deleteCardData=`）：按需附加删除本机卡片目录开关，在统一外层操作锁 `~/.kk-studio/environments/install.lock` 保护下干净停服并移除目录。
+  - 卸载脚本（`GET /api/platform/environments/{id}/uninstall-script?os=&deleteCardData=`）：在外层操作锁 `~/.kk-studio/environments/install.lock` 保护下，默认移除服务、程序和本卡片的技能目录，保留配置、凭据与用户数据。仅 `deleteCardData=true` 同时删除本机卡片目录；缺少受管程序时拒绝清除数据。
 
 ### 受管在线升级
 

@@ -57,20 +57,6 @@ export function createLocalExecution(
   }
 }
 
-/** 复制 execution selection；设置对象按 JSON 对象复制，不共享引用。 */
-export function copyExecutionSelection(
-  execution: HarnessExecutionSelectionDTO | null,
-): HarnessExecutionSelectionDTO | null {
-  if (execution == null) {
-    return null
-  }
-  return {
-    driver: execution.driver,
-    settings: isPlainRecord(execution.settings) ? { ...execution.settings } : {},
-    modelName: execution.modelName,
-  }
-}
-
 export function getBuiltinModelSelection(
   execution: unknown,
 ): BuiltinModelSelection | null {

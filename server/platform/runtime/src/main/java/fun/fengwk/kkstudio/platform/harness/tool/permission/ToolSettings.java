@@ -10,9 +10,12 @@ import java.util.Map;
 import java.util.Objects;
 
 /** 以精确 {@code *} 或模型可见 tool name 为 key 的 ordered permission rules。 */
-public record ToolSettings(Map<String, List<PermissionRule>> permission) {
+public final class ToolSettings {
 
-  public ToolSettings {
+  private final Map<String, List<PermissionRule>> permission;
+  private final PermissionPathMatcher pathMatcher = new PermissionPathMatcher();
+
+  public ToolSettings(Map<String, List<PermissionRule>> permission) {
     Objects.requireNonNull(permission, "permission");
     Map<String, List<PermissionRule>> copy = new LinkedHashMap<>();
     permission.forEach(
@@ -20,7 +23,12 @@ public record ToolSettings(Map<String, List<PermissionRule>> permission) {
           PermissionKeyValidator.requireValid(key, "permission key");
           copy.put(key, List.copyOf(Objects.requireNonNull(rules, "rules")));
         });
-    permission = Collections.unmodifiableMap(copy);
+    this.permission = Collections.unmodifiableMap(copy);
+  }
+
+  // 编译结果只跟随本次设置快照，旧快照在途调用结束后即可释放。
+  boolean matchesPath(PermissionRule rule, PermissionEvaluator.PathTarget target) {
+    return pathMatcher.matches(rule.pattern(), target);
   }
 
   public List<PermissionRule> globalRules() {

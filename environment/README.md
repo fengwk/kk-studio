@@ -4,7 +4,7 @@ The Environment Daemon runs file, process, LSP and managed IDE capabilities on t
 
 ## Development
 
-Requirements: Go 1.27.4, `protoc`, and `protoc-gen-go` v1.36.12 on `PATH`.
+Requirements: Go 1.27.4 and the [exact versions of `protoc` and `protoc-gen-go`](../docs/environment/spec.md#开发与跨语言验证) on `PATH`. CI compares generated Go files byte for byte, including version headers.
 
 From the repository root, generate the Go protocol messages from the platform's single source schema:
 

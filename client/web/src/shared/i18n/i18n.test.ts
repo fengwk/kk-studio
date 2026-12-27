@@ -15,13 +15,51 @@ import { SYSTEM_SECTION_LABELS } from '@/shared/lib/system-section-labels'
 import { messageCatalog } from '@/shared/i18n/catalogs'
 
 describe('i18n runtime', () => {
-  it('defaults to en-US when the stored preference is absent or invalid', () => {
-    localStorage.removeItem(LOCALE_STORAGE_KEY)
+  function storageChanged(key: string | null, storageArea = localStorage) {
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea }))
+    })
+  }
+
+  it.each(['remove', 'clear', 'invalid'])('defaults to en-US after cross-tab %s', (change) => {
+    if (change === 'remove') localStorage.removeItem(LOCALE_STORAGE_KEY)
+    if (change === 'clear') localStorage.clear()
+    if (change === 'invalid') localStorage.setItem(LOCALE_STORAGE_KEY, 'fr-FR')
+    storageChanged(change === 'clear' ? null : LOCALE_STORAGE_KEY)
     expect(getLocale()).toBe('en-US')
     expect(document.documentElement.lang).toBe('en-US')
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe(change === 'invalid' ? 'fr-FR' : null)
+  })
 
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'fr-FR')
-    expect(getLocale()).toBe('en-US')
+  it('only synchronizes another tab’s preference on a matching local storage event', () => {
+    const { result } = renderHook(useI18n)
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en-US')
+    storageChanged('other')
+    storageChanged(LOCALE_STORAGE_KEY, sessionStorage)
+    expect(translate('settings.sections.environments')).toBe('环境')
+    expect(result.current.locale).toBe('zh-CN')
+    storageChanged(LOCALE_STORAGE_KEY)
+    expect(result.current.locale).toBe('en-US')
+    expect(document.documentElement.lang).toBe('en-US')
+  })
+
+  it('keeps the page selection when storage rejects writes', () => {
+    setLocale('en-US')
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+    try {
+      const { result, rerender } = renderHook(useI18n)
+      act(() => setLocale('zh-CN'))
+      rerender()
+      expect(write).toHaveBeenCalledWith(LOCALE_STORAGE_KEY, 'zh-CN')
+      expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en-US')
+      expect(translate('settings.sections.environments')).toBe('环境')
+      expect(result.current.t('settings.sections.environments')).toBe('环境')
+      expect(document.documentElement.lang).toBe('zh-CN')
+    } finally {
+      write.mockRestore()
+    }
   })
 
   it('persists locale changes and synchronizes document.lang', () => {
@@ -40,12 +78,14 @@ describe('i18n runtime', () => {
     expect(result.current.locale).toBe('zh-CN')
     expect(result.current.t('settings.sections.environments')).toBe('环境')
 
+    const previous = result.current.t
     act(() => {
       result.current.setLocale('en-US')
     })
 
     expect(result.current.locale).toBe('en-US')
     expect(result.current.t('settings.sections.environments')).toBe('Environments')
+    expect(previous('settings.sections.environments')).toBe('环境')
   })
 
   it('returns a visible deterministic marker for missing messages', () => {

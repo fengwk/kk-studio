@@ -8,8 +8,9 @@ import java.util.Enumeration;
 import java.util.Locale;
 
 /**
- * IDE 同源网关的源保护策略。浏览器 WS 握手必须提供精确同源的 Origin；HTTP 数据面也接受同源 Fetch Metadata。 对没有这两个头的普通 HTTP 只读请求，精确同源的
- * Referer 可以证明来源。源比较要求 scheme、host、effective port 一致。
+ * 主站 WebSocket 握手要求 Origin 与主站同源。IDE 网关按独立的 IDE 源校验 HTTP 请求，并拒绝 WebSocket 升级。
+ *
+ * <p>同源要求 scheme、host 和有效端口一致。
  */
 public final class StudioOriginPolicy {
 

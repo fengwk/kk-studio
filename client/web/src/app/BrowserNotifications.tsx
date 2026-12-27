@@ -5,7 +5,7 @@ import { useApplicationEvents } from '@/platform/app-events'
 import type { HarnessActorThreadDTO } from '@/shared/api/generated/contracts'
 import { request } from '@/shared/api/client'
 import { interactionService } from '@/shared/api/interaction-service'
-import { useI18n } from '@/shared/i18n'
+import { translate as t } from '@/shared/i18n'
 import { interactionIdentity } from '@/shared/lib/interactions'
 import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, notificationStorageKey, showBrowserNotification } from '@/app/browser-notifications'
 
@@ -13,7 +13,6 @@ export function BrowserNotifications() {
   const { user, expired } = useAccount()
   const events = useApplicationEvents()
   const navigate = useNavigate()
-  const { t } = useI18n()
   useEffect(() => {
     if (!user || expired) return
     let interactionsGen = 0
@@ -148,6 +147,6 @@ export function BrowserNotifications() {
       window.removeEventListener('notification-preference-changed', onPreferenceChanged)
       window.removeEventListener('storage', storage)
     }
-  }, [user, expired, events, navigate, t])
+  }, [user, expired, events, navigate])
   return null
 }

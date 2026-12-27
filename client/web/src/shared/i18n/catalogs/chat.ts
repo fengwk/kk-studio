@@ -1408,6 +1408,10 @@ export const chatCatalog = {
     'en-US': 'Draft could not be loaded; the editor may not show the latest draft',
     'zh-CN': '草稿加载失败，当前编辑区可能不是最新草稿',
   },
+  'ai.runtime.action.reattachFiles': {
+    'en-US': 'Add the temporary attachments again before sending.',
+    'zh-CN': '请重新添加临时附件后再发送。',
+  },
   'ai.runtime.action.draftRestoreFailed': {
     'en-US': 'Unsent input could not be restored to the editor; retry',
     'zh-CN': '未消费的输入未能恢复到编辑区，请重试',
@@ -1459,6 +1463,14 @@ export const chatCatalog = {
   'ai.runtime.action.storageFailed': {
     'en-US': 'Could not save the send record; the message was not sent. Please retry.',
     'zh-CN': '无法保存发送记录，未发送消息；请重试。',
+  },
+  'ai.runtime.action.pendingChanged': {
+    'en-US': 'The pending message was already handled elsewhere. Nothing was sent here.',
+    'zh-CN': '其他页面已处理这条未决消息，本页未发送。',
+  },
+  'ai.runtime.action.pendingStorageFailed': {
+    'en-US': 'Could not access the pending message record. Check the send result before retrying.',
+    'zh-CN': '无法读写未确认的消息记录，请核对发送结果后再重试。',
   },
   'ai.runtime.action.storageClearFailed': {
     'en-US': 'Could not clear the pending message record. Please retry.',

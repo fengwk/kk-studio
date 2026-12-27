@@ -74,6 +74,18 @@ describe('IdeViewsDialog', () => {
     vi.useRealTimers()
   })
 
+  it('updates cached environment labels without restarting the inventory request', async () => {
+    mockWorkspace({ environments: [env('env-1', 'Dev Box', { status: 'OFFLINE' })] })
+    listViewsMock.mockResolvedValue([])
+    await act(async () => {
+      render(<IdeViewsDialog onResumeView={vi.fn()} onClose={vi.fn()} />)
+    })
+    expect(screen.getByText('Dev Box (离线)')).toBeVisible()
+    act(() => setLocale('en-US'))
+    expect(screen.getByText('Dev Box (Offline)')).toBeVisible()
+    expect(listViewsMock).toHaveBeenCalledOnce()
+  })
+
   // 意图：验证打开弹窗只主动读取一次清单、不轮询且不调用 resolveTarget 创建新窗口；按字段渲染本人 ID/目录末段/状态/保留草稿原因。
   it('fetches once on open without polling or opening replacement views and renders server fields', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

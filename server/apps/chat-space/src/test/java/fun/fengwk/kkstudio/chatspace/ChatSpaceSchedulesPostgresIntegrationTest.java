@@ -136,6 +136,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private AnnotationConfigApplicationContext context;
   private JdbcClient jdbc;
+  private Instant scheduleNow;
   private AgentRuntimeReader agentRuntimes;
   private HarnessStore harnessStore;
   private HarnessRuntime harness;
@@ -180,6 +181,18 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
+    // Control only schedule decisions; work claims and leases still use PostgreSQL time.
+    context.registerBean(
+        "timedRepository",
+        ChatSpaceScheduleRepository.class,
+        () ->
+            new ChatSpaceScheduleRepository(JdbcClient.create(dataSource)) {
+              @Override
+              Instant now() {
+                return scheduleNow == null ? super.now() : scheduleNow;
+              }
+            },
+        definition -> definition.setPrimary(true));
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     harnessStore =
         new PostgresqlBuiltinHarnessStore(
@@ -1065,6 +1078,105 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .reason());
     assertEquals(List.of(elapsed), schedules.list(actor, space));
     assertNull(workDue(elapsed.id()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void zeroWindowSubmitsDuringTheScheduledMinute(boolean once) {
+    Instant tick = previousMinute();
+    var local = tick.atOffset(ZoneOffset.UTC);
+    var trigger =
+        once
+            ? new ScheduleTriggerDTO(
+                ScheduleTriggerDTO.Type.ONCE,
+                null,
+                local.toLocalDate().toString(),
+                local.toLocalTime().toString(),
+                null,
+                null,
+                null,
+                0)
+            : new ScheduleTriggerDTO(
+                ScheduleTriggerDTO.Type.REPEAT,
+                ScheduleTriggerDTO.Frequency.CRON,
+                null,
+                null,
+                null,
+                null,
+                "* * * * *",
+                0);
+    scheduleNow = tick.minusSeconds(1);
+    var created = create(trigger);
+    setWorkDue(created.id(), tick);
+    scheduleNow = tick.plusMillis(59999);
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
+    var run = schedules.runs(actor, space, created.id(), null).items().getFirst();
+    assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result());
+    assertEquals(tick, run.scheduledAt());
+    assertEquals(once ? null : tick.plusSeconds(60), workDue(created.id()));
+  }
+
+  @Test
+  void expiredBacklogAndReplayAdvanceDirectlyToFutureAlarm() {
+    Instant missed = previousMinute().minusSeconds(3600);
+    var created =
+        create(
+            new ScheduleTriggerDTO(
+                ScheduleTriggerDTO.Type.REPEAT,
+                ScheduleTriggerDTO.Frequency.CRON,
+                null,
+                null,
+                null,
+                null,
+                missed.atOffset(ZoneOffset.UTC).getMinute() % 10 + "/10 * * * *",
+                0));
+    scheduleNow = missed.plusSeconds(3900);
+    for (int attempt = 0; attempt < 2; attempt++) {
+      setWorkDue(created.id(), missed);
+      dispatcher.dispatch(dispatcher.claim().orElseThrow());
+      var runs = schedules.runs(actor, space, created.id(), null).items();
+      assertEquals(1, runs.size());
+      assertEquals("EXPIRED", runs.getFirst().reason());
+      assertEquals(missed, runs.getFirst().scheduledAt());
+      assertEquals(missed.plusSeconds(4200), workDue(created.id()));
+      assertTrue(dispatcher.claim().isEmpty());
+    }
+    assertNoTurn();
+  }
+
+  @Test
+  void gapOnlyScheduleCanBeSavedPausedButNotEnabled() {
+    var trigger =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerDTO.Type.REPEAT,
+            ScheduleTriggerDTO.Frequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "30 2 * 3 SUN#2",
+            0);
+    var paused =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceScheduleDraftDTO(
+                "Gap", "input", false, trigger, "America/New_York", agent, continueTarget()));
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.patch(
+                        actor,
+                        space,
+                        paused.id(),
+                        new ChatSpaceSchedulePatchDTO(
+                            "1", null, null, true, null, null, null, null)))
+            .reason());
+    assertEquals(List.of(paused), schedules.list(actor, space));
+    assertNull(workDue(paused.id()));
   }
 
   /** A missed daily tick is recorded once, and replay advances the same wake without a turn. */

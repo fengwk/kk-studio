@@ -64,7 +64,7 @@ Harness 决定对话分支（Thread）下一步应做什么。平台把命令和
 - 宿主临时上传回执与归档元数据由 `platform.temp` 独立维护，供编排与 Harness 通过公开接口登记和消费。
 - [插件宿主](l2-plugin-host.md)：通过独立的 [`plugin-api`](../../../server/platform/plugin-api/pom.xml) 接入构建期插件，按用户隔离配置、凭据和实例。
 
-平台定义查询空间关系的接口，由 ChatSpace 实现并保存空间数据。这样平台可以检查共享资格，无需依赖 `apps/*`。[仓库结构检查](../../../scripts/dev/verify/repository/check.mjs)限制反向依赖和层内循环。各域的 HTTP 入口处理鉴权、参数和响应转换，领域服务负责业务规则与事务。
+平台定义查询空间关系的接口，由 ChatSpace 实现并保存空间数据。这样平台可以检查共享资格，无需依赖 `apps/*`。[仓库结构检查](../../../scripts/dev/verify/repository/check.mjs)禁止底层依赖上层，也禁止 Java 包之间形成循环。各域的 HTTP 入口处理鉴权、参数和响应转换，领域服务负责业务规则与事务。
 
 ## L1 · 集群与通信基础
 

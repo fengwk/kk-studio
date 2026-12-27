@@ -24,11 +24,11 @@ block-beta
 
 ## 测试开关与控制协议文档
 
-`check.mjs` 检查 Java 条件注解、直接或简单局部变量引用的环境测试开关，以及 Go 环境条件跳过。环境变量或系统属性必须有 CI 赋值，或由测试设置子进程环境。仅提及变量名称不算启用；CI 脚本按工作流与 action 中的脚本路径递归收集。平台和工具可用性跳过不在此门禁范围。
+`check.mjs` 检查 Java 条件注解、直接或简单局部变量引用的环境测试开关，以及 Go 环境条件跳过。环境变量或系统属性必须有 CI 赋值，或由测试设置子进程环境。跳过提示中的赋值示例不算启用；CI 脚本按工作流与 action 中的脚本路径递归收集。平台和工具可用性跳过不在此门禁范围。
 
 付费 Anthropic 实时探针仅允许 `KK_STUDIO_REAL_CACHE_PROBE` 与 `KK_STUDIO_REAL_BETA_PROBE` 手动运行，原因在 `check.mjs` 的发布守卫中登记，命令见测试手册。
 
-控制协议版本以 Java Codec 常量为准，Go 常量必须相同。文档中明确的控制协议版本、REGISTER 的版本标记和 `protocolVersion` 字段必须一致；不检查普通版本号。
+控制协议版本以 Java Codec 常量为准，Go 常量必须相同。文档中明确的控制协议版本、REGISTER 的版本标记和 `protocolVersion`、`protocol_version` 字段必须一致；不检查普通版本号。
 
 ## 任务唤醒与撤权事件
 
@@ -45,7 +45,7 @@ block-beta
 | 边界主题 | 硬性规则与维护要点 |
 | --- | --- |
 | **生产代码包循环数为 0** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 按 import（含静态导入，忽略外部包）对 `server` 下所有模块的 `src/main/java` 建包图并用强连通分量判定，报错列出循环中的包与具体类引用，不设豁免名单 |
-| **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage/temp) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，同层无环由包循环检查覆盖 |
+| **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage/temp) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖。同层按完整 Java 包名判环，不把子包合并为一级包。例如 `harness.http → interaction → harness.access` 是允许的单向依赖 |
 | **Environment Go 四层依赖** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查 [`environment/`](../../environment/README.md) 下非测试 Go 文件对本模块 `internal` 包的导入。L2 及以上可依赖同层或更低层；未登记的 `internal` 一级包不通过检查。L1 不导入内部包，唯一例外是 Mux 互操作测试命令对 Mux 库的导入。 |
 | **Web 负责装配** | 按[模块依赖规则](../../scripts/dev/verify/repository/rules/modules.mjs)声明依赖，Web 对 Schema 和插件实现使用 `runtime` 作用域。Web 生产代码不直接导入插件实现，不动态发现插件。Harness 私有实现只可由[装配规则](../../scripts/dev/verify/repository/rules/composition.mjs)指定的文件按类型导入 |
 | **Platform 不依赖应用模块** | Platform 不依赖任何 `server/apps/*`；空间是平台协作范围，Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并提供空间数据存储，最终在 Web 装配 |

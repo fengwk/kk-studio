@@ -83,68 +83,6 @@ function chatCompletionsSse(model) {
   ].join('')
 }
 
-const EXECUTION_PATH = /^\/api\/executions\/([A-Za-z0-9-]+)$/
-const EXECUTION_CANCEL_PATH = /^\/api\/executions\/([A-Za-z0-9-]+)\/cancel$/
-
-/** A local command exercises Hub argv, execution and resource transfer without contacting a provider. */
-const OPENCLI_FAKE_COMMAND = 'fixture/read'
-
-/** Parse argv against the declared hyphenated command contract; reject undeclared options before any execution exists. */
-function parseOpenCliArgv(argv) {
-  if (!Array.isArray(argv) || argv.length < 2) {
-    throw new ValueError('argv must start with <site> <command>')
-  }
-  const [site, name] = argv
-  if (typeof site !== 'string' || site.length === 0 || typeof name !== 'string' || name.length === 0) {
-    throw new ValueError('argv site and command must not be blank')
-  }
-  const key = `${site}/${name}`
-  if (key !== OPENCLI_FAKE_COMMAND) {
-    throw new ValueError(`unsupported OpenCLI command: ${key}`)
-  }
-  const options = new Map()
-  let cursor = 2
-  while (cursor < argv.length) {
-    const token = argv[cursor]
-    if (typeof token !== 'string' || token.length === 0) {
-      throw new ValueError(`argv token at position ${cursor} must be a non-empty string`)
-    }
-    if (token === '--') {
-      throw new ValueError('literal -- separator is not supported')
-    }
-    if (token.startsWith('--')) {
-      const equals = token.indexOf('=')
-      const optionName = equals > 0 ? token.slice(2, equals) : token.slice(2)
-      if (!['input-file', 'timeout'].includes(optionName)) {
-        throw new ValueError(`undeclared OpenCLI option: --${optionName}`)
-      }
-      let value
-      if (equals > 0) {
-        value = token.slice(equals + 1)
-        cursor += 1
-      } else {
-        if (cursor + 1 >= argv.length) {
-          throw new ValueError(`OpenCLI option requires a value: --${optionName}`)
-        }
-        value = argv[cursor + 1]
-        cursor += 2
-      }
-      if (typeof value !== 'string' || value.length === 0) {
-        throw new ValueError(`OpenCLI option value must be a non-empty string: --${optionName}`)
-      }
-      options.set(optionName, value)
-      continue
-    }
-    if (token.startsWith('-')) {
-      throw new ValueError(`undeclared OpenCLI option: ${token}`)
-    }
-    throw new ValueError(`unexpected positional argument for ${key}`)
-  }
-  if (!options.has('input-file')) {
-    throw new ValueError('missing required OpenCLI option: --input-file')
-  }
-}
-
 function readBody(request) {
   return new Promise((resolve, reject) => {
     const chunks = []
@@ -155,14 +93,9 @@ function readBody(request) {
 }
 
 class Mock {
-  constructor(routesPath, opencliFakeFixtures, opencliBearerToken) {
+  constructor(routesPath, opencliBearerToken) {
     this.routesPath = routesPath
-    this.opencliFakeFixtures = opencliFakeFixtures
     this.opencliBearerToken = opencliBearerToken
-    this.executionCounter = 0
-    this.uploadCounter = 0
-    this.executions = new Map()
-    this.resources = new Map()
   }
 
   sendBytes(response, request, status, headers, body) {
@@ -184,56 +117,6 @@ class Mock {
     response.end(request.method === 'HEAD' ? undefined : body)
   }
 
-  result(response, request, data, status = 200, bodyStatus = status) {
-    this.sendJson(response, request, status, {
-      status: bodyStatus,
-      code: bodyStatus === 201 ? 'CREATED' : 'OK',
-      success: true,
-      data,
-    })
-  }
-
-  pendingExecution(id, argv, timeoutMillis) {
-    return {
-      id,
-      instanceId: 'fake-instance',
-      instanceCode: 'primary',
-      commandKey: `${argv[0]}/${argv[1]}`,
-      site: argv[0],
-      siteSession: null,
-      reuseInstance: false,
-      argv,
-      status: 'PENDING',
-      exitCode: null,
-      stdout: null,
-      stdoutTruncated: false,
-      stderr: null,
-      stderrTruncated: false,
-      errorMessage: null,
-      timeoutMillis: Number.isFinite(timeoutMillis) ? timeoutMillis : 1000,
-      queuedMillis: 0,
-      durationMillis: 0,
-      resources: null,
-      queuedAt: '2026-01-01T00:00:00.000Z',
-      startedAt: null,
-      finishedAt: null,
-    }
-  }
-
-  completedExecution(pending, stdout, resources) {
-    return {
-      ...pending,
-      status: 'SUCCEEDED',
-      exitCode: 0,
-      stdout,
-      stderr: '',
-      durationMillis: 1,
-      resources,
-      startedAt: '2026-01-01T00:00:00.000Z',
-      finishedAt: '2026-01-01T00:00:00.001Z',
-    }
-  }
-
   /** Built-in OpenAI Chat Completions stub: deterministic SSE stream for langchain4j's OpenAI streaming client. */
   handleChatCompletions(request, response, requestPath, body) {
     if (request.method !== 'POST' || requestPath !== '/v1/chat/completions') {
@@ -246,129 +129,6 @@ class Mock {
     const model = typeof document.model === 'string' && document.model ? document.model : 'acceptance-stub'
     this.sendSse(response, request, 200, chatCompletionsSse(model))
     return true
-  }
-
-  isOpencliFakeRequest(request, requestPath) {
-    const { method } = request
-    if (method === 'GET' && requestPath === '/api/resources/dates') {
-      return true
-    }
-    if (method === 'POST' && (requestPath === '/api/resources/uploads' || requestPath === '/api/opencli/execute')) {
-      return true
-    }
-    if (method === 'GET' && EXECUTION_PATH.test(requestPath)) {
-      return true
-    }
-    if (method === 'POST' && EXECUTION_CANCEL_PATH.test(requestPath)) {
-      return true
-    }
-    return method === 'GET' && (this.resources.has(requestPath) || requestPath.startsWith('/api/resources/fake/'))
-  }
-
-  mediaResource(executionId, fileName, mimeType, fixture) {
-    const resourcePath = `/api/resources/fake/${executionId}/${fileName}`
-    const media = readFileSync(path.join(this.opencliFakeFixtures, fixture))
-    this.resources.set(resourcePath, [mimeType, media])
-    return [
-      {
-        fileName,
-        mimeType,
-        size: media.length,
-        contentUrl: `${resourcePath}?inline=true`,
-        downloadUrl: resourcePath,
-      },
-    ]
-  }
-
-  handleOpencliFake(request, response, requestPath, body) {
-    if (this.opencliFakeFixtures === null || !this.isOpencliFakeRequest(request, requestPath)) {
-      return false
-    }
-    if ((request.headers.authorization ?? '') !== `Bearer ${this.opencliBearerToken}`) {
-      this.sendJson(response, request, 401, { error: 'unauthorized' })
-      return true
-    }
-    const { method } = request
-
-    if (method === 'GET' && requestPath === '/api/resources/dates') {
-      this.result(response, request, [])
-      return true
-    }
-
-    if (method === 'POST' && requestPath === '/api/resources/uploads') {
-      const disposition = /Content-Disposition:[^\r\n]*filename="([^"]+)"/.exec(body.toString('latin1'))
-      const filename = disposition ? Buffer.from(disposition[1], 'latin1').toString('utf8') : 'resource.bin'
-      this.uploadCounter += 1
-      this.result(
-        response,
-        request,
-        { items: [{ resourcePath: `/resources/fake/upload-${this.uploadCounter}/${filename}` }] },
-        201,
-      )
-      return true
-    }
-
-    if (method === 'POST' && requestPath === '/api/opencli/execute') {
-      let payload
-      try {
-        payload = JSON.parse(body.toString('utf8'))
-      } catch (error) {
-        this.sendJson(response, request, 400, { error: `invalid execute body: ${error.message}` })
-        return true
-      }
-      if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
-        this.sendJson(response, request, 400, { error: 'execute body must be a JSON object' })
-        return true
-      }
-      try {
-        parseOpenCliArgv(payload.argv)
-      } catch (error) {
-        if (error instanceof ValueError) {
-          this.sendJson(response, request, 400, { error: error.message })
-          return true
-        }
-        throw error
-      }
-      const { argv } = payload
-      this.executionCounter += 1
-      const executionId = `fake-${this.executionCounter}`
-      const resources = this.mediaResource(executionId, 'output.png', 'image/png', 'tiny.png')
-      const pending = this.pendingExecution(executionId, argv, payload.timeoutMillis)
-      this.executions.set(executionId, {
-        pending,
-        completed: this.completedExecution(pending, '[]', resources),
-      })
-      this.result(response, request, pending, 202, 200)
-      return true
-    }
-
-    const executionMatch = EXECUTION_PATH.exec(requestPath)
-    if (method === 'GET' && executionMatch) {
-      this.respondExecution(response, request, executionMatch[1])
-      return true
-    }
-
-    const cancelMatch = EXECUTION_CANCEL_PATH.exec(requestPath)
-    if (method === 'POST' && cancelMatch) {
-      this.respondExecution(response, request, cancelMatch[1])
-      return true
-    }
-
-    if (method === 'GET' && this.resources.has(requestPath)) {
-      const [mediaType, media] = this.resources.get(requestPath)
-      this.sendBytes(response, request, 200, { 'Content-Type': mediaType }, media)
-      return true
-    }
-    return false
-  }
-
-  respondExecution(response, request, executionId) {
-    const entry = this.executions.get(executionId)
-    if (entry === undefined) {
-      this.sendJson(response, request, 404, { error: 'execution not found' })
-    } else {
-      this.result(response, request, entry.completed)
-    }
   }
 
   async handle(request, response) {
@@ -439,12 +199,12 @@ class Mock {
       return
     }
 
-    try {
-      if (this.handleOpencliFake(request, response, requestPath, body)) {
-        return
+    if (this.opencliBearerToken && request.method === 'GET' && requestPath === '/api/resources/dates') {
+      if (request.headers.authorization !== `Bearer ${this.opencliBearerToken}`) {
+        this.sendJson(response, request, 401, { error: 'unauthorized' })
+      } else {
+        this.sendJson(response, request, 200, { status: 200, code: 'OK', success: true, data: [] })
       }
-    } catch (error) {
-      this.sendJson(response, request, 500, { error: `opencli fake failed: ${error.message}` })
       return
     }
 
@@ -458,12 +218,10 @@ class Mock {
  */
 export async function buildServer(
   routesPath,
-  opencliFakeFixtures = null,
-  opencliBearerToken = 'synthetic-opencli-key',
-  { host = '0.0.0.0', port = 8080 } = {},
+  { host = '0.0.0.0', port = 8080, opencliBearerToken } = {},
 ) {
   loadRoutes(routesPath)
-  const mock = new Mock(routesPath, opencliFakeFixtures, opencliBearerToken)
+  const mock = new Mock(routesPath, opencliBearerToken)
   const server = createServer((request, response) => {
     mock.handle(request, response).catch((error) => {
       response.destroy(error)
@@ -480,15 +238,14 @@ async function main() {
   const { values } = parseArgs({
     options: {
       routes: { type: 'string' },
-      'opencli-fake-fixtures': { type: 'string' },
-      'opencli-bearer-token': { type: 'string', default: 'synthetic-opencli-key' },
+      'opencli-bearer-token': { type: 'string' },
     },
   })
   if (!values.routes) {
     process.stderr.write('error: the following arguments are required: --routes\n')
     process.exit(2)
   }
-  await buildServer(values.routes, values['opencli-fake-fixtures'] ?? null, values['opencli-bearer-token'])
+  await buildServer(values.routes, { opencliBearerToken: values['opencli-bearer-token'] })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Timeout;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
-import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -46,8 +45,7 @@ class OpenCliResponseDeadlineTest {
     for (int status : new int[] {200, 500}) {
       try (Endpoint endpoint = new Endpoint(status, "100", "application/json", "{", true)) {
         OpenCliHubException failure =
-            assertThrows(
-                OpenCliHubException.class, () -> endpoint.client().getExecution("exec-1", 0));
+            assertThrows(OpenCliHubException.class, () -> endpoint.client().probeConnection());
         assertTrue(hasTimeout(failure));
         assertFalse(failure.getMessage().contains(endpoint.origin()));
         assertEquals(-1, endpoint.peerRead.get(1, TimeUnit.SECONDS));
@@ -56,50 +54,11 @@ class OpenCliResponseDeadlineTest {
   }
 
   @Test
-  void stalledResourceReadIsInterruptedAndCloseIsIdempotent() throws Exception {
-    // 流交给调用方后仍有原始预算；read 正在网络等待时，关闭 body 必须打断它。
-    try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", true);
-        var resource = endpoint.client().openResource(resource(100))) {
-      assertEquals('x', resource.read());
-      assertThrows(HttpTimeoutException.class, resource::read);
-      resource.close();
-      resource.close();
-      assertThrows(HttpTimeoutException.class, resource::read);
-      assertEquals(-1, endpoint.peerRead.get(1, TimeUnit.SECONDS));
-    }
-  }
-
-  @Test
-  void stalledResourceErrorBodyAlsoExpiresAndClosesConnection() throws Exception {
-    // openResource 的非 2xx 分支同样读取错误体，不能绕过统一 deadline。
-    try (Endpoint endpoint = new Endpoint(500, "100", "text/plain", "error", true)) {
-      var error =
-          assertThrows(
-              OpenCliHubException.class, () -> endpoint.client().openResource(resource(100)));
-      assertTrue(hasTimeout(error));
-      assertEquals(-1, endpoint.peerRead.get(1, TimeUnit.SECONDS));
-    }
-  }
-
-  @Test
-  void unconsumedResourceExpiresWithoutReadAndDoesNotRestartBudget() throws Exception {
-    // 即便调用方没有开始读取，看门狗也会到期；之后读不能把超时产生的 EOF 当成功。
-    try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", true);
-        var resource = endpoint.client().openResource(resource(100))) {
-      assertEquals(-1, endpoint.peerRead.get(2, TimeUnit.SECONDS));
-      assertThrows(HttpTimeoutException.class, resource::readAllBytes);
-    }
-  }
-
-  @Test
   void transportRejectsInvalidAndOverflowingContentLengthWithoutEchoingHeader() throws Exception {
     // JDK 21 在返回响应前拒绝非法长度，无 body 可供客户端关闭；此路径只验证安全错误。
-    // 客户端已获得 body 后的非法 header 关闭由 ContractTest 单独验证。
     for (String length : new String[] {"credential-secret", "999999999999999999999999"}) {
-      try (Endpoint endpoint = new Endpoint(200, length, "image/png", "x", true)) {
-        var error =
-            assertThrows(
-                OpenCliHubException.class, () -> endpoint.client().openResource(resource(0)));
+      try (Endpoint endpoint = new Endpoint(200, length, "application/json", "{", true)) {
+        var error = assertThrows(OpenCliHubException.class, endpoint.client()::probeConnection);
         assertFalse(error.getMessage().contains(length));
         assertNull(error.getCause());
       }
@@ -107,66 +66,41 @@ class OpenCliResponseDeadlineTest {
   }
 
   @Test
-  void waitingForHeadersConsumesTheReturnedResourceBudget() throws Exception {
+  void waitingForHeadersConsumesTheResponseBudget() throws Exception {
     // 控制 headers 放行时机：send 已消耗的时间必须从返回流预算中扣除，而非返回时重新计时。
     CountDownLatch headers = new CountDownLatch(1);
-    try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", true, headers);
+    try (Endpoint endpoint = new Endpoint(200, "100", "application/json", "{", true, headers);
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var opening = workers.submit(() -> endpoint.client(2000).openResource(resource(100)));
+      var opening =
+          workers.submit(
+              () ->
+                  assertThrows(OpenCliHubException.class, endpoint.client(2000)::probeConnection));
       try {
         assertTrue(endpoint.requestSeen.await(1, TimeUnit.SECONDS));
         assertThrows(TimeoutException.class, () -> opening.get(1200, TimeUnit.MILLISECONDS));
       } finally {
         headers.countDown();
       }
-      try (var resource = opening.get(1, TimeUnit.SECONDS)) {
-        assertEquals(-1, endpoint.peerRead.get(1200, TimeUnit.MILLISECONDS));
-        assertThrows(HttpTimeoutException.class, resource::read);
-      }
+      assertTrue(hasTimeout(opening.get(1200, TimeUnit.MILLISECONDS)));
+      assertEquals(-1, endpoint.peerRead.get(1200, TimeUnit.MILLISECONDS));
+
     } finally {
       headers.countDown();
     }
   }
 
   @Test
-  void metadataMismatchClosesBodyAndTruncatedResourceFails() throws Exception {
-    // 有效但不符 metadata 的超大声明应立即关闭，不读 body；短响应不能被当作完整媒体。
-    try (Endpoint endpoint =
-        new Endpoint(200, Long.toString(Long.MAX_VALUE), "image/png", "x", true)) {
-      assertThrows(OpenCliHubException.class, () -> endpoint.client().openResource(resource(100)));
-      assertEquals(-1, endpoint.peerRead.get(1, TimeUnit.SECONDS));
-    }
-    try (Endpoint endpoint = new Endpoint(200, "100", "image/png", "x", false);
-        var resource = endpoint.client().openResource(resource(100))) {
-      assertThrows(IOException.class, resource::readAllBytes);
-    }
-  }
-
-  @Test
-  void normalJsonErrorAndResourcePreserveContracts() throws Exception {
-    // 正常响应、媒体 EOF 与看门狗注销须保留原契约；远端错误只保留 HTTP 状态。
-    String json =
-        """
-        {"status":200,"code":"OK","success":true,"data":{"id":"exec-1","status":"SUCCEEDED",
-        "stdout":"","stderr":"","stdoutTruncated":false,"stderrTruncated":false}}
-        """;
+  void normalJsonAndErrorPreserveContracts() throws Exception {
+    String json = "{\"success\":true,\"data\":[]}";
     try (Endpoint endpoint =
         new Endpoint(200, Integer.toString(json.length()), "application/json", json, false)) {
-      assertEquals(
-          OpenCliHubClient.ExecutionStatus.SUCCEEDED,
-          endpoint.client().getExecution("exec-1", 0).status());
+      endpoint.client().probeConnection();
     }
     try (Endpoint endpoint = new Endpoint(503, "4", "text/plain", "busy", false)) {
       var error =
-          assertThrows(
-              OpenCliHubException.class, () -> endpoint.client().getExecution("exec-1", 0));
+          assertThrows(OpenCliHubException.class, () -> endpoint.client().probeConnection());
       assertEquals("OpenCLI Hub HTTP 503", error.getMessage());
       assertNull(error.getCause());
-    }
-    try (Endpoint endpoint = new Endpoint(200, "3", "image/png", "abc", false);
-        var resource = endpoint.client().openResource(resource(3))) {
-      assertEquals("abc", new String(resource.readAllBytes(), StandardCharsets.UTF_8));
-      assertEquals(-1, resource.read());
     }
   }
 
@@ -230,31 +164,25 @@ class OpenCliResponseDeadlineTest {
   }
 
   @Test
-  void remoteErrorBodyAndUnknownStatusNeverEchoIntoSafeFailure() throws Exception {
+  void remoteErrorBodyAndInvalidDataNeverEchoIntoSafeFailure() throws Exception {
     // 真实 loopback 响应携带合成凭据 marker：公开消息只保留 HTTP 状态，异常链不出现 marker。
     String secret = "sk-live-loopback-9f3a2b";
     try (Endpoint endpoint =
         new Endpoint(502, Integer.toString(secret.length()), "text/plain", secret, false)) {
       OpenCliHubException error =
-          assertThrows(
-              OpenCliHubException.class, () -> endpoint.client().getExecution("exec-1", 0));
+          assertThrows(OpenCliHubException.class, () -> endpoint.client().probeConnection());
       assertEquals("OpenCLI Hub HTTP 502", error.getMessage());
       assertNull(error.getCause());
       assertFalse(chainText(error).contains(secret));
     }
 
     String status = "sk-live-status-4c1d";
-    String json =
-        "{\"status\":200,\"code\":\"OK\",\"success\":true,\"data\":{\"id\":\"exec-1\",\"status\":\""
-            + status
-            + "\",\"stdout\":\"\",\"stderr\":\"\",\"stdoutTruncated\":false,"
-            + "\"stderrTruncated\":false}}";
+    String json = "{\"success\":true,\"data\":\"" + status + "\"}";
     try (Endpoint endpoint =
         new Endpoint(200, Integer.toString(json.length()), "application/json", json, false)) {
       OpenCliHubException error =
-          assertThrows(
-              OpenCliHubException.class, () -> endpoint.client().getExecution("exec-1", 0));
-      assertTrue(error.getMessage().contains("unknown OpenCLI Hub execution status"));
+          assertThrows(OpenCliHubException.class, () -> endpoint.client().probeConnection());
+      assertTrue(error.getMessage().contains("data must be an array"));
       assertNull(error.getCause());
       assertFalse(chainText(error).contains(status));
     }
@@ -282,10 +210,6 @@ class OpenCliResponseDeadlineTest {
       }
     }
     return text.toString();
-  }
-
-  private static ExecutionResource resource(long size) {
-    return new ExecutionResource("image/png", size, null, "/api/resources/a.png");
   }
 
   private static PluginCredentialAccess fakeCredentialAccess(String apiKey) {
@@ -369,7 +293,7 @@ class OpenCliResponseDeadlineTest {
 
     OpenCliHubClient client(long requestTimeoutMillis) {
       OpenCliSettings settings =
-          new OpenCliSettings(true, origin(), 1000, (int) requestTimeoutMillis, 121_000);
+          new OpenCliSettings(true, origin(), 1000, (int) requestTimeoutMillis);
       PluginCredentialAccess credentials = fakeCredentialAccess("test-api-key");
       return OpenCliHubClientTestFixture.client(settings, credentials, http);
     }

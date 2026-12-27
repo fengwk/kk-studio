@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, PageAccountAbortError } from '@/shared/api/client'
 import { agentService } from '@/shared/api/agent-service'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -23,7 +24,9 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-function setup(onCreate = vi.fn()) {
+type CreateSession = Parameters<typeof SessionCreationDialog>[0]['onCreate']
+
+function setup(onCreate: CreateSession = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<MemoryRouter><QueryClientProvider client={client}>
     <SessionCreationDialog spaceId="room" userId="me" onCreate={onCreate} onCancel={vi.fn()} />
@@ -31,7 +34,87 @@ function setup(onCreate = vi.fn()) {
   return client
 }
 
+const localA: AgentDTO = { ...personal, driver: 'local', runtime: 'claude', environmentId: 'env' }
+const localB = { ...localA, id: 'second', name: 'Second', environmentId: 'other' }
+
+async function confirmPlacement(create: CreateSession) {
+  vi.mocked(agentService.listAgents).mockResolvedValue([localA, localB])
+  vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, { ...environment, id: 'other', name: 'Other' }])
+  vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_, env) => ({
+    path: env === 'env' ? '/only-a' : '/only-b', parent: '/', roots: ['/'], directories: [], hasMore: false,
+  }))
+  const client = setup(create)
+  fireEvent.change(screen.getByLabelText('标题'), { target: { value: 'Draft' } })
+  await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+  fireEvent.focus(screen.getByRole('combobox'))
+  fireEvent.click(await screen.findByRole('option', { name: '/only-a' }))
+  const button = screen.getByRole('button', { name: '创建会话' })
+  await waitFor(() => expect(button).toBeEnabled())
+  return { client, button, agent: screen.getByRole('button', { name: 'Agent' }) }
+}
+
 describe('SessionCreationDialog', () => {
+  it.each(['rebind', 'remove', 'manual'])('requires directory confirmation on a new host: %s', async mode => {
+    const create = vi.fn()
+    const { client, button, agent } = await confirmPlacement(create)
+    if (mode !== 'manual') {
+      act(() => { client.setQueryData(queryKeys.agents.list, mode === 'remove' ? [localB] : [{ ...localA, environmentId: 'other' }]) })
+      await waitFor(() => expect(agent).toHaveAttribute('data-value', ''))
+      expect(screen.getByRole('combobox')).toBeDisabled()
+      expect(button).toBeDisabled()
+      fireEvent.submit(button.closest('form')!)
+      expect(create).not.toHaveBeenCalled()
+    }
+    fireEvent.click(agent)
+    fireEvent.click(screen.getByRole('option', { name: mode === 'rebind' ? 'Coder' : 'Second' }))
+    expect(screen.getByLabelText('环境')).toHaveAttribute('data-value', 'other')
+    expect(screen.getByRole('combobox')).toHaveValue('')
+    expect(button).toBeDisabled()
+    fireEvent.focus(screen.getByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: '/only-b' }))
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/only-b', environmentId: 'other' }), expect.any(String))
+  })
+
+  it('keeps the original target through unknown retries and requires reselection after rejection', async () => {
+    const create = vi.fn().mockRejectedValueOnce(new PageAccountAbortError('locked', true))
+      .mockRejectedValueOnce(new PageAccountAbortError('sent', false))
+      .mockRejectedValueOnce(new PageAccountAbortError('locked', true))
+      .mockRejectedValueOnce(new ApiError('expired', 401)).mockRejectedValueOnce(new ApiError('timeout', 408))
+      .mockRejectedValueOnce(new ApiError('limited', 429)).mockRejectedValueOnce(new ApiError('conflict', 409))
+    const { client, button, agent } = await confirmPlacement(create)
+    fireEvent.click(button)
+    await screen.findByRole('alert')
+    expect(agent).toBeEnabled()
+    fireEvent.click(button)
+    await screen.findByRole('button', { name: '重试创建' })
+    act(() => { client.setQueryData(queryKeys.agents.list, [localB]) })
+    await waitFor(() => expect(agent).not.toHaveTextContent('Coder'))
+    for (let index = 0; index < 5; index++) {
+      expect(agent).toBeDisabled()
+      fireEvent.click(screen.getByRole('button', { name: '重试创建' }))
+      await screen.findByRole('alert')
+    }
+    expect(create.mock.calls[1]?.[1]).not.toBe(create.mock.calls[0]?.[1])
+    expect(create.mock.calls.slice(2)).toEqual(Array(5).fill(create.mock.calls[1]))
+    expect(agent).toBeEnabled()
+    act(() => { client.setQueryData(queryKeys.agents.list, [localA]) })
+    fireEvent.click(agent)
+    const restored = await screen.findByRole('option', { name: 'Coder' })
+    expect(button).toBeDisabled()
+    expect(screen.getByRole('combobox')).toBeDisabled()
+    fireEvent.click(restored)
+    expect(button).toBeDisabled()
+    expect(screen.getByRole('combobox')).toHaveValue('')
+    fireEvent.focus(screen.getByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: '/only-a' }))
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    expect(create).toHaveBeenCalledTimes(8)
+    expect(create.mock.calls[7]?.[1]).not.toBe(create.mock.calls[1]?.[1])
+  })
+
   it('links to missing prerequisites and leaves the first message and attachments to the composer', async () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([])
     vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([])

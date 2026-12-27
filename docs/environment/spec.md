@@ -9,7 +9,7 @@
 - **卡片目录与权限**：单卡目录为 `<card-root>/<uuid>/`，`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、`environmentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。
 - **双重锁与发行目录**：外层操作锁为 `<card-root>/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<uuid>/daemon.lock`。受管程序位于 `<uuid>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`。
 - **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存和更新临时目录。系统临时目录以环境 ID 和数据目录摘要区分，不跟随目录链接。仍有活动进程或无法确认时保留目录，清理失败记录警告。TypeScript 语言服务在持有安装锁时清理上次安装的暂存目录。
-- **卸载与离线删除**：卸载脚本停服后删除本卡片的 `skills/`，不跟随符号链接。卸载脚本传 `--delete-card-data`（Windows `-DeleteCardData`）在外层锁保护下停服并删除 `<uuid>/`；离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
+- **卸载与离线删除**：默认卸载移除服务、程序和本卡片的 `skills/`（不跟随符号链接），保留配置、凭据与用户数据。要在外层锁保护下删除整个 `<uuid>/`，须在受管程序仍在时传入 `--delete-card-data`（Windows `-DeleteCardData`）。缺少受管程序时，脚本无法获取操作锁，拒绝删除剩余数据。离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
 
 新卡片先在同一根目录的私有暂存目录写入元数据与凭据，再发布整个目录。重新绑定已有卡片时，Daemon 在运行锁内复核元数据和凭据未变化，以元数据重命名为提交点；中断后在下次持锁打开卡片时恢复。本地恢复不撤销 Server 已完成的凭据兑换。
 
@@ -86,7 +86,7 @@
 
 ## 开发与跨语言验证
 
-需本机安装 Go `1.27.4`、`protoc` 与 `protoc-gen-go`：
+本机需安装 Go `1.27.4`。`check-generated.sh` 逐字节比对生成的 Go 文件，包括版本头。`PATH` 中的工具须与 Daemon CI 一致：[`protoc` 36.1](../../.github/actions/protoc/action.yml)（生成文件头为 `v7.36.1`）和 [`protoc-gen-go` v1.36.12](../../.github/workflows/daemon-ci.yml)。Java 构建使用的 `protoc` 版本由 Maven 单独指定。
 
 ```sh
 # 协议生成与一致性校验（仓库根目录）

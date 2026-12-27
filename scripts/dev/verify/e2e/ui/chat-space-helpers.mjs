@@ -401,7 +401,7 @@ async function expectThreadDraft(page, userId, threadId, expected, timeoutMs = 1
     const persisted = await page.evaluate(async ({ targetDbName, id, text }) => {
       let abortedMissingDb = false
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(targetDbName, 1)
+        const request = indexedDB.open(targetDbName, 2)
         request.onupgradeneeded = () => {
           abortedMissingDb = true
           try {

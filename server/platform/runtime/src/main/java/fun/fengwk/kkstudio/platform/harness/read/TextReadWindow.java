@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
+import fun.fengwk.kkstudio.harness.api.tool.ReadWindowArguments;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 
 import java.io.IOException;
@@ -12,12 +13,12 @@ import java.util.Objects;
 /**
  * 文本读取窗口核心：把已解码字符流单遍投影为有界窗口，并渲染标记文本之外的 header 与正文。
  *
- * <p>本地 {@code fs.read} 与受管文本读取共用这一份状态机。契约要点：
+ * <p>平台资源文本读取与宿主 {@code fs.read} 遵循同一窗口约定：
  *
  * <ul>
  *   <li>{@code offset}（默认 1）与 {@code column_offset}（默认 1）都从 1 开始；{@code limit} 默认 {@link
- *       #DEFAULT_LIMIT} 行，最大 {@link #MAX_LIMIT} 行；{@code column_offset} 只作用于起始行片段，不限制 {@code
- *       limit}。
+ *       #DEFAULT_LIMIT} 行，最大 {@link ReadWindowArguments#MAX_LIMIT} 行；{@code column_offset}
+ *       只作用于起始行片段，不限制 {@code limit}。
  *   <li>正文累计最多 {@link #MAX_BODY_BYTES} 个 UTF-8 字节，不计行号、元数据与行分隔符；起始行片段占一行额度，后续行从第 1 列读取。
  *   <li>LF、CRLF 与孤立 CR 都是行边界；正文不截断单行长度，不拆开代理对，也不丢弃行尾。
  *   <li>起点超过 EOF（含空文件）输出 {@code range: empty}；有效目标行上越界列报错；无字符空行的合法端点是第 1 列。
@@ -37,9 +38,6 @@ public final class TextReadWindow {
 
   /** 缺省返回行数上限。 */
   public static final int DEFAULT_LIMIT = 200;
-
-  /** 最大返回行数上限。 */
-  public static final int MAX_LIMIT = 2000;
 
   /** 整个窗口保留的正文 UTF-8 字节上限。 */
   public static final int MAX_BODY_BYTES = 51200;
@@ -74,9 +72,9 @@ public final class TextReadWindow {
     }
     int resolvedOffset = offset == null ? 1 : offset;
     int resolvedLimit = limit == null ? DEFAULT_LIMIT : limit;
-    if (resolvedLimit < 1 || resolvedLimit > MAX_LIMIT) {
+    if (resolvedLimit < 1 || resolvedLimit > ReadWindowArguments.MAX_LIMIT) {
       throw new PlatformReadException(
-          "limit must be a positive integer no greater than " + MAX_LIMIT);
+          "limit must be a positive integer no greater than " + ReadWindowArguments.MAX_LIMIT);
     }
 
     Runnable checkpoint =

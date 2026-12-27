@@ -28,13 +28,11 @@ class OpenCliSettingsTest {
     assertNull(s.baseUrl());
     assertEquals(5000L, s.connectTimeoutMillis());
     assertEquals(120000L, s.requestTimeoutMillis());
-    assertEquals(130000L, s.longPollTimeoutMillis());
   }
 
   @Test
   void validConfigurationsPass() {
-    OpenCliSettings settings =
-        new OpenCliSettings(true, "https://hub.example.com", 10000L, 60000L, 150000L);
+    OpenCliSettings settings = new OpenCliSettings(true, "https://hub.example.com", 10000L, 60000L);
 
     assertTrue(settings.enabled());
     assertEquals("https://hub.example.com", settings.baseUrl());
@@ -76,7 +74,6 @@ class OpenCliSettingsTest {
   void rootNumericBoundsValidation() {
     assertBound(1L, 120000L, "connectTimeoutMillis", v -> withRootField(v, 0));
     assertBound(1000L, 1800000L, "requestTimeoutMillis", v -> withRootField(v, 1));
-    assertBound(121000L, 600000L, "longPollTimeoutMillis", v -> withRootField(v, 2));
   }
 
   @Test
@@ -132,15 +129,11 @@ class OpenCliSettingsTest {
 
   private static OpenCliSettings create(boolean enabled, String url, long... v) {
     return new OpenCliSettings(
-        enabled,
-        url,
-        v.length > 0 ? v[0] : 5000L,
-        v.length > 1 ? v[1] : 120000L,
-        v.length > 2 ? v[2] : 130000L);
+        enabled, url, v.length > 0 ? v[0] : 5000L, v.length > 1 ? v[1] : 120000L);
   }
 
   private static OpenCliSettings withRootField(long val, int index) {
-    long[] v = new long[] {5000L, 120000L, 130000L};
+    long[] v = new long[] {5000L, 120000L};
     v[index] = val;
     return create(false, null, v);
   }

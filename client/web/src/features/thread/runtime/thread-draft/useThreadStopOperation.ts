@@ -67,7 +67,7 @@ interface ThreadStopOperationInput {
     targetUserId?: string,
   ) => Promise<boolean>
   /** Stop 已被接受：丢弃该 Thread 的未决消息（由调用方保证只在绑定未变时调用）。 */
-  discardPendingMessage?: () => void
+  discardPendingMessage?: () => Promise<boolean>
 }
 
 /**
@@ -234,7 +234,14 @@ export function useThreadStopOperation({
         if (isCurrentBound()) {
           pendingStopRef.current = null
           setStopReplayPending(false)
-          discardPendingMessage?.()
+          if (discardPendingMessage) {
+            await discardPendingMessage()
+            if (!isCurrentBound()) {
+              decrementInFlight(operationBindingKey)
+              await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
+              return
+            }
+          }
           const cachedSnapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(
             queryKeys.threads.snapshot(operationThreadId),
           )

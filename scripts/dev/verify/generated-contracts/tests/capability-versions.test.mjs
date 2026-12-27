@@ -190,7 +190,7 @@ test('test intent: bumping affected version allows refresh and check to pass', (
   })
 })
 
-test('test intent: restarting protocol numbering resets the baseline and allows capability version one', () => {
+test('test intent: lowering the control protocol keeps capability versions and digests enforced', () => {
   fixture((root) => {
     refresh(root)
     const manifestPath = path.join(root, MANIFEST)
@@ -204,17 +204,26 @@ test('test intent: restarting protocol numbering resets the baseline and allows 
     writeFileSync(copyPath, serialized)
     const baseRef = commitSnapshot(root, 'base with protocol 10')
     writeProtocolVersion(root, 1)
-    writeFileSync(path.join(root, SOURCE), 'syntax = "proto3"; // changed\n')
-    const reset = JSON.parse(readFileSync(manifestPath, 'utf8'))
-    for (const entry of Object.values(reset)) {
-      entry.version = 1
+    function expectRejected(reason) {
+      for (const mode of ['--write', '--check']) {
+        const result = run(root, mode, baseRef)
+        assert.notEqual(result.status, 0, mode)
+        assert.match(result.stderr, reason, mode)
+      }
     }
-    writeFileSync(manifestPath, `${JSON.stringify(reset, null, 2)}\n`)
+    manifest.file.version = 1
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+    expectRejected(/capability file version must not decrease/)
+
+    writeFileSync(manifestPath, serialized)
+    writeFileSync(path.join(root, SOURCE), 'syntax = "proto3"; // changed\n')
+    expectRejected(/capability file digest changed without a version bump/)
+
+    manifest.file.version = 4
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
     refresh(root, baseRef)
     const check = run(root, '--check', baseRef)
     assert.equal(check.status, 0, check.stderr)
-    const written = JSON.parse(readFileSync(manifestPath, 'utf8'))
-    assert.ok(Object.values(written).every((entry) => entry.version === 1))
   })
 })
 

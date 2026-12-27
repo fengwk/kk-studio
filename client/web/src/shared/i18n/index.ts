@@ -27,13 +27,18 @@ let currentLocale = readStoredLocale()
 
 syncDocumentLanguage(currentLocale)
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', onStorage)
+  import.meta.hot?.dispose(() => window.removeEventListener('storage', onStorage))
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key !== null && event.key !== LOCALE_STORAGE_KEY) return
+  // 多次写入的事件可能仍在排队，以存储中的最新值为准。
+  applyLocale(readStoredLocale(currentLocale, event.storageArea))
+}
+
 export function getLocale(): AppLocale {
-  const storedLocale = readStoredLocale()
-  if (storedLocale !== currentLocale) {
-    currentLocale = storedLocale
-    syncDocumentLanguage(currentLocale)
-    notifyLocaleListeners()
-  }
   return currentLocale
 }
 
@@ -42,17 +47,22 @@ export function setLocale(locale: AppLocale): void {
     return
   }
 
-  const changed = currentLocale !== locale
-  currentLocale = locale
   persistLocale(locale)
+  applyLocale(locale)
+}
+
+function applyLocale(locale: AppLocale): void {
+  if (currentLocale === locale) return
+  currentLocale = locale
   syncDocumentLanguage(locale)
-  if (changed) {
-    notifyLocaleListeners()
-  }
+  notifyLocaleListeners()
 }
 
 export function translate(key: TranslationKey, values?: InterpolationValues): string {
-  const locale = getLocale()
+  return translateForLocale(getLocale(), key, values)
+}
+
+function translateForLocale(locale: AppLocale, key: TranslationKey, values?: InterpolationValues): string {
   const messages = (messageCatalog as Record<string, LocaleMessages | undefined>)[key]
   const message = messages?.[locale]
   if (typeof message !== 'string') {
@@ -70,10 +80,10 @@ export function translate(key: TranslationKey, values?: InterpolationValues): st
 }
 
 export function useI18n() {
-  const locale = useSyncExternalStore(localeListenersSubscribe, getLocaleSnapshot, getServerLocale)
+  const locale = useSyncExternalStore(localeListenersSubscribe, getLocale, getServerLocale)
   const t = useCallback(
-    (key: TranslationKey, values?: InterpolationValues) => translate(key, values),
-    [],
+    (key: TranslationKey, values?: InterpolationValues) => translateForLocale(locale, key, values),
+    [locale],
   )
 
   return {
@@ -87,10 +97,10 @@ function isAppLocale(value: unknown): value is AppLocale {
   return value === 'en-US' || value === 'zh-CN'
 }
 
-function readStoredLocale(fallback: AppLocale = DEFAULT_LOCALE): AppLocale {
+function readStoredLocale(fallback: AppLocale = DEFAULT_LOCALE, source?: Storage | null): AppLocale {
   try {
     const storage = globalThis.localStorage
-    if (!storage) {
+    if (!storage || (source !== undefined && source !== storage)) {
       return fallback
     }
     const stored = storage.getItem(LOCALE_STORAGE_KEY)
@@ -121,10 +131,6 @@ function notifyLocaleListeners(): void {
 function localeListenersSubscribe(listener: () => void): () => void {
   localeListeners.add(listener)
   return () => localeListeners.delete(listener)
-}
-
-function getLocaleSnapshot(): AppLocale {
-  return currentLocale
 }
 
 function getServerLocale(): AppLocale {

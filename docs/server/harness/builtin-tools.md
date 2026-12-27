@@ -66,7 +66,7 @@ block-beta
 
 ## 文件读取（`read`）
 
-- **统一窗口分页**：从 `offset` 行、`column_offset` 列（均从 1 起）读取，默认 **200 行**，单次最多 **2000 行**且正文 ≤ **50 KiB** UTF-8 字节（不拆码点，不计行号、元数据和行分隔符；本地实现见 [`coding/text.go`](../../../environment/internal/coding/text.go)）。终态内联上限：普通工具 **50 KiB / 2000 行**，内置 `read` 放宽至 **320 KiB / 2020 行**，目录列表 **48 KiB / 2000 项**。
+- **统一窗口分页**：`read` 在参数归一化后、选择平台或宿主前校验窗口。起始行 `offset` 和起始列 `column_offset` 均为 1–2147483647 的整数，默认 1；行数 `limit` 为 1–2000 的整数，默认 200。合法十进制整数字符串按整数处理，仅缺省或 `null` 使用默认值，越界直接报错。单次正文 ≤ **50 KiB** UTF-8 字节（不拆码点，不计行号、元数据和行分隔符；本地实现见 [`coding/text.go`](../../../environment/internal/coding/text.go)）。终态内联上限：普通工具 **50 KiB / 2000 行**，内置 `read` 放宽至 **320 KiB / 2020 行**，目录列表 **48 KiB / 2000 项**。
 - **确定性编码与二进制判定**：按「BOM → 文件前 8000 字节内标准编码声明（XML/CSS/HTML/Python/Ruby/JSP）→ 默认 UTF-8」确定编码，不做猜测。前 8000 字节含 NUL 判为二进制。非法字节按规范替换为 `U+FFFD` 并计数，无 BOM 的 UTF-16/32 声明、不支持的编码或超过 **64 MiB** 的传统编码文件直接报错。
 - **截断标记与图片档位**：截断时 header 输出 `truncated: yes`、`truncation_reason`（`line_limit` 或 `byte_limit`）与 `next: <line>:<col>`；尾部输出可直接照用的 `Next: offset=N`，列不为 1 时再附 `column_offset=M`。目录续读同样使用 `Next: offset=N`。命中可用语言服务器时 header 附 `lsp: supported (<id>)`。读图片按本次模型请求的图片输入档位（默认 `1080P`，只缩小不放大，`ORIGINAL` 原图，源上限 **32 MiB** / **4000 万像素**）返回真实媒体。读 `resource://` 媒体前先校验会话持有边与模型媒体能力。
 

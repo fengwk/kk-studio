@@ -481,7 +481,8 @@ public class ChatSpaceScheduleDispatcher {
           repository.insertRun(current.id(), occurrence, record);
           ChatSpaceScheduleRules.changed(notifications, current.chatSpaceId());
         }
-        work.finishUnchangedClaim(Objects.requireNonNull(claim), following(current, scheduledAt));
+        work.finishUnchangedClaim(
+            Objects.requireNonNull(claim), following(current, repository.now()));
       }
     }
     return false;

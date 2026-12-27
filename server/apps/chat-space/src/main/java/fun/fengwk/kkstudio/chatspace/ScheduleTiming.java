@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.support.CronExpression;
 
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
@@ -13,15 +14,27 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.List;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 final class ScheduleTiming {
   private ScheduleTiming() {}
 
   /** Enumerate local minutes first: gaps have no instant, overlaps use the earlier instant. */
-  static List<Instant> next(ScheduleTriggerDTO trigger, String zone, Instant after, int limit) {
+  static Optional<Instant> next(ScheduleTriggerDTO trigger, String zone, Instant after) {
+    return search(trigger, zone, after, null);
+  }
+
+  static Optional<Instant> previous(ScheduleTriggerDTO trigger, String zone, Instant at) {
+    int minutes = catchUpMinutes(trigger);
+    Instant start =
+        minutes == 0 ? at.truncatedTo(ChronoUnit.MINUTES) : at.minus(Duration.ofMinutes(minutes));
+    return search(trigger, zone, start.minusNanos(1), at);
+  }
+
+  // With an upper bound keep only the latest match in (after, through].
+  private static Optional<Instant> search(
+      ScheduleTriggerDTO trigger, String zone, Instant after, @Nullable Instant through) {
     require(
         trigger != null
             && trigger.type() != null
@@ -37,26 +50,45 @@ final class ScheduleTiming {
               && trigger.minute() == null
               && trigger.cron() == null);
       return instant(LocalDate.parse(trigger.localDate()).atTime(time(trigger.time())), zoneId)
-          .filter(value -> value.isAfter(after))
-          .stream()
-          .limit(limit)
-          .toList();
+          .filter(value -> value.isAfter(after) && (through == null || !value.isAfter(through)));
     }
     CronExpression cron = repeat(trigger);
-    List<Instant> result = new ArrayList<>();
+    Instant latest = null;
     LocalDateTime cursor = LocalDateTime.ofInstant(after, zoneId);
-    while (result.size() < limit && (cursor = cron.next(cursor)) != null) {
-      instant(cursor, zoneId).filter(value -> value.isAfter(after)).ifPresent(result::add);
+    var rules = zoneId.getRules();
+    var transitions = rules.getTransitions();
+    // After explicit transitions, weekdays, leap days and annual zone rules repeat every 400 years.
+    int stableYear =
+        transitions.isEmpty()
+            ? cursor.getYear()
+            : Math.max(cursor.getYear(), transitions.getLast().getDateTimeAfter().getYear() + 1);
+    int lastYear = stableYear + 400;
+    while ((cursor = cron.next(cursor)) != null && cursor.getYear() <= lastYear) {
+      var transition = rules.getTransition(cursor);
+      if (transition != null && transition.isGap()) {
+        if (through != null && transition.getInstant().isAfter(through)) {
+          break;
+        }
+        cursor = transition.getDateTimeAfter().minusNanos(1);
+        continue;
+      }
+      Instant candidate = cursor.atZone(zoneId).toInstant();
+      if (through != null && candidate.isAfter(through)) {
+        break;
+      }
+      if (!candidate.isAfter(after)) {
+        // The cursor started in the second copy of an overlap. Skip its remaining duplicates.
+        if (transition != null) {
+          cursor = transition.getDateTimeBefore().minusNanos(1);
+        }
+        continue;
+      }
+      if (through == null) {
+        return Optional.of(candidate);
+      }
+      latest = candidate;
     }
-    return List.copyOf(result);
-  }
-
-  static Optional<Instant> previous(ScheduleTriggerDTO trigger, String zone, Instant at) {
-    int catchUpMinutes = catchUpMinutes(trigger);
-    Instant after = at.minus(Duration.ofMinutes(catchUpMinutes)).minusNanos(1);
-    return next(trigger, zone, after, catchUpMinutes + 1).stream()
-        .filter(value -> !value.isAfter(at))
-        .reduce((a, b) -> b);
+    return Optional.ofNullable(latest);
   }
 
   private static int catchUpMinutes(ScheduleTriggerDTO trigger) {

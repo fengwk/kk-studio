@@ -72,7 +72,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 - `allowedPrivateDestinations`：精确主机名或 CIDR 白名单；默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
 - `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider、OpenCLI Hub 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
-- **OpenCLI Hub**：在插件配置中指定 `baseUrl`，通过 Secret API 管理静态密钥 `apiKey` 和可选的 `instanceId`。修改 `baseUrl` 时须清除旧凭据。可先执行只读连接检查，确认连通性后再向 Hub 提交执行请求。
+- **OpenCLI Hub**：在插件配置中指定 `baseUrl`，通过秘密补丁设置静态密钥 `apiKey`。修改 `baseUrl` 时须确认重置已有凭据。启用后可执行只读连接检查，验证 Hub 连通性与认证。
 - Environment Daemon 代理完全独立，在各自环境卡片中配置，不覆盖宿主机工具链环境变量。
 
 ## 生产部署与反向代理

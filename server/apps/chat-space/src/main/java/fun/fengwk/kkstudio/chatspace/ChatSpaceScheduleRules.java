@@ -20,7 +20,7 @@ final class ChatSpaceScheduleRules {
 
   static @Nullable Instant next(ScheduleTriggerDTO trigger, String zone, Instant after) {
     try {
-      return ScheduleTiming.next(trigger, zone, after, 1).stream().findFirst().orElse(null);
+      return ScheduleTiming.next(trigger, zone, after).orElse(null);
     } catch (DateTimeException | IllegalArgumentException error) {
       throw invalid();
     }

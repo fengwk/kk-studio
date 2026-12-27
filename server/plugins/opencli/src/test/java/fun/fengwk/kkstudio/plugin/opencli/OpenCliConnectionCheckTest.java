@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 显式只读连接检查的定向契约测试。
  *
- * <p>真实 JDK {@link HttpServer} 覆盖只读路径、Bearer 与私有路由、零生成请求、401/403、重定向不跟随、5xx、畸形/非数组/超限/慢正文、连接失败、无凭据与
+ * <p>真实 JDK {@link HttpServer} 覆盖只读路径、Bearer 认证、空请求体、401/403、重定向不跟随、5xx、畸形/非数组/超限/慢正文、连接失败、无凭据与
  * disabled；另有 mock transport 覆盖 {@link Kind} 到维度的完整映射、中断保留与未定义运行时失败不降级。
  *
  * <p>检查绝不使用生成或提交端点，因此任何测试都断言实际命中的路径集合恰好是只读路径。
@@ -52,7 +52,6 @@ import java.util.concurrent.atomic.AtomicReference;
 class OpenCliConnectionCheckTest {
 
   private static final String API_KEY = "probe-api-key-97531";
-  private static final String INSTANCE_ID = "probe-instance-identity";
   private static final String DATES_PATH = "/api/resources/dates";
 
   private final List<HttpServer> servers = new ArrayList<>();
@@ -106,7 +105,6 @@ class OpenCliConnectionCheckTest {
     assertEquals(List.of("Bearer " + API_KEY), authorizations);
     assertEquals(List.of(""), requestBodies, "只读探测必须没有请求体");
     assertEquals(List.of(), otherRequests, "不得命中任何其它路径或生成端点");
-    // 私有身份只属于执行请求体，探测路径绝不携带它
     assertEquals(0, rejectedCredentials.get());
   }
 
@@ -412,12 +410,7 @@ class OpenCliConnectionCheckTest {
   private PluginCredentialAccess validCredentialAccess() {
     PluginCredentialSnapshot snapshot =
         new PluginCredentialSnapshot(
-            UUID.randomUUID(),
-            "opencli",
-            null,
-            null,
-            1L,
-            "{\"apiKey\":\"" + API_KEY + "\",\"instanceId\":\"" + INSTANCE_ID + "\"}");
+            UUID.randomUUID(), "opencli", null, null, 1L, "{\"apiKey\":\"" + API_KEY + "\"}");
     return new PluginCredentialAccess() {
       @Override
       public PluginCredentialSnapshot resolve() {

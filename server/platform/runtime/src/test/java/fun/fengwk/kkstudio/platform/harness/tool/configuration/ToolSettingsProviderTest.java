@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.tool.configuration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -9,6 +11,9 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluationContext;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -50,7 +55,12 @@ class ToolSettingsProviderTest {
     SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(repository);
     ToolSettingsProvider provider = new SystemSettingsToolSettingsProvider(snapshot);
 
-    assertEquals(PermissionAction.ASK, provider.get().rulesFor("write").getFirst().action());
+    PermissionEvaluator evaluator = new PermissionEvaluator(new BashSurfaceAnalyzer());
+    ToolSettings initial = provider.get();
+    assertSame(initial, provider.get());
+    PermissionEvaluationContext inFlight =
+        new PermissionEvaluationContext("write", "{\"path\":\"/repo/file\"}", initial);
+    assertEquals(PermissionAction.ASK, evaluator.evaluate(inFlight));
 
     // 运行期快照刷新由现有通知回读 + CAS 机制驱动；provider 只消费替换后的当前值。
     SystemSettingsTestFixture.replace(
@@ -62,8 +72,15 @@ class ToolSettingsProviderTest {
                 5_000L,
                 5_000L)));
 
-    assertEquals(PermissionAction.DENY, provider.get().rulesFor("write").getFirst().action());
-    assertTrue(provider.get().rulesFor("read").isEmpty());
+    ToolSettings updated = provider.get();
+    assertNotSame(initial, updated);
+    assertSame(updated, provider.get());
+    assertEquals(
+        PermissionAction.DENY,
+        evaluator.evaluate(
+            new PermissionEvaluationContext("write", inFlight.argumentsJson(), updated)));
+    assertEquals(PermissionAction.ASK, evaluator.evaluate(inFlight));
+    assertTrue(updated.rulesFor("read").isEmpty());
     verify(repository, times(1)).get();
   }
 

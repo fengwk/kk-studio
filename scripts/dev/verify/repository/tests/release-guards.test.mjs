@@ -33,9 +33,47 @@ test('test gates require assignments, not mentions; reachable scripts and child 
     assert.deepEqual(check({ ...files, 'server/DriverTest.java': 'env.put("PROBE", "peer");' }), [])
   }
 })
+test('Go skip instructions do not enable a gate without a reachable CI assignment', () => {
+  const file = 'environment/internal/lsp/typescript_library_test.go'
+  const files = {
+    [file]: `if os.Getenv("KK_STUDIO_TEST_TS_LSP") != "1" {
+      t.Skip("set KK_STUDIO_TEST_TS_LSP=1 to install pinned npm packages and run the real server")
+    }`,
+    'scripts/dev/verify/production-interop.sh': '(cd environment && KK_STUDIO_TEST_TS_LSP=1 go test -count=1 ./internal/localagent ./internal/skillstore ./internal/lsp)',
+  }
+  const error = `${file}: test gate KK_STUDIO_TEST_TS_LSP has no CI or child-process assignment`
+  assert.deepEqual(check(files), [error])
+  const workflow = '.github/workflows/test.yml'
+  assert.deepEqual(check({ ...files, [workflow]: '# run: scripts/dev/verify/production-interop.sh\nrun: echo KK_STUDIO_TEST_TS_LSP=1' }), [error])
+  assert.deepEqual(check({ ...files, [workflow]: 'run: scripts/dev/verify/production-interop.sh' }), [])
+})
+test('CI assignments must precede the command, not appear in its arguments', () => {
+  const files = { 'server/ProbeTest.java': '@EnabledIfEnvironmentVariable(named = "PROBE", matches = "1")' }
+  const workflow = '.github/workflows/test.yml'
+  assert.deepEqual(check({ ...files, [workflow]: 'run: A=1 PROBE=1 test' }), [])
+  assert.deepEqual(check({ ...files, [workflow]: 'run: echo A=1 PROBE=1' }), [
+    'server/ProbeTest.java: test gate PROBE has no CI or child-process assignment',
+  ])
+})
+test('only explicit child setters count in test sources', () => {
+  const files = { 'environment/probe_test.go': 'if os.Getenv("PROBE") == "" { t.Skip("PROBE=1") }' }
+  assert.equal(check({ ...files, 'client/driver.test.ts': 'const PROBE = 1; // example' }).length, 1)
+  for (const [file, setter] of [
+    ['server/DriverTest.java', 'System.setProperty("PROBE", "1");'],
+    ['server/DriverTest.java', 'builder.command("java", "-DPROBE=1");'],
+    ['environment/driver_test.go', 't.Setenv("PROBE", "1")'],
+    ['environment/driver_test.go', 'cmd.Env = append(os.Environ(), "PROBE=1")'],
+    ['client/driver.test.ts', 'process.env.PROBE = "1"'],
+    ['client/driver.test.ts', 'const env = { ...process.env, PROBE: "1" }'],
+    ['client/driver.test.ts', 'spawn(cmd, [], { env: { PROBE: "1" } })'],
+  ]) {
+    assert.deepEqual(check({ ...files, [file]: setter }), [], setter)
+  }
+})
 test('protocol docs and Go must match Java, stale claims fail', () => {
   const base = { 'server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java': 'PROTOCOL_VERSION = 9;' }
-  for (const claim of ['控制协议版本：', 'REGISTER(v', 'protocolVersion: ']) {
+  assert.deepEqual(check({ ...base, 'docs/protocol.md': '版本 7，version=7，capability_version=7' }), [])
+  for (const claim of ['控制协议版本：', 'REGISTER(v', 'protocolVersion: ', 'protocol_version=']) {
     assert.deepEqual(check({ ...base, 'docs/protocol.md': claim + '9)' }), [])
     assert.equal(check({ ...base, 'docs/protocol.md': claim + '7)' }).length, 1)
   }

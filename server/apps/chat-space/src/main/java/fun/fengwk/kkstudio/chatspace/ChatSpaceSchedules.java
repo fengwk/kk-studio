@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -66,6 +67,11 @@ public class ChatSpaceSchedules {
       spaces.requireMember(actor, spaceId);
       throw deletedSchedule();
     }
+    // Search before taking target locks or reserving the key. Replays need no new alarm.
+    Instant initialNext =
+        previous.isPresent()
+            ? null
+            : ChatSpaceScheduleRules.next(draft.trigger(), draft.timeZone(), repository.now());
     UUID sessionId = targets.requireTarget(actor, spaceId, draft.agentId(), draft.target());
     UUID id = UUID.randomUUID();
     String hash = Sha256.hex(StrictJson.standard().write(draft, "schedule draft"));
@@ -83,9 +89,8 @@ public class ChatSpaceSchedules {
           .find(spaceId, saved.scheduleId(), false)
           .orElseThrow(ChatSpaceSchedules::deletedSchedule);
     }
-    Instant initialNext =
-        ChatSpaceScheduleRules.next(draft.trigger(), draft.timeZone(), repository.now());
-    Instant due = draft.enabled() ? ChatSpaceScheduleRules.requireNext(initialNext) : null;
+    Instant due =
+        draft.enabled() ? requireFuture(draft.trigger(), draft.timeZone(), initialNext) : null;
     var result =
         new ChatSpaceScheduleDTO(
             id,
@@ -153,6 +158,10 @@ public class ChatSpaceSchedules {
     UUID agentId = patch.agentId() == null ? snapshot.agentId() : patch.agentId();
     ChatSpaceScheduleTargetDTO target = patch.target() == null ? snapshot.target() : patch.target();
 
+    ScheduleTriggerDTO trigger = patch.trigger() == null ? snapshot.trigger() : patch.trigger();
+    String zone = patch.timeZone() == null ? snapshot.timeZone() : patch.timeZone();
+    Instant nextTime = ChatSpaceScheduleRules.next(trigger, zone, repository.now());
+
     // Like dispatch, lock membership, assets/shares and any placement before the schedule row.
     UUID targetSessionId = targets.requireTarget(actor, spaceId, agentId, target);
     ChatSpaceScheduleDTO locked =
@@ -162,21 +171,18 @@ public class ChatSpaceSchedules {
     String newTitle =
         patch.title() == null ? locked.title() : ChatSpaceScheduleRules.title(patch.title());
     String message = patch.message() == null ? locked.message() : patch.message();
-    ScheduleTriggerDTO trigger = patch.trigger() == null ? locked.trigger() : patch.trigger();
-    String zone = patch.timeZone() == null ? locked.timeZone() : patch.timeZone();
     boolean enabled = patch.enabled() == null ? locked.enabled() : patch.enabled();
     if (message == null || message.isBlank()) {
       throw ChatSpaceScheduleRules.invalid();
     }
     boolean timingChanged = !trigger.equals(locked.trigger()) || !zone.equals(locked.timeZone());
-    Instant nextTime = ChatSpaceScheduleRules.next(trigger, zone, repository.now());
     Instant due;
     if (!enabled) {
       due = null;
     } else if (!timingChanged && locked.enabled() && locked.nextDueAt() != null) {
       due = locked.nextDueAt();
     } else {
-      due = ChatSpaceScheduleRules.requireNext(nextTime);
+      due = requireFuture(trigger, zone, nextTime);
     }
     var updated =
         new ChatSpaceScheduleDTO(
@@ -220,6 +226,16 @@ public class ChatSpaceSchedules {
   private static DomainException deletedSchedule() {
     return DomainException.conflict(
         "SCHEDULE_DELETED", "Schedule was deleted; use a new creation key");
+  }
+
+  private Instant requireFuture(
+      ScheduleTriggerDTO trigger, String zone, @Nullable Instant candidate) {
+    // A lock wait may have consumed the precomputed occurrence.
+    Instant now = repository.now();
+    return ChatSpaceScheduleRules.requireNext(
+        candidate != null && !candidate.isAfter(now)
+            ? ChatSpaceScheduleRules.next(trigger, zone, now)
+            : candidate);
   }
 
   private void refreshWork(ChatSpaceScheduleDTO schedule) {

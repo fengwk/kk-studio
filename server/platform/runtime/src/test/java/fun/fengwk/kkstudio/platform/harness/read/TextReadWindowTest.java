@@ -48,6 +48,10 @@ class TextReadWindowTest {
     assertEquals(
         String.join("\n", "path: p", "ends_with_newline: yes", "range: empty"),
         read("one\ntwo\n", 7, 200, null));
+    assertEquals(
+        read("one\ntwo\n", 7, 200, null),
+        read("one\ntwo\n", Integer.MAX_VALUE, 2000, Integer.MAX_VALUE));
+    assertThrows(PlatformReadException.class, () -> read("abc", 1, 2000, Integer.MAX_VALUE));
   }
 
   /** 分页窗口：offset/limit 生效，未到 EOF 时给出 line_limit 与下一行位置，行号按总行数宽度右对齐。 */

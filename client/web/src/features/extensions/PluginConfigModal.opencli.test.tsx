@@ -50,7 +50,7 @@ describe('PluginConfigModal OpenCLI', () => {
     )
   }
 
-  it('renders OpenCLI schema without leaking apiKey or instanceId into standard fields, protecting instanceId under secrets', () => {
+  it('renders OpenCLI connection settings with apiKey only in secrets', () => {
     renderModal()
 
     expect(screen.getByText('配置插件：OpenCLI')).toBeInTheDocument()
@@ -59,25 +59,14 @@ describe('PluginConfigModal OpenCLI', () => {
     expect(screen.getByRole('textbox', { name: 'baseUrl' })).toHaveValue('http://127.0.0.1:8080')
     expect(screen.getByRole('textbox', { name: 'connectTimeoutMillis' })).toHaveValue('5000')
     expect(screen.getByRole('textbox', { name: 'requestTimeoutMillis' })).toHaveValue('120000')
-    // instanceId 与 apiKey 绝对不作为普通表单输入渲染，也不在 valuesJson 暴露
-    expect(screen.queryByRole('textbox', { name: 'instanceId' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'apiKey' })).not.toBeInTheDocument()
 
     expect(screen.getByRole('switch', { name: 'enabled' })).not.toBeChecked()
-    expect(screen.getByRole('textbox', { name: 'longPollTimeoutMillis' })).toHaveValue('130000')
 
-    // 秘密区域：apiKey（认证密钥）与 instanceId（受保护的私有路由身份）安全展示，不回显明文
     const secretItemApiKey = screen.getByTestId('secret-item-apiKey')
     expect(within(secretItemApiKey).getByText('apiKey')).toBeInTheDocument()
     expect(within(secretItemApiKey).getByText('OpenCLI API key')).toBeInTheDocument()
     expect(within(secretItemApiKey).getByText('已配置')).toBeInTheDocument()
-
-    const secretItemInstanceId = screen.getByTestId('secret-item-instanceId')
-    expect(within(secretItemInstanceId).getByText('instanceId')).toBeInTheDocument()
-    expect(within(secretItemInstanceId).getByText(
-      opencliPluginFixture.configuration.secrets.instanceId.description,
-    )).toBeInTheDocument()
-    expect(within(secretItemInstanceId).getByText('已配置')).toBeInTheDocument()
   })
 
   it('edits Hub settings and saves with expected coordinates and KEEP secret operations', async () => {
@@ -94,9 +83,9 @@ describe('PluginConfigModal OpenCLI', () => {
     await user.click(enabled)
     expect(enabled).toBeChecked()
 
-    const longPollTimeout = screen.getByRole('textbox', { name: 'longPollTimeoutMillis' })
-    await user.clear(longPollTimeout)
-    await user.type(longPollTimeout, '150000')
+    const requestTimeout = screen.getByRole('textbox', { name: 'requestTimeoutMillis' })
+    await user.clear(requestTimeout)
+    await user.type(requestTimeout, '150000')
 
     const saveBtn = screen.getByRole('button', { name: '保存配置' })
     expect(saveBtn).toBeDisabled()
@@ -112,7 +101,6 @@ describe('PluginConfigModal OpenCLI', () => {
             expectedVersion: opencliPluginFixture.configuration.version,
             secretPatch: {
               apiKey: { operation: 'KEEP' },
-              instanceId: { operation: 'KEEP' },
             },
           }),
         }),
@@ -124,12 +112,11 @@ describe('PluginConfigModal OpenCLI', () => {
       enabled: true,
       baseUrl: 'https://hub.example.com',
       connectTimeoutMillis: 5000,
-      requestTimeoutMillis: 120000,
-      longPollTimeoutMillis: 150000,
+      requestTimeoutMillis: 150000,
     })
   })
 
-  it('sets the authentication key and private identity without adding either to ordinary values', async () => {
+  it('sets the authentication key without adding it to ordinary values', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(opencliPluginFixture)
     renderModal()
@@ -144,17 +131,6 @@ describe('PluginConfigModal OpenCLI', () => {
     const testApiKey = 'synthetic-opencli-replacement'
     await user.type(apiKeyInput, testApiKey)
     expect(apiKeyInput).toHaveValue(testApiKey)
-
-    // 设置受保护的私有 instanceId
-    const secretItemInst = screen.getByTestId('secret-item-instanceId')
-    const opSelectInst = within(secretItemInst).getByRole('button', { name: /Operation for instanceId/i })
-    await user.click(opSelectInst)
-    await user.click(screen.getByRole('option', { name: '设置新值' }))
-
-    const instInput = screen.getByLabelText(/New secret for instanceId/i)
-    const testInstanceId = 'inst-private-edge-42'
-    await user.type(instInput, testInstanceId)
-    expect(instInput).toHaveValue(testInstanceId)
 
     const saveBtn = screen.getByRole('button', { name: '保存配置' })
     await user.click(saveBtn)
@@ -171,10 +147,6 @@ describe('PluginConfigModal OpenCLI', () => {
                 operation: 'SET',
                 value: testApiKey,
               },
-              instanceId: {
-                operation: 'SET',
-                value: testInstanceId,
-              },
             },
           }),
         }),
@@ -185,9 +157,7 @@ describe('PluginConfigModal OpenCLI', () => {
       expect(onSuccess).toHaveBeenCalled()
     })
     expect(apiKeyInput).toHaveValue('')
-    expect(instInput).toHaveValue('')
     const submittedValues = savedPayload().valuesJson
-    expect(submittedValues).not.toContain(testInstanceId)
     expect(submittedValues).not.toContain(testApiKey)
   })
 
@@ -212,7 +182,6 @@ describe('PluginConfigModal OpenCLI', () => {
         body: expect.objectContaining({
           secretPatch: {
             apiKey: { operation: 'SET', value: raw },
-            instanceId: { operation: 'KEEP' },
           },
         }),
       }),
@@ -222,15 +191,14 @@ describe('PluginConfigModal OpenCLI', () => {
     expect(input).toHaveValue('')
   })
 
-  it('manages CLEAR operation independently on protected instanceId with confirmation safeguard', async () => {
+  it('requires confirmation before clearing apiKey', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(opencliPluginFixture)
     renderModal()
 
-    // 仅清除受保护的 instanceId，apiKey 维持 KEEP
-    const secretItemInst = screen.getByTestId('secret-item-instanceId')
-    const opSelectInst = within(secretItemInst).getByRole('button', { name: /Operation for instanceId/i })
-    await user.click(opSelectInst)
+    const secretItem = screen.getByTestId('secret-item-apiKey')
+    const opSelect = within(secretItem).getByRole('button', { name: /Operation for apiKey/i })
+    await user.click(opSelect)
     await user.click(screen.getByRole('option', { name: '清除' }))
 
     const saveBtn = screen.getByRole('button', { name: '保存配置' })
@@ -240,14 +208,13 @@ describe('PluginConfigModal OpenCLI', () => {
     expect(request).not.toHaveBeenCalled()
 
     // 勾选确认复选框
-    const confirmCheckbox = within(secretItemInst).getByRole('checkbox', {
+    const confirmCheckbox = within(secretItem).getByRole('checkbox', {
       name: '确认保存时清除此秘密凭据？',
     })
     await user.click(confirmCheckbox)
     expect(confirmCheckbox).toBeChecked()
     expect(saveBtn).not.toBeDisabled()
 
-    // 提交保存：instanceId CLEAR，apiKey KEEP
     await user.click(saveBtn)
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(
@@ -257,8 +224,7 @@ describe('PluginConfigModal OpenCLI', () => {
           body: expect.objectContaining({
             expectedVersion: opencliPluginFixture.configuration.version,
             secretPatch: {
-              apiKey: { operation: 'KEEP' },
-              instanceId: { operation: 'CLEAR' },
+              apiKey: { operation: 'CLEAR' },
             },
           }),
         }),

@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.json.ToolArguments;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
+import fun.fengwk.kkstudio.harness.api.tool.ReadWindowArguments;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
@@ -110,6 +111,13 @@ public final class FileTool implements Tool {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(progress, "progress");
     JsonNode arguments = ToolArguments.parse(request.call().argumentsJson());
+    if (operation == Operation.READ) {
+      try {
+        ReadWindowArguments.parse(arguments);
+      } catch (IllegalArgumentException failure) {
+        return new ToolOutcome(ToolResult.error(request.call().id(), failure.getMessage()));
+      }
+    }
     String path = ToolArguments.text(arguments, "path");
 
     if (path != null && path.startsWith("resource://")) {

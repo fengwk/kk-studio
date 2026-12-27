@@ -81,6 +81,11 @@ export function isTerminalClientError(error: unknown): boolean {
     && error.status !== 429
 }
 
+/** 首次请求未发出可重新编辑；重试未发出不能证明之前的提交失败。 */
+export function isDefiniteWriteFailure(error: unknown, retrying: boolean): boolean {
+  return isTerminalClientError(error) || (!retrying && error instanceof PageAccountAbortError && error.unsent)
+}
+
 /** 后端回执中的去敏失败原因；没有可展示文本时返回 null。 */
 export function apiErrorDetail(error: unknown): string | null {
   if (error instanceof ApiError) {

@@ -103,7 +103,7 @@ describe('tree-recovery state transitions', () => {
     expect(reduceTreeMessage(state, { type: 'resync', resource: TREE_A }, refresh)).toEqual({ type: 'suppress' })
     expect(refresh).toHaveBeenCalledTimes(1)
 
-    // R07: 服务端拒绝显式刷新回 TREE_SNAPSHOT_FAILED，必须释放恢复中标记以便后续重试。
+    // 服务端拒绝显式刷新回 TREE_SNAPSHOT_FAILED，必须释放恢复中标记以便后续重试。
     const refusal = { type: 'error' as const, resource: TREE_A, code: 'TREE_SNAPSHOT_FAILED', message: 'busy' }
     expect(reduceTreeMessage(state, refusal, refresh)).toEqual({ type: 'forward' })
     expect(state.recovering).toBe(false)

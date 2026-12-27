@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { MessageSquarePlus } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
-import { ApiError } from '@/shared/api/client'
+import { ApiError, isDefiniteWriteFailure } from '@/shared/api/client'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -25,23 +25,33 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
 }) {
   const { t } = useI18n()
   const id = useId()
-  const [creationKey] = useState(createUuid)
   const placement = useSpacePlacementOptions(spaceId, userId)
   const { agents, environments, pending: loading, failed: unavailable } = placement
   const [title, setTitle] = useState('')
-  const [selectedEnvironment, setSelectedEnvironment] = useState<string>()
-  const [selectedAgent, setSelectedAgent] = useState<string>()
+  const [selection, setSelection] = useState<{
+    agentId: string; environmentId: string; boundEnvironmentId: string | null
+  }>()
+  const [stale, setStale] = useState<'agent' | 'environment'>()
+  const [directoryRevision, setDirectoryRevision] = useState(0)
   const [cwd, setCwd] = useState('')
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
-  const [frozen, setFrozen] = useState<ChatSpaceSessionCreateDTO>()
+  const [rejection, setRejection] = useState<Pick<ApiError, 'reason' | 'detail'>>()
+  const [frozen, setFrozen] = useState<{ body: ChatSpaceSessionCreateDTO; key: string }>()
 
-  // Only an untouched field follows the first option. A missing selection must not switch targets.
-  const agentId = selectedAgent ?? agents.options[0]?.value ?? ''
-  const boundEnvironmentId = agentId ? agents.environmentByAgent?.get(agentId) ?? null : null
-  const environmentId = boundEnvironmentId ?? selectedEnvironment ?? environments.options[0]?.value ?? ''
-
-  const availableEnv = environments.options.some(option => option.value === environmentId)
+  const agentId = selection?.agentId ?? agents.options[0]?.value ?? ''
+  const currentBinding = agents.environmentByAgent?.get(agentId) ?? null
+  const boundEnvironmentId = selection ? selection.boundEnvironmentId : currentBinding
+  const environmentId = selection?.environmentId ?? boundEnvironmentId ?? environments.options[0]?.value ?? ''
+  const availableAgent = agents.options.some(option => option.value === agentId && !option.disabled)
+  const availableEnv = environments.options.some(option => option.value === environmentId && !option.disabled)
+  // Remember invalidation even if the next refresh restores the same IDs.
+  if (selection && stale !== 'agent') {
+    if (!availableAgent || boundEnvironmentId !== currentBinding || (boundEnvironmentId && !availableEnv)) {
+      setStale('agent')
+    } else if (!availableEnv && !stale) {
+      setStale('environment')
+    }
+  }
   const boundEnvironmentUnavailable = boundEnvironmentId != null && !availableEnv
   const boundEnvironmentName = boundEnvironmentId
     ? environments.labels?.get(boundEnvironmentId) ?? boundEnvironmentId
@@ -56,34 +66,45 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
         }],
       }
     : environments
+  function errorText() {
+    if (pending) return null
+    if (frozen) return t('chatSpace.createOutcomeUnknown')
+    if (!rejection) return null
+    if (rejection.reason === 'ENVIRONMENT_OFFLINE') return t('chatSpace.sessionNoEnvironment')
+    if (rejection.reason === 'CWD_PROBE_FAILED') return t('chatSpace.sessionProbeFailed')
+    return rejection.detail ?? t('shared.requestFailed')
+  }
+  const error = errorText()
   const editable = !pending && !frozen
-  const canCreate = !loading && !unavailable && !boundEnvironmentUnavailable && !!title.trim() && availableEnv && !!cwd && agents.options.some(item => item.value === agentId)
+  const canCreate = !loading && !unavailable && !stale && availableAgent && availableEnv && !!title.trim() && !!cwd
 
-  function changeAgent(next: string) {
-    const nextBound = agents.environmentByAgent?.get(next) ?? null
-    const nextEnvironment = nextBound ?? environmentId
-    if (nextEnvironment !== environmentId) {
+  function select(nextAgent: string, nextEnvironment: string) {
+    const binding = agents.environmentByAgent?.get(nextAgent) ?? null
+    const host = binding ?? nextEnvironment
+    if (stale || host !== environmentId) {
+      setDirectoryRevision(value => value + 1)
       setCwd('')
     }
-    setSelectedAgent(next)
-    setSelectedEnvironment(nextEnvironment)
+    setStale(undefined)
+    setSelection({ agentId: nextAgent, environmentId: host, boundEnvironmentId: binding })
   }
 
   async function submit() {
     if (pending || (!frozen && !canCreate)) return
-    const body = frozen ?? { title: title.trim(), ...(groupId ? { groupId } : {}), environmentId, cwd, agentId }
+    const attempt = frozen ?? {
+      body: { title: title.trim(), ...(groupId ? { groupId } : {}), environmentId, cwd, agentId },
+      key: createUuid(),
+    }
     setPending(true)
-    setError('')
+    setRejection(undefined)
     try {
-      await onCreate(body, creationKey)
+      await onCreate(attempt.body, attempt.key)
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status != null && failure.status >= 400 && failure.status < 500) {
+      if (isDefiniteWriteFailure(failure, !!frozen)) {
         setFrozen(undefined)
-        setError(failure.reason === 'ENVIRONMENT_OFFLINE' ? t('chatSpace.sessionNoEnvironment')
-          : failure.reason === 'CWD_PROBE_FAILED' ? t('chatSpace.sessionProbeFailed') : failure.detail ?? t('shared.requestFailed'))
+        setRejection(failure instanceof ApiError ? failure : {})
       } else {
-        setFrozen(body)
-        setError(t('chatSpace.createOutcomeUnknown'))
+        setFrozen(attempt)
       }
     } finally { setPending(false) }
   }
@@ -96,16 +117,17 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
             <FieldLabel htmlFor={id + '-title'} required>{t('chatSpace.scheduleTitle')}</FieldLabel>
             <TextInput id={id + '-title'} value={title} required readOnly={!editable} onChange={event => setTitle(event.target.value)} />
           </div>
-          <PlacementField kind="agent" choices={agents} value={agentId} disabled={!editable} onChange={changeAgent} />
-          <PlacementField kind="environment" choices={environmentChoices} value={environmentId} disabled={!editable || boundEnvironmentId != null}
-            onChange={next => { setSelectedEnvironment(next); if (next !== environmentId) setCwd('') }} />
+          <PlacementField kind="agent" choices={agents} value={editable && stale === 'agent' ? '' : agentId}
+            disabled={!editable} onChange={next => select(next, environmentId)} />
+          <PlacementField kind="environment" choices={environmentChoices} value={editable && stale ? '' : environmentId}
+            disabled={!editable || stale === 'agent' || boundEnvironmentId != null || !availableAgent}
+            onChange={next => select(agentId, next)} />
           <div className="session-create-field session-create-wide">
             <FieldLabel htmlFor={id + '-cwd'} required>{t('chatSpace.scheduleCwd')}</FieldLabel>
-            <HostDirectoryField key={environmentId} id={id + '-cwd'} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
-              environmentId={availableEnv ? environmentId : undefined} value={cwd} disabled={!editable || unavailable}
+            <HostDirectoryField key={`${environmentId}:${directoryRevision}`} id={id + '-cwd'} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
+              environmentId={availableEnv ? environmentId : undefined} value={cwd} disabled={!editable || unavailable || !availableAgent || !!stale}
               onChange={next => {
-                // Editing a host path confirms its host, even when the host was auto-selected.
-                setSelectedEnvironment(environmentId)
+                setSelection({ agentId, environmentId, boundEnvironmentId })
                 setCwd(next)
               }} />
           </div>

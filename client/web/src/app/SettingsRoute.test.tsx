@@ -102,6 +102,12 @@ describe('SettingsRoute general tab', () => {
     await user.click(select)
     await user.click(screen.getByRole('option', { name: '固定' }))
     expect(screen.getByText('有未保存的更改')).toBeInTheDocument()
+    act(() => setLocale('en-US'))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    act(() => setLocale('zh-CN'))
+    expect(screen.getByLabelText('退避策略')).toHaveTextContent('固定')
+    expect(mocks.get).toHaveBeenCalledOnce()
+    expect(mocks.getSchema).toHaveBeenCalledOnce()
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(mocks.update).toHaveBeenCalledWith({
       tool: dto.tool,

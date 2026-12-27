@@ -5,7 +5,7 @@ import {
 } from '@/features/thread/composer/composer-parts'
 import { prependCancelledMessages } from '@/features/thread/runtime/state/cancelled-message-parts'
 import type { HarnessStoppedThreadReceiptDTO } from '@/shared/api/generated/contracts'
-import { openSharedDatabase } from '@/shared/lib/indexed-db'
+import { DRAFT_STORE, openThreadDatabase } from './thread-database'
 import { isRecord } from '@/shared/lib/value'
 
 /**
@@ -43,10 +43,6 @@ export type DraftSaveOutcome =
   | { status: 'SAVED' }
   | { status: 'STALE'; record: ThreadDraftRecord }
 
-const DB_NAME_PREFIX = 'kk-studio.thread-drafts:'
-const DB_VERSION = 1
-const STORE_NAME = 'threadDrafts'
-
 // 写入链按 indexedDB 实现与登录用户身份隔离；连接按用户库名共享。
 const writeChains = new WeakMap<IDBFactory, Map<string, Promise<unknown>>>()
 
@@ -54,43 +50,34 @@ function resolveFactory(): IDBFactory | null {
   return typeof globalThis === 'undefined' ? null : globalThis.indexedDB ?? null
 }
 
-function databaseName(userId: string): string {
-  return `${DB_NAME_PREFIX}${userId}`
-}
-
-function createThreadDraftStore(db: IDBDatabase): void {
-  db.createObjectStore(STORE_NAME, { keyPath: 'threadId' })
-}
-
-function openDatabase(factory: IDBFactory, userId: string): Promise<IDBDatabase> {
-  if (!userId.trim()) {
-    return Promise.reject(new Error('userId is required to access thread drafts'))
-  }
-  return openSharedDatabase(factory, databaseName(userId), DB_VERSION, createThreadDraftStore)
-}
-
 /**
  * 同一用户与 Thread 的读改写串行：回执合并与草稿保存共享同一条链，顺序即调用顺序。
  * 任务轮到执行时才获取连接，前一个任务期间连接因 versionchange 关闭也会重新打开。
  */
-function enqueueWrite<T>(
+async function enqueueWrite<T>(
   userId: string,
   threadId: string,
   task: (database: IDBDatabase) => Promise<T>,
 ): Promise<T> {
   const factory = resolveFactory()
   if (factory == null) {
-    return Promise.reject(new Error('IndexedDB is not available'))
+    throw new Error('IndexedDB is not available')
   }
   const chains = writeChains.get(factory) ?? new Map<string, Promise<unknown>>()
   writeChains.set(factory, chains)
   const chainKey = JSON.stringify([userId, threadId])
   const previous = chains.get(chainKey) ?? Promise.resolve()
   // 任务在链上前一个写完成后才启动，读改写因此严格按调用顺序串行。
-  const run = () => openDatabase(factory, userId).then((db) => task(db))
-  const next = previous.then(run, run)
-  chains.set(chainKey, next.catch(() => undefined))
-  return next
+  const run = () => openThreadDatabase(factory, userId).then((db) => task(db))
+  const next = previous.then(run)
+  // 串行链只等待完成；本次错误由 await next 交回发起方，不阻止之后的写入。
+  const settled = next.then(() => undefined, () => undefined)
+  chains.set(chainKey, settled)
+  try {
+    return await next
+  } finally {
+    if (chains.get(chainKey) === settled) chains.delete(chainKey)
+  }
 }
 
 /**
@@ -103,10 +90,10 @@ export async function loadThreadDraft(userId: string, threadId: string): Promise
     throw new Error('IndexedDB is not available')
   }
   await writeChains.get(factory)?.get(JSON.stringify([userId, threadId]))
-  const db = await openDatabase(factory, userId)
+  const db = await openThreadDatabase(factory, userId)
   return new Promise<ThreadDraftRecord | null>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly')
-    const request = tx.objectStore(STORE_NAME).get(threadId)
+    const tx = db.transaction(DRAFT_STORE, 'readonly')
+    const request = tx.objectStore(DRAFT_STORE).get(threadId)
     request.onsuccess = () => {
       resolve(request.result == null ? null : normalizeRecord(request.result, threadId))
     }
@@ -231,8 +218,8 @@ function updateRecord(
 ): Promise<ThreadDraftRecord> {
   return new Promise<ThreadDraftRecord>((resolve, reject) => {
     let result: ThreadDraftRecord | null = null
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    const store = tx.objectStore(STORE_NAME)
+    const tx = db.transaction(DRAFT_STORE, 'readwrite')
+    const store = tx.objectStore(DRAFT_STORE)
     const request = store.get(threadId)
     request.onsuccess = () => {
       const current = normalizeRecord(request.result, threadId)

@@ -33,7 +33,7 @@ Capability JSON Schema 以 Java classpath 资源为唯一来源，
 [capabilities.mjs](capabilities.mjs) 把它们同步到 `environment/internal/capability/schemas`。`check.sh` 遇到副本缺失、内容不一致或多余副本时失败，
 `write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的版本（`1` 至 `2147483647`）和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。
 
-[版本检查](capability-versions.mjs)对基线中已有的能力禁止降版，源文件摘要变化时必须升版。仅当两边的控制协议版本均可读且当前值低于基线值时，按空基线检查，可从 `1` 编号。
+[版本检查](capability-versions.mjs)对基线中已有的能力禁止降版，源文件摘要变化时必须升版。控制协议版本不影响此规则。有效 Git 基线中没有清单时，可从 `1` 初建。
 
 - `check.sh` 默认对照 `HEAD`；`write.sh` 未指定 Git 基线时优先参考 Go 副本。两者均可通过 `CAPABILITY_VERSION_BASE_REF` 指定基线，引用无法解析时失败。
 - [镜像工作流](../../../../.github/workflows/docker-publish.yml)对 PR 使用与目标提交的合并基点，对推送优先使用推送前的提交。手动运行或推送前提交不可用时，取与 `origin/main` 的合并基点；若为当前提交则取父提交。最终基线不得等于候选提交。

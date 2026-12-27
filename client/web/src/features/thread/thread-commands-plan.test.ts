@@ -73,7 +73,8 @@ describe('turn submission identity', () => {
   it('keeps identity stable for the same immutable content and branch intent', () => {
     const first = plan()
     const second = plan()
-    expect(second.identity).toBe(first.identity)
+    expect(second).toStrictEqual(first)
+    expect(second.threadId).toBe('t1')
     expect(second.idempotencyKey).toBe('stable-command')
     expect(second.turnRequest).toEqual({
       expectedHeadEntryId: 'root',
@@ -84,27 +85,22 @@ describe('turn submission identity', () => {
 
   it('changes identity when content, target draft, or Thread changes', () => {
     const original = plan()
-    expect(plan({ parts: partsOf(createTextPart('changed')) }).identity)
-      .not.toBe(original.identity)
-    expect(plan({ draft: draftOf({ agentId: 'agent-2' }) }).identity)
-      .not.toBe(original.identity)
-    expect(plan({ thread: thread({ threadId: 't2' }) }).identity)
-      .not.toBe(original.identity)
+    expect(plan({ parts: partsOf(createTextPart('changed')) }).turnRequest.contents)
+      .not.toEqual(original.turnRequest.contents)
+    expect(plan({ draft: draftOf({ agentId: 'agent-2' }) }).turnRequest)
+      .toMatchObject({ agentId: 'agent-2' })
+    expect(plan({ thread: thread({ threadId: 't2' }) }).threadId).toBe('t2')
   })
 
   it('sends the explicit builtin override by modelId without the model name', () => {
     const overrideId = '22222222-2222-4222-8222-222222222222'
-    const result = plan({
-      draft: draftOf({
-        agentId: 'agent-2',
-        execution: createBuiltinExecution(overrideId, 'v2', 'vendor:model:free'),
-      }),
-    })
-    expect(result.turnRequest).toMatchObject({
+    const draft = draftOf({
       agentId: 'agent-2',
-      modelOverride: { type: 'BUILTIN', modelId: overrideId, variant: 'v2' },
-      contents: [{ type: 'TEXT', text: 'hello' }],
+      execution: createBuiltinExecution(overrideId, 'v2', 'vendor:model:free'),
     })
+    const result = plan({ draft })
+    draft.agentId = 'agent-3'
+    draft.execution = null
     expect(result.turnRequest).toEqual({
       expectedHeadEntryId: 'root',
       agentId: 'agent-2',
@@ -112,10 +108,7 @@ describe('turn submission identity', () => {
       contents: [{ type: 'TEXT', text: 'hello' }],
     })
     expect(result.turnRequest).not.toHaveProperty('commands')
-    expect(result.targetDraft).toEqual(draftOf({
-      agentId: 'agent-2',
-      execution: createBuiltinExecution(overrideId, 'v2', 'vendor:model:free'),
-    }))
+    expect(JSON.stringify(result)).not.toContain('vendor:model:free')
   })
 
   it('omits modelOverride by default when the draft has no explicit override', () => {

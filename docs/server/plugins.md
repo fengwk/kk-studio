@@ -1,22 +1,18 @@
 # Plugins
 
-Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 客户端与连接检查，MiniMax Mavis 提供 Agent 在活跃回合中调用的工具。
+Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 连接检查，MiniMax Mavis 提供 Agent 在活跃回合中调用的工具。
 
 [插件模块](../../server/plugins/pom.xml)使用 Platform Plugin API 实现插件，在启动时通过自动配置注册。[Web 的运行时依赖](../../server/web/pom.xml)决定发行包包含哪些插件。
 
 ## OpenCLI Hub
 
-[`opencli`](../../server/plugins/opencli/pom.xml) 提供通用执行与查询客户端，不向 Agent 注册工具。以下路径均相对 Hub 的 `baseUrl`。
+[`opencli`](../../server/plugins/opencli/pom.xml) 只提供 Hub 配置、静态密钥管理与只读连接检查，不向 Agent 注册工具。
 
-`enabled` 默认 `false`。启用时必须配置 `baseUrl` 并通过出站目标检查。只接受 HTTP(S) 源地址，可带端口和末尾 `/`，不能带其他路径、用户信息、查询或片段。`StaticKey` 的 `apiKey` 与可选私有身份 `instanceId` 只通过秘密补丁管理。更换地址须确认重置已有凭据。
+`enabled` 默认 `false`。启用时必须配置 `baseUrl` 并通过出站目标检查。只接受 HTTP(S) 源地址，可带端口和末尾 `/`，不能带其他路径、用户信息、查询或片段。`StaticKey` 的 `apiKey` 只通过秘密补丁管理。更换地址须确认重置已有凭据。
 
-客户端每次请求都读取凭据，收到 401 或 403 时作废本次使用的凭据快照。只有执行请求体可带 `instanceId`，省略时由 Hub 路由。
+每次检查都重新读取 `apiKey`，通过 Bearer 认证。收到 401 或 403 时只作废本次使用的凭据快照。
 
-- **连接检查**：只读请求 `GET /api/resources/dates`，成功响应中的 `data` 必须为数组。禁用或缺凭据时不发请求；出站策略拒绝返回 400。收到其他 HTTP 错误或响应格式异常只能证明 Hub 可达，不能认定认证成功。
-- **上传**：`POST /api/resources/uploads` 一次发送一个正长度文件，响应 `data.items` 必须恰有一项，返回规范的 `/resources/` 路径。上传流不能重放。
-- **执行与查询**：`POST /api/opencli/execute` 接收非空 `argv`（每项非空）和 `timeoutMillis`（1–1800000 毫秒）。用 `GET /api/executions/{id}?waitSeconds=…` 查询，ID 匹配 `[A-Za-z0-9-]{1,64}`，等待范围 0–120 秒。等待为 0 时用普通请求超时，否则用长轮询超时。
-- **结束与取消**：`PENDING`、`RUNNING` 还未结束；`SUCCEEDED`、`FAILED`、`TIMED_OUT`、`CANCELLED` 是终态。等候期间遇到临时通信故障可重读状态，不重新提交执行。`POST /api/executions/{id}/cancel` 尝试取消排队任务，不保证取消成功。
-- **产物**：`stdout` 可能被截断。下载优先用 `downloadUrl`，缺失时用 `contentUrl`。为避免把凭据发往其他地址，只允许 Hub 同源 `/api/resources/` 下的地址。`Content-Length` 须为正且与产物大小一致。
+连接检查向 `baseUrl` 发送 `GET /api/resources/dates`。HTTP 2xx 响应的媒体类型必须为 `application/json`，正文必须包含 `success: true` 和数组 `data`。若声明 `Content-Length`，必须与实际字节数一致。禁用或缺凭据时不发请求；出站策略拒绝返回 400。收到其他 HTTP 错误或响应格式异常只能证明 Hub 可达，不能认定认证成功。
 
 客户端直连校验后的固定 IP，不自动跟随重定向。JSON 响应最多 16 MiB。按单调时钟计算总截止时间，超时主动关流。响应与请求头中的敏感信息不得写入日志或错误说明。
 
@@ -24,7 +20,6 @@ Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 客户端与
 | --- | --- | --- |
 | `connectTimeoutMillis` | 5000 | 1–120000 |
 | `requestTimeoutMillis` | 120000 | 1000–1800000 |
-| `longPollTimeoutMillis` | 130000 | 121000–600000 |
 
 ## 执行期插件工具机制
 

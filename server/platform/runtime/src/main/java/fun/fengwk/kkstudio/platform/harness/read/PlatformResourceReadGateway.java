@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.ToolArguments;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.tool.ReadWindowArguments;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
@@ -32,6 +33,7 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
     String callId = request.call().id();
     try {
       JsonNode arguments = ToolArguments.parse(request.call().argumentsJson());
+      ReadWindowArguments window = ReadWindowArguments.parse(arguments);
       String uri = ToolArguments.text(arguments, "path");
       UUID fileId = parseFileResource(uri);
       ToolExecutionContext context = request.context();
@@ -40,9 +42,9 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
               context.rootSessionId(),
               context.mediaCapabilities(),
               fileId,
-              positiveInt(arguments, "offset"),
-              positiveInt(arguments, "limit"),
-              positiveInt(arguments, "column_offset"),
+              window.offset(),
+              window.limit(),
+              window.columnOffset(),
               uri,
               ReadDeadline.after(request.timeout()));
       return switch (result) {
@@ -72,17 +74,5 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException("resource uri must carry a canonical file UUID", error);
     }
-  }
-
-  private static Integer positiveInt(JsonNode arguments, String field) {
-    if (arguments == null) {
-      return null;
-    }
-    JsonNode value = arguments.get(field);
-    if (value == null || !value.isInt()) {
-      return null;
-    }
-    int parsed = value.intValue();
-    return parsed > 0 ? parsed : null;
   }
 }

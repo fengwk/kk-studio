@@ -12,15 +12,10 @@ import java.util.Objects;
 /**
  * OpenCLI 插件私有配置值对象。
  *
- * <p>Hub 运行参数的默认值唯一来源是 {@link OpenCliPlugin#CONFIGURATION_SCHEMA}。私有身份 {@code instanceId}
- * 属于受保护秘密字段，不进入本模型。
+ * <p>Hub 运行参数的默认值唯一来源是 {@link OpenCliPlugin#CONFIGURATION_SCHEMA}。
  */
 record OpenCliSettings(
-    boolean enabled,
-    String baseUrl,
-    long connectTimeoutMillis,
-    long requestTimeoutMillis,
-    long longPollTimeoutMillis) {
+    boolean enabled, String baseUrl, long connectTimeoutMillis, long requestTimeoutMillis) {
 
   private static final ObjectMapper STRICT_MAPPER =
       PluginHttpSupport.strictJson(
@@ -40,8 +35,6 @@ record OpenCliSettings(
         connectTimeoutMillis, 1L, 2L * 60 * 1000, "connectTimeoutMillis");
     OpenCliSettingsValidation.requireBounded(
         requestTimeoutMillis, 1_000L, 30L * 60 * 1000, "requestTimeoutMillis");
-    OpenCliSettingsValidation.requireBounded(
-        longPollTimeoutMillis, 121_000L, 10L * 60 * 1000, "longPollTimeoutMillis");
   }
 
   static OpenCliSettings parse(String valuesJson) {

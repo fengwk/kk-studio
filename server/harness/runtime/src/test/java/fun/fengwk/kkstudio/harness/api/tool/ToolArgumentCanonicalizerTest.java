@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +42,10 @@ class ToolArgumentCanonicalizerTest {
                 new StringSchema("path"),
                 "workdir",
                 new StringSchema("workdir"),
+                "offset",
+                new IntegerSchema("offset"),
+                "column_offset",
+                new IntegerSchema("column_offset"),
                 "limit",
                 new IntegerSchema("limit"),
                 "timeout_seconds",
@@ -59,6 +65,41 @@ class ToolArgumentCanonicalizerTest {
 
   private ToolCall canonicalize(String tool, String json) {
     return ToolArgumentCanonicalizer.canonicalize(new ToolCall("call", tool, json), binding(tool));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/repo/file", "resource://files/11111111-2222-3333-4444-555555555555"})
+  void validatesReadWindowAfterNormalization(String path) {
+    String start = "{\"path\":\"" + path + "\",";
+    for (String invalid :
+        List.of(
+            "\"offset\":0",
+            "\"limit\":-1",
+            "\"limit\":\"2001\"",
+            "\"column_offset\":0",
+            "\"offset\":2147483648",
+            "\"column_offset\":4294967297")) {
+      var failure =
+          assertThrows(
+              IllegalArgumentException.class, () -> canonicalize("read", start + invalid + "}"));
+      assertTrue(failure.getMessage().contains("positive integer"), failure.getMessage());
+    }
+    var call =
+        canonicalize(
+            "read", start + "\"offset\":\"2147483647\",\"limit\":\"2000\",\"column_offset\":null}");
+    var args = JsonValues.readTree(call.argumentsJson());
+    assertEquals(Integer.MAX_VALUE, args.path("offset").intValue());
+    assertEquals(2000, args.path("limit").intValue());
+    assertFalse(args.has("column_offset"));
+  }
+
+  @Test
+  void acceptsRepresentableIntegralNodesRegardlessOfStorageWidth() {
+    var args = (ObjectNode) JsonValues.readTree("{}");
+    args.put("offset", 2L);
+    args.put("column_offset", BigInteger.valueOf(Integer.MAX_VALUE));
+    assertEquals(
+        new ReadWindowArguments(2, null, Integer.MAX_VALUE), ReadWindowArguments.parse(args));
   }
 
   @ParameterizedTest

@@ -157,6 +157,29 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         "an ordinary import must never fabricate a credential for an installed plugin");
   }
 
+  @Test
+  void openCliImportRejectsUndeclaredSettingsBeforeWriting() throws Exception {
+    for (String field : List.of("longPollTimeoutMillis", "instanceId")) {
+      ObjectNode values = objectMapper.createObjectNode();
+      if (field.equals("instanceId")) {
+        values.put(field, "example");
+      } else {
+        values.put(field, 130000);
+      }
+      String yaml = pluginYaml("opencli", values);
+      for (String operation : List.of("check-import", "import")) {
+        perform(
+            post("/api/me/config-sync/" + operation)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))),
+            400);
+      }
+    }
+    assertTrue(
+        snapshotReader.read(testAdminUserId()).plugins().stream()
+            .noneMatch(row -> row.pluginId().equals("opencli")));
+  }
+
   /** Enabled plugin destinations are checked by the outbound policy and saved only when allowed. */
   @Test
   void enabledOpenCliDestinationMustBeAllowedBeforeImportAndSave() throws Exception {
@@ -219,6 +242,14 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
       PluginConfigurationRow saved = pluginRow(after, pluginId);
       assertEquals(2L, saved.version());
       assertEquals(values, JsonValues.readTree(saved.valuesJson()));
+      JsonNode exported =
+          postData(
+              "/api/me/config-sync/export",
+              Map.of("items", List.of(Map.of("kind", "plugins", "name", pluginId))));
+      JsonNode entry =
+          objectMapper.valueToTree(parseYaml(exported.path("yaml").asText())).at("/plugins/0");
+      assertEquals(Set.of("pluginId", "valuesJson"), entry.propertyNames());
+      assertEquals(values, JsonValues.readTree(entry.path("valuesJson").asText()));
     } finally {
       SystemSettingsTestFixture.replace(systemSettingsSnapshot, settings);
     }

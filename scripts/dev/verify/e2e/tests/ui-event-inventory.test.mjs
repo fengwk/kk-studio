@@ -109,7 +109,7 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
   globalThis.indexedDB = {
     open: (dbName, version) => {
       openedDbNames.push([dbName, version])
-      assert.equal(version, 1)
+      assert.equal(version, 2)
       activeUser = dbName.slice('kk-studio.thread-drafts:'.length)
       const request = { result: database, transaction: { abort: () => { upgradeAborted = true } } }
       queueMicrotask(() => {
@@ -135,7 +135,7 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
   }
   try {
     await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-a/)
-    assert.deepEqual(openedDbNames[0], ['kk-studio.thread-drafts:user-a', 1])
+    assert.deepEqual(openedDbNames[0], ['kk-studio.thread-drafts:user-a', 2])
 
     records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'older' }], appliedStopRequestIds: [] })
     let settled = false
@@ -146,7 +146,7 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
     await pending
     assert.ok(reads >= 2)
     assert.equal(closed, reads)
-    assert.ok(openedDbNames.every(([name, version]) => name === 'kk-studio.thread-drafts:user-a' && version === 1))
+    assert.ok(openedDbNames.every(([name, version]) => name === 'kk-studio.thread-drafts:user-a' && version === 2))
 
     // Extra part fields, other-account databases, and missing rows cannot release the observer.
     records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest', extra: true }], appliedStopRequestIds: [] })

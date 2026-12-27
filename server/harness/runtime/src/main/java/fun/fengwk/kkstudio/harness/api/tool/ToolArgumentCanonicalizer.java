@@ -105,6 +105,9 @@ public final class ToolArgumentCanonicalizer {
     String normalized = InputNormalizer.normalize(JsonValues.write(args), schema);
     InputValidator.validate(normalized, schema);
     args = (ObjectNode) JsonValues.readTree(normalized);
+    if (BuiltinTools.READ.equals(raw.toolName())) {
+      ReadWindowArguments.parse(args);
+    }
     if (shell) {
       boolean background = args.path("background").asBoolean(false);
       args.put("background", background);

@@ -7,7 +7,8 @@ import { SystemContextProvider } from '@/features/thread/runtime/system-context-
 import { setLocale } from '@/shared/i18n'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
 import { selectEventAndDismissPreview, useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
-import { buildThreadEventTimeline, type ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
+import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
+import { buildThreadEventTimeline } from '@/features/thread/runtime/thread-timeline/thread-events.fixture'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import type {
   ThreadProviderRequestPreviewData,

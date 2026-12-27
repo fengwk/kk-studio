@@ -10,12 +10,14 @@ import java.util.Objects;
 /**
  * 基于 {@link SystemSettingsSnapshot} 的 {@link ToolSettingsProvider}。
  *
- * <p>每次 {@link #get()} 都读取当前进程内快照并转换为 {@link ToolSettings}：启动时只读一次数据库，变更由通知回读后的快照替换驱动； permission
- * 对下一次 preflight 立即生效，无需重启或重复读库。ToolSettings 构造器会做不可变副本，转换本身不会引入额外权限源。
+ * <p>每次预检都读取当前快照。仅当工具设置仍是同一实例时复用规则及其编译结果，不保留历次配置。
  */
 public final class SystemSettingsToolSettingsProvider implements ToolSettingsProvider {
 
   private final SystemSettingsSnapshot systemSettingsSnapshot;
+  private volatile Snapshot cached;
+
+  private record Snapshot(SystemSettings.Tool source, ToolSettings settings) {}
 
   public SystemSettingsToolSettingsProvider(SystemSettingsSnapshot systemSettingsSnapshot) {
     this.systemSettingsSnapshot =
@@ -25,6 +27,11 @@ public final class SystemSettingsToolSettingsProvider implements ToolSettingsPro
   @Override
   public ToolSettings get() {
     SystemSettings.Tool tool = systemSettingsSnapshot.get().tool();
-    return new ToolSettings(tool.permission());
+    Snapshot snapshot = cached;
+    if (snapshot == null || snapshot.source() != tool) {
+      snapshot = new Snapshot(tool, new ToolSettings(tool.permission()));
+      cached = snapshot;
+    }
+    return snapshot.settings();
   }
 }

@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -15,17 +15,11 @@ import test from 'node:test'
 import { buildServer } from './server.mjs'
 
 /** Start a mock server on an ephemeral loopback port and return a request helper plus a cleanup. */
-async function startMock({ fixtures = false, token } = {}) {
+async function startMock(opencliBearerToken) {
   const directory = mkdtempSync(path.join(tmpdir(), 'kk-mock-'))
   const routesPath = path.join(directory, 'routes.json')
   writeFileSync(routesPath, '{"routes": []}')
-  let fixturesDir = null
-  if (fixtures) {
-    fixturesDir = path.join(directory, 'fixtures')
-    mkdirSync(fixturesDir)
-    writeFileSync(fixturesDir + '/tiny.png', Buffer.from('\x89PNG\r\n\x1a\nfake-png', 'latin1'))
-  }
-  const server = await buildServer(routesPath, fixturesDir, token, { host: '127.0.0.1', port: 0 })
+  const server = await buildServer(routesPath, { host: '127.0.0.1', port: 0, opencliBearerToken })
   const base = `http://127.0.0.1:${server.address().port}`
   return {
     async request(method, requestPath, body, headers = {}) {
@@ -123,7 +117,7 @@ test('test intent: chat completions only answers POST', async () => {
 const TOKEN = 'synthetic-opencli-key'
 
 test('test intent: the health check requires no auth', async () => {
-  const mock = await startMock({ fixtures: true, token: TOKEN })
+  const mock = await startMock(TOKEN)
   try {
     const { status, payload } = await mock.request('GET', '/health')
     assert.equal(status, 200)
@@ -133,128 +127,46 @@ test('test intent: the health check requires no auth', async () => {
   }
 })
 
-test('test intent: protected endpoints reject a missing or invalid bearer token', async () => {
-  const mock = await startMock({ fixtures: true, token: TOKEN })
+test('OpenCLI probe rejects a missing or invalid bearer token', async () => {
+  const mock = await startMock(TOKEN)
   try {
-    const endpoints = [
-      ['POST', '/api/resources/uploads', 'fake-body'],
-      ['GET', '/api/resources/dates', undefined],
-      ['POST', '/api/opencli/execute', JSON.stringify({ argv: ['fixture', 'read'] })],
-      ['GET', '/api/executions/fake-1', undefined],
-      ['POST', '/api/executions/fake-1/cancel', undefined],
-      ['GET', '/api/resources/fake/fake-1/output.png', undefined],
-    ]
     const invalidHeaders = [
       {},
       { Authorization: 'Bearer wrong-token' },
       { Authorization: `Basic ${TOKEN}` },
       { Authorization: TOKEN },
     ]
-    for (const [method, requestPath, body] of endpoints) {
-      for (const headers of invalidHeaders) {
-        const { status, payload } = await mock.request(method, requestPath, body, headers)
-        assert.equal(status, 401, `${method} ${requestPath} must reject ${JSON.stringify(headers)}`)
-        assert.equal(JSON.parse(payload.toString('utf8')).error, 'unauthorized')
-      }
+    for (const headers of invalidHeaders) {
+      const { status, payload } = await mock.request('GET', '/api/resources/dates', undefined, headers)
+      assert.equal(status, 401)
+      assert.deepEqual(JSON.parse(payload), { error: 'unauthorized' })
     }
   } finally {
     await mock.close()
   }
 })
 
-test('test intent: protected endpoints serve the fake Hub flow with a valid bearer token', async () => {
-  const mock = await startMock({ fixtures: true, token: TOKEN })
+test('configured OpenCLI mock serves only the authenticated read-only probe', async () => {
+  const mock = await startMock(TOKEN)
   try {
     const auth = { Authorization: `Bearer ${TOKEN}` }
-    const execute = (argv) => postJson(mock, '/api/opencli/execute', { argv }, auth)
-
     const probe = await mock.request('GET', '/api/resources/dates', undefined, auth)
     assert.equal(probe.status, 200)
-    assert.deepEqual(JSON.parse(probe.payload.toString('utf8')).data, [])
-
-    // 1. Upload resource
-    const multipart =
-      '--boundary\r\n' +
-      'Content-Disposition: form-data; name="file"; filename="sample.png"\r\n\r\n' +
-      'sample-data\r\n--boundary--'
-    let response = await mock.request('POST', '/api/resources/uploads', multipart, {
-      ...auth,
-      'Content-Type': 'multipart/form-data; boundary=boundary',
-    })
-    assert.equal(response.status, 201)
-    const upload = JSON.parse(response.payload.toString('utf8')).data
-    assert.ok(upload.items[0].resourcePath.startsWith('/resources/fake/upload-'))
-
-    // 2. Execute fixture read: async execute returns HTTP 202 with body status 200
-    response = await execute([
-      'fixture',
-      'read',
-      '--input-file',
-      upload.items[0].resourcePath,
-      '--timeout',
-      '900',
-    ])
-    assert.equal(response.status, 202)
-    const executeEnvelope = JSON.parse(response.payload.toString('utf8'))
-    assert.equal(executeEnvelope.status, 200)
-    assert.equal(executeEnvelope.code, 'OK')
-    assert.equal(executeEnvelope.success, true)
-    const execution = executeEnvelope.data
-    assert.equal(execution.status, 'PENDING')
-    assert.equal(execution.startedAt, null)
-    assert.equal(execution.resources, null)
-    assert.deepEqual(execution.argv, [
-      'fixture',
-      'read',
-      '--input-file',
-      upload.items[0].resourcePath,
-      '--timeout',
-      '900',
-    ])
-
-    // 3. Query execution: pending execution transitions to terminal SUCCEEDED
-    response = await mock.request('GET', `/api/executions/${execution.id}`, undefined, auth)
-    assert.equal(response.status, 200)
-    const completed = JSON.parse(response.payload.toString('utf8')).data
-    assert.equal(completed.id, execution.id)
-    assert.equal(completed.status, 'SUCCEEDED')
-    assert.equal(completed.exitCode, 0)
-    assert.ok(completed.startedAt)
-    assert.equal(completed.resources.length, 1)
-    const resourcePath = completed.resources[0].downloadUrl
-
-    // 4. Download resource
-    response = await mock.request('GET', resourcePath, undefined, auth)
-    assert.equal(response.status, 200)
-    assert.equal(response.headers.get('content-type'), 'image/png')
-    assert.ok(response.payload.equals(Buffer.from('\x89PNG\r\n\x1a\nfake-png', 'latin1')))
-
-    // 5. Cancel execution
-    response = await mock.request('POST', `/api/executions/${execution.id}/cancel`, undefined, auth)
-    assert.equal(response.status, 200)
-    assert.equal(JSON.parse(response.payload.toString('utf8')).data.id, execution.id)
+    assert.equal(probe.headers.get('content-type'), 'application/json')
+    assert.deepEqual(JSON.parse(probe.payload), { status: 200, code: 'OK', success: true, data: [] })
+    assert.equal((await mock.request('POST', '/api/resources/dates', undefined, auth)).status, 404)
+    assert.equal((await mock.request('POST', '/api/opencli/execute', undefined, auth)).status, 404)
   } finally {
     await mock.close()
   }
 })
 
-test('test intent: fake Hub rejects undeclared or missing OpenCLI options before creating an execution', async () => {
-  const mock = await startMock({ fixtures: true, token: TOKEN })
+test('without a configured token the OpenCLI probe falls through to ordinary routing', async () => {
+  const mock = await startMock()
   try {
-    const auth = { Authorization: `Bearer ${TOKEN}` }
-    const invalidArgvs = [
-      ['fixture', 'read', '--input_file', 'file'],
-      ['fixture', 'read', '--timeout', '1'],
-      ['fixture', 'read', '--input-file', 'file', '--unknown', '1'],
-    ]
-    for (const argv of invalidArgvs) {
-      const response = await postJson(mock, '/api/opencli/execute', { argv }, auth)
-      assert.equal(response.status, 400, JSON.stringify(argv))
-      const payload = JSON.parse(response.payload.toString('utf8'))
-      assert.match(payload.error, /undeclared OpenCLI option|missing required OpenCLI option/)
-    }
-    const lookup = await mock.request('GET', '/api/executions/fake-1', undefined, auth)
-    assert.equal(lookup.status, 404)
+    const probe = await mock.request('GET', '/api/resources/dates', undefined, { Authorization: `Bearer ${TOKEN}` })
+    assert.equal(probe.status, 404)
+    assert.equal(JSON.parse(probe.payload).error, 'no mock route')
   } finally {
     await mock.close()
   }
@@ -284,7 +196,7 @@ test('test intent: route with bodyIncludes takes precedence over built-in chat c
       ],
     }),
   )
-  const server = await buildServer(routesPath, null, 'token', { host: '127.0.0.1', port: 0 })
+  const server = await buildServer(routesPath, { host: '127.0.0.1', port: 0 })
   const base = `http://127.0.0.1:${server.address().port}`
   try {
     // 1. Matches first route with tool result

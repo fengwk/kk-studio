@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * OpenCLI 插件的运行期实例。
@@ -19,24 +18,18 @@ final class OpenCliInstance implements PluginInstance {
 
   private final OpenCliHubClient client;
   private final PluginConnectionCheck connectionCheck;
-  private final AtomicBoolean closed = new AtomicBoolean(false);
 
-  private OpenCliInstance(OpenCliHubClient client, PluginConnectionCheck connectionCheck) {
+  private OpenCliInstance(OpenCliHubClient client) {
     this.client = client;
-    this.connectionCheck = connectionCheck;
+    this.connectionCheck = new OpenCliConnectionCheck(client);
   }
 
   static OpenCliInstance create(
       OpenCliSettings settings, PluginHttpClient httpClient, PluginContext context) {
 
-    Objects.requireNonNull(settings, "settings");
-
-    Objects.requireNonNull(httpClient, "httpClient");
     Objects.requireNonNull(context, "context");
-
-    OpenCliHubClient client =
-        new OpenCliHubClient(settings, context.credentialAccess(), httpClient);
-    return new OpenCliInstance(client, new OpenCliConnectionCheck(client));
+    return new OpenCliInstance(
+        new OpenCliHubClient(settings, context.credentialAccess(), httpClient));
   }
 
   @Override
@@ -46,8 +39,6 @@ final class OpenCliInstance implements PluginInstance {
 
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) {
-      client.close();
-    }
+    client.close();
   }
 }

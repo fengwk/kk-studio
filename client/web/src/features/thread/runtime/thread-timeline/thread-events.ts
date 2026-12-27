@@ -30,8 +30,7 @@ import {
 
 export type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events-types'
 
-interface ThreadEventTimelineInput {
-  entries: HarnessSessionEntryDTO[]
+interface ThreadEventOverlay {
   activeAssistantOutput: HarnessActiveAssistantOutputDTO | null
   toolInvocations: ToolInvocationDTO[]
   generationFailures?: readonly HarnessGenerationFailureDTO[]
@@ -61,15 +60,9 @@ interface DurableScan {
  * 是权威记录——旧 Turn 的 durable Entry 绝不能抑制新 Turn 相同
  * (attempt, sequence) / toolCallId 的活跃 overlay。
  */
-export function buildThreadEventTimeline(
-  input: ThreadEventTimelineInput,
-): ThreadEventRecord[] {
-  return overlayThreadEvents(scanDurableEntries(input.entries), input)
-}
-
 export function overlayThreadEvents(
   scan: DurableScan,
-  input: Omit<ThreadEventTimelineInput, 'entries'>,
+  input: ThreadEventOverlay,
 ): ThreadEventRecord[] {
   const {
     activeAssistantOutput,

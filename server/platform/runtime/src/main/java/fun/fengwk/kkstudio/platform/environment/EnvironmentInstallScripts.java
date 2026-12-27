@@ -68,8 +68,8 @@ public final class EnvironmentInstallScripts {
   }
 
   /**
-   * Uninstall affects only the selected Environment service and program by default; when {@code
-   * deleteCardData} is {@code true}, the local card directory is also deleted completely.
+   * Uninstall removes the selected Environment's service, program, and skills directory by default.
+   * When {@code deleteCardData} is {@code true}, it removes the entire local card directory.
    */
   public static String uninstall(
       UUID environmentId,

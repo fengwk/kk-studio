@@ -70,7 +70,8 @@ export function IdeViewsDialog({
 
   const [items, setItems] = useState<EnvironmentIdeManagedWindowDTO[] | null>(null)
   const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadFailure, setLoadFailure] = useState<{ error: unknown } | null>(null)
+  const loadError = loadFailure && formatLoadError(loadFailure.error)
   const [reloadToken, setReloadToken] = useState(0)
   const [closingViewId, setClosingViewId] = useState<string | null>(null)
   const [actionErrorByView, setActionErrorByView] = useState<Record<string, string>>({})
@@ -93,16 +94,12 @@ export function IdeViewsDialog({
     [t],
   )
 
-  const formatLoadError = useCallback(
-    (error: unknown): string => {
-      if (ideFailureReason(error) === 'DAEMON_NOT_READY') {
-        return t('ai.ide.waitingReady')
-      }
-      const message = safeIdeError(error)
-      return message || t('ai.environment.ide.inventory.loadFailed')
-    },
-    [t],
-  )
+  function formatLoadError(error: unknown): string {
+    if (ideFailureReason(error) === 'DAEMON_NOT_READY') {
+      return t('ai.ide.waitingReady')
+    }
+    return safeIdeError(error) || t('ai.environment.ide.inventory.loadFailed')
+  }
 
   useEffect(() => {
     if (!effectiveEnvironmentId) {
@@ -111,7 +108,7 @@ export function IdeViewsDialog({
     const seq = ++requestSeqRef.current
     const controller = new AbortController()
     setLoading(true)
-    setLoadError(null)
+    setLoadFailure(null)
 
     void listEnvironmentIdeViews(effectiveEnvironmentId, controller.signal)
       .then((result) => {
@@ -125,14 +122,14 @@ export function IdeViewsDialog({
         if (controller.signal.aborted || !mountedRef.current || requestSeqRef.current !== seq) {
           return
         }
-        setLoadError(formatLoadError(error))
+        setLoadFailure({ error })
         setLoading(false)
       })
 
     return () => {
       controller.abort()
     }
-  }, [effectiveEnvironmentId, formatLoadError, reloadToken])
+  }, [effectiveEnvironmentId, reloadToken])
 
   const environmentOptions: SelectOption[] = useMemo(
     () =>
@@ -160,7 +157,7 @@ export function IdeViewsDialog({
     }
     setSelectedEnvironmentId(nextEnvironmentId)
     setItems(null)
-    setLoadError(null)
+    setLoadFailure(null)
     setActionErrorByView({})
   }
 

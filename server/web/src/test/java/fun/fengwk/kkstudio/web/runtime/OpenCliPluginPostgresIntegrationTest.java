@@ -99,8 +99,6 @@ class OpenCliPluginPostgresIntegrationTest {
   /** 合成凭据：只用于隔离数据库与 golden，本身没有价值。 */
   private static final String HTTP_GOLDEN_API_KEY = "synthetic-opencli-api-key-97531";
 
-  private static final String HTTP_GOLDEN_INSTANCE_ID = "synthetic-instance-identity";
-
   /** 生产 HTTP mapper 与该 profile 自己的 MVC converter，golden 因此由真实序列化形态产出。 */
   private static final JsonMapper HTTP_MAPPER = StrictHttpJsonMapperTestSupport.get();
 
@@ -456,9 +454,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   1L,
                   "{\"baseUrl\":\"http://127.0.0.1:8080\"}",
                   Map.of(
-                      "apiKey", new SecretUpdate(SecretUpdate.Operation.SET, HTTP_GOLDEN_API_KEY),
-                      "instanceId",
-                          new SecretUpdate(SecretUpdate.Operation.SET, HTTP_GOLDEN_INSTANCE_ID)),
+                      "apiKey", new SecretUpdate(SecretUpdate.Operation.SET, HTTP_GOLDEN_API_KEY)),
                   false);
 
               assertSame(HTTP_MAPPER, HTTP_CONVERTER.getMapper());
@@ -484,15 +480,10 @@ class OpenCliPluginPostgresIntegrationTest {
             });
   }
 
-  /**
-   * 私有身份与认证密钥同为受保护秘密：只有 instanceId 时不得显示 CONNECTED，取值不进入普通配置与投影；只撤销认证密钥后回到 NOT_CONNECTED 且出网前 fail
-   * closed。
-   */
   @Test
-  void privateIdentityIsAProtectedSecretAndNeverReportsConnectedOnItsOwn() throws IOException {
+  void onlyConfiguredApiKeyAllowsConnectedStatusAndOutboundChecks() throws IOException {
     List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
     String values = enabledValues(createControlledServer(requests));
-    String privateIdentity = "private-instance-identity";
 
     createContextRunner()
         .run(
@@ -503,19 +494,10 @@ class OpenCliPluginPostgresIntegrationTest {
               PluginManagementService management =
                   managementService(registry, runtime, configuration);
 
-              configuration.configure(
-                  OWNER_USER_ID,
-                  PLUGIN_ID,
-                  1L,
-                  values,
-                  Map.of(
-                      "instanceId", new SecretUpdate(SecretUpdate.Operation.SET, privateIdentity)),
-                  false);
-              PluginDTO privateOnly = management.getPlugin(OWNER_USER_ID, PLUGIN_ID);
-              assertEquals(PluginCredentialStatus.NOT_CONNECTED, privateOnly.getStatus());
-              PluginConfigurationDTO projected = privateOnly.getConfiguration();
-              assertFalse(projected.getValuesJson().contains(privateIdentity));
-              assertTrue(projected.getSecrets().get("instanceId").isConfigured());
+              configuration.configure(OWNER_USER_ID, PLUGIN_ID, 1L, values, Map.of(), false);
+              PluginDTO withoutKey = management.getPlugin(OWNER_USER_ID, PLUGIN_ID);
+              assertEquals(PluginCredentialStatus.NOT_CONNECTED, withoutKey.getStatus());
+              PluginConfigurationDTO projected = withoutKey.getConfiguration();
               assertFalse(projected.getSecrets().get("apiKey").isConfigured());
 
               configuration.configure(
@@ -532,14 +514,6 @@ class OpenCliPluginPostgresIntegrationTest {
                 assertAccepted(check(lease));
               }
               assertSingleCheck(requests, "key-1");
-              assertFalse(requests.getFirst().body().contains(privateIdentity));
-              assertTrue(
-                  management
-                      .getPlugin(OWNER_USER_ID, PLUGIN_ID)
-                      .getConfiguration()
-                      .getSecrets()
-                      .get("instanceId")
-                      .isConfigured());
 
               configuration.configure(
                   OWNER_USER_ID,
@@ -548,7 +522,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   values,
                   Map.of("apiKey", SecretUpdate.clear()),
                   false);
-              assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isPresent());
+              assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
               assertEquals(
                   PluginCredentialStatus.NOT_CONNECTED,
                   management.getPlugin(OWNER_USER_ID, PLUGIN_ID).getStatus());

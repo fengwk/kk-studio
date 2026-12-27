@@ -102,6 +102,22 @@ class FileToolTest {
     assertSame(expected, tool.execute(request, partial -> {}).result());
   }
 
+  @Test
+  void rejectsInvalidReadWindowBeforeEitherDispatch() throws Exception {
+    ResourceReadGateway gateway = mock(ResourceReadGateway.class);
+    BoundEnvironment environment = mock(BoundEnvironment.class);
+    FileTool tool = new FileTool(FileTool.Operation.READ, gateway);
+    for (String path :
+        List.of("/srv/a.txt", "resource://files/11111111-2222-3333-4444-555555555555")) {
+      var request = request(tool, "{\"path\":\"" + path + "\",\"limit\":2001}", environment);
+      ToolResult result = tool.execute(request, ignored -> {}).result();
+      assertTrue(result.error());
+      assertTrue(((TextResultContent) result.contents().getFirst()).text().contains("limit"));
+    }
+    verify(environment, never()).execute(any(), any(), any());
+    verify(gateway, never()).read(any(), any());
+  }
+
   /** Resource URI 不允许通过 write/edit/find/grep 访问。 */
   @Test
   void resourceUrisAreReadOnly() throws Exception {

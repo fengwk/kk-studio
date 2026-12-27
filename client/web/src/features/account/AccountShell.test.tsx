@@ -10,7 +10,6 @@ import { AccountContext, useAccount } from '@/features/account/account-context'
 import { interactionDraftStore } from '@/features/thread/runtime/interactions/interaction-draft-store'
 import { loadBoundPendingMessage, saveBoundPendingMessage, clearBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
 import { daemonConnections } from '@/platform/mux/daemon-connections'
-import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import { ApiError, executeFetch, PageAccountAbortError, request } from '@/shared/api/client'
 import type { StudioAccountDTO, StudioUserDTO } from '@/shared/api/generated/contracts'
 import { pageIdentity, releasePageAccount, sessionExpiry } from '@/shared/api/session-expiry'
@@ -503,7 +502,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       selectedLabels: ['Option A'],
       customText: 'unsent answer',
     }))
-    saveBoundPendingMessage(ADMIN_ACCOUNT.id, threadId, {
+    await saveBoundPendingMessage(ADMIN_ACCOUNT.id, threadId, {
       threadId,
       turnRequest: {
         expectedHeadEntryId: 'entry-1',
@@ -511,13 +510,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
         contents: [{ type: 'TEXT', text: 'pending message' }],
       },
       idempotencyKey: 'idem-1',
-      targetDraft: {
-        agentId: 'agent-1',
-        execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'default', 'MiniMax'),
-        yoloEnabled: false,
-      },
       localDraft: [{ partId: 'p-1', type: 'text', text: 'pending message' }],
-      unknownOutcome: true,
     })
 
     function Probe() {
@@ -545,14 +538,14 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       expect(closeAllSpy).toHaveBeenCalledTimes(1)
       expect(onClearSession).not.toHaveBeenCalled()
       expect(interactionDraftStore.getDraft(interactionId)?.questionDrafts[0]?.customText).toBe('unsent answer')
-      expect(loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)?.idempotencyKey).toBe('idem-1')
+      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId))?.idempotencyKey).toBe('idem-1')
 
       // Same-account relogin keeps both in-memory and persistent drafts intact.
       await user.type(relogin.getByLabelText('密码'), 'password123')
       await user.click(relogin.getByRole('button', { name: '登录' }))
       await waitFor(() => expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull())
       expect(interactionDraftStore.getDraft(interactionId)?.questionDrafts[0]?.customText).toBe('unsent answer')
-      expect(loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)?.idempotencyKey).toBe('idem-1')
+      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId))?.idempotencyKey).toBe('idem-1')
 
       // Explicit sign-out closes daemonConnections and invokes clear-session cleanup (wiping un-scoped memory drafts).
       await user.click(screen.getByRole('button', { name: 'logout' }))
@@ -561,10 +554,10 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       expect(onClearSession).toHaveBeenCalledTimes(1)
       expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
       // User-scoped persistent pending message remains isolated by userId rather than destroyed.
-      expect(loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)?.idempotencyKey).toBe('idem-1')
+      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId))?.idempotencyKey).toBe('idem-1')
     } finally {
       closeAllSpy.mockRestore()
-      clearBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)
+      await clearBoundPendingMessage(ADMIN_ACCOUNT.id, threadId, 'idem-1')
       interactionDraftStore.clear()
     }
   })

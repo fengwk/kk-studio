@@ -21,11 +21,9 @@ import java.util.regex.Pattern;
  */
 public final class PermissionEvaluator {
   private final BashSurfaceAnalyzer bashAnalyzer;
-  private final PermissionPathMatcher pathMatcher;
 
   public PermissionEvaluator(BashSurfaceAnalyzer bashAnalyzer) {
     this.bashAnalyzer = Objects.requireNonNull(bashAnalyzer, "bashAnalyzer");
-    this.pathMatcher = new PermissionPathMatcher();
   }
 
   /** 按调用方冻结的权限上下文评估 Tool 调用，返回最终 action。 */
@@ -72,7 +70,7 @@ public final class PermissionEvaluator {
         List.of(settings.globalRules(), settings.rulesFor(toolName));
     for (List<PermissionRule> rules : rulesets) {
       for (PermissionRule rule : rules) {
-        if (pathMatcher.matches(rule.pattern(), target)) {
+        if (settings.matchesPath(rule, target)) {
           action = rule.action();
         }
       }
