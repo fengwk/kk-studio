@@ -97,10 +97,9 @@ func (s *grepScan) scanSingleLineLease(path, display string) (bool, error) {
 		}
 		defer releaseLease()
 	}
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
-		s.addSkipped(display)
-		return false, nil
+		return s.fileReadError(display, err)
 	}
 	defer f.Close()
 
@@ -170,11 +169,7 @@ func (s *grepScan) scanMultilineLease(path, display string) (bool, error) {
 	}
 	data, releaseBuf, readTimedOut, err := readPooledContext(s.ctx, path)
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return true, err
-		}
-		s.addSkipped(display)
-		return false, nil
+		return s.fileReadError(display, err)
 	}
 	defer releaseBuf()
 	if len(data) > maxMultilineFileBytes {
@@ -182,6 +177,17 @@ func (s *grepScan) scanMultilineLease(path, display string) (bool, error) {
 		return false, nil
 	}
 	return s.scanMultilineBuffer(path, display, data, readTimedOut, s.ctx)
+}
+
+func (s *grepScan) fileReadError(display string, err error) (bool, error) {
+	if ctxErr := s.ctx.Err(); ctxErr != nil {
+		return s.stopAtContext(ctxErr)
+	}
+	if errors.Is(err, context.Canceled) || (s.directFile && errors.Is(err, ErrNotRegular)) {
+		return true, err
+	}
+	s.addSkipped(display)
+	return false, nil
 }
 
 func (s *grepScan) scanFileViaReader(path, display string) (bool, error) {

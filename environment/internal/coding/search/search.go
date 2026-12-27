@@ -5,8 +5,6 @@ package search
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -217,23 +215,6 @@ func addBoundedPath(paths *[]string, count *int, path string, less func(a, b str
 	copy(current[idx+1:], current[idx:])
 	current[idx] = path
 	*paths = current
-}
-
-// resolveGrepRoot returns the physical search root and reports whether it names a file rather
-// than a directory.
-func resolveGrepRoot(root string) (string, bool, error) {
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return "", false, err
-	}
-	if absolute, err = filepath.EvalSymlinks(absolute); err != nil {
-		return "", false, err
-	}
-	info, err := os.Stat(absolute)
-	if err != nil {
-		return "", false, err
-	}
-	return absolute, !info.IsDir(), nil
 }
 
 // patternSpec is one compiled grep pattern: the regular expression plus the literal fragment that

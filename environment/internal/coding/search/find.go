@@ -67,7 +67,7 @@ type dirEntryLite struct {
 type dirBatchReader func(ctx context.Context, dirPath string, onBatch func([]fs.DirEntry) error) error
 
 func defaultDirReader(ctx context.Context, dirPath string, onBatch func([]fs.DirEntry) error) error {
-	f, err := os.Open(dirPath)
+	f, err := os.OpenFile(dirPath, os.O_RDONLY|dirOpenFlags, 0)
 	if err != nil {
 		return err
 	}
@@ -109,6 +109,9 @@ func resolveSearchRoot(root string) (resolvedRoot, error) {
 	info, err := os.Stat(abs)
 	if err != nil {
 		return resolvedRoot{}, err
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return resolvedRoot{}, ErrNotRegular
 	}
 	return resolvedRoot{path: abs, isDir: info.IsDir(), isGitMetadata: isGitMetadataPath(abs)}, nil
 }
@@ -314,6 +317,10 @@ func (w *orderedWalker) walkDir(dirFullPath, dirRel, scope string, matcher *igno
 			continue
 		}
 		if w.glob == "" || globMatch(w.glob, rel) {
+			if !item.mode.IsRegular() {
+				addBoundedPath(&w.result.skipped, &w.result.skippedCount, rel, pathLess)
+				continue
+			}
 			stop, err := w.onFile(rel)
 			if err != nil {
 				return err
@@ -346,13 +353,41 @@ func (w *orderedWalker) enterDir(fullPath, parentScope string, parentMatcher *ig
 	return scope, matcher, nil
 }
 
+// ErrNotRegular rejects a special file supplied as a search target.
+var ErrNotRegular = errors.New("path is not a regular file")
+
+// Discovery cannot prevent a FIFO swap before open. Open nonblocking on Unix
+// and verify the handle itself before passing it to any reader.
+func openRegular(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|searchOpenFlags, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = ErrNotRegular
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
 func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
-	f, err := os.Open(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, ErrNotRegular
+	}
+	f, info, err := openRegular(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	if info, statErr := f.Stat(); statErr == nil && info.Size() > maxBytes {
+	if info.Size() > maxBytes {
 		return nil, errMetadataTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))

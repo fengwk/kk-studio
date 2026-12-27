@@ -141,6 +141,7 @@ func TestClassifySearchErrorMapsMalformedInputAndUnexpectedFailures(t *testing.T
 	}{
 		{name: "regex", err: &search.PatternError{Kind: "regex", Err: errors.New("missing ]")}, code: "INVALID_ARGUMENT", text: "Invalid regex: missing ]. Use literal=true for exact text, or escape regex metacharacters."},
 		{name: "glob", err: &search.PatternError{Kind: "glob", Err: errors.New("malformed range")}, code: "INVALID_ARGUMENT", text: "Invalid glob: malformed range"},
+		{name: "special file", err: search.ErrNotRegular, code: "INVALID_ARGUMENT", text: "path is not a regular file"},
 		{name: "unexpected", err: fmt.Errorf("unexpected scanner failure"), code: "FAILED", text: "search failed; results are incomplete"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

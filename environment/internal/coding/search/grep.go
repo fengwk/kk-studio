@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"regexp/syntax"
 	"strings"
@@ -33,7 +32,7 @@ var errStreamLineTooLarge = errors.New("line exceeds single-line regex buffer li
 // readPooledContext opens path once and reuses a pooled whole-file buffer bounded to
 // maxMultilineFileBytes+1 bytes so files growing after Stat cannot exhaust memory.
 func readPooledContext(ctx context.Context, path string) ([]byte, func(), bool, error) {
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
 		return nil, func() {}, false, err
 	}

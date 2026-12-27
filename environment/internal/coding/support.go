@@ -116,6 +116,9 @@ func errorSentence(text string) string {
 const verifyEffectNextAction = "Verify whether the intended effect already took place before deciding what to do next"
 
 func classifySearchError(err error) error {
+	if errors.Is(err, search.ErrNotRegular) {
+		return rejectInput(search.ErrNotRegular.Error())
+	}
 	var rejected *search.RejectedError
 	if errors.As(err, &rejected) {
 		return codecError(rejected.Path, rejected.Err, codecSearch)
