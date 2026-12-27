@@ -59,7 +59,7 @@
 
 - OAR `task_*` 事件中 `background` 非 `true` 或 `ambient` 为 `true` 且尚未跟踪的任务先进入晋升元数据缓存（`foreground`），每项只存类型、标题、调用 ID、模型名与后台/ambient 标记，不存正文；满 **1024** 项按最近写入顺序淘汰最旧项并记入 `expired`（标记 `foreground`）。晋升后台时复用该缓存并移出 `foreground`。
 - 终态任务从存活表（`active`）移入终态缓存（`terminal`），满 **1024** 项同样淘汰最旧项并在 `expired` 标记 `terminal`。已知终态和已淘汰终态的非重开更新、pi 结果与活动快照一律忽略。会话支持 `stopTask` 时，对这些终态 ID 的 `stop_job` 在结清对应暂存预览后直接返回 `accepted`，不重发原生 `stopTask`。
-- 已记入 `expired` 的 ID 收到显式重开事件（`task_started` 或状态为 `pending`/`running`/`paused` 的 `task_updated`），或已淘汰 `foreground` ID 收到 `background: true` 时，删除淘汰标记并重新接纳为存活任务（重开后完成正常产生一次回执，不恢复已淘汰的旧标题等元数据）；其余迟到事件忽略。身份总数达 65536 时新身份淘汰最老 `expired` 标记腾位（无可淘汰标记时忽略新身份）；边界处理均不抛错、不触发 `observer_failed`、不中断会话，已有 ID 的更新与定稿照常完成。
+- 已记入 `expired` 的 ID 收到显式重开事件（`task_started` 或状态为 `pending`/`running`/`paused` 的 `task_updated`），或已淘汰的 `foreground` ID 收到 `background: true` 时，删除淘汰标记并重新接纳，处理方式与淘汰前相同：`terminal` 重开后成为存活任务，`foreground` 只有转为后台才成为存活任务。已淘汰的标题等元数据不恢复，完成时正常产生一次回执；其余迟到事件忽略。身份总数达 65536 时，新身份回收最老的 `expired` 标记（没有可回收标记时忽略新身份）。以上情况都不抛错，不中断会话，已有 ID 的更新与定稿照常完成。
 - 存活任务按任务身份首次出现的顺序排列（终态后重开保留首次出现时的顺序）。会话结束先结清全部暂存终态预览（不触发回执），再按该顺序把剩余存活任务定稿为 `CANCELLED`（结束原因为 `aborted`）或 `UNKNOWN`（其余结束原因，均不触发回执），然后清空任务缓存与定时器、关闭步骤并发出 `ended`。
 
 ## 授权、调用与恢复

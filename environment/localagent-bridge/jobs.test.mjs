@@ -167,6 +167,17 @@ test('evicted foreground background promotion and evicted terminal restart compl
   assert.equal(frames.filter(f => f.jobId === 't' && f.status === 'COMPLETED').length, 2);
 });
 
+test('a reopened evicted foreground task stays foreground until it is promoted', () => {
+  const receipts = [], frames = [];
+  const jobs = new Jobs((_, frame) => frames.push(frame.job), { onReceipt: id => receipts.push(id) });
+  for (let i = 0; i <= 1024; i++) jobs.event({ kind: 'task_started', taskId: `f${i}`, background: false });
+  assert.equal(jobs.expired.get('f0'), 'foreground');
+  jobs.event({ kind: 'task_updated', taskId: 'f0', status: 'running' });
+  assert(jobs.foreground.has('f0') && !jobs.expired.has('f0'));
+  jobs.event({ kind: 'task_ended', taskId: 'f0', status: 'completed' });
+  assert.deepEqual([jobs.live, frames, receipts], [[], [], []]);
+});
+
 test('pi duplicate routes and native stopped after cancellation cannot emit again', () => {
   const { jobs, frames, receipts, event } = tracked();
   const details = { jobs: [{ id: 'a', outcome: 'completed', report: 'done' }] };

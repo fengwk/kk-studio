@@ -118,10 +118,10 @@ export class Jobs {
     if (!e.kind.startsWith('task_')) return;
     const restart = e.kind === 'task_started' || e.kind === 'task_updated' && ['pending', 'running', 'paused'].includes(e.status);
     const id = e.taskId;
-    const wasExpired = this.expired.has(id);
+    const reopened = restart && this.isTerminal(id);
     if (!this.admit(id, restart, e.background === true)) return;
     const fields = {};
-    if (!this.active.has(id) && !this.terminal.has(id) && !(wasExpired && restart)) {
+    if (!this.active.has(id) && !reopened) {
       const fact = this.foreground.get(id) ?? {};
       if (e.taskType !== undefined) fact.kind = /agent/i.test(e.taskType) ? 'SUBAGENT' : /shell|bash/i.test(e.taskType) ? 'SHELL' : 'OTHER';
       if (e.description !== undefined) fact.title = boundedTitle(e.description);
