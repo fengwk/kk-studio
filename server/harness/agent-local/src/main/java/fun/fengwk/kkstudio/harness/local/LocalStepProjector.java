@@ -216,11 +216,14 @@ public final class LocalStepProjector {
 
   public static Map<String, String> pendingInputs(JsonNode journal, List<ThreadCommand> commands) {
     var result = new LinkedHashMap<String, String>();
+    String pending = journal.path("pendingSteer").asString("");
     for (var command : commands) {
       String request = "steer:" + command.sequence();
       String receipt = journal.path("steerReceipts").path(request).asString();
       if (receipt.equals("DELIVERED") || receipt.equals("DELIVERY_UNKNOWN")) {
         result.put(request, receipt);
+      } else if (request.equals(pending)) {
+        result.put(request, "DELIVERY_UNKNOWN");
       }
     }
     return result;

@@ -146,8 +146,13 @@ final class LocalTurnWork {
       return null;
     }
     for (var command : queued) {
-      if (data.path("steerReceipts").has("steer:" + command.sequence())) {
+      String receipt = data.path("steerReceipts").path("steer:" + command.sequence()).asString();
+      // 已确认送达的不等待回答或落史即可继续投递；明确留队的阻塞后续命令越序，留到下一回合边界处理。
+      if ("DELIVERED".equals(receipt)) {
         continue;
+      }
+      if ("QUEUED".equals(receipt)) {
+        return null;
       }
       return command.payload() instanceof UserMessageCommandPayload message
               && identity().turnId().equals(message.appendToTurnId())
