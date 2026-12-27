@@ -21,7 +21,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,77 +31,45 @@ class ChatSpaceScheduleRepository {
   private static final String SCHEDULE_COLUMNS =
       "s.id,s.space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
           + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,s.cwd,"
-          + "s.version";
+          + "s.version,w.available_at next_due_at";
+
+  private static final String SCHEDULE_FROM =
+      " from chat_space_schedule s left join "
+          + DurableWorkQueries.DUE_VIEW
+          + " w on w.target_kind='SCHEDULE' and w.target_id=s.id";
 
   private final JdbcClient jdbc;
-  private final DurableWorkQueries workQueries;
 
   ChatSpaceScheduleRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
-    this.workQueries = new DurableWorkQueries(jdbc);
   }
 
   Optional<ChatSpaceScheduleDTO> find(UUID spaceId, UUID scheduleId, boolean lock) {
     return jdbc.sql(
             "select "
                 + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s where s.space_id=:space and s.id=:id"
+                + SCHEDULE_FROM
+                + " where s.space_id=:space and s.id=:id"
                 + (lock ? " for update of s" : ""))
         .param("space", spaceId)
         .param("id", scheduleId)
         .query(this::mapSchedule)
-        .optional()
-        .map(this::withNextDue);
+        .optional();
   }
 
   Optional<ChatSpaceScheduleDTO> findById(UUID scheduleId) {
-    return jdbc.sql("select " + SCHEDULE_COLUMNS + " from chat_space_schedule s where s.id=:id")
+    return jdbc.sql("select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.id=:id")
         .param("id", scheduleId)
         .query(this::mapSchedule)
-        .optional()
-        .map(this::withNextDue);
+        .optional();
   }
 
   List<ChatSpaceScheduleDTO> list(UUID spaceId) {
-    List<ChatSpaceScheduleDTO> schedules =
-        jdbc.sql(
-                "select "
-                    + SCHEDULE_COLUMNS
-                    + " from chat_space_schedule s where s.space_id=:space order by s.id")
-            .param("space", spaceId)
-            .query(this::mapSchedule)
-            .list();
-    Map<UUID, Instant> nextDues =
-        workQueries.findAvailableAts(
-            ChatSpaceScheduleRules.WORK_TYPE,
-            schedules.stream().map(ChatSpaceScheduleDTO::id).toList());
-    return schedules.stream()
-        .map(schedule -> withNextDue(schedule, nextDues.get(schedule.id())))
-        .toList();
-  }
-
-  private ChatSpaceScheduleDTO withNextDue(ChatSpaceScheduleDTO schedule) {
-    Instant nextDue =
-        workQueries
-            .findAvailableAts(ChatSpaceScheduleRules.WORK_TYPE, List.of(schedule.id()))
-            .get(schedule.id());
-    return withNextDue(schedule, nextDue);
-  }
-
-  private static ChatSpaceScheduleDTO withNextDue(ChatSpaceScheduleDTO schedule, Instant nextDue) {
-    return new ChatSpaceScheduleDTO(
-        schedule.id(),
-        schedule.chatSpaceId(),
-        schedule.title(),
-        schedule.message(),
-        schedule.enabled(),
-        schedule.trigger(),
-        schedule.timeZone(),
-        schedule.ownerUserId(),
-        schedule.agentId(),
-        schedule.target(),
-        nextDue,
-        schedule.version());
+    return jdbc.sql(
+            "select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.space_id=:space order by s.id")
+        .param("space", spaceId)
+        .query(this::mapSchedule)
+        .list();
   }
 
   record Creation(UUID scheduleId, String requestHash, boolean deleted) {}
@@ -332,7 +299,7 @@ class ChatSpaceScheduleRepository {
             result.getObject("group_id", UUID.class),
             result.getObject("environment_id", UUID.class),
             result.getString("cwd")),
-        null,
+        instant(result, "next_due_at"),
         result.getLong("version"));
   }
 

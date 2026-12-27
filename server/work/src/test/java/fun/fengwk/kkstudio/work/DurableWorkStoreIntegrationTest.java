@@ -31,7 +31,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -577,18 +576,15 @@ class DurableWorkStoreIntegrationTest {
     assertThrows(IllegalArgumentException.class, () -> tools.complete(first));
   }
 
-  /** 集中只读契约：跨类型路由存在性检查与按目标类型批量读取 availableAt。 */
+  /** 集中只读契约：跨 target type 判断路由键关联是否存在。 */
   @Test
-  void queriesExposeRouteAssociationAndBatchAvailableAts() {
+  void queriesCheckRouteAssociationAcrossTargetTypes() {
     DurableWorkQueries queries = new DurableWorkQueries(jdbc);
     UUID routeKey = UUID.randomUUID();
     UUID issueId = UUID.randomUUID();
     UUID toolId = UUID.randomUUID();
-    UUID scheduleId = UUID.randomUUID();
-    UUID missingId = UUID.randomUUID();
     issues.request(issueId, routeKey);
     tools.request(toolId, routeKey);
-    DurableWork scheduled = schedules.request(scheduleId, Duration.ofMinutes(5), null);
 
     assertTrue(queries.existsByRouteKey(routeKey));
     assertFalse(queries.existsByRouteKey(UUID.randomUUID()));
@@ -596,17 +592,6 @@ class DurableWorkStoreIntegrationTest {
     assertTrue(queries.existsByRouteKey(routeKey));
     tools.delete(toolId);
     assertFalse(queries.existsByRouteKey(routeKey));
-
-    assertEquals(Map.of(), queries.findAvailableAts("SCHEDULE", List.of()));
-    Map<UUID, Instant> dues =
-        queries.findAvailableAts("SCHEDULE", List.of(scheduleId, missingId, issueId));
-    assertEquals(Map.of(scheduleId, scheduled.availableAt()), dues);
-
-    // 再次请求提前 due 后查询立即可见，不缓存陈旧快照。
-    DurableWork woken = schedules.request(scheduleId);
-    assertEquals(
-        Map.of(scheduleId, woken.availableAt()),
-        queries.findAvailableAts("SCHEDULE", List.of(scheduleId)));
   }
 
   /** 请求、完成与重排都在同一事务内发送 payload 为 target type 的提示；完成删除不发送。 */

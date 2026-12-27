@@ -2,20 +2,23 @@ package fun.fengwk.kkstudio.work;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import java.time.Instant;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
- * {@code durable_work} 的集中只读契约：供业务与环境适配器查询路由关联与批量到期时刻，而不在业务 SQL 中直接读取本表。
+ * {@code durable_work} 的集中只读契约：提供固定到期视图 SQL 片段供业务方在同一 SQL 中 LEFT JOIN，并提供跨类型路由存在性查询。
  *
- * <p>所有查询只读、不加锁；有外层事务时加入调用方事务快照。
+ * <p>业务方无需自行引用或解析 {@code durable_work} 表；到期视图片段只暴露 {@code target_kind, target_id,
+ * available_at}，配合单语句查询保持同一数据库快照与锁语义。
  */
 public final class DurableWorkQueries {
+
+  /**
+   * 只读到期视图子查询片段，列为 {@code (target_kind, target_id, available_at)}；供业务 SQL 拼接为 {@code LEFT JOIN}
+   * 子查询。
+   */
+  public static final String DUE_VIEW =
+      "(select target_kind, target_id, available_at from durable_work)";
 
   private final JdbcClient jdbc;
 
@@ -29,30 +32,5 @@ public final class DurableWorkQueries {
         .param("routeKey", Objects.requireNonNull(routeKey, "routeKey"))
         .query(Boolean.class)
         .single();
-  }
-
-  /** 按目标 ID 批量读取指定 target type 的 {@code available_at}；不存在的目标不出现在返回 Map 中。 */
-  public Map<UUID, Instant> findAvailableAts(String targetType, Collection<UUID> targetIds) {
-    Objects.requireNonNull(targetType, "targetType");
-    List<UUID> ids = List.copyOf(Objects.requireNonNull(targetIds, "targetIds"));
-    if (ids.isEmpty()) {
-      return Map.of();
-    }
-    return jdbc
-        .sql(
-            "select target_id, available_at from durable_work"
-                + " where target_kind = :targetType and target_id in (:ids)")
-        .param("targetType", targetType)
-        .param("ids", ids)
-        .query(
-            (rs, row) ->
-                Map.entry(
-                    rs.getObject("target_id", UUID.class),
-                    rs.getTimestamp("available_at").toInstant()))
-        .list()
-        .stream()
-        .collect(
-            Collectors.collectingAndThen(
-                Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue), Map::copyOf));
   }
 }
