@@ -1,9 +1,0 @@
-{
-  "expectedHeadEntryId": "%s",
-  "expectedNextCommandSequence": "%s",
-  "commands": [{
-    "type": "USER_MESSAGE",
-    "idempotencyKey": "00000000-0000-0000-0000-000000000099",
-    "contents": [{"type": "TEXT", "text": "preview draft"}]
-  }]
-}
