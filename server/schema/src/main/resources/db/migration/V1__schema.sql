@@ -804,7 +804,7 @@ create table durable_work (
     wake_version             bigint          not null check (wake_version > 0),
     lease_token              uuid,
     lease_until              timestamptz(3),
-    required_environment_id  uuid,
+    route_key                uuid,
     created_at               timestamptz(3)  not null default current_timestamp,
     updated_at               timestamptz(3)  not null default current_timestamp,
     primary key (target_kind, target_id),
@@ -818,10 +818,10 @@ create table durable_work (
 
 create index idx_durable_work_available
     on durable_work (target_kind, available_at, target_id)
-    where required_environment_id is null;
-create index idx_durable_work_environment_available
-    on durable_work (required_environment_id, target_kind, available_at, target_id)
-    where required_environment_id is not null;
+    where route_key is null;
+create index idx_durable_work_route_available
+    on durable_work (route_key, target_kind, available_at, target_id)
+    where route_key is not null;
 create index idx_durable_work_lease_until
     on durable_work (lease_until, target_kind, target_id)
     where lease_until is not null;
@@ -833,11 +833,11 @@ comment on column durable_work.available_at is '最早可被 claim 的时间（�
 comment on column durable_work.wake_version is 'wake 计数（从 1 递增）';
 comment on column durable_work.lease_token is '当前 lease token UUID（与 lease_until 同时存在或同时缺失）';
 comment on column durable_work.lease_until is '当前 lease 到期时间（毫秒精度）';
-comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领';
+comment on column durable_work.route_key is '无外键：可选不透明 UUID 路由键，含义由平台适配器决定；非空时仅可服务集合包含该路由键的节点可认领';
 comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on index idx_durable_work_available is '无环境任务按类型和 (available_at, target_id) 选取认领候选';
-comment on index idx_durable_work_environment_available is '按环境、类型和 (available_at, target_id) 选取认领候选，兼查环境是否关联任务';
+comment on index idx_durable_work_available is '无路由键任务按类型和 (available_at, target_id) 选取认领候选';
+comment on index idx_durable_work_route_available is '按路由键、类型和 (available_at, target_id) 选取认领候选，route_key 左前缀兼查路由键是否关联任务';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (

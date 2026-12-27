@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.work.DurableWorkQueries;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
@@ -20,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,49 +32,77 @@ class ChatSpaceScheduleRepository {
   private static final String SCHEDULE_COLUMNS =
       "s.id,s.space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
           + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,s.cwd,"
-          + "s.version,w.available_at next_due_at";
+          + "s.version";
 
   private final JdbcClient jdbc;
+  private final DurableWorkQueries workQueries;
 
   ChatSpaceScheduleRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
+    this.workQueries = new DurableWorkQueries(jdbc);
   }
 
   Optional<ChatSpaceScheduleDTO> find(UUID spaceId, UUID scheduleId, boolean lock) {
     return jdbc.sql(
             "select "
                 + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_kind='SCHEDULE' and w.target_id=s.id"
-                + " where s.space_id=:space and s.id=:id"
+                + " from chat_space_schedule s where s.space_id=:space and s.id=:id"
                 + (lock ? " for update of s" : ""))
         .param("space", spaceId)
         .param("id", scheduleId)
         .query(this::mapSchedule)
-        .optional();
+        .optional()
+        .map(this::withNextDue);
   }
 
   Optional<ChatSpaceScheduleDTO> findById(UUID scheduleId) {
-    return jdbc.sql(
-            "select "
-                + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_kind='SCHEDULE' and w.target_id=s.id where s.id=:id")
+    return jdbc.sql("select " + SCHEDULE_COLUMNS + " from chat_space_schedule s where s.id=:id")
         .param("id", scheduleId)
         .query(this::mapSchedule)
-        .optional();
+        .optional()
+        .map(this::withNextDue);
   }
 
   List<ChatSpaceScheduleDTO> list(UUID spaceId) {
-    return jdbc.sql(
-            "select "
-                + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_kind='SCHEDULE' and w.target_id=s.id"
-                + " where s.space_id=:space order by s.id")
-        .param("space", spaceId)
-        .query(this::mapSchedule)
-        .list();
+    List<ChatSpaceScheduleDTO> schedules =
+        jdbc.sql(
+                "select "
+                    + SCHEDULE_COLUMNS
+                    + " from chat_space_schedule s where s.space_id=:space order by s.id")
+            .param("space", spaceId)
+            .query(this::mapSchedule)
+            .list();
+    Map<UUID, Instant> nextDues =
+        workQueries.findAvailableAts(
+            ChatSpaceScheduleRules.WORK_TYPE,
+            schedules.stream().map(ChatSpaceScheduleDTO::id).toList());
+    return schedules.stream()
+        .map(schedule -> withNextDue(schedule, nextDues.get(schedule.id())))
+        .toList();
+  }
+
+  private ChatSpaceScheduleDTO withNextDue(ChatSpaceScheduleDTO schedule) {
+    Instant nextDue =
+        workQueries
+            .findAvailableAts(ChatSpaceScheduleRules.WORK_TYPE, List.of(schedule.id()))
+            .get(schedule.id());
+    return withNextDue(schedule, nextDue);
+  }
+
+  private static ChatSpaceScheduleDTO withNextDue(ChatSpaceScheduleDTO schedule, Instant nextDue) {
+    return new ChatSpaceScheduleDTO(
+        schedule.id(),
+        schedule.chatSpaceId(),
+        schedule.title(),
+        schedule.message(),
+        schedule.enabled(),
+        schedule.trigger(),
+        schedule.timeZone(),
+        schedule.ownerUserId(),
+        schedule.agentId(),
+        schedule.target(),
+        nextDue,
+        schedule.version());
   }
 
   record Creation(UUID scheduleId, String requestHash, boolean deleted) {}
@@ -302,7 +332,7 @@ class ChatSpaceScheduleRepository {
             result.getObject("group_id", UUID.class),
             result.getObject("environment_id", UUID.class),
             result.getString("cwd")),
-        instant(result, "next_due_at"),
+        null,
         result.getLong("version"));
   }
 

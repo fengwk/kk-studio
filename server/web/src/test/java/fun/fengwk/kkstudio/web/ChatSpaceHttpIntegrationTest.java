@@ -683,7 +683,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         agentId,
         environmentId);
     jdbc.update(
-        "insert into durable_work(target_kind,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
+        "insert into durable_work(target_kind,target_id,available_at,wake_version,route_key) values ('SCHEDULE',?,current_timestamp,1,?)",
         scheduleId,
         environmentId);
     jdbc.update(

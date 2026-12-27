@@ -307,10 +307,23 @@ test('table ownership includes every production module, but not test fixtures', 
   }
 })
 
-test('table ownership guard allows only work-dependent read-only durable_work access', () => {
-  // Test intent: durable_work is the documented read-only exception for modules depending on work.
+test('table ownership guard restricts durable_work direct reads to Platform L3 read models', () => {
+  // Test intent: only Platform L3 read models may join durable_work directly; L2/apps must use the work read contract.
+  const platformDir = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
+    [`${platformDir}/harness/store/PlatformWorkRead.java`]:
+      `package fun.fengwk.kkstudio.platform.harness.store;
+class PlatformWorkRead {
+  static final String SQL = "select 1 from durable_work";
+}
+`,
+    [`${platformDir}/environment/EnvironmentWorkRead.java`]:
+      `package fun.fengwk.kkstudio.platform.environment;
+class EnvironmentWorkRead {
+  static final String SQL = "select exists (select 1 from durable_work where route_key = :id)";
+}
+`,
     'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceWorkRead.java':
       `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
 class ChatSpaceWorkRead {
@@ -339,8 +352,21 @@ class IdeWorkRead {
   try {
     const messages = diagnostics(root)
     assert.equal(
-      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      messages.some((message) => message.includes('PlatformWorkRead.java')),
       false,
+      'Platform L3 harness read model may join durable_work',
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes('EnvironmentWorkRead.java:3: durable_work is owned by'),
+      ),
+      true,
+      'Platform L2 must use the centralized work read contract instead of reading durable_work',
+    )
+    assert.equal(
+      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      true,
+      'work-dependent apps must not read durable_work directly even for domain joins',
     )
     assert.equal(
       messages.some((message) =>

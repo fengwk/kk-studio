@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
+import fun.fengwk.kkstudio.work.DurableWorkQueries;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -31,10 +32,12 @@ public class EnvironmentRepository {
 
   private final JdbcClient jdbc;
   private final EnvironmentChangeNotifier notifier;
+  private final DurableWorkQueries workQueries;
 
   public EnvironmentRepository(JdbcClient jdbc, EnvironmentChangeNotifier notifier) {
     this.jdbc = jdbc;
     this.notifier = notifier;
+    this.workQueries = new DurableWorkQueries(jdbc);
   }
 
   public List<Environment> listNewestFirst(UUID owner) {
@@ -247,12 +250,9 @@ public class EnvironmentRepository {
     return name;
   }
 
+  /** 环境策略判断：本环境 ID 作为路由键是否仍被任一 Work 引用。 */
   public boolean hasActiveWork(UUID id) {
-    return jdbc.sql(
-            "select exists (select 1 from durable_work where required_environment_id = :id)")
-        .param("id", id)
-        .query(Boolean.class)
-        .single();
+    return workQueries.existsByRouteKey(id);
   }
 
   private static Environment mapRow(ResultSet rs, int rowNum) throws SQLException {
