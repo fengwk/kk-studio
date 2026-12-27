@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.testing;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -62,6 +63,7 @@ public final class FakeAgentDriver implements AgentDriver {
   private ManualCompaction manualCompaction = ManualCompaction.IDLE_SUMMARY;
   private LockedDriverState state = NONE_STATE;
   private DriverApplied applied;
+  private FinalAnswerFunction finalAnswerFunction;
   private DriverStopResult stopResult = new DriverStopResult(null, List.of());
   private Integer contextWindow;
   private Set<String> publicSettingFields = Set.of();
@@ -182,6 +184,25 @@ public final class FakeAgentDriver implements AgentDriver {
       throw new UnsupportedOperationException("FakeAgentDriver has no response to apply");
     }
     return applied;
+  }
+
+  /** 配置 {@link #finalAnswerEntry} 的选择函数；未配置时使用 AgentDriver 默认规则。 */
+  public FakeAgentDriver withFinalAnswerFunction(FinalAnswerFunction function) {
+    this.finalAnswerFunction = function;
+    return this;
+  }
+
+  @Override
+  public UUID finalAnswerEntry(
+      TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
+    return finalAnswerFunction == null
+        ? AgentDriver.super.finalAnswerEntry(outcome, continueModel, turnEntries)
+        : finalAnswerFunction.select(outcome, continueModel, turnEntries);
+  }
+
+  @FunctionalInterface
+  public interface FinalAnswerFunction {
+    UUID select(TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries);
   }
 
   @Override
