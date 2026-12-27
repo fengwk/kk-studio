@@ -6,7 +6,7 @@
 
 ## 目录树结构、排序与防环
 
-`GET /api/chat-spaces/{spaceId}/tree` 返回 `{treeVersion, groups, sessions}`。`chat-space-tree` 事件既能发送相同结构的快照，也能发送增量；增量通过 `fromCursor` 指明基于哪一帧，列出变更项和删除的 ID。每个会话包含 `id`（会话 UUID）、`groupId`（根目录为 `null`）、`position`、`title`、`branches`（公开分支数组，可为 `[]`）、`environmentId`、`cwd` 和 `createdByUserId`。
+`GET /api/chat-spaces/{spaceId}/tree` 返回 `{treeVersion, groups, sessions}`。`chat-space-tree` 事件既能发送相同结构的快照，也能发送增量；增量通过 `fromCursor` 指明基于哪一帧，列出变更项和删除的 ID。每个会话包含 `id`（会话 UUID）、`groupId`（根目录为 `null`）、`position`、`title`、`threads`（公开分支数组，可为 `[]`）、`environmentId`、`cwd` 和 `createdByUserId`。
 
 - **同级两段排序**：同一父分组（或根目录）下，分组按 `position` 从 `0` 连续递增，会话同样从 `0` 连续递增；界面展示时始终先列分组、再列会话。
 - **延迟唯一约束**：分组与会话的同级位置唯一约束均声明为数据库延迟校验（`DEFERRABLE INITIALLY DEFERRED`），允许在单事务内直接重排或互换顺序而不会在中途触发冲突。
