@@ -12,21 +12,49 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/transport"
 	"github.com/flynn/noise"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestProductionExecutionOperationRegistration(t *testing.T) {
+	registrations := productionRegistrations(
+		config.DaemonConfig{},
+		productionAssembly{},
+		transport.NewExecTarget(nil),
+		[]capability.Declaration{{ID: "process.exec"}},
+		new(transport.ControlConnection))
+	byName := make(map[string][]string, len(registrations))
+	for _, registration := range registrations {
+		byName[registration.Name] = registration.Operations
+	}
+	for _, operation := range []string{"agent.list", "agent.inspect", "thread.status"} {
+		for _, capability := range []string{"local-agent", "process.exec"} {
+			if !slices.Contains(byName[capability], operation) {
+				t.Errorf("%s must register %s", capability, operation)
+			}
+		}
+		for _, capability := range []string{"exec", "file"} {
+			if slices.Contains(byName[capability], operation) {
+				t.Errorf("%s must not register %s", capability, operation)
+			}
+		}
+	}
+}
 
 // A real Studio peer first reaches READY, loses the carrier and then rejects registration.
 // The production connection factory must not discard the rejection after earlier success.

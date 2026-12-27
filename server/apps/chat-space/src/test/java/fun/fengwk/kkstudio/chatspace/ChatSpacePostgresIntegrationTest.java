@@ -75,6 +75,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -103,6 +104,8 @@ import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadStatusOperation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
@@ -116,10 +119,14 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -179,9 +186,12 @@ class ChatSpacePostgresIntegrationTest {
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
         HarnessTurnAuthorization.class,
-        SessionDeletionOrchestrator.class);
+        SessionDeletionOrchestrator.class,
+        ExecutionSessionHistory.class,
+        ExecutionThreadStatusOperation.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
     context.registerBean(
         TransactionTemplate.class, () -> new TransactionTemplate(transactionManager));
@@ -1733,6 +1743,182 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         inspect.execute(execution, expandBranches).getErrorCode());
+  }
+
+  @Test
+  void discoveryOperationsExposeOnlySameSpaceAgentsAndPublicThreadsWithLiveRecheck()
+      throws Exception {
+    UUID owner = user("discover-owner", false);
+    UUID member = user("discover-member", false);
+    UUID space = spaces.create(owner, "Discovery").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID otherSpace = spaces.create(owner, "Other Discovery").id();
+    spaces.putMember(owner, otherSpace, member, Role.MEMBER);
+
+    UUID environment = environment(owner, "discover-env");
+    UUID session = UUID.randomUUID();
+    UUID head = UUID.randomUUID();
+    UUID root = UUID.randomUUID();
+    seedHarnessRoot(session, head, root, branchSettings("discover"));
+    jdbc.sql(
+            "insert into chat_space_session(space_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values (:space,0,:session,:env,'/workspace/project',:owner)")
+        .param("space", space)
+        .param("session", session)
+        .param("env", environment)
+        .param("owner", owner)
+        .update();
+
+    UUID otherSession = UUID.randomUUID();
+    UUID otherRoot = UUID.randomUUID();
+    seedHarnessRoot(otherSession, UUID.randomUUID(), otherRoot, branchSettings("other"));
+    jdbc.sql(
+            "insert into chat_space_session(space_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values (:space,0,:session,:env,'/other',:owner)")
+        .param("space", otherSpace)
+        .param("session", otherSession)
+        .param("env", environment)
+        .param("owner", owner)
+        .update();
+
+    UUID subThread = UUID.randomUUID();
+    harnessStore()
+        .transaction(
+            tx -> {
+              Instant now = tx.now();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          subThread,
+                          session,
+                          root,
+                          head,
+                          null,
+                          "child",
+                          root,
+                          null,
+                          ThreadKind.SUBAGENT,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          now,
+                          now));
+              return null;
+            });
+
+    UUID owned = agent(member, "owned");
+    UUID shared = agent(owner, "shared");
+    UUID privateOther = agent(owner, "private");
+    shareAgent(space, owner, shared);
+    List<UUID> expected = new ArrayList<>(List.of(owned, shared));
+    for (int i = 0; i < 100; i++) {
+      UUID extra = agent(owner, "bulk-" + i);
+      shareAgent(space, owner, extra);
+      expected.add(extra);
+    }
+    UUID onlyOtherSpace = agent(owner, "other-shared");
+    shareAgent(otherSpace, owner, onlyOtherSpace);
+
+    AgentService agentService = context.getBean(AgentService.class);
+    when(agentService.sharedProjections(any()))
+        .thenAnswer(
+            inv -> {
+              List<AgentSharedProjection.Key> keys = inv.getArgument(0);
+              return keys.stream()
+                  .map(
+                      key ->
+                          new AgentSharedProjection(
+                              key.ownerId(),
+                              key.id(),
+                              "Agent " + key.id(),
+                              "description",
+                              "local",
+                              environment,
+                              "claude",
+                              "env",
+                              true))
+                  .toList();
+            });
+
+    Map<String, Operation> operations = new HashMap<>();
+    for (Operation operation : context.getBeansOfType(Operation.class).values()) {
+      operations.put(operation.name(), operation);
+    }
+    Operation agentList = operations.get("agent.list");
+    Operation agentInspect = operations.get("agent.inspect");
+    Operation threadStatus = operations.get("thread.status");
+    assertNotNull(agentList);
+    assertNotNull(agentInspect);
+    assertNotNull(threadStatus);
+
+    ObjectMapper json = context.getBean(ObjectMapper.class);
+    Execution execution =
+        new Execution(
+            UUID.randomUUID(), member, session, root, space, environment, "/workspace/project");
+
+    var page1 = json.readTree(agentList.execute(execution, List.of()).getResultJson());
+    assertEquals(100, page1.path("items").size());
+    String cursor = page1.path("nextCursor").asString();
+    assertNotNull(cursor);
+    var page2 =
+        json.readTree(agentList.execute(execution, List.of("--cursor", cursor)).getResultJson());
+    assertEquals(2, page2.path("items").size());
+    assertTrue(page2.path("nextCursor").isNull());
+
+    Set<UUID> seen = new HashSet<>();
+    page1.path("items").forEach(item -> seen.add(UUID.fromString(item.path("id").asText())));
+    page2.path("items").forEach(item -> seen.add(UUID.fromString(item.path("id").asText())));
+    assertEquals(Set.copyOf(expected), seen);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        agentList
+            .execute(
+                execution, List.of("--cursor", otherSpace + cursor.substring(cursor.indexOf(':'))))
+            .getErrorCode());
+
+    var inspected = agentInspect.execute(execution, List.of(shared.toString()));
+    assertTrue(inspected.hasResultJson());
+    assertEquals(shared.toString(), json.readTree(inspected.getResultJson()).path("id").asString());
+    assertFalse(inspected.getResultJson().contains("systemPrompt"));
+    for (UUID hidden : List.of(privateOther, onlyOtherSpace)) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          agentInspect.execute(execution, List.of(hidden.toString())).getErrorCode());
+    }
+
+    var status = json.readTree(threadStatus.execute(execution, List.of()).getResultJson());
+    assertEquals(root.toString(), status.path("threadId").asString());
+    assertEquals(head.toString(), status.path("headEntryId").asString());
+    assertTrue(
+        Set.of("RUNNING", "EXIT_PENDING", "WAITING", "IDLE")
+            .contains(status.path("status").asString()));
+    for (UUID hidden : List.of(otherRoot, subThread)) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          threadStatus.execute(execution, List.of("--thread", hidden.toString())).getErrorCode());
+    }
+
+    spaces.removeMember(owner, space, member);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        agentList.execute(execution, List.of()).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        agentInspect.execute(execution, List.of(owned.toString())).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        threadStatus.execute(execution, List.of()).getErrorCode());
+  }
+
+  private void shareAgent(UUID space, UUID owner, UUID agent) {
+    jdbc.sql(
+            "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (:space,:agent,:owner)")
+        .param("space", space)
+        .param("agent", agent)
+        .param("owner", owner)
+        .update();
   }
 
   private boolean departAfter(CyclicBarrier barrier, UUID actor, UUID space) throws Exception {

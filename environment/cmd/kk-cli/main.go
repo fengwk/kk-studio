@@ -23,6 +23,8 @@ const help = `Usage: kk-cli <command>
 
   daemon   Bind or start an Environment card
   space    Inspect the current ChatSpace
+  agent    List or inspect Agents available in the current space
+  thread   Inspect a visible public Thread status
   session  Read or export conversation history
   env      List Environments, copy files or run a command
   mcp      Discover or call host MCP tools
@@ -37,6 +39,8 @@ Use kk-cli <command> --help for usage.`
 var groups = map[string][]string{
 	"daemon":  {"bind --studio <origin> --env <uuid> [--card-root <absolute-dir>]", "start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]", "check <name|uuid> [--card-root <absolute-dir>]"},
 	"space":   {"inspect [--cursor <cursor>]"},
+	"agent":   {"list [--cursor <cursor>]", "inspect <agent-id>"},
+	"thread":  {"status [--thread <id>]"},
 	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
 	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
 	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
@@ -211,8 +215,12 @@ func userStore(root string) (card.Store, error) {
 // name and value operands, the only form the operation handlers read.
 func canonicalOperands(op executionipc.Operation, args []string) ([]string, bool) {
 	switch op {
-	case executionipc.SpaceInspect:
+	case executionipc.SpaceInspect, executionipc.AgentList:
 		return canonicalFlags(args, "cursor")
+	case executionipc.AgentInspect:
+		return args, len(args) == 1 && positional(args[0])
+	case executionipc.ThreadStatus:
+		return canonicalFlags(args, "thread")
 	case executionipc.SessionHistory:
 		return canonicalFlags(args, "cursor", "thread")
 	case executionipc.SessionExport:

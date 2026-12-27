@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -80,6 +81,30 @@ public class SpaceDirectoryInputs {
                     + (sharedIds.isEmpty() ? ")" : " or a.id in (:shared))")
                     + " order by a.name, a.id")
             .param("actor", actor);
+    if (!sharedIds.isEmpty()) {
+      query = query.param("shared", sharedIds);
+    }
+    return query.query(AgentSharedProjection.Key.class).list();
+  }
+
+  /**
+   * Keyset page of enabled, undeleted Agent keys owned by or shared to the space; callers
+   * authorize.
+   */
+  public List<AgentSharedProjection.Key> agentPage(
+      UUID actor, List<UUID> sharedIds, @Nullable UUID after, int limit) {
+    var query =
+        jdbc.sql(
+                "select a.owner_user_id as owner_id, a.id from agent a"
+                    + " join studio_user u on u.id = a.owner_user_id"
+                    + " where a.deleted_at is null and u.disabled_at is null"
+                    + " and (a.owner_user_id = :actor"
+                    + (sharedIds.isEmpty() ? ")" : " or a.id in (:shared))")
+                    + " and (cast(:after as uuid) is null or a.id > cast(:after as uuid))"
+                    + " order by a.id limit :limit")
+            .param("actor", actor)
+            .param("after", after)
+            .param("limit", limit);
     if (!sharedIds.isEmpty()) {
       query = query.param("shared", sharedIds);
     }
