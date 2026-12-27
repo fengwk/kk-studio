@@ -43,7 +43,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;

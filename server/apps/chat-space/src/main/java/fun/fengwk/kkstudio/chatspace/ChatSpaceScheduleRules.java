@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleDefinition;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.session.Names;
@@ -18,7 +18,7 @@ final class ChatSpaceScheduleRules {
 
   private ChatSpaceScheduleRules() {}
 
-  static @Nullable Instant next(ScheduleTriggerDTO trigger, String zone, Instant after) {
+  static @Nullable Instant next(ScheduleTrigger trigger, String zone, Instant after) {
     try {
       return ScheduleTiming.next(trigger, zone, after).orElse(null);
     } catch (DateTimeException | IllegalArgumentException error) {
@@ -47,13 +47,13 @@ final class ChatSpaceScheduleRules {
     }
   }
 
-  static void requireVersion(ChatSpaceScheduleDTO schedule, long expected) {
+  static void requireVersion(ScheduleDefinition schedule, long expected) {
     if (schedule.version() != expected) {
       throw DomainException.versionConflict("schedule", expected, schedule.version());
     }
   }
 
-  static void requireOwner(UUID actor, ChatSpaceScheduleDTO schedule) {
+  static void requireOwner(UUID actor, ScheduleDefinition schedule) {
     if (!actor.equals(schedule.ownerUserId())) {
       throw DomainException.forbidden(
           "SCHEDULE_OWNER_REQUIRED", "Only the schedule owner may change it");

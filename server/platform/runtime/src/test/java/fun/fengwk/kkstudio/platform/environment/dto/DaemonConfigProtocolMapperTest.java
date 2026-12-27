@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 
 import java.util.List;
 import java.util.Map;

@@ -7,6 +7,8 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSource;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
 
 import java.util.Objects;
@@ -30,10 +32,11 @@ public final class DatabaseEnvironmentConfigSource implements EnvironmentConfigS
     if (environment == null || environment.getDeletedAt() != null) {
       return Optional.empty();
     }
+    DaemonConfigDTO config = DaemonConfigCodec.read(environment.getConfigJson());
     return Optional.of(
         new EnvironmentConfigSnapshot(
             environment.getVersion(),
-            DaemonConfigProtocolMapper.toProtocol(environment.getDaemonConfig()),
-            DaemonConfigProtocolMapper.toCapabilityConfigs(environment.getDaemonConfig())));
+            DaemonConfigProtocolMapper.toProtocol(config),
+            DaemonConfigProtocolMapper.toCapabilityConfigs(config)));
   }
 }

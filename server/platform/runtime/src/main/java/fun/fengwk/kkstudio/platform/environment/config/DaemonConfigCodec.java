@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.environment.dto;
+package fun.fengwk.kkstudio.platform.environment.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.core.JacksonException;
@@ -16,6 +16,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.net.URI;
@@ -30,9 +37,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 卡片 Daemon 配置的唯一结构与取值校验边界。
+ * {@code environment.config} 完整存储值的唯一严格编解码与取值校验边界，不处理管理面脱敏视图。
  *
- * <p>错误只包含字段路径与规则，不包含输入值或解析器异常。parse 严格校验 JSON 的实际类型且拒绝未知字段；validate 同样校验程序构造的模型，返回独立、 规范化的完整配置。
+ * <p>错误只包含字段路径与规则，不包含输入值或解析器异常。parse 严格校验 JSON 的实际类型且拒绝未知字段（包括视图专用的 {@code
+ * secretConfigured}）；validate 同样校验程序构造的完整模型，返回独立、规范化的完整配置。脱敏视图只在展示映射产生，{@link #write} 拒绝携带 {@code
+ * secretConfigured} 的值反写。
  *
  * <p>上限直接引用协议侧定义：字段上限来自 {@link ControlProtocolValidator} 的 {@code MAX_*} 常量；基础配置和各 capability
  * 配置分别按对应的实际信封与单帧预算校验，capability payload 包含已合并的 MCP secrets。
@@ -701,9 +710,10 @@ public final class DaemonConfigCodec {
     }
   }
 
-  /** 按完整 canonical 结构写入持久化 JSON，显式的 null 表示直连或未配置。 */
+  /** 按完整 canonical 结构写入持久化 JSON，显式的 null 表示直连或未配置；脱敏视图不得反写。 */
   public static String write(DaemonConfigDTO config) {
     try {
+      requireNotView(config);
       DaemonConfigDTO validated = validate(config);
       ObjectNode tree = CANONICAL.valueToTree(validated);
       if (validated.getMcpServers() != null) {
@@ -727,35 +737,23 @@ public final class DaemonConfigCodec {
     }
   }
 
-  private static void addSecretStatus(
-      Map<String, Boolean> status, String kind, Map<String, String> secrets) {
-    if (secrets != null) {
-      secrets.forEach(
-          (name, value) -> status.put(kind + "." + name, value != null && !value.isBlank()));
+  private static void requireNotView(DaemonConfigDTO config) {
+    if (config == null || config.getMcpServers() == null) {
+      return;
     }
+    config
+        .getMcpServers()
+        .forEach(
+            (id, server) -> {
+              if (server != null && server.getSecretConfigured() != null) {
+                throw invalid(
+                    "daemonConfig.mcpServers." + id + ".secretConfigured",
+                    "is a read-only view field");
+              }
+            });
   }
 
-  /** 本人设置投影保留 MCP 秘密键名与配置状态，不返回值。 */
-  public static DaemonConfigDTO redactForOwner(DaemonConfigDTO config) {
-    DaemonConfigDTO result = validate(config);
-    if (result.getMcpServers() != null) {
-      result
-          .getMcpServers()
-          .values()
-          .forEach(
-              server -> {
-                Map<String, Boolean> secretConfigured = new LinkedHashMap<>();
-                addSecretStatus(secretConfigured, "env", server.getEnv());
-                addSecretStatus(secretConfigured, "headers", server.getHeaders());
-                server.setSecretConfigured(secretConfigured);
-                server.setEnv(null);
-                server.setHeaders(null);
-              });
-    }
-    return result;
-  }
-
-  /** Apply the separate request-level secret patch to a copy of the config. */
+  /** Apply the separate request-level secret patch to a copy of the full config. */
   public static DaemonConfigDTO applySecretUpdates(
       DaemonConfigDTO input, DaemonConfigDTO current, Map<String, McpSecretUpdateDTO> secretPatch) {
     DaemonConfigDTO result = copy(input);

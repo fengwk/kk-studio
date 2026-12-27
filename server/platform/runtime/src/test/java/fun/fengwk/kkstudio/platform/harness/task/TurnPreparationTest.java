@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -137,16 +138,22 @@ class TurnPreparationTest {
     environment.setVersion(7L);
     DaemonConfigDTO config = new DaemonConfigDTO();
     var describedServer = new DaemonMcpServerConfiguration();
+    describedServer.setType("stdio");
+    describedServer.setCommand("mcp");
     describedServer.setEnabled(true);
     describedServer.setDescription("Alpha <search>, repositories");
     var namesOnlyServer = new DaemonMcpServerConfiguration();
+    namesOnlyServer.setType("stdio");
+    namesOnlyServer.setCommand("mcp");
     namesOnlyServer.setEnabled(true);
     var disabledServer = new DaemonMcpServerConfiguration();
+    disabledServer.setType("stdio");
+    disabledServer.setCommand("mcp");
     disabledServer.setEnabled(false);
     disabledServer.setDescription("Do not render");
     config.setMcpServers(
         Map.of("zeta", namesOnlyServer, "alpha", describedServer, "disabled", disabledServer));
-    environment.setDaemonConfig(config);
+    environment.setConfigJson(DaemonConfigCodec.write(config));
     when(environments.getById(ENVIRONMENT)).thenReturn(environment);
     var host =
         new DaemonHostInfo(

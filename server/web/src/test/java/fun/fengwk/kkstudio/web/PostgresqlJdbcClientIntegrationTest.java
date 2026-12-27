@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 
 import java.util.UUID;
@@ -40,7 +41,7 @@ class PostgresqlJdbcClientIntegrationTest extends WebPostgresTestSupport {
     row.setOwnerUserId(WebAccountTestFixture.adminUserId(template));
     row.setName("jdbc-client-test");
     row.setRegistrationTokenHash("0".repeat(64));
-    row.setDaemonConfig(new DaemonConfigDTO());
+    row.setConfigJson(DaemonConfigCodec.write(new DaemonConfigDTO()));
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
     assertEquals(Boolean.TRUE, transaction.execute(status -> repository.create(row)));
     assertNotNull(repository.getById(row.getId()));

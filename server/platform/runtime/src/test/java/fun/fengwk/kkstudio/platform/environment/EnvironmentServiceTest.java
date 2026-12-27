@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -26,18 +27,20 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityR
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConfigurationProblem;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventLevel;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
@@ -50,6 +53,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -91,7 +95,7 @@ class EnvironmentServiceTest {
               env.setOwnerUserId(OWNER_ID);
               env.setName("local-env");
               env.setRegistrationTokenHash(h("secret-token"));
-              env.setDaemonConfig(daemonConfig());
+              env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
               env.setVersion(0L);
               env.setCreatedAt(NOW);
               env.setUpdatedAt(NOW);
@@ -153,7 +157,7 @@ class EnvironmentServiceTest {
     env.setName("local-env");
     env.setNote("Card note");
     env.setRegistrationTokenHash(h("secret-token"));
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(0L);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
@@ -263,7 +267,7 @@ class EnvironmentServiceTest {
     env.setId(ENV_ID);
     env.setName("local-env");
     env.setRegistrationTokenHash(h("secret-token"));
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(0L);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
@@ -305,7 +309,7 @@ class EnvironmentServiceTest {
     env.setName("local-env");
     env.setNote("Card note");
     env.setRegistrationTokenHash(h("secret-token"));
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(0L);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
@@ -410,7 +414,7 @@ class EnvironmentServiceTest {
     Environment env = new Environment();
     env.setId(ENV_ID);
     env.setName("local-env");
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(0L);
     when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
 
@@ -457,15 +461,13 @@ class EnvironmentServiceTest {
     Environment env = new Environment();
     env.setId(ENV_ID);
     env.setName("local-env");
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(0L);
     when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
     EnvironmentConnection connection = connection(List.of());
-    EnvironmentConfigurationProblemDTO problem = new EnvironmentConfigurationProblemDTO();
-    problem.setCapability("lsp");
-    problem.setVersion(8L);
-    problem.setCode("INVALID_LSP_COMMAND");
-    problem.setField("lsp.servers.go.command");
+    EnvironmentConfigurationProblem problem =
+        new EnvironmentConfigurationProblem(
+            "lsp", 8L, "INVALID_LSP_COMMAND", "lsp.servers.go.command");
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(
@@ -784,11 +786,58 @@ class EnvironmentServiceTest {
     env.setId(ENV_ID);
     env.setName("local-env");
     env.setRegistrationTokenHash(h(registrationToken));
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(version);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
     return env;
+  }
+
+  @Test
+  void ownerCardRedactsSecretsAndRedactedViewCannotBeWrittenBack() {
+    EnvironmentRepository repo = mock(EnvironmentRepository.class);
+    Environment env = new Environment();
+    env.setId(ENV_ID);
+    env.setName("secret-env");
+    String fullJson =
+        "{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null,\"mcpServers\":{"
+            + "\"search\":{\"enabled\":true,\"description\":null,\"timeoutSeconds\":null,"
+            + "\"cwd\":null,\"includeTools\":[],\"excludeTools\":[],\"type\":\"stdio\","
+            + "\"command\":\"mcp\",\"args\":null,\"url\":null,"
+            + "\"env\":{\"TOKEN\":\"private-env\"},\"headers\":null}},"
+            + "\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\"],\"localAgent\":null}";
+    env.setConfigJson(fullJson);
+    env.setVersion(2L);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
+    when(repo.updateById(any(), eq(2L))).thenReturn(true);
+    EnvironmentService service =
+        new EnvironmentService(
+            repo,
+            mock(EnvironmentRegistry.class),
+            CLOCK,
+            mock(StudioNoiseKeys.class),
+            mock(ApplicationEventPublisher.class));
+
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    var viewServer = card.getDaemonConfig().getMcpServers().get("search");
+    assertNull(viewServer.getEnv());
+    assertEquals(Map.of("env.TOKEN", true), viewServer.getSecretConfigured());
+    assertEquals(fullJson, env.getConfigJson());
+
+    // Client echoes the redacted daemonConfig back with no secret patch: secrets must stay intact.
+    EnvironmentUpdateDTO update = new EnvironmentUpdateDTO();
+    update.setExpectedVersion(2L);
+    update.setDaemonConfig(card.getDaemonConfig());
+    service.update(OWNER_ID, EnvironmentId.of(ENV_ID), update);
+
+    ArgumentCaptor<Environment> saved = ArgumentCaptor.forClass(Environment.class);
+    verify(repo).updateById(saved.capture(), eq(2L));
+    String writtenJson = saved.getValue().getConfigJson();
+    assertEquals(
+        "private-env",
+        DaemonConfigCodec.read(writtenJson).getMcpServers().get("search").getEnv().get("TOKEN"));
+    assertFalse(writtenJson.contains("secretConfigured"));
   }
 
   private static EnvironmentConnection connection(List<EnvironmentEvent> events) {

@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -159,7 +160,9 @@ public final class ConfigSyncExporter {
       map.put(
           "group",
           yaml.toMap(
-              modelGroupConfigCodec.decode(model.groupConfigJson(), model.groupMembers()),
+              modelGroupConfigCodec.decode(
+                  model.groupConfigJson(),
+                  ModelGroupConfigCodec.toMemberDtos(model.groupMembers())),
               "model.group"));
     }
     return map;
@@ -228,7 +231,8 @@ public final class ConfigSyncExporter {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", env.getName());
     putIfNotNull(map, "note", env.getNote());
-    Map<String, Object> daemonConfig = yaml.toMap(env.getDaemonConfig(), "daemonConfig");
+    Map<String, Object> daemonConfig =
+        yaml.toMap(DaemonConfigCodec.read(env.getConfigJson()), "daemonConfig");
     Object mcpServersNode = daemonConfig.get("mcpServers");
     if (mcpServersNode instanceof Map<?, ?> mcpServers) {
       for (Object serverNode : mcpServers.values()) {

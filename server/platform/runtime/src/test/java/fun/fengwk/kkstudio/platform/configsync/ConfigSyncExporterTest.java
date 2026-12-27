@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -245,14 +244,13 @@ class ConfigSyncExporterTest {
   @Test
   void environmentExportIncludesStudioFieldsButNeverMcpSecrets() {
     var env = environment("studio");
-    env.setDaemonConfig(
-        DaemonConfigCodec.read(
-            "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
-                + "\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],"
-                + "\"enabled\":false,\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
-                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
-                + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
-                + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}"));
+    env.setConfigJson(
+        "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
+            + "\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],"
+            + "\"enabled\":false,\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
+            + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
+            + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
+            + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
     String text =
         exporter.export(
             snapshot(List.of(), List.of(), List.of(), List.of(env)),
