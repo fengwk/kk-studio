@@ -29,7 +29,7 @@
  *   - interactions changed：data {"rootThreadId":"<UUID>"}，只提示回读待处理交互与全局角标，不带 cursor。
  *   - actor-threads/environments changed：data 恒为 {}，只提示回读，不带 cursor。
  *   - chat-space/chat-spaces changed：data 恒为 {}，分别提示回读 ChatSpace 元数据与当前用户空间列表，不带 cursor。
- * - {"type":"snapshot-ref","resource":{...}[,"version":"<canonical>"]}：该资源快照本身超出单帧预算，
+ * - {"type":"snapshot-ref","resource":{...}[,"version":"<canonical>","fingerprint":"<sha256>"]}：该资源快照本身超出单帧预算，
  *   服务端不发送它，客户端必须回读 HTTP 权威事实。Thread 必带顶层真实权威 version（canonical
  *   非负十进制，取自 DTO 而不是合成游标），thread-tree 与 chat-space-tree 都不带 version。它只是该资源的恢复提示，
  *   不改变物理连接与其他资源的订阅。
@@ -105,11 +105,11 @@ export type ApplicationEventName = 'realtime' | 'changed' | 'snapshot' | 'delta'
  * 资源快照超出单帧预算的提示；{@link ApplicationEventServerMessage} 中的 snapshot-ref 帧。
  *
  * <p>它是该资源的逻辑投递（订阅仍然有效），但内容不在 wire 上：消费方必须回读权威 HTTP 事实。
- * Thread 携带顶层 version 用于跨 resubscribe 去重同一版溢出快照，执行树不带；两个分支用
+ * Thread 携带 version 水位和 fingerprint 用于跨 resubscribe 去重相同投影，执行树不带；两个分支用
  * {@code 'version' in message} 判别。
  */
 export type SnapshotRefMessage =
-  | { type: 'snapshot-ref'; resource: { kind: 'thread'; id: string }; version: string }
+  | { type: 'snapshot-ref'; resource: { kind: 'thread'; id: string }; version: string; fingerprint: string }
   | { type: 'snapshot-ref'; resource: { kind: 'thread-tree' | 'chat-space-tree'; id: string } }
 
 /** event 帧的可路由 envelope：只保留已校验的 resource/name。 */
@@ -327,7 +327,7 @@ export type ApplicationEventServerMessage =
 
 const MAX_SAFE_INTEGER_DECIMAL = '9007199254740991'
 const EVENT_FIELDS = ['type', 'resource', 'name', 'data', 'cursor'] as const
-const SNAPSHOT_REF_THREAD_FIELDS = ['type', 'resource', 'version'] as const
+const SNAPSHOT_REF_THREAD_FIELDS = ['type', 'resource', 'version', 'fingerprint'] as const
 const SNAPSHOT_REF_TREE_FIELDS = ['type', 'resource'] as const
 
 export function encodeClientMessage(message: ApplicationEventClientMessage): string {
@@ -511,7 +511,7 @@ function decodeResync(parsed: Record<string, unknown>): ApplicationEventServerMe
   return { type: 'resync', resource }
 }
 
-/** snapshot-ref：Thread 的 version 是顶层必带字段，两种树不带 version。 */
+/** snapshot-ref：Thread 必带 version 和 fingerprint，两种树不带。 */
 function decodeSnapshotRef(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
   const resource = parseResource(parsed.resource)
   if (resource == null || (resource.kind !== 'thread' && resource.kind !== 'thread-tree' && resource.kind !== 'chat-space-tree')) {
@@ -522,10 +522,11 @@ function decodeSnapshotRef(parsed: Record<string, unknown>): ApplicationEventSer
       return null
     }
     const version = parseCursor(parsed.version)
-    if (version == null) {
+    const { fingerprint } = parsed
+    if (version == null || typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) {
       return null
     }
-    return { type: 'snapshot-ref', resource, version }
+    return { type: 'snapshot-ref', resource, version, fingerprint }
   }
   if (!hasExactFields(parsed, SNAPSHOT_REF_TREE_FIELDS)) {
     return null

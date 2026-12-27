@@ -29,7 +29,7 @@ final class ClientEventSubscriptions {
     private Subscription handle;
     private ChatSpaceTreeEventPublisher.State chatSpaceTree;
     private ThreadTreeEventPublisher.State threadTree;
-    private Long overflowedSnapshotVersion;
+    private String overflowFingerprint;
 
     private ActiveSubscription(ResourceKey resource) {
       this.resource = resource;
@@ -390,6 +390,10 @@ final class ClientEventSubscriptions {
             resource);
         return;
       }
+      if (thread) {
+        // Refresh requests a full snapshot. Even an unchanged projection must get a response.
+        subscription.overflowFingerprint = null;
+      }
     } finally {
       connection.unlockClose();
     }
@@ -452,9 +456,9 @@ final class ClientEventSubscriptions {
    * 资源信号编码为帧后入队。
    *
    * <p>完整快照本身超出单帧 UTF-8 预算时只对该资源改发 {@code snapshot-ref}（Thread 带真实 DTO
-   * version，执行树不带），订阅与事件流保持。Thread 同版本不重复提示；后续可发送快照照常投递。队列容量或字节预算耗尽时以 BACKPRESSURE 重置流。
+   * version，执行树不带），订阅与事件流保持。Thread 同投影不重复提示；后续可发送快照照常投递。队列容量或字节预算耗尽时以 BACKPRESSURE 重置流。
    *
-   * @return 该资源是否已接受本次投递（正常帧或 {@code snapshot-ref}，含同版本去重）；真实失败或已关闭时为 {@code false}，Thread
+   * @return 该资源是否已接受本次投递（正常帧或 {@code snapshot-ref}，含同投影去重）；真实失败或已关闭时为 {@code false}，Thread
    *     发布器据此决定是否推进订阅游标
    */
   private boolean enqueueSignal(ActiveSubscription subscription, Signal signal) {
@@ -487,7 +491,7 @@ final class ClientEventSubscriptions {
       return false;
     }
     if (signal instanceof Signal.ThreadSnapshot) {
-      subscription.overflowedSnapshotVersion = null;
+      subscription.overflowFingerprint = null;
     }
     return true;
   }
@@ -501,28 +505,23 @@ final class ClientEventSubscriptions {
         || signal instanceof Signal.ThreadTreeDelta;
   }
 
-  /**
-   * 按资源提示“快照放不进单帧”：Thread 携带快照的 thread.version，执行树不带 version。
-   *
-   * <p>同一订阅内重复的相同 Thread 版本只提示一次；提示入队成功即视为该资源的逻辑交付，客户端据此回读 HTTP 权威事实并重新基准，因此不暂停订阅、不清空后续事实。version
-   * 一律取快照的 thread.version，严格 codec 拒绝缺失值，不在此合成或回退任何替代值。
-   *
-   * @return ref 已入队或同版本已逻辑交付时为 {@code true}；入队失败（已以 BACKPRESSURE 收尾）时为 {@code false}
-   */
+  /** 同一投影只提示一次；显式 refresh 要求全量响应，不能由在途增量消耗。 */
   private boolean enqueueSnapshotRef(
       ActiveSubscription subscription, Signal signal, BooleanSupplier guard) {
     Long version = null;
+    String fingerprint = null;
     if (signal instanceof Signal.ThreadSnapshot snapshot) {
       version = snapshot.snapshot().getThread().getVersion();
-      if (version != null && version.equals(subscription.overflowedSnapshotVersion)) {
+      fingerprint = codec.fingerprint(snapshot);
+      if (fingerprint.equals(subscription.overflowFingerprint)) {
         return true;
       }
     }
-    if (!sender.enqueue(codec.snapshotRef(subscription.resource, version), guard)) {
+    if (!sender.enqueue(codec.snapshotRef(subscription.resource, version, fingerprint), guard)) {
       connection.failBackpressure();
       return false;
     }
-    subscription.overflowedSnapshotVersion = version;
+    subscription.overflowFingerprint = fingerprint;
     return true;
   }
 

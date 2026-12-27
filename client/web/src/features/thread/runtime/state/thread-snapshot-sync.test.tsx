@@ -448,6 +448,27 @@ describe('useThreadSnapshotSync', () => {
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   })
 
+  it('recovers changed checkpoints at a fixed version and head without looping on resubscribe', async () => {
+    const key = queryKeys.threads.snapshot(THREAD)
+    queryClient.setQueryData(key, snapshot())
+    const updated = { ...snapshot('3'), activeAssistantOutput: activeOutput('9') }
+    const get = vi.spyOn(harnessService, 'getThreadSnapshot')
+      .mockResolvedValueOnce(snapshot('3'))
+      .mockResolvedValueOnce(updated)
+    renderHook(() => useThreadSnapshotSync(THREAD, true), { wrapper })
+    const socket = sockets.openLatest()
+    const ref = { type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, version: '3', fingerprint: 'a'.repeat(64) }
+    await act(async () => socket.emitServer(ref))
+    await act(async () => socket.emitServer(ref))
+    expect(get).toHaveBeenCalledTimes(1)
+    const changed = { ...ref, fingerprint: 'b'.repeat(64) }
+    await act(async () => socket.emitServer(changed))
+    expect(queryClient.getQueryData(key)).toEqual(updated)
+    await act(async () => socket.emitServer(changed))
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(socket.sentMessages().at(-1)).toMatchObject({ type: 'subscribe', afterEntryId: ENTRY })
+  })
+
   it('reads each uncovered overflow frontier and resumes chained live snapshots', async () => {
     const terminalId = '66666666-2222-4333-8444-555555555555'
     const base = snapshot('5')
@@ -461,11 +482,11 @@ describe('useThreadSnapshotSync', () => {
     }
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot())
     const get = vi.spyOn(harnessService, 'getThreadSnapshot')
-      .mockResolvedValueOnce(snapshot('3'))
+      .mockResolvedValueOnce(snapshot('4'))
       .mockResolvedValueOnce(terminal)
     const { result } = renderHook(() => useThreadSnapshotSync(THREAD, true), { wrapper })
     const socket = sockets.openLatest()
-    const ref = (version: string) => ({ type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, version })
+    const ref = (version: string) => ({ type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, fingerprint: version.repeat(64), version })
 
     await act(async () => socket.emitServer(ref('2')))
     expect(socket.sentMessages()).toHaveLength(3)
@@ -533,7 +554,7 @@ describe('useThreadSnapshotSync', () => {
       .mockResolvedValueOnce(terminal)
     const { result } = renderHook(() => useThreadSnapshotSync(THREAD, true), { wrapper })
     const socket = sockets.openLatest()
-    const ref = { type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, version: '2' }
+    const ref = { type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, fingerprint: 'a'.repeat(64), version: '2' }
 
     await act(async () => socket.emitServer(ref))
     expect(result.current.error).toBe('offline')
@@ -569,7 +590,7 @@ describe('useThreadSnapshotSync', () => {
       type: 'connected' as const, eventNodeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       connectionId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', heartbeatIntervalMillis: '20000',
     }
-    const ref = { type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, version: '2' }
+    const ref = { type: 'snapshot-ref' as const, resource: snapshotFrame(null).resource, fingerprint: 'a'.repeat(64), version: '2' }
     await act(async () => {
       socket.emitServer(connected)
       socket.emitServer(ref)
@@ -608,7 +629,7 @@ describe('useThreadSnapshotSync', () => {
     }
     await act(async () => {
       oldSocket.emitServer(connected)
-      oldSocket.emitServer({ type: 'snapshot-ref', resource: snapshotFrame(null).resource, version: '2' })
+      oldSocket.emitServer({ type: 'snapshot-ref', resource: snapshotFrame(null).resource, fingerprint: 'a'.repeat(64), version: '2' })
     })
     expect(get).toHaveBeenCalledTimes(1)
     await act(async () => {

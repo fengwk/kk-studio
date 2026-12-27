@@ -22,10 +22,15 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -46,8 +51,8 @@ import java.util.UUID;
  * 与当前 treeVersion 对应。
  *
  * <p>{@code snapshot-ref} 表示该资源的权威快照本身超出单帧预算，正文不在 wire 上，客户端必须回读 HTTP 事实。Thread 必带顶层 {@code
- * version}（真实 DTO version 的 canonical 十进制，不是合成游标），执行树保持现有不带 version 的 snapshot-ref 形式；两者都不带 {@code
- * name}/{@code data}。
+ * version} 和 {@code fingerprint}（投影 JSON 的 SHA-256），执行树保持现有不带 version 的 snapshot-ref 形式；两者都不带
+ * {@code name}/{@code data}。
  */
 final class EventFrameCodec {
 
@@ -529,12 +534,17 @@ final class EventFrameCodec {
    * <p>Thread 必须传入真实 DTO {@code version}（{@code version} 是顶层字段，与 {@code resource} 同级）；两种树都不允许携带
    * {@code version}。缺失或越界的 {@code version} 是编码错误，绝不合成替代值。
    */
-  String snapshotRef(ResourceKey resource, Long version) {
+  String snapshotRef(ResourceKey resource, Long version, String fingerprint) {
     boolean thread = resource.kind() == ResourceKind.THREAD;
     if (!thread
         && resource.kind() != ResourceKind.THREAD_TREE
         && resource.kind() != ResourceKind.CHAT_SPACE_TREE) {
       throw new IllegalArgumentException("snapshot-ref requires a thread or tree resource");
+    }
+    if (thread
+        ? fingerprint == null || !fingerprint.matches("[0-9a-f]{64}")
+        : fingerprint != null) {
+      throw new IllegalArgumentException("only thread snapshot-ref requires a SHA-256 fingerprint");
     }
     if (thread && version == null) {
       throw new IllegalArgumentException("thread snapshot-ref requires the snapshot version");
@@ -550,8 +560,21 @@ final class EventFrameCodec {
     node.set("resource", resourceNode(resource));
     if (version != null) {
       node.put("version", Long.toString(version));
+      node.put("fingerprint", fingerprint);
     }
     return write(node);
+  }
+
+  /** 仅在超限时流式摘要实际投影，包含 baseEntryId 和 entries，避免混淆全量与增量。 */
+  String fingerprint(Signal.ThreadSnapshot snapshot) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      snapshotMapper.writeValue(
+          new DigestOutputStream(OutputStream.nullOutputStream(), digest), snapshot.snapshot());
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException error) {
+      throw new IllegalStateException(error);
+    }
   }
 
   /** 编码 {@code resync} 帧。 */

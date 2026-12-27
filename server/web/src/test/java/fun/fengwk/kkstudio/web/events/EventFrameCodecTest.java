@@ -597,28 +597,41 @@ class EventFrameCodecTest {
    */
   @Test
   void encodesSnapshotRefWithTopLevelVersionOnlyForThreads() {
+    String fingerprint = "a".repeat(64);
+    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, 1L, null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.snapshotRef(THREAD_TREE_KEY, null, fingerprint));
     assertEquals(
         "{\"type\":\"snapshot-ref\",\"resource\":{\"kind\":\"thread\",\"id\":\""
             + THREAD
-            + "\"},\"version\":\"9223372036854775807\"}",
-        CODEC.snapshotRef(THREAD_KEY, Long.MAX_VALUE));
+            + "\"},\"version\":\"9223372036854775807\",\"fingerprint\":\""
+            + fingerprint
+            + "\"}",
+        CODEC.snapshotRef(THREAD_KEY, Long.MAX_VALUE, fingerprint));
     assertEquals(
         "{\"type\":\"snapshot-ref\",\"resource\":{\"kind\":\"thread\",\"id\":\""
             + THREAD
-            + "\"},\"version\":\"0\"}",
-        CODEC.snapshotRef(THREAD_KEY, 0L));
+            + "\"},\"version\":\"0\",\"fingerprint\":\""
+            + fingerprint
+            + "\"}",
+        CODEC.snapshotRef(THREAD_KEY, 0L, fingerprint));
     assertEquals(
         "{\"type\":\"snapshot-ref\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
             + THREAD
             + "\"}}",
-        CODEC.snapshotRef(THREAD_TREE_KEY, null));
+        CODEC.snapshotRef(THREAD_TREE_KEY, null, null));
 
     // 缺少权威 version 或类型不符都不允许回退到合成值。
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, null));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, -1L));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_TREE_KEY, 1L));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(CHAT_SPACE_KEY, 1L));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(ENVIRONMENTS_KEY, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, null, fingerprint));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, -1L, fingerprint));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_TREE_KEY, 1L, null));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(CHAT_SPACE_KEY, 1L, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.snapshotRef(ENVIRONMENTS_KEY, null, null));
   }
 
   @Test

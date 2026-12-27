@@ -54,6 +54,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
@@ -1446,22 +1447,30 @@ class ClientWebSocketHandlerTest {
     assertEquals("7", repeatedRef.path("version").asText());
   }
 
-  /**
-   * 测试意图：同一订阅内重复的相同溢出 version 只提示一次（不制造 HTTP 回读循环），更大 version 允许再次提示， 退订清除去重状态；正常快照也清除去重（refresh
-   * 不清除，契约只含这两种）。
-   */
   @Test
-  void oversizedThreadSnapshotRefDeduplicatesPerVersionAndClearsOnUnsubscribe() throws Exception {
+  void oversizedThreadSnapshotRefDeduplicatesByProjectionAndClearsOnUnsubscribe() throws Exception {
     hub.close();
     AtomicReference<Consumer<NotificationInvalidationSource.Event>> invalidation =
         captureThreadInvalidation();
     AtomicLong version = new AtomicLong(7L);
+    AtomicBoolean waiting = new AtomicBoolean();
+    AtomicBoolean delta = new AtomicBoolean();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
             Runnable::run,
             (threadId, cursors) ->
                 cursors.stream()
-                    .map(cursor -> versionedSnapshot(version.get(), "large-".repeat(300)))
+                    .map(
+                        cursor -> {
+                          var snapshot = versionedSnapshot(version.get(), "large-".repeat(300));
+                          if (delta.get()) {
+                            snapshot.setBaseEntryId(cursor.toString());
+                          }
+                          var tool = new ToolInvocationDTO();
+                          tool.setWaitingForEnvironment(waiting.get());
+                          snapshot.setToolInvocations(List.of(tool));
+                          return snapshot;
+                        })
                     .toList(),
             snapshotScheduler);
     hub = threadHub(publisher);
@@ -1494,11 +1503,29 @@ class ClientWebSocketHandlerTest {
         "9", JsonMapper.builder().build().readTree(recorder.sent.get(4)).path("version").asText());
     recorder.complete(4);
 
-    // 显式 refresh 不在去重契约内：同一 version 仍不重复提示。
+    // 显式 refresh 必须回应，即使投影未变。
     handleMessage(
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}}"));
-    assertEquals(5, recorder.sent.size(), "refresh must not clear the overflow dedup state");
+    assertEquals(6, recorder.sent.size());
+    assertEquals(recorder.sent.get(4), recorder.sent.get(5));
+    recorder.complete(5);
+    waiting.set(true);
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    assertEquals(7, recorder.sent.size());
+    JsonNode changed = JsonMapper.builder().build().readTree(recorder.sent.get(6));
+    assertEquals("9", changed.path("version").asText());
+    assertTrue(changed.path("fingerprint").asText().matches("[0-9a-f]{64}"));
+    assertFalse(recorder.sent.get(5).equals(recorder.sent.get(6)));
+    recorder.complete(6);
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    assertEquals(7, recorder.sent.size());
+    delta.set(true);
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    assertEquals(8, recorder.sent.size(), "a head-relative delta differs from the full projection");
+    recorder.complete(7);
+    invalidation.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    assertEquals(8, recorder.sent.size());
   }
 
   /**

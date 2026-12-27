@@ -19,6 +19,8 @@ import {
   requestThreadSnapshotRefresh,
 } from '@/features/thread/runtime/state/thread-snapshot-cache'
 
+type Overflow = { version: string; fingerprint: string }
+
 interface ThreadSyncEntry {
   refs: number
   manager: ApplicationEventManager
@@ -30,7 +32,7 @@ interface ThreadSyncEntry {
   connectionGeneration: number
   recovering: boolean
   recoveryAttempted: boolean
-  attemptedOverflowVersion: string | null
+  attemptedOverflow: Overflow | null
   coveredOverflowVersion: string | null
   recoveryFailed: boolean
   subscriptionError: string | null
@@ -80,7 +82,7 @@ export function useThreadSnapshotSync(
         connectionGeneration: 0,
         recovering: false,
         recoveryAttempted: false,
-        attemptedOverflowVersion: null,
+        attemptedOverflow: null,
         coveredOverflowVersion: null,
         recoveryFailed: false,
         subscriptionError: null,
@@ -153,7 +155,7 @@ function listenForReconnect(entry: ThreadSyncEntry): void {
       entry.identity = nextIdentity
       entry.connectionGeneration += 1
       entry.recoveryAttempted = false
-      entry.attemptedOverflowVersion = null
+      entry.attemptedOverflow = null
       entry.coveredOverflowVersion = null
       entry.recoveryAbort?.abort()
     }
@@ -191,7 +193,7 @@ function startSubscription(queryClient: QueryClient, threadId: string, entry: Th
     onResync: () => requestRecovery(queryClient, threadId, entry),
     onSnapshotRef: (message) => {
       if ('version' in message) {
-        requestRecovery(queryClient, threadId, entry, { overflowVersion: message.version })
+        requestRecovery(queryClient, threadId, entry, { overflow: message })
       }
     },
     onError: (code, message) => {
@@ -259,12 +261,12 @@ async function applyLiveSnapshot(
   }
   advanceThreadSnapshotEpoch(queryClient, threadId)
   queryClient.setQueryData(key, merged)
-  if (entry.attemptedOverflowVersion != null) {
-    if (compareDecimal(incoming.thread.version, entry.attemptedOverflowVersion) < 0) {
+  if (entry.attemptedOverflow != null) {
+    if (compareDecimal(incoming.thread.version, entry.attemptedOverflow.version) < 0) {
       // A sendable older snapshot does not resolve the known overflow gap.
       return
     }
-    entry.attemptedOverflowVersion = null
+    entry.attemptedOverflow = null
   }
   if (entry.coveredOverflowVersion != null
     && compareDecimal(incoming.thread.version, entry.coveredOverflowVersion) >= 0) {
@@ -278,26 +280,28 @@ function requestRecovery(
   queryClient: QueryClient,
   threadId: string,
   entry: ThreadSyncEntry,
-  { explicit = false, overflowVersion }: { explicit?: boolean; overflowVersion?: string } = {},
+  { explicit = false, overflow }: { explicit?: boolean; overflow?: Overflow } = {},
 ): void {
   if (entry.recovering || entry.stopped || entry.unavailable) {
     return
   }
-  if (overflowVersion != null) {
-    if ((entry.attemptedOverflowVersion != null
-      && compareDecimal(overflowVersion, entry.attemptedOverflowVersion) <= 0)
+  if (overflow != null) {
+    // Version is only a lower bound. Checkpoints and tool state can change at the same head.
+    const previous = entry.attemptedOverflow
+    if ((previous != null && (compareDecimal(overflow.version, previous.version) < 0
+      || (overflow.version === previous.version && overflow.fingerprint === previous.fingerprint)))
       || (entry.coveredOverflowVersion != null
-        && compareDecimal(overflowVersion, entry.coveredOverflowVersion) <= 0)) {
+        && compareDecimal(overflow.version, entry.coveredOverflowVersion) < 0)) {
       return
     }
     // Record before reading: a failed rebase still resumes from the old head and can repeat this hint.
-    entry.attemptedOverflowVersion = overflowVersion
+    entry.attemptedOverflow = overflow
   } else if (entry.recoveryAttempted && !explicit) {
     // Stop automatic reads, not the live subscription. A viable snapshot can still heal it.
     setSyncError(entry, entry.error ?? 'Thread updates could not resume after recovery', true)
     return
   }
-  entry.recoveryAttempted = overflowVersion == null
+  entry.recoveryAttempted = overflow == null
   entry.recovering = true
   entry.generation += 1
   const generation = entry.generation
@@ -329,8 +333,8 @@ function requestRecovery(
       if (merged == null) {
         throw new Error('The restored Thread snapshot could not be merged')
       }
-      if (entry.attemptedOverflowVersion != null) {
-        if (compareDecimal(merged.thread.version, entry.attemptedOverflowVersion) < 0) {
+      if (entry.attemptedOverflow != null) {
+        if (compareDecimal(merged.thread.version, entry.attemptedOverflow.version) < 0) {
           throw new Error('The restored Thread snapshot does not cover the missing version')
         }
         entry.coveredOverflowVersion = merged.thread.version

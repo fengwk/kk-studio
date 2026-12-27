@@ -353,6 +353,7 @@ async function deliverReceipt(
     socket.emitServer({
       type: 'snapshot-ref',
       resource: { kind: 'thread', id: forThreadId },
+      fingerprint: 'a'.repeat(64),
       version: '1',
     })
     await Promise.resolve()
@@ -1067,6 +1068,7 @@ describe('useAgentThreadController', () => {
     act(() => realtimeSockets.latest?.emitServer({
       type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
+      fingerprint: 'a'.repeat(64),
       version: '2',
     }))
     await waitFor(() => expect(result.current.thread?.version).toBe('2'))
@@ -1192,6 +1194,7 @@ describe('useAgentThreadController', () => {
     act(() => realtimeSockets.latest?.emitServer({
       type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
+      fingerprint: 'a'.repeat(64),
       version: '2',
     }))
     await waitFor(() => expect(result.current.thread?.version).toBe('2'))
@@ -1466,6 +1469,7 @@ describe('useAgentThreadController', () => {
     act(() => realtimeSockets.latest?.emitServer({
       type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
+      fingerprint: 'a'.repeat(64),
       version: '5',
     }))
 
@@ -2568,6 +2572,7 @@ describe('useAgentThreadController draft restore', () => {
     act(() => socket.emitServer({
       type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
+      fingerprint: 'a'.repeat(64),
       version: '1',
     }))
     await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(2))

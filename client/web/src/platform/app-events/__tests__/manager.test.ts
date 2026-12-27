@@ -919,11 +919,13 @@ describe('ApplicationEventManager', () => {
     socket.emitServer({
       type: 'snapshot-ref',
       resource: THREAD_A,
+      fingerprint: 'a'.repeat(64),
       version: '9223372036854775807',
     })
     expect(onSnapshotRef).toHaveBeenLastCalledWith({
       type: 'snapshot-ref',
       resource: THREAD_A,
+      fingerprint: 'a'.repeat(64),
       version: '9223372036854775807',
     })
     // 执行树没有 version，可用 'version' in message 判别。
@@ -957,7 +959,7 @@ describe('ApplicationEventManager', () => {
     manager.subscribe(THREAD_A, { onSnapshotRef, onError })
     expect(manager.suspendThread(THREAD_A)).toBe(true)
 
-    socket.emitServer({ type: 'snapshot-ref', resource: THREAD_A, version: '1' })
+    socket.emitServer({ type: 'snapshot-ref', resource: THREAD_A, fingerprint: 'a'.repeat(64), version: '1' })
     socket.emitRawServer(JSON.stringify({
       type: 'event', resource: THREAD_A, name: 'snapshot', data: { version: 987654321 },
     }))

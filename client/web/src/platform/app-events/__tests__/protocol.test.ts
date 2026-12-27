@@ -438,10 +438,11 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           type: 'snapshot-ref',
           resource: threadResource,
+          fingerprint: 'a'.repeat(64),
           version: '9223372036854775807',
         }),
       ),
-    ).toEqual({ type: 'snapshot-ref', resource: threadResource, version: '9223372036854775807' })
+    ).toEqual({ type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: '9223372036854775807' })
     expect(
       decodeServerMessage(JSON.stringify({ type: 'snapshot-ref', resource: treeResource })),
     ).toEqual({ type: 'snapshot-ref', resource: treeResource })
@@ -451,9 +452,12 @@ describe('decodeServerMessage', () => {
     // Thread 的 version 必带（顶层）、必须是 canonical 非负十进制字符串。
     for (const frame of [
       { type: 'snapshot-ref', resource: threadResource },
-      { type: 'snapshot-ref', resource: threadResource, version: 43 },
-      { type: 'snapshot-ref', resource: threadResource, version: '01' },
-      { type: 'snapshot-ref', resource: threadResource, version: '' },
+      { type: 'snapshot-ref', resource: threadResource, version: '1' },
+      { type: 'snapshot-ref', resource: threadResource, version: '1', fingerprint: 'A'.repeat(64) },
+      { type: 'snapshot-ref', resource: treeResource, fingerprint: 'a'.repeat(64) },
+      { type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: 43 },
+      { type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: '01' },
+      { type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: '' },
       // version 不能藏在 resource 里。
       { type: 'snapshot-ref', resource: { ...threadResource, version: '1' } },
       // 执行树没有 version。
@@ -462,8 +466,8 @@ describe('decodeServerMessage', () => {
       { type: 'snapshot-ref', resource: chatSpaceResource },
       { type: 'snapshot-ref', resource: { kind: 'thread', id: 'not-a-uuid' }, version: '1' },
       // 字段集精确：不得混入 event 的字段。
-      { type: 'snapshot-ref', resource: threadResource, version: '1', name: 'snapshot' },
-      { type: 'snapshot-ref', resource: threadResource, version: '1', cursor: '1' },
+      { type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: '1', name: 'snapshot' },
+      { type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: '1', cursor: '1' },
     ]) {
       expect(decodeServerMessage(JSON.stringify(frame))).toBeNull()
     }
