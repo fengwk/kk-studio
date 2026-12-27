@@ -589,7 +589,7 @@ describe('ThreadPaneRenderer', () => {
   it('/agent selects a shared Local runtime without side effects and sends with its id, restoring text on 409', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
@@ -647,7 +647,7 @@ describe('ThreadPaneRenderer', () => {
   ])('gates attachments and Local Agent sends for $label on explicit capability absence', async ({ ownerId, sharedInSpace, message, uploadMessage }) => {
     const user = userEvent.setup()
     const localAgent = {
-      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }
     vi.mocked(agentService.listAgents).mockResolvedValue([localAgent])
@@ -688,7 +688,7 @@ describe('ThreadPaneRenderer', () => {
   it('leaves shared Environment composer capabilities unknown when the capability list is empty', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     const sharedEnvironment: ChatSpaceEnvironmentDTO = {
@@ -734,7 +734,7 @@ describe('ThreadPaneRenderer', () => {
     }
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), idleLocal)
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(idleLocal)
-    const common = { tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
+    const common = { tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
     vi.mocked(agentService.listAgents).mockResolvedValue([
       { ...common, id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'claude' },
       { ...common, id: 'personal-builtin', name: 'Personal', driver: 'builtin' },
@@ -769,7 +769,7 @@ describe('ThreadPaneRenderer', () => {
   it('disables /agent and an open picker when a turn starts, showing the running Agent instead of the draft', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'agent-assistant', name: 'agent', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: 'agent-assistant', name: 'agent', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])
@@ -839,7 +839,7 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), running)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(running)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
@@ -938,7 +938,7 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(snapshot)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
@@ -1142,7 +1142,7 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), deleted)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(deleted)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'other-agent', name: 'Other', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      id: 'other-agent', name: 'Other', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])

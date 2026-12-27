@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentForm } from '@/features/catalog/AiAgentResourceForm'
-import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
+import { emptyAgentDraft, toAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
 import { listLocalRuntimes, type LocalRuntime } from '@/features/environment/local-resources'
 import type { CapabilityDirectory } from '@/features/catalog/CapabilitySelectionPanels'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { EnvironmentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
+import { setLocale } from '@/shared/i18n'
 import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
 import { testEnvironment } from '@/test-support/environment-test-fixtures'
 
@@ -61,7 +62,7 @@ function model(): ModelDTO {
 
 const agent = {
   id: agentId, name: 'helper', description: null, driver: 'builtin', systemPrompt: null,
-  defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], runtime: null,
+  defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null,
   model: null, effort: null, nativeAgent: null, launchArgs: [],
   sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
 }
@@ -115,6 +116,46 @@ describe('AgentForm flat catalog contract', () => {
     await user.click(screen.getByRole('option', { name: /^claude/ }))
     expect(screen.getByLabelText('原生 Agent')).toHaveValue('')
     expect(screen.getByLabelText('启动参数')).toHaveValue('')
+  })
+
+  it('toggles cross-session delegation off by default for both drivers and keeps it across driver switches and edit readback', async () => {
+    const user = userEvent.setup()
+    const onDraft = vi.fn<(draft: AgentDraft) => void>()
+    render(<Harness onDraft={onDraft} />)
+    const checkbox = () => screen.getByRole('checkbox', { name: '允许跨会话委派' })
+    expect(checkbox()).not.toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '帮助：允许跨会话委派' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('仅当所有者本人启动此 Agent 时，它才能向同一空间的其他会话写入内容。此设置不影响内部子 Agent。')
+    await user.keyboard('{Escape}')
+
+    await user.click(checkbox())
+    expect(checkbox()).toBeChecked()
+    expect(onDraft.mock.lastCall![0].allowDelegation).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: '驱动' }))
+    await user.click(screen.getByRole('option', { name: '本地运行时' }))
+    expect(checkbox()).toBeChecked()
+
+    act(() => setLocale('en-US'))
+    try {
+      expect(screen.getByRole('checkbox', { name: 'Allow cross-session delegation' })).toBeChecked()
+      await user.click(screen.getByRole('button', { name: /Allow cross-session delegation/ }))
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Only when the owner starts this Agent')
+    } finally {
+      act(() => setLocale('zh-CN'))
+    }
+  })
+
+  it('reflects enabled cross-session delegation from an edited Agent DTO for local drivers', () => {
+    render(<Harness mode="edit" initial={toAgentDraft({
+      ...agent,
+      driver: 'local',
+      environmentId: environment.id,
+      runtime: 'claude',
+      allowDelegation: true,
+    })} />)
+    expect(screen.getByRole('checkbox', { name: '允许跨会话委派' })).toBeChecked()
   })
 
   it('renders Environment before Runtime and preserves an offline binding without alternative runtime choices', async () => {
