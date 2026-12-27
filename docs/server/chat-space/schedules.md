@@ -61,16 +61,15 @@
 
 ## 创建幂等与删除事实
 
-新建排期使用请求头 `Idempotency-Key` 传入的规范小写 UUID 作为 `requestKey`，创建幂等按 `(actor_user_id, space_id, request_key)` 隔离。`request_hash` 是对原始创建草稿经严格 JSON 序列化后的字节计算的 SHA-256 十六进制摘要。排期定义表只保存当前定义，不保存 `request_hash`；创建键、草稿摘要、分配的排期 ID 和删除标记保存在创建事实表 `chat_space_schedule_creation` 中，排期删除后该记录仍保留。
+新建排期以请求头 `Idempotency-Key` 的规范小写 UUID 作为 `requestKey`，幂等范围是 `(actor_user_id, space_id, request_key)`。请求摘要是原始草稿严格 JSON 序列化字节的 SHA-256 十六进制。排期定义表只保存当前定义；创建键、请求摘要、分配的排期 ID 和删除标记保存在创建事实表 `chat_space_schedule_creation` 中。创建事实不引用排期定义行，排期删除后仍保留，所以已删排期的创建键不会再次被使用；表结构、外键保留与索引见[ChatSpace 数据模型](data-model.md)。
 
 创建在 `READ_COMMITTED` 事务内按以下顺序处理：
 
-1. 校验草稿后先查 `(actor, spaceId, requestKey)` 创建事实。若已存在且 `deleted_at` 非空，复核成员资格后返回 `409 SCHEDULE_DELETED`，不会重建或返回已删对象。
-2. 复核目标（成员、Agent 与目标权限）后生成新的随机 UUID 作为排期 `id`，以 `INSERT ... ON CONFLICT (actor_user_id, space_id, request_key) DO NOTHING` 写入创建事实（预分配该 `schedule_id` 与 `request_hash`）。
-3. 预约成功时，在同一事务中插入版本为 `1` 的排期定义、写入或删除对应 `SCHEDULE` 闹钟并登记 `chat_space_changed` 通知。因此换用新创建键重建必然得到新 `id` 和初始版本。
-4. 预约未插入（并发同键已被其他事务抢先写入）时，另起一条语句读取已提交的胜出创建事实：已删除则返回 `409 SCHEDULE_DELETED`（此分支不再重复查成员）；`request_hash` 不同返回 `409 IDEMPOTENCY_KEY_REUSED`；相同则按胜出 `schedule_id` 读取当前排期定义返回，若读取时已不存在同样返回 `409 SCHEDULE_DELETED`。
+1. 校验草稿后先查创建事实。若已存在且已标记删除，复核空间成员资格后返回 `409 SCHEDULE_DELETED`，不重建也不返回旧对象。
+2. 复核成员、Agent 与目标权限后分配新的随机 UUID 作为排期 `id`，尝试插入创建事实占位。预约成功则在同一事务插入版本为 `1` 的排期定义、同步 `SCHEDULE` 闹钟并登记 `chat_space_changed` 通知；换用新创建键重建必然得到新 `id` 与初始版本。
+3. 占位未插入说明并发同键已被抢先写入：另起一条语句读取已提交的胜出记录。已删除返回 `409 SCHEDULE_DELETED`（此分支不重复查成员）；草稿摘要不一致返回 `409 IDEMPOTENCY_KEY_REUSED`；摘要一致则按胜出 `schedule_id` 返回当前排期定义，若读取时已不存在同样返回 `409 SCHEDULE_DELETED`。
 
-删除在同一事务内先校验管理资格与 `expectedVersion`，删除 `durable_work` 闹钟，删除 `chat_space_schedule` 行（`chat_space_schedule_run` 由外键级联删除），再将创建事实的 `deleted_at` 与 `updated_at` 更新为数据库当前时间（仅更新 `deleted_at IS NULL` 的行）。若排期行删除数或创建事实标记数不为 `1`，抛出 `IllegalStateException` 并回滚整个事务。创建事实对 `actor_user_id` 和 `space_id` 的外键均为 `ON DELETE RESTRICT`，与 `chat_space_schedule` 之间无外键，所以删除排期不会被创建事实阻止。迟到的编辑、暂停或再次删除若找不到原 `id` 的排期行，返回 `404 RESOURCE_NOT_FOUND`，不会命中其他排期。
+删除在同一事务内先锁成员并核对管理资格与 `expectedVersion`，再删闹钟、排期定义行（运行记录由外键级联删除）并标记创建事实的删除时间，最后登记变更通知。标记删除数或删除行数不为 `1` 时整笔回滚并报服务器内部错误。迟到的编辑、暂停或再次删除若找不到原 `id` 的排期行，返回 `404 RESOURCE_NOT_FOUND`，不会命中其他排期。
 
 ## HTTP 路由速览
 

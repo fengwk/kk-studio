@@ -80,9 +80,8 @@ block-beta
 - **审批预览与解码警示**：需人工批准时先只读冻结规范路径、完整 diff 与原文件 SHA-256（新建为 `null`），落盘前复核未漂移。原文件有解码替换且写入含 `U+FFFD` 时附 `lossyDecode` 警示。预览超过 **1 MiB** 直接拒绝，不截断变更行。
 - **`find` 与 `grep` 检索**：`find.pattern` 必填；`grep.pattern` 必填，`grep.include` 可选，支持跨行匹配与忽略大小写。`limit` 上限均为 **100000**，`find` 默认返回最多 **1000** 项，`grep` 默认最多 **100** 条匹配。
   - 目录搜索返回相对路径，单文件 `grep` 返回绝对路径，并遵守仓库 `.gitignore` 与 `.git/info/exclude`（跳过 `.git`、不跟随符号链接、搜索隐藏文件）。
-  - **特殊文件拒绝与 FIFO 防阻塞**：搜索根经符号链接解析后必须是目录或普通文件；直接指定 FIFO、套接字、设备等特殊文件作为 `path` 返回 `INVALID_ARGUMENT`（`path is not a regular file`，工具未执行）。目录遍历中匹配 glob 且未忽略的非普通文件不打开、不写入 `find` 结果或 `grep` 匹配，计入末尾 `Not searched` 的 `unreadable` 数量和路径样本。`info/exclude`、`.git` 指针与 `commondir` 与 git 一样跟随符号链接（链接到 FIFO 也不阻塞），`.gitignore` 与 git 一样不跟随符号链接；四类均只读取普通文件并受大小上限约束。
-  - 文件扫描在打开后先按句柄复核普通文件再读取；Unix 打开文件和目录使用 `O_NONBLOCK`（另带 `O_NOCTTY` 与 `O_NOFOLLOW`，目录另带 `O_DIRECTORY`），发现后被替换为 FIFO 也不会阻塞等待写端，也不会跟随调包后的符号链接。发现后打开时遇到非普通文件：目录搜索跳过并计入 `unreadable`，直接指定单文件的 `grep` 返回上述 `INVALID_ARGUMENT`；其他打开失败仍计入 `Not searched`。若调用上下文已取消则优先返回取消（`CANCELLED`），已获取的文件读租约在所有路径均释放。
-  - **多行 `grep` 行边界与取消**：跨行匹配在单文件有界解码缓冲上按规范化后的文本（CRLF 先归一为 LF）一次枚举正则匹配，匹配数预算直接传给 RE2，不按后缀反复搜索，避免改变 `^`/`$` 锚点与空匹配语义。CR、LF、CRLF 均作为换行处理（CRLF 算一个换行），行游标单调前进并跳过已输出的行区间，行尾匹配的摘要偏移按 UTF-8 码点边界截取。除匹配枚举前后和每个匹配前外，单个匹配展开为多行输出的过程中也逐行检查取消：显式取消立即失败且不返回部分结果；超时（`DeadlineExceeded`）保留已收集结果并标记 `search.incomplete`（`TIMED_OUT`）。
+  - **特殊文件与符号链接**：直接指定特殊文件作为 `path` 返回 `INVALID_ARGUMENT`（工具未执行）；遍历中的非普通文件不打开、不写入结果，计入 `Not searched` 的 `unreadable`。扫描中打开时遇到非普通文件，目录搜索计入 `unreadable`，单文件 `grep` 返回上述 `INVALID_ARGUMENT`（调用已取消时优先返回取消）。`.gitignore` 不跟随符号链接，`info/exclude` 跟随符号链接。防阻塞打开、句柄复核与忽略文件大小上限见[Environment 检索规格](../../environment/spec.md#文件检索参数与完整性)。
+  - **多行匹配与取消**：跨行匹配归一 CRLF 后按行去重，保持 `^`/`$` 锚点与空匹配语义；取消立即失败且不返回部分结果，超时保留已收集结果并标记 `search.incomplete`（`TIMED_OUT`）。
   - 未检查的文件在末尾 `Not searched` 按原因给出数量，每类最多 10 个路径（二进制只计数）；遍历无法读取的目录同样提示。`grep` 达到上限提示可能仍有匹配，`find` 确认超过上限时提示截断，并建议缩小范围或提高 `limit`。默认超时 **15 秒**，超时保留已收集结果并标记 `search.incomplete`，取消不返回部分结果。
 
 ## 命令执行（`shell`）

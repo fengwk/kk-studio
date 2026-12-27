@@ -41,12 +41,12 @@ Platform 在认领事务内先查本节点可服务的环境集合，Work 只按
 
 认领在同一条递归 CTE 语句内完成候选筛选与单行加锁，再于同一事务内写回租约：
 
-1. 候选集 `due` 限定同 `target_kind`、`available_at <= statement_timestamp()` 且 `lease_until` 为空或不晚于 `statement_timestamp()`。
-2. 每轮分别从「无环境行」和「可服务环境数组中每个环境对应的行」各取一条 `(available_at, target_id)` 严格晚于上一轮已跳过位置的索引首行，合并后只保留全局 `(available_at, target_id)` 最小的一条。无环境行只走无环境部分索引，各环境只走该环境前缀索引，不扫描不可服务环境的前排积压。
-3. 只对这一条候选按 `(target_kind, target_id)` 主键复核 `available_at`、`required_environment_id` 和租约仍有效后尝试 `FOR UPDATE SKIP LOCKED`。若该行已被其他事务锁定或复核不符，不加锁也不阻塞，在同一语句快照内从它的 `(available_at, target_id)` 之后继续下一轮；一旦加锁成功即停止递归。
-4. 事务内将租约写回该行，租约起点为截断到毫秒的 `statement_timestamp()`（`date_trunc('milliseconds', statement_timestamp())`），截止点再加认领时长。
+1. 只考虑同 `target_kind`、`available_at <= statement_timestamp()` 且 `lease_until` 为空或不晚于 `statement_timestamp()` 的记录。
+2. 每轮分别从「无环境行」和「每个可服务环境对应的行」各取一条 `(available_at, target_id)` 严格晚于上一轮已跳过位置的索引首行，取全局最小的一条作为唯一候选。无环境行与各环境行分别走对应部分索引前缀，不扫描不可服务环境的前排积压。
+3. 对该候选按 `(target_kind, target_id)` 主键复核 `available_at`、`required_environment_id` 与租约仍有效后尝试 `FOR UPDATE SKIP LOCKED`。行被锁定或复核不符时不加锁、不阻塞，在同一语句快照内从它的 `(available_at, target_id)` 之后继续；一旦加锁成功即停止递归。因此只锁定胜出的全局最早可认领行，不锁住被跳过的队首。
+4. 在同一事务内将租约写回该行，租约起点为截断到毫秒的 `statement_timestamp()`（`date_trunc('milliseconds', statement_timestamp())`），截止点加认领时长。
 
-这套流程只锁定最终胜出的全局最早可认领行，不会因跳过被锁队首而锁住其他类型的队首，同时保留按 `(available_at, target_id)` 的全局顺序和跳锁能力。对应的认领部分索引如下：
+对应的认领部分索引如下：
 
 - `idx_durable_work_available (target_kind, available_at, target_id)`，`where required_environment_id is null`：服务无环境任务候选。
 - `idx_durable_work_environment_available (required_environment_id, target_kind, available_at, target_id)`，`where required_environment_id is not null`：服务按环境认领候选，其 `required_environment_id` 左前缀也供环境删除前检查「该环境是否仍有关联 Work」（该列无外键，Platform 直接查本表）。

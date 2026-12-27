@@ -161,7 +161,7 @@ sequenceDiagram
 
 ## 7. 全仓 10 类逻辑流注册表
 
-控制、能力与 `agent-turn` 等 Daemon 协议流，以及 `events`、`rpc`，采用 4 字节大端无符号长度前缀分界。Daemon 协议与 `agent-turn` 的单条消息上限 **16 MiB**；浏览器 `events` 入站单帧硬上限 **16 MiB**（Server 单帧预算为 `min(applicationEventMaxBytes, 16 MiB)`，默认 **2 MiB**），浏览器发往 Server 的单帧正文上限 **2,097,148 字节**（含 4 字节前缀总长不超过 **2 MiB**）；`rpc` 按过程各自限额。Daemon 协议消息编码为 Protobuf，`events` 编码为 JSON。`relay` 内层加密字节、`ide-data` 原始字节等按各自协议传输：
+控制、能力与 `agent-turn` 等 Daemon 协议流，以及 `events`、`rpc`，采用 4 字节大端无符号长度前缀分界。Daemon 协议与 `agent-turn` 的单条消息上限 **16 MiB**，编码为 Protobuf。`events` 编码为 JSON：Server 发往浏览器的单帧正文预算为 `min(applicationEventMaxBytes, 16 MiB)`（默认 **2 MiB**），浏览器接收解码硬上限为 **16 MiB**。浏览器发往 Server 的单帧正文上限为 **2,097,148 字节**（含 4 字节前缀总长不超过 **2 MiB**）。`rpc` 按过程各自限额；`relay` 内层加密字节、`ide-data` 原始字节等按各自协议传输：
 
 | 流名 | 归属层 | 方向（开流 → 接收） | 级别 | 关键开流参数与载荷 |
 | --- | --- | --- | --- | --- |

@@ -29,22 +29,22 @@ flowchart TD
 
 上传操作锁使用 PostgreSQL 会话级 advisory lock（namespace `0x53544C4B`，双 int 键由 UUID 高低位异或折叠，不同 UUID 碰撞只导致额外串行），用于完成/暂存发布与后台清理互斥。调用方必须在任何业务事务或行锁之前取锁。实现约束如下：
 
-- **专用物理连接与准入上限**：使用独立 `DriverManager` 物理会话（autocommit，不开业务事务、不持行锁，绝不借用业务 Hikari 连接池），连接信息取自 `JdbcConnectionDetails` 且不打印 URL 或凭据。打开物理连接前由公平信号量限制最多 16 条并发锁会话（`DEFAULT_MAX_CONCURRENT_CONNECTIONS`）。
-- **10 秒总预算覆盖完整取锁 I/O**：阻塞 `acquire` 的预算 `UPLOAD_LOCK_ACQUIRE_TIMEOUT`（10 秒）同时约束准入等待、登录建连和加锁 SQL。建连 URL 追加 `loginTimeout=0`（不让驱动另起登录超时线程遗留后台建连）以及按剩余时间换算的 `connectTimeout`、`socketTimeout`（剩余毫秒向上取整秒）、`sslResponseTimeout` 和 `gssResponseTimeout`（剩余毫秒）。会话建立后设置 `setNetworkTimeout` 为剩余毫秒，并在同一语句设置会话级 `statement_timeout`（剩余毫秒）与 `lock_timeout`（剩余毫秒减去 `min(50, 剩余毫秒/10)`，预留返回锁超时错误的余量）。
-- **竞争与基础设施失败分开**：只有两种结果映射为 `409 STORAGE_CONFLICT`：阻塞准入在预算内未拿到许可（含等待中断），或阻塞 `pg_advisory_lock` 语句返回 SQLSTATE `55P03`（`lock_timeout` 锁竞争）。剩余预算耗尽、`remainingMillis` 到期、登录/网络/SQL 其他错误或 `tryAcquire` 加锁 I/O 未在期限内完成，均抛 `IllegalStateException`，不当作锁竞争返回 `null` 或 `409`。
-- **非阻塞 `tryAcquire`**：准入许可已满立即返回 `null`；拿到许可后执行 `pg_try_advisory_lock`，返回 `false`（锁被占用）时释放会话并返回 `null`。单次尝试的总预算上限为 `min(acquireTimeout, 1 秒)`（即最多 1 秒）。
-- **停止等待不等于会话退出**：取锁在虚拟线程中执行，调用方按剩余预算等待结果。调用方超时或被中断时**不取消取锁任务**，而是登记迟到回调，在任务返回句柄后立即关闭它；线程被中断时恢复中断标志并抛 `IllegalStateException`。准入许可只在物理会话确认关闭后归还：关闭失败时执行 `connection.abort()` 并复核 `isClosed()`，仍无法确认关闭则保留许可并抛 `IllegalStateException`，绝不让新连接在旧会话未退出前突破 16 条上限。
-- **释放句柄**：`Handle.close()` 用 `AtomicBoolean` 保证幂等。在虚拟线程中先执行 `pg_advisory_unlock`（失败仅记日志，随后关闭会话也会由数据库释放会话级锁）再关闭物理会话并归还许可；解锁与关闭共享 1 秒预算。`close()` 最多等待这 1 秒，超时或被中断只记日志并返回，后台清理与许可归还在物理会话关闭后才完成。
+- **专用物理会话与准入上限**：锁会话使用独立物理连接（自动提交，不开业务事务、不持行锁），绝不借用业务连接池，也不打印连接 URL 或凭据。最多同时打开 16 条锁会话（公平准入），避免持锁会话耗尽业务连接或无限堆积。
+- **10 秒总预算**：阻塞取锁的总预算同时约束准入等待、建连和加锁 SQL。建连禁用驱动自带的后台登录超时线程，网络读写、`statement_timeout` 与 `lock_timeout` 都按剩余预算设置，其中 `lock_timeout` 略小于 `statement_timeout` 以预留返回锁超时错误的余量。
+- **竞争与故障分开**：只有准入在预算内未等到（含等待中断），或加锁语句返回 SQLSTATE `55P03`（锁竞争超时）才映射为 `409 STORAGE_CONFLICT`（可稍后重试）。剩余预算耗尽、登录/网络/SQL 其他故障或取锁任务未按期完成，均作为服务器内部错误失败，不返回 `409` 或空锁。
+- **非阻塞尝试取锁**：尝试取锁时，准入已满或锁被占用立即返回空（不等待）。拿到准入后的单次尝试预算取配置总预算与 1 秒的较小值；尝试失败会关闭已打开的会话并归还准入许可。
+- **超时停等不等于会话退出**：取锁在独立任务中执行。调用方超时或被中断时不取消取锁任务，而是登记回调在任务返回句柄后立即关闭；线程被中断时恢复中断标志并报服务器内部错误。准入许可只在物理会话确认关闭后归还：关闭失败先强制中止连接并复核已关闭，仍无法确认则保留许可并报错，绝不突破 16 条上限。
+- **释放幂等与 1 秒预算**：锁句柄的释放操作幂等。释放时先执行解锁 SQL（失败只记日志，随后关闭会话也会由数据库释放会话级锁），再关闭物理会话并归还许可；解锁与关闭共享 1 秒预算。调用方等待超时或被中断只记日志并返回，后台收尾与许可归还仍在会话确认关闭后完成。
 
 ### 媒体探测与非媒体回退
 
 媒体探针（`ffprobe`、`ffmpeg`、`kk-studio-heif-probe`）核对上传图片的 MIME 和展示宽高，包括 JPEG 的 EXIF 方向。上传后生成的预览图供用户查看，生成失败不影响 `READY`。它不是模型输入。
 
-探针能力范围由 `supportsSize` 判定：`0 < sizeBytes <= 100 MiB`。完成上传和服务端暂存内容发布在 HEAD/GET 长度与 SHA-256 核对后调用同一探针，规则如下：
+探针只对 `0 < sizeBytes <= 100 MiB` 的对象执行。完成上传和服务端暂存内容发布在 HEAD/GET 长度与 SHA-256 核对后调用同一探针，规则如下：
 
-- **超出探测尺寸**：在打开 S3 GET 流之前直接返回 HEAD 元数据回退结果（`mediaType` 取 HEAD Content-Type，缺失或空白时为 `application/octet-stream`，宽、高和时长均为空），不发起对象下载。非 `image/*` 的 0 字节或超 100 MiB 文件因此按非媒体规则直接完成。
-- **尺寸可探测时**：S3 GET 返回的对象长度必须与 HEAD 一致；随后流式落盘到探针临时目录（受 100 MiB 上限和截止时间约束）并运行媒体解析。只有 `probeFile` 阶段的解析失败才回退为上述 HEAD 元数据结果。
-- **真实故障不吞成成功**：`StorageReadTimeoutException`、`StorageReadInterruptedException` 原样抛出；对象长度不符、落盘或大小校验失败抛 `IllegalArgumentException`；读取或落盘的 `IOException` 包装为 `UncheckedIOException` 抛出。以上失败都会终止本次完成或发布，不走非媒体回退。临时探测目录在 `finally` 中递归清理。
+- **超出探测尺寸**：不打开 S3 GET 流，直接返回 HEAD 元数据回退结果：`mediaType` 取 HEAD Content-Type（缺失或空白时为 `application/octet-stream`），宽、高、时长均为空。非 `image/*` 的 0 字节或超 100 MiB 文件因此按非媒体规则直接完成。
+- **尺寸可探测时**：S3 GET 返回的对象长度必须与 HEAD 一致；随后流式落盘到探针临时目录（不超过 100 MiB，受探针操作超时与调用方截止时限中较早者约束）并运行媒体解析。只有媒体解析本身失败才回退为上述 HEAD 元数据结果，临时探测目录在结束后清理。
+- **真实故障不走回退**：读取超时或中断原样向上抛出；对象长度与 HEAD 不符、落盘大小不符抛参数错误；读取或落盘 I/O 失败包装为未受检 I/O 异常抛出。以上失败都终止本次完成或发布，临时探测目录仍会清理。
 
 ## 图片如何进入模型请求
 
@@ -66,15 +66,7 @@ flowchart TD
 
 ## 后台清理候选与部分索引
 
-`listCleanupCandidateIds` 只读列出本轮可清理候选（不写入、不加行锁）：把三条互斥分支各自按 `limit` 预取后 `UNION ALL`，再按 `(due_at, id)` 全局升序排列并取前 `limit` 条。三条分支各配一个部分索引：
-
-| 分支与排序键 `due_at` | 过滤条件 | 部分索引 |
-| --- | --- | --- |
-| 到期未清理上传，`due_at = created_at` | `cleanup_lease_token IS NULL` 且 `cleanup_requested_at IS NULL` 且 `created_at <= expiryCutoff` | `idx_storage_upload_cleanup_expiry (created_at, id)`，条件 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NULL` |
-| 显式请求清理，`due_at = cleanup_requested_at` | `cleanup_lease_token IS NULL` 且 `cleanup_requested_at IS NOT NULL` | `idx_storage_upload_cleanup_requested (cleanup_requested_at, id)`，条件 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NOT NULL` |
-| 清理租约已到期可重试，`due_at = coalesce(cleanup_requested_at, created_at)` | `cleanup_lease_token IS NOT NULL` 且 `cleanup_lease_until <= now` | `idx_storage_upload_cleanup_retry (cleanup_lease_until)`，条件 `cleanup_lease_token IS NOT NULL` |
-
-`expiryCutoff` 按同一上传有效期快照换算为 `now - TTL`。候选列表只是快照；调用方必须持有该 upload 的上传操作锁并重新 `claimById` 认领清理租约后再处理，绝不据旧快照直接删除。
+后台清理候选查询只读列出本轮候选（不写库、不加行锁），把到期未清理、显式请求清理、清理租约到期三种互斥分支合并排序后截取。候选结果只是快照；调用方必须持有该上传的操作锁并重新认领清理租约后才能处理，绝不据旧快照直接删除。各分支的 `due_at` 定义、过滤条件与部分索引统一见[上传表存储约束](data-model.md#storage_upload)。
 
 ## 参考文档
 

@@ -368,11 +368,11 @@ block-beta
 
 用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。声明的 `declared_size_bytes` 非空且不小于 0；规范化后的媒体类型以 `image/` 开头时还必须大于 0 且不超过 100 MiB（104857600 字节），不满足在预约或暂存校验时拒绝；非图片允许 0 字节和超过 100 MiB，完成时超出探针尺寸范围（`<= 0` 或 `> 100 MiB`）按 HEAD 元数据回退而不读取对象正文。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
 
-后台清理候选查询将到期未认领、显式请求清理未认领、清理租约已到期三种互斥条件拆成三条子查询，各自取 `limit` 条后合并排序再截取 `limit` 条，分别由以下部分索引支撑：
+后台清理候选查询只读列出候选（不写库、不加行锁）：三条互斥分支各自按 `due_at, id` 升序预取 `limit` 条，合并后再按 `due_at, id` 升序截取前 `limit` 条（`expiryCutoff` 按同一上传有效期快照换算）。各分支的 `due_at`、过滤条件与部分索引如下：
 
-- `idx_storage_upload_cleanup_expiry (created_at, id)`：仅覆盖 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NULL` 的行，匹配到期条件 `created_at <= expiryCutoff`。
-- `idx_storage_upload_cleanup_requested (cleanup_requested_at, id)`：仅覆盖 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NOT NULL` 的行。
-- `idx_storage_upload_cleanup_retry (cleanup_lease_until)`：仅覆盖 `cleanup_lease_token IS NOT NULL` 的行，过滤 `cleanup_lease_until <= now` 的到期租约。
+- 到期未清理上传，`due_at = created_at`：条件为 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NULL AND created_at <= expiryCutoff`，由 `idx_storage_upload_cleanup_expiry (created_at, id)`（条件 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NULL`）支撑。
+- 显式请求清理，`due_at = cleanup_requested_at`：条件为 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NOT NULL`，由 `idx_storage_upload_cleanup_requested (cleanup_requested_at, id)`（条件 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NOT NULL`）支撑。
+- 清理租约已到期可重试，`due_at = coalesce(cleanup_requested_at, created_at)`：条件为 `cleanup_lease_token IS NOT NULL AND cleanup_lease_until <= now`，由 `idx_storage_upload_cleanup_retry (cleanup_lease_until)`（条件 `cleanup_lease_token IS NOT NULL`）支撑。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
