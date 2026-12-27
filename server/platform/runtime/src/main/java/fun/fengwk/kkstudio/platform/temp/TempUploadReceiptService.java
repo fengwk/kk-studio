@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -62,33 +63,29 @@ public class TempUploadReceiptService {
     return receipt.registration().reference();
   }
 
-  /** Returns the active or expired publication facts so the caller can authorize its space. */
+  /** Reads publication facts once with the database's active flag at statement time. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public TempUploadReceipt requireReceipt(UUID receiptId) {
-    return receipts
-        .findActive(receiptId)
-        .or(() -> receipts.find(receiptId))
-        .orElseThrow(TempUploadReceiptService::unavailable);
+  public Snapshot requireSnapshot(UUID receiptId) {
+    return receipts.findSnapshot(receiptId).orElseThrow(TempUploadReceiptService::unavailable);
   }
 
-  /** Checks Temp expiry after the caller has authorized the requested space and Environment. */
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference requireActiveReference(UUID receiptId) {
-    return receipts
-        .findActive(receiptId)
-        .map(receipt -> receipt.registration().reference())
-        .orElseThrow(
-            () ->
-                DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Temp receipt has expired"));
+  /** Checks the database validity marker from the already-authorized snapshot. */
+  public Reference activeReference(Snapshot snapshot) {
+    requireActive(snapshot);
+    return snapshot.receipt().registration().reference();
   }
 
-  /** Requires the active receipt to have been accepted into this existing Session. */
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference requireArchiveSource(UUID sessionId, UUID receiptId) {
-    TempUploadReceipt receipt =
-        receipts.findActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable);
-    requireArchivedSource(receipt, sessionId);
-    return receipt.registration().reference();
+  /** Checks active and consumed Session facts on the same snapshot used for read authorization. */
+  public Reference archiveReference(Snapshot snapshot, UUID sessionId) {
+    requireActive(snapshot);
+    requireArchivedSource(snapshot.receipt(), sessionId);
+    return snapshot.receipt().registration().reference();
+  }
+
+  private static void requireActive(Snapshot snapshot) {
+    if (!snapshot.active()) {
+      throw DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Temp receipt has expired");
+    }
   }
 
   /**

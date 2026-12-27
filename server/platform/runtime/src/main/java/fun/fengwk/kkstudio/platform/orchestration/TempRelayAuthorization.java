@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
@@ -18,16 +19,14 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -92,20 +91,25 @@ public class TempRelayAuthorization {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Reference authorizeRead(UUID actor, UUID space, UUID receiptId) {
-    var receipt = receipts.requireReceipt(receiptId);
-    Binding binding = receipt.registration().binding();
+    Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
+    return receipts.activeReference(snapshot);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Reference authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
+    Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
+    return receipts.archiveReference(snapshot, sessionId);
+  }
+
+  private Snapshot authorizeSnapshot(UUID actor, UUID space, UUID receiptId) {
+    Snapshot snapshot = receipts.requireSnapshot(receiptId);
+    Binding binding = snapshot.receipt().registration().binding();
     if (!binding.spaceId().equals(space)
         || !access.canUseEnv(actor, binding.environmentId(), space)) {
       throw DomainException.forbidden(
           "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
     }
-    return receipts.requireActiveReference(receiptId);
-  }
-
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
-    authorizeRead(actor, space, receiptId);
-    return receipts.requireArchiveSource(sessionId, receiptId);
+    return snapshot;
   }
 
   /** Canonical pre-session creation binding digest. */
@@ -115,11 +119,7 @@ public class TempRelayAuthorization {
     putUuid(input, actorId);
     putUuid(input, spaceId);
     input.put(key);
-    try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.array()));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new AssertionError(impossible);
-    }
+    return Sha256.hex(input.array());
   }
 
   private static void putUuid(ByteBuffer buffer, UUID value) {
@@ -245,14 +245,7 @@ public class TempRelayAuthorization {
                   ? binding.creationKeyHash()
                   : binding.sessionId().toString(),
               operationId.toString());
-      try {
-        return HexFormat.of()
-            .formatHex(
-                MessageDigest.getInstance("SHA-256")
-                    .digest(scope.getBytes(StandardCharsets.UTF_8)));
-      } catch (NoSuchAlgorithmException impossible) {
-        throw new AssertionError(impossible);
-      }
+      return Sha256.hex(scope);
     }
   }
 }

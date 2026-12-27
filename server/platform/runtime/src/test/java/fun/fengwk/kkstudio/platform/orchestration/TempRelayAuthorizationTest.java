@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.time.Clock;
@@ -220,8 +221,8 @@ class TempRelayAuthorizationTest {
             1,
             SHA256,
             NOW.plusSeconds(60));
-    when(receipts.requireReceipt(receiptId))
-        .thenReturn(new TempUploadReceipt(registration, session));
+    Snapshot snapshot = new Snapshot(new TempUploadReceipt(registration, session), true);
+    when(receipts.requireSnapshot(receiptId)).thenReturn(snapshot);
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",
         assertThrows(
@@ -236,8 +237,13 @@ class TempRelayAuthorizationTest {
         assertThrows(
                 DomainException.class, () -> authorization.authorizeRead(user, space, receiptId))
             .reason());
-    when(receipts.requireActiveReference(receiptId)).thenReturn(reference);
+    when(receipts.activeReference(snapshot)).thenReturn(reference);
     assertEquals(reference, authorization.authorizeRead(user, space, receiptId));
+
+    when(receipts.archiveReference(snapshot, session)).thenReturn(reference);
+    assertEquals(reference, authorization.authorizeArchive(user, space, session, receiptId));
+    verify(receipts).activeReference(snapshot);
+    verify(receipts).archiveReference(snapshot, session);
   }
 
   @Test
