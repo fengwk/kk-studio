@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
@@ -69,10 +70,9 @@ class TsContractArtifactTest {
 
   /** 测试意图：产物被手改或删除后门禁必须确定失败。 */
   @Test
-  void driftGateRejectsTamperedAndMissingArtifacts() throws IOException {
+  void driftGateRejectsTamperedAndMissingArtifacts(@TempDir Path directory) throws IOException {
     String generated = generate();
     String tampered = generated.replaceFirst("\n}\n", "\n  tampered: string\n}\n");
-    Path directory = Files.createTempDirectory("kkstudio-contract");
     Path artifact = directory.resolve("contracts.ts");
     Files.writeString(artifact, tampered, UTF_8);
 
