@@ -50,7 +50,7 @@ func (s *Service) observe(id string, r *journalRecord, e Event) {
 			}
 			fact, factErr := terminalFact(e)
 			if factErr != nil {
-				slog.Warn("Local runtime ended with an unreadable terminal outcome", "turnId", id, "error", factErr)
+				slog.Warn("Local runtime ended with an unreadable terminal outcome", "nativeExecutionId", id, "error", factErr)
 				if r.Epoch == "" {
 					r.Epoch = rand.Text()
 				}
@@ -146,7 +146,7 @@ func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {
 		if scope.Status.Signal != nil {
 			signal = *scope.Status.Signal
 		}
-		slog.Debug("Local turn process scope settled", "turnId", id, "confirmed", scope.Confirmed, "code", code, "signal", signal)
+		slog.Debug("Local turn process scope settled", "nativeExecutionId", id, "confirmed", scope.Confirmed, "code", code, "signal", signal)
 		if scope.Confirmed {
 			r.State = exited
 			r.clearHolds()

@@ -527,7 +527,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var registered = ledger.find(started).orElseThrow();
     assertEquals(source, registered.sourceEnvironment());
     assertEquals(local.id().toString(), registered.key().getSourceExecutionId());
-    assertEquals(local.identity().turnId().toString(), registered.key().getTurnId());
+    assertEquals(local.identity().turnId().toString(), registered.key().getControlId());
     var operation = store.readSnapshot(tx -> tx.exits().find(started).orElseThrow());
     assertEquals(local.id(), operation.parentExecutionId());
     assertEquals(local.startId(), operation.turnStartEntryId());
@@ -610,7 +610,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
     EnvOperationKey wrongTurn =
         ledger.find(started).orElseThrow().key().toBuilder()
-            .setTurnId(UUID.randomUUID().toString())
+            .setControlId(UUID.randomUUID().toString())
             .build();
     ledger.accept(target.route(), execReceipt(wrongTurn, ExecOutcome.State.EXITED));
     assertEquals(

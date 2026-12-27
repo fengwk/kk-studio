@@ -336,7 +336,7 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
 				InvocationId: proto.String("77777777-7777-4777-8777-777777777777"),
 				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-					Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", TurnId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+					Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", ControlId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
 					Operation: test.operation, Args: test.args,
 				}},
 			}
@@ -443,7 +443,7 @@ func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T
 			MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
 			InvocationId: proto.String(invocationID),
 			Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-				Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", TurnId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+				Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", ControlId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
 				Operation: operation, Args: args,
 			}},
 		}

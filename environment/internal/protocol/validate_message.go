@@ -178,8 +178,8 @@ func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
 	if v == nil {
 		return invalid(path + " is required")
 	}
-	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.TurnId) {
-		return invalid(path + " requires canonical executionId and turnId UUIDs")
+	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.ControlId) {
+		return invalid(path + " requires canonical executionId and controlId UUIDs")
 	}
 	if !absolutePath(v.GetCwd()) || strings.IndexByte(v.GetCwd(), 0) >= 0 {
 		return invalid(path + ".cwd must be an absolute path without NUL")

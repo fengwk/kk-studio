@@ -82,7 +82,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	}
 	fileScope, err := proto.Marshal(&protocol.FileStreamGrant{
 		Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
-			ExecutionId: fileExecution, TurnId: fileTurn, ReadPath: sourcePath, WritePath: destinationPath,
+			ExecutionId: fileExecution, ControlId: fileTurn, ReadPath: sourcePath, WritePath: destinationPath,
 		}},
 	})
 	if err != nil {

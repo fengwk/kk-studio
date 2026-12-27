@@ -126,7 +126,7 @@ final class ControlProtocolInvocationChecks {
 
   private static void validateExecutionIdentity(ExecutionIdentity execution, String path) {
     requireUuid(true, execution.getExecutionId(), path + ".executionId");
-    requireUuid(true, execution.getTurnId(), path + ".turnId");
+    requireUuid(true, execution.getControlId(), path + ".controlId");
     requireAbsoluteCwd(execution.getCwd(), path + ".cwd");
   }
 

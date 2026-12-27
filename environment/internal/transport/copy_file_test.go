@@ -40,7 +40,7 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 	if err := os.WriteFile(sourcePath, content, 0600); err != nil {
 		t.Fatal(err)
 	}
-	grant := &protocol.FileCopyGrant{ExecutionId: execution, TurnId: turn, ReadPath: sourcePath, WritePath: destinationPath}
+	grant := &protocol.FileCopyGrant{ExecutionId: execution, ControlId: turn, ReadPath: sourcePath, WritePath: destinationPath}
 	fileServer := &ControlConnection{temporary: manager}
 	var refs = make(chan string, 4)
 	go func() {
@@ -169,7 +169,7 @@ func TestFileGrantRejectsMissingScope(t *testing.T) {
 	}
 	server := &ControlConnection{temporary: manager}
 	grant := &protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
-		ExecutionId: uuid.New(), TurnId: uuid.New(),
+		ExecutionId: uuid.New(), ControlId: uuid.New(),
 	}}}
 	go server.serveFileGrantWithCopyHooks(ctx, incoming, reference, params, grant, nil, nil)
 	if _, err := stream.WaitOpen(ctx); err == nil {
@@ -307,13 +307,13 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	// invalid params, relative write paths, and pre-canceled streams.
 	const iterations = 4096 + 32
 	for i := range iterations {
-		execID, turnID, opID := uuid.New(), uuid.New(), uuid.New()
+		execID, controlID, opID := uuid.New(), uuid.New(), uuid.New()
 		writePath := filepath.Join(dir, "dest-"+opID+".bin")
 		if i%5 == 2 {
 			writePath = "relative/dest.bin"
 		}
 		fileGrant := &protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
-			ExecutionId: execID, TurnId: turnID, ReadPath: sourcePath, WritePath: writePath,
+			ExecutionId: execID, ControlId: controlID, ReadPath: sourcePath, WritePath: writePath,
 		}}}
 		scope, err := proto.Marshal(fileGrant)
 		if err != nil {
@@ -375,7 +375,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	dualExec, dualTurn, dualOp := uuid.New(), uuid.New(), uuid.New()
 	dualDest := filepath.Join(dir, "dual-dest.bin")
 	dualScope, err := proto.Marshal(&protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
-		ExecutionId: dualExec, TurnId: dualTurn, ReadPath: sourcePath, WritePath: dualDest,
+		ExecutionId: dualExec, ControlId: dualTurn, ReadPath: sourcePath, WritePath: dualDest,
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -425,7 +425,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	// Concurrent same-key admission: Stream A early-rejects must NOT remove Stream B's pending admission.
 	concExec, concTurn, concOp := uuid.New(), uuid.New(), uuid.New()
 	concScope, err := proto.Marshal(&protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
-		ExecutionId: concExec, TurnId: concTurn, ReadPath: sourcePath, WritePath: filepath.Join(dir, "conc.bin"),
+		ExecutionId: concExec, ControlId: concTurn, ReadPath: sourcePath, WritePath: filepath.Join(dir, "conc.bin"),
 	}}})
 	if err != nil {
 		t.Fatal(err)

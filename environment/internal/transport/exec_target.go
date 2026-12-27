@@ -28,7 +28,7 @@ const (
 	execCapacity     = 4096
 )
 
-type execKey struct{ executionID, turnID, operationID string }
+type execKey struct{ executionID, controlID, operationID string }
 
 type execReceipt struct {
 	retainUntil time.Time
@@ -64,8 +64,8 @@ func (t *ExecTarget) ServePeer(ctx context.Context, stream *mux.Stream, referenc
 	}
 	var admittedKey *execKey
 	if len(grant.ProtoReflect().GetUnknown()) == 0 && uuid.Canonical(grant.GetExecutionId()) &&
-		uuid.Canonical(grant.GetTurnId()) && uuid.Canonical(reference) {
-		key := execKey{grant.GetExecutionId(), grant.GetTurnId(), reference}
+		uuid.Canonical(grant.GetControlId()) && uuid.Canonical(reference) {
+		key := execKey{grant.GetExecutionId(), grant.GetControlId(), reference}
 		admittedKey = &key
 	}
 	reserved := false
@@ -93,7 +93,7 @@ func (t *ExecTarget) serveWithReserveHook(ctx context.Context, stream *mux.Strea
 		return
 	}
 	if grant == nil || len(grant.ProtoReflect().GetUnknown()) != 0 || !uuid.Canonical(grant.ExecutionId) ||
-		!uuid.Canonical(grant.TurnId) || !uuid.Canonical(reference) {
+		!uuid.Canonical(grant.ControlId) || !uuid.Canonical(reference) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
@@ -106,7 +106,7 @@ func (t *ExecTarget) serveWithReserveHook(ctx context.Context, stream *mux.Strea
 		_ = stream.Reset(mux.Cancel)
 		return
 	}
-	key := execKey{grant.ExecutionId, grant.TurnId, reference}
+	key := execKey{grant.ExecutionId, grant.ControlId, reference}
 	admitted, existing := t.reserve(key, time.Now())
 	if onReserve != nil {
 		onReserve()
@@ -151,10 +151,10 @@ func validExecStart(start *protocol.ExecStart) bool {
 func (t *ExecTarget) RecordPeerAdmission(reference string, scope []byte) bool {
 	var grant protocol.ExecStreamGrant
 	if proto.Unmarshal(scope, &grant) != nil || len(grant.ProtoReflect().GetUnknown()) != 0 ||
-		!uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) || !uuid.Canonical(reference) {
+		!uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetControlId()) || !uuid.Canonical(reference) {
 		return t.markReferenceAdmitted(reference)
 	}
-	return t.markAdmitted(execKey{grant.GetExecutionId(), grant.GetTurnId(), reference})
+	return t.markAdmitted(execKey{grant.GetExecutionId(), grant.GetControlId(), reference})
 }
 func (t *ExecTarget) markReferenceAdmitted(reference string) bool {
 	t.mu.Lock()

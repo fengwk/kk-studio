@@ -82,7 +82,7 @@ func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
 	resultCh := make(chan executionResult, 1)
 	stdout := make(chan []byte, 1)
 	go func() {
-		result, err := d.execute(ctx, executionipc.Identity{ExecutionID: "source", TurnID: "turn"}, executionipc.ExecRequest{
+		result, err := d.execute(ctx, executionipc.Identity{ExecutionID: "source", ControlID: "turn"}, executionipc.ExecRequest{
 			Target: targetID, Workdir: "/workspace", Argv: []string{"sleep", "60"},
 		}, execDaemonTestWriter(stdout), io.Discard)
 		resultCh <- executionResult{result: result, err: err}
@@ -217,7 +217,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 				},
 			}
 			registry := new(executionipc.Registry)
-			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()})
+			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -270,7 +270,7 @@ func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
 			return nil, nil, executionipc.ErrUnavailable
 		},
 	}
-	result, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.ExecRequest{
+	result, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn"}, executionipc.ExecRequest{
 		Target: targetID, Workdir: "/workspace", Argv: []string{"command"},
 	}, io.Discard, io.Discard)
 	if !errors.Is(err, executionipc.ErrUnavailable) {
@@ -307,7 +307,7 @@ func TestExecDaemonRejectsInvalidExecStartBeforeOpeningPeer(t *testing.T) {
 					return nil, nil, errors.New("unexpected openPeer")
 				},
 			}
-			_, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.ExecRequest{
+			_, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn"}, executionipc.ExecRequest{
 				Target: targetID, Workdir: "/workspace", Argv: tc.argv,
 			}, io.Discard, io.Discard)
 			if !errors.Is(err, executionipc.ErrInvalidArguments) {

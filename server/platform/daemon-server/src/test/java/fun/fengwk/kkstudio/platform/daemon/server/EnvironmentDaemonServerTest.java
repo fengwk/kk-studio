@@ -300,7 +300,7 @@ class EnvironmentDaemonServerTest {
     Envelope invoke = channel.lastEnvelope();
     assertEquals(
         execution.executionId().toString(), invoke.getInvoke().getExecution().getExecutionId());
-    assertEquals(execution.turnId().toString(), invoke.getInvoke().getExecution().getTurnId());
+    assertEquals(execution.turnId().toString(), invoke.getInvoke().getExecution().getControlId());
     assertEquals(execution.cwd(), invoke.getInvoke().getExecution().getCwd());
     assertThrows(
         NullPointerException.class, () -> new Execution(null, execution.turnId(), execution.cwd()));
@@ -415,7 +415,7 @@ class EnvironmentDaemonServerTest {
                 .setExecution(
                     ExecutionIdentity.newBuilder()
                         .setExecutionId(UUID.randomUUID().toString())
-                        .setTurnId(UUID.randomUUID().toString())
+                        .setControlId(UUID.randomUUID().toString())
                         .setCwd("/srv/repo"))
                 .setOperation("env.list"))
         .build();

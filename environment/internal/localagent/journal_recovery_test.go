@@ -23,7 +23,7 @@ func TestEventWriteFailureClosesDelivery(t *testing.T) {
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id := uuid.New()
 	// Reuse a persisted metadata fixture, then make the event destination unwritable.
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 	s.records[id] = r
 	if !s.save(id, r) {
 		t.Fatal(s.failed)
@@ -47,7 +47,7 @@ func TestOversizedTerminalCannotExhaustMetadata(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id := uuid.New()
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 	s.records[id] = r
 	raw, _ := json.Marshal(map[string]any{"type": "ended", "streamEpoch": "epoch", "seq": 1, "outcome": map[string]string{"kind": "failed", "message": strings.Repeat("x", 5<<20)}})
 	s.observe(id, r, Event{Type: "ended", StreamEpoch: "epoch", Raw: raw})
@@ -72,7 +72,7 @@ func TestRestartTruncatesUnpublishedTailAfterFullyAcknowledgedSave(t *testing.T)
 		t.Fatal(err)
 	}
 	id := uuid.New()
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.mu.Unlock()
@@ -128,7 +128,7 @@ func TestCrashAfterEachJournalWriteStep(t *testing.T) {
 				t.Fatal(err)
 			}
 			id, execution := uuid.New(), uuid.New()
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 			s.records[id] = r
 			if !s.save(id, r) {
 				t.Fatal(s.failed)

@@ -72,7 +72,7 @@ public final class PostgresqlEnvOperationLedger {
     public boolean matches(Kind kind, UUID source, UUID environment, UUID turn) {
       return key.getKind() == kind
           && key.getSourceExecutionId().equals(source.toString())
-          && key.getTurnId().equals(turn.toString())
+          && key.getControlId().equals(turn.toString())
           && sourceEnvironment.equals(environment);
     }
   }
@@ -146,7 +146,7 @@ public final class PostgresqlEnvOperationLedger {
           jdbc.sql(
                   """
           insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
-              turn_id, copy_from_environment_id, receipt_environment_id,
+              control_id, copy_from_environment_id, receipt_environment_id,
               receipt_daemon_instance_id, probe_until, next_probe_at)
           values (:id, :kind, :source, :turn, :copyFrom, :host, :instance,
               statement_timestamp() + :window * interval '1 second', statement_timestamp())
@@ -241,7 +241,7 @@ public final class PostgresqlEnvOperationLedger {
               || ActiveExecutionQuery.find(tx, source, drivers.get())
                   .filter(
                       active ->
-                          active.turn().turnId().toString().equals(operation.key().getTurnId())
+                          active.turn().turnId().toString().equals(operation.key().getControlId())
                               && active
                                   .environmentId()
                                   .value()
@@ -310,7 +310,7 @@ public final class PostgresqlEnvOperationLedger {
             var fact = tx.exits().find(UUID.fromString(key.getOperationId())).orElseThrow();
             var deadline = key.getKind() == Kind.EXEC ? EXEC_START_DEADLINE : COPY_START_DEADLINE;
             var source = UUID.fromString(key.getSourceExecutionId());
-            var turn = UUID.fromString(key.getTurnId());
+            var turn = UUID.fromString(key.getControlId());
             if (!now.isBefore(fact.registeredAt().plus(deadline))
                 || ActiveExecutionQuery.find(tx, source, drivers.get())
                     .filter(active -> active.turn().turnId().equals(turn))
@@ -445,7 +445,7 @@ public final class PostgresqlEnvOperationLedger {
             .setKind(Kind.valueOf(rs.getString("kind")))
             .setOperationId(id(rs, "execution_id").toString())
             .setSourceExecutionId(id(rs, "source_execution_id").toString())
-            .setTurnId(id(rs, "turn_id").toString())
+            .setControlId(id(rs, "control_id").toString())
             .build();
     return new Operation(
         key,
