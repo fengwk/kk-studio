@@ -158,6 +158,12 @@ func (m *Manager) checkBare(ctx context.Context, sessionID string) error {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return fmt.Errorf("%w: repository path is not a real directory", ErrUnsafeContent)
 	}
+	if err := m.requireSessionOwner(sessionID); err != nil {
+		return err
+	}
+	if err := m.requireRepoOwner(sessionID); err != nil {
+		return err
+	}
 	if err := m.checkRepoSubdir(repo, "objects", true); err != nil {
 		return err
 	}
@@ -425,6 +431,9 @@ func (m *Manager) managedAdminDir(sessionID, wt string, allowMissingAdmin bool) 
 }
 
 func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string) (string, string) {
+	if _, err := m.readThreadOwner(sessionID, threadID); err != nil {
+		return "", "WORKTREE_OWNERSHIP_UNVERIFIED"
+	}
 	wt := m.threadDir(sessionID, threadID)
 	adminDir, err := m.managedAdminDir(sessionID, wt, false)
 	if err != nil {

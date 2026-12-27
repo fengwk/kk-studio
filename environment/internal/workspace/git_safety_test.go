@@ -582,8 +582,8 @@ func TestMergeBaseFindsCommonBaseAndRejectsUnrelatedOrMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.MergeBase(ctx, sessionA, source, unrelated); err == nil {
-		t.Fatal("unrelated root commits unexpectedly returned merge base")
+	if common, err := m.MergeBase(ctx, sessionA, source, unrelated); err != nil || common != "" {
+		t.Fatalf("unrelated root MergeBase = %q, %v; want empty commit and nil error", common, err)
 	}
 }
 
