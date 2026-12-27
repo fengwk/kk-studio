@@ -52,29 +52,37 @@ export function useThreadProjection(threadId: string) {
     generationFailures,
   )
   const contextWindow = thread?.contextWindow ?? null
-  const { t } = useI18n()
-  const history = useMemo(() => prepareThreadTimeline(entries, contextWindow), [entries, contextWindow])
-  const timeline = useMemo(
-    () => overlayThreadTimeline(history, queuedCommands, toolInvocations, realtime.modelStream,
-      realtime.toolStreams, generationFailures, activeAssistantOutput),
-    [history, queuedCommands, toolInvocations, realtime.modelStream, realtime.toolStreams, generationFailures, activeAssistantOutput],
-  )
+  const { t, locale } = useI18n()
+  // durable 与 overlay 投影内部经 translate/getLocale 生成文案；locale 变化必须失效缓存，依赖数组据此声明。
+  const history = useMemo(() => {
+    void locale
+    return prepareThreadTimeline(entries, contextWindow)
+  }, [entries, contextWindow, locale])
+  const timeline = useMemo(() => {
+    void locale
+    return overlayThreadTimeline(history, queuedCommands, toolInvocations, realtime.modelStream,
+      realtime.toolStreams, generationFailures, activeAssistantOutput)
+  },
+  [history, queuedCommands, toolInvocations, realtime.modelStream, realtime.toolStreams, generationFailures, activeAssistantOutput, locale])
   // Footer 累计用量直接由全部 Entry 事实派生：不依赖对话消息、卡片 visible 或 TURN_END 投影，
   // compaction 等隐藏内容里真实发生的 usage 也一并进入累计。
   const branchUsage = useMemo(() => aggregateEntryUsage(entries), [entries])
-  const eventHistory = useMemo(() => scanDurableEntries(entries), [entries])
+  const eventHistory = useMemo(() => {
+    void locale
+    return scanDurableEntries(entries)
+  }, [entries, locale])
   // Event 投影独立于 DialogueMessage：durable Entry 全类型 + 活跃 model/tool overlay。
   // useMemo 保证快照未变化时 events 引用稳定（Pane 的 selected/active 跟随 effect 依赖它）。
-  const events = useMemo(
-    () => overlayThreadEvents(eventHistory, {
+  const events = useMemo(() => {
+    void locale
+    return overlayThreadEvents(eventHistory, {
       activeAssistantOutput,
       toolInvocations,
       generationFailures,
       modelStream: realtime.modelStream,
       toolStreams: realtime.toolStreams,
-    }),
-    [eventHistory, generationFailures, activeAssistantOutput, realtime.modelStream, realtime.toolStreams, toolInvocations],
-  )
+    })
+  }, [eventHistory, generationFailures, activeAssistantOutput, realtime.modelStream, realtime.toolStreams, toolInvocations, locale])
   const working = !unavailable && isThreadWorking(thread, timeline)
   const bodyRef = useRef<HTMLDivElement>(null)
   // 根判定：执行根是 parentThreadId 为 null 的 Thread；未加载完成前为 null，控制区不暴露。

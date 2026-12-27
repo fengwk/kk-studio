@@ -224,6 +224,8 @@ final class TsContractGenerator {
         .append(ModelPricing.MAX_RULES)
         .append(",\n  configUrlChars: ")
         .append(ControlProtocolValidator.MAX_CONFIG_URL_CHARS)
+        .append(",\n  mcpServers: ")
+        .append(ControlProtocolValidator.MAX_MCP_SERVERS)
         .append(",\n} as const\n\n");
     for (Class<?> type : ordered.values()) {
       if (type.isEnum()) {

@@ -23,7 +23,7 @@ import {
   trimMessageParts,
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
-import { isConflictError, isConflictReason } from '@/shared/api/client'
+import { isConflictError, isConflictReason, PageAccountAbortError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -145,12 +145,15 @@ export function useAgentThreadController(
 
   useEffect(() => {
     function accepted(owner: string, target: string, key: string) {
-      if (owner !== userId || target !== threadId || pendingMessageRef.current?.idempotencyKey !== key) {
+      if (owner !== userId || target !== threadId) {
         return
       }
+      // 同页其他面板的 pending 本地状态可能未同步，是否清空草稿只按草稿自身归属判定。
       acceptSubmission(key)
-      setConflict(null)
-      setPendingMessage(null)
+      if (pendingMessageRef.current?.idempotencyKey === key) {
+        setConflict(null)
+        setPendingMessage(null)
+      }
     }
     acceptanceListeners.add(accepted)
     return () => { acceptanceListeners.delete(accepted) }
@@ -206,6 +209,7 @@ export function useAgentThreadController(
    * 目标 Thread，使下一次尝试携带当前的 version。
    */
   function reportMutationError(error: unknown, fallbackKey: TranslationKey, targetThreadId = threadId) {
+    if (error instanceof PageAccountAbortError) return
     if (isConflictError(error)) {
       const presented = presentConflict(error)
       if (presented != null) {
@@ -263,12 +267,14 @@ export function useAgentThreadController(
     } catch (error: unknown) {
       // 确切已发 request / currentPending 贯穿错误处理，绝不使用旧闭包覆盖
       const stillBound = isCurrentBound()
+      const identityAbort = error instanceof PageAccountAbortError
       if (stillBound) {
         reportMutationError(error, 'ai.runtime.action.sendFailed', originThreadId)
       } else {
         void requestThreadSnapshotRefresh(queryClient, applicationEvents, originThreadId)
       }
-      if (isDefiniteAcceptanceFailure(error)) {
+      // 页面锁定在发出前中止的请求从未离开浏览器，直接清掉待决标记并把草稿还给用户。
+      if (isDefiniteAcceptanceFailure(error) || (identityAbort && error.unsent)) {
         clearBoundPendingMessage(originUserId, originThreadId, currentIdempotencyKey)
         if (stillBound) {
           const existingStored = loadBoundPendingMessage(originUserId, originThreadId)

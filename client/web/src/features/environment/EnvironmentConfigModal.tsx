@@ -58,7 +58,7 @@ function fieldMessage(t: Translate, field: string, lspServerNames: readonly stri
   if (field === 'daemonConfig.bashExecutable') return t('ai.environment.form.invalidBash')
   if (field === 'daemonConfig.proxyUrl') return t('ai.environment.form.invalidProxy')
   if (field.startsWith('daemonConfig.mcpServers')) {
-    if (/^daemonConfig\.mcpServers\.[^.]+\.url$/.test(field)) return t('ai.environment.mcp.invalidUrl')
+    if (/^daemonConfig\.mcpServers\..+\.url$/.test(field)) return t('ai.environment.mcp.invalidUrl')
     return t('ai.environment.mcp.invalidServers')
   }
   if (isAgentsPathsError(field)) return t('ai.environment.form.invalidAgentsPath')
@@ -311,6 +311,7 @@ export function EnvironmentConfigModal({
             )}
           </div>
           {configurationProblemNotices('local-agent')}
+          {errorField === 'daemonConfig.mcpServers' && <div data-environment-form-error tabIndex={-1}><FieldError role="alert">{message}</FieldError></div>}
           <EnvironmentServerFields section="mcp" drafts={servers} onChange={(drafts) => { setServers(drafts); setFailure(null) }} errorField={errorField} errorMessage={message}>
             {configurationProblemNotices('mcp')}
           </EnvironmentServerFields>

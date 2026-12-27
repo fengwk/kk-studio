@@ -134,6 +134,7 @@ class TsContractGeneratorTest {
     assertTrue(generated.contains("pricingScale: 18,"));
     assertTrue(generated.contains("pricingRules: 128,"));
     assertTrue(generated.contains("configUrlChars: 2048,"));
+    assertTrue(generated.contains("mcpServers: 128,"));
     assertTrue(generated.contains("body?: FixtureCreate"));
     assertContains(
         generated,

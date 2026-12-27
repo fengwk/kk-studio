@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type PropsWithChildren } from 'react'
-import { ApiError, request } from '@/shared/api/client'
+import { ApiError, PageAccountAbortError, request } from '@/shared/api/client'
 import { bindPageAccount, notifySessionExpired, pageIdentity, releasePageAccount, sessionExpiry } from '@/shared/api/session-expiry'
 import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/platform/app-events'
@@ -111,9 +111,11 @@ export function AccountProvider({
         window.location.reload()
         return
       }
+      if (pageIdentity?.accountId !== account.id) bindPageAccount(account.id)
       lastSignedInUserIdRef.current = account.id
       setSession({ kind: 'ready', user: account })
     } catch (error) {
+      if (error instanceof PageAccountAbortError) return
       if (!notAuthenticated(error)) throw error
       clearSession()
     }

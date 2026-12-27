@@ -11,9 +11,9 @@ import { interactionDraftStore } from '@/features/thread/runtime/interactions/in
 import { loadBoundPendingMessage, saveBoundPendingMessage, clearBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
 import { daemonConnections } from '@/platform/mux/daemon-connections'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
-import { ApiError, request } from '@/shared/api/client'
+import { ApiError, executeFetch, PageAccountAbortError, request } from '@/shared/api/client'
 import type { StudioAccountDTO, StudioUserDTO } from '@/shared/api/generated/contracts'
-import { sessionExpiry } from '@/shared/api/session-expiry'
+import { pageIdentity, releasePageAccount, sessionExpiry } from '@/shared/api/session-expiry'
 import { chooseSelectOption } from '@/test-support/chooseSelectOption'
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
@@ -143,6 +143,53 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     mockedRequest.mockImplementationOnce(readAccount)
     await act(async () => { window.dispatchEvent(new Event('pageshow')) })
     expect(await screen.findByRole('dialog', { name: '登录已失效' })).toBeInTheDocument()
+  })
+
+  it('refresh while identity is locked rebinds page account so ready UI is not stuck aborting requests', async () => {
+    mockedRequest.mockResolvedValueOnce(ADMIN_ACCOUNT)
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    let refresh!: () => Promise<void>
+    function Probe() {
+      refresh = useAccount().refresh
+      return <span>content</span>
+    }
+    try {
+      renderWithQuery(<AccountProvider><Probe /></AccountProvider>)
+      expect(await screen.findByText('content')).toBeInTheDocument()
+      act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
+      expect(await screen.findByRole('dialog', { name: '登录已失效' })).toBeInTheDocument()
+      expect(pageIdentity?.accountId).toBeNull()
+
+      mockedRequest.mockResolvedValueOnce(ADMIN_ACCOUNT)
+      await act(async () => { await refresh() })
+      expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull()
+      expect(pageIdentity?.accountId).toBe(ADMIN_ACCOUNT.id)
+      await expect(executeFetch('/api/platform/models', { method: 'POST', body: {} })).resolves.toEqual({ ok: true })
+      expect(fetchMock.mock.calls.at(-1)?.[1]?.headers).toMatchObject({ 'X-Studio-Account': ADMIN_ACCOUNT.id })
+    } finally {
+      vi.unstubAllGlobals()
+      releasePageAccount()
+    }
+  })
+
+  it('refresh ignores an identity-generation abort instead of rejecting to the caller', async () => {
+    mockedRequest.mockResolvedValueOnce(ADMIN_ACCOUNT)
+    let refresh!: () => Promise<void>
+    function Probe() {
+      refresh = useAccount().refresh
+      return <span>content</span>
+    }
+    try {
+      renderWithQuery(<AccountProvider><Probe /></AccountProvider>)
+      expect(await screen.findByText('content')).toBeInTheDocument()
+      mockedRequest.mockRejectedValueOnce(new PageAccountAbortError('Page account changed', false))
+      await act(async () => { await expect(refresh()).resolves.toBeUndefined() })
+      expect(screen.getByText('content')).toBeInTheDocument()
+      expect(pageIdentity?.accountId).toBe(ADMIN_ACCOUNT.id)
+    } finally {
+      releasePageAccount()
+    }
   })
 
   it('AccountProvider reloads the page when Account A signs out and Account B signs in on the same tab', async () => {

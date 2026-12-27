@@ -11,6 +11,7 @@ import { StringTagInput } from '@/shared/ui/controls/StringTagInput'
 import { lspDraft, mcpDraft, type Credential, type EnvironmentVariable, type ServerDrafts } from './environment-server-drafts'
 import { EnvironmentTextField } from './EnvironmentTextField'
 import { isLspExtension } from './environment-config-codec'
+import { inputLimits } from '@/shared/api/generated/contracts'
 
 type Server = ServerDrafts[keyof ServerDrafts][number]
 
@@ -35,7 +36,13 @@ export function EnvironmentServerFields({ section, drafts, onChange, errorField,
       label={`${label} ${server.name.trim() || index + 1}`}
       update={(patch) => replace(servers.map((item) => item === server ? { ...item, ...patch } : item))}
       remove={() => replace(servers.filter((item) => item !== server))} />)}
-    <Button variant="secondary" onClick={() => replace([...servers, create((servers.at(-1)?.uid ?? -1) + 1)])}>
+    {!isLsp && servers.length >= inputLimits.mcpServers
+      ? <p className="inline-hint">{t('ai.environment.mcp.serverLimit', { max: inputLimits.mcpServers })}</p>
+      : null}
+    <Button
+      variant="secondary"
+      disabled={!isLsp && servers.length >= inputLimits.mcpServers}
+      onClick={() => replace([...servers, create((servers.at(-1)?.uid ?? -1) + 1)])}>
       {t(isLsp ? 'ai.environment.lsp.add' : 'ai.environment.mcp.add')}
     </Button>
   </div>

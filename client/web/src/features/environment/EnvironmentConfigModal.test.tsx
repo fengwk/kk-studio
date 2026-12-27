@@ -284,6 +284,24 @@ describe('EnvironmentConfigModal', () => {
     await waitFor(() => expect(close).toHaveBeenCalled())
   })
 
+  it('maps URL validation to invalidUrl for dotted MCP server ids', async () => {
+    const user = userEvent.setup()
+    open({
+      ...card,
+      daemonConfig: {
+        ...card.daemonConfig,
+        mcpServers: { 'my.server': mcpServer({ type: 'http', url: 'https://mcp.example.com/mcp' }) },
+      },
+    })
+    const group = within(screen.getByRole('group', { name: 'MCP 服务器 my.server' }))
+    await user.clear(group.getByRole('textbox', { name: 'URL' }))
+    await user.type(group.getByRole('textbox', { name: 'URL' }), 'https://mcp.example.com/mcp?bad=1')
+    await user.click(saveButton())
+
+    await waitFor(() => expect(group.getByText('请输入不超过 2048 字符的有效 HTTP(S) URL，且不含凭据、查询参数或片段。')).toBeInTheDocument())
+    expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
+  })
+
   it('shows MCP secret keys and status without copying status into editable or saved configuration', async () => {
     const user = userEvent.setup()
     const publicServers = {

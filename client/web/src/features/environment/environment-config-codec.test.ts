@@ -191,6 +191,24 @@ describe('validateDaemonConfig', () => {
     const emojiUrl = `https://a.example/${'😀'.repeat((2048 - 'https://a.example/'.length) / 2)}`
     expect(emojiUrl.length).toBe(2048)
     expect(validateDaemonConfig(httpServer(emojiUrl)).mcpServers?.search?.url).toBe(emojiUrl)
+
+    // Proxy limit checks normalized http://host:port; MCP URL limit checks raw value (matching Java codec).
+    const proxyRawWithSlash = `${proxyAtLimit}/`
+    expect(proxyRawWithSlash.length).toBe(2049)
+    expect(validateDaemonConfig({ ...config(), proxyUrl: proxyRawWithSlash }).proxyUrl).toBe(proxyAtLimit)
+    const mcpWithSlashAtRawLimit = `${mcpUrlAtLimit.slice(0, 2047)}/`
+    expect(mcpWithSlashAtRawLimit.length).toBe(2048)
+    expect(validateDaemonConfig(httpServer(mcpWithSlashAtRawLimit)).mcpServers?.search?.url).toBe(mcpWithSlashAtRawLimit)
+  })
+
+  it('matches Java 128 MCP server limit even outside the UI add button', () => {
+    const many = Object.fromEntries(Array.from({ length: 128 }, (_, i) => [
+      `s${i}`, mcpServer({ type: 'http', url: 'https://mcp.example.com/mcp' }),
+    ]))
+    expect(Object.keys(validateDaemonConfig({ ...config(), mcpServers: many }).mcpServers ?? {})).toHaveLength(128)
+    expect(() => validateDaemonConfig({
+      ...config(), mcpServers: { ...many, overflow: mcpServer({ type: 'http', url: 'https://mcp.example.com/mcp' }) },
+    })).toThrow('daemonConfig.mcpServers')
   })
 
   it('rejects invalid top-level values without echoing them', () => {

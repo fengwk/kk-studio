@@ -15,6 +15,17 @@ interface FetchRequestConfig extends RequestOptions {
   readResponse?: (response: Response) => Promise<unknown>
 }
 
+/** 页面账号绑定代次变化或锁定时中止请求；unsent 表示请求尚未发出浏览器。 */
+export class PageAccountAbortError extends Error {
+  readonly unsent: boolean
+
+  constructor(message: string, unsent: boolean) {
+    super(message)
+    this.name = 'AbortError'
+    this.unsent = unsent
+  }
+}
+
 export class ApiError extends Error {
   readonly status?: number
   readonly code?: string
@@ -208,7 +219,7 @@ export async function executeFetch<T = unknown>(
   const identity = pageIdentity
   const login = inputUrl === '/api/auth/login'
   if (identity?.accountId === null && !login && inputUrl !== '/api/auth/me') {
-    throw new DOMException('Page account locked', 'AbortError')
+    throw new PageAccountAbortError('Page account locked', true)
   }
   if (identity?.accountId && !login) headers['X-Studio-Account'] = identity.accountId
   if (config.idempotencyKey !== undefined) headers['Idempotency-Key'] = config.idempotencyKey
@@ -258,14 +269,14 @@ export async function executeFetch<T = unknown>(
       signal: controller.signal,
     })
     if (!response.ok) throw await problemError(response)
-    if (identity !== pageIdentity) throw new DOMException('Page account changed', 'AbortError')
+    if (identity !== pageIdentity) throw new PageAccountAbortError('Page account changed', false)
     const value = config.readResponse
       ? await config.readResponse(response) as T
       : await readSuccess<T>(response, config.responseType)
-    if (identity !== pageIdentity) throw new DOMException('Page account changed', 'AbortError')
+    if (identity !== pageIdentity) throw new PageAccountAbortError('Page account changed', false)
     return value
   } catch (error: unknown) {
-    if (identity !== pageIdentity) throw new DOMException('Page account changed', 'AbortError')
+    if (identity !== pageIdentity) throw new PageAccountAbortError('Page account changed', false)
     if (error instanceof ApiError && error.status === 401 && error.reason === 'NOT_AUTHENTICATED') notifySessionExpired()
     if (isTimedOut) {
       throw new ApiError('Request timeout', undefined, 'timeout')

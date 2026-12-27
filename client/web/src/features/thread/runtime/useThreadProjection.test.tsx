@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
 import { harnessService } from '@/shared/api/harness-service'
+import { getLocale, setLocale, translate } from '@/shared/i18n'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import * as timeline from './thread-timeline/thread-timeline-builder'
@@ -263,6 +264,35 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
     }
     for (const build of builds) {
       expect(build.mock.calls.filter(([entries]) => entries === prefix.entries)).toHaveLength(1)
+    }
+  })
+
+  it('refreshes memoized timeline and event projections when locale changes', async () => {
+    const previousLocale = getLocale()
+    const initial = createLiveSnapshot()
+    initial.activeAssistantOutput = null
+    initial.entries = [{
+      ...initial.entries[0]!,
+      entryId: ENTRY_ID,
+      entryType: 'ASSISTANT_ERROR',
+      payload: { error: { code: 'CANCELLED' } },
+    }]
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(initial)
+    try {
+      setLocale('en-US')
+      const { result } = renderHook(() => useThreadProjection(LIVE_THREAD_ID), { wrapper })
+      await waitFor(() => expect(result.current.snapshotQuery.isSuccess).toBe(true))
+      await waitFor(() => expect(result.current.timeline.messages.some((message) => 'title' in message && message.title === 'Stopped')).toBe(true))
+      const enLabel = translate('ai.runtime.event.detail.errorMessage')
+      expect(result.current.events.some((event) => event.details.some((row) => row.label === enLabel))).toBe(true)
+
+      act(() => { setLocale('zh-CN') })
+      expect(result.current.timeline.messages.some((message) => 'title' in message && message.title === '已停止')).toBe(true)
+      const zhLabel = translate('ai.runtime.event.detail.errorMessage')
+      expect(zhLabel).not.toBe(enLabel)
+      expect(result.current.events.some((event) => event.details.some((row) => row.label === zhLabel))).toBe(true)
+    } finally {
+      setLocale(previousLocale)
     }
   })
 

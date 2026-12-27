@@ -209,6 +209,25 @@ describe('local model pricing draft', () => {
     expect(() => normalizePricingDraft(draft)).toThrow('计划调价最多支持 128 条。')
   })
 
+  it('bounds input-token ranges to signed Java Integer range like ModelPricingRuleDTO', () => {
+    const draft = emptyModelPricingDraft()
+    setPricedBase(draft)
+    draft.definition.inputTokenRanges = [{
+      draftKey: 'r1', minInputTokens: '', maxInputTokensExclusive: '2147483647',
+      rates: { input: '1' }, cacheWriteTtlMode: 'inherit', cacheWriteByTtl: [],
+    }]
+    expect(normalizePricingDraft(draft)?.rules[0]).toMatchObject({ maxInputTokensExclusive: 2147483647 })
+
+    for (const bounds of [
+      { minInputTokens: '2147483648', maxInputTokensExclusive: '' },
+      { minInputTokens: '0', maxInputTokensExclusive: '2147483648' },
+      { minInputTokens: '', maxInputTokensExclusive: '3000000000' },
+    ]) {
+      draft.definition.inputTokenRanges = [{ ...draft.definition.inputTokenRanges[0]!, ...bounds }]
+      expect(() => normalizePricingDraft(draft)).toThrow()
+    }
+  })
+
   it('requires at least one TTL row for custom range prices and omits inherited rows', () => {
     const draft = emptyModelPricingDraft()
     setPricedBase(draft)

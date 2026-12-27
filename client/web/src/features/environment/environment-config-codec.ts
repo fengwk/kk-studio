@@ -296,6 +296,7 @@ function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
   if (value == null) return null
   const path = 'daemonConfig.mcpServers'
   if (!isRecord(value)) fail(path)
+  if (Object.keys(value).length > inputLimits.mcpServers) fail(path)
   const servers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   for (const [id, node] of Object.entries(value)) {
     const serverPath = `${path}.${encodeURIComponent(id)}`

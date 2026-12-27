@@ -45,7 +45,8 @@ function useTestController(
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { agentService } from '@/shared/api/agent-service'
-import { ApiError } from '@/shared/api/client'
+import { ApiError, executeFetch } from '@/shared/api/client'
+import { bindPageAccount, releasePageAccount } from '@/shared/api/session-expiry'
 import { harnessService } from '@/shared/api/harness-service'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import type {
@@ -676,6 +677,122 @@ describe('useAgentThreadController', () => {
     const secondBatch = vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[1]
     // 身份匹配：完全复用上一次提交的 batch 对象（逐字节相同）。
     expect(secondBatch).toBe(firstBatch)
+  })
+
+  it('an unsent local account-lock abort restores draft without action error or unknown-outcome retry marker', async () => {
+    const thread = threadFixture()
+    const base = branchDraftFromThread(thread)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    bindPageAccount(null)
+    try {
+      vi.mocked(harnessService.sendThreadTurn).mockImplementation(() =>
+        executeFetch('/api/threads/test/turns', { method: 'POST', body: {} }))
+      const { result } = renderHook(
+        () => useTestController(THREAD_ID, [], buildBatchFor(thread, base, base)),
+        { wrapper },
+      )
+      await waitFor(() => expect(result.current.disabled).toBe(false))
+      act(() => result.current.setDraft([createTextPart('never sent')]))
+      await act(async () => { await result.current.submitMessage() })
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(result.current.actionError).toBeNull()
+      expect(result.current.pendingMessage).toBeNull()
+      expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+      expect(draftText(result.current.draft)).toBe('never sent')
+    } finally {
+      vi.unstubAllGlobals()
+      releasePageAccount()
+    }
+  })
+
+  it('an in-flight identity-change abort keeps idempotent retry recovery without raw abort error text', async () => {
+    const thread = threadFixture()
+    const base = branchDraftFromThread(thread)
+    let releaseFetch!: (value: Response) => void
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { releaseFetch = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    bindPageAccount(TEST_USER_ID)
+    try {
+      vi.mocked(harnessService.sendThreadTurn).mockImplementation(() =>
+        executeFetch('/api/threads/test/turns', { method: 'POST', body: {} }))
+      const { result } = renderHook(
+        () => useTestController(THREAD_ID, [], buildBatchFor(thread, base, base)),
+        { wrapper },
+      )
+      await waitFor(() => expect(result.current.disabled).toBe(false))
+      act(() => result.current.setDraft([createTextPart('in flight')]))
+      let submit!: Promise<void>
+      act(() => { submit = result.current.submitMessage() })
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+      act(() => { bindPageAccount(null) })
+      await act(async () => {
+        releaseFetch(Response.json({ ok: true }))
+        await submit
+      })
+
+      expect(result.current.actionError).toBeNull()
+      expect(result.current.pendingMessage?.unknownOutcome).toBe(true)
+      expect(draftText(result.current.draft)).toBe('in flight')
+    } finally {
+      vi.unstubAllGlobals()
+      releasePageAccount()
+    }
+  })
+
+  it('restores an owned empty editor draft in memory when IndexedDB restore fails', async () => {
+    const thread = threadFixture()
+    const base = branchDraftFromThread(thread)
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('unknown outcome'))
+    restoreThreadDraftPartsMock.mockRejectedValueOnce(new Error('IndexedDB transaction failed'))
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(thread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    act(() => result.current.setDraft([createTextPart('do not lose me')]))
+    await act(async () => { await result.current.submitMessage() })
+
+    expect(draftText(result.current.draft)).toBe('do not lose me')
+    expect(result.current.actionError).not.toBe(t('ai.runtime.action.draftRestoreFailed'))
+  })
+
+  it('accepting a retry in one panel also clears a sibling panel draft still owned by that submission', async () => {
+    const thread = threadFixture()
+    const base = branchDraftFromThread(thread)
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('unknown outcome'))
+    const first = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(thread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(first.result.current.disabled).toBe(false))
+    const parts = [createTextPart('shared recovered draft')]
+    act(() => first.result.current.setDraft(parts))
+    await act(async () => { await first.result.current.submitMessage() })
+    expect(draftText(first.result.current.draft)).toBe('shared recovered draft')
+
+    const sibling = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(thread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(sibling.result.current.draft).toEqual(parts))
+    expect(sibling.result.current.pendingMessage?.idempotencyKey).toBe(first.result.current.pendingMessage?.idempotencyKey)
+
+    // Sibling abandons only its pending retry banner; the unsubmitted draft text stays in its editor.
+    act(() => sibling.result.current.abandonPendingMessage())
+    expect(sibling.result.current.pendingMessage).toBeNull()
+    expect(sibling.result.current.draft).toEqual(parts)
+
+    vi.mocked(harnessService.sendThreadTurn).mockResolvedValueOnce(acceptedResponse(thread))
+    await act(async () => { await first.result.current.retryPendingMessage() })
+
+    expect(first.result.current.draft).toEqual([])
+    expect(sibling.result.current.draft).toEqual([])
+    sibling.unmount()
+    first.unmount()
   })
 
   it('replays the exact batch when the draft changes after an unknown outcome', async () => {

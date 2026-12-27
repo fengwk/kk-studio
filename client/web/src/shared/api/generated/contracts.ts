@@ -11,6 +11,7 @@ export const inputLimits = {
   pricingScale: 18,
   pricingRules: 128,
   configUrlChars: 2048,
+  mcpServers: 128,
 } as const
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO */

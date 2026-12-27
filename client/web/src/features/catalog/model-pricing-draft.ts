@@ -250,6 +250,13 @@ interface RangeBounds {
   maxInputTokensExclusive: number | undefined
 }
 
+// ModelPricingRuleDTO 的边界是 Java Integer，不是 Long/JS safe integer。
+const MAX_TOKEN_BOUND = 2147483647
+
+function isValidTokenBound(value: number): boolean {
+  return Number.isSafeInteger(value) && value <= MAX_TOKEN_BOUND
+}
+
 /**
  * Input-token bounds follow ModelPricingValidator, and issues are returned rather than thrown so that
  * live row feedback and saving read one parser instead of keeping two drifting copies of the rules.
@@ -263,8 +270,8 @@ function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds } | { i
   }
   const minInputTokens = min ? Number(min) : undefined
   const maxInputTokensExclusive = max ? Number(max) : undefined
-  if ((minInputTokens !== undefined && !Number.isSafeInteger(minInputTokens))
-    || (maxInputTokensExclusive !== undefined && !Number.isSafeInteger(maxInputTokensExclusive))
+  if ((minInputTokens !== undefined && !isValidTokenBound(minInputTokens))
+    || (maxInputTokensExclusive !== undefined && !isValidTokenBound(maxInputTokensExclusive))
     || (maxInputTokensExclusive !== undefined && (minInputTokens ?? 0) >= maxInputTokensExclusive)) {
     return { issue: 'invalidBounds' }
   }
@@ -315,16 +322,16 @@ export function findPricingConflicts(definition: PricingDefinitionDraft): Pricin
     const aMaxText = a.maxInputTokensExclusive.trim()
     const aMin = aMinText ? Number(aMinText) : 0
     const aMax = aMaxText ? Number(aMaxText) : Number.POSITIVE_INFINITY
-    if ((!aMinText && !aMaxText) || !Number.isSafeInteger(aMin) || aMin < 0
-      || (aMaxText && (!Number.isSafeInteger(aMax) || aMin >= aMax))) continue
+    if ((!aMinText && !aMaxText) || !isValidTokenBound(aMin) || aMin < 0
+      || (aMaxText && (!isValidTokenBound(aMax) || aMin >= aMax))) continue
     for (let right = left + 1; right < definition.inputTokenRanges.length; right++) {
       const b = definition.inputTokenRanges[right]!
       const bMinText = b.minInputTokens.trim()
       const bMaxText = b.maxInputTokensExclusive.trim()
       const bMin = bMinText ? Number(bMinText) : 0
       const bMax = bMaxText ? Number(bMaxText) : Number.POSITIVE_INFINITY
-      if ((!bMinText && !bMaxText) || !Number.isSafeInteger(bMin) || bMin < 0
-        || (bMaxText && (!Number.isSafeInteger(bMax) || bMin >= bMax))) continue
+      if ((!bMinText && !bMaxText) || !isValidTokenBound(bMin) || bMin < 0
+        || (bMaxText && (!isValidTokenBound(bMax) || bMin >= bMax))) continue
       if (overlap(aMin, aMax, bMin, bMax)) {
         conflicts.push({ group: 'inputTokenRanges', keys: [a.draftKey, b.draftKey] })
       }

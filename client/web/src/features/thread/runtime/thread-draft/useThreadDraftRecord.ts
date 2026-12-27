@@ -183,18 +183,20 @@ export function useThreadDraftRecord({
     originEpoch: number,
     pending: BoundPendingMessage,
   ): Promise<void> {
+    let storeFailed = false
     try {
-      const restored = await restoreThreadDraftParts(originUserId, originThreadId, pending.localDraft, pending.idempotencyKey)
-      // await 之后重新校验身份：原 Thread 的失败消息绝不回填进新 Thread 的编辑区。
-      if (restored && isStillBound(originThreadId, originEpoch) && ownsSubmission(pending.idempotencyKey) && !hasMessageContent(draftRef.current)) {
-        draftRef.current = pending.localDraft
-        setDraftState(pending.localDraft)
-      }
+      await restoreThreadDraftParts(originUserId, originThreadId, pending.localDraft, pending.idempotencyKey)
     } catch {
-      if (isStillBound(originThreadId, originEpoch)) {
-        // 未消费的输入没能回到编辑区：明确告知用户，而不是当作已恢复。
-        setActionError(t('ai.runtime.action.draftRestoreFailed'))
-      }
+      storeFailed = true
+    }
+    // await 之后重新校验身份：原 Thread 的失败消息绝不回填进新 Thread 的编辑区。
+    // 只要本面板草稿仍归属本次提交且编辑区为空，IndexedDB 失败也不得让用户输入从界面丢失。
+    if (isStillBound(originThreadId, originEpoch) && ownsSubmission(pending.idempotencyKey) && !hasMessageContent(draftRef.current)) {
+      draftRef.current = pending.localDraft
+      setDraftState(pending.localDraft)
+    } else if (storeFailed && isStillBound(originThreadId, originEpoch)) {
+      // 未消费的输入没能回到编辑区或持久记录：明确告知用户，而不是当作已恢复。
+      setActionError(t('ai.runtime.action.draftRestoreFailed'))
     }
   }
 

@@ -473,6 +473,7 @@ export const environmentCatalog = {
   'ai.environment.mcp.includeToolsHelp': { 'en-US': 'Leave empty to allow all tools.', 'zh-CN': '留空表示全部工具。' },
   'ai.environment.mcp.excludeTools': { 'en-US': 'Blocked tools', 'zh-CN': '禁用工具' },
   'ai.environment.mcp.add': { 'en-US': 'Add MCP server', 'zh-CN': '添加 MCP 服务器' },
+  'ai.environment.mcp.serverLimit': { 'en-US': 'Up to {{max}} MCP servers are supported.', 'zh-CN': '最多支持 {{max}} 个 MCP 服务器。' },
   'ai.environment.mcp.invalidServers': { 'en-US': 'Check the highlighted MCP server fields.', 'zh-CN': '请检查标记的 MCP 服务器字段。' },
   'ai.environment.mcp.invalidUrl': { 'en-US': 'Enter a valid HTTP(S) URL up to 2048 characters without credentials, query or fragment.', 'zh-CN': '请输入不超过 2048 字符的有效 HTTP(S) URL，且不含凭据、查询参数或片段。' },
   'ai.environment.mcp.invalidSecrets': { 'en-US': 'Enter a unique name and a value for each credential.', 'zh-CN': '请为每个凭据填写名称和值，且名称不能重复。' },
