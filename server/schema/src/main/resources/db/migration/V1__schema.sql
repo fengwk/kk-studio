@@ -817,7 +817,11 @@ create table durable_work (
 );
 
 create index idx_durable_work_available
-    on durable_work (available_at, target_kind, target_id);
+    on durable_work (target_kind, available_at, target_id)
+    where required_environment_id is null;
+create index idx_durable_work_environment_available
+    on durable_work (required_environment_id, target_kind, available_at, target_id)
+    where required_environment_id is not null;
 create index idx_durable_work_lease_until
     on durable_work (lease_until, target_kind, target_id)
     where lease_until is not null;
@@ -832,7 +836,8 @@ comment on column durable_work.lease_until is '当前 lease 到期时间（毫�
 comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领';
 comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on index idx_durable_work_available is 'claim 按 (available_at, target_kind, target_id) 选取候选';
+comment on index idx_durable_work_available is '无环境任务按类型和 (available_at, target_id) 选取认领候选';
+comment on index idx_durable_work_environment_available is '按环境、类型和 (available_at, target_id) 选取认领候选，兼查环境是否关联任务';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (

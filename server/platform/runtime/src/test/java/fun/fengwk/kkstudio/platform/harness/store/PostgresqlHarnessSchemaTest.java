@@ -630,7 +630,13 @@ class PostgresqlHarnessSchemaTest {
     String parentPending = indexDefinition("idx_harness_thread_join_parent_pending");
     // 索引必须保持既定形状；Work 的 claim 与过期扫描索引覆盖全部 target type。
     assertTrue(modelResult.contains("WHERE (result_entry_id IS NOT NULL)"));
-    assertTrue(workAvailable.contains("(available_at, target_kind, target_id)"));
+    assertTrue(workAvailable.contains("(target_kind, available_at, target_id)"));
+    assertTrue(workAvailable.contains("WHERE (required_environment_id IS NULL)"));
+    String workEnvironment = indexDefinition("idx_durable_work_environment_available");
+    assertTrue(
+        workEnvironment.contains(
+            "(required_environment_id, target_kind, available_at, target_id)"));
+    assertTrue(workEnvironment.contains("WHERE (required_environment_id IS NOT NULL)"));
     assertTrue(workLease.contains("(lease_until, target_kind, target_id)"));
     assertTrue(workLease.contains("WHERE (lease_until IS NOT NULL)"));
     assertTrue(threadParent.contains("(parent_thread_id)"));

@@ -464,6 +464,57 @@ class DurableWorkStoreIntegrationTest {
     }
   }
 
+  @Test
+  void claimSkipsLockedPrefixAndLocksOnlyTheGlobalWinner() {
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    ServiceableEnvironments routes = () -> new UUID[] {second, first};
+    UUID blocked = new UUID(0, 1);
+    UUID blockedAgain = new UUID(0, 2);
+    UUID winner = new UUID(0, 3);
+    UUID unbound = new UUID(0, 4);
+    UUID other = new UUID(0, 5);
+    jobs.request(blocked, first);
+    jobs.request(blockedAgain, first);
+    jobs.request(winner, first);
+    jobs.request(unbound);
+    jobs.request(other, second);
+    jdbc.sql("update durable_work set available_at = statement_timestamp()").update();
+
+    DriverManagerDataSource competitor =
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    JdbcClient probe = JdbcClient.create(competitor);
+    new TransactionTemplate(new DataSourceTransactionManager(competitor))
+        .executeWithoutResult(
+            ignored -> {
+              probe
+                  .sql("select target_id from durable_work order by target_id limit 2 for update")
+                  .query(UUID.class)
+                  .list();
+              new TransactionTemplate(transactions)
+                  .executeWithoutResult(
+                      status -> {
+                        assertEquals(
+                            winner,
+                            jobs.claimNext(UUID.randomUUID(), LEASE, routes)
+                                .orElseThrow()
+                                .targetId());
+                        assertEquals(
+                            List.of(unbound, other),
+                            probe
+                                .sql(
+                                    "select target_id from durable_work where target_id >= ? order by target_id for update skip locked")
+                                .param(winner)
+                                .query(UUID.class)
+                                .list());
+                      });
+            });
+    assertEquals(unbound, jobs.claimNext(UUID.randomUUID(), LEASE).orElseThrow().targetId());
+    assertEquals(
+        blocked, jobs.claimNext(UUID.randomUUID(), LEASE, routes).orElseThrow().targetId());
+  }
+
   /** 环境亲和性仅按事务内回调返回的可服务集合过滤，不读取平台表。 */
   @Test
   void claimUsesServiceableEnvironmentsInTransaction() {

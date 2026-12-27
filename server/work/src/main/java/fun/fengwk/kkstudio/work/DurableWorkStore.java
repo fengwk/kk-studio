@@ -84,29 +84,47 @@ public final class DurableWorkStore {
   /**
    * claim 候选：目标类型、到期、无有效租约；环境亲和性通过平台在同一事务内提供的集合过滤。
    *
-   * <p>{@code FOR UPDATE SKIP LOCKED} 与行锁、应用层 lease token 围栏分属不同层次，互不替代。{@code cast(? as uuid[])}
-   * 空集合使带环境亲和性的行不可见。
+   * <p>无环境及各可服务环境分别按索引取首条，只对全局最早者尝试加锁。遇锁或行已变化时，在同一语句快照内从该排序键之后继续，避免锁住其他队首或遗漏同一路由后续行。
    */
   private static final String CLAIM_NEXT =
       """
-      with candidate as (
-          select target_id, available_at, wake_version, lease_token, lease_until,
-                 required_environment_id, date_trunc('milliseconds', statement_timestamp()) as database_now
+      with recursive due as not materialized (
+          select target_kind, target_id, available_at, required_environment_id
           from durable_work
-          where target_kind = ?
-            and available_at <= statement_timestamp()
+          where target_kind = ? and available_at <= statement_timestamp()
             and (lease_until is null or lease_until <= statement_timestamp())
-            and (
-                required_environment_id is null
-                or required_environment_id = any(cast(? as uuid[]))
-            )
-          order by available_at, target_id
-          for update skip locked
-          limit 1
+      ), attempts(last_due, last_id, locked) as (
+          select '-infinity'::timestamptz, '00000000-0000-0000-0000-000000000000'::uuid, null::durable_work
+          union all
+          select head.available_at, head.target_id, taken.work
+          from attempts a
+          cross join lateral (
+              (select * from due
+               where required_environment_id is null
+                 and (available_at, target_id) > (a.last_due, a.last_id)
+               order by available_at, target_id limit 1)
+              union all
+              select routed.* from unnest(cast(? as uuid[])) env(id)
+              cross join lateral (
+                  select * from due
+                  where required_environment_id = env.id
+                    and (available_at, target_id) > (a.last_due, a.last_id)
+                  order by available_at, target_id limit 1
+              ) routed
+              order by available_at, target_id limit 1
+          ) head
+          left join lateral (
+              select w as work from durable_work w
+              where w.target_kind = head.target_kind and w.target_id = head.target_id
+                and w.available_at = head.available_at
+                and w.required_environment_id is not distinct from head.required_environment_id
+                and (w.lease_until is null or w.lease_until <= statement_timestamp())
+              for update skip locked
+          ) taken on true
+          where (a.locked).target_id is null
       )
-      select target_id, available_at, wake_version, lease_token, lease_until,
-             required_environment_id, database_now
-      from candidate
+      select (locked).*, date_trunc('milliseconds', statement_timestamp()) as database_now
+      from attempts where (locked).target_id is not null
       """;
 
   private final String targetType;
