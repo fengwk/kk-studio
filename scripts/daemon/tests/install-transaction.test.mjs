@@ -297,6 +297,58 @@ exec "${realMv}" "$@"
       assert.equal(terminal.errorCode, 'interrupted-before-publication')
     }))
 
+  function seedRolledBackTransaction(fixture, operationId) {
+    const work = path.join(fixture.envRoot, '.work')
+    mkdirSync(work, { recursive: true, mode: 0o700 })
+    writeFileSync(path.join(work, 'managed-transaction'),
+      `1|rolled-back|1.2.0|1.1.1|${process.pid}|test-boot|${operationId}|${Date.now()}\n`, { mode: 0o600 })
+    writeFileSync(path.join(work, 'managed-transaction-result'),
+      `failed rollback online=pending target=1.2.0 previous=1.1.1 operationId=${operationId}\n`, { mode: 0o600 })
+    const liveMarker = path.join(work, 'managed-live')
+    const seedMarker = () => writeFileSync(liveMarker,
+      `1.1.1 ${process.pid} fixture-generation-1 ${Math.floor(Date.now() / 1000)}\n`, { mode: 0o600 })
+    return { seedMarker }
+  }
+
+  it('continues a new update after an online rolled-back recovery without leaking the old identity', () =>
+    withUpgrade(({ fixture, update }) => {
+      const oldOperationId = '66666666-6666-4666-8666-666666666666'
+      const newOperationId = '77777777-7777-4777-8777-777777777777'
+      const { seedMarker } = seedRolledBackTransaction(fixture, oldOperationId)
+      seedMarker()
+      const result = update({ KK_STUDIO_UPDATE_OPERATION_ID: newOperationId })
+      assert.equal(result.status, 0, result.stderr)
+      const record = JSON.parse(readFileSync(path.join(fixture.envRoot, 'last-operation.json'), 'utf8'))
+      assert.equal(record.operationId, newOperationId)
+      assert.equal(record.type, 'update')
+      assert.equal(record.targetVersion, '1.2.0')
+      assert.equal(record.phase, 'done')
+      assert.equal(record.result, 'succeeded')
+      assert.equal(record.errorCode, null)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
+    }))
+
+  it('preserves the interrupted operation diagnostic when a rolled-back recovery stays offline', () =>
+    withUpgrade(({ fixture, update }) => {
+      const oldOperationId = '88888888-8888-4888-8888-888888888888'
+      const currentOperationId = '99999999-9999-4999-8999-999999999999'
+      seedRolledBackTransaction(fixture, oldOperationId)
+      const result = update({
+        FAKE_WITHHOLD_LIVE: '1',
+        KK_STUDIO_UPDATE_OPERATION_ID: currentOperationId,
+      })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /旧程序已恢复，但未确认重新连接 Studio/)
+      const record = JSON.parse(readFileSync(path.join(fixture.envRoot, 'last-operation.json'), 'utf8'))
+      assert.equal(record.operationId, oldOperationId)
+      assert.equal(record.type, 'update')
+      assert.equal(record.targetVersion, '1.2.0')
+      assert.equal(record.phase, 'rollback-offline')
+      assert.equal(record.result, 'failed')
+      assert.equal(record.errorCode, 'rollback-offline')
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+    }))
+
   it('ignores stale or wrong-process markers', () =>
     withUpgrade(({ fixture, update }) => {
       const result = update({ FAKE_SERVICE_PID: '1' })

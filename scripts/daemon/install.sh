@@ -27,8 +27,6 @@ CARD_DELETED=false
 VERSION=
 STUDIO=
 CARD_BOUND=false
-VERSION_JSON=null
-SEEN_OPTIONS=
 HOST_OS=
 INSTALL_ROOT=
 ENVS_ROOT=
@@ -66,7 +64,6 @@ SERVICE_WAS_RUNNING=false
 SERVICE_RESUMED=false
 PROGRAM_PUBLISH_ATTEMPTED=false
 HELPER_PID=
-HELPER_FIFO=
 HELPER_FD_OPEN=false
 HELPER_READY=false
 TEMP_PATHS=()
@@ -212,30 +209,23 @@ new_operation_id() {
 # no configuration or token, no caller-supplied text. The record is atomically replaced and any
 # real I/O failure is reported to the caller; there is no silent success and no retry/backup.
 write_last_operation() {
-  local result=$1 code=$2 timestamp json temporary
+  local operation_id=$1 action=$2 version=$3 phase=$4 result=$5
+  local version_json=null code=null timestamp json temporary
+  if [ -n "$version" ]; then version_json="\"$version\""; fi
+  if [ "$result" = failed ]; then code="\"$phase\""; fi
   if [ ! -d "$ENV_ROOT" ]; then
     echo "无法写入本机诊断记录：受管目录不存在。" >&2
     return 1
   fi
   timestamp=$(( $(date +%s) * 1000 ))
   json=$(printf '{"operationId":"%s","type":"%s","targetVersion":%s,"phase":"%s","result":"%s","time":%s,"errorCode":%s}' \
-    "$OPERATION_ID" "$ACTION" "$VERSION_JSON" "$PHASE_CODE" "$result" "$timestamp" "$code")
+    "$operation_id" "$action" "$version_json" "$phase" "$result" "$timestamp" "$code")
   if (( ${#json} > 4096 )); then
     echo "无法写入本机诊断记录：记录超出上限。" >&2
     return 1
   fi
   temporary="$ENV_ROOT/.last-operation.json.tmp.$$"
-  if ! printf '%s\n' "$json" >"$temporary"; then
-    echo "无法写入本机诊断记录：$LAST_OPERATION" >&2
-    rm -f "$temporary"
-    return 1
-  fi
-  if ! chmod 0600 "$temporary"; then
-    echo "无法写入本机诊断记录：$LAST_OPERATION" >&2
-    rm -f "$temporary"
-    return 1
-  fi
-  if ! mv -f "$temporary" "$LAST_OPERATION"; then
+  if ! printf '%s\n' "$json" >"$temporary" || ! chmod 0600 "$temporary" || ! mv -f "$temporary" "$LAST_OPERATION"; then
     echo "无法写入本机诊断记录：$LAST_OPERATION" >&2
     rm -f "$temporary"
     return 1
@@ -243,25 +233,9 @@ write_last_operation() {
   return 0
 }
 write_transaction_last_operation() {
-  local operation_id=$1 target_version=$2 online=$3 saved_operation saved_version saved_version_json saved_phase saved_action terminal_phase result=0
-  saved_operation=$OPERATION_ID
-  saved_version=$VERSION
-  saved_version_json=$VERSION_JSON
-  saved_phase=$PHASE_CODE
-  saved_action=$ACTION
-  OPERATION_ID=$operation_id
-  VERSION=$target_version
-  VERSION_JSON=$(printf '\"%s\"' "$target_version")
-  if [ "$online" = true ]; then terminal_phase=rollback-online; else terminal_phase=rollback-offline; fi
-  PHASE_CODE=$terminal_phase
-  ACTION=update
-  write_last_operation failed "\"$terminal_phase\"" || result=1
-  OPERATION_ID=$saved_operation
-  VERSION=$saved_version
-  VERSION_JSON=$saved_version_json
-  PHASE_CODE=$saved_phase
-  ACTION=$saved_action
-  return "$result"
+  local terminal_phase=rollback-offline
+  if [ "$3" = true ]; then terminal_phase=rollback-online; fi
+  write_last_operation "$1" update "$2" "$terminal_phase" failed
 }
 needs_program_restore() {
   [ ! -e "$INSTALLED_LIB" ] && [ ! -L "$INSTALLED_LIB" ] &&
@@ -277,31 +251,21 @@ restore_program() {
   fi
   return 1
 }
-# 受管暂存的删除失败必须被看见：成功结果只能在清理成功后写入。
-cleanup() {
-  local code=$? failure=$FAILURE_REASON path cleanup_failed=false operation_result= operation_error=null published=false
-  trap - EXIT
-  trap '' INT TERM
-  # A signal can arrive after rename but before the shell moves to the next command.
-  if [ "$PROGRAM_PUBLISH_ATTEMPTED" = true ] && [ ! -e "$WORK_DIR/lib" ] && [ -d "$INSTALLED_LIB" ]; then
-    published=true
-  fi
-  # A recorded failure must never be reported as success if an error path lost its status.
-  if [ "$code" -eq 0 ] && [ -n "$FAILURE_REASON" ]; then code=1; fi
-  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ]; then
+abort_upgrade() {
+  if [ -f "$WORK_DIR/managed-transaction" ]; then
     local txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started
     IFS='|' read -r txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started <"$WORK_DIR/managed-transaction" || txn_phase=invalid
     case "$txn_phase" in
       swap-started | candidate-pending | candidate-started | rolling-back)
         if rollback_update; then
-          failure="${failure:+$failure }已恢复旧程序（Studio 在线确认：$ROLLBACK_ONLINE）。"
+          FAILURE_REASON="${FAILURE_REASON:+$FAILURE_REASON }已恢复旧程序（Studio 在线确认：$ROLLBACK_ONLINE）。"
         else
           RECOVERY_REQUIRED=true
           if ! grep -Eq "^failed rollback online=(true|false) target=$txn_target previous=$txn_old operationId=$txn_operation_id$" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
             PRESERVE_OPERATION_RECORD=true
             PHASE_CODE=rollback
           fi
-          failure="${failure:+$failure }自动恢复未完成；已保留事务供下次启动继续恢复。"
+          FAILURE_REASON="${FAILURE_REASON:+$FAILURE_REASON }自动恢复未完成；已保留事务供下次启动继续恢复。"
         fi
         ;;
       prepared)
@@ -311,14 +275,17 @@ cleanup() {
         ;;
     esac
   fi
+}
+clean_staging() {
+  local code=$1 path cleanup_failed=false
   for path in ${TEMP_PATHS[@]+"${TEMP_PATHS[@]}"}; do
     if ! rm -f "$path"; then cleanup_failed=true; fi
   done
   if [ "$WORK_STARTED" = true ]; then
     if [ "$RECOVERY_REQUIRED" = false ] && needs_program_restore && ! restore_program; then
-      if [ "$code" -eq 0 ]; then code=1; fi
       PHASE_CODE=restore
-      failure="${failure:+$failure }无法恢复旧程序目录。"
+      FAILURE_REASON="${FAILURE_REASON:+$FAILURE_REASON }无法恢复旧程序目录。"
+      return 1
     fi
     if [ "$RECOVERY_REQUIRED" = false ]; then
       if { [ "$code" -eq 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-live" ]; } ||
@@ -334,25 +301,23 @@ cleanup() {
       fi
     fi
   fi
-  if [ "$HELPER_READY" = true ]; then
-    if [ "$code" -eq 0 ] && [ "$cleanup_failed" = true ]; then
-      code=1
+  if [ "$cleanup_failed" = true ]; then
+    if [ "$code" -eq 0 ]; then
       PHASE='清理受管暂存'
       PHASE_CODE=cleanup
-      failure='受管暂存未能完全清理。'
+      FAILURE_REASON='受管暂存未能完全清理。'
     fi
-    if [ "$code" -ne 0 ]; then
-      operation_result=failed
-      operation_error=$(printf '"%s"' "$PHASE_CODE")
-    else
-      operation_result=succeeded
-    fi
-    # 固定结果必须与清理结果一致：清理失败或记录写不进去都不能宣称成功。
-    # --delete-card-data 已成功移除整个卡片目录时，不再回写 last-operation.json。
-    if [ "$CARD_DELETED" != true ] && [ "$PRESERVE_OPERATION_RECORD" != true ] && ! write_last_operation "$operation_result" "$operation_error"; then
-      code=1
-    fi
+    return 1
   fi
+}
+record_operation() {
+  local result=succeeded
+  if [ "$CARD_DELETED" = true ] || [ "$PRESERVE_OPERATION_RECORD" = true ]; then return 0; fi
+  if [ "$1" -ne 0 ]; then result=failed; fi
+  write_last_operation "$OPERATION_ID" "$ACTION" "$VERSION" "$PHASE_CODE" "$result"
+}
+release_resources() {
+  local code=0
   if ! release_install_lock; then
     echo "安装操作锁未能正常释放；锁由进程退出释放。" >&2
     code=1
@@ -371,6 +336,10 @@ cleanup() {
     fi
     BOOTSTRAP_DIR=
   fi
+  return "$code"
+}
+report_outcome() {
+  local code=$1 published=$2 failure=$FAILURE_REASON
   if [ "$code" -eq 0 ] && [ -n "$SUCCESS_OUTPUT" ]; then
     printf '%s\n' "$SUCCESS_OUTPUT"
   fi
@@ -402,6 +371,24 @@ cleanup() {
     fi
     echo "下一步：修正上述问题后重新执行对应命令。" >&2
   fi
+}
+cleanup() {
+  local code=$? published=false
+  trap - EXIT
+  trap '' INT TERM
+  if [ "$code" -eq 0 ] && [ -n "$FAILURE_REASON" ]; then code=1; fi
+  if [ "$PROGRAM_PUBLISH_ATTEMPTED" = true ] && [ ! -e "$WORK_DIR/lib" ] && [ -d "$INSTALLED_LIB" ]; then
+    published=true
+  fi
+  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ]; then
+    abort_upgrade
+  fi
+  if ! clean_staging "$code" && [ "$code" -eq 0 ]; then code=1; fi
+  if [ "$HELPER_READY" = true ]; then
+    record_operation "$code" || code=1
+  fi
+  release_resources || code=1
+  report_outcome "$code" "$published"
   exit "$code"
 }
 trap cleanup EXIT
@@ -589,7 +576,7 @@ prepare_management_copy() {
 # 安装操作锁：helper 先取得内核 install.lock，再在 stdout 报一行 locked。脚本保持管道打开直到
 # 受管发布与启动验证结束；脚本异常退出时管道关闭，helper 随之释放内核锁。
 hold_install_lock() {
-  local label=$1 ready errors status attempt
+  local label=$1 ready errors status attempt HELPER_FIFO
   stage "$label" lock
   ready="$BOOTSTRAP_DIR/helper.ready"
   errors="$BOOTSTRAP_DIR/helper.err"
@@ -661,13 +648,24 @@ stop_service_and_wait() {
     *) fail "无法确认服务已释放运行锁，未替换或删除任何受管文件。" ;;
   esac
 }
+service_start() {
+  if [ "$HOST_OS" = Linux ]; then
+    systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1
+  else
+    launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1
+  fi
+}
+# macOS bootout 在服务未加载时返回非零，回滚路径忽略该状态；Linux stop 失败必须计入回滚状态。
+service_stop_for_rollback() {
+  if [ "$HOST_OS" = Linux ]; then
+    systemctl --user stop "$SERVICE_NAME" >/dev/null 2>&1
+  else
+    launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 || true
+  fi
+}
 resume_stopped_service() {
   [ "$SERVICE_WAS_RUNNING" = true ] || return 0
-  if [ "$HOST_OS" = Linux ]; then
-    if systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1; then SERVICE_RESUMED=true; fi
-  elif launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1; then
-    SERVICE_RESUMED=true
-  fi
+  if service_start; then SERVICE_RESUMED=true; fi
   if [ "$SERVICE_RESUMED" = false ]; then
     echo "原服务未能重新启动，请修正问题后重新运行安装命令。" >&2
   fi
@@ -1198,24 +1196,28 @@ write_transaction_result() {
   printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$result_target" "$OLD_VERSION" "$operation_id" >"$temporary" || return 1
   chmod 0600 "$temporary" && mv -f "$temporary" "$WORK_DIR/managed-transaction-result" && sync
 }
+recover_with_launcher() {
+  [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only
+}
+wait_old_version_online() {
+  local attempt marker
+  for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
+    marker=$(read_live_marker "$OLD_VERSION") || marker=
+    if [ -n "$marker" ]; then return 0; fi
+    if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
+  done
+  return 1
+}
 rollback_update() {
-  local status=0 recovery_status=0 wait_status=0 attempt marker old_output
+  local status=0 recovery_status=0 wait_status=0 old_output
   [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ] || return 1
-  if [ "$HOST_OS" = Linux ]; then
-    systemctl --user stop "$SERVICE_NAME" >/dev/null 2>&1 || status=1
-  else
-    launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 || true
-  fi
+  service_stop_for_rollback || status=1
   "$MGMT_DIR/kk-cli" install-lock wait "$ENV_ROOT" "$VERIFY_TIMEOUT_SECONDS" || wait_status=$?
   if [ "$wait_status" -ne 0 ]; then
     RECOVERY_REQUIRED=true
     return 1
   fi
-  if [ -x "$INSTALL_LAUNCHER" ]; then
-    bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only || recovery_status=1
-  else
-    recovery_status=1
-  fi
+  recover_with_launcher || recovery_status=1
   if [ -x "$INSTALLED_LIB/kk-cli" ]; then
     old_output=$("$INSTALLED_LIB/kk-cli" --version 2>/dev/null || true)
     [ "$old_output" = "kk-cli $OLD_VERSION" ] || recovery_status=1
@@ -1228,20 +1230,10 @@ rollback_update() {
     return 1
   fi
   UPDATE_ROLLED_BACK=true
+  ROLLBACK_ONLINE=false
   if [ "$SERVICE_WAS_RUNNING" = true ]; then
-    if [ "$HOST_OS" = Linux ]; then
-      systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1 || status=1
-    else
-      launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 || status=1
-    fi
-    for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
-      marker=$(read_live_marker "$OLD_VERSION") || marker=
-      if [ -n "$marker" ]; then
-        ROLLBACK_ONLINE=true
-        break
-      fi
-      if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
-    done
+    service_start || status=1
+    if wait_old_version_online; then ROLLBACK_ONLINE=true; fi
   fi
   if [ "$ROLLBACK_ONLINE" = true ]; then
     write_transaction_result true || status=1
@@ -1346,7 +1338,7 @@ start_and_verify() {
 }
 
 cmd_install_or_update_arguments() {
-  local option value LC_ALL=C studio_shape='^https?://[^/?#@[:space:][:cntrl:]]+/?$'
+  local option value SEEN_OPTIONS= LC_ALL=C studio_shape='^https?://[^/?#@[:space:][:cntrl:]]+/?$'
   while [ $# -gt 0 ]; do
     option=$1
     case "$option" in
@@ -1396,7 +1388,7 @@ cmd_uninstall_arguments() {
   [ -n "$ENV_ID" ] || fail "uninstall requires --env <UUID>"
 }
 recover_pending_transaction() {
-  local transaction="$WORK_DIR/managed-transaction" schema txn_phase txn_target owner boot txn_operation_id txn_started marker attempt txn_online=false
+  local transaction="$WORK_DIR/managed-transaction" schema txn_phase txn_target owner boot txn_operation_id txn_started marker attempt txn_online=false pending_result
   [ -e "$transaction" ] || [ -L "$transaction" ] || return 0
   [ -f "$transaction" ] && [ ! -L "$transaction" ] &&
     [ "$(wc -c <"$transaction")" -le 384 ] && [ "$(wc -l <"$transaction")" -eq 1 ] ||
@@ -1405,23 +1397,22 @@ recover_pending_transaction() {
     fail "无法读取受管升级事务；为保护当前程序，拒绝继续。"
   [ "$schema" = 1 ] && [[ $txn_target =~ $VERSION_PATTERN && $OLD_VERSION =~ $VERSION_PATTERN && $txn_operation_id =~ $UUID_PATTERN && $txn_started =~ ^[0-9]+$ ]] ||
     fail "受管升级事务字段无效；为保护当前程序，拒绝继续。"
+  pending_result="failed rollback online=pending target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id"
   case "$txn_phase" in
     prepared)
-      [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only ||
-        fail "无法记录未发布升级事务的中断结果。"
+      recover_with_launcher || fail "无法记录未发布升级事务的中断结果。"
       PRESERVE_OPERATION_RECORD=true
       PHASE_CODE=interrupted-before-publication
       fail "检测到此前升级在发布前中断；已保留暂存版本供后续处理。" ;;
     committed)
-      [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only ||
-        fail "无法完成已提交升级的暂存清理。"
+      recover_with_launcher || fail "无法完成已提交升级的暂存清理。"
       ;;
     rolled-back)
-      if grep -Fqx "failed rollback online=pending target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
+      if grep -Fqx "$pending_result" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
         for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
           marker=$(read_live_marker "$OLD_VERSION") || marker=
           if [ -n "$marker" ]; then txn_online=true; break; fi
-          if ! grep -Fqx "failed rollback online=pending target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
+          if ! grep -Fqx "$pending_result" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
             grep -Fqx "failed rollback online=true target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id" "$WORK_DIR/managed-transaction-result" 2>/dev/null && txn_online=true
             break
           fi
@@ -1430,9 +1421,6 @@ recover_pending_transaction() {
         write_transaction_result "$txn_online" "$txn_operation_id" "$txn_target" || fail "无法发布中断事务终态。"
         write_transaction_last_operation "$txn_operation_id" "$txn_target" "$txn_online" || fail "无法发布中断事务诊断。"
         if [ "$txn_online" != true ]; then
-          OPERATION_ID=$txn_operation_id
-          VERSION=$txn_target
-          VERSION_JSON=$(printf '\"%s\"' "$txn_target")
           PHASE_CODE=rollback-offline
           PRESERVE_OPERATION_RECORD=true
           fail "旧程序已恢复，但未确认重新连接 Studio；升级未继续。"
@@ -1444,20 +1432,12 @@ recover_pending_transaction() {
     swap-started | candidate-pending | candidate-started | rolling-back)
       stop_service_and_wait '恢复中断的升级事务'
       PHASE_CODE=rollback
-      [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only ||
-        fail "无法恢复中断的升级事务；原事务已保留。"
+      recover_with_launcher || fail "无法恢复中断的升级事务；原事务已保留。"
       UPDATE_ROLLED_BACK=true
+      ROLLBACK_ONLINE=false
       if [ "$SERVICE_WAS_RUNNING" = true ]; then
-        if [ "$HOST_OS" = Linux ]; then
-          systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1 || fail "旧程序已恢复，但服务启动失败。"
-        else
-          launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 || fail "旧程序已恢复，但服务启动失败。"
-        fi
-        for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
-          marker=$(read_live_marker "$OLD_VERSION") || marker=
-          if [ -n "$marker" ]; then txn_online=true; break; fi
-          if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
-        done
+        service_start || fail "旧程序已恢复，但服务启动失败。"
+        if wait_old_version_online; then txn_online=true; fi
       fi
       if [ "$txn_online" = true ]; then ROLLBACK_ONLINE=true; fi
       write_transaction_result "$txn_online" "$txn_operation_id" "$txn_target" || fail "旧程序已恢复，但无法发布事务终态记录。"
@@ -1607,6 +1587,12 @@ remove_card_data() {
   rm -rf "$ENV_ROOT" || fail "无法删除卡片目录：$ENV_ROOT"
   CARD_DELETED=true
 }
+refuse_unrestored_uninstall() {
+  if needs_program_restore; then
+    RECOVERY_REQUIRED=true
+    fail "找不到当前安装程序；请先恢复程序再卸载。"
+  fi
+}
 cmd_uninstall() {
   ACTION_LABEL=卸载
   stage '1/3 检查环境与输入' input
@@ -1619,10 +1605,7 @@ cmd_uninstall() {
   if [ -e "$SERVICE_PATH" ] || { [ "$HOST_OS" = Darwin ] && launchd_loaded; }; then
     has_service=true
   fi
-  if needs_program_restore; then
-    RECOVERY_REQUIRED=true
-    fail "找不到当前安装程序；请先恢复程序再卸载。"
-  fi
+  refuse_unrestored_uninstall
   # 只有配置/数据而没有服务定义或程序时无事可做；服务已被移除但 lib 仍残留时仍要完成清理。
   if [ "$has_service" = false ] && [ ! -d "$INSTALLED_LIB" ]; then
     if [ "$DELETE_CARD_DATA" = true ]; then
@@ -1642,10 +1625,7 @@ cmd_uninstall() {
   hold_install_lock '2/3 取得操作锁'
   check_managed_paths
   require_ownership
-  if needs_program_restore; then
-    RECOVERY_REQUIRED=true
-    fail "找不到当前安装程序；请先恢复程序再卸载。"
-  fi
+  refuse_unrestored_uninstall
   stop_service_and_wait '3/3 停止并移除服务'
   if [ "$HOST_OS" = Linux ] && [ -f "$SERVICE_PATH" ]; then
     # Keep the verified definition in place until systemd removes its enable links.
@@ -1726,7 +1706,6 @@ main() {
     [[ $KK_STUDIO_UPDATE_OPERATION_ID =~ $UUID_PATTERN ]]; then
     OPERATION_ID=$KK_STUDIO_UPDATE_OPERATION_ID
   fi
-  if [ -n "$VERSION" ]; then VERSION_JSON=$(printf '"%s"' "$VERSION"); fi
   case "$HOST_OS" in
     Linux)
       SERVICE_NAME="$SERVICE_PREFIX-$ENV_ID.service"
