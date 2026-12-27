@@ -375,7 +375,7 @@ func openRegular(path string) (*os.File, os.FileInfo, error) {
 }
 
 func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}

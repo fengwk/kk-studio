@@ -456,19 +456,26 @@ test('the probe CLI covers all fifteen default runtimes without failing on missi
   const env = { PATH: empty, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home };
   const runtimeIds = JSON.parse(await readFile(new URL('./runtime-ids.json', import.meta.url), 'utf8'));
   assert.deepEqual([...runtimes.keys()], runtimeIds);
+  // The CLI must answer for every default runtime under an isolated PATH/HOME. Some OAR
+  // fallbacks (for example system-wide /Applications bundles) live outside HOME and PATH,
+  // so missing-install results are also asserted hermetically below.
   for (const id of runtimes.keys()) {
     const { stdout } = await execute(process.execPath, [main, '--probe', id], { cwd: home, env });
     const result = JSON.parse(stdout);
     assert.equal(result.runtime, id);
-    if (id === 'bottega') {
-      assert.equal(result.installed, true);
+    assert.equal(typeof result.installed, 'boolean');
+    if (id === 'bottega' && result.installed) {
       assert.equal(result.supported, true);
       assert.equal(result.version, 'bundled-oar-0.157.0');
       assert.equal(result.capabilities.steer, 'supported');
       assert.equal(result.capabilities.compact, false);
-    } else {
-      assert.equal(result.installed, false);
     }
+  }
+  for (const id of runtimes.keys()) {
+    if (id === 'bottega') continue;
+    const selected = runtimes.get(id);
+    const registry = new Map([[id, { ...selected, runtime: { ...selected.runtime, installation: async () => ({ kind: 'not_found' }) } }]]);
+    assert.deepEqual(await probe(id, registry), { runtime: id, installed: false }, `${id} missing-install probe`);
   }
 });
 

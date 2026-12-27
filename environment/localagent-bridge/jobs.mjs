@@ -29,13 +29,23 @@ export class Jobs {
   // Finalization and stop commands follow first appearance, including after restart.
   get live() { return [...this.active.values()].sort((a, b) => this.order.get(a.jobId) - this.order.get(b.jobId)); }
   isTerminal(id) { return this.terminal.has(id) || this.expired.get(id) === 'terminal'; }
-  // Reserve an identity before admission so even at capacity all live jobs can finish.
+  // Identity metadata pressure must never abort an otherwise healthy session: deduplicate
+  // evicted terminal IDs, drop non-restart updates for evicted foreground facts, and recycle
+  // the oldest expiry marker when a fresh identity arrives at the total budget.
   admit(id, restart = false) {
-    if (this.disposed || !validId(id) || (!restart && this.isTerminal(id))) return false;
-    if (this.expired.has(id)) throw new Error('Job identity metadata expired');
+    if (this.disposed || !validId(id)) return false;
+    const expiredKind = this.expired.get(id);
+    if (expiredKind) {
+      if (expiredKind === 'terminal' || !restart) return false;
+      this.expired.delete(id);
+      return true;
+    }
+    if (!restart && this.terminal.has(id)) return false;
     if (!this.active.has(id) && !this.foreground.has(id) && !this.terminal.has(id) &&
         this.active.size + this.foreground.size + this.terminal.size + this.expired.size >= identityLimit) {
-      throw new Error('Job identity limit exceeded');
+      const oldestExpired = this.expired.keys().next().value;
+      if (oldestExpired === undefined) return false;
+      this.expired.delete(oldestExpired);
     }
     return true;
   }
@@ -46,7 +56,9 @@ export class Jobs {
       const oldest = map.keys().next().value;
       map.delete(oldest);
       this.order.delete(oldest);
+      this.expired.delete(oldest);
       this.expired.set(oldest, map === this.terminal ? 'terminal' : 'foreground');
+      if (this.expired.size > identityLimit) this.expired.delete(this.expired.keys().next().value);
     }
   }
   clearPending(id) {

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -125,6 +126,9 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	}
 	if ManagedPending(installerConfig.DataDir) {
 		return Outcome{Phase: PhaseFailed, Message: "managed update recovery or observation is in progress"}, nil
+	}
+	if err := pruneJobFailureFiles(installerConfig.DataDir, maxRetainedJobFailures); err != nil && r.options.Log != nil {
+		r.options.Log("stale outer update job diagnostics could not be fully pruned")
 	}
 	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir, jobPrefix(installerConfig.EnvironmentID, installerConfig.DataDir))
 	if err != nil {
@@ -443,6 +447,61 @@ func jobFailureName(operationID string) string {
 	return ".update-job-" + operationID + ".json"
 }
 
+const maxRetainedJobFailures = 8
+
+// pruneJobFailureFiles bounds retained outer failure diagnostics and removes temporary files
+// left behind by jobs killed between creation and rename. Only regular files with canonical
+// operation IDs are touched.
+func pruneJobFailureFiles(environmentRoot string, keep int) error {
+	entries, err := os.ReadDir(environmentRoot)
+	if err != nil {
+		return err
+	}
+	type candidate struct {
+		name    string
+		modTime time.Time
+	}
+	var retained []candidate
+	var failures []error
+	now := time.Now()
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, ".update-job-") {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			failures = append(failures, infoErr)
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if strings.HasSuffix(name, ".json") && canonicalEnvironmentID.MatchString(strings.TrimSuffix(strings.TrimPrefix(name, ".update-job-"), ".json")) {
+			retained = append(retained, candidate{name: name, modTime: info.ModTime()})
+		} else if strings.Contains(name, ".json.tmp.") && now.Sub(info.ModTime()) > 24*time.Hour {
+			if removeErr := os.Remove(filepath.Join(environmentRoot, name)); removeErr != nil {
+				failures = append(failures, removeErr)
+			}
+		}
+	}
+	sort.Slice(retained, func(i, j int) bool {
+		if !retained[i].modTime.Equal(retained[j].modTime) {
+			return retained[i].modTime.After(retained[j].modTime)
+		}
+		return retained[i].name < retained[j].name
+	})
+	if keep < 0 {
+		keep = 0
+	}
+	for _, old := range retained[min(keep, len(retained)):] {
+		if removeErr := os.Remove(filepath.Join(environmentRoot, old.name)); removeErr != nil {
+			failures = append(failures, removeErr)
+		}
+	}
+	return errors.Join(failures...)
+}
+
 func watchFailure(path, operationID string, report func(string)) func() {
 	jobPath := filepath.Join(filepath.Dir(path), jobFailureName(operationID))
 	stop := make(chan struct{})
@@ -519,7 +578,7 @@ record_failure() {
   (( ${#json} <= 4096 )) || return 0
   result="$envRoot/.update-job-$operationId.json"
   tmp=$(mktemp "$result.tmp.XXXXXXXX") || return 1
-  if ! printf '%s\n' "$json" >"$tmp" 2>/dev/null || ! mv -f "$tmp" "$result" 2>/dev/null; then
+  if ! printf '%s\n' "$json" >"$tmp" 2>/dev/null || ! chmod 0600 "$tmp" 2>/dev/null || ! mv -f "$tmp" "$result" 2>/dev/null; then
     rm -f "$tmp" 2>/dev/null
     echo 'update job: could not record the installer failure' >&2
     return 1
@@ -588,7 +647,7 @@ try {
         $tmp = $result + '.tmp.' + [Guid]::NewGuid().ToString('N')
         try {
           [IO.File]::WriteAllText($tmp, $json + [Environment]::NewLine)
-          [IO.File]::Move($tmp, $result)
+          if (Test-Path -LiteralPath $result) { [IO.File]::Replace($tmp, $result, [NullString]::Value) } else { [IO.File]::Move($tmp, $result) }
         } finally { [IO.File]::Delete($tmp) }
       }
     } catch { [Console]::Error.WriteLine('update job: could not record the installer failure') }

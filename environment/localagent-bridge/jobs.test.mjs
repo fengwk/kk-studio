@@ -68,8 +68,13 @@ test('foreground churn retains only bounded promotion metadata and reserves live
   assert.equal(jobs.foreground.size, 1024);
   assert.equal(jobs.expired.size, 65535 - 1024);
   assert.deepEqual(jobs.foreground.get('f65534'), { background: false });
-  assert.throws(() => jobs.event({ kind: 'task_updated', taskId: 'f0', background: true }), /metadata expired/);
-  assert.throws(() => jobs.update('overflow', {}), /identity limit/);
+  // Expired foreground metadata and the 65536 identity budget drop stale events instead of
+  // throwing out of the observer and aborting the user's session.
+  jobs.event({ kind: 'task_updated', taskId: 'f0', background: true });
+  assert.equal(jobs.active.has('f0'), false);
+  assert.doesNotThrow(() => jobs.update('overflow', {}));
+  assert.equal(jobs.active.has('overflow'), true);
+  assert.equal(jobs.active.size + jobs.foreground.size + jobs.terminal.size + jobs.expired.size <= 65536, true);
   jobs.event({ kind: 'task_updated', taskId: 'f65534', description: text, model: text, toolCallId: text });
   const fact = jobs.foreground.get('f65534');
   assert.equal(fact.title.length, 200);
@@ -77,9 +82,9 @@ test('foreground churn retains only bounded promotion metadata and reserves live
   assert.equal(fact.callId, callId(text));
   jobs.event({ kind: 'task_updated', taskId: 'f65534', background: true });
   assert(!jobs.foreground.has('f65534'));
-  assert.deepEqual(jobs.live.map(j => j.jobId), ['live', 'f65534']);
+  assert.deepEqual(jobs.live.map(j => j.jobId), ['live', 'overflow', 'f65534']);
   for (const j of jobs.live) jobs.update(j.jobId, { status: 'UNKNOWN' });
-  assert.equal(jobs.terminal.size, 2);
+  assert.equal(jobs.terminal.size, 3);
   jobs.dispose();
   for (const map of [jobs.active, jobs.terminal, jobs.foreground, jobs.expired, jobs.order]) assert.equal(map.size, 0);
 });
@@ -101,7 +106,8 @@ test('terminal eviction never replays late native results or snapshots and never
   jobs.native({ type: 'entry_appended', entry: { customType: 'pi-base-job-result', details: { jobs: [{ id: 'j0', outcome: 'completed' }] } } });
   jobs.snapshot({ method: 'setStatus', statusKey: 'pi-base:jobs', statusText: JSON.stringify({ v: 1, jobs: [{ id: 'j0', kind: 'shell', status: 'running' }] }) });
   jobs.preview('j0', { status: 'FAILED' });
-  assert.throws(() => event('task_started', { taskId: 'j0' }), /metadata expired/);
+  // Late explicit-looking starts for an evicted terminal identity are deduplicated without throwing.
+  event('task_started', { taskId: 'j0' });
   assert.equal(frames.length, 4097);
   assert.equal(receipts.length, 4096);
   assert.equal(timers.size, 1);

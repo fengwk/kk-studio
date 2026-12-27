@@ -120,27 +120,40 @@ test('oversized newline-terminated stdin line before start fails immediately and
   assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'input_too_large');
 });
 
-test('expired promotion fails explicitly after finalizing pending and live jobs in order', { timeout: 5000 }, async () => {
+test('expired and over-budget identities never abort a long session, and end settles jobs in order', { timeout: 15000 }, async () => {
   const ready = Promise.withResolvers();
   const session = makeStubSession({ async prompt() { ready.resolve(); return { kind: 'accepted' }; } });
   const harness = await runServeInProcess(async () => session);
   harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'jobs', plan: { runtime: 'claude', input: 'hi' } })}\n`);
   await ready.promise;
-  const task = (taskId, fields) => session.emitEvent({ sessionId: session.id, kind: 'task_started', taskId, background: true, ...fields });
-  task('live');
-  task('pending');
-  task('pending', { kind: 'task_updated', status: 'completed' });
-  for (let i = 0; i <= 1024; i++) task(`f${i}`, { background: false });
-  task('f0', { kind: 'task_updated', status: 'running' });
+  const emit = fields => session.emitEvent({ sessionId: session.id, ...fields });
+  emit({ kind: 'task_started', taskId: 'live', background: true });
+  emit({ kind: 'task_started', taskId: 'pending', background: true });
+  emit({ kind: 'task_updated', taskId: 'pending', status: 'completed' });
+  for (let i = 0; i <= 1024; i++) emit({ kind: 'task_started', taskId: `f${i}`, background: false });
+  // Non-restart event for evicted foreground metadata and explicit promotion are both non-fatal.
+  emit({ kind: 'task_updated', taskId: 'f0', background: true });
+  emit({ kind: 'task_updated', taskId: 'f0', status: 'running', background: true });
+  // Cross the 65536 total identity budget with fresh foreground task IDs.
+  for (let i = 0; i < 66000; i++) emit({ kind: 'task_started', taskId: `churn-${i}`, background: false });
+  emit({ kind: 'task_started', taskId: 'after-budget', background: true });
+  emit({ kind: 'turn_ended', outcome: { kind: 'completed' } });
+  // Turn end with live background jobs enters waiting; an explicit abort then finalizes them.
+  harness.input.write(`${JSON.stringify({ type: 'abort', id: 2 })}\n`);
   await harness.waitDone;
   const frames = harness.frames();
-  assert.deepEqual(frames.filter(f => f.type === 'job').map(f => [f.job.jobId, f.job.status]), [
-    ['live', 'RUNNING'], ['pending', 'RUNNING'], ['pending', 'COMPLETED'], ['live', 'UNKNOWN'],
+  assert(!frames.some(f => f.type === 'ended' && f.outcome.code === 'observer_failed'));
+  const jobs = frames.filter(f => f.type === 'job').map(f => [f.job.jobId, f.job.status]);
+  // Expired foreground f0 was promoted and finalized with the remaining live jobs in first-seen order.
+  assert.deepEqual(jobs.filter(([id]) => id === 'live' || id === 'pending' || id === 'f0' || id === 'after-budget'), [
+    ['live', 'RUNNING'], ['pending', 'RUNNING'], ['f0', 'RUNNING'], ['after-budget', 'RUNNING'],
+    ['pending', 'COMPLETED'], ['live', 'CANCELLED'], ['f0', 'CANCELLED'], ['after-budget', 'CANCELLED'],
   ]);
-  assert.equal(frames.at(-1).type, 'ended');
-  assert.equal(frames.at(-1).outcome.code, 'observer_failed');
+  const sequenced = frames.filter(f => f.type !== 'result');
+  assert.equal(sequenced.at(-1).type, 'ended');
+  assert.equal(sequenced.at(-1).outcome.kind, 'aborted');
   assert.equal(session.disposed, 1);
-  assert.notEqual(harness.exitCode, 0);
+  assert.equal(harness.exitCode, 0);
 });
 
 test('synchronous throw in events and rawEvents observers fails execution, disposes session, and exits non-zero', { timeout: 5000 }, async () => {

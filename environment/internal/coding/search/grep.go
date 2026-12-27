@@ -498,7 +498,7 @@ func hasCrossLineOperator(ast *syntax.Regexp) bool {
 // grepMultilineStream matches a cross-line pattern against one bounded buffer, stopping as soon
 // as maxMatches matches are found and streaming each covered line directly to emit.
 func grepMultilineStream(ctx context.Context, data []byte, path string, re *regexp.Regexp, maxMatches int, emit func(string) error) (int, bool, error) {
-	if len(data) == 0 || maxMatches < 0 {
+	if maxMatches < 0 {
 		return 0, false, nil
 	}
 	emittedMatches := 0
@@ -524,7 +524,8 @@ func grepMultilineStream(ctx context.Context, data []byte, path string, re *rege
 	if len(locations) == 0 {
 		return 0, false, nil
 	}
-	lines := &lineCollector{data: normalized, path: path, number: 1, end: lineEnd(normalized, 0)}
+	lines := &lineCollector{data: normalized, path: path, number: 1}
+	lines.setLine(0)
 	next := 0 // First byte not already covered by an emitted line.
 	for _, loc := range locations {
 		if err := ctx.Err(); err != nil {
@@ -540,10 +541,7 @@ func grepMultilineStream(ctx context.Context, data []byte, path string, re *rege
 			if err := ctx.Err(); err != nil {
 				return stopped(err)
 			}
-			next = lines.end + 1
-			if pos < lines.start { // LF of a CRLF pair
-				next = lines.start
-			}
+			next = lines.next
 		}
 	}
 	return emittedMatches, false, nil
@@ -592,24 +590,36 @@ func requiredLiteral(r *syntax.Regexp) []byte {
 }
 
 type lineCollector struct {
-	data               []byte
-	path               string
-	start, end, number int
+	data             []byte
+	path             string
+	start, end, next int
+	number           int
+}
+
+// setLine positions the cursor on the line starting at start; next is the start of
+// the following line, past the complete CR, LF, or CRLF terminator. Neither byte of
+// a CRLF pair belongs to the next line.
+func (c *lineCollector) setLine(start int) {
+	c.start = start
+	c.end = lineEnd(c.data, c.start)
+	c.next = c.end
+	if c.end < len(c.data) {
+		c.next++
+		if c.data[c.end] == '\r' && c.next < len(c.data) && c.data[c.next] == '\n' {
+			c.next++
+		}
+	}
 }
 
 func (c *lineCollector) bounds(pos int) (int, int, bool) {
-	if pos < 0 || pos > len(c.data) || (pos == len(c.data) && len(c.data) > 0 && c.data[len(c.data)-1] == '\n') {
+	if pos < 0 || pos >= len(c.data) {
 		return c.start, c.end, false
 	}
-	for pos > c.end && c.end < len(c.data) {
-		c.start = c.end + 1
-		if c.start < len(c.data) && c.data[c.end] == '\r' && c.data[c.start] == '\n' {
-			c.start++
-		}
+	for pos >= c.next && c.next < len(c.data) {
 		c.number++
-		c.end = lineEnd(c.data, c.start)
+		c.setLine(c.next)
 	}
-	return c.start, c.end, c.start <= pos && pos <= c.end
+	return c.start, c.end, c.start <= pos && pos < c.next
 }
 
 func (c *lineCollector) formatAt(pos int) (string, bool) {

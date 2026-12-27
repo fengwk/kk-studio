@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -246,6 +247,9 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 		t.Fatalf("outer runner published an official result: %v", err)
 	}
 	jobPath := filepath.Join(environmentRoot, jobFailureName(operationID))
+	if info, err := os.Stat(jobPath); runtime.GOOS != "windows" && (err != nil || info.Mode().Perm() != 0o600) {
+		t.Fatalf("fallback failure record mode=%v err=%v", info, err)
+	}
 	record, err := os.ReadFile(jobPath)
 	if err != nil {
 		t.Fatal(err)
@@ -283,6 +287,54 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	}
 	if _, err := os.Stat(work); !os.IsNotExist(err) {
 		t.Fatalf("runner workspace remains after fallback was suppressed: %v", err)
+	}
+}
+
+func TestPruneJobFailureFilesBoundsRetention(t *testing.T) {
+	root := t.TempDir()
+	const prefix = ".update-job-"
+	for i := 0; i < 12; i++ {
+		id := fmt.Sprintf("11111111-2222-4333-8444-%012d", i)
+		path := filepath.Join(root, jobFailureName(id))
+		if err := os.WriteFile(path, []byte(`{"phase":"job"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1700000000+int64(i), 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTmp := filepath.Join(root, prefix+"11111111-2222-4333-8444-000000000001.json.tmp.deadbeef")
+	if err := os.WriteFile(oldTmp, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldStamp := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(oldTmp, oldStamp, oldStamp); err != nil {
+		t.Fatal(err)
+	}
+	freshTmp := oldTmp + ".fresh"
+	if err := os.WriteFile(freshTmp, []byte("active"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneJobFailureFiles(root, maxRetainedJobFailures); err != nil {
+		t.Fatal(err)
+	}
+	matches, err := filepath.Glob(filepath.Join(root, ".update-job-*.json"))
+	if err != nil || len(matches) != maxRetainedJobFailures {
+		t.Fatalf("retained count=%d err=%v matches=%v", len(matches), err, matches)
+	}
+	for _, name := range matches {
+		id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), prefix), ".json")
+		// Oldest four (00..03) were pruned.
+		if strings.HasSuffix(id, "000000000000") || strings.HasSuffix(id, "000000000001") || strings.HasSuffix(id, "000000000002") || strings.HasSuffix(id, "000000000003") {
+			t.Fatalf("old failure retained: %s", name)
+		}
+	}
+	if _, err := os.Stat(oldTmp); !os.IsNotExist(err) {
+		t.Fatalf("old tmp file remains: %v", err)
+	}
+	if _, err := os.Stat(freshTmp); err != nil {
+		t.Fatalf("recent tmp file was removed: %v", err)
 	}
 }
 

@@ -43,10 +43,10 @@ OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`�
 | 任务 ID | 非空字符串且最多 **256** 个 UTF-8 字节；不合法的 ID 直接忽略对应任务事件 |
 | 前台/ambient 任务晋升元数据（`foreground`） | 最多保留最近写入的 **1024** 项，满额写入新项时淘汰最久未更新的项（刷新旧项只前移其顺序）；只保存类型、标题（≤200 码点）、调用 ID、模型名（≤8 KiB）与 `background`/`ambient` 标记，不保存输出、报告或错误正文；晋升后台或定稿时移出 |
 | 近期终态缓存（`terminal`） | 最多保留最近定稿的 **1024** 项，超出后淘汰最久未写入终态的项；每项只保留 `kind`、`title`、`callId`、`model`、`status`（不含 `report`、`error`、`activity`、计数或 `startedAt`），完整终态快照只在发出终态 `job` 帧时携带报告和错误 |
-| 身份总账（`active + foreground + terminal + expired`） | 合计最多 **65536** 个不同任务身份；被淘汰的 `foreground` 和 `terminal` ID 分别作为 `expired` 标记留在总账中，直到会话清理 |
+| 身份总账（`active + foreground + terminal + expired`） | 合计最多 **65536** 个不同任务身份；被淘汰的 `foreground` 和 `terminal` ID 分别作为 `expired` 标记留在总账中；满额时优先回收最老的 `expired` 标记，会话清理时全部清空 |
 
-- 已知或已被淘汰为 `terminal` 的终态 ID：非重启的迟到更新、pi 结果和活动快照一律忽略，不补发 `job` 帧或回执。会话支持 `stopTask` 时，对这类 ID 的 `stop_job` 先结清该 ID 的暂存预览，再直接返回 `accepted`，不重发原生停止请求；仍在 `active` 中且 `stoppable === false` 的任务仍返回 `unsupported`。
-- 已淘汰为 `foreground` 的 ID 再次被任何任务事件引用，或已淘汰为 `terminal` 的 ID 收到显式重开事件（`task_started` 或非终态运行状态的 `task_updated`），都会抛出 `Job identity metadata expired`。身份总账已满 65536 时接纳从未见过的新 ID 抛出 `Job identity limit exceeded`；已有身份的更新和存活任务定稿不受此上限阻止。这两类抛错与迟到淘汰元数据错误都由观察回调捕获并按致命错误处理：发送 `kind: "failed"`、`code: "observer_failed"`、`message` 为对应错误文本的 `ended`，随后释放会话、结清并清空任务表，桥接进程以退出码 `1` 退出。
+- 已知终态的非重开更新、pi 结果和活动快照一律忽略，不补发 `job` 帧或回执。已记入 `expired` 的 `terminal` ID 后续事件（含重开事件）同样忽略，不抛出异常。会话支持 `stopTask` 时，对 `terminal` 或 `expired` 中 `terminal` 标记 ID 的 `stop_job` 先结清该 ID 的暂存预览，再直接返回 `accepted`，不重发原生停止请求；仍在 `active` 中且 `stoppable === false` 的任务仍返回 `unsupported`。
+- 已记入 `expired` 的 `foreground` ID：非重开事件直接忽略；带 `task_started` 或非终态运行状态 `task_updated` 的重开/晋升事件会重新接纳，用当前事件携带的字段按默认身份建立跟踪（已淘汰的旧标题等元数据不恢复），之后事件照常处理。身份总账满 65536 时新身份通过淘汰最老的 `expired` 标记腾位；已有身份的更新和存活任务定稿不受此上限阻止。以上身份与容量边界均不抛出异常、不触发 `observer_failed`，不中断正在进行的会话。
 - 存活任务列表按任务身份首次出现的先后排序（终态后重开保留首次出现时的顺序）。停止全部任务（含两小时空闲超时）和会话结束时的剩余任务定稿都按该顺序逐项执行。会话结束的结清顺序固定为：停止原生事件观察并释放收敛定时器 → 立即结清所有暂存终态预览（合入暂存字段，不触发回执）→ 将仍存活任务按上述顺序定稿为 `CANCELLED`（结束原因为 `aborted`）或 `UNKNOWN`（其他结束原因，均不触发回执）→ 清空任务缓存与定时器 → 关闭当前步骤 → 发出 `ended`。
 
 主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执或尚未生效的追加输入时，共用一个最多 5 秒的宽限；否则结束。`deliver` 尚未返回时暂停宽限计时。宽限内恢复原生回合或出现新步骤则继续执行；到期先关闭当前步骤，对已经接收的追加输入输出 `input` 帧，再结束；结果未知的输入不补发 `input`（控制回执保持 `unknown`）。新模型步骤消费回执，取消任务不产生待消费回执。仅等待后台任务时启用两小时无原生事件上限：进入等待时启动，每个原生事件重置，恢复执行时取消，再次等待重新计时；超时先逐项输出剩余任务的终态，再结束会话。运行中的工具和未答问卷没有此上限，由用户停止。时限可通过 `serve` 的测试选项注入。

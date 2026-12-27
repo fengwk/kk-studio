@@ -133,7 +133,7 @@ bash install.sh update --env <UUID> --version <version>
 
 - Daemon 从 `control` 流收到目标版本后拉起 OS 独立瞬时任务（`systemd-run` / `launchctl submit` / 一次性计划任务）执行备份、校验与替换；在途工具调用或活跃 IDE 视图会阻止更新并显示原因。
 - 成功标准为 **120 秒内以目标版本 `READY` 且之后 60 秒持续同进程在线**；验证失败时安装器尝试恢复原程序及备份范围内的配置缓存和调用记录，不回退绑定凭据或工作区文件。官方安装器与回滚结果写入 `last-operation.json`（其中回滚失败可在重启后重放上报）。
-- **外层任务失败独立记录**：外层瞬时任务自身失败（等待更新许可超时、安装器非零退出或 Windows 脚本捕获的终止性错误）不改写 `last-operation.json`，而是原子写入 `<卡片目录>/.update-job-<operationId>.json`。文件不超过 4 KiB，记录 `operationId`、`type:"update"`、`targetVersion`、`phase:"job"`、`result:"failed"`、`time` 和 `errorCode:"installer"`；若 `last-operation.json` 已有相同 `operationId` 记录，或存在受管更新标记（Unix `.work/managed-transaction`、Windows `.work/managed-upgrade`），则跳过写入。文件保留在卡片目录供本机排查，外层任务结束时只删除系统临时目录中的任务工作目录。
+- **外层任务失败独立记录**：外层瞬时任务自身失败（等待更新许可超时、安装器非零退出或 Windows 脚本捕获的终止性错误）不改写 `last-operation.json`，而是原子写入 `<卡片目录>/.update-job-<operationId>.json`。文件不超过 4 KiB，记录 `operationId`、`type:"update"`、`targetVersion`、`phase:"job"`、`result:"failed"`、`time` 和 `errorCode:"installer"`；若 `last-operation.json` 已有相同 `operationId` 记录，或存在受管更新标记（Unix `.work/managed-transaction`、Windows `.work/managed-upgrade`），则跳过写入。文件保留在卡片目录供本机排查（准备下一次更新作业前按修改时间保留最近 8 份并清理超过 24 小时的遗留临时文件），外层任务结束时只删除系统临时目录中的任务工作目录。
 - **监视优先级**：原 Daemon 每秒检查一次同一 `operationId`：优先看 `last-operation.json` 中该 ID 的终态记录（`failed` 报 `official installer failed; check local last-operation.json`，`succeeded` 不报失败并忽略外层文件）；只有没有对应官方终态时，才在读取到合法的外层失败文件后报 `update job failed; check local .update-job-<operationId>.json` 并停止监视。两种提示都是固定文本，不转发文件内任意内容。因此迟到的外层失败（例如许可超时晚于一次新安装完成）不会覆盖较新安装结果或官方失败诊断。
 
 ## 可选 LSP
