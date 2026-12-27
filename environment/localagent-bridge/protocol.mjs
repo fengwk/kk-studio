@@ -105,10 +105,10 @@ export function serve(open, options = {}) {
     detachObservers();
     try { convergence?.dispose(); } catch (error) { logError(errorMessage(error, 'convergence disposal failed')); setExitCode(1); }
     try { jobs?.flushPending(); } catch (error) { logError(errorMessage(error, 'job flush failed')); setExitCode(1); }
-    try { jobs?.dispose(); } catch (error) { logError(errorMessage(error, 'job disposal failed')); setExitCode(1); }
     try {
       for (const job of jobs?.live ?? []) jobs.update(job.jobId, { status: outcome?.kind === 'aborted' ? 'CANCELLED' : 'UNKNOWN' }, false);
     } catch (error) { logError(errorMessage(error, 'job finalization failed')); setExitCode(1); }
+    try { jobs?.dispose(); } catch (error) { logError(errorMessage(error, 'job disposal failed')); setExitCode(1); }
     try { steps?.close(false); } catch (error) { logError(errorMessage(error, 'step finalization failed')); setExitCode(1); }
     if (!outputBroken) emit('ended', { outcome: outcomeOf(outcome) });
     stopped.resolve();
@@ -170,7 +170,7 @@ export function serve(open, options = {}) {
       emit('session', { nativeSessionId: session.id, capabilities: { answer: typeof session.answerQuestion === 'function', steer: typeof session.steer === 'function' && command.type === 'start', stopJob: typeof session.stopTask === 'function' } });
       if (ending) return;
       steps = new Steps(emit, plan.runtime, { ...options, setTimer: safeSetTimer, onStart: () => convergence.start() });
-      jobs = new Jobs(emit, { ...options, setTimer: safeSetTimer, stoppable: typeof session.stopTask === 'function', onReceipt: id => convergence.receipts.add(id), onChange: () => convergence.check() });
+      jobs = new Jobs(emit, { ...options, setTimer: safeSetTimer, stoppable: typeof session.stopTask === 'function', onReceipt: () => { convergence.receiptPending = true; }, onChange: () => convergence.check() });
       convergence = new Convergence({ emit, steps, jobs, finish, stopJobs, ...options, setTimer: safeSetTimer });
       const metrics = new Metrics(steps, session, plan.runtime, !fresh);
       const afterSeq = session.records().at(-1)?.seq ?? -1;

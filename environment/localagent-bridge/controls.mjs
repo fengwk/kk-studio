@@ -14,9 +14,9 @@ export async function control(command, { session, ended, convergence, steps, job
       else { response = await session.abort(); convergence.stopping = false; convergence.check(); }
     } else if (command.type === 'stop_job') {
       jobs.flushPending(command.jobId);
-      const job = jobs.jobs.get(command.jobId);
       if (!session.stopTask) return unsupported;
-      if (job && !['RUNNING', 'STOPPING'].includes(job.status)) return { kind: 'accepted' };
+      if (jobs.disposed || jobs.isTerminal(command.jobId)) return { kind: 'accepted' };
+      const job = jobs.active.get(command.jobId);
       if (job?.stoppable === false) return unsupported;
       response = await session.stopTask(command.jobId);
       if (response.kind === 'accepted' && job) jobs.update(job.jobId, { status: 'CANCELLED' }, false);

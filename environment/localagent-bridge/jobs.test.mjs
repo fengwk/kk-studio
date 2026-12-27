@@ -18,17 +18,17 @@ test('task facts and pi structured receipts update complete job snapshots withou
   const jobs = new Jobs((_, frame) => frames.push(frame.job), { stoppable: true, onReceipt: id => receipts.push(id) });
   jobs.event({ kind: 'task_started', taskId: 'a', taskType: 'agent', background: true, description: 'First' });
   jobs.event({ kind: 'task_updated', taskId: 'a', description: 'Reading' });
-  assert.equal(jobs.jobs.get('a').activity, 'Reading');
+  assert.equal(jobs.active.get('a').activity, 'Reading');
   jobs.event({ kind: 'task_ended', taskId: 'a', status: 'stopped' });
   assert.deepEqual(receipts, []);
   jobs.native({ type: 'tool_execution_end', toolCallId: 'call', result: { details: { job: { id: 'pi', kind: 'subagent', summary: 'Second' } } } });
-  assert.equal(jobs.jobs.get('pi').stoppable, false);
+  assert.equal(jobs.active.get('pi').stoppable, false);
   jobs.snapshot({ method: 'setStatus', statusKey: 'pi-base:jobs', statusText: JSON.stringify({ v: 1, jobs: [{ id: 'pi', kind: 'subagent', status: 'running', turns: 4, toolCalls: 5, activity: 'Test', model: 'm' }] }) });
-  assert.equal(jobs.jobs.get('pi').turns, 4);
+  assert.equal(jobs.active.get('pi').turns, 4);
   jobs.native({ type: 'message_end', message: { role: 'custom', customType: 'pi-base-job-result', details: { jobs: [{ id: 'pi', outcome: 'completed', report: 'OK' }] } } });
   assert.deepEqual(receipts, ['pi']);
   jobs.native({ type: 'message_end', message: { content: 'job id=guessed completed' } });
-  assert.equal(jobs.jobs.size, 2);
+  assert.equal(jobs.terminal.size, 2);
   assert.equal(jobs.live.length, 0);
   assert.equal(frames.at(-1).report, 'OK');
 });
@@ -39,11 +39,11 @@ test('endedJobIds are cancellation facts and malformed activity snapshots diagno
   jobs.native({ type: 'tool_execution_end', result: { details: { job: { id: 'a', kind: 'shell' } } } });
   jobs.native({ type: 'tool_execution_end', result: { details: { endedJobIds: ['a'], outcomes: { a: 'cancelled' } } } });
   timers[0]();
-  assert.equal(jobs.jobs.get('a').status, 'CANCELLED');
+  assert.equal(jobs.terminal.get('a').status, 'CANCELLED');
   assert.deepEqual(receipts, []);
   for (const statusText of ['{', 'x'.repeat(8193), JSON.stringify({ v: 1, jobs: [{ id: 'bad', kind: 'shell', status: 'running', turns: -1 }] })]) jobs.snapshot({ method: 'setStatus', statusKey: 'pi-base:jobs', statusText }, line => diagnostics.push(line));
   assert.equal(diagnostics.length, 1);
-  assert.equal(jobs.jobs.has('bad'), false);
+  assert.equal(jobs.active.has('bad'), false);
 });
 
 test('foreground tasks promoted to background retain native identity and can resume after completion', () => {
@@ -56,6 +56,61 @@ test('foreground tasks promoted to background retain native identity and can res
   jobs.event({ kind: 'task_ended', taskId: 'promoted', status: 'completed' });
   jobs.event({ kind: 'task_updated', taskId: 'promoted', status: 'running' });
   assert.equal(jobs.live[0].stoppable, true);
+});
+
+test('foreground churn retains only bounded promotion metadata and reserves live finalization at capacity', () => {
+  const jobs = new Jobs(() => {});
+  jobs.update('live', {});
+  const text = 'x'.repeat(100000);
+  for (let i = 0; i < 65535; i++) {
+    jobs.event({ kind: 'task_started', taskId: `f${i}`, background: false, output: text, summary: text, error: text, extra: text });
+  }
+  assert.equal(jobs.foreground.size, 1024);
+  assert.equal(jobs.expired.size, 65535 - 1024);
+  assert.deepEqual(jobs.foreground.get('f65534'), { background: false });
+  assert.throws(() => jobs.event({ kind: 'task_updated', taskId: 'f0', background: true }), /metadata expired/);
+  assert.throws(() => jobs.update('overflow', {}), /identity limit/);
+  jobs.event({ kind: 'task_updated', taskId: 'f65534', description: text, model: text, toolCallId: text });
+  const fact = jobs.foreground.get('f65534');
+  assert.equal(fact.title.length, 200);
+  assert.equal(fact.model.length, 8192);
+  assert.equal(fact.callId, callId(text));
+  jobs.event({ kind: 'task_updated', taskId: 'f65534', background: true });
+  assert(!jobs.foreground.has('f65534'));
+  assert.deepEqual(jobs.live.map(j => j.jobId), ['live', 'f65534']);
+  for (const j of jobs.live) jobs.update(j.jobId, { status: 'UNKNOWN' });
+  assert.equal(jobs.terminal.size, 2);
+  jobs.dispose();
+  for (const map of [jobs.active, jobs.terminal, jobs.foreground, jobs.expired, jobs.order]) assert.equal(map.size, 0);
+});
+
+test('terminal eviction never replays late native results or snapshots and never removes pending jobs', () => {
+  const { jobs, event, frames, receipts, timers } = tracked();
+  const text = 'x'.repeat(100000);
+  event('task_started');
+  event('task_updated', { status: 'failed', description: text, output: text, error: text });
+  const preview = jobs.pending.get('a').fields;
+  assert.equal(preview.report.length, 16384);
+  assert.equal(preview.error.length, 16384);
+  assert.equal(preview.activity.length, 200);
+  for (let i = 0; i < 4096; i++) jobs.update(`j${i}`, { status: 'COMPLETED', report: 'done', error: 'error' });
+  assert.equal(jobs.terminal.size, 1024);
+  assert.equal(jobs.order.size, 1025);
+  assert(!jobs.terminal.has('j0'));
+  assert(!('report' in jobs.terminal.get('j4095')) && !('error' in jobs.terminal.get('j4095')));
+  jobs.native({ type: 'entry_appended', entry: { customType: 'pi-base-job-result', details: { jobs: [{ id: 'j0', outcome: 'completed' }] } } });
+  jobs.snapshot({ method: 'setStatus', statusKey: 'pi-base:jobs', statusText: JSON.stringify({ v: 1, jobs: [{ id: 'j0', kind: 'shell', status: 'running' }] }) });
+  jobs.preview('j0', { status: 'FAILED' });
+  assert.throws(() => event('task_started', { taskId: 'j0' }), /metadata expired/);
+  assert.equal(frames.length, 4097);
+  assert.equal(receipts.length, 4096);
+  assert.equal(timers.size, 1);
+  jobs.update('later', {});
+  event('task_updated', { taskId: 'j4095', status: 'running' });
+  assert.deepEqual(jobs.live.map(j => j.jobId), ['a', 'j4095', 'later']);
+  jobs.flushPending();
+  assert.equal(frames.at(-1).status, 'FAILED');
+  assert.equal(timers.size, 0);
 });
 
 function tracked() {

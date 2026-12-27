@@ -2,12 +2,12 @@ export class Convergence {
   constructor({ emit, steps, jobs, finish, stopJobs, graceMillis = 5000, idleMillis = 2 * 60 * 60 * 1000, setTimer = setTimeout, clearTimer = clearTimeout }) {
     Object.assign(this, { emit, steps, jobs, finish, stopJobs, graceMillis, idleMillis, setTimer, clearTimer });
     this.running = true;
-    this.receipts = new Set();
+    this.receiptPending = false;
   }
   touch() {
     this.clearTimer(this.idle);
     this.idle = undefined;
-    if (!this.waiting || this.running || !this.jobs.live.length || this.disposed) return;
+    if (!this.waiting || this.running || !this.jobs.active.size || this.disposed) return;
     this.idle = this.setTimer(async () => {
       this.stopping = true;
       try { await this.stopJobs('TIMED_OUT'); this.steps.close(false); this.finish({ kind: 'completed', code: 'idle_timeout' }); }
@@ -19,19 +19,19 @@ export class Convergence {
     this.idle = undefined;
     this.clearTimer(this.grace);
     this.grace = undefined;
-    this.receipts.clear();
+    this.receiptPending = false;
     if (this.waiting) { this.emit('resumed', {}); this.waiting = false; }
     this.running = true;
   }
   end(outcome) { this.running = false; this.outcome = outcome; this.steps.boundary(); this.check(); }
   check() {
     if (this.disposed || this.stopping || this.running || !this.outcome) return;
-    if (this.jobs.live.length) {
+    if (this.jobs.active.size) {
       this.clearTimer(this.grace);
       this.grace = undefined;
       this.steps.close(false);
       if (!this.waiting) {
-        this.emit('waiting', { jobs: this.jobs.live.length });
+        this.emit('waiting', { jobs: this.jobs.active.size });
         this.waiting = true;
         this.touch();
       }
@@ -43,8 +43,8 @@ export class Convergence {
       this.clearTimer(this.grace); this.grace = undefined;
       return;
     }
-    if (this.receipts.size || this.steps.pendingInputs) {
-      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receipts.clear(); this.steps.settleInputs(); this.check(); }, this.graceMillis);
+    if (this.receiptPending || this.steps.pendingInputs) {
+      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receiptPending = false; this.steps.settleInputs(); this.check(); }, this.graceMillis);
       return;
     }
     this.finish(this.outcome);

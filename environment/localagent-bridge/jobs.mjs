@@ -2,40 +2,85 @@ import { boundedTitle, callId, clip } from './frames.mjs';
 
 const statuses = { pending: 'RUNNING', running: 'RUNNING', paused: 'RUNNING', completed: 'COMPLETED', succeeded: 'COMPLETED', failed: 'FAILED', stopped: 'CANCELLED', cancelled: 'CANCELLED', killed: 'CANCELLED', timed_out: 'TIMED_OUT' };
 const active = status => status === 'RUNNING' || status === 'STOPPING';
+const validId = id => typeof id === 'string' && id && Buffer.byteLength(id) <= 256;
+const recentLimit = 1024;
+const identityLimit = 65536;
+
+function bound(fields) {
+  if (fields.title) fields.title = boundedTitle(fields.title);
+  if (fields.activity) fields.activity = boundedTitle(fields.activity);
+  if (fields.model) fields.model = clip(fields.model, 8192).text;
+  if (fields.report) fields.report = clip(fields.report, 16 << 10).text;
+  if (fields.error) fields.error = clip(fields.error, 16 << 10).text;
+  return fields;
+}
+
 export class Jobs {
   constructor(emit, { stoppable = false, now = Date.now, onReceipt = () => {}, onChange = () => {}, graceMillis = 5000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
     Object.assign(this, { emit, stoppable, now, onReceipt, onChange, graceMillis, setTimer, clearTimer });
-    this.jobs = new Map();
-    this.taskFacts = new Map();
+    this.active = new Map();
+    this.order = new Map();
+    this.nextOrder = 0;
+    this.terminal = new Map();
+    this.foreground = new Map();
+    this.expired = new Map();
     this.pending = new Map();
   }
-  get live() { return [...this.jobs.values()].filter(j => active(j.status)); }
+  // Finalization and stop commands follow first appearance, including after restart.
+  get live() { return [...this.active.values()].sort((a, b) => this.order.get(a.jobId) - this.order.get(b.jobId)); }
+  isTerminal(id) { return this.terminal.has(id) || this.expired.get(id) === 'terminal'; }
+  // Reserve an identity before admission so even at capacity all live jobs can finish.
+  admit(id, restart = false) {
+    if (this.disposed || !validId(id) || (!restart && this.isTerminal(id))) return false;
+    if (this.expired.has(id)) throw new Error('Job identity metadata expired');
+    if (!this.active.has(id) && !this.foreground.has(id) && !this.terminal.has(id) &&
+        this.active.size + this.foreground.size + this.terminal.size + this.expired.size >= identityLimit) {
+      throw new Error('Job identity limit exceeded');
+    }
+    return true;
+  }
+  remember(map, id, metadata) {
+    map.delete(id);
+    map.set(id, metadata);
+    if (map.size > recentLimit) {
+      const oldest = map.keys().next().value;
+      map.delete(oldest);
+      this.order.delete(oldest);
+      this.expired.set(oldest, map === this.terminal ? 'terminal' : 'foreground');
+    }
+  }
   clearPending(id) {
     this.clearTimer(this.pending.get(id)?.timer);
     this.pending.delete(id);
   }
   preview(id, fields, wakes = true) {
-    if (typeof id !== 'string' || !id || Buffer.byteLength(id) > 256) return;
-    const existing = this.jobs.get(id);
-    if (existing && !active(existing.status)) return;
-    if (!this.jobs.has(id)) this.jobs.set(id, { jobId: id, kind: 'OTHER', title: id, status: 'RUNNING', startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable });
+    if (!this.admit(id)) return;
+    this.foreground.delete(id);
+    if (!this.order.has(id)) this.order.set(id, this.nextOrder++);
+    if (!this.active.has(id)) this.active.set(id, { jobId: id, kind: 'OTHER', title: id, status: 'RUNNING', startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable });
     const previous = this.pending.get(id);
-    const pending = { fields: { ...previous?.fields, ...fields }, wakes };
+    const pending = { fields: bound({ ...previous?.fields, ...fields }), wakes };
     pending.timer = previous?.timer ?? this.setTimer(() => this.update(id, { status: 'UNKNOWN' }, false), this.graceMillis);
     this.pending.set(id, pending);
     this.onChange();
   }
-  flushPending(onlyId) { for (const id of [...this.pending.keys()]) if (onlyId === undefined || id === onlyId) this.update(id, { status: 'UNKNOWN' }, false); }
-  dispose() { for (const id of [...this.pending.keys()]) this.clearPending(id); }
+  flushPending(onlyId) {
+    const ids = onlyId === undefined ? [...this.pending.keys()] : [onlyId];
+    for (const id of ids) if (this.pending.has(id)) this.update(id, { status: 'UNKNOWN' }, false);
+  }
+  dispose() {
+    this.disposed = true;
+    for (const id of this.pending.keys()) this.clearPending(id);
+    this.active.clear();
+    this.order.clear();
+    this.foreground.clear();
+    this.terminal.clear();
+    this.expired.clear();
+  }
   update(id, fields, wakes = true, { restart = false, native = false } = {}) {
-    if (typeof id !== 'string' || !id || Buffer.byteLength(id) > 256) return;
-    let previous = this.jobs.get(id);
-    if (previous && !active(previous.status) && !restart) return;
+    if (!this.admit(id, restart)) return;
+    const previous = this.active.get(id) ?? this.terminal.get(id);
     if (restart) this.clearPending(id);
-    if (restart && previous && !active(previous.status)) {
-      previous = { ...previous, startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable };
-      for (const key of ['report', 'error', 'activity', 'turns', 'toolCalls']) delete previous[key];
-    }
     const pending = this.pending.get(id);
     if (pending && fields.status && !active(fields.status)) {
       fields = native ? { ...pending.fields, ...fields } : { ...fields, ...pending.fields };
@@ -43,33 +88,48 @@ export class Jobs {
       this.clearPending(id);
     }
     const job = { jobId: id, kind: 'OTHER', status: 'RUNNING', title: id, startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable, ...previous, ...fields };
-    if (!active(job.status)) {
+    bound(job);
+    job.title ||= id;
+    this.foreground.delete(id);
+    if (!this.order.has(id)) this.order.set(id, this.nextOrder++);
+    if (active(job.status)) {
+      this.terminal.delete(id);
+      this.active.set(id, job);
+    } else {
       job.stoppable = false;
+      this.active.delete(id);
+      const { kind, title, callId, model, status } = job;
+      this.remember(this.terminal, id, { kind, title, callId, model, status });
       if (wakes && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(job.status) && (!previous || active(previous.status))) this.onReceipt(id);
     }
-    job.title = boundedTitle(job.title) || id;
-    if (job.activity) job.activity = boundedTitle(job.activity);
-    if (job.report) job.report = clip(job.report, 16 << 10).text;
-    if (job.error) job.error = clip(job.error, 16 << 10).text;
-    this.jobs.set(id, job);
     this.emit('job', { job });
     this.onChange();
   }
   event(e) {
     if (!e.kind.startsWith('task_')) return;
-    const fact = { ...this.taskFacts.get(e.taskId), ...e };
-    this.taskFacts.set(e.taskId, fact);
-    if ((!fact.background || fact.ambient) && !this.jobs.has(e.taskId)) return;
-    const fields = this.jobs.has(e.taskId) ? {} : {
-      kind: /agent/i.test(fact.taskType) ? 'SUBAGENT' : /shell|bash/i.test(fact.taskType) ? 'SHELL' : 'OTHER',
-      title: fact.description || e.taskId, callId: callId(fact.toolCallId), model: fact.model,
-    };
+    const restart = e.kind === 'task_started' || e.kind === 'task_updated' && ['pending', 'running', 'paused'].includes(e.status);
+    const id = e.taskId;
+    if (!this.admit(id, restart)) return;
+    const fields = {};
+    if (!this.active.has(id) && !this.terminal.has(id)) {
+      const fact = this.foreground.get(id) ?? {};
+      if (e.taskType !== undefined) fact.kind = /agent/i.test(e.taskType) ? 'SUBAGENT' : /shell|bash/i.test(e.taskType) ? 'SHELL' : 'OTHER';
+      if (e.description !== undefined) fact.title = boundedTitle(e.description);
+      if (e.toolCallId !== undefined) fact.callId = callId(e.toolCallId);
+      if (e.model !== undefined) fact.model = clip(e.model, 8192).text;
+      if (e.background !== undefined) fact.background = e.background;
+      if (e.ambient !== undefined) fact.ambient = e.ambient;
+      if (!fact.background || fact.ambient) {
+        this.remember(this.foreground, id, fact);
+        return;
+      }
+      Object.assign(fields, { kind: fact.kind ?? 'OTHER', title: fact.title || id, callId: fact.callId, model: fact.model });
+    }
     if (e.description && e.kind !== 'task_started') fields.activity = e.description;
     if (e.kind === 'task_started') fields.status = 'RUNNING';
     if (e.status) fields.status = statuses[e.status] ?? 'UNKNOWN';
     if (e.output || e.summary) fields.report = e.output || e.summary;
     if (e.error) fields.error = e.error;
-    const restart = e.kind === 'task_started' || e.kind === 'task_updated' && ['pending', 'running', 'paused'].includes(e.status);
     if (e.kind === 'task_updated' && fields.status && !['RUNNING', 'STOPPING'].includes(fields.status)) this.preview(e.taskId, fields);
     else this.update(e.taskId, fields, true, { restart, native: true });
   }
@@ -87,7 +147,6 @@ export class Jobs {
       return;
     }
     for (const j of snapshot.jobs) {
-      if (this.jobs.has(j.id) && !this.live.some(job => job.jobId === j.id)) continue;
       const fields = { kind: j.kind === 'subagent' ? 'SUBAGENT' : 'SHELL', stoppable: false };
       for (const key of ['turns', 'toolCalls', 'activity', 'model']) if (j[key] !== undefined) fields[key] = j[key];
       this.update(j.id, fields);

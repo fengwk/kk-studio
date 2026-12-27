@@ -34,6 +34,15 @@ test('waiting abort stops native tasks individually before ending and never call
   assert.equal(ctx.frames.at(-1).outcome.kind, 'aborted');
   assert.equal(ctx.jobs.live.length, 0);
 });
+test('stopping an evicted terminal job does not resend a native stop', async () => {
+  const calls = [];
+  const ctx = setup({ stopTask: async id => { calls.push(id); return { kind: 'accepted' }; } });
+  for (let i = 0; i <= 1024; i++) ctx.jobs.update(`j${i}`, { status: 'CANCELLED' });
+  assert(!ctx.jobs.terminal.has('j0'));
+  assert.equal((await control({ type: 'stop_job', jobId: 'j0' }, ctx)).kind, 'accepted');
+  assert.deepEqual(calls, []);
+});
+
 test('unsupported single-job stop and unknown control receipts remain explicit', async () => {
   const ctx = setup({ answerQuestion: async () => { throw new Error('lost receipt'); } });
   assert.equal((await control({ type: 'stop_job', jobId: 'a' }, ctx)).code, 'unsupported');

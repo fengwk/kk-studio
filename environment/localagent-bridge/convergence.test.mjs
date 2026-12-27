@@ -11,7 +11,7 @@ function setup() {
   const clock = { setTimer: (fn, delay) => { timers.set(++id, { fn, delay, due: now + delay }); return id; }, clearTimer: id => timers.delete(id) };
   const steps = new Steps(emit, 'pi', clock);
   let state;
-  const jobs = new Jobs(emit, { onReceipt: id => state.receipts.add(id), onChange: () => state.check() });
+  const jobs = new Jobs(emit, { onReceipt: () => { state.receiptPending = true; }, onChange: () => state.check() });
   state = new Convergence({ emit, steps, jobs, ...clock, graceMillis: 50, idleMillis: 100,
     finish: outcome => { state.dispose(); steps.close(false); emit('ended', { outcome }); },
     stopJobs: async status => { for (const j of jobs.live) jobs.update(j.jobId, { status }, false); },
@@ -102,7 +102,7 @@ test('waiting deadline starts on entry, resets on activity, and restarts after r
   assert(!frames.some(f => f.type === 'ended'));
   await advance(1);
   assert.equal(frames.at(-1).type, 'ended');
-  assert.equal(jobs.jobs.get('a').status, 'TIMED_OUT');
+  assert.equal(jobs.terminal.get('a').status, 'TIMED_OUT');
 });
 
 for (const receipts of [false, true]) for (const landed of ['steered', 'queued', 'throws']) {
@@ -113,7 +113,7 @@ for (const receipts of [false, true]) for (const landed of ['steered', 'queued',
     const operation = control({ type: 'steer', requestId: 'r', input: 'hello' }, {
       session: { deliver: () => delivery }, convergence: state, steps, jobs,
     });
-    if (receipts) state.receipts.add('receipt'); state.end({ kind: 'completed' });
+    if (receipts) state.receiptPending = true; state.end({ kind: 'completed' });
     await advance(1000);
     assert(!frames.some(f => f.type === 'ended'));
     assert.equal(timers.size, 0);
@@ -144,7 +144,7 @@ for (const event of ['turn_active', 'turn_started', 'step']) {
 
 test('delivery arriving during receipt grace suspends the existing deadline', async () => {
   const { state, steps, jobs, frames, advance } = setup();
-  state.receipts.add('receipt'); state.end({ kind: 'completed' }); await advance(49);
+  state.receiptPending = true; state.end({ kind: 'completed' }); await advance(49);
   let resolve;
   const operation = control({ type: 'steer', requestId: 'r', input: 'hello' }, {
     session: { deliver: () => new Promise(yes => { resolve = yes; }) }, convergence: state, steps, jobs,

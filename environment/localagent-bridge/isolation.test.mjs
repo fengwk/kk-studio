@@ -120,6 +120,29 @@ test('oversized newline-terminated stdin line before start fails immediately and
   assert(ended && ended.outcome.kind === 'failed' && ended.outcome.code === 'input_too_large');
 });
 
+test('expired promotion fails explicitly after finalizing pending and live jobs in order', { timeout: 5000 }, async () => {
+  const ready = Promise.withResolvers();
+  const session = makeStubSession({ async prompt() { ready.resolve(); return { kind: 'accepted' }; } });
+  const harness = await runServeInProcess(async () => session);
+  harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'jobs', plan: { runtime: 'claude', input: 'hi' } })}\n`);
+  await ready.promise;
+  const task = (taskId, fields) => session.emitEvent({ sessionId: session.id, kind: 'task_started', taskId, background: true, ...fields });
+  task('live');
+  task('pending');
+  task('pending', { kind: 'task_updated', status: 'completed' });
+  for (let i = 0; i <= 1024; i++) task(`f${i}`, { background: false });
+  task('f0', { kind: 'task_updated', status: 'running' });
+  await harness.waitDone;
+  const frames = harness.frames();
+  assert.deepEqual(frames.filter(f => f.type === 'job').map(f => [f.job.jobId, f.job.status]), [
+    ['live', 'RUNNING'], ['pending', 'RUNNING'], ['pending', 'COMPLETED'], ['live', 'UNKNOWN'],
+  ]);
+  assert.equal(frames.at(-1).type, 'ended');
+  assert.equal(frames.at(-1).outcome.code, 'observer_failed');
+  assert.equal(session.disposed, 1);
+  assert.notEqual(harness.exitCode, 0);
+});
+
 test('synchronous throw in events and rawEvents observers fails execution, disposes session, and exits non-zero', { timeout: 5000 }, async () => {
   for (const mode of ['events', 'rawEvents']) {
     const session = makeStubSession({
