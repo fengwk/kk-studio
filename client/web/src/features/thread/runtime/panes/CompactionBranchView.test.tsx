@@ -51,11 +51,11 @@ function entry(
 
 function snapshot(
   status: 'RUNNING' | 'IDLE',
-  activeTurnId: string | null = status === 'RUNNING' ? ACTIVE_TURN_ID : null,
+  activeControlId: string | null = status === 'RUNNING' ? ACTIVE_TURN_ID : null,
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId,
+    activeControlId,
     baseEntryId: null,
     thread: {
       threadId: CHILD_ID,
@@ -192,7 +192,7 @@ describe('CompactionBranchView', () => {
     await waitFor(() => expect(harnessService.stopThread).toHaveBeenCalledTimes(1))
     expect(harnessService.stopThread).toHaveBeenCalledWith(
       CHILD_ID,
-      expect.objectContaining({ expectedVersion: '7', turnId: ACTIVE_TURN_ID }),
+      expect.objectContaining({ expectedVersion: '7', controlId: ACTIVE_TURN_ID }),
     )
   })
 

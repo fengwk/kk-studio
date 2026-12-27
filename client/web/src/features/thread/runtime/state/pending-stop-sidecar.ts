@@ -1,4 +1,4 @@
-import { isRecord, nonBlank } from '@/shared/lib/value'
+import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
 
 const STORAGE_PREFIX = 'kk-studio.pending-stop:'
 
@@ -10,7 +10,7 @@ export interface PendingStopOperation {
   expectedVersion: string
   requestHeadEntryId: string
   basisVersion: string
-  turnId: string
+  controlId: string
 }
 
 export function pendingStopStorageKey(userId: string, threadId: string): string {
@@ -48,10 +48,7 @@ export function loadPendingStop(
       return null
     }
     const parsed: unknown = JSON.parse(raw)
-    if (
-      !validOperation(parsed)
-      || Object.keys(parsed).length !== 5
-    ) {
+    if (!validOperation(parsed)) {
       storage.removeItem(key)
       return null
     }
@@ -82,7 +79,7 @@ export function clearPendingStop(
 }
 
 function validOperation(value: unknown): value is PendingStopOperation {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || !hasExactKeys(value, ['stopRequestId', 'expectedVersion', 'requestHeadEntryId', 'basisVersion', 'controlId'])) {
     return false
   }
   return (
@@ -90,6 +87,6 @@ function validOperation(value: unknown): value is PendingStopOperation {
     && nonBlank(value.expectedVersion)
     && nonBlank(value.requestHeadEntryId)
     && nonBlank(value.basisVersion)
-    && nonBlank(value.turnId)
+    && nonBlank(value.controlId)
   )
 }

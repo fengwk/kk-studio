@@ -16,7 +16,7 @@ for (const width of [1440, 390]) {
     await stop.focus()
     const request = page.waitForRequest('**/jobs/local%2Fa%3Fb/cancel')
     await page.keyboard.press('Enter')
-    expect((await request).postDataJSON()).toEqual({ turnId: 'turn' })
+    expect((await request).postDataJSON()).toEqual({ controlId: 'turn' })
     await card.getByRole('button', { name: '展开详情' }).click()
     await expect(card).toContainText('检查任务卡片')
     await page.screenshot({ path: `/tmp/job-card-${width}.png` })

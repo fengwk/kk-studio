@@ -55,7 +55,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
     job.toolCalls == null ? null : t('ai.runtime.job.tools', { count: job.toolCalls }),
   ].filter(Boolean).join(' · ') : ''
   async function stop() {
-    if (pendingRef.current || !runtime.threadId || !runtime.turnId || !runtime.onCancelJob) return
+    if (pendingRef.current || !runtime.threadId || !runtime.controlId || !runtime.onCancelJob) return
     pendingRef.current = true
     setPending(true)
     setError(null)
@@ -70,7 +70,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
       header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong>{command === undefined && job.kind === 'SHELL' ? null : <span className="thread-job-title" title={job.title}>{job.title}</span>}<JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} deadlineAt={job.deadlineAt} active={active} /></span>}
       actions={<>
         {job.childThreadId ? <ThreadInspectionButton threadId={job.childThreadId}>{t('ai.runtime.notification.entry.viewSubagentExecution')}</ThreadInspectionButton> : null}
-        {job.stoppable && active ? <Button variant="secondary" size="compact" className="thread-job-stop" disabled={pending || job.status === 'STOPPING' || !runtime.turnId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</Button> : null}
+        {job.stoppable && active ? <Button variant="secondary" size="compact" className="thread-job-stop" disabled={pending || job.status === 'STOPPING' || !runtime.controlId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</Button> : null}
       </>}
       preview={activity ? <div>{activity}</div> : undefined}
       error={error || (failed && job.error) ? <div className="thread-disclosure-error" role="alert">{error ?? job.error?.split(/\r?\n/)[0]}</div> : undefined}

@@ -47,7 +47,6 @@ registerCase({
     let space = null
     let sessionId = null
     let threadId = null
-    let activeTurnId = null
     let activeSnapshot = null
     let firstFinalSnapshot = null
     let secondFinalSnapshot = null
@@ -98,7 +97,6 @@ registerCase({
             agentId: catalog.agent.id,
             contents: [{ type: 'TEXT', text: initialMarker }],
           })
-          activeTurnId = receipt.turnId
           return receipt
         },
         { timeoutMs: 30_000 },
@@ -110,7 +108,7 @@ registerCase({
       assert(
         startResult?.threadId === threadId
           && startResult.sessionId === sessionId
-          && startResult.turnId
+          && startResult.controlId
           && startResult.commandSequence,
         `initial Start receipt: ${JSON.stringify(startResult)}`,
       )
@@ -153,7 +151,7 @@ registerCase({
         contents: [{ type: 'TEXT', text: secondMarker }],
       })
       assert(
-        secondStart.threadId === threadId && secondStart.turnId !== startResult.turnId,
+        secondStart.threadId === threadId && secondStart.controlId !== startResult.controlId,
         `second Start receipt: ${JSON.stringify(secondStart)}`,
       )
       secondFinalSnapshot = await waitForQuiescentSnapshot(ctx, threadId)
@@ -257,7 +255,6 @@ registerCase({
         spaceId: space?.id,
         sessionId,
         threadId,
-        turnId: activeTurnId,
       })
       primaryError ??= cleanupError
       ctx.writeArtifact(
