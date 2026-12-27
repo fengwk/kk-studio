@@ -29,11 +29,6 @@ export function isCanonicalDecimal(value: unknown): value is string {
   return typeof value === 'string' && CANONICAL_DECIMAL.test(value)
 }
 
-/** 判断是否为不超过 signed 64-bit 上限的非负 canonical 十进制字符串。 */
-export function isCanonicalNonNegativeSigned64(value: unknown): value is string {
-  return isCanonicalDecimal(value) && withinSignedLong(value)
-}
-
 /** 判断是否为不超过 signed 64-bit 上限的正 canonical 十进制字符串。 */
 export function isCanonicalPositiveSigned64(value: unknown): value is string {
   return typeof value === 'string' && CANONICAL_POSITIVE_DECIMAL.test(value) && withinSignedLong(value)

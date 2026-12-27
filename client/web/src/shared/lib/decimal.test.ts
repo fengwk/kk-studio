@@ -4,7 +4,6 @@ import {
   CANONICAL_POSITIVE_DECIMAL,
   compareDecimal,
   isCanonicalDecimal,
-  isCanonicalNonNegativeSigned64,
   isCanonicalPositiveSigned64,
 } from './decimal'
 
@@ -29,8 +28,4 @@ it('validates canonical decimal strings and signed 64-bit bounds', () => {
   expect(isCanonicalPositiveSigned64('9223372036854775807')).toBe(true)
   expect(isCanonicalPositiveSigned64('9223372036854775808')).toBe(false)
   expect(isCanonicalPositiveSigned64('0')).toBe(false)
-  expect(isCanonicalNonNegativeSigned64('0')).toBe(true)
-  expect(isCanonicalNonNegativeSigned64('9223372036854775807')).toBe(true)
-  expect(isCanonicalNonNegativeSigned64('9223372036854775808')).toBe(false)
-  expect(isCanonicalNonNegativeSigned64('01')).toBe(false)
 })
