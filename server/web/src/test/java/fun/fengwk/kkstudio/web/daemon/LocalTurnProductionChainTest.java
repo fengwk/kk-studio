@@ -302,7 +302,10 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       awaitReady(daemon, fixture.environment(), log, "local-agent");
       assertEnvironmentDiscovery(fixture.environment());
       workers.start();
-      assertRejectedSteerQueues(files, fixture.actor(), fixture.environment(), fixture.agent());
+      assertOversizedSteerQueuesAndBlocksLater(
+          files, fixture.actor(), fixture.environment(), fixture.agent());
+      assertUnknownSteerBlocksLaterUntilTurnEnd(
+          files, fixture.actor(), fixture.environment(), fixture.agent());
     } finally {
       workers.stop();
       stopDaemon(daemon);
@@ -1436,29 +1439,16 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return accepted.required("commandSequence").asLong();
   }
 
-  private void assertRejectedSteerQueues(Path files, UUID actor, UUID environment, String agent)
-      throws Exception {
-    // Only a steer definitively rejected before native delivery can become the next prompt.
-    Path cwd = Files.createDirectory(files.resolve("steer-queue"));
+  private void assertOversizedSteerQueuesAndBlocksLater(
+      Path files, UUID actor, UUID environment, String agent) throws Exception {
+    // 超长明确未投递的 B 标记 QUEUED 后阻塞后续短消息 C；回合边界后按序进入下一回合且不重复。
+    Path cwd = Files.createDirectory(files.resolve("steer-queue-oversized"));
     Path inputs = Files.createFile(cwd.resolve("fixture-steer-queue-inputs"));
     Root root = place(actor, environment, cwd);
     String thread = "/api/harness/threads/" + root.thread();
     String turn = start(thread, agent, root.head().toString());
     JsonNode question = question(root.thread(), turn);
-    Path daemonJournal =
-        files
-            .resolve("home/.kk-studio/environments")
-            .resolve(environment.toString())
-            .resolve("local-turns")
-            .resolve(localRunId(turn) + ".json");
-
-    String unknownText = "fixture unknown steer";
-    long unknown =
-        append(thread, turn, unknownText, UUID.randomUUID().toString())
-            .required("commandSequence")
-            .asLong();
-    awaitSteerReceipt(turn, unknown, "DELIVERY_UNKNOWN");
-    assertNull(applied(root, unknown));
+    UUID firstRun = localRunId(turn);
 
     // Leave room for the Server's attachment label, but not the Daemon's resolved path.
     String text = "queued steer " + "x".repeat(16 * 1024 - 64);
@@ -1477,22 +1467,33 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             .asLong();
     awaitSteerReceipt(turn, queued, "QUEUED");
     assertNull(applied(root, queued));
-    JsonNode daemonReceipts = json.readTree(Files.readString(daemonJournal)).required("Requests");
-    assertEquals(
-        "DELIVERY_UNKNOWN",
-        daemonReceipts.required("steer:" + unknown).required("Error").asString());
+
+    String laterText = "short after oversized";
+    long later =
+        append(thread, turn, laterText, UUID.randomUUID().toString())
+            .required("commandSequence")
+            .asLong();
+    assertNeverSteeredWhileBlocked(
+        files, environment, firstRun, root, queued, later, laterText, inputs);
+    JsonNode daemonReceipts = daemonReceipts(files, environment, firstRun);
     assertEquals(
         "INVALID_INPUT", daemonReceipts.required("steer:" + queued).required("Error").asString());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from harness_entry where session_id = ? and kind = 'ASSISTANT_ERROR' and payload #>> '{error,code}' = 'LOCAL_INPUT_UNCERTAIN'",
+            Long.class,
+            root.session()));
 
-    UUID firstRun = localRunId(turn);
     answerAndWait(thread, turn, question);
     await(
         () -> !localRunId(turn).equals(firstRun) ? Boolean.TRUE : null,
-        "new local run for rejected steer");
-    String next = turn;
+        "new local run for queued steer");
     assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
-    answerAndWait(thread, next, question(root.thread(), next));
-    assertEquals(localTurnStart(next), applied(root, queued));
+    answerAndWait(thread, turn, question(root.thread(), turn));
+    UUID secondStart = localTurnStart(turn);
+    assertEquals(secondStart, applied(root, queued));
+    assertEquals(secondStart, applied(root, later));
     assertEquals(
         turn,
         jdbc.queryForObject(
@@ -1505,8 +1506,109 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     assertTrue(nextInput.contains(text));
     assertEquals(nextInput.indexOf(text), nextInput.lastIndexOf(text));
     assertTrue(nextInput.contains("\nAttachments:\n- \"queued-note.txt\": "));
+    assertTrue(nextInput.contains(laterText));
+    assertEquals(nextInput.indexOf(laterText), nextInput.lastIndexOf(laterText));
+    assertTrue(nextInput.indexOf(text) < nextInput.indexOf(laterText));
+    assertTrue(request(thread, null, null, 200).required("queuedCommands").isEmpty());
+  }
+
+  private void assertUnknownSteerBlocksLaterUntilTurnEnd(
+      Path files, UUID actor, UUID environment, String agent) throws Exception {
+    // 结果未知的 B 未决期间阻塞 C 的 steer 且不新投递；B 在边界对账一次，C 随后进入下一回合。
+    Path cwd = Files.createDirectory(files.resolve("steer-queue-unknown"));
+    Path inputs = Files.createFile(cwd.resolve("fixture-steer-queue-inputs"));
+    Root root = place(actor, environment, cwd);
+    String thread = "/api/harness/threads/" + root.thread();
+    String turn = start(thread, agent, root.head().toString());
+    JsonNode question = question(root.thread(), turn);
+    UUID firstRun = localRunId(turn);
+
+    String unknownText = "fixture unknown steer";
+    long unknown =
+        append(thread, turn, unknownText, UUID.randomUUID().toString())
+            .required("commandSequence")
+            .asLong();
+    awaitSteerReceipt(turn, unknown, "DELIVERY_UNKNOWN");
+    assertNull(applied(root, unknown));
+
+    String laterText = "short after unknown";
+    long later =
+        append(thread, turn, laterText, UUID.randomUUID().toString())
+            .required("commandSequence")
+            .asLong();
+    assertNeverSteeredWhileBlocked(
+        files, environment, firstRun, root, unknown, later, laterText, inputs);
+    assertEquals("DELIVERY_UNKNOWN", steerReceipt(firstRun, unknown));
+
+    answerAndWait(thread, turn, question);
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from harness_entry where session_id = ? and kind = 'ASSISTANT_ERROR' and payload #>> '{error,code}' = 'LOCAL_INPUT_UNCERTAIN'",
+            Long.class,
+            root.session()));
+    UUID unknownApplied = applied(root, unknown);
+    assertNotNull(unknownApplied);
+
+    await(
+        () -> !localRunId(turn).equals(firstRun) ? Boolean.TRUE : null,
+        "new local run for input after unknown");
+    assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+    await(() -> applied(root, later) != null ? Boolean.TRUE : null, "later input applied");
+    assertNotEquals(unknownApplied, applied(root, later));
+    assertEquals(localTurnStart(turn), applied(root, later));
+    await(() -> Files.readAllLines(inputs).size() == 2 ? Boolean.TRUE : null, "next native prompt");
+    List<String> prompts = Files.readAllLines(inputs);
+    assertEquals(2, prompts.size());
+    String nextInput = json.readTree(prompts.getLast()).asString();
+    assertTrue(nextInput.contains(laterText));
+    assertEquals(nextInput.indexOf(laterText), nextInput.lastIndexOf(laterText));
     assertFalse(nextInput.contains(unknownText));
     assertTrue(request(thread, null, null, 200).required("queuedCommands").isEmpty());
+    JsonNode daemonReceipts = daemonReceipts(files, environment, firstRun);
+    assertEquals(
+        "DELIVERY_UNKNOWN",
+        daemonReceipts.required("steer:" + unknown).required("Error").asString());
+    assertFalse(daemonReceipts.has("steer:" + later));
+  }
+
+  private void assertNeverSteeredWhileBlocked(
+      Path files,
+      UUID environment,
+      UUID firstRun,
+      Root root,
+      long earlier,
+      long later,
+      String laterText,
+      Path inputs)
+      throws Exception {
+    for (int i = 0; i < 15; i++) {
+      assertNull(steerReceipt(firstRun, later));
+      assertNull(applied(root, later));
+      assertFalse(daemonReceipts(files, environment, firstRun).has("steer:" + later));
+      assertTrue(Files.readAllLines(inputs).stream().noneMatch(line -> line.contains(laterText)));
+      Thread.sleep(100);
+    }
+    assertFalse(steerReceipt(firstRun, earlier).isEmpty());
+  }
+
+  private String steerReceipt(UUID runId, long sequence) {
+    return jdbc.queryForObject(
+        "select journal #>> array['steerReceipts', ?] from local_turn_execution where id = ?",
+        String.class,
+        "steer:" + sequence,
+        runId);
+  }
+
+  private JsonNode daemonReceipts(Path files, UUID environment, UUID runId) throws Exception {
+    return json.readTree(
+            Files.readString(
+                files
+                    .resolve("home/.kk-studio/environments")
+                    .resolve(environment.toString())
+                    .resolve("local-turns")
+                    .resolve(runId + ".json")))
+        .required("Requests");
   }
 
   private void awaitSteerReceipt(String turn, long sequence, String expected) throws Exception {

@@ -773,6 +773,8 @@ public final class LocalAgentDriver implements AgentDriver {
       projection.checkpoint().writeTo(journal);
       journal.remove("jobStops");
       journal.remove("jobStopAttempts");
+      journal.remove("pendingSteer");
+      journal.remove("steerInput");
       journal.put("stop", true);
       journal.remove("question");
       local.journal(run.id(), journal.toString());
