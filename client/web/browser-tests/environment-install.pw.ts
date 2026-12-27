@@ -19,7 +19,7 @@ const HARNESS_URL = '/browser-tests/environment-install-harness.html'
 const token = 'browser-private-token'
 /**
  * 环境卡与页级搜索的双语文案：卡片以状态名称为主，内部状态码只留在诊断事件里。
- * 文案跟随 `frontend/src/shared/i18n/catalogs/environment.ts`。
+ * 文案跟随 `client/web/src/shared/i18n/catalogs/environment.ts`。
  */
 const environmentPageCopy = {
   'zh-CN': {

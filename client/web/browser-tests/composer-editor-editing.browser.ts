@@ -4,7 +4,7 @@ import './composer-controls-cases'
 /**
  * ComposerEditor / ThreadComposer 真实 contenteditable 回归。
  *
- * 运行（在 `frontend/`）：
+ * 运行（在 `client/web/`）：
  *   npm run build:browser
  *   npx playwright test --project composer-editor
  *

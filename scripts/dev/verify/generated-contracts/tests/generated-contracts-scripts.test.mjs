@@ -1,6 +1,6 @@
 /**
  * 独立 write/check 入口的契约回归：不得真正调用 Maven 或 protoc，只用 PATH 上的 stub 记录实际命令。
- * Go 生成物的真实一致性由 daemon/scripts/check-generated.sh 检查，golden round-trip 由 Go 测试覆盖。
+ * Go 生成物的真实一致性由 environment/scripts/check-generated.sh 检查，golden round-trip 由 Go 测试覆盖。
  *
  * 这两个脚本是前端 HTTP 契约与 Go 协议生成的开发者入口；其失败路径与参数属于 CI 门禁本身。
  */

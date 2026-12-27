@@ -57,7 +57,6 @@
   --fg: var(--palette-ink-50);
   --fg-muted: var(--palette-ink-300);
   --fg-on-accent: var(--palette-green-950);
-  --fg-glass: color-mix(in srgb, var(--palette-ink-50) 82%, transparent);
 
   /* Border */
   --border: var(--palette-ink-700);
