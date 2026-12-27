@@ -23,7 +23,7 @@
 如果想保留原方案，再从读完文件的位置试另一种改法，公开分支操作要求切点是来源用户根分支当前路径上的 **`TURN_END`**。不能选中间的工具调用、另一条分支独有的记录或任意消息，否则返回 `INVALID_TURN_END`。创建分支并立即提交首个回合时，若以预期的当前指针为切点，指针已经变化则先报 `TURN_HEAD_CHANGED`。
 
 - **Branch** 在同一 Session 新建独立的 Thread，初始指针指向切点。两条分支共享此前的 Entry，之后各自追加。共享历史不会接管原分支的续写任务。
-- **Fork** 新建 Session 和根分支，为切点处可共享的有效上下文分配新 ID，重写节点间引用。已有完整摘要时，从摘要切点所在的完整响应保留历史并带上摘要。工具调用与结果可作为历史一起保留，但不复制执行中的任务、排队命令或父子等待关系。原生压缩回合、私有系统内容和原执行身份也不复制。
+- **Fork** 新建 Session 和根分支，为切点（`ROOT` 或已闭合 `TURN_END`）处可共享的有效上下文分配新 ID，重建父链并重写节点间引用。存在已完成的摘要压缩时，复制从最新完整摘要 `cutEntryId` 所属完整回合（含该回合）到 Fork 切点的有效后缀（跳过原生压缩整轮），并沿保留压缩回合的 `cutEntryId` 逆序补齐其引用的先前完整回合；两次切点之间已被摘要覆盖的中间对话不恢复，每个保留回合前紧邻的回合间通知与 `SETTINGS` 一并保留。保留的压缩 `cutEntryId` 必须对应某个已复制的前序 `TURN_END`，`TURN_END.turnStartEntryId` 与工具结果 `assistantEntryId` 等跨节点引用也必须落在本次复制集合内，否则整个 Fork 失败并回滚。工具调用与结果可作为历史一起保留，但不复制执行中的任务、排队命令或父子等待关系。原生压缩回合、私有系统内容（如 `SYSTEM` 正文）和原执行身份也不复制。
 
 子任务继承父执行的发起人、所属空间、环境与工作目录，委派链在父链末尾追加父 Agent。续用已结束的子分支保留其私有历史，但和新建分支一样，按本次工具调用生成新的 `turnId`，以子分支当前指针和准入时的授权代次冻结新身份。只有向仍在运行的任务追加消息才沿用原身份。
 
@@ -183,6 +183,7 @@ Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度�
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
 - **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。算出的摘要 `outputBudget` 只冻结在压缩子 Thread 的 `maxOutputTokens`（创建后不可变），压缩子请求与父回合摘要结算都读取该字段；父 `TURN_START` 的压缩元数据只保存模式、触发原因、切点、子 Thread 与 Join 标识，不重复保存预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
+- **切点闭包**：摘要压缩切点固定为已闭合回合的 `TURN_END`。规划要求路径没有开放回合，按 `TURN_END.turnStartEntryId` 回溯定位对应的 `TURN_START` 划分闭合回合并排除原生压缩回合；切点取最近一次模型调用回合（`INPUT` / `CONTINUATION` 且含助手消息、模型尝试失败、助手错误或中止记录）之前与保留窗口边界中的较前者，且不早于上一次压缩回合的 `TURN_END`，无新增可压缩对话时返回空。已完成摘要的 `cutEntryId` 必须在当前路径上、是 `TURN_END` 且位于该压缩回合 `TURN_START` 之前；否则视为路径数据不一致并抛出 `IllegalStateException`。
 - **空闲手动压缩**：按当前分支设置（含模型覆盖）解析当前 Agent 与上下文窗口；可用性查询与提交共用同一判定，不单独解析 Agent 默认模型。
 - **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
 
@@ -196,7 +197,13 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 
 Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。宿主内 kk-cli 的本地来源权限按此运行 ID 校验，身份从运行的首个步骤锚点解析，不要求该锚点等于当前打开步骤；跨步骤和后台等待不切换执行身份，停止或撤权后立即失效。其自身及以它为父的退出记录不阻塞该活动评估；快照与 `job_list` 通过 `LiveJobs` 合并 Driver 原生任务、子任务与后台 shell。
 
-`AgentDriver` 声明 Fork 支持情况，以及空闲压缩由摘要分支还是原生程序完成（`IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
+线程快照（单游标、多游标与当前状态回读）在只读 `REPEATABLE READ` 快照中读取 Thread、排队命令、Entry 当前状态、Driver 状态、Tool 调用、Join 与退出事实，通过无锁的 `ThreadContextProbe` 和 `AgentDriver.readState` 装配，不锁 Thread、命令、Driver 私有行或 Tool 行，也不调用 `lockState`。快照不会等待并发写事务持有的这些行锁，允许返回并发提交前的完整旧态；同一事务内的多份快照共享上述状态投影，只为不同游标分别裁剪 Entry（游标等于当前 `headEntryId` 时直接返回空切片，未知或非祖先游标回退完整历史）。`getCurrentThreadSnapshot` 以当前 head 为游标只投影当前状态，不返回历史切片；费用、目录名称等外部投影在快照事务外计算。`thread.version` 只表示 Thread 结构与控制状态版本，检查点推进时它可能不变，不能当作完整快照的 ETag。
+
+停止、指定 `turnId` 的免审批切换以及工具审批、问卷提交在授权加锁前，统一调用 `requireThreadTurnIdentity(threadId, turnId)` 在只读 `REPEATABLE READ` 快照中预读精确目标 Thread 的回合身份，不加行锁。它先核对 `ExecutionActivity` 当前活动身份，未命中或 `turnId` 不等时再沿当前 `headEntryId` 父链查找 `ownerThreadId` 等于该 Thread 且身份非空的 `TURN_START`。因此只认本 Thread 发起且仍在当前分支路径上的回合，其他 Thread 或共享继承而来的回合不匹配。Thread 不存在返回 404，找不到匹配身份返回 `TURN_TARGET_INACTIVE`；预读结果只用于进入后续 `READ_COMMITTED` 锁事务复核授权并执行命令，不授予执行权限。
+
+`generationAttempt(threadId)` 为流式追帧准入提供窄读取：在事务中锁定目标 Thread 行并读取当前 head 状态，仅当存在开放回合且属于本 Thread 的可路由 Driver 时调用 `AgentDriver.generationAttempt`，返回只含 `generationId`、`attempt` 和 `status` 的 `GenerationAttempt`，不装配快照也不读取输出内容。Builtin 只查询对应该开放回合、`request_head_entry_id` 等于当前 head 且尚未写入 `result_entry_id` 的模型调用行，映射出状态与是否已有失败尝试；Local 取首个未结束、未停止且 checkpoint 含 `openStep` 的运行 ID，返回 `attempt=1`、`RUNNING`。无开放回合或无匹配尝试时返回空。
+
+`AgentDriver` 声明 Fork 支持情况，以及空闲压缩由摘要分支还是原生程序完成（`IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。`readState` 不加私有行锁，调用方须处于一致性快照或已锁定 Thread；`lockState` 供持有锁的执行和变更使用；`generationAttempt` 只投影追帧准入所需的尝试标识、次数与状态。
 
 ## 停止单个云端任务
 

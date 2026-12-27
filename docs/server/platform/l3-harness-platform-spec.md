@@ -26,8 +26,16 @@
 - 命令写入、Entry 物化、工具成功提交、手工压缩与会话创建对 Session 取 `FOR KEY SHARE`；删除、重命名与从已有分支创建分支取 `FOR UPDATE`。
 - 写入外键引用 Session 的行也会锁定 Session，因此这类事务须先取执行树锁，或在锁 Thread 之前先锁 Session。
 - Join 交付与 Stop 只锁目标子树与直接父；整树读取锁定同根 Thread 并读取 Command，不额外锁 Model / Tool。
+- `HarnessStore.readSnapshot` 使用只读 `REPEATABLE_READ` 事务，不取得上述行锁。无外层事务时自行开启只读快照事务；已有外层事务时仅允许其隔离级别为 `REPEATABLE_READ` 或 `SERIALIZABLE`，否则抛 `IllegalStateException`。同一 Store 的嵌套回调仍被拒绝。
 
 退出证据与跨环境操作通过外键保留所引用的环境行；删除环境时若仍被引用，沿用软删除路径，不删除执行退出证据。`EXEC` 的源环境与回执环境必须不同，此跨表约束在登记时校验。
+
+## 历史条目批写与按会话删除
+
+`EntryStore` 的复制写入与整会话删除在单个事务内完成，PostgreSQL 实现遵守以下规则：
+
+- **Fork 批写（`insertForkEntries(rootEntryId, entries)`）**：`rootEntryId` 必须是已写入的目标 Session 的 `ROOT`，`entries` 为不含该 ROOT 的连续复制链。写入前先以已读取的根节点加上 `entries` 构造一次 `EntryPath`，校验同 Session、唯一 ROOT、父链连续、ID 不重复以及回合起止与 `TURN_END` 匹配；校验失败抛 `IllegalArgumentException`，不执行任何 INSERT。空列表不执行 INSERT。逐节点累计从 ROOT 起算的 `path_turn_count` 与 `path_tool_call_count`，按每批 **256** 行执行 JDBC `batchUpdate` 插入 `harness_entry`。任一批发生主键、外键或其他完整性冲突时映射为完整性异常并回滚整个事务。事务内路径缓存只写复制链末端（head）对应的完整路径（另含读取根节点时缓存的根路径），不为中间节点生成独立路径对象；后续单节点追加可复用末端路径。
+- **按会话删除 Entry 集合（`delete(sessionId)`）**：先从当前事务的路径缓存驱逐根 Session 等于 `sessionId` 的缓存项，再执行单条 `delete from harness_entry where session_id = ?` 删除该 Session 全部分支的 Entry 并返回删除行数，不再循环删除叶子。自引用外键 `fk_harness_entry_parent` 为 `ON DELETE NO ACTION`，由 PostgreSQL 在语句结束时检查。调用方必须先清理引用这些 Entry 的行，包括 Thread（`head_entry_id`）、命令、工具调用、模型调用与 Join 等。`SessionDeletion` 在 `deleteRelations` 回调、`deleteThreadsDeep`（删除 Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行）和 `releaseRefs` 回调之后，按 Session 顺序逐个先删 Entry 再删 `harness_session`。若仍有外部行引用导致外键冲突，该语句失败并回滚事务内的全部先前变更，不会留下删了一半的分支树；其他 Session 的 Entry 不被本语句删除。
 
 ## 技能库与同步
 
@@ -123,15 +131,32 @@
 | 取消单个后台任务 | 路径指定 `jobId`，正文指定 `turnId`。先检查分支可见性，再由内核核对任务与操作者，成功返回 204 |
 | 放弃退出确认 | 路径指定 `executionId`，正文传非负 `expectedVersion`。可指向子任务，按该执行原身份授权。首次放弃要求分支已停止且版本匹配；已放弃或已确认退出可重复提交 |
 
+**原回合身份预读。** 指定 `turnId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，统一先调用 `requireThreadTurnIdentity(threadId, turnId)`，在只读 `REPEATABLE READ` 快照中解析精确目标 Thread 的身份。解析先取该 Thread 当前活动执行身份（`turnId` 相等时命中），否则沿当前 `headEntryId` 父链查找 `TURN_START`，要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.turnId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中，但根 Thread 不能使用子 Thread 的 `turnId`，分支继承的其他 Thread 发起的 `TURN_START` 也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁；随后仍在锁事务内调用 `turnAuthorization.lockActive`（停止为 `lockActiveForStop`）并执行原命令。
+
 [原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若原代次已失效，或空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
 
 **停止例外：** 仍检查发起人、当前使用权和原身份对应的资产与位置，但允许空间已归档，不做原代次失效检查。这个例外不允许追加消息或恢复执行。
 
 ### 快照、执行树与待办投影
 
-分支快照的持久化版本只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
+分支快照的持久化版本只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag（模型检查点可在 `thread.version` 不变时推进）。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
+
+**线程快照事务与锁。** `GET /threads/{threadId}`（含 `afterEntryId`）在只读 `REPEATABLE READ` 事务内先执行无锁的 `visibility.requireThread`，再在同一事务中读取快照。可见性失败返回 404 且不读取 Runtime；可见性判定与快照共享同一个数据库快照，并发撤权或并发删除 Session 提交后也不会混入旧权限与新数据。多游标 `getSnapshots` 同样在只读 `REPEATABLE READ` 事务内执行，按输入顺序返回等长列表：游标元素为 `null` 时返回完整历史，祖先游标返回其后 Entry，等于当前 `headEntryId` 时直接返回空切片，未知或非祖先游标回退为完整历史；空游标列表返回空列表。同一事务内的多份快照共享同一份 Thread、排队命令（`listQueued`）、Entry 当前状态、无锁 Driver 探测（`ThreadContextProbe` / `readState`）、generation、Tool 同批调用、Join 与退出事实，仅 Entry 切片按不同游标分别加载并缓存。整个过程不锁 Thread、命令、Driver 私有行或 Tool 行，不等待并发写事务的行锁，可返回并发提交前的完整旧态。费用、模型目录、环境名称与环境等待等投影在快照事务外计算，不属于该一致性切面。
+
+**控制命令回读。** 手动压缩、切换免审批与停止在写事务提交后，改用只读 `REPEATABLE READ` 事务执行 `visibility.requireThread` 和 `getCurrentThreadSnapshot` 回读当前状态。该回读以当前 `headEntryId` 为游标，`entrySlice.entries` 恒为空，不加载完整历史链；费用和目录名称仍在回读事务外计算。
 
 `GET /api/harness/interactions` 返回 `{items, nextCursor, freshnessAt}`，不返回总数。`items` 按 `(createdAt, id)` 升序，`limit` 默认 **50**、范围 **1..100**；每个来源从请求游标之后读取，收集到 `limit + 1` 条可见项即停止读取该来源。`nextCursor` 非空表示读取时还有下一页，原样回传后继续翻页。
+
+### 流式追帧准入
+
+`POST /api/harness/builtin/threads/{threadId}/stream-catchup` 成功固定返回 **202**（空响应体）。`invocationId` 必须是规范 UUID、`attempt` 必须是正整数，非法请求形状返回 **400**。准入只读取窄投影 `GenerationAttempt(generationId, attempt, status)`，不再调用 `getThreadSnapshot`，也不读取模型输出内容：
+
+1. **准入事务与加锁**：在 `READ_COMMITTED` 事务内先调用 `visibility.lockThread`（锁定可见放置；Thread 不存在或不可见返回 **404**），随后 `runtime.generationAttempt` 在同一事务中锁定目标 Thread 行并读取当前 head 的 Entry 状态。无开放回合，或开放回合不属于本 Thread 可路由的 Driver 时返回空。
+2. **窄查询**：有本 Thread 开放回合时调用 `AgentDriver.generationAttempt`：
+   - **Builtin**：单条查询 `builtin_model_invocation`，条件为 `thread_id = thread.id`、`turn_start_entry_id` 等于该开放回合 ID、`request_head_entry_id = thread.headEntryId` 且 `result_entry_id is null`，只选择 `id`、`attempt`、`status` 和 `failed_attempts` 是否非空。状态映射为：`READY` 无失败记录为 `READY`、有失败记录为 `WAITING_RETRY`；`RUNNING` 为 `RUNNING`；`SUCCEEDED` 为 `SUCCEEDED`；`FAILED` 为 `FAILED`；`CANCELLED` 为 `CANCELLED`；`UNKNOWN` 为 `BLOCKED`。
+   - **Local**：查询本 Thread `terminal_status is null`、`journal.stop` 不为 `true` 且 `journal.checkpoint.openStep` 为对象的运行记录，取首条，投影为 `(runId, 1, RUNNING)`；无匹配行返回空。
+3. **匹配条件与无操作结果**：只有窄投影非空、`generationId == invocationId`、`attempt` 等于请求值且 `status == RUNNING` 才准入通过。终态、`WAITING_RETRY`、已接管（当前 head 已推进使 `request_head_entry_id` 不等，或结果已写入）及过期 `attempt` 均直接返回 202，不创建 Entry、Command 或 Work，也不推进 `thread.version`。
+4. **释放锁后分发**：准入事务提交并释放可见性锁与 Thread 行锁后，先调用本机 `ModelCheckpointRequester.requestCheckpoint(invocationId, attempt)`；本机无 active owner 受理且 `ClusterNodePresence.hasOtherActiveNodes()` 为真时，向 PostgreSQL 通道 `harness_stream_catchup` 发布一次通知，单节点部署不发布。接收节点只对自身 active owner 再核对尝试围栏。202 只表示请求已被接受，不承诺检查点已落盘；数据库查询或跨节点发布异常向上传播，不伪造成功。
 
 ### 当前用户最近执行事实
 
