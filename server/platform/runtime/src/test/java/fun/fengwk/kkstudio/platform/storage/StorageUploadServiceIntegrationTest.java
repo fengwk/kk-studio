@@ -154,6 +154,65 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   // ------------------------------------------------------------------
 
   @Test
+  void imageProbeBoundsAreCheckedBeforeSigning() {
+    String digest = sha256Hex(new byte[0]);
+    for (long size : new long[] {0, 104857601}) {
+      assertValidation(() -> reserve("a.png", "image/png", size, digest), "sizeBytes");
+      assertValidation(
+          () ->
+              storageUploadService.reserveStaged(
+                  reserveRequest("a.png", "image/png", size, digest)),
+          "sizeBytes");
+    }
+    assertTrue(s3Presigner.records().isEmpty());
+    pendingOf(reserve("a.png", "image/png", 104857600, digest));
+    pendingOf(reserve("a.bin", "application/octet-stream", 104857601, digest));
+  }
+
+  @Test
+  void emptyTempAndDirectUploadsVerifyContentWithoutGet() {
+    byte[] empty = new byte[0];
+    String digest = sha256Hex(empty);
+    String mime = "application/octet-stream";
+    StorageUploadPendingDTO pending = pendingOf(reserve("a.bin", mime, 0, digest));
+    putUploadContent(pending.getId(), empty, mime);
+    UUID id = UUID.fromString(pending.getId());
+    UUID owner = StorageIntegrationSupport.ownerOf(jdbc, id);
+    assertNotNull(storageUploadService.complete(id, owner).getBlobId());
+    StorageUploadService.StagedUpload staged =
+        storageUploadService.stageTemp("empty", mime, 0, digest, new ByteArrayInputStream(empty));
+    assertArrayEquals(
+        empty, s3Storage.objectBytes(StorageObjectKeys.blobOriginal(staged.blobId())));
+    assertTrue(
+        s3Storage.networkCalls().stream().noneMatch(call -> call.operation().equals("readObject")));
+  }
+
+  @Test
+  void tempProbeReadFailureRequestsCleanupInsteadOfBinding() {
+    byte[] content = {1};
+    s3Storage.setNetworkCallObserver(
+        call -> {
+          if (call.operation().equals("readObject")) {
+            throw new UncheckedIOException(new IOException("GET failed"));
+          }
+        });
+    assertThrows(
+        UncheckedIOException.class,
+        () ->
+            storageUploadService.stageTemp(
+                "a.bin",
+                "application/octet-stream",
+                1,
+                sha256Hex(content),
+                new ByteArrayInputStream(content)));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from storage_upload where blob_id is null and cleanup_requested_at is not null",
+            Integer.class));
+  }
+
+  @Test
   void serverStageRegistersAndCompletesRecoverableUploadOutsideTransaction() {
     // 服务端 staging 使用冻结内容的摘要上传；即使临时对象已删除，也能核对 PUT 时的 header。
     byte[] content = "staged".getBytes(StandardCharsets.UTF_8);

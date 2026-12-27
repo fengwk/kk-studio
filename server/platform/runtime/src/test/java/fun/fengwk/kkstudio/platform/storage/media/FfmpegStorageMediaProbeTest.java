@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -30,6 +31,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -211,6 +213,44 @@ class FfmpegStorageMediaProbeTest {
             storageService,
             JsonMapper.builder().build());
     return probe.probe("blobs/probe", head, ReadDeadline.after(Duration.ofSeconds(10)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0, 104857601})
+  void unsupportedSizeUsesHeadWithoutGet(long size) {
+    S3StorageService storage = mock(S3StorageService.class);
+    S3ObjectMetadata head = new S3ObjectMetadata(size, "text/plain");
+    assertEquals(
+        new StorageMediaFacts("text/plain", null, null, null),
+        probeFor(storage).probe("key", head, ReadDeadline.after(Duration.ofSeconds(10))));
+    verify(storage, never()).readObject(any(), any());
+  }
+
+  @Test
+  void inclusiveLimitReadsObjectAndPropagatesBodyFailure() throws IOException {
+    S3StorageService storage = mock(S3StorageService.class);
+    S3ObjectMetadata head = new S3ObjectMetadata(104857600, "application/octet-stream");
+    InputStream body = mock(InputStream.class);
+    when(body.read(any(byte[].class), anyInt(), anyInt())).thenThrow(new IOException("broken"));
+    when(storage.readObject(eq("key"), any(ReadDeadline.class)))
+        .thenReturn(new S3ObjectStream(body, head));
+    FfmpegStorageMediaProbe probe = probeFor(storage);
+    assertThrows(
+        UncheckedIOException.class,
+        () -> probe.probe("key", head, ReadDeadline.after(Duration.ofSeconds(10))));
+    try (var files = Files.list(tempDir)) {
+      assertTrue(files.findAny().isEmpty());
+    }
+  }
+
+  private FfmpegStorageMediaProbe probeFor(S3StorageService storage) {
+    StorageMediaProperties properties = new StorageMediaProperties();
+    properties.setTempDir(tempDir);
+    return new FfmpegStorageMediaProbe(
+        properties,
+        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
+        storage,
+        JsonMapper.builder().build());
   }
 
   /** 测试意图：硬截止已过期时探针必须立即以超时失败且不发起 S3 GET。 */

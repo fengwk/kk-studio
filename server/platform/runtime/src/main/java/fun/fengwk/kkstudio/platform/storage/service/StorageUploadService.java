@@ -304,7 +304,7 @@ public class StorageUploadService {
         throw DomainException.conflict(
             "TEMP_CONTENT_CHANGED", "Temp bytes no longer match the publication");
       }
-      validateSize(total);
+      validateSize(total, normalizedMediaType);
       return stageSpooled(
           normalizedFilename,
           normalizedMediaType,

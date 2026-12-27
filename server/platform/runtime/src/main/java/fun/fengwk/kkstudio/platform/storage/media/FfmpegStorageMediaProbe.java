@@ -59,20 +59,24 @@ public class FfmpegStorageMediaProbe {
     this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
   }
 
+  public static boolean supportsSize(long sizeBytes) {
+    return sizeBytes > 0 && sizeBytes <= MAX_PROBE_SIZE;
+  }
+
   public StorageMediaFacts probe(
       String s3Key, S3ObjectMetadata headMetadata, ReadDeadline deadline) {
     Objects.requireNonNull(s3Key, "s3Key");
     Objects.requireNonNull(headMetadata, "headMetadata");
     Objects.requireNonNull(deadline, "deadline");
+    if (!supportsSize(headMetadata.contentLength())) {
+      return fallback(headMetadata);
+    }
     ReadDeadline effectiveDeadline =
         ReadDeadline.earlierOf(deadline, ReadDeadline.after(properties.getOperationTimeout()));
     try (DeadlineBoundedBlobStream object =
         DeadlineBoundedBlobStream.open(storageService, s3Key, effectiveDeadline)) {
       if (object.contentLength() != headMetadata.contentLength()) {
         throw new IllegalArgumentException("S3 GET metadata size does not match HEAD");
-      }
-      if (headMetadata.contentLength() <= 0L || headMetadata.contentLength() > MAX_PROBE_SIZE) {
-        throw new IllegalArgumentException("probe size is outside the supported range");
       }
       Files.createDirectories(properties.getTempDir());
       Path workDir = Files.createTempDirectory(properties.getTempDir(), "media-probe-");
@@ -86,12 +90,15 @@ public class FfmpegStorageMediaProbe {
                   + " but read "
                   + actualSize);
         }
-        return probeFile(original, workDir, effectiveDeadline);
-      } catch (StorageReadTimeoutException | StorageReadInterruptedException error) {
-        throw error;
-      } catch (RuntimeException error) {
-        log.debug("media probe failed key={} type={}", s3Key, error.getClass().getSimpleName());
-        return fallback(headMetadata);
+        // 只有媒体解析失败可回退；对象读取、落盘和长度校验失败必须终止上传。
+        try {
+          return probeFile(original, workDir, effectiveDeadline);
+        } catch (StorageReadTimeoutException | StorageReadInterruptedException error) {
+          throw error;
+        } catch (RuntimeException error) {
+          log.debug("media probe failed key={} type={}", s3Key, error.getClass().getSimpleName());
+          return fallback(headMetadata);
+        }
       } finally {
         MediaScratchFiles.deleteRecursively(workDir);
       }

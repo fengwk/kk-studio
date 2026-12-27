@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.storage.service;
 import org.springframework.util.MimeTypeUtils;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.storage.media.FfmpegStorageMediaProbe;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectMetadata;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
 
@@ -25,12 +26,16 @@ final class StorageUploadValidation {
     return filename;
   }
 
-  static long validateSize(Long sizeBytes) {
+  static long validateSize(Long sizeBytes, String mediaType) {
     if (sizeBytes == null) {
       throw DomainException.validation("sizeBytes", "sizeBytes must not be null");
     }
     if (sizeBytes < 0L) {
       throw DomainException.validation("sizeBytes", "sizeBytes must be greater than or equal to 0");
+    }
+    if (mediaType.startsWith("image/") && !FfmpegStorageMediaProbe.supportsSize(sizeBytes)) {
+      throw DomainException.validation(
+          "sizeBytes", "image sizeBytes must be positive and must not exceed 100 MiB");
     }
     return sizeBytes;
   }

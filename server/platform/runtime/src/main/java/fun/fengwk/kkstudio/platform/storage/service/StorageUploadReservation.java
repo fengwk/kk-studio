@@ -160,7 +160,7 @@ final class StorageUploadReservation {
     Objects.requireNonNull(request, "request must not be null");
     String filename = validateFilename(request.getFilename());
     String mediaType = normalizeMediaType(request.getMediaType());
-    long sizeBytes = validateSize(request.getSizeBytes());
+    long sizeBytes = validateSize(request.getSizeBytes(), mediaType);
     String sha256 = validateSha256(request.getSha256());
     StorageUploadImageMetadata.Facts imageMetadata =
         validate(
