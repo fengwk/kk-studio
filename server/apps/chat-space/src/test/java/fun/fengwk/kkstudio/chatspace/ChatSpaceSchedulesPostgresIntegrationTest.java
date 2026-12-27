@@ -678,6 +678,67 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertTrue(schedules.list(actor, space).isEmpty());
   }
 
+  @Test
+  void concurrentCreationReplaysTheCommittedWinner() throws Exception {
+    UUID key = UUID.randomUUID();
+    var input = draft("input", once("2099-01-01"), continueTarget());
+    var transaction = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
+    try (var pool = Executors.newSingleThreadExecutor()) {
+      var contender =
+          transaction.execute(
+              status -> {
+                int blocker = jdbc.sql("select pg_backend_pid()").query(Integer.class).single();
+                schedules.create(actor, space, key, input);
+                var pending = pool.submit(() -> schedules.create(actor, space, key, input));
+                awaitBlocked(pending, blocker);
+                assertFalse(pending.isDone());
+                return pending;
+              });
+      var replay = contender.get(10, TimeUnit.SECONDS);
+      assertEquals(List.of(replay), schedules.list(actor, space));
+      assertEquals(replay.nextDueAt(), workDue(replay.id()));
+    }
+  }
+
+  @Test
+  void deletedKeyAndLateOperationsCannotAffectReplacement() {
+    UUID key = UUID.randomUUID();
+    var input = draft("input", once("2099-01-01"), continueTarget());
+    var changed = draft("other", once("2099-01-01"), continueTarget());
+    var old = schedules.create(actor, space, key, input);
+    schedules.delete(actor, space, old.id(), 1);
+    var current = schedules.create(actor, space, UUID.randomUUID(), changed);
+    assertFalse(old.id().equals(current.id()));
+    seedRuns(current.id(), 1, "1 second");
+    var history = schedules.runs(actor, space, current.id(), null);
+    for (var replay : List.of(input, changed)) {
+      assertEquals(
+          "SCHEDULE_DELETED",
+          assertThrows(DomainException.class, () -> schedules.create(actor, space, key, replay))
+              .reason());
+    }
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertThrows(DomainException.class, () -> schedules.delete(actor, space, old.id(), 1))
+            .reason());
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertThrows(
+                DomainException.class, () -> schedules.patch(actor, space, old.id(), pause("1")))
+            .reason());
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertThrows(
+                DomainException.class,
+                () -> dispatcher.run(actor, space, old.id(), UUID.randomUUID()))
+            .reason());
+    assertEquals(List.of(current), schedules.list(actor, space));
+    assertNull(workDue(old.id()));
+    assertEquals(current.nextDueAt(), workDue(current.id()));
+    assertEquals(history, schedules.runs(actor, space, current.id(), null));
+    assertNoTurn();
+  }
+
   /** The create key identifies one draft, and list returns its persisted work-backed due time. */
   @Test
   void createReplaysOnlyTheSameDraft() {
@@ -778,7 +839,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 var contender =
                     pool.submit(
                         () -> schedules.patch(actor, space, created.id(), rename(expectedVersion)));
-                awaitPatch(contender, blocker);
+                awaitBlocked(contender, blocker);
                 if ("1".equals(expectedVersion)) {
                   assertFalse(contender.isDone(), "Current version must wait for the row lock");
                 }
@@ -812,7 +873,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     schedules.create(
                         actor,
                         space,
-                        key,
+                        UUID.randomUUID(),
                         new ChatSpaceScheduleDraftDTO(
                             created.title(),
                             created.message(),
@@ -821,18 +882,19 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                             "UTC",
                             replacement,
                             created.target()));
-                assertEquals(created.id(), recreated.id());
+                assertFalse(created.id().equals(recreated.id()));
                 assertEquals(created.version(), recreated.version());
                 var pending =
                     pool.submit(() -> schedules.patch(actor, space, created.id(), rename("1")));
-                awaitPatch(pending, blocker);
+                awaitBlocked(pending, blocker);
                 assertFalse(pending.isDone(), "Patch must wait for the space lock");
                 return pending;
               });
       var failure =
           assertThrows(ExecutionException.class, () -> contender.get(10, TimeUnit.SECONDS));
       assertEquals(
-          "SCHEDULE_CHANGED", assertInstanceOf(DomainException.class, failure.getCause()).reason());
+          "RESOURCE_NOT_FOUND",
+          assertInstanceOf(DomainException.class, failure.getCause()).reason());
       assertEquals(replacement, schedules.list(actor, space).getFirst().agentId());
     }
   }
@@ -1522,7 +1584,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         null);
   }
 
-  private void awaitPatch(Future<?> patch, int blocker) {
+  private void awaitBlocked(Future<?> patch, int blocker) {
     long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
     while (System.nanoTime() < deadline) {
       if (patch.isDone()
@@ -1536,7 +1598,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
       }
       Thread.onSpinWait();
     }
-    throw new AssertionError("Patch neither completed nor waited on the concurrent edit");
+    throw new AssertionError("Request neither completed nor waited on the concurrent transaction");
   }
 
   private void assertEditRequiresCreator(

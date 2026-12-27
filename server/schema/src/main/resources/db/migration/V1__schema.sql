@@ -2171,6 +2171,34 @@ comment on column chat_space_session.created_tree_version is '创建请求首次
 comment on column chat_space_session.created_at is '创建时间';
 comment on column chat_space_session.updated_at is '更新时间';
 
+create table chat_space_schedule_creation (
+    schedule_id     uuid            not null,
+    actor_user_id   uuid            not null,
+    space_id        uuid            not null,
+    request_key     uuid            not null,
+    request_hash    char(64)        not null,
+    deleted_at      timestamptz(3),
+    created_at      timestamptz(3)  not null default current_timestamp,
+    updated_at      timestamptz(3)  not null default current_timestamp,
+    constraint pk_chat_space_schedule_creation primary key (schedule_id),
+    constraint uk_chat_space_schedule_creation_request unique (actor_user_id, space_id, request_key),
+    constraint fk_chat_space_schedule_creation_actor foreign key (actor_user_id)
+        references studio_user (id) on delete restrict,
+    constraint fk_chat_space_schedule_creation_space foreign key (space_id)
+        references chat_space (id) on delete restrict,
+    constraint ck_chat_space_schedule_creation_hash check (request_hash ~ '^[0-9a-f]{64}$')
+);
+create index idx_chat_space_schedule_creation_space on chat_space_schedule_creation (space_id);
+comment on table chat_space_schedule_creation is '定时排期创建事实，排期删除后仍保留';
+comment on column chat_space_schedule_creation.schedule_id is '首次创建分配的随机排期标识';
+comment on column chat_space_schedule_creation.actor_user_id is '创建账号标识';
+comment on column chat_space_schedule_creation.space_id is '所属空间标识';
+comment on column chat_space_schedule_creation.request_key is '账号在空间内的创建幂等键';
+comment on column chat_space_schedule_creation.request_hash is '原始创建草稿序列化后的 SHA-256 十六进制摘要';
+comment on column chat_space_schedule_creation.deleted_at is '排期删除时间，空表示未删除';
+comment on column chat_space_schedule_creation.created_at is '创建时间';
+comment on column chat_space_schedule_creation.updated_at is '更新时间';
+
 create table chat_space_schedule (
     id              uuid            not null,
     space_id        uuid            not null,
@@ -2181,7 +2209,6 @@ create table chat_space_schedule (
     time_zone       text            not null,
     owner_user_id   uuid            not null,
     version         bigint          not null default 1,
-    request_hash    char(64)        not null,
     target_kind     varchar(16)     not null,
     group_id        uuid,
     agent_id        uuid            not null,
@@ -2209,7 +2236,6 @@ create table chat_space_schedule (
     constraint ck_chat_space_schedule_title check (btrim(title) <> ''),
     constraint ck_chat_space_schedule_trigger_object check (jsonb_typeof(trigger) = 'object'),
     constraint ck_chat_space_schedule_time_zone_nonblank check (btrim(time_zone) <> ''),
-    constraint ck_chat_space_schedule_hash check (request_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_chat_space_schedule_version check (version > 0),
     constraint ck_chat_space_schedule_target check (
         (target_kind = 'NEW_SESSION' and environment_id is not null and cwd is not null
@@ -2237,7 +2263,6 @@ comment on column chat_space_schedule.trigger is '一次性或重复触发规则
 comment on column chat_space_schedule.time_zone is 'IANA 时区 ID';
 comment on column chat_space_schedule.owner_user_id is '创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留';
 comment on column chat_space_schedule.version is '配置版本，从 1 开始';
-comment on column chat_space_schedule.request_hash is '创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放';
 comment on column chat_space_schedule.target_kind is '目标类型：NEW_SESSION、BRANCH 或 CONTINUE';
 comment on column chat_space_schedule.group_id is '`NEW_SESSION` 目标分组（其余模式必空）';
 comment on column chat_space_schedule.agent_id is '执行所用的 Agent ID（三种模式均必填）';

@@ -20,10 +20,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /** Schedule definition management; scheduled input is always submitted as its creator. */
@@ -63,19 +61,27 @@ public class ChatSpaceSchedules {
   public ChatSpaceScheduleDTO create(
       UUID actor, UUID spaceId, UUID requestKey, ChatSpaceScheduleDraftDTO draft) {
     validateDraft(draft);
+    var previous = repository.creation(actor, spaceId, requestKey);
+    if (previous.isPresent() && previous.get().deleted()) {
+      spaces.requireMember(actor, spaceId);
+      throw deletedSchedule();
+    }
     UUID sessionId = targets.requireTarget(actor, spaceId, draft.agentId(), draft.target());
-    UUID id =
-        UUID.nameUUIDFromBytes(
-            ("chat-space-schedule:" + actor + ":" + spaceId + ":" + requestKey)
-                .getBytes(StandardCharsets.UTF_8));
+    UUID id = UUID.randomUUID();
     String hash = Sha256.hex(StrictJson.standard().write(draft, "schedule draft"));
-    Optional<String> saved = repository.creationHash(spaceId, id);
-    if (saved.isPresent()) {
-      if (!saved.get().equals(hash)) {
+    if (!repository.reserve(actor, spaceId, requestKey, id, hash)) {
+      // A separate READ COMMITTED statement sees the winner even after a concurrent insert.
+      var saved = repository.creation(actor, spaceId, requestKey).orElseThrow();
+      if (saved.deleted()) {
+        throw deletedSchedule();
+      }
+      if (!saved.requestHash().equals(hash)) {
         throw DomainException.conflict(
             "IDEMPOTENCY_KEY_REUSED", "Schedule creation key already used");
       }
-      return repository.find(spaceId, id, false).orElseThrow();
+      return repository
+          .find(spaceId, saved.scheduleId(), false)
+          .orElseThrow(ChatSpaceSchedules::deletedSchedule);
     }
     Instant initialNext =
         ChatSpaceScheduleRules.next(draft.trigger(), draft.timeZone(), repository.now());
@@ -94,15 +100,7 @@ public class ChatSpaceSchedules {
             draft.target(),
             due,
             1);
-    if (!repository.insert(result, hash, sessionId)) {
-      String existingHash =
-          repository.creationHash(spaceId, id).orElseThrow(ChatSpaceScheduleRules::notFound);
-      if (!existingHash.equals(hash)) {
-        throw DomainException.conflict(
-            "IDEMPOTENCY_KEY_REUSED", "Schedule creation key already used");
-      }
-      return repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
-    }
+    repository.insert(result, sessionId);
     refreshWork(result);
     ChatSpaceScheduleRules.changed(notifications, spaceId);
     return result;
@@ -161,11 +159,6 @@ public class ChatSpaceSchedules {
         repository.find(spaceId, id, true).orElseThrow(ChatSpaceScheduleRules::notFound);
     ChatSpaceScheduleRules.requireOwner(actor, locked);
     ChatSpaceScheduleRules.requireVersion(locked, expectedVersion);
-    // A deleted schedule can be recreated with the same ID and initial version.
-    if ((patch.agentId() == null && !agentId.equals(locked.agentId()))
-        || (patch.target() == null && !target.equals(locked.target()))) {
-      throw DomainException.conflict("SCHEDULE_CHANGED", "Schedule target changed before editing");
-    }
     String newTitle =
         patch.title() == null ? locked.title() : ChatSpaceScheduleRules.title(patch.title());
     String message = patch.message() == null ? locked.message() : patch.message();
@@ -222,6 +215,11 @@ public class ChatSpaceSchedules {
     spaces.requireMember(actor, spaceId);
     repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
     return repository.runs(id, before);
+  }
+
+  private static DomainException deletedSchedule() {
+    return DomainException.conflict(
+        "SCHEDULE_DELETED", "Schedule was deleted; use a new creation key");
   }
 
   private void refreshWork(ChatSpaceScheduleDTO schedule) {

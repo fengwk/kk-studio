@@ -673,15 +673,13 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     UUID agentId = agent(aliceId, "archive-agent");
     UUID scheduleId = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
-    String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     jdbc.update(
-        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,request_hash,target_kind,agent_id,environment_id,cwd) "
-            + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
+        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,cwd) "
+            + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,'NEW_SESSION',?,?,'/')",
         scheduleId,
         UUID.fromString(spaceId),
         "Archive schedule",
         aliceId,
-        hash,
         agentId,
         environmentId);
     jdbc.update(
@@ -777,15 +775,13 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     UUID agentId = agent(aliceId, "disable-agent");
     UUID scheduleId = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
-    String hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     jdbc.update(
-        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,request_hash,target_kind,agent_id,environment_id,cwd) "
-            + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
+        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,cwd) "
+            + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,'NEW_SESSION',?,?,'/')",
         scheduleId,
         UUID.fromString(spaceId),
         "Disable schedule",
         aliceId,
-        hash,
         agentId,
         environmentId);
     jdbc.update(

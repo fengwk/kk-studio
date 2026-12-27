@@ -75,38 +75,54 @@ class ChatSpaceScheduleRepository {
         .list();
   }
 
-  Optional<String> creationHash(UUID spaceId, UUID id) {
-    return jdbc.sql("select request_hash from chat_space_schedule where space_id=:space and id=:id")
+  record Creation(UUID scheduleId, String requestHash, boolean deleted) {}
+
+  Optional<Creation> creation(UUID actor, UUID spaceId, UUID key) {
+    return jdbc.sql(
+            "select schedule_id,request_hash,deleted_at is not null as deleted"
+                + " from chat_space_schedule_creation where actor_user_id=:actor and space_id=:space and request_key=:key")
+        .param("actor", actor)
         .param("space", spaceId)
-        .param("id", id)
-        .query(String.class)
+        .param("key", key)
+        .query(Creation.class)
         .optional();
   }
 
-  boolean insert(ChatSpaceScheduleDTO schedule, String hash, UUID sessionId) {
+  boolean reserve(UUID actor, UUID spaceId, UUID key, UUID id, String hash) {
     return jdbc.sql(
-                "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,"
-                    + "owner_user_id,version,request_hash,target_kind,agent_id,session_id,thread_id,group_id,environment_id,cwd)"
-                    + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:owner,1,"
-                    + ":hash,:type,:agent,:session,:thread,:group,:environment,:cwd) on conflict (id) do nothing")
-            .param("id", schedule.id())
-            .param("space", schedule.chatSpaceId())
-            .param("title", schedule.title())
-            .param("message", schedule.message())
-            .param("enabled", schedule.enabled())
-            .param("trigger", StrictJson.standard().write(schedule.trigger(), "schedule trigger"))
-            .param("zone", schedule.timeZone())
-            .param("owner", schedule.ownerUserId())
+                "insert into chat_space_schedule_creation(actor_user_id,space_id,request_key,schedule_id,request_hash)"
+                    + " values(:actor,:space,:key,:id,:hash) on conflict (actor_user_id,space_id,request_key) do nothing")
+            .param("actor", actor)
+            .param("space", spaceId)
+            .param("key", key)
+            .param("id", id)
             .param("hash", hash)
-            .param("agent", schedule.agentId())
-            .param("session", sessionId)
-            .param("thread", schedule.target().threadId())
-            .param("type", schedule.target().type().name())
-            .param("group", schedule.target().groupId())
-            .param("environment", schedule.target().environmentId())
-            .param("cwd", schedule.target().cwd())
             .update()
         == 1;
+  }
+
+  void insert(ChatSpaceScheduleDTO schedule, UUID sessionId) {
+    jdbc.sql(
+            "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,"
+                + "owner_user_id,version,target_kind,agent_id,session_id,thread_id,group_id,environment_id,cwd)"
+                + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:owner,1,"
+                + ":type,:agent,:session,:thread,:group,:environment,:cwd)")
+        .param("id", schedule.id())
+        .param("space", schedule.chatSpaceId())
+        .param("title", schedule.title())
+        .param("message", schedule.message())
+        .param("enabled", schedule.enabled())
+        .param("trigger", StrictJson.standard().write(schedule.trigger(), "schedule trigger"))
+        .param("zone", schedule.timeZone())
+        .param("owner", schedule.ownerUserId())
+        .param("agent", schedule.agentId())
+        .param("session", sessionId)
+        .param("thread", schedule.target().threadId())
+        .param("type", schedule.target().type().name())
+        .param("group", schedule.target().groupId())
+        .param("environment", schedule.target().environmentId())
+        .param("cwd", schedule.target().cwd())
+        .update();
   }
 
   void update(ChatSpaceScheduleDTO schedule, UUID sessionId) {
@@ -149,12 +165,22 @@ class ChatSpaceScheduleRepository {
     }
   }
 
-  boolean delete(UUID spaceId, UUID id) {
-    return jdbc.sql("delete from chat_space_schedule where space_id=:space and id=:id")
+  void delete(UUID spaceId, UUID id) {
+    int deleted =
+        jdbc.sql("delete from chat_space_schedule where space_id=:space and id=:id")
             .param("space", spaceId)
             .param("id", id)
-            .update()
-        == 1;
+            .update();
+    int marked =
+        jdbc.sql(
+                "update chat_space_schedule_creation set deleted_at=current_timestamp, updated_at=current_timestamp"
+                    + " where space_id=:space and schedule_id=:id and deleted_at is null")
+            .param("space", spaceId)
+            .param("id", id)
+            .update();
+    if (deleted != 1 || marked != 1) {
+      throw new IllegalStateException("schedule deletion lost its definition or creation record");
+    }
   }
 
   /** A restored space only accepts occurrences after its most recent restoration. */

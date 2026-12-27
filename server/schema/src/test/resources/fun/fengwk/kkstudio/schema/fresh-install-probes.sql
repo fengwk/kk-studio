@@ -42,7 +42,8 @@ select pg_temp.assert_true('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_environment', 'chat_space_group',
-        'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_run', 'chat_space_session',
+        'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_creation',
+        'chat_space_schedule_run', 'chat_space_session',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
@@ -498,18 +499,26 @@ select pg_temp.rejects('thread max output tokens must be positive',
 select pg_temp.rejects('non-compaction thread rejects max output tokens',
     $$update harness_thread set max_output_tokens=128 where id=pg_temp.uid(81)$$,
     '23514', 'ck_harness_thread_max_output_tokens');
+insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
+    values(pg_temp.uid(90),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(91),repeat('d',64)),
+          (pg_temp.uid(94),pg_temp.uid(2),pg_temp.uid(50),pg_temp.uid(91),repeat('2',64)),
+          (pg_temp.uid(95),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(92),repeat('3',64));
+select pg_temp.rejects('schedule creation keys are unique per actor and space',
+    $$insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
+      values(pg_temp.uid(96),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(91),repeat('4',64))$$,
+    '23505', 'uk_chat_space_schedule_creation_request');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    request_hash,target_kind,group_id,agent_id,environment_id,cwd)
+    target_kind,group_id,agent_id,environment_id,cwd)
     values(pg_temp.uid(50),pg_temp.uid(90),'new session','hello',true,'{}','UTC',
-        pg_temp.uid(1),repeat('d',64),'NEW_SESSION',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),'/work');
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),'/work');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    request_hash,target_kind,agent_id,session_id,thread_id)
+    target_kind,agent_id,session_id,thread_id)
     values(pg_temp.uid(50),pg_temp.uid(94),'continue session','continue',true,'{}','UTC',
-        pg_temp.uid(2),repeat('2',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(81));
+        pg_temp.uid(2),'CONTINUE',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(81));
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-    owner_user_id,request_hash,target_kind,agent_id,session_id,thread_id)
+    owner_user_id,target_kind,agent_id,session_id,thread_id)
     values(pg_temp.uid(50),pg_temp.uid(95),'branch session','branch',true,'{}','UTC',
-        pg_temp.uid(1),repeat('3',64),'BRANCH',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(81));
+        pg_temp.uid(1),'BRANCH',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(81));
 update chat_space_schedule set group_id = null where id = pg_temp.uid(90);
 select pg_temp.rejects('NEW_SESSION excludes source session and thread',
     $$update chat_space_schedule set session_id=pg_temp.uid(70), thread_id=pg_temp.uid(81)
@@ -531,35 +540,35 @@ select pg_temp.rejects('schedule time zone must not be blank',
     '23514', 'ck_chat_space_schedule_time_zone_nonblank');
 select pg_temp.rejects('schedule requires an agent',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,request_hash,target_kind,environment_id,cwd)
+      owner_user_id,target_kind,environment_id,cwd)
       values(pg_temp.uid(50),pg_temp.uid(91),'bad','hello',true,'{}','UTC',
-        pg_temp.uid(1),repeat('e',64),'NEW_SESSION',pg_temp.uid(40),'/work')$$,
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(40),'/work')$$,
     '23502');
 select pg_temp.rejects('NEW_SESSION target requires environment and cwd',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,request_hash,target_kind,agent_id)
+      owner_user_id,target_kind,agent_id)
       values(pg_temp.uid(50),pg_temp.uid(92),'bad','hello',true,'{}','UTC',
-        pg_temp.uid(1),repeat('f',64),'NEW_SESSION',pg_temp.uid(30))$$,
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(30))$$,
     '23514');
 select pg_temp.rejects('schedule group must be in same space',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,request_hash,target_kind,group_id,agent_id,environment_id,cwd)
+      owner_user_id,target_kind,group_id,agent_id,environment_id,cwd)
       values(pg_temp.uid(50),pg_temp.uid(93),'bad','hello',true,'{}','UTC',
-        pg_temp.uid(1),repeat('1',64),'NEW_SESSION',pg_temp.uid(70),pg_temp.uid(30),pg_temp.uid(40),'/work')$$,
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(70),pg_temp.uid(30),pg_temp.uid(40),'/work')$$,
     '23503', 'fk_chat_space_schedule_group');
 select pg_temp.rejects('BRANCH excludes environment, cwd, and group',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,request_hash,target_kind,group_id,agent_id,environment_id,cwd,
+      owner_user_id,target_kind,group_id,agent_id,environment_id,cwd,
       session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(96),'bad branch','branch',true,'{}','UTC',
-        pg_temp.uid(1),repeat('4',64),'BRANCH',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),
+        pg_temp.uid(1),'BRANCH',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),
         '/work',pg_temp.uid(70),pg_temp.uid(81))$$,
     '23514', 'ck_chat_space_schedule_target');
 select pg_temp.rejects('schedule session must be placed in the same space',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,request_hash,target_kind,agent_id,session_id,thread_id)
+      owner_user_id,target_kind,agent_id,session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(97),'wrong space','continue',true,'{}','UTC',
-        pg_temp.uid(1),repeat('5',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(76),pg_temp.uid(87))$$,
+        pg_temp.uid(1),'CONTINUE',pg_temp.uid(30),pg_temp.uid(76),pg_temp.uid(87))$$,
     '23503', 'fk_chat_space_schedule_session_placement');
 select pg_temp.rejects('Entry turn path count must be nonnegative',
     $$update harness_entry set path_turn_count = -1 where id = pg_temp.uid(80)$$,
@@ -569,9 +578,9 @@ select pg_temp.rejects('Entry tool path count must be nonnegative',
     '23514', 'ck_harness_entry_path_counts_nonnegative');
 select pg_temp.rejects('schedule thread must belong to its target session',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,request_hash,target_kind,agent_id,session_id,thread_id)
+      owner_user_id,target_kind,agent_id,session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(98),'wrong session','continue',true,'{}','UTC',
-        pg_temp.uid(1),repeat('6',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(87))$$,
+        pg_temp.uid(1),'CONTINUE',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(87))$$,
     '23503', 'fk_chat_space_schedule_thread');
 
 update chat_space_schedule set enabled=false where id=pg_temp.uid(94);
