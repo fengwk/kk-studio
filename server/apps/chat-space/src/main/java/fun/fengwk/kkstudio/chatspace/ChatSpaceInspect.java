@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
@@ -69,11 +70,17 @@ class ChatSpaceInspect implements Operation {
   private final JdbcClient jdbc;
   private final SpaceAccess access;
   private final HarnessPlacementQuery harness;
+  private final ThreadWorkspaces workspaces;
 
-  ChatSpaceInspect(JdbcClient jdbc, SpaceAccess access, HarnessPlacementQuery harness) {
+  ChatSpaceInspect(
+      JdbcClient jdbc,
+      SpaceAccess access,
+      HarnessPlacementQuery harness,
+      ThreadWorkspaces workspaces) {
     this.jdbc = jdbc;
     this.access = access;
     this.harness = harness;
+    this.workspaces = workspaces;
   }
 
   @Override
@@ -91,13 +98,20 @@ class ChatSpaceInspect implements Operation {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
     if (access
-        .visiblePlacement(execution.actor(), execution.session())
-        .filter(
-            placement ->
-                execution.space().equals(placement.spaceId())
-                    && execution.environment().equals(placement.environmentId())
-                    && execution.cwd().equals(placement.cwd()))
-        .isEmpty()) {
+            .visiblePlacement(execution.actor(), execution.session())
+            .filter(
+                placement ->
+                    execution.space().equals(placement.spaceId())
+                        && execution.environment().equals(placement.environmentId()))
+            .isEmpty()
+        || workspaces
+            .find(execution.rootThread())
+            .filter(
+                directory ->
+                    execution.session().equals(directory.sessionId())
+                        && execution.environment().equals(directory.environmentId())
+                        && execution.cwd().equals(directory.cwd()))
+            .isEmpty()) {
       return forbidden();
     }
 

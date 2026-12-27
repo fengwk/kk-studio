@@ -43,7 +43,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_environment', 'chat_space_group',
         'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_creation',
-        'chat_space_schedule_run', 'chat_space_session',
+        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_workspace',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
@@ -434,9 +434,9 @@ select pg_temp.rejects('placement requires a session',
 select pg_temp.rejects('session requires environment',
     $$update chat_space_session set environment_id=null where session_id=pg_temp.uid(70)$$,
     '23502');
-select pg_temp.rejects('session requires cwd',
+select pg_temp.rejects('existing session requires nonblank cwd',
     $$update chat_space_session set cwd=null where session_id=pg_temp.uid(70)$$,
-    '23502');
+    '23514', 'ck_chat_space_session_cwd');
 select pg_temp.rejects('session rejects blank cwd',
     $$update chat_space_session set cwd=' ' where session_id=pg_temp.uid(70)$$,
     '23514', 'ck_chat_space_session_cwd');
@@ -499,6 +499,37 @@ select pg_temp.rejects('thread max output tokens must be positive',
 select pg_temp.rejects('non-compaction thread rejects max output tokens',
     $$update harness_thread set max_output_tokens=128 where id=pg_temp.uid(81)$$,
     '23514', 'ck_harness_thread_max_output_tokens');
+
+insert into harness_session(id,title,created_at) values(pg_temp.uid(901),'Managed session',now());
+insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
+    environment_id,cwd,workspace_mode)
+    values(pg_temp.uid(50),pg_temp.uid(60),2,pg_temp.uid(901),pg_temp.uid(1),pg_temp.uid(40),null,'MANAGED');
+select pg_temp.rejects('managed session rejects cwd',
+    $$update chat_space_session set cwd='/managed' where session_id=pg_temp.uid(901)$$,
+    '23514', 'ck_chat_space_session_cwd');
+select pg_temp.rejects('existing session rejects managed null cwd combination',
+    $$update chat_space_session set workspace_mode='MANAGED' where session_id=pg_temp.uid(70)$$,
+    '23514', 'ck_chat_space_session_cwd');
+insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
+    path_tool_call_count,created_at) values
+    (pg_temp.uid(902),pg_temp.uid(901),null,'ROOT','{}',0,0,now());
+insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
+    root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
+    values(pg_temp.uid(903),pg_temp.uid(901),null,pg_temp.uid(902),repeat('c',64),'managed-root',
+        pg_temp.uid(903),null,'USER',null,'RUNNABLE',1,0,now(),now());
+insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+    values(pg_temp.uid(901),pg_temp.uid(903),'/managed/thread','commit-a');
+select pg_temp.rejects('thread workspace only belongs to MANAGED session',
+    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+      values(pg_temp.uid(70),pg_temp.uid(81),'/work/a','commit-b')$$,
+    '23514', 'ck_chat_space_thread_workspace_managed');
+select pg_temp.rejects('thread workspace rejects cross-session thread',
+    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+      values(pg_temp.uid(901),pg_temp.uid(81),'/managed/other','commit-c')$$,
+    '23503', 'fk_chat_space_thread_workspace_thread');
+delete from harness_thread where id=pg_temp.uid(903);
+select pg_temp.assert_true('thread workspace follows thread deletion',
+    not exists(select 1 from chat_space_thread_workspace where session_id=pg_temp.uid(901)));
 insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
     values(pg_temp.uid(90),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(91),repeat('d',64)),
           (pg_temp.uid(94),pg_temp.uid(2),pg_temp.uid(50),pg_temp.uid(91),repeat('2',64)),

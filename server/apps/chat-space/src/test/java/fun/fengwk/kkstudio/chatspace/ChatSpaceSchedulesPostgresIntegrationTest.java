@@ -95,6 +95,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -173,6 +174,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
+        ChatSpaceThreadWorkspaces.class,
         BuiltinActiveRoots.class,
         LocalActiveRoots.class,
         LiveJobThreads.class,
@@ -495,6 +497,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             null,
             environment,
             "/schedule-work",
+            WorkspaceMode.EXISTING,
             agent,
             List.of(new HarnessUserMessageContentDTO.TextDTO("first")));
     var created = service.create(actor, space, key, request);
@@ -510,7 +513,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                         space,
                         key,
                         new ChatSpaceSessionCreateDTO(
-                            "Different", null, environment, "/different", agent, null)))
+                            "Different",
+                            null,
+                            environment,
+                            "/different",
+                            WorkspaceMode.EXISTING,
+                            agent,
+                            null)))
             .reason());
     var placement =
         context.getBean(SpaceRelations.class).placement(created.sessionId()).orElseThrow();
@@ -661,7 +670,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             head,
             null,
             agent,
-            List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")));
+            List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")),
+            false);
     var manual = sessionCreation.branch(actor, space, thread, manualKey, request);
     assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(manual, sessionCreation.branch(actor, space, thread, manualKey, request));

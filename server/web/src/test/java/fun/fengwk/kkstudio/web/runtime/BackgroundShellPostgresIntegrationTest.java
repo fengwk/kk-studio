@@ -76,6 +76,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -595,6 +596,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                     null,
                     environmentId,
                     "/workspace",
+                    WorkspaceMode.EXISTING,
                     coordinator.getId(),
                     List.of(
                         new HarnessUserMessageContentDTO.TextDTO(

@@ -109,6 +109,9 @@ public class ChatSpaceSessions {
             .param("sessions", sessionIds)
             .query(Placement.class)
             .list();
+    jdbc.sql("delete from chat_space_thread_workspace where session_id in (:sessions)")
+        .param("sessions", sessionIds)
+        .update();
     jdbc.sql("delete from chat_space_session where space_id = :space and session_id in (:sessions)")
         .param("space", space)
         .param("sessions", sessionIds)

@@ -423,6 +423,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                               source.id().value(),
                               "cwd",
                               sourceWorkdir.toString(),
+                              "workspaceMode",
+                              "EXISTING",
                               "agentId",
                               agentId,
                               "contents",

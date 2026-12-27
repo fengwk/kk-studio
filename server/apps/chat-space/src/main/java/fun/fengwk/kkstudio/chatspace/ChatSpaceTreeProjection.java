@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 
 import java.util.List;
 import java.util.Objects;
@@ -19,10 +20,13 @@ import java.util.stream.Collectors;
 public class ChatSpaceTreeProjection {
   private final ChatSpaceDirectory directory;
   private final HarnessPlacementQuery harness;
+  private final ThreadWorkspaces workspaces;
 
-  public ChatSpaceTreeProjection(ChatSpaceDirectory directory, HarnessPlacementQuery harness) {
+  public ChatSpaceTreeProjection(
+      ChatSpaceDirectory directory, HarnessPlacementQuery harness, ThreadWorkspaces workspaces) {
     this.directory = directory;
     this.harness = harness;
+    this.workspaces = workspaces;
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -39,7 +43,17 @@ public class ChatSpaceTreeProjection {
                 Collectors.groupingBy(
                     PublicThread::sessionId,
                     Collectors.mapping(
-                        thread -> new ChatSpaceTreeDTO.Branch(thread.id(), thread.title()),
+                        thread ->
+                            new ChatSpaceTreeDTO.Branch(
+                                thread.id(),
+                                thread.title(),
+                                workspaces
+                                    .find(thread.id())
+                                    .map(ThreadWorkspaces.Directory::cwd)
+                                    .orElseThrow(
+                                        () ->
+                                            new IllegalStateException(
+                                                "Public Thread workspace is missing"))),
                         Collectors.toList())));
     return new ChatSpaceTreeDTO(
         Long.toString(raw.treeVersion()),
@@ -59,6 +73,7 @@ public class ChatSpaceTreeProjection {
                         Objects.requireNonNull(sessionTitles.get(session.id())),
                         branches.getOrDefault(session.id(), List.of()),
                         session.environmentId(),
+                        session.workspaceMode(),
                         session.cwd(),
                         session.createdByUserId()))
             .toList());

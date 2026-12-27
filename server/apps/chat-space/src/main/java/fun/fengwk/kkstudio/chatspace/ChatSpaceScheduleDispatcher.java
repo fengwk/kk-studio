@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
@@ -563,6 +564,8 @@ public class ChatSpaceScheduleDispatcher {
               newThread,
               schedule.title(),
               ChatSpaceSessionCreation.sha256(key.toString()),
+              WorkspaceMode.EXISTING,
+              null,
               grant.placement(),
               new BranchSettings(agent.agentId(), agent.executionOverride()),
               opening,

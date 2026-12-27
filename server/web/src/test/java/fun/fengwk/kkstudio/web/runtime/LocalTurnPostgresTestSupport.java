@@ -71,6 +71,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
@@ -315,7 +316,13 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         space,
         UUID.randomUUID(),
         new ChatSpaceSessionCreateDTO(
-            "opening", null, environment, "/work", agent, List.of(new TextDTO(text))));
+            "opening",
+            null,
+            environment,
+            "/work",
+            WorkspaceMode.EXISTING,
+            agent,
+            List.of(new TextDTO(text))));
   }
 
   UUID latestTurn(UUID threadId) {

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -25,9 +26,16 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
@@ -43,6 +51,8 @@ import java.util.UUID;
 /** Coordinates host preparation, immutable placement and Harness root admission. */
 @Service
 public class ChatSpaceSessionCreation {
+  static final String WORKSPACE_COMMIT_UNAVAILABLE = "WORKSPACE_COMMIT_UNAVAILABLE";
+
   private final ChatSpaceService spaces;
   private final SessionCwdProbe probe;
   private final SpaceAccess access;
@@ -54,6 +64,10 @@ public class ChatSpaceSessionCreation {
   private final ModelImageCountLimitResolver limits;
   private final JdbcClient jdbc;
   private final TransactionTemplate writes;
+  private final EnvironmentHostQueries hostQueries;
+  private final ObjectProvider<HostWorkspace> hostWorkspaces;
+  private final ObjectProvider<WorkspaceVersions> workspaceVersions;
+  private final ThreadWorkspaces workspaces;
 
   public ChatSpaceSessionCreation(
       ChatSpaceService spaces,
@@ -66,7 +80,11 @@ public class ChatSpaceSessionCreation {
       HarnessRuntime harness,
       ModelImageCountLimitResolver limits,
       JdbcClient jdbc,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      EnvironmentHostQueries hostQueries,
+      ObjectProvider<HostWorkspace> hostWorkspaces,
+      ObjectProvider<WorkspaceVersions> workspaceVersions,
+      ThreadWorkspaces workspaces) {
     this.spaces = spaces;
     this.probe = probe;
     this.access = access;
@@ -77,18 +95,43 @@ public class ChatSpaceSessionCreation {
     this.harness = harness;
     this.limits = limits;
     this.jdbc = jdbc;
-    writes = new TransactionTemplate(transactions);
-    writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    this.writes = new TransactionTemplate(transactions);
+    this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    this.hostQueries = hostQueries;
+    this.hostWorkspaces = hostWorkspaces;
+    this.workspaceVersions = workspaceVersions;
+    this.workspaces = workspaces;
   }
+
+  private record InitialAccess(UUID environmentOwnerId, AgentRuntime agent) {}
+
+  private record BranchSource(
+      HarnessTurnAuthorization.Grant grant,
+      ThreadWorkspaces.Directory directory,
+      AgentRuntime agent) {}
+
+  private record BranchFiles(
+      String cwd, @Nullable String initialCommit, @Nullable HostStamp stamp) {}
 
   public ChatSpaceSessionCreatedDTO create(
       UUID actor, UUID space, UUID key, ChatSpaceSessionCreateDTO request) {
+    if (request == null || key == null) {
+      throw DomainException.validation("session", "Session request and key are required");
+    }
     String title = normalizeTitle(request.title());
-    var environment = request.environmentId();
-    var agentId = request.agentId();
-    String cwd = request.cwd();
-    if (environment == null || agentId == null || cwd == null || cwd.isBlank()) {
-      throw DomainException.validation("session", "Environment, cwd and Agent are required");
+    UUID environment = request.environmentId();
+    UUID agentId = request.agentId();
+    WorkspaceMode mode = request.workspaceMode();
+    String requestedCwd = request.cwd();
+    if (environment == null || agentId == null || mode == null) {
+      throw DomainException.validation(
+          "session", "Environment, workspaceMode and Agent are required");
+    }
+    if (mode == WorkspaceMode.MANAGED && requestedCwd != null) {
+      throw DomainException.validation("cwd", "MANAGED sessions do not accept a directory");
+    }
+    if (mode == WorkspaceMode.EXISTING && (requestedCwd == null || requestedCwd.isBlank())) {
+      throw DomainException.validation("cwd", "EXISTING sessions require a directory");
     }
     AgentMessage message =
         request.contents() == null
@@ -99,13 +142,10 @@ public class ChatSpaceSessionCreation {
     String scope = actor.toString() + space + key;
     UUID sessionId = id("session", scope);
     UUID threadId = id("thread", scope);
-    String hash =
-        sha256(
-            StrictJson.standard()
-                .write(
-                    new ChatSpaceSessionCreateDTO(
-                        title, request.groupId(), environment, cwd, agentId, request.contents()),
-                    "session creation"));
+    ChatSpaceSessionCreateDTO fingerprintRequest =
+        new ChatSpaceSessionCreateDTO(
+            title, request.groupId(), environment, requestedCwd, mode, agentId, request.contents());
+    String hash = sha256(StrictJson.standard().write(fingerprintRequest, "session creation"));
     var spaceState = spaces.requireMember(actor, space);
     if (receipt(space, sessionId).isPresent()) {
       var replay =
@@ -125,47 +165,79 @@ public class ChatSpaceSessionCreation {
         || !access.canUseAgent(actor, agentId, space)) {
       throw DomainException.notFound("session-assets", "Session assets are not available");
     }
-    var cwdStamp = requireCwd(environment, cwd);
+    HostStamp cwdStamp =
+        mode == WorkspaceMode.EXISTING
+            ? requireCwd(environment, requestedCwd)
+            : readyHost(environment);
     var initial =
         Objects.requireNonNull(
             writes.execute(
                 status -> {
-                  var grant = authorization.lockNewSession(actor, space, environment, cwd, agentId);
-                  var agent = resolveAgent(agentId, grant);
-                  if (message == null) {
-                    TurnPreparation.requireBoundEnvironment(agent, grant.placement());
-                  }
-                  var selection =
-                      message == null
-                          ? null
-                          : turnPreparation.select(
-                              Purpose.MESSAGE,
-                              actor,
-                              new Target(sessionId, threadId),
-                              grant.spaceId(),
-                              grant.placement(),
-                              agent);
-                  return new Preparation(grant, agent, selection);
+                  var grants =
+                      access.lockUse(
+                          actor,
+                          space,
+                          List.of(
+                              new Asset(AssetKind.ENVIRONMENT, environment),
+                              new Asset(AssetKind.AGENT, agentId)),
+                          true);
+                  requireGroup(space, request.groupId());
+                  UUID environmentOwner =
+                      qualificationOwner(grants, AssetKind.ENVIRONMENT, environment);
+                  UUID agentOwner = qualificationOwner(grants, AssetKind.AGENT, agentId);
+                  AgentRuntime agent = resolveAgent(agentId, agentOwner);
+                  return new InitialAccess(environmentOwner, agent);
                 }));
-    var prepared =
+
+    String actualCwd = requestedCwd;
+    String initialCommit = null;
+    if (mode == WorkspaceMode.MANAGED) {
+      HostWorkspace hostWorkspace = requireHostWorkspace(cwdStamp);
+      HostWorkspace.Checkout checkout =
+          hostWorkspace.prepare(new HostWorkspace.Target(cwdStamp, sessionId, threadId));
+      actualCwd = checkoutDirectory(checkout);
+      initialCommit = checkoutCommit(checkout);
+    }
+    TurnIdentity.Placement initialPlacement =
+        new TurnIdentity.Placement(
+            environment, initial.environmentOwnerId(), Objects.requireNonNull(actualCwd));
+    if (message == null) {
+      TurnPreparation.requireBoundEnvironment(initial.agent(), initialPlacement);
+    }
+    var selection =
         message == null
             ? null
-            : turnPreparation.prepare(Objects.requireNonNull(initial.selection()), cwdStamp);
+            : Objects.requireNonNull(
+                writes.execute(
+                    status ->
+                        turnPreparation.select(
+                            Purpose.MESSAGE,
+                            actor,
+                            new Target(sessionId, threadId),
+                            space,
+                            initialPlacement,
+                            initial.agent())));
+    var prepared = selection == null ? null : turnPreparation.prepare(selection, cwdStamp);
+    final String placementCwd = actualCwd;
+    final String rootCommit = initialCommit;
+
     return Objects.requireNonNull(
         writes.execute(
             status -> {
-              var grant = authorization.lockNewSession(actor, space, environment, cwd, agentId);
+              var grant =
+                  authorization.lockNewSession(actor, space, environment, placementCwd, agentId);
               var replay = replay(space, sessionId, threadId, hash, message == null ? null : key);
               if (replay != null) {
                 return replay;
               }
-              var currentAgent = resolveAgent(agentId, grant);
+              var currentAgent = resolveAgent(agentId, grant.agentOwnerId());
               String preparation = null;
+              if (!initial.environmentOwnerId().equals(grant.placement().environmentOwnerId())
+                  || !initial.agent().equals(currentAgent)) {
+                throw DomainException.conflict(
+                    "TURN_SELECTION_CHANGED", "Agent or authorization changed");
+              }
               if (message != null) {
-                if (!initial.grant().equals(grant)) {
-                  throw DomainException.conflict(
-                      "TURN_SELECTION_CHANGED", "Agent or authorization changed");
-                }
                 var currentSelection =
                     turnPreparation.select(
                         Purpose.MESSAGE,
@@ -175,12 +247,8 @@ public class ChatSpaceSessionCreation {
                         grant.placement(),
                         currentAgent);
                 preparation = turnPreparation.freeze(prepared, currentSelection);
-              } else if (!initial.grant().equals(grant) || !initial.agent().equals(currentAgent)) {
-                throw DomainException.conflict(
-                    "TURN_SELECTION_CHANGED", "Agent or authorization changed");
-              }
-              if (message == null) {
-                probe.requireCurrent(cwdStamp);
+              } else {
+                hostQueries.requireCurrent(cwdStamp);
               }
               var opening =
                   message == null
@@ -202,6 +270,8 @@ public class ChatSpaceSessionCreation {
                   threadId,
                   title,
                   hash,
+                  mode,
+                  rootCommit,
                   grant.placement(),
                   new BranchSettings(currentAgent.agentId(), currentAgent.executionOverride()),
                   opening,
@@ -213,7 +283,9 @@ public class ChatSpaceSessionCreation {
 
   public TurnReceipt branch(
       UUID actor, UUID space, UUID source, UUID key, ChatSpaceBranchCreateDTO request) {
-    if (request.agentId() == null
+    if (request == null
+        || key == null
+        || request.agentId() == null
         || (request.expectedHeadEntryId() == null) == (request.turnEndEntryId() == null)) {
       throw DomainException.validation(
           "branch", "An Agent and exactly one source cut are required");
@@ -229,19 +301,77 @@ public class ChatSpaceSessionCreation {
             writes.execute(
                 status -> {
                   var grant = authorization.lockStart(actor, source, request.agentId(), space);
-                  var agent = resolveAgent(request.agentId(), grant);
-                  var sourceState = harness.findThreadState(source).orElseThrow();
-                  var selection =
-                      turnPreparation.select(
-                          Purpose.MESSAGE,
-                          actor,
-                          new Target(sourceState.sessionId(), branchThread),
-                          grant.spaceId(),
-                          grant.placement(),
-                          agent);
-                  return new Preparation(grant, agent, selection);
+                  var directory =
+                      workspaces.find(source).orElseThrow(() -> DomainException.notFound("thread"));
+                  if (!grant.placement().environmentId().equals(directory.environmentId())) {
+                    throw DomainException.conflict(
+                        "TURN_PLACEMENT_CHANGED", "Source environment changed");
+                  }
+                  if (directory.mode() == WorkspaceMode.MANAGED
+                      && request.expectedHeadEntryId() != null
+                      && !harness.isTreeConverged(source)) {
+                    throw DomainException.conflict("TURN_BUSY", "Source has active execution");
+                  }
+                  var agent = resolveAgent(request.agentId(), grant.agentOwnerId());
+                  return new BranchSource(grant, directory, agent);
                 }));
-    var prepared = turnPreparation.prepare(Objects.requireNonNull(initial.selection()));
+
+    WorkspaceMode mode = initial.directory().mode();
+    UUID sessionId = initial.directory().sessionId();
+    BranchFiles files;
+    if (mode == WorkspaceMode.EXISTING) {
+      files = new BranchFiles(initial.directory().cwd(), null, null);
+    } else {
+      HostStamp stamp = readyHost(initial.directory().environmentId());
+      var existing = findManagedThreadWorkspace(sessionId, branchThread);
+      if (existing != null) {
+        files = new BranchFiles(existing.cwd(), existing.initialCommit(), stamp);
+      } else {
+        HostWorkspace hostWorkspace = requireHostWorkspace(stamp);
+        var sourceTarget = new HostWorkspace.Target(stamp, sessionId, source);
+        String commit;
+        if (request.turnEndEntryId() != null) {
+          var versions = workspaceVersions.getIfAvailable();
+          String historical =
+              versions == null
+                  ? null
+                  : versions.findCommit(sessionId, request.turnEndEntryId()).orElse(null);
+          if (historical != null) {
+            commit = historical;
+          } else {
+            if (!request.useCurrentFiles()) {
+              throw DomainException.conflict(
+                  WORKSPACE_COMMIT_UNAVAILABLE, "Workspace commit is unavailable");
+            }
+            commit = snapshotCurrent(hostWorkspace, sourceTarget, branchThread);
+          }
+        } else {
+          commit = snapshotCurrent(hostWorkspace, sourceTarget, branchThread);
+        }
+        var target = new HostWorkspace.Target(stamp, sessionId, branchThread);
+        HostWorkspace.Checkout checkout = hostWorkspace.fork(target, commit);
+        files = new BranchFiles(checkoutDirectory(checkout), checkoutCommit(checkout), stamp);
+      }
+    }
+
+    TurnIdentity.Placement branchPlacement =
+        new TurnIdentity.Placement(
+            initial.grant().placement().environmentId(),
+            initial.grant().placement().environmentOwnerId(),
+            files.cwd());
+    var selection =
+        Objects.requireNonNull(
+            writes.execute(
+                status ->
+                    turnPreparation.select(
+                        Purpose.MESSAGE,
+                        actor,
+                        new Target(sessionId, branchThread),
+                        initial.grant().spaceId(),
+                        branchPlacement,
+                        initial.agent())));
+    var prepared = turnPreparation.prepare(selection, files.stamp());
+
     return Objects.requireNonNull(
         writes.execute(
             status -> {
@@ -250,15 +380,26 @@ public class ChatSpaceSessionCreation {
                 throw DomainException.conflict(
                     "TURN_SELECTION_CHANGED", "Agent or authorization changed");
               }
-              var currentAgent = resolveAgent(request.agentId(), grant);
-              var sourceState = harness.findThreadState(source).orElseThrow();
+              var currentDirectory =
+                  workspaces.find(source).orElseThrow(() -> DomainException.notFound("thread"));
+              if (!initial.directory().equals(currentDirectory)) {
+                throw DomainException.conflict(
+                    "TURN_PLACEMENT_CHANGED", "Source workspace changed");
+              }
+              if (files.stamp() != null) {
+                hostQueries.requireCurrent(files.stamp());
+                if (request.expectedHeadEntryId() != null && !harness.isTreeConverged(source)) {
+                  throw DomainException.conflict("TURN_BUSY", "Source has active execution");
+                }
+              }
+              var currentAgent = resolveAgent(request.agentId(), grant.agentOwnerId());
               var currentSelection =
                   turnPreparation.select(
                       Purpose.MESSAGE,
                       actor,
-                      new Target(sourceState.sessionId(), branchThread),
+                      new Target(sessionId, branchThread),
                       grant.spaceId(),
-                      grant.placement(),
+                      branchPlacement,
                       currentAgent);
               var preparation = turnPreparation.freeze(prepared, currentSelection);
               var opening =
@@ -268,7 +409,7 @@ public class ChatSpaceSessionCreation {
                       currentAgent.executionOverride(),
                       message,
                       currentAgent.ref(),
-                      grant.placement(),
+                      branchPlacement,
                       grant.spaceId(),
                       preparation);
               boolean replay = harness.findThreadState(branchThread).isPresent();
@@ -281,6 +422,10 @@ public class ChatSpaceSessionCreation {
                       title,
                       opening,
                       limits.resolve(currentAgent.ownerId(), currentAgent.model()));
+              if (mode == WorkspaceMode.MANAGED && !replay) {
+                insertManagedThreadWorkspace(
+                    jdbc, sessionId, branchThread, files.cwd(), files.initialCommit());
+              }
               if (!replay) {
                 spaces.advanceTree(space);
               }
@@ -288,8 +433,68 @@ public class ChatSpaceSessionCreation {
             }));
   }
 
+  private record StoredFiles(String cwd, String initialCommit) {}
+
+  private @Nullable StoredFiles findManagedThreadWorkspace(UUID sessionId, UUID threadId) {
+    return jdbc.sql(
+            "select cwd, initial_commit from chat_space_thread_workspace "
+                + "where session_id = :session and thread_id = :thread")
+        .param("session", sessionId)
+        .param("thread", threadId)
+        .query(StoredFiles.class)
+        .optional()
+        .orElse(null);
+  }
+
+  private String snapshotCurrent(
+      HostWorkspace workspace, HostWorkspace.Target sourceTarget, UUID operationId) {
+    String commit = workspace.snapshot(sourceTarget, operationId);
+    if (commit == null || commit.isBlank()) {
+      throw EnvironmentHostQueries.unavailable("Workspace snapshot did not return a commit");
+    }
+    return commit;
+  }
+
   HostStamp requireCwd(UUID environment, String cwd) {
     return probe.probe(new EnvironmentId(environment), cwd);
+  }
+
+  HostStamp readyHost(UUID environment) {
+    return hostQueries
+        .ready(EnvironmentId.of(environment))
+        .orElseThrow(
+            () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
+  }
+
+  private HostWorkspace requireHostWorkspace(HostStamp stamp) {
+    HostWorkspace workspace = hostWorkspaces.getIfAvailable();
+    if (workspace == null || !workspace.available(stamp)) {
+      throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
+    }
+    return workspace;
+  }
+
+  private static String checkoutDirectory(HostWorkspace.Checkout checkout) {
+    if (checkout == null || checkout.directory() == null || checkout.directory().isBlank()) {
+      throw EnvironmentHostQueries.unavailable("Workspace preparation returned no directory");
+    }
+    return checkout.directory();
+  }
+
+  private static String checkoutCommit(HostWorkspace.Checkout checkout) {
+    if (checkout == null || checkout.commit() == null || checkout.commit().isBlank()) {
+      throw EnvironmentHostQueries.unavailable("Workspace preparation returned no commit");
+    }
+    return checkout.commit();
+  }
+
+  private static UUID qualificationOwner(
+      List<SpaceAccess.Qualification> grants, AssetKind kind, UUID id) {
+    return grants.stream()
+        .filter(grant -> grant.asset().kind() == kind && grant.asset().id().equals(id))
+        .map(SpaceAccess.Qualification::ownerId)
+        .findFirst()
+        .orElseThrow(() -> DomainException.notFound("session-assets", "Asset is not available"));
   }
 
   /** Caller holds the exclusive space guard and all asset qualifications. */
@@ -301,6 +506,8 @@ public class ChatSpaceSessionCreation {
       UUID threadId,
       String title,
       String hash,
+      WorkspaceMode mode,
+      @Nullable String initialCommit,
       TurnIdentity.Placement placement,
       BranchSettings settings,
       @Nullable OpeningTurn opening,
@@ -328,23 +535,41 @@ public class ChatSpaceSessionCreation {
             jdbc.sql(
                     """
             insert into chat_space_session (space_id, group_id, position, session_id,
-              environment_id, cwd, created_by_user_id, request_hash,
+              environment_id, cwd, workspace_mode, created_by_user_id, request_hash,
               created_tree_version)
-            values (:space,:group,:position,:session,:environment,:cwd,:actor,:hash,:version)
+            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash,:version)
             """)
                 .param("space", space)
                 .param("group", group)
                 .param("position", position)
                 .param("session", id)
                 .param("environment", placement.environmentId())
-                .param("cwd", placement.cwd())
+                .param("cwd", mode == WorkspaceMode.MANAGED ? null : placement.cwd())
+                .param("mode", mode.name())
                 .param("actor", actor)
                 .param("hash", hash)
                 .param("version", version)
                 .update(),
         imageLimit,
         space);
+    if (mode == WorkspaceMode.MANAGED) {
+      insertManagedThreadWorkspace(jdbc, sessionId, threadId, placement.cwd(), initialCommit);
+    }
     return new ChatSpaceSessionCreatedDTO(sessionId, threadId, Long.toString(version), commandId);
+  }
+
+  static void insertManagedThreadWorkspace(
+      JdbcClient jdbc, UUID sessionId, UUID threadId, String cwd, @Nullable String initialCommit) {
+    jdbc.sql(
+            """
+        insert into chat_space_thread_workspace (session_id, thread_id, cwd, initial_commit)
+        values (:session, :thread, :cwd, :commit)
+        """)
+        .param("session", sessionId)
+        .param("thread", threadId)
+        .param("cwd", cwd)
+        .param("commit", Objects.requireNonNull(initialCommit, "initialCommit"))
+        .update();
   }
 
   void requireGroup(UUID space, @Nullable UUID group) {
@@ -397,23 +622,18 @@ public class ChatSpaceSessionCreation {
   private static String normalizeTitle(String title) {
     try {
       return Names.normalize(title);
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      throw DomainException.validation("title", "Invalid session title");
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("title", invalid.getMessage());
     }
   }
 
-  private record Receipt(String requestHash, long createdTreeVersion) {}
-
-  private AgentRuntime resolveAgent(UUID agentId, HarnessTurnAuthorization.Grant grant) {
+  private AgentRuntime resolveAgent(UUID agentId, UUID agentOwnerId) {
     AgentRuntime agent = agentRuntimes.resolve(agentId, null);
-    if (!agent.ownerId().equals(grant.agentOwnerId())) {
-      throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
+    if (!agent.ownerId().equals(agentOwnerId)) {
+      throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent owner changed");
     }
     return agent;
   }
 
-  private record Preparation(
-      HarnessTurnAuthorization.Grant grant,
-      AgentRuntime agent,
-      TurnPreparation.@Nullable Selection selection) {}
+  private record Receipt(String requestHash, long createdTreeVersion) {}
 }

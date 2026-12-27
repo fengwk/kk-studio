@@ -70,6 +70,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
@@ -219,7 +220,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             space.id(),
             UUID.randomUUID(),
             new ChatSpaceSessionCreateDTO(
-                "stopped compaction", null, environmentId, "/workspace", agentId, null));
+                "stopped compaction",
+                null,
+                environmentId,
+                "/workspace",
+                WorkspaceMode.EXISTING,
+                agentId,
+                null));
     UUID threadId = session.threadId();
 
     startDispatcher(null);
@@ -337,7 +344,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 space.id(),
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
-                    "manual compaction", null, environmentId, "/workspace", agentId, null))
+                    "manual compaction",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    WorkspaceMode.EXISTING,
+                    agentId,
+                    null))
             .threadId();
 
     startDispatcher(null);
@@ -430,7 +443,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 space.id(),
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
-                    "manual override", null, environmentId, "/workspace", agentId, null))
+                    "manual override",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    WorkspaceMode.EXISTING,
+                    agentId,
+                    null))
             .threadId();
 
     startDispatcher(null);
@@ -481,7 +500,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 space.id(),
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
-                    "compaction interleave", null, environmentId, "/workspace", agentId, null))
+                    "compaction interleave",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    WorkspaceMode.EXISTING,
+                    agentId,
+                    null))
             .threadId();
 
     startDispatcher(null);
@@ -568,6 +593,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                     null,
                     environmentId,
                     "/workspace",
+                    WorkspaceMode.EXISTING,
                     agentId,
                     null))
             .threadId();
