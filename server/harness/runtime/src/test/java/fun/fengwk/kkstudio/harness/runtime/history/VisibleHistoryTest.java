@@ -161,7 +161,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(80), uuid(78), "/other"),
             List.of(),
-            uuid(102),
             0);
     TurnIdentity differentEnvironmentOwner =
         new TurnIdentity(
@@ -171,7 +170,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(80), "/"),
             List.of(),
-            uuid(102),
             0);
     TurnIdentity differentSpace =
         new TurnIdentity(
@@ -181,7 +179,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
             List.of(),
-            uuid(102),
             0);
     TurnIdentity differentDelegationPath =
         new TurnIdentity(
@@ -191,7 +188,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
             List.of(uuid(10)),
-            uuid(102),
             0);
     for (TurnIdentity next :
         List.of(
@@ -225,7 +221,7 @@ class VisibleHistoryTest {
   void delegatedSubagentReusesPrivateHistoryAcrossParentTurns() {
     List<Entry> entries = new ArrayList<>();
     append(entries, new RootPayload(BUILTIN));
-    var firstStart = append(entries, start(delegatedIdentity(uuid(1), uuid(2))));
+    var firstStart = append(entries, start(delegatedIdentity(uuid(1))));
     append(entries, new MessagePayload(AgentMessage.user("question"), null, null));
     var assistant =
         append(
@@ -242,7 +238,7 @@ class VisibleHistoryTest {
                 null));
     append(
         entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null, null));
-    append(entries, start(delegatedIdentity(uuid(3), uuid(4))));
+    append(entries, start(delegatedIdentity(uuid(3))));
     var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
     assertEquals(
         List.of(
@@ -445,7 +441,7 @@ class VisibleHistoryTest {
         identity);
   }
 
-  private static TurnIdentity delegatedIdentity(UUID turnId, UUID acceptedHeadEntryId) {
+  private static TurnIdentity delegatedIdentity(UUID turnId) {
     return new TurnIdentity(
         turnId,
         uuid(1),
@@ -453,7 +449,6 @@ class VisibleHistoryTest {
         new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
         new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
         List.of(uuid(10), uuid(11)),
-        acceptedHeadEntryId,
         0);
   }
 
@@ -465,7 +460,6 @@ class VisibleHistoryTest {
         new TurnIdentity.AgentRef(uuid(agent), uuid(owner), settings.execution().driver()),
         new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
         List.of(),
-        uuid(102),
         0);
   }
 

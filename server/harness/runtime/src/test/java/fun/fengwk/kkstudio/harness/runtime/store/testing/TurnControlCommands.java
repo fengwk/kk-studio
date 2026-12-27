@@ -29,7 +29,6 @@ public final class TurnControlCommands {
             settings.execution() == null ? "fake" : settings.execution().driver()),
         new TurnIdentity.Placement(threadId, new UUID(0L, 998L), "/"),
         List.of(),
-        acceptedHead,
         0);
   }
 

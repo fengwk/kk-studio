@@ -1496,7 +1496,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     assertEquals(
         turn,
         jdbc.queryForObject(
-            "select e.payload #>> '{identity,turnId}' from harness_execution_exit x join harness_entry e on e.id=x.turn_start_entry_id where x.execution_id=?",
+            "select e.payload ->> 'identity' from harness_execution_exit x join harness_entry e on e.id=x.turn_start_entry_id where x.execution_id=?",
             String.class,
             localRunId(turn)));
     List<String> prompts = Files.readAllLines(inputs);
@@ -1725,16 +1725,17 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         select count(*) from harness_thread_join j
         join harness_execution_exit x on x.thread_id = j.child_thread_id and x.kind = 'LOCAL_TURN'
         join harness_entry e on e.id = x.turn_start_entry_id
+        join harness_turn_authorization a on a.turn_id::text = e.payload ->> 'identity'
         where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'NOTIFY_PARENT'
           and j.final_answer_entry_id is not null and x.environment_id = ?
-          and e.payload #>> '{identity,actorId}' = ?
-          and e.payload #>> '{identity,placement,cwd}' = ?
+          and a.actor_id = ?
+          and a.cwd = ?
         """,
             Integer.class,
             parent.thread(),
             UUID.fromString(childThreadId),
             environment,
-            member.id().toString(),
+            member.id(),
             cwd.toString()));
   }
 
@@ -2009,7 +2010,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         select b.preparation #>> '{local,runtimeVersion}' from local_thread_binding b
           join harness_execution_exit x on x.thread_id = b.thread_id
           join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         String.class,
@@ -2110,7 +2111,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         """
         select x.execution_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -2123,7 +2124,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             """
             select x.execution_id from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getObject(1, UUID.class),
@@ -2139,7 +2140,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             """
             select x.status from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getString(1),
@@ -2154,7 +2155,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         """
         select x.turn_start_entry_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -2166,7 +2167,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         """
         select e.id from harness_entry e
         join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-        where e.kind = 'TURN_END' and s.payload #>> '{identity,turnId}' = ?
+        where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
         order by s.sequence desc, e.sequence desc limit 1
         """,
         UUID.class,
@@ -2251,7 +2252,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         select b.native_session_id from local_thread_binding b
         join harness_execution_exit x on x.thread_id = b.thread_id
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         String.class,

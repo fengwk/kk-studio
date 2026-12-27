@@ -37,7 +37,8 @@ class PostgresqlHarnessSchemaTest {
           "harness_thread_command",
           "harness_thread_join",
           "harness_thread_stop_receipt",
-          "harness_tool_invocation");
+          "harness_tool_invocation",
+          "harness_turn_authorization");
 
   private JdbcTemplate jdbc;
 
@@ -555,11 +556,9 @@ class PostgresqlHarnessSchemaTest {
             "idx_builtin_model_invocation_request_head",
             "idx_builtin_model_invocation_thread_nonterminal",
             "idx_builtin_model_invocation_turn_start",
-            "idx_harness_command_revocation_identity",
             "idx_harness_entry_parent",
-            "idx_harness_entry_revocation_identity",
             "idx_harness_entry_session_sequence",
-            "idx_harness_entry_turn_actor",
+            "idx_harness_entry_turn_authorization",
             "idx_harness_entry_turn_end_start",
             "idx_harness_env_operation_exit_copy_from",
             "idx_harness_env_operation_exit_due",
@@ -579,10 +578,10 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_shell_job_live_thread",
             "idx_harness_shell_job_thread",
             "idx_harness_shell_job_turn",
-            "idx_harness_thread_command_actor",
             "idx_harness_thread_command_applied",
             "idx_harness_thread_command_queued",
             "idx_harness_thread_command_stop_request",
+            "idx_harness_thread_command_turn_authorization",
             "idx_harness_thread_join_child_thread",
             "idx_harness_thread_join_final_answer_entry",
             "idx_harness_thread_join_parent_pending",
@@ -596,6 +595,13 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_tool_invocation_pending",
             "idx_harness_tool_invocation_thread",
             "idx_harness_tool_invocation_turn_start",
+            "idx_harness_turn_authorization_actor",
+            "idx_harness_turn_authorization_agent",
+            "idx_harness_turn_authorization_agent_owner",
+            "idx_harness_turn_authorization_delegation",
+            "idx_harness_turn_authorization_environment",
+            "idx_harness_turn_authorization_session",
+            "idx_harness_turn_authorization_space",
             "pk_harness_env_operation_exit",
             "pk_harness_thread_stop_receipt",
             "uk_builtin_model_invocation_result",

@@ -69,7 +69,6 @@ class TurnCommitterTest {
             new TurnIdentity.AgentRef(sourcePath.baseSettings().agentId(), id(91), "fake"),
             new TurnIdentity.Placement(id(93), new UUID(0L, 998L), "/"),
             List.of(),
-            baseline.rootEntryId(),
             0);
     TurnPlan plan =
         new TurnPlanBuilder()

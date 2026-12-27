@@ -38,7 +38,6 @@ class CatalogToolExecutionAuthorizationTest {
           new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
           new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
           List.of(),
-          UUID.randomUUID(),
           0);
 
   @Test

@@ -104,7 +104,6 @@ class EntryPathTest {
                     new TurnIdentity.AgentRef(settings.agentId(), id(904L), owner),
                     null,
                     List.of(),
-                    id(900L),
                     0)),
             time(id(901L)));
     var path = new EntryPath(List.of(root, baseline, start));

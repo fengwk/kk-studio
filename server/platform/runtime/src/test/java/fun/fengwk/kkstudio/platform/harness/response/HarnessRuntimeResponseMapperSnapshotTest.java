@@ -297,7 +297,6 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             new TurnIdentity.AgentRef(settings.agentId(), id(70), "builtin"),
             null,
             List.of(),
-            root.id(),
             1L);
     Entry start =
         new Entry(

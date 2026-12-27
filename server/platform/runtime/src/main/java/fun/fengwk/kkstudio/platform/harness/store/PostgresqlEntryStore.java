@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 
@@ -259,6 +260,10 @@ final class PostgresqlEntryStore implements EntryStore {
     List<Entry> nextPath = new ArrayList<>(parentPath.entries());
     nextPath.add(entry);
     EntryPath candidatePath = new EntryPath(nextPath);
+    var identity = TurnAuthorizationStore.identityOf(entry.payload());
+    if (identity != null) {
+      TurnAuthorizationStore.persist(tx, entry.sessionId(), List.of(identity));
+    }
     EntryPathMetrics increment = EntryPathMetrics.increment(entry);
     int inserted =
         tx.updateJdbc(
@@ -293,6 +298,14 @@ final class PostgresqlEntryStore implements EntryStore {
     candidate.add(loadPath(rootEntryId).head());
     candidate.addAll(entries);
     EntryPath path = new EntryPath(candidate);
+    List<TurnIdentity> forkIdentities =
+        entries.stream()
+            .map(entry -> TurnAuthorizationStore.identityOf(entry.payload()))
+            .filter(Objects::nonNull)
+            .toList();
+    if (!forkIdentities.isEmpty()) {
+      TurnAuthorizationStore.persist(tx, entries.getFirst().sessionId(), forkIdentities);
+    }
     int turns = 0;
     int tools = 0;
     List<Object[]> batch = new ArrayList<>(FORK_BATCH_SIZE);
@@ -330,7 +343,7 @@ final class PostgresqlEntryStore implements EntryStore {
   @Override
   public Optional<Entry> find(UUID id) {
     tx.checkOpen();
-    return tx.queryOne("select * from harness_entry where id = ?", PostgresqlHarnessRows.ENTRY, id);
+    return TurnAuthorizationStore.queryEntry(tx, "select * from harness_entry where id = ?", id);
   }
 
   /**
@@ -349,13 +362,13 @@ final class PostgresqlEntryStore implements EntryStore {
       }
     }
     Optional<Entry> found =
-        tx.queryOne(
+        TurnAuthorizationStore.queryEntry(
+            tx,
             """
             select *
             from harness_entry
             where session_id = ? and kind = 'ROOT'
             """,
-            PostgresqlHarnessRows.ENTRY,
             sessionId);
     found.ifPresent(
         root -> tx.entryPathCache().putIfAbsent(root.id(), new EntryPath(List.of(root))));
@@ -375,7 +388,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (cached != null) {
       return cached;
     }
-    List<Entry> entries = tx.queryList(LOAD_ENTRY_PATH, PostgresqlHarnessRows.ENTRY, headEntryId);
+    List<Entry> entries = TurnAuthorizationStore.queryEntries(tx, LOAD_ENTRY_PATH, headEntryId);
     if (entries.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -409,7 +422,7 @@ final class PostgresqlEntryStore implements EntryStore {
 
   /** 冷缓存分类：锚点行由递归定位，这里只按行首 head 与三个首命中锚点还原当前状态。 */
   private EntryCurrentState loadUncachedCurrent(UUID headEntryId) {
-    List<Entry> rows = tx.queryList(LOAD_CURRENT, PostgresqlHarnessRows.ENTRY, headEntryId);
+    List<Entry> rows = TurnAuthorizationStore.queryEntries(tx, LOAD_CURRENT, headEntryId);
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -518,7 +531,7 @@ final class PostgresqlEntryStore implements EntryStore {
       return new EntrySlice(null, loadPath(headEntryId).entries());
     }
     List<Entry> rows =
-        tx.queryList(LOAD_ENTRY_SLICE, PostgresqlHarnessRows.ENTRY, headEntryId, afterEntryId);
+        TurnAuthorizationStore.queryEntries(tx, LOAD_ENTRY_SLICE, headEntryId, afterEntryId);
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -553,7 +566,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (cached != null) {
       return cached.baseSettings();
     }
-    List<Entry> rows = tx.queryList(LOAD_BRANCH_SETTINGS, PostgresqlHarnessRows.ENTRY, headEntryId);
+    List<Entry> rows = TurnAuthorizationStore.queryEntries(tx, LOAD_BRANCH_SETTINGS, headEntryId);
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -584,7 +597,8 @@ final class PostgresqlEntryStore implements EntryStore {
       throw new IllegalArgumentException("session " + sessionId + " does not exist");
     }
     if (afterEntryId == null) {
-      return tx.queryList(
+      return TurnAuthorizationStore.queryEntries(
+          tx,
           """
           select *
           from harness_entry
@@ -592,7 +606,6 @@ final class PostgresqlEntryStore implements EntryStore {
           order by sequence
           limit ?
           """,
-          PostgresqlHarnessRows.ENTRY,
           sessionId,
           limit);
     }
@@ -613,7 +626,8 @@ final class PostgresqlEntryStore implements EntryStore {
                             + afterEntryId
                             + " does not belong to session "
                             + sessionId));
-    return tx.queryList(
+    return TurnAuthorizationStore.queryEntries(
+        tx,
         """
         select *
         from harness_entry
@@ -621,7 +635,6 @@ final class PostgresqlEntryStore implements EntryStore {
         order by sequence
         limit ?
         """,
-        PostgresqlHarnessRows.ENTRY,
         sessionId,
         afterSequence,
         limit);
@@ -632,7 +645,8 @@ final class PostgresqlEntryStore implements EntryStore {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(invocationId, "invocationId");
-    return tx.queryOne(
+    return TurnAuthorizationStore.queryEntry(
+        tx,
         """
         select *
         from harness_entry
@@ -640,7 +654,6 @@ final class PostgresqlEntryStore implements EntryStore {
           and kind = 'MESSAGE'
           and payload -> 'toolResultMetadata' ->> 'invocationId' = ?
         """,
-        PostgresqlHarnessRows.ENTRY,
         sessionId,
         invocationId.toString());
   }
@@ -651,7 +664,9 @@ final class PostgresqlEntryStore implements EntryStore {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));
-    return tx.updateJdbc("delete from harness_entry where session_id = ?", sessionId);
+    int deleted = tx.updateJdbc("delete from harness_entry where session_id = ?", sessionId);
+    tx.updateJdbc("delete from harness_turn_authorization where session_id = ?", sessionId);
+    return deleted;
   }
 
   private static BranchSettings settingsOf(Entry entry) {

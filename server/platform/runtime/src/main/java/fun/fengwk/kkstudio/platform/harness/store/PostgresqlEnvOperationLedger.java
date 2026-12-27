@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -193,11 +192,14 @@ public final class PostgresqlEnvOperationLedger {
     record Candidate(Operation operation, Check check) {}
     return jdbc.sql(
             OPERATION_SELECT
+                + ", "
+                + TurnAuthorizationStore.selectColumns("a", "auth_")
+                + "\n"
                 + """
-        , e.payload -> 'identity' as identity
         from harness_env_operation_exit o
         join harness_execution_exit f on f.execution_id=o.execution_id
         join harness_entry e on e.id=f.turn_start_entry_id and e.kind='TURN_START'
+        left join harness_turn_authorization a on a.turn_id = cast(e.payload ->> 'identity' as uuid)
          where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
            and (not :active or f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED'))
         """)
@@ -206,9 +208,10 @@ public final class PostgresqlEnvOperationLedger {
         .query(
             (rs, row) -> {
               var op = operation(rs);
-              var turn =
-                  StrictJson.standard()
-                      .read(rs.getString("identity"), TurnIdentity.class, "turn identity");
+              if (rs.getObject("auth_turn_id", UUID.class) == null) {
+                throw new IllegalStateException("operation turn authorization snapshot is missing");
+              }
+              TurnIdentity turn = TurnAuthorizationStore.mapRow(rs, "auth_");
               return new Candidate(
                   op, new Check(turn, op.host(), op.copyFrom(), rs.getLong("authorization_epoch")));
             })

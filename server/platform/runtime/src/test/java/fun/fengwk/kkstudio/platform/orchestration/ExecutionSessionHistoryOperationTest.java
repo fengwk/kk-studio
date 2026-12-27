@@ -74,7 +74,6 @@ class ExecutionSessionHistoryOperationTest {
                     new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
                     new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/work"),
                     List.of(),
-                    root.id(),
                     1L)),
             Instant.EPOCH);
     EntryPath path = new EntryPath(List.of(root, start));

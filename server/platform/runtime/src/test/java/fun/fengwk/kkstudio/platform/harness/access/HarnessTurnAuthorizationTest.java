@@ -155,7 +155,6 @@ class HarnessTurnAuthorizationTest {
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             grant.placement(),
             List.of(),
-            new UUID(0, 9),
             0);
     authorization.lockActive(ACTOR, ROOT, identity);
     when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false))
@@ -189,7 +188,6 @@ class HarnessTurnAuthorizationTest {
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             grant.placement(),
             List.of(),
-            new UUID(0, 9),
             0);
     var changedOwner =
         new TurnIdentity(
@@ -199,7 +197,6 @@ class HarnessTurnAuthorizationTest {
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, new UUID(0, 13), "/test"),
             List.of(),
-            new UUID(0, 9),
             0);
     assertEquals(
         "TURN_AUTHORIZATION_CHANGED",
@@ -308,7 +305,6 @@ class HarnessTurnAuthorizationTest {
         agent,
         new TurnIdentity.Placement(ENVIRONMENT, ACTOR, "/test"),
         delegationPath,
-        new UUID(0, 9),
         0);
   }
 }

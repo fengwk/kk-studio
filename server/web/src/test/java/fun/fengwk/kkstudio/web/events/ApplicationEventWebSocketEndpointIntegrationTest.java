@@ -767,7 +767,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             new TurnIdentity.Placement(environment, actor, "/history"),
             List.of(),
-            systemId,
             0);
     var current =
         new TurnIdentity(
@@ -777,7 +776,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             new TurnIdentity.Placement(environment, actor, "/history"),
             List.of(),
-            endId,
             0);
     var entries =
         List.of(

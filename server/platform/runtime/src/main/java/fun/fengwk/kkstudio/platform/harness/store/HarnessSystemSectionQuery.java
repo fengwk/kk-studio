@@ -3,10 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 
 import java.util.UUID;
 
@@ -21,16 +18,16 @@ public class HarnessSystemSectionQuery {
 
   public TurnIdentity identity(UUID session, UUID entry) {
     return jdbc.sql(
-            "select payload::text from harness_entry where session_id = :session and parent_entry_id = :entry and kind = 'TURN_START' order by sequence limit 1")
+            "select "
+                + TurnAuthorizationStore.selectColumns("a", "")
+                + " from harness_entry e join harness_turn_authorization a"
+                + " on a.turn_id = cast(e.payload ->> 'identity' as uuid)"
+                + " where e.session_id = :session and e.parent_entry_id = :entry and e.kind = 'TURN_START'"
+                + " order by e.sequence limit 1")
         .param("session", session)
         .param("entry", entry)
-        .query(String.class)
+        .query(TurnAuthorizationStore.ROW)
         .optional()
-        .map(
-            json ->
-                ((TurnStartPayload)
-                        new HistoryEntryPayloadJsonCodec().decode(EntryType.TURN_START, json))
-                    .identity())
         .orElse(null);
   }
 }

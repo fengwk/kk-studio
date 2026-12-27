@@ -563,7 +563,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         child.ref(),
                         parent.placement(),
                         childDelegationPath(parent),
-                        thread.headEntryId(),
                         epoch),
                     null,
                     new BranchSettings(child.agentId(), child.executionOverride()),
@@ -2220,7 +2219,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                       agent.ref(),
                       grant.placement(),
                       List.of(),
-                      headEntryId(threadId),
                       jdbc.queryForObject(
                           "select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)",
                           Long.class));
@@ -2408,7 +2406,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             frozenAgent.ref(),
             null,
             List.of(),
-            thread.headEntryId(),
             epoch);
     return new UserMessageCommandPayload(
         AgentMessage.user(prompt),

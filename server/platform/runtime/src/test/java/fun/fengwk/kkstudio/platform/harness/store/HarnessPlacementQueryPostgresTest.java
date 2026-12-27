@@ -112,25 +112,29 @@ class HarnessPlacementQueryPostgresTest {
 
   private UUID turnStart(UUID session, UUID owner, UUID actor, int second) {
     UUID startId = UUID.randomUUID();
+    UUID turnId = UUID.randomUUID();
+    authorization(turnId, session, actor);
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
         values (?, ?, ?, 'TURN_START',
           jsonb_build_object('reason', 'INPUT', 'ownerThreadId', cast(? as text),
-              'identity', jsonb_build_object('actorId', cast(? as text))),
+              'identity', cast(? as text)),
           1, 0, timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second')
         """,
         startId,
         session,
         session,
         owner,
-        actor,
+        turnId.toString(),
         second);
     return startId;
   }
 
   private void command(
       UUID thread, UUID actor, int sequence, int second, UUID appliedEntry, boolean cancelled) {
+    UUID turnId = UUID.randomUUID();
+    authorization(turnId, sessionOf(thread), actor);
     jdbc.update(
         """
         insert into harness_thread_command
@@ -138,7 +142,7 @@ class HarnessPlacementQueryPostgresTest {
            applied_entry_id, stop_request_id, cancelled_at)
         values (?, ?, 'USER_MESSAGE',
           case when cast(? as uuid) is null
-            then jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text)))
+            then jsonb_build_object('identity', cast(? as text))
           end,
           ?, repeat('a', 64), timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second',
           ?, ?, ?)
@@ -146,12 +150,28 @@ class HarnessPlacementQueryPostgresTest {
         thread,
         sequence,
         appliedEntry,
-        actor,
+        turnId.toString(),
         UUID.randomUUID(),
         second,
         appliedEntry,
         cancelled ? UUID.randomUUID() : null,
         cancelled ? Timestamp.from(Instant.EPOCH) : null);
+  }
+
+  private void authorization(UUID turnId, UUID session, UUID actor) {
+    jdbc.update(
+        """
+        insert into harness_turn_authorization (
+          turn_id, session_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
+          delegation_path, authorization_epoch)
+        values (?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)
+        """,
+        turnId,
+        session,
+        actor,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID());
   }
 
   /**

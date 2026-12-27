@@ -35,15 +35,21 @@ public class HarnessPlacementQuery {
           select cast(e.payload #>> '{ownerThreadId}' as uuid) as thread_id,
             e.session_id, max(e.created_at) as last_activity
           from harness_entry e
+          join harness_turn_authorization a
+            on a.turn_id::text = e.payload ->> 'identity'
           where e.kind = 'TURN_START'
-            and e.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and e.payload ->> 'identity' is not null
+            and a.actor_id = :actor
           group by 1, 2
           union all
           select c.thread_id, cast(null as uuid), max(c.created_at)
           from harness_thread_command c
+          join harness_turn_authorization a
+            on a.turn_id::text = c.payload ->> 'identity'
           where c.applied_entry_id is null
             and c.cancelled_at is null
-            and c.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and c.payload ->> 'identity' is not null
+            and a.actor_id = :actor
           group by c.thread_id
         )
         select t.id
@@ -80,9 +86,11 @@ public class HarnessPlacementQuery {
         select t.id, latest.*
         from harness_thread t
         cross join lateral (
-          select s.payload #>> '{identity,turnId}' as turn_id, e.id as end_entry_id,
+          select cast(a.turn_id as text) as turn_id, e.id as end_entry_id,
             e.payload ->> 'outcome' as outcome, e.created_at as ended_at
           from harness_entry s
+          join harness_turn_authorization a
+            on a.turn_id::text = s.payload ->> 'identity'
           join lateral (
             select id, payload, created_at from harness_entry
             where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
@@ -90,7 +98,8 @@ public class HarnessPlacementQuery {
             limit 1
           ) e on true
           where s.session_id = t.session_id and s.kind = 'TURN_START'
-            and s.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and s.payload ->> 'identity' is not null
+            and a.actor_id = :actor
             and s.payload #>> '{ownerThreadId}' = cast(t.id as text)
           order by s.sequence desc
           limit 1

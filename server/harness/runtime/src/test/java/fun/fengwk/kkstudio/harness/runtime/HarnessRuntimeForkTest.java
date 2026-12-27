@@ -165,7 +165,6 @@ class HarnessRuntimeForkTest {
                           settings.agentId(), tx.nextId(), settings.execution().driver()),
                       null,
                       List.of(),
-                      root.id(),
                       0);
               var start =
                   new Entry(

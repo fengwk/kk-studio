@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -50,6 +51,8 @@ import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * history Entry payload 的严格、确定性 JSON codec：{@link RootPayload} / {@link TurnStartPayload} / {@link
@@ -134,8 +137,15 @@ public final class HistoryEntryPayloadJsonCodec {
    * IllegalArgumentException}。
    */
   public EntryPayload decode(EntryType type, String json) {
+    return decode(type, json, UNRESOLVED_IDENTITY);
+  }
+
+  /** 按 {@code identity} 引用 UUID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
+  public EntryPayload decode(
+      EntryType type, String json, Function<UUID, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(json, "json");
+    Objects.requireNonNull(identityResolver, "identityResolver");
     JsonNode root;
     try {
       root = JsonCodecSupport.readTree(MAPPER, json);
@@ -146,17 +156,24 @@ public final class HistoryEntryPayloadJsonCodec {
     if (root == null || root.isMissingNode()) {
       throw new IllegalArgumentException("malformed " + type.name() + " entry payload JSON");
     }
-    return decodeNode(type, root);
+    return decodeNode(type, root, identityResolver);
   }
 
   /** 从任意 {@link JsonNode} 按 {@link EntryType} 解码 payload。 */
   public EntryPayload decodeNode(EntryType type, JsonNode value) {
+    return decodeNode(type, value, UNRESOLVED_IDENTITY);
+  }
+
+  /** 从任意 {@link JsonNode} 解码 payload，并用给定解析器按引用恢复 {@code identity}。 */
+  public EntryPayload decodeNode(
+      EntryType type, JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(value, "value");
+    Objects.requireNonNull(identityResolver, "identityResolver");
     return switch (type) {
       case ROOT -> decodeRoot(value);
       case SYSTEM -> HistorySystemJsonCodec.decodeSystem(value);
-      case TURN_START -> decodeTurnStart(value);
+      case TURN_START -> decodeTurnStart(value, identityResolver);
       case MESSAGE -> decodeMessage(value);
       case MODEL_ATTEMPT_FAILURE -> decodeModelAttemptFailure(value);
       case NATIVE_COMPACTION -> decodeNativeCompaction(value);
@@ -189,7 +206,7 @@ public final class HistoryEntryPayloadJsonCodec {
       node.set("compaction", HistoryTurnStartJsonCodec.encodeCompactionStart(value.compaction()));
     }
     if (value.identity() != null) {
-      node.set("identity", MAPPER.valueToTree(value.identity()));
+      node.put("identity", value.identity().turnId().toString());
     }
     return node;
   }
@@ -382,7 +399,30 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "ROOT.settings"));
   }
 
-  private static TurnStartPayload decodeTurnStart(JsonNode value) {
+  private static final Function<UUID, TurnIdentity> UNRESOLVED_IDENTITY =
+      id -> {
+        throw new IllegalArgumentException(
+            "turn identity reference " + id + " requires platform snapshot resolution");
+      };
+
+  static TurnIdentity resolveIdentity(
+      JsonNode node, String context, Function<UUID, TurnIdentity> identityResolver) {
+    if (node == null || !node.isString()) {
+      throw new IllegalArgumentException(context + " must be a canonical UUID reference string");
+    }
+    UUID reference = Uuids.parseCanonical(node.stringValue(), context);
+    TurnIdentity resolved = identityResolver.apply(reference);
+    if (resolved == null) {
+      throw new IllegalArgumentException(context + " snapshot " + reference + " does not exist");
+    }
+    if (!reference.equals(resolved.turnId())) {
+      throw new IllegalArgumentException(context + " snapshot control target mismatch");
+    }
+    return resolved;
+  }
+
+  private static TurnStartPayload decodeTurnStart(
+      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "TURN_START");
     JsonCodecSupport.requireFields(node, TURN_START_FIELDS, Set.of("identity"), "TURN_START");
     return new TurnStartPayload(
@@ -391,8 +431,7 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "TURN_START"),
         HistoryTurnStartJsonCodec.decodeNullableCompactionStart(node.get("compaction")),
         node.has("identity")
-            ? StrictJson.standard()
-                .read(node.get("identity"), TurnIdentity.class, "TURN_START.identity")
+            ? resolveIdentity(node.get("identity"), "TURN_START.identity", identityResolver)
             : null);
   }
 

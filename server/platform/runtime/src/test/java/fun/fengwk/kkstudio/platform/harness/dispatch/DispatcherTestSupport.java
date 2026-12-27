@@ -200,11 +200,7 @@ final class DispatcherTestSupport {
           tx.entries()
               .insert(
                   new Entry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      turnStartPayload(rootEntryId, threadId),
-                      NOW));
+                      turnStartEntryId, sessionId, rootEntryId, turnStartPayload(threadId), NOW));
           tx.entries().insert(userEntry(userEntryId, sessionId, turnStartEntryId));
           // SUCCEEDED assistant 由同一 request/response 经 mapper 派生（strict attach 校验要求全等）：请求带 bash
           // binding，使 assistant ToolCall renderer 与 ToolInvocation binding 全等。
@@ -606,10 +602,10 @@ final class DispatcherTestSupport {
   }
 
   private static Entry turnStartEntry(UUID id, UUID sessionId, UUID parentId, UUID ownerThreadId) {
-    return new Entry(id, sessionId, parentId, turnStartPayload(parentId, ownerThreadId), NOW);
+    return new Entry(id, sessionId, parentId, turnStartPayload(ownerThreadId), NOW);
   }
 
-  private static TurnStartPayload turnStartPayload(UUID acceptedHeadEntryId, UUID ownerThreadId) {
+  private static TurnStartPayload turnStartPayload(UUID ownerThreadId) {
     BranchSettings settings = branchSettings();
     UUID actor = UUID.randomUUID();
     return TurnStartPayload.execution(
@@ -624,7 +620,6 @@ final class DispatcherTestSupport {
             new TurnIdentity.AgentRef(settings.agentId(), actor, "builtin"),
             new TurnIdentity.Placement(ENV_ID.value(), new UUID(0L, 998L), "/work"),
             List.of(),
-            acceptedHeadEntryId,
             0L));
   }
 

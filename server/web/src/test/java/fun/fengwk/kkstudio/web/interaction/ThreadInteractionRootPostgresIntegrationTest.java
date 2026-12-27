@@ -1479,7 +1479,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
                 null,
                 List.of(),
-                threadState(threadId).headEntryId(),
                 0);
     return store.transaction(
         tx -> {
@@ -1570,7 +1569,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
                   null,
                   List.of(),
-                  rootEntryId,
                   tx.freezeAuthorizationEpoch());
           UUID invocationId =
               attachWaiting(
@@ -1757,7 +1755,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         new TurnIdentity.AgentRef(agentId, grant.agentOwnerId(), "builtin"),
         grant.placement(),
         List.of(),
-        threadState(threadId).headEntryId(),
         store.readSnapshot(HarnessStore.Transaction::freezeAuthorizationEpoch));
   }
 

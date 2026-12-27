@@ -1598,7 +1598,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
                   new TurnIdentity.Placement(environment, ADMIN_ID, cwd),
                   List.of(),
-                  userEntryId,
                   tx.freezeAuthorizationEpoch());
           var turnStart =
               new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);

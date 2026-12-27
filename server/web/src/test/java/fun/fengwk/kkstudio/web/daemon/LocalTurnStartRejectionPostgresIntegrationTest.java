@@ -226,7 +226,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             """
             select e.payload ->> 'outcome' from harness_entry e
             join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-            where e.kind = 'TURN_END' and s.payload #>> '{identity,turnId}' = ?
+            where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
             order by s.sequence desc, e.sequence desc limit 1
             """,
             String.class,
@@ -244,7 +244,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         """
         select e.id from harness_entry e
         join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-        where e.kind = 'TURN_END' and s.payload #>> '{identity,turnId}' = ?
+        where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
         order by s.sequence desc, e.sequence desc limit 1
         """,
         UUID.class,
@@ -256,7 +256,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         """
         select x.execution_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -269,7 +269,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             """
             select x.status from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getString(1),

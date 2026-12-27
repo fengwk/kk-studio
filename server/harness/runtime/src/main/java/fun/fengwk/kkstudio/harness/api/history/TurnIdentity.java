@@ -9,9 +9,8 @@ import java.util.UUID;
 /**
  * Execution facts frozen when an execution starts and reused unchanged by all its steps.
  *
- * <p>{@code acceptedHeadEntryId} is the history head at execution admission, not the head at an
- * appended input or subsequent step. {@code delegationPath} holds the root Agent through the parent
- * Agent for a delegated execution and is empty otherwise.
+ * <p>{@code delegationPath} holds the root Agent through the parent Agent for a delegated execution
+ * and is empty otherwise.
  */
 public record TurnIdentity(
     UUID turnId,
@@ -20,7 +19,6 @@ public record TurnIdentity(
     AgentRef agent,
     @Nullable Placement placement,
     List<UUID> delegationPath,
-    UUID acceptedHeadEntryId,
     long authorizationEpoch) {
 
   public TurnIdentity {
@@ -29,7 +27,6 @@ public record TurnIdentity(
     Objects.requireNonNull(spaceId, "spaceId");
     Objects.requireNonNull(agent, "agent");
     Objects.requireNonNull(delegationPath, "delegationPath");
-    Objects.requireNonNull(acceptedHeadEntryId, "acceptedHeadEntryId");
     delegationPath = List.copyOf(delegationPath);
   }
 

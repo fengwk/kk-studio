@@ -65,8 +65,9 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     assertEquals(
         actor,
         jdbc.queryForObject(
-            "select (payload #>> '{identity,agent,ownerId}')::uuid"
-                + " from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'",
+            "select a.agent_owner_id from harness_thread_command c"
+                + " join harness_turn_authorization a on a.turn_id::text = c.payload ->> 'identity'"
+                + " where c.thread_id = ? and c.kind = 'USER_MESSAGE'",
             UUID.class,
             threadId));
     assertEquals(

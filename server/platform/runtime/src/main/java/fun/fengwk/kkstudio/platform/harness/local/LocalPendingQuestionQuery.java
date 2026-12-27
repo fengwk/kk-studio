@@ -27,7 +27,7 @@ public class LocalPendingQuestionQuery {
                frame ->> 'requestId' as question_id, frame ->> 'question' as arguments_json,
                attempt_id, answer_status
         from (
-          select cast(e.payload #>> '{identity,turnId}' as uuid) as turn_id,
+          select a.turn_id as turn_id,
                  l.id as run_id, l.thread_id, l.session_id,
                  cast(l.journal #>> '{questionInteractionId}' as uuid) as interaction_id,
                  cast(l.journal #>> '{questionCreatedAt}' as bigint) as created_at,
@@ -36,10 +36,11 @@ public class LocalPendingQuestionQuery {
                  l.journal #> '{answerAttempts}'
                    -> (l.journal #>> '{answerRequestId}') ->> 'status' as answer_status
           from local_turn_execution l
-          join harness_entry e on e.id = l.turn_start_entry_id
-          join harness_thread t on t.id = l.thread_id
+          join harness_entry e on e.id = l.turn_start_entry_id and e.session_id = l.session_id
+          join harness_thread t on t.id = l.thread_id and t.session_id = e.session_id
+          join harness_turn_authorization a on a.turn_id::text = e.payload ->> 'identity'
           where l.terminal_status is null and t.execution_control = 'RUNNABLE'
-            and e.payload #>> '{identity,actorId}' = ?
+            and a.actor_id = ?
             and (cast(? as uuid) is null or t.root_thread_id = ?)
         ) pending
         where jsonb_typeof(frame #> '{question,questions}') = 'array'
@@ -60,7 +61,7 @@ public class LocalPendingQuestionQuery {
                 projectionStatus(rs.getString("attempt_id"), rs.getString("answer_status")),
                 rs.getString("attempt_id"),
                 rs.getString("arguments_json")),
-        actorId.toString(),
+        actorId,
         root,
         root,
         afterTime.toEpochMilli(),

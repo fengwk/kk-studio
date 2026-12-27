@@ -541,8 +541,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         spaceId,
         jdbc.queryForObject(
             """
-            select (payload #>> '{identity,spaceId}')::uuid
-            from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'
+            select a.space_id
+            from harness_thread_command c
+            join harness_turn_authorization a on a.turn_id::text = c.payload ->> 'identity'
+            where c.thread_id = ? and c.kind = 'USER_MESSAGE'
             """,
             UUID.class,
             threadId));

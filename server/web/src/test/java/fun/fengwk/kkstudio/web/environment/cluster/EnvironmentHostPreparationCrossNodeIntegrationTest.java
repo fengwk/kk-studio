@@ -1324,7 +1324,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         """
         select x.execution_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -1337,7 +1337,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             """
             select x.execution_id from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getObject(1, UUID.class),
@@ -1354,7 +1354,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             select b.preparation #> '{local}' from harness_execution_exit x
             join local_thread_binding b on b.thread_id = x.thread_id
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             String.class,
@@ -1387,7 +1387,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
             join harness_entry e on e.kind = 'TURN_END'
               and (e.payload ->> 'turnStartEntryId')::uuid = start_entry.id
-            where x.kind = 'LOCAL_TURN' and start_entry.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and start_entry.payload ->> 'identity' = ?
             order by x.created_at desc, e.sequence desc limit 1
             """,
             (rs, row) -> {
@@ -1411,7 +1411,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             """
             select x.status from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getString(1),
@@ -1484,7 +1484,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         select b.native_session_id from local_thread_binding b
         join harness_execution_exit x on x.thread_id = b.thread_id
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         String.class,

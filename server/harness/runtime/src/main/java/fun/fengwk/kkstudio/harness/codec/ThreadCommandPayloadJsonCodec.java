@@ -16,7 +16,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -31,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Typed Thread command payload 的严格、确定性 JSON codec。
@@ -92,8 +92,15 @@ public final class ThreadCommandPayloadJsonCodec {
    * IllegalArgumentException}。
    */
   public ThreadCommandPayload decode(ThreadCommandType type, String json) {
+    return decode(type, json, UNRESOLVED_IDENTITY);
+  }
+
+  /** 按 {@code identity} 引用 UUID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
+  public ThreadCommandPayload decode(
+      ThreadCommandType type, String json, Function<UUID, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(json, "json");
+    Objects.requireNonNull(identityResolver, "identityResolver");
     JsonNode root;
     try {
       root = JsonCodecSupport.readTree(MAPPER, json);
@@ -106,8 +113,8 @@ public final class ThreadCommandPayloadJsonCodec {
       throw new IllegalArgumentException("malformed " + type.name() + " command payload JSON");
     }
     return switch (type) {
-      case USER_MESSAGE -> decodeUserMessage(root);
-      case CUSTOM_MESSAGE -> decodeCustomMessage(root);
+      case USER_MESSAGE -> decodeUserMessage(root, identityResolver);
+      case CUSTOM_MESSAGE -> decodeCustomMessage(root, identityResolver);
       case NOTIFICATION -> new NotificationCommandPayload(
           HistoryEntryPayloadJsonCodec.decodeNotification(root));
     };
@@ -138,7 +145,7 @@ public final class ThreadCommandPayloadJsonCodec {
                 ? MESSAGE_CODEC.encodeRequestNode(value.message())
                 : MESSAGE_CODEC.encodeNode(value.message()));
         if (!requestForm && value.identity() != null) {
-          node.set("identity", MAPPER.valueToTree(value.identity()));
+          node.put("identity", value.identity().turnId().toString());
         }
         if (!requestForm && value.appendToTurnId() != null) {
           node.put("appendToTurnId", value.appendToTurnId().toString());
@@ -157,7 +164,7 @@ public final class ThreadCommandPayloadJsonCodec {
         ObjectNode node = NODES.objectNode();
         node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
         if (value.identity() != null) {
-          node.set("identity", MAPPER.valueToTree(value.identity()));
+          node.put("identity", value.identity().turnId().toString());
         }
         yield node;
       }
@@ -168,7 +175,14 @@ public final class ThreadCommandPayloadJsonCodec {
 
   // ---------- 解码器 ----------
 
-  private static UserMessageCommandPayload decodeUserMessage(JsonNode value) {
+  private static final Function<UUID, TurnIdentity> UNRESOLVED_IDENTITY =
+      id -> {
+        throw new IllegalArgumentException(
+            "turn identity reference " + id + " requires platform snapshot resolution");
+      };
+
+  private static UserMessageCommandPayload decodeUserMessage(
+      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "USER_MESSAGE");
     requireFields(
         node,
@@ -185,23 +199,26 @@ public final class ThreadCommandPayloadJsonCodec {
             : null;
     return new UserMessageCommandPayload(
         MESSAGE_CODEC.decodeNode(node.get("message")),
-        decodeIdentity(node, "USER_MESSAGE"),
+        decodeIdentity(node, "USER_MESSAGE", identityResolver),
         node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null,
         settings,
         preparationJson);
   }
 
-  private static CustomMessageCommandPayload decodeCustomMessage(JsonNode value) {
+  private static CustomMessageCommandPayload decodeCustomMessage(
+      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "CUSTOM_MESSAGE");
     requireFields(node, orderedSet("message"), Set.of("identity"), "CUSTOM_MESSAGE");
     return new CustomMessageCommandPayload(
-        MESSAGE_CODEC.decodeNode(node.get("message")), decodeIdentity(node, "CUSTOM_MESSAGE"));
+        MESSAGE_CODEC.decodeNode(node.get("message")),
+        decodeIdentity(node, "CUSTOM_MESSAGE", identityResolver));
   }
 
-  private static TurnIdentity decodeIdentity(ObjectNode node, String context) {
+  private static TurnIdentity decodeIdentity(
+      ObjectNode node, String context, Function<UUID, TurnIdentity> identityResolver) {
     return node.has("identity")
-        ? StrictJson.standard()
-            .read(node.get("identity"), TurnIdentity.class, context + ".identity")
+        ? HistoryEntryPayloadJsonCodec.resolveIdentity(
+            node.get("identity"), context + ".identity", identityResolver)
         : null;
   }
 

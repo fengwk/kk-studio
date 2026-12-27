@@ -206,7 +206,6 @@ class PostgresqlSubagentJobsTest {
                                   settings.agentId(), UUID.randomUUID(), "builtin"),
                               new TurnIdentity.Placement(child, new UUID(0L, 998L), "/"),
                               List.of(),
-                              root.rootEntryId(),
                               0)),
                       NOW));
           UUID input = tx.nextId();

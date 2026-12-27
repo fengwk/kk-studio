@@ -642,7 +642,6 @@ class BuiltinAgentDriverContractTest {
             settings().agentId(), new UUID(0L, 43L), settings().execution().driver()),
         new TurnIdentity.Placement(new UUID(0L, 44L), new UUID(0L, 998L), "/"),
         List.of(),
-        ownerThreadId,
         0);
   }
 

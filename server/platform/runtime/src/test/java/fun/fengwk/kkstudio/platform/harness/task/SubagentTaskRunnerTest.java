@@ -80,7 +80,6 @@ class SubagentTaskRunnerTest {
             new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
             parentPlacement,
             List.of(),
-            UUID.randomUUID(),
             5L);
     when(runtime.findSubagentTask(any())).thenReturn(Optional.empty());
     when(runtime.findRunningToolCall(invocationId))
@@ -342,7 +341,6 @@ class SubagentTaskRunnerTest {
 
     ThreadState locked = threadState(childId, UUID.randomUUID(), UUID.randomUUID());
     UserMessageCommandPayload payload = start.input().apply(locked, 9L);
-    assertEquals(locked.headEntryId(), payload.identity().acceptedHeadEntryId());
     assertEquals(parentActorId, payload.identity().actorId());
     assertEquals(9L, payload.identity().authorizationEpoch());
     assertEquals(List.of(parentAgentId), payload.identity().delegationPath());

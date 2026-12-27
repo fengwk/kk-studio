@@ -655,7 +655,6 @@ class HarnessActorThreadServicePostgresTest {
         new TurnIdentity.AgentRef(branchSettings().agentId(), user, "builtin"),
         null,
         List.of(),
-        head,
         0);
   }
 }

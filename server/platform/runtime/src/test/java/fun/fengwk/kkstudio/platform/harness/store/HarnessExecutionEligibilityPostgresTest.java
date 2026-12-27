@@ -20,7 +20,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -359,16 +358,28 @@ class HarnessExecutionEligibilityPostgresTest {
           });
     }
     var sql =
-        "with recursive candidate_threads as (select id, root_thread_id, head_entry_id, execution_control from harness_thread where id = :thread), "
+        "with recursive candidate_threads as (select id, session_id, root_thread_id, head_entry_id, execution_control from harness_thread where id = :thread), "
             + revocations.activeTurns
-            + " select identity::text from active";
-    var actual =
+            + " select turn_ref from active";
+    var actualRef =
         JdbcClient.create(jdbc)
             .sql(sql)
             .param("thread", root)
             .query(String.class)
             .optional()
             .orElse(null);
+    TurnIdentity actual =
+        actualRef == null
+            ? null
+            : JdbcClient.create(jdbc)
+                .sql(
+                    "select "
+                        + TurnAuthorizationStore.selectColumns("", "")
+                        + " from harness_turn_authorization where turn_id = :id")
+                .param("id", UUID.fromString(actualRef))
+                .query(TurnAuthorizationStore.ROW)
+                .optional()
+                .orElseThrow();
     var expected =
         store.transaction(
             tx ->
@@ -376,29 +387,37 @@ class HarnessExecutionEligibilityPostgresTest {
                     tx,
                     tx.threads().find(root).orElseThrow(),
                     new DriverRegistry(new FakeAgentDriver("builtin"))));
-    assertEquals(
-        expected,
-        actual == null ? null : StrictJson.standard().read(actual, TurnIdentity.class, "identity"),
-        state);
+    assertEquals(expected, actual, state);
   }
 
   @Test
-  void revocationShortlistKeepsItsPartialGinIndex() {
+  void revocationShortlistUsesAuthorizationAndReferenceIndexes() {
     var root = openTurn(false);
     var start = runtime.findThreadState(root).orElseThrow().headEntryId();
     jdbc.update(
         """
+        insert into harness_turn_authorization (
+            turn_id, session_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
+            delegation_path, authorization_epoch)
+        select gen_random_uuid(), session_id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+            gen_random_uuid(), 'builtin', '{}'::uuid[], 0
+        from harness_turn_authorization cross join generate_series(1, 4000)
+        limit 4000
+        """);
+    jdbc.update(
+        """
         insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
         select gen_random_uuid(), session_id, parent_entry_id, kind,
-            jsonb_set(payload, '{identity,actorId}', to_jsonb(gen_random_uuid()::text)), path_turn_count, path_tool_call_count
+            jsonb_set(payload, '{identity}', to_jsonb(gen_random_uuid()::text)), path_turn_count, path_tool_call_count
         from harness_entry cross join generate_series(1, 4000) where id = ?
         """,
         start);
     jdbc.execute("analyze harness_entry");
+    jdbc.execute("analyze harness_turn_authorization");
     var query =
         revocations
             .select
-            .replace(":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]")
+            .replace(":shortlist", "(actor_id = '" + actor + "'::uuid)")
             .replace(":remoteIds", "'{}'::uuid[]");
     var plan =
         store.transaction(
@@ -406,7 +425,7 @@ class HarnessExecutionEligibilityPostgresTest {
               jdbc.execute("set local enable_seqscan = off");
               return String.join("\n", jdbc.queryForList("explain " + query, String.class));
             });
-    assertTrue(plan.contains("idx_harness_entry_revocation_identity"), plan);
+    assertTrue(plan.contains("idx_harness_turn_authorization_actor"), plan);
   }
 
   /** Every revocation evaluates these lookups; without index conditions they read whole tables. */
@@ -426,7 +445,7 @@ class HarnessExecutionEligibilityPostgresTest {
     var query =
         revocations
             .select
-            .replace(":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]")
+            .replace(":shortlist", "(actor_id = '" + actor + "'::uuid)")
             .replace(":remoteIds", "'{}'::uuid[]");
     var plan =
         store.transaction(
@@ -434,7 +453,7 @@ class HarnessExecutionEligibilityPostgresTest {
               jdbc.execute("set local enable_seqscan = off");
               return String.join("\n", jdbc.queryForList("explain " + query, String.class));
             });
-    assertTrue(plan.contains("Index Cond: ((payload #>> '{turnStartEntryId}'::text[]) ="), plan);
+    assertTrue(plan.contains("idx_harness_entry_turn_end_start"), plan);
     assertTrue(plan.contains("idx_local_turn_execution_thread_open"), plan);
   }
 
@@ -713,7 +732,6 @@ class HarnessExecutionEligibilityPostgresTest {
             agent,
             placement,
             delegationPath,
-            thread.headEntryId(),
             tx.freezeAuthorizationEpoch());
     var start =
         new Entry(
