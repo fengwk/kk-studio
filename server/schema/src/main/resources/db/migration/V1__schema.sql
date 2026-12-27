@@ -1735,7 +1735,10 @@ create table plugin_credential (
     constraint ck_plugin_credential_auth_shape check (
         (
             auth_kind = 'DEEP_LINK'
+            and region is not null
             and char_length(region) between 1 and 64
+            and btrim(region, E' \t\n\r') = region
+            and char_length(btrim(region, E' \t\n\r')) > 0
             and expires_at is not null
             and next_refresh_at is not null
         ) or (
@@ -1782,8 +1785,7 @@ comment on column plugin_credential.updated_at is '最近更新时间';
 create table plugin_auth_attempt (
     owner_user_id   uuid            not null references studio_user (id) on delete restrict,
     plugin_id       varchar(64)     not null,
-    stage           varchar(16)     not null default 'CHALLENGE',
-    nonce_hash      char(64)        not null,
+    nonce_hash      char(64),
     claim_hash      char(64),
     config_version  bigint          not null,
     region          varchar(64)     not null,
@@ -1794,13 +1796,14 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_plugin_id check (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
-    constraint ck_plugin_auth_attempt_stage check (stage in ('CHALLENGE', 'CLAIMED')),
-    constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
+    constraint ck_plugin_auth_attempt_nonce_hash check (
+        nonce_hash is null or nonce_hash ~ '^[0-9a-f]{64}$'
+    ),
     constraint ck_plugin_auth_attempt_claim_hash check (
         claim_hash is null or claim_hash ~ '^[0-9a-f]{64}$'
     ),
-    constraint ck_plugin_auth_attempt_stage_claim check (
-        (stage = 'CHALLENGE') = (claim_hash is null)
+    constraint ck_plugin_auth_attempt_hash_exclusive check (
+        num_nonnulls(nonce_hash, claim_hash) = 1
     ),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64),
@@ -1808,12 +1811,11 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_time_order check (updated_at >= created_at)
 );
 
-comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，一次性认领后进入 CLAIMED，过期不可认领，完成或断连时删除';
+comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，认领后清空挑战摘要并互斥保存认领摘要，过期不可认领，完成或断连时删除';
 comment on column plugin_auth_attempt.owner_user_id is '发起授权的用户 ID';
 comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
-comment on column plugin_auth_attempt.stage is '一次性认证阶段：CHALLENGE 等待挑战认领，CLAIMED 已认领待消费';
-comment on column plugin_auth_attempt.nonce_hash is '公开挑战句柄 SHA-256 摘要（仅 CHALLENGE 阶段可认领，CLAIMED 后不再可用）';
-comment on column plugin_auth_attempt.claim_hash is '内部认领句柄 SHA-256 摘要（仅 CLAIMED 阶段可消费，覆盖或消费即失效）';
+comment on column plugin_auth_attempt.nonce_hash is '公开挑战句柄 SHA-256 摘要（与 claim_hash 恰一项非空，认领后清空）';
+comment on column plugin_auth_attempt.claim_hash is '内部认领句柄 SHA-256 摘要（与 nonce_hash 恰一项非空，仅认领后可消费，覆盖或消费即失效）';
 comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
 comment on column plugin_auth_attempt.region is '授权目标区域';
 comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';

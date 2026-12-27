@@ -18,7 +18,6 @@ public class PluginAuthAttemptRepository {
           new PluginAuthAttemptRow(
               rs.getObject("owner_user_id", UUID.class),
               rs.getString("plugin_id"),
-              PluginAuthAttemptStage.valueOf(rs.getString("stage")),
               rs.getString("nonce_hash"),
               rs.getString("claim_hash"),
               rs.getLong("config_version"),
@@ -30,12 +29,12 @@ public class PluginAuthAttemptRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** 写入新的 CHALLENGE attempt（清空旧 claim_hash），同一所有者同一 Plugin 的旧 attempt 与旧认领立即失效；时间全部取自数据库时钟。 */
+  /** 写入新的待认领 attempt（清空旧 claim_hash），旧 attempt 与旧认领立即失效；时间全部取自数据库时钟。 */
   public void replace(PluginAuthAttemptRow attempt, Duration ttl) {
     Objects.requireNonNull(attempt, "attempt");
     Objects.requireNonNull(ttl, "ttl");
-    if (attempt.stage() != PluginAuthAttemptStage.CHALLENGE) {
-      throw new IllegalArgumentException("only a CHALLENGE attempt can be stored");
+    if (attempt.nonceHash() == null) {
+      throw new IllegalArgumentException("only a nonce-bearing attempt can be stored");
     }
     if (ttl.isZero() || ttl.isNegative()) {
       throw new IllegalArgumentException("ttl must be positive");
@@ -43,13 +42,13 @@ public class PluginAuthAttemptRepository {
     jdbc.sql(
             """
             insert into plugin_auth_attempt (
-                owner_user_id, plugin_id, stage, nonce_hash, claim_hash, config_version, region,
+                owner_user_id, plugin_id, nonce_hash, claim_hash, config_version, region,
                 expires_at, created_at, updated_at)
-            values (:ownerUserId, :pluginId, 'CHALLENGE', :nonceHash, null, :configVersion, :region,
+            values (:ownerUserId, :pluginId, :nonceHash, null, :configVersion, :region,
                 statement_timestamp() + make_interval(secs => :ttlSeconds),
                 statement_timestamp(), statement_timestamp())
             on conflict (owner_user_id, plugin_id) do update
-            set stage = 'CHALLENGE', nonce_hash = excluded.nonce_hash, claim_hash = null,
+            set nonce_hash = excluded.nonce_hash, claim_hash = null,
                 config_version = excluded.config_version,
                 region = excluded.region, expires_at = excluded.expires_at,
                 created_at = excluded.created_at, updated_at = excluded.updated_at
@@ -63,15 +62,15 @@ public class PluginAuthAttemptRepository {
         .update();
   }
 
-  /** 仅把 CHALLENGE 阶段且未过期、配置版本匹配的公开 nonce 摘要一次性原子推进到 CLAIMED 并绑定内部 claimHash。 */
+  /** 原子认领：仅当公开 nonce 摘要匹配、未过期且配置版本一致时清空 nonce_hash 并绑定内部 claimHash。 */
   public Optional<PluginAuthAttemptRow> claim(
       UUID ownerUserId, String pluginId, String nonceHash, String claimHash, long currentVersion) {
     return jdbc.sql(
             """
             update plugin_auth_attempt
-            set stage = 'CLAIMED', claim_hash = :claimHash, updated_at = statement_timestamp()
+            set nonce_hash = null, claim_hash = :claimHash, updated_at = statement_timestamp()
             where owner_user_id = :ownerUserId and plugin_id = :pluginId
-              and stage = 'CHALLENGE' and nonce_hash = :nonceHash
+              and nonce_hash = :nonceHash and claim_hash is null
               and config_version = :configVersion
               and expires_at > statement_timestamp()
             returning *
@@ -85,17 +84,17 @@ public class PluginAuthAttemptRepository {
         .optional();
   }
 
-  /** 仅消费本次所有者、Plugin 匹配、处于 CLAIMED 阶段且 claimHash 与配置版本一致并未过期的行；消费即删除。 */
+  /** 仅消费本次所有者、Plugin 匹配、已认领（claimHash 非空）且摘要与配置版本一致并未过期的行；消费即删除。 */
   public boolean consumeClaim(PluginAuthAttemptRow claim) {
     Objects.requireNonNull(claim, "claim");
-    if (claim.stage() != PluginAuthAttemptStage.CLAIMED) {
+    if (claim.claimHash() == null) {
       return false;
     }
     return jdbc.sql(
                 """
                 delete from plugin_auth_attempt
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
-                  and stage = 'CLAIMED' and claim_hash = :claimHash
+                  and nonce_hash is null and claim_hash = :claimHash
                   and config_version = :configVersion
                   and expires_at > statement_timestamp()
                 """)

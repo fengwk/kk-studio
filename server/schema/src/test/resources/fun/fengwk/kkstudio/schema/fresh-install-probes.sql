@@ -816,14 +816,19 @@ select pg_temp.assert_true('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(112)) and
     exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(113)));
 
-select pg_temp.rejects('plugin auth attempt stage must match claim hash presence',
-    $$update plugin_auth_attempt set stage='CLAIMED' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'$$,
-    '23514', 'ck_plugin_auth_attempt_stage_claim');
-update plugin_auth_attempt set stage='CLAIMED', claim_hash=repeat('d',64)
+select pg_temp.rejects('plugin auth attempt requires nonce or claim hash',
+    $$update plugin_auth_attempt set nonce_hash=null, claim_hash=null
+      where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'$$,
+    '23514', 'ck_plugin_auth_attempt_hash_exclusive');
+select pg_temp.rejects('plugin auth attempt cannot hold both hashes',
+    $$update plugin_auth_attempt set claim_hash=repeat('d',64)
+      where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'$$,
+    '23514', 'ck_plugin_auth_attempt_hash_exclusive');
+update plugin_auth_attempt set nonce_hash=null, claim_hash=repeat('d',64)
     where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin';
-select pg_temp.rejects('plugin auth attempt rejects unknown stage',
-    $$update plugin_auth_attempt set stage='DONE' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'$$,
-    '23514', 'ck_plugin_auth_attempt_stage');
+select pg_temp.assert_true('claimed attempt clears challenge hash',
+    exists(select 1 from plugin_auth_attempt where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'
+      and nonce_hash is null and claim_hash is not null));
 
 insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,status)
     values(pg_temp.uid(1),'opencli','{}','STATIC_KEY','CONNECTED');
@@ -836,6 +841,18 @@ select pg_temp.rejects('deep link credential requires region and refresh times',
     '23514', 'ck_plugin_credential_auth_shape');
 insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,expires_at,next_refresh_at,status)
     values(pg_temp.uid(1),'probe.deep','{}','DEEP_LINK','CN',now()+interval '1 hour',now()+interval '10 minutes','CONNECTED');
+select pg_temp.rejects('deep link credential rejects null region despite non-null expiry',
+    $$update plugin_credential set region=null where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential rejects empty region',
+    $$update plugin_credential set region='' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential rejects whitespace-only region',
+    $$update plugin_credential set region='   ' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential rejects padded region',
+    $$update plugin_credential set region=' CN ' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
 select pg_temp.rejects('plugin credential auth kind is closed to existing policies',
     $$update plugin_credential set auth_kind='OAUTH2' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_kind');

@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptStage;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
@@ -575,14 +574,7 @@ class PluginManagementServiceTest {
   }
 
   private PluginAuthAttemptRow claim(String region) {
-    return new PluginAuthAttemptRow(
-        OWNER_USER_ID,
-        DEEPLINK_ID,
-        PluginAuthAttemptStage.CLAIMED,
-        "nonce-hash",
-        "claim-hash",
-        1L,
-        region);
+    return new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, null, "claim-hash", 1L, region);
   }
 
   private static PluginCredentialMaterial material(String region, Instant expiresAt) {

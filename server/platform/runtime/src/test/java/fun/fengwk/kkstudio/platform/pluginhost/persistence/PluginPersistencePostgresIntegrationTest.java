@@ -69,6 +69,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -881,7 +882,7 @@ class PluginPersistencePostgresIntegrationTest {
     assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, lease("next")).isEmpty());
   }
 
-  /** 认领把 CHALLENGE 推进到 CLAIMED 并分离摘要；两个阶段都检查有效期，最终只能消费精确认领一次。 */
+  /** 认领原子清空 nonce_hash 并写入 claim_hash；未过期认领只能由对应 claimHash 消费一次，摘要也不外泄到 toString。 */
   @Test
   void authAttemptHasOneOwnerUntilConsumed() {
     new TransactionTemplate(new DataSourceTransactionManager(dataSource))
@@ -894,27 +895,55 @@ class PluginPersistencePostgresIntegrationTest {
               assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version + 1).isEmpty());
               PluginAuthAttemptRow claim =
                   attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).orElseThrow();
-              assertEquals(PluginAuthAttemptStage.CLAIMED, claim.stage());
-              assertEquals(HASH_1, claim.nonceHash());
-              assertEquals(HASH_2, claim.claimHash());
+              assertNull(claim.nonceHash());
+              assertTrue(HASH_2.equals(claim.claimHash()));
+              assertFalse(claim.toString().contains(HASH_2));
+              assertEquals(
+                  1L,
+                  jdbc.sql(
+                          "select count(*) from plugin_auth_attempt"
+                              + " where nonce_hash is null and claim_hash is not null")
+                      .query(Long.class)
+                      .single());
+              // 原挑战摘要与内部认领摘要都不能再用于认领
               assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_3, version).isEmpty());
               assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_2, HASH_3, version).isEmpty());
               assertFalse(
                   attempts.consumeClaim(
-                      new PluginAuthAttemptRow(
-                          OWNER_1,
-                          PLUGIN,
-                          PluginAuthAttemptStage.CLAIMED,
-                          HASH_1,
-                          HASH_3,
-                          version,
-                          "CN")));
+                      new PluginAuthAttemptRow(OWNER_1, PLUGIN, null, HASH_3, version, "CN")));
               assertFalse(
                   attempts.consumeClaim(
                       PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_2, version, "CN")));
               assertTrue(attempts.consumeClaim(claim));
               assertFalse(attempts.consumeClaim(claim));
             });
+  }
+
+  /** 数据库约束强制 nonce_hash 与 claim_hash 恰一项非空，直接 SQL 也不能同时写两份或清空两份。 */
+  @Test
+  void authAttemptHashExclusivityEnforcedByDatabase() {
+    attempts.replace(
+        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, 1L, "CN"), Duration.ofMinutes(10));
+    jdbc.sql("update plugin_auth_attempt set nonce_hash = null, claim_hash = repeat('2', 64)")
+        .update();
+
+    DataIntegrityViolationException bothPresent =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.sql(
+                        "update plugin_auth_attempt set nonce_hash = repeat('3', 64),"
+                            + " claim_hash = repeat('4', 64)")
+                    .update());
+    assertTrue(bothPresent.getMessage().contains("ck_plugin_auth_attempt_hash_exclusive"));
+
+    DataIntegrityViolationException bothNull =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.sql("update plugin_auth_attempt set nonce_hash = null, claim_hash = null")
+                    .update());
+    assertTrue(bothNull.getMessage().contains("ck_plugin_auth_attempt_hash_exclusive"));
   }
 
   /** 并发回调只有一个认领赢家；新挑战覆盖后旧认领立即失效。 */
@@ -955,8 +984,12 @@ class PluginPersistencePostgresIntegrationTest {
 
     assertFalse(attempts.consumeClaim(oldClaim));
     assertEquals(
-        "CHALLENGE",
-        jdbc.sql("select stage from plugin_auth_attempt").query(String.class).single());
+        1L,
+        jdbc.sql(
+                "select count(*) from plugin_auth_attempt"
+                    + " where nonce_hash is not null and claim_hash is null")
+            .query(Long.class)
+            .single());
     assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).isEmpty());
   }
 
@@ -1009,6 +1042,48 @@ class PluginPersistencePostgresIntegrationTest {
                 jdbc.sql("update plugin_credential set next_refresh_at = current_timestamp")
                     .update());
     assertTrue(staticWithTimes.getMessage().contains("ck_plugin_credential_auth_shape"));
+
+    credentials.upsertConnected(
+        OWNER_1,
+        "valid.deep",
+        "{\"token\":\"ok\"}",
+        PluginCredentialKind.DEEP_LINK,
+        "CN",
+        at(60),
+        at(30));
+    Map<String, String> badRegions = new LinkedHashMap<>();
+    badRegions.put("neg.null", null);
+    badRegions.put("neg.empty", "");
+    badRegions.put("neg.blank", "   ");
+    badRegions.put("neg.padded", " CN ");
+    badRegions.forEach(
+        (badPlugin, badRegion) -> {
+          DataIntegrityViolationException rejected =
+              assertThrows(
+                  DataIntegrityViolationException.class,
+                  () ->
+                      jdbc.sql(
+                              "insert into plugin_credential (owner_user_id, plugin_id, payload,"
+                                  + " auth_kind, region, expires_at, next_refresh_at, status)"
+                                  + " values (:o, :p, '{}', 'DEEP_LINK', :r,"
+                                  + " current_timestamp + interval '1 hour',"
+                                  + " current_timestamp + interval '10 minutes', 'CONNECTED')")
+                          .param("o", OWNER_1)
+                          .param("p", badPlugin)
+                          .param("r", badRegion)
+                          .update());
+          assertTrue(rejected.getMessage().contains("ck_plugin_credential_auth_shape"));
+        });
+    DataIntegrityViolationException clearedRegion =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.sql(
+                        "update plugin_credential set region = null"
+                            + " where owner_user_id = :o and plugin_id = 'valid.deep'")
+                    .param("o", OWNER_1)
+                    .update());
+    assertTrue(clearedRegion.getMessage().contains("ck_plugin_credential_auth_shape"));
 
     credentials.upsertConnected(
         OWNER_1, PLUGIN, "{\"token\":\"t\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(-5));

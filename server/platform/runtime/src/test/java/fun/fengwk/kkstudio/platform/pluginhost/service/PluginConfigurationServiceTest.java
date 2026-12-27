@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptStage;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
@@ -343,14 +342,7 @@ class PluginConfigurationServiceTest {
             "{\"token\":\"t\"}");
 
     PluginAuthAttemptRow claim =
-        new PluginAuthAttemptRow(
-            OWNER_USER_ID,
-            DEEPLINK_ID,
-            PluginAuthAttemptStage.CLAIMED,
-            "nonce-hash",
-            "claim-hash",
-            7L,
-            "CN");
+        new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, null, "claim-hash", 7L, "CN");
     when(authAttempts.consumeClaim(claim)).thenReturn(true);
 
     service.completeAuth(claim, material);
