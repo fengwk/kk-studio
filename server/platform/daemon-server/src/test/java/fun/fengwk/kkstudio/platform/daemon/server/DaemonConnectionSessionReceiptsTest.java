@@ -6,6 +6,8 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ROUTE_GENERATION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,10 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSup
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 class DaemonConnectionSessionReceiptsTest {
 
@@ -128,6 +133,53 @@ class DaemonConnectionSessionReceiptsTest {
     assertTrue(pending.isCancelled());
     assertTrue(channel.closed());
     assertTrue(query(fixture, QUERY).isEmpty());
+  }
+
+  @Test
+  void timeoutReleasesSlotAndLateResultCannotConsumeNextRequest() throws Exception {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("receipt-timeout");
+    var pending = query(fixture, QUERY).orElseThrow();
+    var failure = assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+    assertInstanceOf(TimeoutException.class, failure.getCause());
+
+    var next =
+        query(fixture, QUERY.toBuilder().setRequestId(OTHER_REQUEST_ID).build()).orElseThrow();
+    fixture.receive(channel, receiptResult(REQUEST_ID, COPY));
+    assertFalse(next.isDone());
+    Envelope matching = receiptResult(OTHER_REQUEST_ID, COPY);
+    fixture.receive(channel, matching);
+    assertEquals(matching.getEnvOperationReceiptResult(), next.resultNow());
+  }
+
+  @Test
+  void concurrentCloseDoesNotWaitForCancellationCallbackOrRepeatCleanup() throws Exception {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("receipt-concurrent-close");
+    var session = fixture.sessionOf(channel);
+    var pending = query(fixture, QUERY).orElseThrow();
+    var cancelling = new CompletableFuture<Void>();
+    var resume = new CompletableFuture<Void>();
+    pending.whenComplete(
+        (result, failure) -> {
+          cancelling.complete(null);
+          resume.join();
+        });
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = executor.submit(session::closed);
+      try {
+        cancelling.get(5, TimeUnit.SECONDS);
+        executor.submit(session::close).get(5, TimeUnit.SECONDS);
+        assertFalse(session.isReady());
+        assertTrue(pending.isCancelled());
+        assertEquals(0, channel.closeCount());
+      } finally {
+        resume.complete(null);
+      }
+      first.get(5, TimeUnit.SECONDS);
+    }
+    session.closed();
+    assertEquals(1, channel.closeCount());
   }
 
   private static Optional<CompletableFuture<EnvOperationReceiptResult>> query(
