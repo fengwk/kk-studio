@@ -696,6 +696,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   }
 
   private void submitTurn(UUID threadId, String text) throws Exception {
+    awaitExecutionTreeIdle(threadId);
     submitTurnBody(
         threadId,
         Map.of(
@@ -705,6 +706,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   }
 
   private void submitTurn(UUID threadId, String text, UUID modelOverride) throws Exception {
+    awaitExecutionTreeIdle(threadId);
     submitTurnBody(
         threadId,
         Map.of(

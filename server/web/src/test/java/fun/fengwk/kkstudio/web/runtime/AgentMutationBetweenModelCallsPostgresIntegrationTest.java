@@ -486,6 +486,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
   }
 
   private UUID submit(UUID threadId, UUID agentId, String text) throws Exception {
+    awaitExecutionTreeIdle(threadId);
     UUID expectedHead =
         store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
     String body =

@@ -20,6 +20,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
@@ -116,6 +120,10 @@ public abstract class WebPostgresTestSupport {
 
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials adminCredentials;
 
+  @Autowired private HarnessStore harnessStore;
+
+  @Autowired private HarnessRuntime harnessRuntime;
+
   @Autowired private PostCommitDispatcher postCommitDispatcher;
 
   @Autowired private PostgresNotificationBus notificationBus;
@@ -191,6 +199,20 @@ public abstract class WebPostgresTestSupport {
       TimeUnit.MILLISECONDS.sleep(25);
     }
     assertTrue(effect.getAsBoolean(), description);
+  }
+
+  /** TURN_END 先于执行退出确认提交；在整棵执行树确认退出前，新回合会以 TURN_BUSY 被拒绝。 */
+  protected final void awaitExecutionTreeIdle(UUID rootThreadId) throws InterruptedException {
+    awaitPostCommitEffect(
+        () -> {
+          List<UUID> threadIds =
+              harnessStore.readSnapshot(
+                  tx ->
+                      tx.threads().listByRoot(rootThreadId).stream().map(ThreadState::id).toList());
+          return harnessRuntime.getThreadStatuses(threadIds).stream()
+              .allMatch(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE);
+        },
+        "execution tree " + rootThreadId + " did not become idle");
   }
 
   @TestConfiguration(proxyBeanMethods = false)

@@ -248,6 +248,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   }
 
   private UUID submit(CreatedThread thread, String text) throws Exception {
+    awaitExecutionTreeIdle(thread.threadId());
     UUID expectedHead = threadHead(thread.threadId());
     String body =
         mapper.writeValueAsString(
