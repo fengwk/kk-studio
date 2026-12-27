@@ -24,8 +24,6 @@ const harnessBuiltinPublicPrefixes = [
 const platformHarnessRoot =
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/'
 const platformHarnessBuiltinRoot = `${platformHarnessRoot}builtin/`
-const platformTempRoot =
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/'
 const harnessStoreRoots = [
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/',
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/',
@@ -98,8 +96,7 @@ export function checkHarnessPackageAccess(context) {
       if (imported.startsWith('fun.fengwk.kkstudio.harness.runtime.')) {
         if (
           harnessPublicPrefixes.some((prefix) => imported.startsWith(prefix)) ||
-          isPlatformHarness ||
-          isWithin(relativePath, platformTempRoot)
+          isPlatformHarness
         ) {
           continue
         }

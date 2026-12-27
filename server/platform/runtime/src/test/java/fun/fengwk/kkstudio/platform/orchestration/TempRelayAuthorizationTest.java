@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,7 +22,9 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
@@ -198,7 +201,55 @@ class TempRelayAuthorizationTest {
   @Test
   void delegatesReadUsingTheAuthenticatedActorAndRequestedSpace() {
     UUID receiptId = UUID.randomUUID();
-    authorization.authorizeRead(user, space, receiptId);
-    verify(receipts).authorizeRead(user, space, receiptId);
+    var reference =
+        new Reference(
+            receiptId,
+            environment,
+            CWD,
+            ".kk-studio/temp/" + environment + "/" + receiptId + "/a.txt",
+            "a.txt",
+            "text/plain",
+            1,
+            SHA256);
+    var registration =
+        new Registration(
+            new Binding(user, space, session, null, environment, CWD),
+            receiptId,
+            "a.txt",
+            "text/plain",
+            1,
+            SHA256,
+            NOW.plusSeconds(60));
+    when(receipts.requireReceipt(receiptId))
+        .thenReturn(new TempUploadReceipt(registration, session));
+    assertEquals(
+        "TEMP_RECEIPT_READ_FORBIDDEN",
+        assertThrows(
+                DomainException.class,
+                () -> authorization.authorizeRead(user, UUID.randomUUID(), receiptId))
+            .reason());
+    verify(access, never()).canUseEnv(any(), any(), any());
+
+    when(access.canUseEnv(user, environment, space)).thenReturn(false, true);
+    assertEquals(
+        "TEMP_RECEIPT_READ_FORBIDDEN",
+        assertThrows(
+                DomainException.class, () -> authorization.authorizeRead(user, space, receiptId))
+            .reason());
+    when(receipts.requireActiveReference(receiptId)).thenReturn(reference);
+    assertEquals(reference, authorization.authorizeRead(user, space, receiptId));
+  }
+
+  @Test
+  void hashesCreationBindingInBusinessAuthorization() {
+    UUID actor = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    UUID targetSpace = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    UUID key = UUID.fromString("00000000-0000-0000-0000-000000000003");
+    assertEquals(
+        "38a0b199f98a1fb6ee0bc08a98e6997cbf6db27c9d6fd499740f0b170def9111",
+        TempRelayAuthorization.creationKeyHash(actor, targetSpace, key));
+    assertNotEquals(
+        TempRelayAuthorization.creationKeyHash(actor, targetSpace, key),
+        TempRelayAuthorization.creationKeyHash(targetSpace, actor, key));
   }
 }

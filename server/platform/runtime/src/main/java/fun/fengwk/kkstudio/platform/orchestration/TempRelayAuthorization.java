@@ -4,6 +4,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -18,6 +20,7 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -32,7 +35,7 @@ import java.util.regex.Pattern;
 
 /** Studio's product authorization and Storage port for managed Temp relay grants. */
 @Component
-public final class TempRelayAuthorization {
+public class TempRelayAuthorization {
   private static final Pattern WINDOWS_ABSOLUTE =
       Pattern.compile("(?:[A-Za-z]:[/\\\\]|\\\\\\\\).*", Pattern.DOTALL);
   private final SpaceAccess access;
@@ -87,8 +90,41 @@ public final class TempRelayAuthorization {
     return new UploadGrant(binding, currentTarget, operationId);
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Reference authorizeRead(UUID actor, UUID space, UUID receiptId) {
-    return receipts.authorizeRead(actor, space, receiptId);
+    var receipt = receipts.requireReceipt(receiptId);
+    Binding binding = receipt.registration().binding();
+    if (!binding.spaceId().equals(space)
+        || !access.canUseEnv(actor, binding.environmentId(), space)) {
+      throw DomainException.forbidden(
+          "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
+    }
+    return receipts.requireActiveReference(receiptId);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Reference authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
+    authorizeRead(actor, space, receiptId);
+    return receipts.requireArchiveSource(sessionId, receiptId);
+  }
+
+  /** Canonical pre-session creation binding digest. */
+  public static String creationKeyHash(UUID actorId, UUID spaceId, UUID createKey) {
+    byte[] key = createKey.toString().getBytes(StandardCharsets.UTF_8);
+    ByteBuffer input = ByteBuffer.allocate(32 + key.length);
+    putUuid(input, actorId);
+    putUuid(input, spaceId);
+    input.put(key);
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.array()));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new AssertionError(impossible);
+    }
+  }
+
+  private static void putUuid(ByteBuffer buffer, UUID value) {
+    buffer.putLong(value.getMostSignificantBits());
+    buffer.putLong(value.getLeastSignificantBits());
   }
 
   /** Retain an authorized upload until publication registration or the grant lease expiry. */
