@@ -47,6 +47,7 @@ class PostgresqlSubagentJobsTest {
   private HarnessStore store;
   private Baseline root;
   private HarnessRuntime runtime;
+  private DriverRegistry drivers;
   private final AtomicInteger queries = new AtomicInteger();
   private final AtomicReference<String> plan = new AtomicReference<>("");
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
@@ -60,14 +61,14 @@ class PostgresqlSubagentJobsTest {
     store =
         PostgresqlHarnessStoreFixture.create(
             PostgresqlEntrySliceProbe.probingDataSource(
-                counting, plan, "with recursive jobs as materialized", 1));
+                counting, plan, "from harness_thread_join j", 1));
     root = seedThreadBaseline(store);
-    runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+    drivers = new DriverRegistry(new FakeAgentDriver("builtin"));
+    runtime = new HarnessRuntime(store, drivers, () -> null);
   }
 
   @Test
-  void snapshotBatchesTwentyJobsWithTheSameQueryCountAndRecursiveHistory() {
+  void snapshotBatchesTwentyJobsWithTheSameQueryCount() {
     seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
     queries.set(0);
     var one = runtime.getThreadSnapshot(root.threadId());
@@ -80,7 +81,8 @@ class PostgresqlSubagentJobsTest {
     assertEquals(1, one.jobs().size());
     assertEquals(20, many.jobs().size());
     assertEquals(oneCount, queries.get());
-    assertTrue(plan.get().contains("Recursive Union"), plan.get());
+    assertFalse(plan.get().isBlank(), plan.get());
+    assertFalse(plan.get().contains("Recursive Union"), plan.get());
     assertEquals(
         many.jobs().stream()
             .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
@@ -105,7 +107,7 @@ class PostgresqlSubagentJobsTest {
     seed(root.threadId(), JoinDelivery.SETTLE_OWNER_TURN, false);
     var jobs =
         store.transaction(
-            tx -> SubagentJobs.read(tx, tx.threads().find(root.threadId()).orElseThrow()));
+            tx -> SubagentJobs.read(tx, tx.threads().find(root.threadId()).orElseThrow(), drivers));
     assertEquals(2, jobs.size());
     assertEquals(
         1,
@@ -162,6 +164,27 @@ class PostgresqlSubagentJobsTest {
     return id;
   }
 
+  @Test
+  void recursiveGrandchildWaitingKeepsOneBatchQuery() {
+    ThreadJoin child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
+    ThreadJoin grandchild = seed(child.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    queries.set(0);
+    var one = runtime.getThreadSnapshot(root.threadId());
+    int oneCount = queries.get();
+    assertEquals(1, one.jobs().size());
+    assertEquals(1, one.jobs().getFirst().waitingJobs());
+
+    for (int i = 1; i < 20; i++) {
+      seed(child.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    }
+    seed(grandchild.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    queries.set(0);
+    var many = runtime.getThreadSnapshot(root.threadId());
+    assertEquals(oneCount, queries.get());
+    assertEquals(1, many.jobs().size());
+    assertEquals(20, many.jobs().getFirst().waitingJobs(), "只计子 Thread 的直接后台任务，孙任务由子任务自身聚合");
+  }
+
   private String shownModel(UUID child) {
     var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
     var snapshot = runtime.getThreadSnapshot(root.threadId());
@@ -177,6 +200,48 @@ class PostgresqlSubagentJobsTest {
     assertEquals(child.toString(), job.getChildThreadId());
     assertEquals("reviewer", job.getAgent());
     return job.getModel();
+  }
+
+  @Test
+  void waitingJobsUseChildActivityOnlyWhenBackgroundWorkExists() {
+    var waiting = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
+    seed(waiting.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    seed(waiting.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+
+    var busyInput = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
+    seed(busyInput.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    queueCommand(busyInput.childThreadId(), 2L);
+
+    var stopping = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, true);
+    seed(stopping.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+
+    var jobs = runtime.getThreadSnapshot(root.threadId()).jobs();
+    assertEquals(3, jobs.size());
+    assertEquals(2, jobFor(jobs, waiting).waitingJobs());
+    assertNull(jobFor(jobs, busyInput).waitingJobs(), "仍有待消费输入时子活动为 RUNNING，不报告后台等待");
+    assertEquals(JobStatus.STOPPING, jobFor(jobs, stopping).status());
+    assertNull(jobFor(jobs, stopping).waitingJobs(), "STOPPED 下有后台任务时子活动为 EXIT_PENDING，不报告后台等待");
+  }
+
+  private static JobView jobFor(List<JobView> jobs, ThreadJoin join) {
+    return jobs.stream()
+        .filter(job -> job.jobId().equals(join.invocationId().toString()))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private void queueCommand(UUID threadId, long sequence) {
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          tx.threads()
+              .update(
+                  thread.reserveCommandSequences(
+                      Math.toIntExact(sequence + 1 - thread.nextCommandSequence()),
+                      NOW.plusSeconds(1)));
+          tx.commands().insert(List.of(command(threadId, sequence, UUID.randomUUID())));
+          return null;
+        });
   }
 
   private ThreadJoin seed(UUID parent, JoinDelivery delivery, boolean stopped) {

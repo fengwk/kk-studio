@@ -928,8 +928,8 @@ export interface HarnessActiveToolDTO {
 export interface HarnessActorThreadDTO {
   threadId: string
   name: string
-  status: string
-  currentActorId: string
+  status: ThreadRuntimeStatus
+  currentActorId?: string | null
   chatSpaceId: string
   chatSpaceName: string
   updatedAt: number
@@ -1055,7 +1055,7 @@ export interface HarnessJobDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLastExecutionDTO */
 export interface HarnessLastExecutionDTO {
-  turnId: string
+  turnStartEntryId: string
   endEntryId: string
   outcome: TurnEndOutcome
   endedAt: number

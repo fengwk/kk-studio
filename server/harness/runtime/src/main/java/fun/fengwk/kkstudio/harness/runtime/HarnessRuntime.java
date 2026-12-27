@@ -580,7 +580,8 @@ public final class HarnessRuntime implements JobOperations {
     return store.readSnapshot(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
-          return LiveJobs.read(tx, thread, ExecutionActivity.read(tx, thread, driverRegistry));
+          return LiveJobs.read(
+              tx, thread, ExecutionActivity.read(tx, thread, driverRegistry), driverRegistry);
         });
   }
 

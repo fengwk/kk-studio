@@ -4,11 +4,17 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 
 import java.time.Instant;
 
-/** Authenticated actor's latest closed execution step, exposed only after thread convergence. */
+/**
+ * Authenticated actor's latest closed Turn result on the Thread, independent of Thread runtime
+ * status.
+ */
 public record HarnessLastExecutionDTO(
-    /** Stable execution identity from TURN_START. */
-    String turnId,
-    /** Unique TURN_END entry identity; changes when the same execution resumes and ends again. */
+    /**
+     * TURN_START Entry identity; identifies this Turn rather than the multi-step execution
+     * identity.
+     */
+    String turnStartEntryId,
+    /** Unique TURN_END Entry identity closing this Turn. */
     String endEntryId,
     /** Recorded terminal outcome; never inferred from thread visibility or disappearance. */
     TurnEndOutcome outcome,

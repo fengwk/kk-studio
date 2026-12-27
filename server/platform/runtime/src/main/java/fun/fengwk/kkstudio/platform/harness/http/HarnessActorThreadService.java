@@ -4,9 +4,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.session.Names;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
@@ -51,11 +49,7 @@ public class HarnessActorThreadService {
     var statuses = runtime.getThreadStatuses(recent.stream().filter(visible::containsKey).toList());
     var outcomes =
         placements.latestOwnedExecutions(
-            actor.userId(),
-            statuses.stream()
-                .filter(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE)
-                .map(status -> status.thread().id())
-                .toList());
+            actor.userId(), statuses.stream().map(status -> status.thread().id()).toList());
     Map<UUID, String> titles = new HashMap<>();
     var sessions =
         placements
@@ -81,18 +75,15 @@ public class HarnessActorThreadService {
       dto.setSpaceId(spaceId.toString());
       dto.setSpaceName(titles.computeIfAbsent(spaceId, id -> spaces.title(id).orElseThrow()));
       var last = outcomes.get(thread.id());
-      if (status.runtimeStatus() == ThreadRuntimeStatus.IDLE && last != null) {
-        dto.setLastExecution(
-            new HarnessLastExecutionDTO(
-                last.turnId().toString(),
-                last.endEntryId().toString(),
-                last.outcome(),
-                last.endedAt()));
-      }
-      dto.setStatus(
-          status.runtimeStatus() != ThreadRuntimeStatus.IDLE
-              ? "RUNNING"
-              : last != null && last.outcome() == TurnEndOutcome.FAILED ? "FAILED" : "COMPLETED");
+      dto.setLastExecution(
+          last == null
+              ? null
+              : new HarnessLastExecutionDTO(
+                  last.turnStartEntryId().toString(),
+                  last.endEntryId().toString(),
+                  last.outcome(),
+                  last.endedAt()));
+      dto.setStatus(status.runtimeStatus());
       result.add(dto);
     }
     return List.copyOf(result);

@@ -4,8 +4,11 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -13,11 +16,12 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** 云端通知子任务的只读批量展示投影，不参与执行收敛判定。 */
+/** 云端通知子任务的只读批量展示投影；waitingJobs 仅对有后台工作的子线程按同事务活动判定计算。 */
 public final class SubagentJobs {
   private SubagentJobs() {}
 
-  public static List<JobView> read(HarnessStore.Transaction tx, ThreadState parent) {
+  public static List<JobView> read(
+      HarnessStore.Transaction tx, ThreadState parent, DriverRegistry drivers) {
     var joins = tx.joins().loadIncompleteChildren(parent.id());
     if (joins.isEmpty()) {
       return List.of();
@@ -29,6 +33,15 @@ public final class SubagentJobs {
         .map(
             join -> {
               var fact = facts.get(join.childThreadId());
+              int backgroundTasks = fact.childJoins() + fact.shellJobs();
+              Integer waitingJobs = null;
+              if (backgroundTasks > 0) {
+                ThreadState child = tx.threads().find(join.childThreadId()).orElseThrow();
+                if (ExecutionActivity.read(tx, child, drivers).status()
+                    == ThreadRuntimeStatus.WAITING) {
+                  waitingJobs = backgroundTasks;
+                }
+              }
               return new JobView(
                   join.invocationId().toString(),
                   JobKind.SUBAGENT,
@@ -37,7 +50,7 @@ public final class SubagentJobs {
                   join.toolCallId(),
                   null,
                   activity(fact),
-                  fact.waitingJobs(),
+                  waitingJobs,
                   fact.turns(),
                   fact.toolCalls(),
                   join.childThreadId(),

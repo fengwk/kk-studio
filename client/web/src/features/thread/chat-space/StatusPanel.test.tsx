@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import type { InteractionDTO } from '@/shared/api/generated/contracts'
@@ -29,10 +29,13 @@ vi.mock('@/features/thread/runtime/interactions/InteractionCardBody', () => ({
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 const space = { id: 'other-space', title: 'Other space', version: '1', treeVersion: '1' }
-const thread = (threadId: string, status: string) => ({
+const thread = (threadId: string, status: string, outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' | null = null) => ({
   threadId, name: threadId, status,
   chatSpaceId: space.id, chatSpaceName: space.title,
-  currentActorId: 'actor', updatedAt: 1767225600000,
+  currentActorId: status === 'IDLE' ? null : 'actor', updatedAt: 1767225600000,
+  lastExecution: outcome == null ? null : {
+    turnStartEntryId: `${threadId}-start`, endEntryId: `${threadId}-end`, outcome, endedAt: 1767225600000,
+  },
 })
 
 describe('StatusPanel', () => {
@@ -50,8 +53,8 @@ describe('StatusPanel', () => {
   it('groups recent actor threads, opens a selected thread and renders actionable waits but not environment waits', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json([
       thread('running-thread', 'RUNNING'),
-      thread('failed-thread', 'FAILED'),
-      thread('done-thread', 'COMPLETED'),
+      thread('failed-thread', 'IDLE', 'FAILED'),
+      thread('done-thread', 'IDLE', 'COMPLETED'),
       thread('waiting-thread', 'RUNNING'),
     ]))
     vi.stubGlobal('fetch', fetchMock)
@@ -86,6 +89,31 @@ describe('StatusPanel', () => {
     expect(screen.getByRole('heading', { name: 'Failed' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Completed' })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/api/harness/actor-threads', expect.any(Object))
+    query.clear()
+  })
+
+  it('separates four-state runtime status from nullable last own turn outcome', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([
+      thread('active-old-fail', 'RUNNING', 'FAILED'),
+      thread('exit-pending', 'EXIT_PENDING', 'COMPLETED'),
+      thread('stopped-turn', 'IDLE', 'STOPPED'),
+      thread('cancelled-turn', 'IDLE', 'CANCELLED'),
+      thread('no-history', 'IDLE'),
+      thread('completed', 'IDLE', 'COMPLETED'),
+    ])))
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)
+
+    await screen.findByRole('button', { name: /active-old-fail/ })
+    const group = (name: string) => screen.getByRole('heading', { name }).closest('section')!
+    expect(within(group('Running')).getByRole('button', { name: /active-old-fail/ })).toBeVisible()
+    expect(within(group('Running')).getByRole('button', { name: /exit-pending/ })).toBeVisible()
+    expect(within(group('Failed')).queryByRole('button', { name: /active-old-fail/ })).toBeNull()
+    expect(within(group('Completed')).queryByRole('button', { name: /exit-pending/ })).toBeNull()
+    for (const id of ['stopped-turn', 'cancelled-turn', 'no-history']) {
+      expect(within(group('Idle')).getByRole('button', { name: new RegExp(id) })).toBeVisible()
+    }
+    expect(within(group('Completed')).getByRole('button', { name: /completed/ })).toBeVisible()
     query.clear()
   })
 
@@ -128,7 +156,7 @@ describe('StatusPanel', () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockImplementationOnce(() => new Promise(resolve => { finishInitial = resolve }))
       .mockResolvedValueOnce(json([thread('analysis', 'RUNNING')]))
-      .mockResolvedValueOnce(json([thread('analysis', 'COMPLETED')]))
+      .mockResolvedValueOnce(json([thread('analysis', 'IDLE', 'COMPLETED')]))
     vi.stubGlobal('fetch', fetchMock)
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)

@@ -129,41 +129,29 @@ final class PostgresqlJoinStore implements JoinStore {
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return tx.queryList(
         """
-        with recursive jobs as materialized (
-          select j.invocation_id, j.child_thread_id, t.head_entry_id, t.execution_control,
-                 c.applied_entry_id
-          from harness_thread_join j
-          join harness_thread t on t.id = j.child_thread_id
-          join harness_thread_command c on c.thread_id = j.child_thread_id
-            and c.sequence = j.source_command_sequence
-          where j.parent_thread_id = ? and j.terminal_entry_id is null
-            and j.delivery = 'NOTIFY_PARENT'
-        ), history as (
-          select j.child_thread_id, j.applied_entry_id, e.id, e.parent_entry_id, e.kind, e.payload, 0 as depth
-          from jobs j join harness_entry e on e.id = j.head_entry_id
-          where j.applied_entry_id is not null
-          union all
-          select h.child_thread_id, h.applied_entry_id, e.id, e.parent_entry_id, e.kind, e.payload, h.depth + 1
-          from history h join harness_entry e on e.id = h.parent_entry_id
-          where h.id <> h.applied_entry_id
-        )
-        select j.child_thread_id, j.execution_control = 'STOPPED' as stopped,
-          (select count(*)::int from history h where h.child_thread_id = j.child_thread_id
-             and h.kind = 'TURN_START' and h.payload ->> 'reason' not in ('COMPACTION','STOP')) as turns,
-          ((select count(*) from history h where h.child_thread_id = j.child_thread_id
-             and h.kind = 'MESSAGE' and h.payload #>> '{message,role}' = 'TOOL')
-           + (select count(*) from harness_tool_invocation t where t.thread_id = j.child_thread_id))::int as tool_calls,
+        select t.id as child_thread_id, t.execution_control = 'STOPPED' as stopped,
+          (case when c.applied_entry_id is null then 0
+            else he.path_turn_count - coalesce(ap.path_turn_count, 0) end)::int as turns,
+          (case when c.applied_entry_id is null then 0
+            else he.path_tool_call_count - coalesce(ap.path_tool_call_count, 0) end)::int as tool_calls,
           tool.call ->> 'toolName' as tool_name, tool.call ->> 'argumentsJson' as arguments_json,
-          case when coalesce((select h.payload ->> 'continueModel' from history h
-              where h.child_thread_id = j.child_thread_id and h.kind in ('TURN_START','TURN_END')
-              order by h.depth limit 1), 'true') = 'false'
-            then nullif((select count(*)::int from harness_thread_join c
-              where c.parent_thread_id = j.child_thread_id and c.terminal_entry_id is null
-                and c.delivery = 'NOTIFY_PARENT'), 0) end as waiting_jobs
-        from jobs j
-        left join lateral (select t.call from harness_tool_invocation t
-          where t.thread_id = j.child_thread_id and t.status = 'RUNNING'
-          order by t.created_at, t.id limit 1) tool on true
+          (select count(*)::int from harness_thread_join cj
+            where cj.parent_thread_id = t.id and cj.terminal_entry_id is null
+              and cj.delivery = 'NOTIFY_PARENT') as child_joins,
+          (select count(*)::int from harness_shell_job sj
+            where sj.thread_id = t.id and sj.status in ('READY', 'RUNNING')) as shell_jobs
+        from harness_thread_join j
+        join harness_thread t on t.id = j.child_thread_id
+        join harness_entry he on he.id = t.head_entry_id
+        join harness_thread_command c on c.thread_id = j.child_thread_id
+          and c.sequence = j.source_command_sequence
+        left join harness_entry ae on ae.id = c.applied_entry_id
+        left join harness_entry ap on ap.id = ae.parent_entry_id
+        left join lateral (select ti.call from harness_tool_invocation ti
+          where ti.thread_id = t.id and ti.status = 'RUNNING'
+          order by ti.created_at, ti.id limit 1) tool on true
+        where j.parent_thread_id = ? and j.terminal_entry_id is null
+          and j.delivery = 'NOTIFY_PARENT'
         """,
         (rs, row) ->
             new ChildJobFacts(
@@ -173,7 +161,8 @@ final class PostgresqlJoinStore implements JoinStore {
                 rs.getInt("tool_calls"),
                 rs.getString("tool_name"),
                 rs.getString("arguments_json"),
-                (Integer) rs.getObject("waiting_jobs")),
+                rs.getInt("child_joins"),
+                rs.getInt("shell_jobs")),
         parentThreadId);
   }
 
