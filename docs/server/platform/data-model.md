@@ -248,6 +248,7 @@ block-beta
 | `variant` | `text` | 可空 | Builtin 模型变体名（Local 必空） |
 | `tools` | `text[]` | `NOT NULL`，默认 `'{}'` | Builtin 可选工具名列表（Local 必空，元素不含空值） |
 | `use_project_skills` | `boolean` | `NOT NULL`，默认 `false` | 项目技能开关 |
+| `allow_delegation` | `boolean` | `NOT NULL`，默认 `false` | 是否允许所有者本人跨会话写委派（默认关闭，与内部 subagent 委派许可无关） |
 | `runtime` | `text` | 可空 | Local 执行运行时（Builtin 必空，Local 必填） |
 | `runtime_model` | `text` | 可空 | Local 模型名（Builtin 必空） |
 | `effort` | `text` | 可空 | Local 思考强度（Builtin 必空） |

@@ -19,9 +19,11 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
@@ -140,10 +142,10 @@ public class HarnessThreadService {
                           .orElseThrow(HarnessVisibility::notFound);
                   AgentRuntime agent =
                       catalogAgents.readCurrentAgent(agentId, grant.agentOwnerId());
-                  if (!"local".equals(agent.driverId())) {
+                  if (!(agent.agent().config() instanceof AgentConfig.Local local)) {
                     throw DomainException.validation("agentId", "A Local Agent is required");
                   }
-                  return new LocalModelsQuery(grant.placement(), agent.agent().runtime());
+                  return new LocalModelsQuery(grant.placement(), local.runtime());
                 }));
     // Resolve and query the daemon only after releasing the authorization snapshot.
     var stamp =
@@ -240,7 +242,7 @@ public class HarnessThreadService {
             AgentRuntime current = catalogAgents.readCurrentAgent(agentId, grant.agentOwnerId());
             var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
             if (localTarget != null) {
-              if (!"local".equals(current.driverId())
+              if (!(current.agent().config() instanceof AgentConfig.Local)
                   || !localTarget.agent().agentId().equals(agentId)
                   || !localTarget.agent().ownerId().equals(grant.agentOwnerId())) {
                 return disabledCompaction("EXECUTION_UNSUPPORTED");
@@ -255,7 +257,7 @@ public class HarnessThreadService {
                       grant.spaceId(),
                       null);
             } else {
-              if ("local".equals(current.driverId())) {
+              if (!(current.agent().config() instanceof AgentConfig.Builtin)) {
                 return disabledCompaction("EXECUTION_UNSUPPORTED");
               }
               command =
@@ -263,7 +265,7 @@ public class HarnessThreadService {
                       threadId,
                       actor.userId(),
                       history.thread().headEntryId(),
-                      current.ref(),
+                      AgentRuntimeAdapter.ref(current),
                       grant.placement(),
                       grant.spaceId(),
                       null);

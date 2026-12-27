@@ -131,6 +131,27 @@ public class AgentAccessQuery {
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
+  /**
+   * Cross-session delegation switch for an enabled owner acting as themselves; never an internal
+   * subagent edge.
+   */
+  public boolean allowsDelegation(UUID actorId, UUID agentId) {
+    return jdbcClient
+        .sql(
+            """
+            select exists (
+              select 1 from agent a
+              join studio_user u on u.id = a.owner_user_id
+              where a.id = :agentId and a.owner_user_id = :actorId
+                and u.disabled_at is null and a.deleted_at is null and a.allow_delegation
+            )
+            """)
+        .param("agentId", Objects.requireNonNull(agentId, "agentId"))
+        .param("actorId", Objects.requireNonNull(actorId, "actorId"))
+        .query(Boolean.class)
+        .single();
+  }
+
   public record Edge(UUID parent, UUID child) {}
 
   public Map<Edge, Long> delegationEpochs(Set<Edge> edges) {

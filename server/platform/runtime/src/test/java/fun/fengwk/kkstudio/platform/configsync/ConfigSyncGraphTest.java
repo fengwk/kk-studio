@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 
@@ -61,7 +62,10 @@ class ConfigSyncGraphTest {
   @Test
   void localAgentDoesNotCreateCatalogModelDependency() {
     Agent external =
-        Agent.builder().name("external").driver("local").runtime("claude").model("sonnet").build();
+        Agent.builder()
+            .name("external")
+            .config(new AgentConfig.Local(null, "claude", "sonnet", null, null, List.of()))
+            .build();
     ConfigSyncSnapshot snapshot =
         snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(external), List.of());
     List<ConfigSyncRef> closure =

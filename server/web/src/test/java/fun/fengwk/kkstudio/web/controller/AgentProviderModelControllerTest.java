@@ -582,7 +582,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     body.putNull("variant");
     body.putArray("tools");
     body.putArray("skillIds");
-    body.put("useProjectSkills", false);
+    body.put("useProjectSkills", false).put("allowDelegation", false);
     body.putArray("subagentIds");
     body.putArray("launchArgs");
     JsonNode created =
@@ -605,7 +605,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.putNull("variant");
     update.putArray("tools");
     update.putArray("skillIds");
-    update.put("useProjectSkills", false);
+    update.put("useProjectSkills", false).put("allowDelegation", false);
     update.putArray("subagentIds");
     update.putArray("launchArgs");
     update.put("expectedVersion", created.path("version").asText());
@@ -1053,6 +1053,63 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .param("name", name)
         .query(UUID.class)
         .single();
+  }
+
+  @Test
+  public void allowDelegationRequiresAnExplicitBoolean() throws Exception {
+    UUID environmentId = createAdminEnvironment("delegation-flag-env");
+    ObjectNode body = objectMapper.createObjectNode();
+    body.put("name", "delegation-flag-" + System.nanoTime());
+    body.put("useProjectSkills", false);
+    body.put("allowDelegation", false);
+    body.put("driver", "local");
+    body.put("environmentId", environmentId.toString());
+    body.put("runtime", "claude");
+    body.putArray("tools");
+    body.putArray("skillIds");
+    body.putArray("subagentIds");
+    body.putArray("launchArgs");
+
+    JsonNode created =
+        data(
+            mockMvc
+                .perform(
+                    post("/api/platform/agents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.toString()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.allowDelegation").value(false))
+                .andReturn());
+
+    for (String invalid : List.of("\"true\"", "1", "null", "missing")) {
+      ObjectNode bad = body.deepCopy();
+      bad.put("name", "invalid-flag-" + System.nanoTime());
+      if (invalid.equals("missing")) {
+        bad.remove("allowDelegation");
+      } else {
+        bad.set("allowDelegation", objectMapper.readTree(invalid));
+      }
+      String invalidBody = bad.toString();
+      mockMvc
+          .perform(
+              post("/api/platform/agents")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(invalidBody))
+          .andExpect(status().isBadRequest());
+    }
+
+    UUID id = UUID.fromString(created.path("id").asText());
+    ObjectNode update = body.deepCopy();
+    update.remove("name");
+    update.put("expectedVersion", created.path("version").asText());
+    update.put("allowDelegation", true);
+    mockMvc
+        .perform(
+            put("/api/platform/agents/{id}", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(update.toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.allowDelegation").value(true));
   }
 
   private UUID createAdminEnvironment(String prefix) {

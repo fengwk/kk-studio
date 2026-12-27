@@ -14,9 +14,11 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentReferenceResolver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
@@ -103,7 +105,7 @@ final class ConfigSyncFixtures {
           mock(AgentReferenceResolver.class),
           mock(ModelRepository.class),
           MODEL_CONFIG_PARSER,
-          mock(AgentConfigValidator.class),
+          new AgentConfigValidator(new HarnessCatalog(List.of())),
           mock(AgentAccessQuery.class),
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
@@ -235,10 +237,12 @@ final class ConfigSyncFixtures {
                 .map(n -> UUID.nameUUIDFromBytes(n.getBytes(StandardCharsets.UTF_8)))
                 .toList())
         .name(name)
-        .driver("builtin")
-        .defaultModelId(
-            UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)))
-        .tools(new ArrayList<>(tools))
+        .config(
+            new AgentConfig.Builtin(
+                UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)),
+                null,
+                null,
+                new ArrayList<>(tools)))
         .version(0L)
         .build();
   }

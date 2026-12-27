@@ -80,6 +80,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.GroupMemberReference;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime.SubagentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
@@ -2050,9 +2051,10 @@ class DatabaseTurnResolverTest {
           .id(AGENT_ID)
           .ownerUserId(OWNER_ID)
           .name("assistant")
-          .driver(driver)
-          .systemPrompt(systemPrompt)
-          .tools(List.copyOf(tools))
+          .config(
+              driver.equals(BuiltinExecution.DRIVER)
+                  ? new AgentConfig.Builtin(null, systemPrompt, null, List.copyOf(tools))
+                  : new AgentConfig.Local(null, "claude", null, null, null, List.of()))
           .version(1L)
           .build();
     }

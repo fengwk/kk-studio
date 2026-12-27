@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -51,6 +52,12 @@ import java.util.UUID;
 
 /** Verify planned create-only writes, provider locking, and imported Agent edge handling. */
 class ConfigSyncApplierTest {
+
+  private static Agent.AgentBuilder builtinAgent(UUID id) {
+    return Agent.builder()
+        .id(id)
+        .config(AgentConfig.Builtin.builder().defaultModelId(UUID.randomUUID()).build());
+  }
 
   private final JdbcClient jdbc = mock(JdbcClient.class);
   private final JdbcClient.StatementSpec lock = mock(JdbcClient.StatementSpec.class);
@@ -111,7 +118,7 @@ class ConfigSyncApplierTest {
     when(models.lockReferences(ConfigSyncFixtures.OWNER_USER_ID, List.of("builtin-model")))
         .thenReturn(List.of(existingModel));
     UUID existingId = UUID.randomUUID();
-    Agent existing = Agent.builder().id(existingId).build();
+    Agent existing = builtinAgent(existingId).build();
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("existing", null)))
         .thenReturn(existing);
@@ -159,10 +166,10 @@ class ConfigSyncApplierTest {
     UUID rootId = UUID.randomUUID();
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("root", null)))
-        .thenReturn(Agent.builder().id(rootId).version(7L).build());
+        .thenReturn(builtinAgent(rootId).version(7L).build());
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("leaf", null)))
-        .thenReturn(Agent.builder().id(leafId).build());
+        .thenReturn(builtinAgent(leafId).build());
 
     applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
 
@@ -193,6 +200,7 @@ class ConfigSyncApplierTest {
     assertEquals(List.of(skillB, skillA), createCaptor.getAllValues().get(0).getSkillIds());
     assertEquals(List.of(skillA), createCaptor.getAllValues().get(1).getSkillIds());
     assertTrue(createCaptor.getAllValues().get(1).isUseProjectSkills());
+    assertTrue(createCaptor.getAllValues().get(1).isAllowDelegation());
     assertEquals("description", createCaptor.getAllValues().get(1).getDescription());
     assertEquals(importedModelId, createCaptor.getAllValues().get(1).getDefaultModelId());
     assertEquals(List.of("tool"), createCaptor.getAllValues().get(1).getTools());
@@ -205,6 +213,7 @@ class ConfigSyncApplierTest {
     assertEquals(List.of(leafId, existingId), updateCaptor.getValue().getSubagentIds());
     assertEquals(List.of(skillA), updateCaptor.getValue().getSkillIds());
     assertTrue(updateCaptor.getValue().isUseProjectSkills());
+    assertTrue(updateCaptor.getValue().isAllowDelegation());
     verify(plugins)
         .configure(
             ConfigSyncFixtures.OWNER_USER_ID,
@@ -314,7 +323,7 @@ class ConfigSyncApplierTest {
                 plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
 
     UUID childId = UUID.randomUUID();
-    Agent child = Agent.builder().id(childId).deletedAt(Instant.EPOCH).build();
+    Agent child = builtinAgent(childId).deletedAt(Instant.EPOCH).build();
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("child", null)))
         .thenReturn(child);
@@ -369,6 +378,7 @@ class ConfigSyncApplierTest {
     properties.setVariant("default");
     properties.setTools(List.of("tool"));
     properties.setUseProjectSkills(true);
+    properties.setAllowDelegation(true);
     return properties;
   }
 }

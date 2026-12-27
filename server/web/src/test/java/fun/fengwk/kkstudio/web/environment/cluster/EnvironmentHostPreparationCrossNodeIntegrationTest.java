@@ -245,7 +245,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-local\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     UUID localAgentId = UUID.fromString(localAgent.required("id").asString());
     JsonNode unsupportedAgent =
@@ -257,7 +257,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-unsupported\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     UUID unsupportedAgentId = UUID.fromString(unsupportedAgent.required("id").asString());
 
@@ -895,7 +895,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("driver", "builtin")
             .put("defaultModelId", modelId.toString())
             .put("variant", "default")
-            .put("useProjectSkills", true);
+            .put("useProjectSkills", true)
+            .put("allowDelegation", false);
     body.set("tools", JSON.valueToTree(List.of("read")));
     body.set("skillIds", JSON.valueToTree(skillIds));
     body.set("subagentIds", JSON.valueToTree(subagentIds.stream().map(UUID::toString).toList()));
@@ -1084,7 +1085,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     "select default_model_id::text from agent where name='default-assistant'",
                     String.class))
             .put("variant", "default")
-            .put("useProjectSkills", true);
+            .put("useProjectSkills", true)
+            .put("allowDelegation", false);
     body.set("tools", JSON.valueToTree(List.of("read")));
     body.set("skillIds", JSON.valueToTree(skillIds));
     body.set("subagentIds", JSON.createArrayNode());
@@ -1104,7 +1106,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("driver", "local")
             .put("environmentId", environmentId)
             .put("runtime", "claude")
-            .put("useProjectSkills", false);
+            .put("useProjectSkills", false)
+            .put("allowDelegation", false);
     body.set("tools", JSON.createArrayNode());
     body.set("skillIds", JSON.valueToTree(List.of(skillId)));
     body.set("subagentIds", JSON.createArrayNode());

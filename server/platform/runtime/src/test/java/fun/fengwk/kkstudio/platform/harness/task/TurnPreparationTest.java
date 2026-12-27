@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -388,11 +389,10 @@ class TurnPreparationTest {
             .id(agentId)
             .ownerUserId(ACTOR)
             .name("assistant")
-            .driver(driver)
-            .environmentId(environmentId)
-            .runtime(runtime)
-            .model(model)
-            .effort(effort)
+            .config(
+                driver.equals(LocalAgentDriver.ID)
+                    ? new AgentConfig.Local(environmentId, runtime, model, effort, null, List.of())
+                    : new AgentConfig.Builtin(null, null, null, List.of()))
             .skillIds(skillIds)
             .useProjectSkills(true)
             .version(1L)

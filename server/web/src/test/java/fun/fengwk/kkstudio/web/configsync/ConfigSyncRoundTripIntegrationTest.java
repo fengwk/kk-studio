@@ -162,7 +162,9 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     String name = "portable_local_" + unique();
     insertSkill(source, "Git Helper");
     UUID destinationSkill = insertSkill(destination, "Git Helper");
-    String sourceYaml = localAgentYaml(name);
+    String sourceYaml =
+        localAgentYaml(name)
+            .replace("    runtime: claude\n", "    runtime: claude\n    allowDelegation: true\n");
 
     JsonNode created = importYaml(source.cookie(), sourceYaml, false);
     assertTrue(named(created.path("imported"), "portable-env/" + name));
@@ -185,7 +187,8 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
             "effort",
             "nativeAgent",
             "launchArgs",
-            "skills"),
+            "skills",
+            "allowDelegation"),
         List.copyOf(agent.keySet()));
     assertEquals("local", agent.get("driver"));
     assertEquals("portable-env", agent.get("environmentName"));
@@ -208,6 +211,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(List.of("--verbose"), textList(destinationAgent.path("launchArgs")));
     assertEquals(List.of(destinationSkill.toString()), textList(destinationAgent.path("skillIds")));
     assertFalse(destinationAgent.path("useProjectSkills").asBoolean());
+    assertTrue(destinationAgent.path("allowDelegation").asBoolean());
     assertNotEquals(sourceAgent.path("id").asText(), destinationAgent.path("id").asText());
     String destinationEnvironmentId = destinationAgent.path("environmentId").asText();
     assertNotNull(destinationEnvironmentId);
