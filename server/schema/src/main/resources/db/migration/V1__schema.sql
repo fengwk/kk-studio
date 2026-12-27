@@ -1841,8 +1841,8 @@ create table builtin_model_invocation (
     error                  jsonb           check (error is null or jsonb_typeof(error) = 'object'),
     result_entry_id        uuid,
     failed_attempts        jsonb           not null check (jsonb_typeof(failed_attempts) = 'array'),
-    group_execution        jsonb           check (
-        group_execution is null or jsonb_typeof(group_execution) = 'object'
+    group_progress         jsonb           check (
+        group_progress is null or jsonb_typeof(group_progress) = 'object'
     ),
     requested_at           timestamptz(3),
     created_at             timestamptz(3)  not null default current_timestamp,
@@ -1895,7 +1895,7 @@ comment on column builtin_model_invocation.result is 'terminal 成功结果（Pr
 comment on column builtin_model_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
 comment on column builtin_model_invocation.result_entry_id is '结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一';
 comment on column builtin_model_invocation.failed_attempts is '由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array）';
-comment on column builtin_model_invocation.group_execution is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
+comment on column builtin_model_invocation.group_progress is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
 comment on column builtin_model_invocation.requested_at is '当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻';
 comment on column builtin_model_invocation.created_at is '创建时间（毫秒精度）';
 comment on column builtin_model_invocation.updated_at is '最后更新时间（毫秒精度）';

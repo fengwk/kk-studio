@@ -4,12 +4,10 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 
 import java.util.Objects;
 
@@ -39,13 +37,11 @@ public final class ResolvedRequestValidator {
     }
     if (settings.execution() != null) {
       BuiltinExecution.Selection expected = BuiltinExecution.parse(settings.execution());
-      TurnIdentity identity = executionIdentity(candidatePath);
-      String expectedModel =
-          new FrozenModelIdentity(identity.agent().ownerId(), expected.modelId()).encode();
-      if (!spec.model().modelName().equals(expectedModel)) {
+      String expectedModel = expected.modelId().toString();
+      if (!spec.model().modelRef().equals(expectedModel)) {
         throw new IllegalStateException(
             "resolved request model "
-                + spec.model().modelName()
+                + spec.model().modelRef()
                 + " does not match expected model "
                 + expectedModel);
       }
@@ -57,19 +53,5 @@ public final class ResolvedRequestValidator {
                 + expected.variant());
       }
     }
-  }
-
-  private static TurnIdentity executionIdentity(EntryPath candidatePath) {
-    TurnStartPayload start =
-        candidatePath
-            .openTurnStart()
-            .map(Entry::payload)
-            .filter(TurnStartPayload.class::isInstance)
-            .map(TurnStartPayload.class::cast)
-            .orElseThrow(() -> new IllegalStateException("candidate path has no open TURN_START"));
-    if (start.identity() == null) {
-      throw new IllegalStateException("candidate TURN_START has no execution identity");
-    }
-    return start.identity();
   }
 }

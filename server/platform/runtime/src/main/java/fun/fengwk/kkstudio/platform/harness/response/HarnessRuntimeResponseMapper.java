@@ -230,7 +230,7 @@ public final class HarnessRuntimeResponseMapper {
         && message.message().role() == AgentMessageRole.ASSISTANT) {
       AssistantMessageMetadata metadata = message.assistantMetadata();
       if (metadata != null && metadata.model() != null) {
-        String name = lookup.modelName(metadata.model().modelName());
+        String name = lookup.modelName(metadata.model().modelRef());
         if (name == null) {
           payload.putNull("modelName");
         } else {
@@ -262,7 +262,8 @@ public final class HarnessRuntimeResponseMapper {
     if (!(target instanceof ObjectNode node) || selection == null) {
       return;
     }
-    String name = lookup.modelName(selection.modelName());
+    String name = lookup.modelName(selection.modelRef());
+    node.remove("modelRef");
     if (name == null) {
       node.putNull("modelName");
     } else {

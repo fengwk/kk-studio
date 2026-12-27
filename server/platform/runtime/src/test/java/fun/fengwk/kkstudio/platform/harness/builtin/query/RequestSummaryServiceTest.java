@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -228,8 +227,7 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    new ModelSelection(
-                        new FrozenModelIdentity(compactionOwner, modelId).encode(), null),
+                    new ModelSelection(modelId.toString(), null),
                     null,
                     null)),
             root.createdAt());
@@ -364,8 +362,7 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    ModelSelection.model(
-                        new FrozenModelIdentity(owner, modelId).encode(), "default"),
+                    ModelSelection.model(modelId.toString(), "default"),
                     null,
                     null),
                 null),

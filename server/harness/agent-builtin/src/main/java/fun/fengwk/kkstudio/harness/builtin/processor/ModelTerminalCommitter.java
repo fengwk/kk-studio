@@ -52,7 +52,7 @@ final class ModelTerminalCommitter {
   private final int attempt;
   private final boolean compactionThread;
   private final List<ToolBinding> bindings;
-  private final String providerName;
+  private final String providerRef;
   private final ModelStreamPublisher stream;
   private final ModelGroupFailureCommitter groupFailures;
 
@@ -65,7 +65,7 @@ final class ModelTerminalCommitter {
       int attempt,
       boolean compactionThread,
       List<ToolBinding> bindings,
-      String providerName,
+      String providerRef,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
     this.commits = Objects.requireNonNull(commits, "commits");
@@ -76,7 +76,7 @@ final class ModelTerminalCommitter {
     this.attempt = attempt;
     this.compactionThread = compactionThread;
     this.bindings = List.copyOf(Objects.requireNonNull(bindings, "bindings"));
-    this.providerName = Objects.requireNonNull(providerName, "providerName");
+    this.providerRef = Objects.requireNonNull(providerRef, "providerRef");
     this.stream = Objects.requireNonNull(stream, "stream");
     this.groupFailures =
         new ModelGroupFailureCommitter(
@@ -86,7 +86,7 @@ final class ModelTerminalCommitter {
             threadId,
             invocationId,
             attempt,
-            providerName,
+            providerRef,
             groupInvocation,
             stream);
   }
@@ -221,7 +221,7 @@ final class ModelTerminalCommitter {
     InvocationRetryPolicy retryPolicy = config.retryPolicyProvider().get();
     InvocationRetryDecision decision =
         InvocationRetryDecision.decide(
-            retryPolicy, ModelFailureRetry.isRetryable(error, config, providerName), attempt);
+            retryPolicy, ModelFailureRetry.isRetryable(error, config, providerRef), attempt);
     if (decision.retry()) {
       Duration delay = ModelFailureRetry.delay(error, decision.delay(), retryPolicy.maxDelay());
       boolean committed = safeTerminal(() -> commitRetry(delay, error));

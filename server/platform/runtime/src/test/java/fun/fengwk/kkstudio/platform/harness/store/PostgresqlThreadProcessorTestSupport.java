@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -161,12 +160,11 @@ final class PostgresqlThreadProcessorTestSupport {
     TurnIdentity identity = start.identity();
     BuiltinExecution.Selection selection = BuiltinExecution.parse(start.settings().execution());
     ModelDescriptor descriptor = base.model();
-    String encoded =
-        new FrozenModelIdentity(identity.agent().ownerId(), selection.modelId()).encode();
+    String encoded = selection.modelId().toString();
     return new ModelRequestSpec(
         base.providerType(),
         new ModelDescriptor(
-            descriptor.providerName(),
+            descriptor.providerRef(),
             encoded,
             descriptor.modelId(),
             descriptor.inputModalities(),

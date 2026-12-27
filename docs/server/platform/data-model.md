@@ -713,7 +713,7 @@ block-beta
 | `error` | `jsonb` | 可空 | terminal 失败错误（JSON object，与 result 互斥） |
 | `result_entry_id` | `uuid` | 可空，FK `harness_entry` | 结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一 |
 | `failed_attempts` | `jsonb` | `NOT NULL` | 由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array） |
-| `group_execution` | `jsonb` | 可空 | Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null） |
+| `group_progress` | `jsonb` | 可空 | Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null） |
 | `requested_at` | `timestamptz(3)` | 可空 | 当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |

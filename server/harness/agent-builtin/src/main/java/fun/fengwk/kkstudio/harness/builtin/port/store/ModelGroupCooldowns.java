@@ -8,11 +8,11 @@ public interface ModelGroupCooldowns {
 
   /** 只读已提交的冷却状态，不获取目录行锁。 */
   boolean isCooling(
-      String groupName, long groupVersion, String memberModelName, String memberVariant);
+      String groupRef, long groupVersion, String memberModelRef, String memberVariant);
 
   /** 在进入 Harness 锁序前取得组资产和成员边；组不存在或版本已变时无写入资格。 */
   Optional<Guard> lock(
-      String groupName, long groupVersion, String memberModelName, String memberVariant);
+      String groupRef, long groupVersion, String memberModelRef, String memberVariant);
 
   /** 只对已锁定的成员与版本写入，同一事务内生效。 */
   interface Guard {

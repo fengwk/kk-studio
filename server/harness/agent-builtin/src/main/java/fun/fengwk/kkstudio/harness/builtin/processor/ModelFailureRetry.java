@@ -26,12 +26,12 @@ final class ModelFailureRetry {
   }
 
   static boolean isRetryable(
-      ModelInvocationError error, ModelProcessorConfig config, String providerName) {
+      ModelInvocationError error, ModelProcessorConfig config, String providerRef) {
     if (!error.retryCandidate()) {
       return false;
     }
     if (error.httpStatus() != null) {
-      return config.httpErrorPolicyProvider().apply(providerName).allowsRetry(error.httpStatus());
+      return config.httpErrorPolicyProvider().apply(providerRef).allowsRetry(error.httpStatus());
     }
     return true;
   }
