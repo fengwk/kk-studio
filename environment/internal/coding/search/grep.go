@@ -501,39 +501,49 @@ func grepMultilineStream(ctx context.Context, data []byte, path string, re *rege
 	if len(data) == 0 || maxMatches < 0 {
 		return 0, false, nil
 	}
+	emittedMatches := 0
+	stopped := func(err error) (int, bool, error) {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return emittedMatches, true, nil
+		}
+		return emittedMatches, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return stopped(err)
+	}
 	normalized := stripCRLF(data)
 	limit := -1
 	if maxMatches > 0 {
 		limit = maxMatches
 	}
+	// Keep the match budget in RE2; searching successive suffixes changes anchors and empty matches.
 	locations := re.FindAllIndex(normalized, limit)
-	lines := &lineCollector{data: normalized, path: path, number: 1, lastOutput: -1}
-	lines.end = lines.lineEnd(0)
-	emittedMatches := 0
+	if err := ctx.Err(); err != nil {
+		return stopped(err)
+	}
+	if len(locations) == 0 {
+		return 0, false, nil
+	}
+	lines := &lineCollector{data: normalized, path: path, number: 1, end: lineEnd(normalized, 0)}
+	next := 0 // First byte not already covered by an emitted line.
 	for _, loc := range locations {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			if errors.Is(ctxErr, context.DeadlineExceeded) {
-				return emittedMatches, true, nil
-			}
-			return emittedMatches, false, ctxErr
+		if err := ctx.Err(); err != nil {
+			return stopped(err)
 		}
 		emittedMatches++
-		if loc[0] == loc[1] {
-			continue
-		}
-		start := loc[0]
-		end := loc[1] - 1
-		for pos := start; pos <= end; {
+		for pos := max(loc[0], next); pos < loc[1]; pos = next {
 			if record, ok := lines.formatAt(pos); ok && emit != nil {
 				if err := emit(record); err != nil {
 					return emittedMatches, false, err
 				}
 			}
-			lineTerminator := lines.lineEnd(pos)
-			if lineTerminator > end {
-				break
+			if err := ctx.Err(); err != nil {
+				return stopped(err)
 			}
-			pos = lineTerminator + 1
+			next = lines.end + 1
+			if pos < lines.start { // LF of a CRLF pair
+				next = lines.start
+			}
 		}
 	}
 	return emittedMatches, false, nil
@@ -582,35 +592,9 @@ func requiredLiteral(r *syntax.Regexp) []byte {
 }
 
 type lineCollector struct {
-	data                           []byte
-	path                           string
-	start, end, number, lastOutput int
-	crCursor                       int
-	crLoaded                       bool
-}
-
-// lineEnd reports where the line that starts at start ends. Like read, CRLF, CR and LF are all
-// line breaks, so a lone CR ends a line. The next carriage return is cached because the
-// collector only moves forward, which keeps the search to one pass over the scanned text.
-func (c *lineCollector) lineEnd(start int) int {
-	end := lineEnd(c.data, start)
-	if cr := c.nextCarriageReturn(start); cr < end {
-		return cr
-	}
-	return end
-}
-
-// nextCarriageReturn reports the first carriage return at or after from, or len(data).
-func (c *lineCollector) nextCarriageReturn(from int) int {
-	if c.crLoaded && c.crCursor >= from {
-		return c.crCursor
-	}
-	c.crLoaded = true
-	c.crCursor = len(c.data)
-	if i := bytes.IndexByte(c.data[from:], '\r'); i >= 0 {
-		c.crCursor = from + i
-	}
-	return c.crCursor
+	data               []byte
+	path               string
+	start, end, number int
 }
 
 func (c *lineCollector) bounds(pos int) (int, int, bool) {
@@ -623,20 +607,19 @@ func (c *lineCollector) bounds(pos int) (int, int, bool) {
 			c.start++
 		}
 		c.number++
-		c.end = c.lineEnd(c.start)
+		c.end = lineEnd(c.data, c.start)
 	}
 	return c.start, c.end, c.start <= pos && pos <= c.end
 }
 
 func (c *lineCollector) formatAt(pos int) (string, bool) {
 	start, end, ok := c.bounds(pos)
-	if !ok || start == c.lastOutput {
+	if !ok {
 		return "", false
 	}
 	line := bytes.TrimSuffix(c.data[start:end], []byte{'\r'})
 	matchOffset := min(max(0, pos-start), len(line))
 	text := centeredExcerptBytes(line, matchOffset)
-	c.lastOutput = start
 	return fmt.Sprintf("%s:%d:%s", c.path, c.number, text), true
 }
 
@@ -663,7 +646,7 @@ func centeredExcerptBytes(line []byte, matchByteOffset int) string {
 // UTF-8 byte boundaries without converting the full line to []rune.
 func centeredExcerptWindow(line []byte, matchByteOffset int, droppedPrefix, hasTrailing bool) string {
 	pos := min(max(0, matchByteOffset), len(line))
-	for pos > 0 && !utf8.RuneStart(line[pos]) {
+	for pos > 0 && pos < len(line) && !utf8.RuneStart(line[pos]) {
 		pos--
 	}
 	left := pos
@@ -724,12 +707,12 @@ func countRunesBounded(data []byte, limit int) int {
 	return count
 }
 
-// lineEnd reports where the line that starts at start ends when only line feeds count.
+// lineEnd finds the first CR or LF without scanning beyond this line.
 func lineEnd(data []byte, start int) int {
 	if start >= len(data) {
 		return len(data)
 	}
-	if i := bytes.IndexByte(data[start:], '\n'); i >= 0 {
+	if i := bytes.IndexAny(data[start:], "\r\n"); i >= 0 {
 		return start + i
 	}
 	return len(data)
