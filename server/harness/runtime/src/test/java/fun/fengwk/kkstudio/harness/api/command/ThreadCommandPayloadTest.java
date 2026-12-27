@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 
 import java.util.List;
 import java.util.UUID;
@@ -81,6 +82,35 @@ class ThreadCommandPayloadTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new UserMessageCommandPayload(user("append"), null, turnId, null, null));
+  }
+
+  @Test
+  void preparationEnvelopePreservesOpaqueCanonicalObjectWithoutInterpretingIt() {
+    String preparation = "{\"local\":{\"platformPrompt\":\"private prompt\",\"token\":\"secret\"}}";
+    var payload = new UserMessageCommandPayload(user("hi"), null, null, null, preparation);
+    assertEquals(preparation, payload.preparationJson());
+
+    var codec = new ThreadCommandPayloadJsonCodec();
+    var decoded =
+        (UserMessageCommandPayload)
+            codec.decode(ThreadCommandType.USER_MESSAGE, codec.encode(payload));
+    assertEquals(preparation, decoded.preparationJson());
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("hi"), null, null, null, "[]"));
+    String unsorted = "{\"b\":1,\"a\":2}";
+    assertEquals(
+        unsorted,
+        new UserMessageCommandPayload(user("hi"), null, null, null, unsorted).preparationJson());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("hi"), null, null, null, "{ \"b\": 1 }"));
+    String oversized =
+        "{\"x\":\"" + "a".repeat(UserMessageCommandPayload.MAX_PREPARATION_JSON_CHARS) + "\"}";
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("hi"), null, null, null, oversized));
   }
 
   /** 用户消息与定制消息是会话消息类型。 */

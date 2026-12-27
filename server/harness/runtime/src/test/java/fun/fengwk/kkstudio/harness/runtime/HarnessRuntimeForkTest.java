@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -41,11 +42,19 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Clock;
@@ -110,6 +119,109 @@ class HarnessRuntimeForkTest {
             (sessionId, entries) -> {
               throw new AssertionError("replay must not retain resources twice");
             }));
+  }
+
+  @Test
+  void forkAppliesRegisteredDriverWhitelistAndDropsPrivateReplayData() {
+    BranchSettings settings =
+        new BranchSettings(
+            HarnessRuntimeTestSupport.AGENT_ID,
+            new ExecutionSelection("fake", "{\"model\":\"public-model\",\"secret\":\"hidden\"}"));
+    UUID sourceSession = TestIds.id(1201);
+    UUID sourceThread = TestIds.id(1202);
+    UUID rootId = TestIds.id(1203);
+    UUID startId = TestIds.id(1204);
+    UUID inputId = TestIds.id(1214);
+    UUID assistantId = TestIds.id(1205);
+    UUID endId = TestIds.id(1206);
+    TurnIdentity identity =
+        new TurnIdentity(
+            TestIds.id(1207),
+            TestIds.id(1208),
+            TestIds.id(1209),
+            new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(1210), "fake"),
+            new TurnIdentity.Placement(TestIds.id(1211), TestIds.id(1212), "/work"),
+            List.of(),
+            rootId,
+            0);
+    store.transaction(
+        tx -> {
+          tx.sessions().insert(HarnessRuntimeTestSupport.session(sourceSession));
+          tx.entries()
+              .insert(new Entry(rootId, sourceSession, null, new RootPayload(settings), T0));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      startId,
+                      sourceSession,
+                      rootId,
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT, settings, sourceThread, null, identity),
+                      T0));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      inputId,
+                      sourceSession,
+                      startId,
+                      new MessagePayload(AgentMessage.user("public question"), null, null),
+                      T0));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistantId,
+                      sourceSession,
+                      inputId,
+                      new MessagePayload(
+                          new AgentMessage(
+                              AgentMessageRole.ASSISTANT,
+                              List.of(
+                                  new TextMessageContent("public answer"),
+                                  new ThinkingMessageContent("private reasoning"))),
+                          new AssistantMessageMetadata(
+                              GenerationStopReason.COMPLETE,
+                              new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+                          null),
+                      T0));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      sourceSession,
+                      assistantId,
+                      HarnessRuntimeTestSupport.turnEndEntry(
+                              TestIds.id(1213), sourceSession, assistantId, T0, startId, true)
+                          .payload(),
+                      T0));
+          tx.threads().insert(HarnessRuntimeTestSupport.thread(sourceThread, sourceSession, endId));
+          return null;
+        });
+    HarnessRuntime customRuntime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(
+                new FakeAgentDriver("fake").withPublicSettingFields(Set.of("model"))),
+            HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
+
+    ThreadState fork =
+        customRuntime.createForkedSession(
+            TestIds.id(1220),
+            TestIds.id(1221),
+            "fork",
+            sourceThread,
+            endId,
+            ignored -> {},
+            (sessionId, entries) -> {});
+
+    EntryPath copied = store.transaction(tx -> tx.entries().loadPath(fork.headEntryId()));
+    assertEquals("{\"model\":\"public-model\"}", copied.baseSettings().execution().settingsJson());
+    for (Entry entry : copied.entries()) {
+      assertFalse(entry.toString().contains("hidden"));
+      assertFalse(entry.toString().contains("private reasoning"));
+      if (entry.payload() instanceof TurnStartPayload start) {
+        assertNull(start.identity());
+      }
+    }
   }
 
   @Test
@@ -296,7 +408,7 @@ class HarnessRuntimeForkTest {
               var targetRoot = HarnessRuntimeTestSupport.rootEntry(tx.nextId(), targetSession);
               tx.entries().insert(targetRoot);
               return SessionForkCopy.copyEffectiveContext(
-                  tx, targetSession, targetRoot.id(), path, T0);
+                  tx, targetSession, targetRoot.id(), path, T0, driver -> Set.of());
             });
 
     assertEquals(7, copied.size());
@@ -398,7 +510,7 @@ class HarnessRuntimeForkTest {
               var targetRoot = HarnessRuntimeTestSupport.rootEntry(tx.nextId(), targetSession);
               tx.entries().insert(targetRoot);
               return SessionForkCopy.copyEffectiveContext(
-                  tx, targetSession, targetRoot.id(), path, T0);
+                  tx, targetSession, targetRoot.id(), path, T0, driver -> Set.of());
             });
 
     assertEquals(4, copied.size());
@@ -614,11 +726,13 @@ class HarnessRuntimeForkTest {
                       targetRoot,
                       targetSession,
                       null,
-                      new RootPayload(VisibleHistory.sharedSettings(sourceCutPath.baseSettings())),
+                      new RootPayload(
+                          VisibleHistory.sharedSettings(
+                              sourceCutPath.baseSettings(), driver -> Set.of())),
                       T0));
           List<Entry> copied =
               SessionForkCopy.copyEffectiveContext(
-                  tx, targetSession, targetRoot, sourceCutPath, T0);
+                  tx, targetSession, targetRoot, sourceCutPath, T0, driver -> Set.of());
           assertFalse(copied.isEmpty());
           UUID headId = copied.getLast().id();
           return tx.entries().loadPath(headId);

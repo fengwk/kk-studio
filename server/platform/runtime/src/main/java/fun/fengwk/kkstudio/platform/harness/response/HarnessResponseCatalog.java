@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.DisplayRow;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -54,16 +55,19 @@ public final class HarnessResponseCatalog {
   private final ModelRepository modelRepository;
   private final HarnessThreadTreeActorQuery treeActors;
   private final ModelRuntimeConfigParser modelConfigParser;
+  private final DriverRegistry driverRegistry;
 
   public HarnessResponseCatalog(
       AgentAccessQuery agentAccess,
       ModelRepository modelRepository,
       HarnessThreadTreeActorQuery treeActors,
-      ModelRuntimeConfigParser modelConfigParser) {
+      ModelRuntimeConfigParser modelConfigParser,
+      DriverRegistry driverRegistry) {
     this.agentAccess = Objects.requireNonNull(agentAccess, "agentAccess");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
     this.treeActors = Objects.requireNonNull(treeActors, "treeActors");
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
+    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
   }
 
   /** Model in effect and execution-override display data for one branch settings value. */
@@ -82,16 +86,24 @@ public final class HarnessResponseCatalog {
       Map<UUID, String> agentNames,
       Map<String, String> modelNames,
       Map<UUID, UUID> childAgentIds,
-      Map<BranchSettings, BranchView> branches) {
+      Map<BranchSettings, BranchView> branches,
+      Function<String, Set<String>> settingFieldWhitelists) {
     public Lookup {
       agentNames = Map.copyOf(agentNames);
       modelNames = Map.copyOf(modelNames);
       childAgentIds = Map.copyOf(childAgentIds);
       branches = Map.copyOf(branches);
+      settingFieldWhitelists =
+          Objects.requireNonNull(settingFieldWhitelists, "settingFieldWhitelists");
     }
 
     public static Lookup empty() {
-      return new Lookup(Map.of(), Map.of(), Map.of(), Map.of());
+      return new Lookup(Map.of(), Map.of(), Map.of(), Map.of(), driver -> Set.of());
+    }
+
+    /** Driver 提供的公开设置字段白名单；未提供时返回空集。 */
+    public Set<String> publicSettingFields(String driverId) {
+      return Set.copyOf(settingFieldWhitelists.apply(driverId));
     }
 
     public @Nullable String agentName(UUID agentId) {
@@ -189,7 +201,8 @@ public final class HarnessResponseCatalog {
       branchViews.put(
           branch, branchView(branch, agents.get(branch.agentId()), models, groupMembers));
     }
-    return new Lookup(agentNames, modelNames, childAgentIds, branchViews);
+    return new Lookup(
+        agentNames, modelNames, childAgentIds, branchViews, driverRegistry::publicSettingFields);
   }
 
   static @Nullable BranchSettings branchSettings(EntryPayload payload) {

@@ -46,7 +46,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /** Disclosure policy for the Harness ledger. Callers must authorize access to the source first. */
 public final class VisibleHistory {
@@ -107,12 +109,12 @@ public final class VisibleHistory {
   }
 
   /**
-   * Internal model input: only the uninterrupted compatible suffix may carry private replay data.
-   * SYSTEM belongs to its immediate child TURN_START, not to the preceding turn. A model group can
-   * change Providers without a new TURN_START, so it always rebuilds from shared semantics and the
-   * current request spec.
+   * Internal model input: only the uninterrupted compatible suffix may carry private replay data
+   * when the caller allows private replay. SYSTEM belongs to its immediate child TURN_START, not to
+   * the preceding turn; when private replay is disallowed, all model input is rebuilt from shared
+   * semantics and the current request spec.
    */
-  public static EntryPath forExecution(EntryPath path, boolean modelGroup) {
+  public static EntryPath forExecution(EntryPath path, boolean allowPrivateReplay) {
     TurnIdentity current = openIdentity(path);
     if (current == null) {
       // Identity-less requests are internal; the platform resolver cannot admit one. Do not
@@ -142,7 +144,7 @@ public final class VisibleHistory {
       Entry entry = entries.get(i);
       EntryPayload payload = entry.payload();
       if (payload instanceof SystemPayload system) {
-        if (modelGroup
+        if (!allowPrivateReplay
             || i <= sharedThrough
             || i + 1 >= entries.size()
             || !(entries.get(i + 1).payload() instanceof TurnStartPayload start)
@@ -151,7 +153,7 @@ public final class VisibleHistory {
           continue;
         }
         hasBaseline = true;
-      } else if (modelGroup || i <= sharedThrough) {
+      } else if (!allowPrivateReplay || i <= sharedThrough) {
         if (payload instanceof MessagePayload message) {
           payload = sharedMessage(message);
         } else if (payload instanceof AssistantAbortedPayload) {
@@ -183,6 +185,12 @@ public final class VisibleHistory {
 
   /** Public wire projection preserves entry coordinates, even for private control nodes. */
   public static ObjectNode publicPayload(EntryPayload source) {
+    return publicPayload(source, driver -> Set.of());
+  }
+
+  /** Public wire projection with Driver-supplied settings whitelists keyed by Driver id. */
+  public static ObjectNode publicPayload(
+      EntryPayload source, Function<String, Set<String>> publicFields) {
     if (source instanceof SystemPayload system) {
       ObjectNode result = CODEC.encodeNode(system);
       var sections = result.putArray("sections");
@@ -201,7 +209,7 @@ public final class VisibleHistory {
       system.addedHostedTools().forEach(tool -> hosted.addObject().put("name", tool.name()));
       return result;
     }
-    EntryPayload shared = sharedPayload(source);
+    EntryPayload shared = sharedPayload(source, publicFields);
     if (shared == null) {
       return JsonNodeFactory.instance.objectNode();
     }
@@ -212,17 +220,26 @@ public final class VisibleHistory {
     return result;
   }
 
-  /** Portable history facts; a null payload denotes an execution-private node, not a message. */
+  /**
+   * Portable history facts; a null payload denotes an execution-private node, not a message.
+   * Settings default to an empty whitelist.
+   */
   public static EntryPayload sharedPayload(EntryPayload source) {
+    return sharedPayload(source, driver -> Set.of());
+  }
+
+  /** Portable history facts with Driver-supplied settings whitelists keyed by Driver id. */
+  public static EntryPayload sharedPayload(
+      EntryPayload source, Function<String, Set<String>> publicFields) {
     return switch (source) {
       case SystemPayload ignored -> null;
       case NativeCompactionPayload ignored -> null;
-      case RootPayload root -> new RootPayload(sharedSettings(root.settings()));
+      case RootPayload root -> new RootPayload(sharedSettings(root.settings(), publicFields));
       case SettingsPayload settings -> new SettingsPayload(
-          sharedSettings(settings.settings()), settings.ownerThreadId());
+          sharedSettings(settings.settings(), publicFields), settings.ownerThreadId());
       case TurnStartPayload start -> new TurnStartPayload(
           start.reason(),
-          sharedSettings(start.settings()),
+          sharedSettings(start.settings(), publicFields),
           start.ownerThreadId(),
           start.compaction() == null
               ? null
@@ -246,16 +263,16 @@ public final class VisibleHistory {
     };
   }
 
-  public static ExecutionSelection publicSelection(ExecutionSelection selection) {
+  /**
+   * Projects only Driver-whitelisted string or null setting fields; unknown fields stay private.
+   */
+  public static ExecutionSelection publicSelection(
+      ExecutionSelection selection, Set<String> publicFields) {
+    Objects.requireNonNull(selection, "selection");
+    Objects.requireNonNull(publicFields, "publicFields");
     var source = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, selection.settingsJson());
     var result = JsonNodeFactory.instance.objectNode();
-    List<String> fields =
-        switch (selection.driver()) {
-          case "builtin" -> List.of("modelId", "variant");
-          case "local" -> List.of("model", "effort");
-          default -> List.of();
-        };
-    for (String field : fields) {
+    for (String field : publicFields.stream().sorted().toList()) {
       var value = source.get(field);
       if (value != null && (value.isString() || value.isNull())) {
         result.set(field, value);
@@ -264,10 +281,15 @@ public final class VisibleHistory {
     return new ExecutionSelection(selection.driver(), result.toString());
   }
 
-  public static BranchSettings sharedSettings(BranchSettings settings) {
+  public static BranchSettings sharedSettings(
+      BranchSettings settings, Function<String, Set<String>> publicFields) {
+    Objects.requireNonNull(publicFields, "publicFields");
+    ExecutionSelection execution = settings.execution();
     return new BranchSettings(
         settings.agentId(),
-        settings.execution() == null ? null : publicSelection(settings.execution()));
+        execution == null
+            ? null
+            : publicSelection(execution, publicFields.apply(execution.driver())));
   }
 
   private static AssistantError publicError(AssistantError error) {

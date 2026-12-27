@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -115,6 +116,11 @@ public final class BuiltinAgentDriver implements AgentDriver {
   @Override
   public ManualCompaction manualCompaction() {
     return ManualCompaction.IDLE_SUMMARY;
+  }
+
+  @Override
+  public Set<String> publicSettingFields() {
+    return Set.of("modelId", "variant");
   }
 
   @Override

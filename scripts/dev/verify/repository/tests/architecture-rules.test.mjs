@@ -387,6 +387,41 @@ class BuiltinOwner {}
   }
 })
 
+test('driver history guard keeps product prompts in platform and model policy out of VisibleHistory', () => {
+  const root = createRoot({
+    'server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/2-collaboration.md':
+      'stale product prompt',
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/prompt/Prompts.java': `package fun.fengwk.kkstudio.harness.prompt;
+class Prompts { String path = "3-kk-cli.md"; }
+`,
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/history/VisibleHistory.java':
+      `package fun.fengwk.kkstudio.harness.runtime.history;
+class VisibleHistory {
+  boolean modelGroup;
+  String field = "modelId";
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root).filter(
+      (message) =>
+        message.includes('product prompt') ||
+        message.includes('VisibleHistory must consume Driver whitelists'),
+    )
+    assert.equal(messages.length, 4, messages.join('\n'))
+    assert.equal(
+      messages.some((message) => message.includes('2-collaboration.md: product prompt templates')),
+      true,
+    )
+    assert.equal(
+      messages.some((message) => message.includes('product prompt templates must be assembled by platform (3-kk-cli.md)')),
+      true,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('harness platform layering keeps orchestration and interaction behind HTTP and access above store', () => {
   const root = createRoot({
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/LocalLeak.java': `package fun.fengwk.kkstudio.platform.harness.local;

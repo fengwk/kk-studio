@@ -170,7 +170,8 @@ class PostgresqlSubagentJobsTest {
                 new AgentAccessQuery(jdbc),
                 new ModelRepository(jdbc),
                 new HarnessThreadTreeActorQuery(jdbc),
-                new ModelRuntimeConfigParser(JsonMapper.builder().build()))
+                new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+                new DriverRegistry())
             .lookup(List.of(), List.of(), List.of(child));
     var job =
         HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of(), lookup).getJobs().getFirst();
