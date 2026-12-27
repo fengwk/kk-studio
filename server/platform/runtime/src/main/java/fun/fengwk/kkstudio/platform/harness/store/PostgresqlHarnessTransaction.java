@@ -121,6 +121,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   private final Map<WorkTargetType, String> workDrivers;
   private final Map<String, PostgresqlDriverWorkStorage> driverViews = new HashMap<>();
   private final NotificationBus notificationBus;
+  private final WorkspaceCheckpointHook checkpointHook;
 
   PostgresqlHarnessTransaction(
       JdbcTemplate jdbc,
@@ -128,7 +129,8 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
       Map<String, PostgresqlDriverStorageFactory> driverFactories,
       Map<WorkTargetType, String> workDrivers,
       PostgresqlHarnessLocks sharedLocks,
-      NotificationBus notificationBus) {
+      NotificationBus notificationBus,
+      WorkspaceCheckpointHook checkpointHook) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.locks = sharedLocks == null ? new PostgresqlHarnessLocks(this) : sharedLocks;
@@ -136,6 +138,11 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     this.driverFactories = driverFactories;
     this.workDrivers = workDrivers;
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
+    this.checkpointHook = checkpointHook;
+  }
+
+  WorkspaceCheckpointHook checkpointHook() {
+    return checkpointHook;
   }
 
   /** 关闭事务 handle 并清空事务内 EntryPath 局部缓存。 */
