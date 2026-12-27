@@ -274,6 +274,7 @@ class TurnPreparationTest {
     assertTrue(parameters.contains("22.1.0"));
     assertTrue(localNode.required("runtimeCapabilities").required("answer").asBoolean());
     String reminder = localNode.required("platformPrompt").asString();
+    assertTrue(reminder.contains("<job_result>"), reminder);
     assertEquals(
         PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
             .formatted(SESSION, THREAD, ENVIRONMENT)

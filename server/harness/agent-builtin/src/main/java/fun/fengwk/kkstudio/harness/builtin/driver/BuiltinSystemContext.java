@@ -39,7 +39,7 @@ final class BuiltinSystemContext {
     if (thread.kind() == ThreadKind.COMPACTION) {
       return null;
     }
-    path = VisibleHistory.forExecution(path, spec.groupExecution() != null);
+    path = VisibleHistory.forExecution(path, spec.groupExecution() == null);
     if (path.requiresSystemBaseline() || path.systemContext("builtin").isEmpty()) {
       return baseline(spec, clientTools);
     }

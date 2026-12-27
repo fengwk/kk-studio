@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 
+import java.util.Set;
 import java.util.UUID;
 
 class DriverRegistryTest {
@@ -28,5 +29,16 @@ class DriverRegistryTest {
 
     var externalAgent = new TurnIdentity.AgentRef(new UUID(0L, 1L), new UUID(0L, 2L), "external");
     assertSame(externalDriver, registry.of(externalAgent.driverId()));
+  }
+
+  @Test
+  void publicSettingFieldsComeOnlyFromRegisteredDrivers() {
+    var externalDriver =
+        new FakeAgentDriver("external").withPublicSettingFields(Set.of("model", "effort"));
+    var registry = new DriverRegistry(externalDriver, new FakeAgentDriver("quiet"));
+
+    assertEquals(Set.of("model", "effort"), registry.publicSettingFields("external"));
+    assertEquals(Set.of(), registry.publicSettingFields("quiet"));
+    assertEquals(Set.of(), registry.publicSettingFields("missing"));
   }
 }

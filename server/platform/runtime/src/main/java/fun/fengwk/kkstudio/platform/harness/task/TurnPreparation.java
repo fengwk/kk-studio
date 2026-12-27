@@ -42,7 +42,7 @@ import java.util.UUID;
 /** Two short product transactions surround all host I/O. Only the caller admits the turn. */
 @Component
 public class TurnPreparation {
-  private static final String REMINDER = "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
+  private static final String REMINDER = "fun/fengwk/kkstudio/platform/prompts/local/platform.md";
   private static final String LOCAL_DRIVER = "local";
 
   private final SpaceRelations spaces;

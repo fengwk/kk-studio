@@ -49,7 +49,7 @@ public final class ModelRequestMaterializer {
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(spec, "spec");
     EntryPath sourcePath = path;
-    path = VisibleHistory.forExecution(path, spec.groupExecution() != null);
+    path = VisibleHistory.forExecution(path, spec.groupExecution() == null);
     SystemContext context = path.systemContext("builtin").orElse(null);
     boolean incrementalSystem =
         spec.providerType() == ProviderType.ANTHROPIC

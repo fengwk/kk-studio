@@ -58,6 +58,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -136,6 +137,11 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public ManualCompaction manualCompaction() {
     return ManualCompaction.IDLE_NATIVE;
+  }
+
+  @Override
+  public Set<String> publicSettingFields() {
+    return Set.of("model", "effort");
   }
 
   @Override

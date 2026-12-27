@@ -177,7 +177,9 @@ public final class HarnessRuntimeResponseMapper {
     dto.setDriver(selection.driver());
     dto.setSettings(
         JSON.read(
-            VisibleHistory.publicSelection(selection).settingsJson(),
+            VisibleHistory.publicSelection(
+                    selection, lookup.publicSettingFields(selection.driver()))
+                .settingsJson(),
             JsonNode.class,
             "execution.settings"));
     dto.setModelName(lookup.branch(settings).executionModelName());
@@ -202,7 +204,7 @@ public final class HarnessRuntimeResponseMapper {
 
   /** TURN_START 的冻结身份不公开，只附带页面需要的 turnId。 */
   private static ObjectNode publicPayload(Entry entry, HarnessResponseCatalog.Lookup lookup) {
-    ObjectNode payload = VisibleHistory.publicPayload(entry.payload());
+    ObjectNode payload = VisibleHistory.publicPayload(entry.payload(), lookup::publicSettingFields);
     if (entry.payload() instanceof TurnStartPayload start
         && start.compaction() != null
         && start.compaction().childThreadId() != null) {
@@ -287,7 +289,9 @@ public final class HarnessRuntimeResponseMapper {
       execution.set(
           "settings",
           JSON.read(
-              VisibleHistory.publicSelection(selection).settingsJson(),
+              VisibleHistory.publicSelection(
+                      selection, lookup.publicSettingFields(selection.driver()))
+                  .settingsJson(),
               JsonNode.class,
               "execution.settings"));
       String modelName = lookup.branch(settings).executionModelName();

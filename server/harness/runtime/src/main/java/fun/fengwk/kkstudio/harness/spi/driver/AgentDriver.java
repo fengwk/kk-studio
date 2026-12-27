@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -45,6 +46,11 @@ public interface AgentDriver {
 
   /** 校验 Driver settings JSON object 文本的合法性；不合法时抛出 IllegalArgumentException。 */
   void validateSettings(String settingsJson);
+
+  /** Driver settings 中允许公开投影的字段白名单。默认不公开任何字段；投影方仍只接受字符串或 null 值，未列出的字段与未注册的 Driver 一律不公开。 */
+  default Set<String> publicSettingFields() {
+    return Set.of();
+  }
 
   /**
    * Driver 自己的 Work 类型与处理器；组合根只注册一次，Dispatcher 按类型路由。

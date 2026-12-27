@@ -215,9 +215,9 @@ public final class DatabaseTurnResolver implements TurnResolver {
     SelectionSnapshot resolved =
         selectionResolver.resolve(runtime.ownerId(), model, runtime.effectiveVariant());
     MemberRuntime first = resolved.members().getFirst();
-    EntryPath sectionPath = VisibleHistory.forExecution(path, false);
+    EntryPath sectionPath = VisibleHistory.forExecution(path, true);
     EntryPath requestPath =
-        resolved.group() != null ? VisibleHistory.forExecution(path, true) : sectionPath;
+        resolved.group() != null ? VisibleHistory.forExecution(path, false) : sectionPath;
     AgentTurnContext context =
         contextResolver.resolve(
             threadId, rootSessionId, sectionPath, identity, runtime, preparationJson);
@@ -321,7 +321,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
       requireReasoningSupport(member);
       TurnModelBudget.outputTokens(member.parsed());
     }
-    EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
+    EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() == null);
     SystemContext inherited =
         requestPath
             .systemContext()
