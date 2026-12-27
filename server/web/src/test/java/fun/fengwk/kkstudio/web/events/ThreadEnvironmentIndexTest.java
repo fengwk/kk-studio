@@ -8,6 +8,8 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource.Event;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +18,9 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 class ThreadEnvironmentIndexTest {
 
@@ -62,6 +66,81 @@ class ThreadEnvironmentIndexTest {
     source.broadcastResync();
     assertEquals(List.of(2), fired);
     w2.close();
+  }
+
+  @Test
+  void failedProjectionKeepsEnvironmentRecoveryUntilNextSuccessfulIndex() {
+    NotificationInvalidationHub source = new NotificationInvalidationHub();
+    UUID first = UUID.randomUUID(), missed = UUID.randomUUID(), next = UUID.randomUUID();
+    var index = new ThreadEnvironmentIndex(source, (id, s) -> Set.of());
+    List<UUID> requests = new ArrayList<>();
+    var watch = index.watch(() -> requests.add(UUID.randomUUID()));
+
+    // No successful index exists yet: an environment hint must still reach the failed watch.
+    watch.begin();
+    watch.abort();
+    source.onNotification(first.toString());
+    assertEquals(1, requests.size());
+
+    // Once indexed to first, a hint for an unindexed environment during a failed read must retry.
+    watch.begin();
+    watch.update(UUID.randomUUID(), List.of(snapshot(first, UUID.randomUUID())));
+    source.onNotification(next.toString());
+    assertEquals(1, requests.size());
+    watch.begin();
+    source.onNotification(missed.toString());
+    assertEquals(1, requests.size(), "old dependency does not own missed yet");
+    watch.abort();
+    assertEquals(2, requests.size(), "hint collected by the failed read triggers reconciliation");
+    // Replaying that abort a second time without new hints must not create a failure loop.
+    watch.begin();
+    watch.abort();
+    assertEquals(2, requests.size());
+
+    // Recovery still fails without any hint, so unrelated environment noise after an abort
+    // can retrigger only while dependencies are unknown; a successful update removes that wildcard.
+    source.onNotification(missed.toString());
+    assertEquals(3, requests.size());
+    watch.begin();
+    watch.update(UUID.randomUUID(), List.of(snapshot(next, UUID.randomUUID())));
+    source.onNotification(first.toString());
+    assertEquals(3, requests.size());
+    source.onNotification(next.toString());
+    assertEquals(4, requests.size());
+    watch.close();
+  }
+
+  @Test
+  void lastCloseAndImmediateResubscribeOwnExactlyOneUpstream() {
+    NotificationInvalidationHub delegate = new NotificationInvalidationHub();
+    AtomicInteger subscribed = new AtomicInteger(), released = new AtomicInteger();
+    NotificationInvalidationSource source =
+        new NotificationInvalidationSource() {
+          @Override
+          public Runnable subscribe(UUID key, Consumer<Event> consumer) {
+            subscribed.incrementAndGet();
+            Runnable upstream = delegate.subscribe(key, consumer);
+            return () -> {
+              released.incrementAndGet();
+              upstream.run();
+            };
+          }
+        };
+    var index = new ThreadEnvironmentIndex(source, (id, s) -> Set.of());
+    List<Integer> fired = new ArrayList<>();
+    var first = index.watch(() -> fired.add(1));
+    first.close();
+    assertEquals(1, released.get());
+
+    var second = index.watch(() -> fired.add(2));
+    second.begin();
+    second.update(UUID.randomUUID(), List.of(snapshot(null, UUID.randomUUID())));
+    assertEquals(2, subscribed.get());
+    assertEquals(1, released.get(), "resubscribing must not release the new upstream");
+    delegate.broadcastResync();
+    assertEquals(List.of(2), fired);
+    second.close();
+    assertEquals(2, released.get());
   }
 
   @Test

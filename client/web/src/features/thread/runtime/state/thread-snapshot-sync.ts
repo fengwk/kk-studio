@@ -13,6 +13,7 @@ import { useI18n } from '@/shared/i18n'
 import {
   advanceThreadSnapshotEpoch,
   getSnapshotCursor,
+  getThreadWireRefreshEpoch,
   isThreadSnapshotUnavailable,
   markThreadSnapshotUnavailable,
   mergeThreadSnapshotCache,
@@ -33,6 +34,7 @@ interface ThreadSyncEntry {
   recovering: boolean
   recoveryAttempted: boolean
   attemptedOverflow: Overflow | null
+  wireRefreshEpoch: number
   coveredOverflowVersion: string | null
   recoveryFailed: boolean
   subscriptionError: string | null
@@ -83,6 +85,7 @@ export function useThreadSnapshotSync(
         recovering: false,
         recoveryAttempted: false,
         attemptedOverflow: null,
+        wireRefreshEpoch: getThreadWireRefreshEpoch(queryClient, threadId),
         coveredOverflowVersion: null,
         recoveryFailed: false,
         subscriptionError: null,
@@ -193,7 +196,10 @@ function startSubscription(queryClient: QueryClient, threadId: string, entry: Th
     onResync: () => requestRecovery(queryClient, threadId, entry),
     onSnapshotRef: (message) => {
       if ('version' in message) {
-        requestRecovery(queryClient, threadId, entry, { overflow: message })
+        const refreshEpoch = getThreadWireRefreshEpoch(queryClient, threadId)
+        const explicit = refreshEpoch !== entry.wireRefreshEpoch
+        entry.wireRefreshEpoch = refreshEpoch
+        requestRecovery(queryClient, threadId, entry, { overflow: message, explicit })
       }
     },
     onError: (code, message) => {
@@ -288,10 +294,11 @@ function requestRecovery(
   if (overflow != null) {
     // Version is only a lower bound. Checkpoints and tool state can change at the same head.
     const previous = entry.attemptedOverflow
-    if ((previous != null && (compareDecimal(overflow.version, previous.version) < 0
-      || (overflow.version === previous.version && overflow.fingerprint === previous.fingerprint)))
-      || (entry.coveredOverflowVersion != null
-        && compareDecimal(overflow.version, entry.coveredOverflowVersion) < 0)) {
+    if (!explicit
+      && ((previous != null && (compareDecimal(overflow.version, previous.version) < 0
+        || (overflow.version === previous.version && overflow.fingerprint === previous.fingerprint)))
+        || (entry.coveredOverflowVersion != null
+          && compareDecimal(overflow.version, entry.coveredOverflowVersion) < 0))) {
       return
     }
     // Record before reading: a failed rebase still resumes from the old head and can repeat this hint.

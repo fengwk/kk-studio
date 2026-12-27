@@ -160,11 +160,9 @@ final class ClientEventConnection {
       if (closed) {
         return;
       }
-      if (!sender.enqueue(
+      enqueueControl(
           codec.connected(
-              identity.eventNodeId(), identity.connectionId(), heartbeatIntervalMillis))) {
-        failBackpressure();
-      }
+              identity.eventNodeId(), identity.connectionId(), heartbeatIntervalMillis));
     } finally {
       unlockClose();
     }
@@ -233,9 +231,7 @@ final class ClientEventConnection {
       Registration registration = browserUseRegistry.accept(identity, generation, usage);
       switch (registration.acceptance()) {
         case ACCEPTED, UNCHANGED -> {
-          if (!sender.enqueue(codec.ideUseAccepted(usage.revision(), registration.intents()))) {
-            failBackpressure();
-          }
+          enqueueControl(codec.ideUseAccepted(usage.revision(), registration.intents()));
         }
         case BROWSER_SESSION_MISMATCH -> rejectIdeUse(
             "browserSessionId is fixed for this connection");
@@ -251,9 +247,7 @@ final class ClientEventConnection {
   }
 
   private void rejectIdeUse(String message) {
-    if (!sender.enqueue(codec.error(EventFrameCodec.IDE_USE_REJECTED, message))) {
-      failBackpressure();
-    }
+    enqueueControl(codec.error(EventFrameCodec.IDE_USE_REJECTED, message));
   }
 
   void heartbeat(long nowNanos) {
@@ -272,8 +266,13 @@ final class ClientEventConnection {
   }
 
   private void enqueueHeartbeat() {
-    if (!sender.enqueue(codec.heartbeat())) {
-      failBackpressure();
+    enqueueControl(codec.heartbeat());
+  }
+
+  private void enqueueControl(String frame) {
+    switch (sender.enqueue(frame)) {
+      case ACCEPTED, CLOSED -> {}
+      case BACKPRESSURE, TOO_LARGE -> failBackpressure();
     }
   }
 

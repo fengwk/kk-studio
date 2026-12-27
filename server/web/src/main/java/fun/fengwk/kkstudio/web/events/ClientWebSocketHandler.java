@@ -67,6 +67,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   static final long HEARTBEAT_CHECK_INTERVAL_MILLIS = 1_000L;
   static final int LOGIN_REQUIRED_CLOSE_CODE = 4001;
   static final int STUDIO_VERSION_CHANGED_CLOSE_CODE = 4000;
+
+  /** Browser outbound budget is 2 MiB including each 4-byte prefix: one body fits in 2 MiB - 4. */
+  private static final long MAX_CLIENT_FRAME_BYTES = 2L * 1024 * 1024 - Integer.BYTES;
+
   private static final String LOGIN_REQUIRED_REASON = "NOT_AUTHENTICATED";
   private static final String STUDIO_VERSION_CHANGED_REASON = "STUDIO_VERSION_CHANGED";
 
@@ -258,7 +262,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                 | input.readUnsignedByte() << 16
                 | input.readUnsignedByte() << 8
                 | input.readUnsignedByte();
-        if (length == 0 || length > settings.maxBytes() || length > Integer.MAX_VALUE) {
+        if (length == 0 || length > MAX_CLIENT_FRAME_BYTES) {
           state.fail(EventFrameCodec.INVALID_FRAME, "Invalid event length", StatusCode.PROTOCOL);
           break;
         }
@@ -280,12 +284,18 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                     offer.daemonInstanceId(),
                     offer.publicKey(),
                     offer.offer(),
-                    signal ->
-                        sender.enqueue(
-                            codec.p2pAnswer(
-                                offer.signalId(),
-                                signal.hasAnswer() ? signal.getAnswer() : null,
-                                signal.hasFailure() ? signal.getFailure() : null)));
+                    signal -> {
+                      var result =
+                          sender.enqueue(
+                              codec.p2pAnswer(
+                                  offer.signalId(),
+                                  signal.hasAnswer() ? signal.getAnswer() : null,
+                                  signal.hasFailure() ? signal.getFailure() : null));
+                      if (result != EventStreamSender.Result.ACCEPTED
+                          && result != EventStreamSender.Result.CLOSED) {
+                        failSenderBackpressure(sender);
+                      }
+                    });
               }
             });
       }
@@ -346,19 +356,25 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       status = "FAILED";
       log.warn("File grant failed: {}", failure.getClass().getSimpleName());
     }
-    if (!sender.enqueue(
-        codec.fileGrantResult(
-            request.requestId(),
-            issued == null ? null : issued.environmentId(),
-            issued == null ? null : issued.daemonInstanceId(),
-            issued == null ? null : issued.daemonPublicKey(),
-            issued == null || issued.p2p() == null ? null : issued.p2p().stunUrls(),
-            status))) {
-      sender.fail(
-          codec.error(EventFrameCodec.BACKPRESSURE, "event queue is full"),
-          StatusCode.TRY_AGAIN_LATER,
-          "BACKPRESSURE");
+    var result =
+        sender.enqueue(
+            codec.fileGrantResult(
+                request.requestId(),
+                issued == null ? null : issued.environmentId(),
+                issued == null ? null : issued.daemonInstanceId(),
+                issued == null ? null : issued.daemonPublicKey(),
+                issued == null || issued.p2p() == null ? null : issued.p2p().stunUrls(),
+                status));
+    if (result != EventStreamSender.Result.ACCEPTED && result != EventStreamSender.Result.CLOSED) {
+      failSenderBackpressure(sender);
     }
+  }
+
+  private void failSenderBackpressure(EventStreamSender sender) {
+    sender.fail(
+        codec.error(EventFrameCodec.BACKPRESSURE, "event queue is full"),
+        StatusCode.TRY_AGAIN_LATER,
+        "BACKPRESSURE");
   }
 
   /** Owns auth revocation for all events streams on one physical browser connection. */

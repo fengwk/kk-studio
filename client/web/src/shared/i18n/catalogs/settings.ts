@@ -1163,8 +1163,8 @@ export const settingsCatalog = {
     'zh-CN': '单条事件最大字节数',
   },
   'settings.field.advanced.applicationEventMaxBytes.hint': {
-    'en-US': 'Maximum allowed byte size for a single internal application event payload.',
-    'zh-CN': '应用内部单条事件负载允许的最大字节数。',
+    'en-US': 'Outbound per-frame budget (hard cap 16 MiB) and pending byte budget per stream; larger snapshots fall back to snapshot-ref.',
+    'zh-CN': '服务端出站单帧预算（硬上限 16 MiB）及单流待发字节预算；更大快照改发 snapshot-ref 由浏览器回读。',
   },
   'settings.field.advanced.applicationEventSendTimeoutMillis': {
     'en-US': 'Event send timeout (ms)',

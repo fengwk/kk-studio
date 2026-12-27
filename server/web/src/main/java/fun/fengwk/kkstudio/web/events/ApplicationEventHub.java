@@ -448,7 +448,10 @@ final class ApplicationEventHub implements AutoCloseable {
         // Subscribe environment listener before work queries can run.
         state.interactionEnvironmentRelease =
             environmentChangeSource.subscribe(
-                null, event -> interactionResolver.resolve(event, signal -> fanout(state, signal)));
+                null,
+                event ->
+                    interactionResolver.resolve(
+                        event, maxBufferedSignals.getAsInt(), signal -> fanout(state, signal)));
       }
       case ENVIRONMENTS -> state.invalidationRelease =
           environmentChangeSource.subscribe(null, event -> fanoutInvalidation(state, event));

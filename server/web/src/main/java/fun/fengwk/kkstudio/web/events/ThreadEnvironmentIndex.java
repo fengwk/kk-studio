@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource.
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +21,10 @@ final class ThreadEnvironmentIndex {
   private final Map<UUID, Set<Watch>> dependents = new HashMap<>();
   private final Set<Watch> watches = new HashSet<>();
   private final Set<Watch> reading = new HashSet<>();
+
+  /** Watches without a known complete dependency index receive every environment hint. */
+  private final Set<Watch> unindexed = new HashSet<>();
+
   private Runnable release;
 
   ThreadEnvironmentIndex(
@@ -32,11 +37,18 @@ final class ThreadEnvironmentIndex {
   Watch watch(Runnable request) {
     Watch watch = new Watch(request);
     synchronized (this) {
-      if (watches.isEmpty()) {
-        // Subscribe under monitor: source callbacks only queue tasks and never block.
-        release = source.subscribe(null, this::invalidate);
-      }
       watches.add(watch);
+      unindexed.add(watch);
+      if (watches.size() == 1) {
+        try {
+          // Subscribe under monitor so a concurrent last close cannot release this handle.
+          release = source.subscribe(null, this::invalidate);
+        } catch (RuntimeException failure) {
+          watches.remove(watch);
+          unindexed.remove(watch);
+          throw failure;
+        }
+      }
     }
     return watch;
   }
@@ -48,7 +60,9 @@ final class ThreadEnvironmentIndex {
         for (Watch watch : reading) {
           watch.hints.add(changed.key());
         }
-        targets = List.copyOf(dependents.getOrDefault(changed.key(), Set.of()));
+        Set<Watch> matched = new LinkedHashSet<>(dependents.getOrDefault(changed.key(), Set.of()));
+        matched.addAll(unindexed);
+        targets = List.copyOf(matched);
       } else {
         targets = List.copyOf(watches);
       }
@@ -99,6 +113,7 @@ final class ThreadEnvironmentIndex {
           return;
         }
         removeDependencies();
+        unindexed.remove(this);
         dependencies = next;
         for (UUID id : next) {
           dependents.computeIfAbsent(id, ignored -> new HashSet<>()).add(this);
@@ -112,9 +127,18 @@ final class ThreadEnvironmentIndex {
     }
 
     void abort() {
+      boolean retry;
       synchronized (ThreadEnvironmentIndex.this) {
         reading.remove(this);
+        if (!closed) {
+          unindexed.add(this);
+        }
+        // Retry once after hints from this read; clear them so a persistent failure stops here.
+        retry = !closed && !hints.isEmpty();
         hints.clear();
+      }
+      if (retry) {
+        request.run();
       }
     }
 
@@ -129,6 +153,7 @@ final class ThreadEnvironmentIndex {
     }
 
     void close() {
+      Runnable closeUpstream = null;
       synchronized (ThreadEnvironmentIndex.this) {
         if (closed) {
           return;
@@ -136,11 +161,16 @@ final class ThreadEnvironmentIndex {
         closed = true;
         abort();
         removeDependencies();
+        unindexed.remove(this);
+        hints.clear();
         watches.remove(this);
         if (watches.isEmpty()) {
-          release.run();
+          closeUpstream = release;
           release = null;
         }
+      }
+      if (closeUpstream != null) {
+        closeUpstream.run();
       }
     }
   }

@@ -25,6 +25,9 @@ import java.util.function.Predicate;
  */
 @Slf4j
 final class EventStreamSender {
+  /** Matches the browser's hard MuxMessageDecoder frame limit. */
+  static final long BROWSER_MAX_FRAME_BYTES = 16L * 1024 * 1024;
+
   private record Event(byte[] payload, BooleanSupplier admission) {}
 
   private final MuxStream stream;
@@ -62,7 +65,7 @@ final class EventStreamSender {
     }
   }
 
-  boolean enqueue(String frame) {
+  Result enqueue(String frame) {
     return enqueue(frame, null);
   }
 
@@ -73,12 +76,24 @@ final class EventStreamSender {
     CLOSED
   }
 
-  boolean enqueue(String frame, BooleanSupplier admission) {
-    return offer(Optional.of(utf8(frame)), admission) == Result.ACCEPTED;
+  Result enqueue(String frame, BooleanSupplier admission) {
+    return offer(Optional.of(utf8(frame)), admission);
   }
 
   Result enqueueEvent(Consumer<OutputStream> writer, BooleanSupplier admission) {
-    return offer(EventFrameBuffer.encode(settings.maxBytes(), writer), admission);
+    lock.lock();
+    try {
+      if (finished) {
+        return Result.CLOSED;
+      }
+    } finally {
+      lock.unlock();
+    }
+    return offer(EventFrameBuffer.encode(frameByteBudget(), writer), admission);
+  }
+
+  private long frameByteBudget() {
+    return Math.min(settings.maxBytes(), BROWSER_MAX_FRAME_BYTES);
   }
 
   private Result offer(Optional<byte[]> payload, BooleanSupplier admission) {
@@ -87,7 +102,7 @@ final class EventStreamSender {
       if (finished) {
         return Result.CLOSED;
       }
-      if (payload.isEmpty() || payload.get().length > settings.maxBytes()) {
+      if (payload.isEmpty() || payload.get().length > frameByteBudget()) {
         return Result.TOO_LARGE;
       }
       byte[] bytes = payload.get();
@@ -154,7 +169,7 @@ final class EventStreamSender {
       byte[] error = utf8(frame);
       if (closeCode == StatusCode.TRY_AGAIN_LATER) {
         reset(MuxException.CANCEL, reason);
-      } else if (error.length <= settings.maxBytes()) {
+      } else if (error.length <= frameByteBudget()) {
         terminalError = error;
       } else {
         reset(MuxException.INTERNAL_ERROR, reason);

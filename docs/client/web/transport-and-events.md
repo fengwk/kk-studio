@@ -60,7 +60,7 @@ flowchart TD
 | 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
 | 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
 
-对话分支的快照、执行树和空间目录的快照或增量超过单帧预算时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容。分支用通知中的 `version` 判断返回的快照是否足够新，按 `version` 和 `fingerprint` 去重，同版本的不同投影仍可触发回读。两种树不带这两个字段。执行树显式刷新失败时解除恢复标记，保留原树并允许手动重试。帧格式和游标约束见[客户端事件规格](../../server/web/client-events-spec.md)。
+对话分支的快照、执行树和空间目录的快照或增量超过单帧预算时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容。分支用通知中的 `version` 判断返回的快照是否足够新，普通溢出提示按 `version` 和 `fingerprint` 去重，同版本的不同投影仍可触发回读，显式 `refresh` 返回的提示不受旧溢出提示去重拦截。两种树不带这两个字段。执行树显式刷新失败时解除恢复标记，保留原树并允许手动重试。帧格式和游标约束见[客户端事件规格](../../server/web/client-events-spec.md)。
 
 生成快照失败时只返回资源级错误 `THREAD_SNAPSHOT_FAILED` 或 `TREE_SNAPSHOT_FAILED`，不终止连接。其他资源的订阅可以继续。
 

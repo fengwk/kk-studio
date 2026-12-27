@@ -203,6 +203,23 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
   }
 
   @Test
+  void clientFrameLargerThanOutboundBudgetIsStillAccepted() throws Exception {
+    try (MuxWebSocketTestClient socket = connect(TOKEN, origin())) {
+      assertEquals("connected", MAPPER.readTree(socket.nextText()).path("type").asText());
+      String body = "\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}";
+      int maxBody = 2 * 1024 * 1024 - 4;
+      String exactMaxFrame = "{" + " ".repeat(maxBody - body.length() - 2) + body + "}";
+      assertEquals(maxBody, exactMaxFrame.getBytes(StandardCharsets.UTF_8).length);
+      socket.sendText(exactMaxFrame, true).get(10, TimeUnit.SECONDS);
+      assertEquals("subscribed", MAPPER.readTree(socket.nextText()).path("type").asText());
+
+      socket.sendRawEventBytes(ByteBuffer.allocate(4).putInt(maxBody + 1).array());
+      assertEquals("INVALID_FRAME", MAPPER.readTree(socket.nextText()).path("code").asText());
+      assertTrue(socket.awaitEventsEnd(10, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
   void malformedLengthEndsEventsStreamButKeepsMuxCarrierAlive() throws Exception {
     try (MuxWebSocketTestClient socket = connect(TOKEN, origin())) {
       socket.sendRawEventBytes(new byte[] {(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff});
@@ -336,7 +353,7 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
 
     @Bean
     Supplier<ApplicationEventSettings> applicationEventSettingsProvider() {
-      return () -> new ApplicationEventSettings(16, 1024 * 1024, 10_000, 20_000);
+      return () -> new ApplicationEventSettings(16, 4096, 10_000, 20_000);
     }
 
     @Bean

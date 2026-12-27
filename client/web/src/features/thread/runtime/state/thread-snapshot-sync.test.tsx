@@ -6,13 +6,15 @@ import { AccountContext } from '@/features/account/account-context'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { agentService } from '@/shared/api/agent-service'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApplicationEventProvider } from '@/platform/app-events'
+import { ApplicationEventProvider, useApplicationEvents } from '@/platform/app-events'
+import type { ApplicationEventManager } from '@/platform/app-events/manager'
 import { decodeServerMessage } from '@/platform/app-events/protocol'
 import type { HarnessActiveAssistantOutputDTO, HarnessThreadSnapshotDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useThreadSnapshotSync } from './thread-snapshot-sync'
+import { requestThreadSnapshotRefresh } from './thread-snapshot-cache'
 
 const THREAD = '11111111-2222-4333-8444-555555555555'
 const SESSION = '22222222-2222-4333-8444-555555555555'
@@ -467,6 +469,42 @@ describe('useThreadSnapshotSync', () => {
     await act(async () => socket.emitServer(changed))
     expect(get).toHaveBeenCalledTimes(2)
     expect(socket.sentMessages().at(-1)).toMatchObject({ type: 'subscribe', afterEntryId: ENTRY })
+  })
+
+  it('does not dedup an explicit wire refresh ref against a settled overflow hint', async () => {
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot())
+    const restored = snapshot('2')
+    const get = vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(restored)
+    let manager!: ApplicationEventManager
+    renderHook(() => {
+      manager = useApplicationEvents()
+      return useThreadSnapshotSync(THREAD, true)
+    }, { wrapper })
+    const socket = sockets.openLatest()
+    const ref = {
+      type: 'snapshot-ref' as const,
+      resource: { kind: 'thread' as const, id: THREAD },
+      version: '2',
+      fingerprint: 'a'.repeat(64),
+    }
+    await act(async () => socket.emitServer(ref))
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(socket.sentMessages().at(-1)).toMatchObject({ type: 'subscribe' }))
+
+    // Duplicate hints from the same server subscription remain deduplicated.
+    await act(async () => socket.emitServer(ref))
+    expect(get).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      void requestThreadSnapshotRefresh(queryClient, manager, THREAD)
+    })
+    await act(async () => socket.emitServer(ref))
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(socket.sentMessages().at(-1)).toMatchObject({ type: 'subscribe' }))
+
+    // Only the refresh ref bypassed dedup; later duplicates are still suppressed.
+    await act(async () => socket.emitServer(ref))
+    expect(get).toHaveBeenCalledTimes(2)
   })
 
   it('reads each uncovered overflow frontier and resumes chained live snapshots', async () => {

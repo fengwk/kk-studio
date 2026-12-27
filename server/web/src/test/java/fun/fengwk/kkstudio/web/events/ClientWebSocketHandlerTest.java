@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -489,9 +490,7 @@ class ClientWebSocketHandlerTest {
             invocation -> {
               draining.countDown();
               assertTrue(resume.await(5, TimeUnit.SECONDS));
-              return recorder.enqueue(first, invocation.getArgument(1))
-                  ? Result.ACCEPTED
-                  : Result.BACKPRESSURE;
+              return recorder.enqueue(first, invocation.getArgument(1));
             })
         .when(sender)
         .enqueueEvent(
@@ -1548,6 +1547,42 @@ class ClientWebSocketHandlerTest {
     assertEquals(8, recorder.sent.size());
   }
 
+  @Test
+  void nonSnapshotFrameTooLargeFallsBackToResourceResyncWithoutClosingStream() throws Exception {
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> environment =
+        new AtomicReference<>();
+    when(environmentChangeSource.subscribe(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              environment.set(invocation.getArgument(1));
+              return (Runnable) () -> {};
+            });
+    connection = openEvents();
+    handleMessage(textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
+    recorder.complete(0);
+    recorder.complete(1);
+    doReturn(Result.TOO_LARGE).when(sender).enqueueEvent(any(), nullable(BooleanSupplier.class));
+
+    environment.get().accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
+
+    assertNull(recorder.terminalFrame);
+    assertFalse(connection.isClosed());
+    assertEquals(
+        "resync",
+        JsonMapper.builder().build().readTree(recorder.sent.getLast()).path("type").asText());
+  }
+
+  @Test
+  void closedSenderDropsControlFrameWithoutBackpressureFailure() {
+    connection = openEvents();
+    doReturn(Result.CLOSED).when(sender).enqueue(any(String.class));
+
+    connection.heartbeat(nowNanos.get() + TimeUnit.SECONDS.toNanos(21));
+
+    assertNull(recorder.terminalFrame);
+    assertFalse(connection.isClosed());
+  }
+
   /**
    * Oversized execution-tree baselines keep the existing HTTP snapshot-ref fallback; later hints
    * continue as deltas rather than resetting the socket.
@@ -1695,7 +1730,7 @@ class ClientWebSocketHandlerTest {
                 ackRelease.await();
                 recorder.sent.add(frame);
               }
-              return true;
+              return Result.ACCEPTED;
             })
         .when(sender)
         .enqueue(any(String.class), nullable(BooleanSupplier.class));
@@ -2105,39 +2140,42 @@ class ClientWebSocketHandlerTest {
                 if (!accepting) {
                   return Result.CLOSED;
                 }
-                var payload = EventFrameBuffer.encode(maxBytes, invocation.getArgument(0));
+                var payload =
+                    EventFrameBuffer.encode(
+                        Math.min(maxBytes, EventStreamSender.BROWSER_MAX_FRAME_BYTES),
+                        invocation.getArgument(0));
                 if (payload.isEmpty()) {
                   return Result.TOO_LARGE;
                 }
                 return enqueue(
-                        new String(payload.get(), StandardCharsets.UTF_8),
-                        invocation.getArgument(1))
-                    ? Result.ACCEPTED
-                    : Result.BACKPRESSURE;
+                    new String(payload.get(), StandardCharsets.UTF_8), invocation.getArgument(1));
               })
           .when(sender)
           .enqueueEvent(any(), nullable(BooleanSupplier.class));
     }
 
-    private boolean enqueue(String frame, BooleanSupplier guard) {
+    private Result enqueue(String frame, BooleanSupplier guard) {
       int bytes = frame.getBytes(StandardCharsets.UTF_8).length;
-      if (!accepting || bytes > maxBytes) {
-        return false;
+      if (!accepting) {
+        return Result.CLOSED;
+      }
+      if (bytes > maxBytes) {
+        return Result.TOO_LARGE;
       }
       if (frame.contains("\"type\":\"connected\"")) {
         connectedFrame = frame;
-        return true;
+        return Result.ACCEPTED;
       }
       int frameCount = pending.size() + (current == null ? 0 : 1) + (active == null ? 0 : 1);
       if (frameCount >= capacity || bytes > maxBytes - queuedBytes) {
-        return false;
+        return Result.BACKPRESSURE;
       }
       pending.addLast(new Pending(frame, guard, bytes));
       queuedBytes += bytes;
       if (!deferAdmissions) {
         dispatch();
       }
-      return true;
+      return Result.ACCEPTED;
     }
 
     private void dispatch() {

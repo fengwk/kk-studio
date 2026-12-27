@@ -201,14 +201,15 @@ final class ClientEventSubscriptions {
           treeCursor == null
               ? codec.subscribed(resource, 0L)
               : codec.subscribed(resource, treeCursor);
-      if (!sender.enqueue(ack, admission(subscription, null))) {
-        connection.failBackpressure();
-      } else {
+      var ackResult = sender.enqueue(ack, admission(subscription, null));
+      if (ackResult == EventStreamSender.Result.ACCEPTED) {
         if (initialSignal != null) {
           enqueueSignal(subscription, initialSignal);
         }
         // Keep the buffered batch ahead of live deliveries through deliverSignal.
         subscription.handle.activate();
+      } else if (ackResult != EventStreamSender.Result.CLOSED) {
+        connection.failBackpressure();
       }
     } finally {
       connection.unlockClose();
@@ -447,8 +448,9 @@ final class ClientEventSubscriptions {
   }
 
   private void enqueueResourceError(String code, String message, ResourceKey resource) {
-    if (!sender.enqueue(codec.error(code, message, resource))) {
-      connection.failBackpressure();
+    switch (sender.enqueue(codec.error(code, message, resource))) {
+      case ACCEPTED, CLOSED -> {}
+      case BACKPRESSURE, TOO_LARGE -> connection.failBackpressure();
     }
   }
 
@@ -456,7 +458,8 @@ final class ClientEventSubscriptions {
    * 资源信号编码为帧后入队。
    *
    * <p>完整快照本身超出单帧 UTF-8 预算时只对该资源改发 {@code snapshot-ref}（Thread 带真实 DTO
-   * version，执行树不带），订阅与事件流保持。Thread 同投影不重复提示；后续可发送快照照常投递。队列容量或字节预算耗尽时以 BACKPRESSURE 重置流。
+   * version，执行树不带），订阅与事件流保持；非快照事件超预算时改发该资源 resync。Thread 同投影不重复提示；后续可发送快照照常投递。队列容量或字节预算耗尽时以
+   * BACKPRESSURE 重置流。
    *
    * @return 该资源是否已接受本次投递（正常帧或 {@code snapshot-ref}，含同投影去重）；真实失败或已关闭时为 {@code false}，Thread
    *     发布器据此决定是否推进订阅游标
@@ -481,27 +484,35 @@ final class ClientEventSubscriptions {
               : "authoritative chat-space tree snapshot failed";
       frame = codec.error(EventFrameCodec.TREE_SNAPSHOT_FAILED, message, resource);
     } else {
-      var result = sender.enqueueEvent(codec.event(resource, signal), guard);
-      if (result == EventStreamSender.Result.CLOSED) {
-        return false;
-      }
-      if (result == EventStreamSender.Result.TOO_LARGE && isOversizedSnapshotFrame(signal)) {
-        return enqueueSnapshotRef(subscription, signal, guard);
-      }
-      if (result != EventStreamSender.Result.ACCEPTED) {
+      return switch (sender.enqueueEvent(codec.event(resource, signal), guard)) {
+        case ACCEPTED -> {
+          if (signal instanceof Signal.ThreadSnapshot) {
+            subscription.overflowFingerprint = null;
+          }
+          yield true;
+        }
+        case CLOSED -> false;
+        case BACKPRESSURE -> {
+          connection.failBackpressure();
+          yield false;
+        }
+        case TOO_LARGE -> isOversizedSnapshotFrame(signal)
+            ? enqueueSnapshotRef(subscription, signal, guard)
+            : enqueueFrame(codec.resync(resource), guard);
+      };
+    }
+    return enqueueFrame(frame, guard);
+  }
+
+  private boolean enqueueFrame(String frame, BooleanSupplier guard) {
+    return switch (sender.enqueue(frame, guard)) {
+      case ACCEPTED -> true;
+      case CLOSED -> false;
+      case BACKPRESSURE, TOO_LARGE -> {
         connection.failBackpressure();
-        return false;
+        yield false;
       }
-      if (signal instanceof Signal.ThreadSnapshot) {
-        subscription.overflowFingerprint = null;
-      }
-      return true;
-    }
-    if (!sender.enqueue(frame, guard)) {
-      connection.failBackpressure();
-      return false;
-    }
-    return true;
+    };
   }
 
   /** Large projections fall back to the resource's authoritative HTTP snapshot. */
@@ -525,9 +536,15 @@ final class ClientEventSubscriptions {
         return true;
       }
     }
-    if (!sender.enqueue(codec.snapshotRef(subscription.resource, version, fingerprint), guard)) {
-      connection.failBackpressure();
-      return false;
+    switch (sender.enqueue(codec.snapshotRef(subscription.resource, version, fingerprint), guard)) {
+      case CLOSED -> {
+        return false;
+      }
+      case BACKPRESSURE, TOO_LARGE -> {
+        connection.failBackpressure();
+        return false;
+      }
+      case ACCEPTED -> {}
     }
     subscription.overflowFingerprint = fingerprint;
     return true;

@@ -9,7 +9,7 @@ package fun.fengwk.kkstudio.web.events;
  * heartbeatIntervalMillis 对应 {@code applicationEventHeartbeatIntervalMillis}。每条连接使用其建立时的配置快照。
  *
  * @param queueCapacity 每条 events 流的发送队列容量（>0）
- * @param maxBytes 每条消息及每流待发的 UTF-8 正文上限（>0）
+ * @param maxBytes 单帧预算（另受浏览器 16 MiB 硬上限约束）及每流待发 UTF-8 正文总预算（>0）
  * @param sendTimeoutMillis 事件消息写入或 WebSocket 承载写入的超时（>0）
  * @param heartbeatIntervalMillis server 端 heartbeat 间隔（>0）
  */

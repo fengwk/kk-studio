@@ -9,7 +9,7 @@
   - `build` 缺失、重复或与发行版本不符：以 **`4000 STUDIO_VERSION_CHANGED`** 关闭；
   - 鉴权失效：以 **`4001 NOT_AUTHENTICATED`** 关闭整条 WebSocket 连接，并立即释放全部订阅与 IDE 使用证明。
 - **允许的多路复用流**：仅接受 `events` 与 `relay`，其他流以 `UNSUPPORTED_STREAM_TYPE` 重置。`events` 带开流参数时以 `PROTOCOL_ERROR` 重置。成功后首帧为 `connected(eventNodeId, connectionId, heartbeatIntervalMillis)`。
-- **消息编码**：`events` 每帧先写 4 字节无符号大端正文长度，再写 UTF-8 JSON。客户端发来的正文长度须在 1 到 `applicationEventMaxBytes` 之间。长度非法、正文截断、编码错误、未知帧类型或资源种类、字段不符时尝试发送 `INVALID_FRAME` 并结束事件流，不要求关闭底层连接。
+- **消息编码**：`events` 每帧先写 4 字节无符号大端正文长度，再写 UTF-8 JSON。客户端发来的正文长度须在 1 字节到 **2,097,148 字节**（`2 MiB - 4`，即含 4 字节前缀不超过 2 MiB）之间（固定入站上限，不随出站预算缩小）。长度非法、正文截断、编码错误、未知帧类型或资源种类、字段不符时尝试发送 `INVALID_FRAME` 并结束事件流，不要求关闭底层连接。
 - **浏览器端限额**：接收单帧正文最大 **16 MiB**。待发消息连同长度前缀最多 **2 MiB**、**512** 条，包含正在写入的一条。`ide-use` 等待确认最长 **15 秒**，超时后由调用方按未确认处理。
 
 ## 订阅集、增量合并与刷新动作
@@ -23,12 +23,13 @@
 - **执行树**：游标为当前用户可见节点列表规范 JSON 的 SHA-256 小写十六进制串，增量以 `fromCursor` 标明起点，携带 `nodes` 和 `removedThreadIds`。
 - **`refresh` 动作**：支持对已订阅的 `thread`、`thread-tree` 主动索取最新完整快照；其它资源回 `INVALID_REFRESH_RESOURCE`，未订阅资源回 `RESOURCE_NOT_SUBSCRIBED`。执行树显式刷新入队被拒时回资源错误 `TREE_SNAPSHOT_FAILED`，普通变更入队被拒则发 `resync`。
 - **资源级错误**：`RESOURCE_NOT_FOUND`（指定资源不存在或失权）、`INVALID_REFRESH_RESOURCE`、`RESOURCE_NOT_SUBSCRIBED`、`THREAD_SNAPSHOT_FAILED` 与 `TREE_SNAPSHOT_FAILED` 只影响对应资源，保留事件流。
+- **交互的环境失效提示**：环境变更在出站查权线程上解析关联执行根；去重后的根数达到当前队列容量上限、根查询失败或解析任务被调度器拒绝时，只发一个 `interactions` 的 `resync`，不按根逐个发送 `changed`。
 
 ## 背压、租约与授权契约
 
 | 项目 | 精确契约 |
 | --- | --- |
-| **事件流限额** | WebSocket 建连时固定设置，各事件流独立排队。`applicationEventQueueCapacity` 默认 512 条，也限制单订阅与建立期缓冲；`applicationEventMaxBytes` 默认 2 MiB，同时限制单帧正文与待发正文总字节数。发送队列满、字节超限或写入超过 `applicationEventSendTimeoutMillis`（默认 10,000 ms）时以 `BACKPRESSURE` 结束事件流。`applicationEventHeartbeatIntervalMillis` 默认 20,000 ms |
+| **事件流限额** | WebSocket 建连时固定设置，各事件流独立排队。`applicationEventQueueCapacity` 默认 512 条，也限制单订阅与建立期缓冲；`applicationEventMaxBytes` 默认 2 MiB，限制单帧正文（硬上限 **16 MiB**，与浏览器入站解码上限一致）与待发正文总字节数。非快照事件帧超单帧预算时改发该资源 `resync`；发送队列满、待发字节超限或写入超过 `applicationEventSendTimeoutMillis`（默认 10,000 ms）时以 `BACKPRESSURE` 结束事件流。`applicationEventHeartbeatIntervalMillis` 默认 20,000 ms |
 | **大快照降级** | `thread` 快照或 `thread-tree`、`chat-space-tree` 的快照或增量超过单帧预算时发 `snapshot-ref`，客户端通过 HTTP 回读。`thread` 的 `snapshot-ref` 帧必带顶层 `version`（取快照 `thread.version` 的规范十进制字符串），和 `fingerprint`（快照投影 JSON 的 SHA-256，64 位小写十六进制）。同一订阅按指纹去重；正常快照、显式刷新或取消订阅清除去重记录。两种树均不带这两个字段 |
 | **权限复核失权** | 每隔 59 秒检查登录和订阅权限，`chat_space_access` 通知与监听重连另触发复核，不推迟周期检查，发送带 ID 资源帧前再校验登录与可见性，失权移除订阅并返回 **`RESOURCE_NOT_FOUND`** |
 | **跨节点实时租约** | 启用跨节点路由时，首个本地 `thread` 订阅在 `realtime_subscription` 登记租约，默认有效 45 秒、每 15 秒续租，由 `kk-studio.cluster` 配置 |

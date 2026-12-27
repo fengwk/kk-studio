@@ -202,7 +202,9 @@ class WebEventsVirtualThreadPinningTest {
         Thread.sleep(200);
         awaitUnrelatedVirtualThread();
         for (int i = 0; i < WAITERS; i++) {
-          assertTrue(senders.get(i).enqueue("event-" + i), "event was not queued");
+          assertTrue(
+              senders.get(i).enqueue("event-" + i) == EventStreamSender.Result.ACCEPTED,
+              "event was not queued");
         }
         for (int i = 0; i < WAITERS; i++) {
           DataInputStream input = new DataInputStream(incoming.get(i).input());

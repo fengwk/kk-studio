@@ -48,6 +48,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -513,6 +514,112 @@ class ApplicationEventHubTest {
             new Signal.Resync()),
         interactionSignals);
     assertEquals(List.of(new Signal.EnvironmentChanged(), new Signal.Resync()), environmentSignals);
+  }
+
+  @Test
+  void environmentRootBurstCollapsesToOneInteractionResync() {
+    List<UUID> roots = new ArrayList<>();
+    for (int i = 0; i < 100; i++) {
+      roots.add(UUID.randomUUID());
+    }
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentConsumer =
+        new AtomicReference<>();
+    when(environmentChangeSource.subscribe(any(), any()))
+        .thenAnswer(
+            inv -> {
+              environmentConsumer.set(inv.getArgument(1));
+              return (Runnable) () -> {};
+            });
+    hub.close();
+    hub =
+        new ApplicationEventHub(
+            harnessChanges,
+            realtimeSource,
+            realtimeSubscriptions,
+            environmentChangeSource,
+            new EnvironmentInteractionResolver(Runnable::run, id -> roots),
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            spaces,
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
+    List<Signal> signals = new ArrayList<>();
+    Subscription subscription =
+        hub.subscribe(new ResourceKey(ResourceKind.INTERACTIONS, null), signals::add, null);
+    subscription.activate();
+
+    environmentConsumer
+        .get()
+        .accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
+
+    assertEquals(List.of(new Signal.Resync()), signals);
+    subscription.close();
+  }
+
+  @Test
+  void environmentRootLookupRejectionEmitsResyncAndLateTaskAfterCloseIsDropped() {
+    List<Runnable> tasks = new ArrayList<>();
+    AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentConsumer =
+        new AtomicReference<>();
+    when(environmentChangeSource.subscribe(any(), any()))
+        .thenAnswer(
+            inv -> {
+              environmentConsumer.set(inv.getArgument(1));
+              return (Runnable) () -> {};
+            });
+    UUID root = UUID.randomUUID();
+    var delayedResolver = new EnvironmentInteractionResolver(tasks::add, id -> List.of(root));
+    var rejectingResolver =
+        new EnvironmentInteractionResolver(
+            command -> {
+              throw new RejectedExecutionException("full");
+            },
+            id -> List.of(root));
+
+    List<Signal> signals = new ArrayList<>();
+    hub.close();
+    hub =
+        new ApplicationEventHub(
+            harnessChanges,
+            realtimeSource,
+            realtimeSubscriptions,
+            environmentChangeSource,
+            delayedResolver,
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            spaces,
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
+    Subscription delayed =
+        hub.subscribe(new ResourceKey(ResourceKind.INTERACTIONS, null), signals::add, null);
+    delayed.activate();
+    environmentConsumer.get().accept(new NotificationInvalidationSource.Event.Changed(root));
+    assertEquals(1, tasks.size());
+    delayed.close();
+    tasks.removeFirst().run();
+    assertTrue(signals.isEmpty(), "queued lookup after subscription close must not fan out");
+
+    // Rejection is synchronous and produces one recoverable Resync on the active subscription.
+    hub.close();
+    var environment = new NotificationInvalidationHub();
+    hub =
+        new ApplicationEventHub(
+            harnessChanges,
+            realtimeSource,
+            realtimeSubscriptions,
+            environment,
+            rejectingResolver,
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            spaces,
+            threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
+    Subscription rejected =
+        hub.subscribe(new ResourceKey(ResourceKind.INTERACTIONS, null), signals::add, null);
+    rejected.activate();
+    environment.onNotification(root.toString());
+    assertEquals(List.of(new Signal.Resync()), signals);
+    rejected.close();
   }
 
   @Test

@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -26,6 +24,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -67,6 +66,32 @@ class EventStreamSenderTest {
   }
 
   @Test
+  void browserInboundCeilingBoundsFrameEvenWhenServerBudgetIsLarger() {
+    var sender =
+        new EventStreamSender(
+            mock(MuxStream.class),
+            new ApplicationEventSettings(4, 32L * 1024 * 1024, 1000, 1000),
+            null,
+            null);
+    byte[] chunk = new byte[1024 * 1024];
+    assertEquals(
+        Result.TOO_LARGE,
+        sender.enqueueEvent(
+            out -> {
+              try {
+                for (int i = 0; i < 16; i++) {
+                  out.write(chunk);
+                }
+                out.write(new byte[1]);
+              } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+              }
+            },
+            null));
+    sender.finish();
+  }
+
+  @Test
   @Timeout(10)
   void nonReadingPeerLeavesMessageInFlightUntilDeadlineResetsOnlyThatStream() throws Exception {
     // Drive the send deadline explicitly while the peer withholds its per-stream credits.
@@ -90,11 +115,11 @@ class EventStreamSenderTest {
       incoming.awaitAcknowledgment();
       var settings = new ApplicationEventSettings(1, 1024 * 1024, 10_000, 30_000);
       var sender = new EventStreamSender(outgoing, settings, scheduler, Thread.currentThread());
-      assertTrue(sender.enqueue("x".repeat(512 * 1024))); // Twice the initial Mux stream window.
+      assertEquals(Result.ACCEPTED, sender.enqueue("x".repeat(512 * 1024))); // Twice the window.
       sender.start();
       Runnable expire = deadline.poll(5, TimeUnit.SECONDS);
       assertNotNull(expire);
-      assertFalse(sender.enqueue("second"), "the blocked write occupies the only queue slot");
+      assertEquals(Result.BACKPRESSURE, sender.enqueue("second"));
       expire.run();
 
       var next = server.open("events", 1, new byte[0]);
@@ -132,7 +157,7 @@ class EventStreamSenderTest {
               scheduler,
               Thread.currentThread());
       byte[] payload = "event".getBytes(StandardCharsets.UTF_8);
-      assertTrue(sender.enqueue("event"));
+      assertEquals(Result.ACCEPTED, sender.enqueue("event"));
       sender.start();
 
       DataInputStream input = new DataInputStream(incoming.input());
@@ -149,9 +174,9 @@ class EventStreamSenderTest {
     // Two UTF-8 messages fit exactly, but a further byte does not even with free message slots.
     var settings = new ApplicationEventSettings(4, 6, 10_000, 30_000);
     var sender = new EventStreamSender(null, settings, null, null);
-    assertTrue(sender.enqueue("中"));
-    assertTrue(sender.enqueue("文"));
-    assertFalse(sender.enqueue("!"));
+    assertEquals(Result.ACCEPTED, sender.enqueue("中"));
+    assertEquals(Result.ACCEPTED, sender.enqueue("文"));
+    assertEquals(Result.BACKPRESSURE, sender.enqueue("!"));
   }
 
   private static MuxTransport carrier(Socket socket) throws IOException {

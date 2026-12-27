@@ -23,6 +23,11 @@ export function markThreadSnapshotUnavailable(queryClient: QueryClient, threadId
 }
 
 const liveEpochs = new WeakMap<QueryClient, Map<string, number>>()
+const wireRefreshEpochs = new WeakMap<QueryClient, Map<string, number>>()
+
+export function getThreadWireRefreshEpoch(queryClient: QueryClient, threadId: string): number {
+  return wireRefreshEpochs.get(queryClient)?.get(threadId) ?? 0
+}
 
 export function getThreadSnapshotEpoch(queryClient: QueryClient, threadId: string): number {
   return liveEpochs.get(queryClient)?.get(threadId) ?? 0
@@ -37,7 +42,14 @@ export function requestThreadSnapshotRefresh(
   if (query != null && isThreadSnapshotUnavailable(query)) {
     return Promise.resolve()
   }
-  manager.requestThreadRefresh({ kind: 'thread', id: threadId })
+  if (manager.requestThreadRefresh({ kind: 'thread', id: threadId })) {
+    let epochs = wireRefreshEpochs.get(queryClient)
+    if (epochs == null) {
+      epochs = new Map()
+      wireRefreshEpochs.set(queryClient, epochs)
+    }
+    epochs.set(threadId, (epochs.get(threadId) ?? 0) + 1)
+  }
   return queryClient.invalidateQueries({
     queryKey: queryKeys.threads.snapshot(threadId),
     exact: true,

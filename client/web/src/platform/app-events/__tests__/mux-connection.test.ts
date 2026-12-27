@@ -184,9 +184,11 @@ describe('ApplicationEventConnection over browser Mux', () => {
         for (let i = 0; i < 512; i++) expect(channel.send(message)).toBe(true)
       } else {
         const frameLength = (text: string) => new TextEncoder().encode(JSON.stringify({ ...message, afterEntryId: text })).byteLength + 4
-        const text = '中'.repeat(Math.floor((2 * 1024 * 1024 - frameLength('')) / 3))
-        expect(frameLength(text)).toBeLessThanOrEqual(2 * 1024 * 1024)
-        expect(frameLength(`${text}x`)).toBeGreaterThan(2 * 1024 * 1024)
+        const fillBytes = 2 * 1024 * 1024 - frameLength('')
+        const chinese = '中'.repeat(Math.floor(fillBytes / 3))
+        const text = chinese + 'x'.repeat(fillBytes - new TextEncoder().encode(chinese).byteLength)
+        expect(frameLength(text)).toBe(2 * 1024 * 1024)
+        expect(frameLength(`${text}x`)).toBe(2 * 1024 * 1024 + 1)
         expect(channel.send({ ...message, afterEntryId: text })).toBe(true)
       }
       expect(channel.send(message)).toBe(false)

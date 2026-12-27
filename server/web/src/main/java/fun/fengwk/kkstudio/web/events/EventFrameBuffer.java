@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.web.events;
 
-import tools.jackson.core.JacksonException;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -22,8 +20,8 @@ final class EventFrameBuffer extends OutputStream {
     try {
       writer.accept(buffer);
       return Optional.of(buffer.bytes.toByteArray());
-    } catch (JacksonException ex) {
-      for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
+    } catch (RuntimeException ex) {
+      for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
         if (cause instanceof FrameTooLarge) {
           return Optional.empty();
         }

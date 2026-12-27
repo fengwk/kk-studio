@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.web.StrictJacksonConfiguration;
@@ -28,9 +29,11 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -75,6 +78,29 @@ class EventFrameCodecTest {
     JsonMapper.Builder builder = JsonMapper.builder();
     new StrictJacksonConfiguration().httpJsonCustomizer().customize(builder);
     return new EventFrameCodec(new RealtimeEventJsonCodec(), builder.build());
+  }
+
+  @Test
+  void threadSnapshotFingerprintHashesExactWireDataDeterministically() throws Exception {
+    var mapperBuilder = JsonMapper.builder();
+    new StrictJacksonConfiguration().httpJsonCustomizer().customize(mapperBuilder);
+    var mapper = mapperBuilder.build();
+    var snapshot = new HarnessThreadSnapshotDTO();
+    var thread = new HarnessThreadDTO();
+    thread.setVersion(7L);
+    snapshot.setThread(thread);
+    snapshot.setToolInvocations(List.of());
+    var signal = new Signal.ThreadSnapshot(snapshot);
+
+    String encoded = event(THREAD_KEY, signal);
+    String expected =
+        HexFormat.of()
+            .formatHex(
+                MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(snapshot)));
+
+    assertEquals(expected, CODEC.fingerprint(signal));
+    assertEquals(expected, CODEC.fingerprint(new Signal.ThreadSnapshot(snapshot)));
+    assertEquals(mapper.valueToTree(snapshot), mapper.readTree(encoded).path("data"));
   }
 
   @Test
