@@ -46,6 +46,7 @@ export function useThreadDraftRecord({
   const draftRef = useRef<ComposerPart[]>(draft)
   // 每次用户编辑自增：回执合并完成时据此判断编辑区是否已被更新的输入取代。
   const draftRevisionRef = useRef(0)
+  const submissionRef = useRef<{ key: string; revision: number } | null>(null)
   // 挂载时的初始草稿（面板当前一律传空）；重绑时用它清空，避免上一 Thread 的草稿泄漏。
   const initialPartsRef = useRef(initialParts)
   // 合并失败、尚未恢复的回执；仅由可见的手动重试再次投递，不做自动无限重试。
@@ -69,6 +70,7 @@ export function useThreadDraftRecord({
       draftRef.current = initialPartsRef.current
       setDraftState(initialPartsRef.current)
       draftRevisionRef.current = 0
+      submissionRef.current = null
       failedReceiptsRef.current = []
       appliedReceiptKeysRef.current = new Set()
       observedStopRequestIdsRef.current = []
@@ -86,8 +88,9 @@ export function useThreadDraftRecord({
           return
         }
         // 记录是权威：编辑区为空才采纳内容；用户先编辑过就保留用户输入。
-        const adoptParts = !hasMessageContent(draftRef.current)
+        const adoptParts = draftRevisionRef.current === 0 && !hasMessageContent(draftRef.current)
         if (adoptParts) {
+          submissionRef.current = record.submissionKey ? { key: record.submissionKey, revision: 0 } : null
           draftRef.current = record.parts
           setDraftState(record.parts)
         }
@@ -124,11 +127,12 @@ export function useThreadDraftRecord({
     return partsWriteRef.current.dirty
   }
 
-  function persistParts(parts: ComposerPart[]): void {
-    const capturedUserId = userId
+  function persistParts(parts: ComposerPart[], submissionKey?: string): void {
     persistDraftField({
       field: partsWriteRef.current,
-      save: () => saveThreadDraftParts(capturedUserId, threadId, parts, observedStopRequestIdsRef.current),
+      save: () => submissionKey
+        ? saveThreadDraftParts(userId, threadId, parts, observedStopRequestIdsRef.current, submissionKey)
+        : saveThreadDraftParts(userId, threadId, parts, observedStopRequestIdsRef.current),
       originThreadId: threadId,
       originEpoch: bindingEpochRef.current,
       isStillBound,
@@ -150,10 +154,24 @@ export function useThreadDraftRecord({
   }
 
   /** 消息已冻结进未决请求：清空 composer 并落盘，不计作用户编辑。 */
-  function clearSubmittedParts(): void {
-    persistParts([])
+  function clearSubmittedParts(key: string): void {
+    submissionRef.current = { key, revision: ++draftRevisionRef.current }
+    persistParts([], key)
     draftRef.current = []
     setDraftState([])
+  }
+
+  function ownsSubmission(key: string): boolean {
+    return submissionRef.current?.key === key && submissionRef.current.revision === draftRevisionRef.current
+  }
+
+  function acceptSubmission(key: string): void {
+    if (ownsSubmission(key)) {
+      submissionRef.current = null
+      draftRevisionRef.current += 1
+      draftRef.current = []
+      setDraftState([])
+    }
   }
 
   /**
@@ -166,9 +184,9 @@ export function useThreadDraftRecord({
     pending: BoundPendingMessage,
   ): Promise<void> {
     try {
-      const restored = await restoreThreadDraftParts(originUserId, originThreadId, pending.localDraft)
+      const restored = await restoreThreadDraftParts(originUserId, originThreadId, pending.localDraft, pending.idempotencyKey)
       // await 之后重新校验身份：原 Thread 的失败消息绝不回填进新 Thread 的编辑区。
-      if (restored && isStillBound(originThreadId, originEpoch) && !hasMessageContent(draftRef.current)) {
+      if (restored && isStillBound(originThreadId, originEpoch) && ownsSubmission(pending.idempotencyKey) && !hasMessageContent(draftRef.current)) {
         draftRef.current = pending.localDraft
         setDraftState(pending.localDraft)
       }
@@ -182,6 +200,9 @@ export function useThreadDraftRecord({
 
   /** 用权威记录对齐编辑区；attachment 不落盘，因此保留当前页面仍持有的附件。 */
   function applyRecordToEditor(record: ThreadDraftRecord): void {
+    if (!record.submissionKey) {
+      submissionRef.current = null
+    }
     const attachments = draftRef.current.filter((part) => part.type === 'attachment')
     const parts = attachments.length === 0 ? record.parts : [...record.parts, ...attachments]
     if (partsKey(parts) !== partsKey(draftRef.current)) {
@@ -305,6 +326,8 @@ export function useThreadDraftRecord({
     draftRestoreError,
     setDraft,
     clearSubmittedParts,
+    acceptSubmission,
+    ownsSubmission,
     restorePendingDraft,
     applyStopReceipts,
     retryDraftRestore,

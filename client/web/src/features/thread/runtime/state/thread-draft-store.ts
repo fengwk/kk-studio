@@ -24,6 +24,8 @@ export interface ThreadDraftRecord {
   threadId: string
   /** composer 可编辑 parts（text + durable resource）。 */
   parts: ComposerPart[]
+  /** 提交清空及其失败恢复共用的所有权；任何编辑（包括同文、清空）都会撤销。 */
+  submissionKey?: string
   /** 已合并的 Stop 回执身份，按合并顺序。 */
   appliedStopRequestIds: string[]
 }
@@ -100,6 +102,7 @@ export async function loadThreadDraft(userId: string, threadId: string): Promise
   if (factory == null) {
     throw new Error('IndexedDB is not available')
   }
+  await writeChains.get(factory)?.get(JSON.stringify([userId, threadId]))
   const db = await openDatabase(factory, userId)
   return new Promise<ThreadDraftRecord | null>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
@@ -123,8 +126,12 @@ export function saveThreadDraftParts(
   threadId: string,
   parts: ComposerPart[],
   observedStopRequestIds: readonly string[],
+  submissionKey?: string,
 ): Promise<DraftSaveOutcome> {
-  return saveObserved(userId, threadId, observedStopRequestIds, (current) => ({ ...current, parts }))
+  return saveObserved(userId, threadId, observedStopRequestIds, (current) => ({
+    threadId, parts, appliedStopRequestIds: current.appliedStopRequestIds,
+    ...(submissionKey && { submissionKey }),
+  }))
 }
 
 /**
@@ -157,26 +164,36 @@ function saveObserved(
 }
 
 /**
- * 确定失败后把未消费的消息草稿写回该 Thread 的编辑区。
- *
- * 判定与写入在同一事务、同一条串行链上：只有当记录没有其它内容（或已是同一草稿）时才写入，
- * 因此既不会被同 Thread 更晚的编辑覆盖，也不会覆盖别处更新的草稿。返回是否真的回填。
+ * 失败只回填本次提交清空的记录；接纳也只能消费仍属原请求的草稿。
  */
 export function restoreThreadDraftParts(
   userId: string,
   threadId: string,
   parts: ComposerPart[],
+  submissionKey: string,
 ): Promise<boolean> {
   return enqueueWrite(userId, threadId, async (database) => {
     let restored = false
     await updateRecord(database, threadId, (current) => {
-      if (hasMessageContent(current.parts) && partsKey(current.parts) !== partsKey(parts)) {
-        return current
+      if (current.submissionKey !== submissionKey) {
+        return null
+      }
+      if (hasMessageContent(current.parts)) {
+        restored = partsKey(current.parts) === partsKey(parts)
+        return null
       }
       restored = true
       return { ...current, parts }
     })
     return restored
+  })
+}
+
+export function consumeSubmittedDraft(userId: string, threadId: string, submissionKey: string): Promise<void> {
+  return enqueueWrite(userId, threadId, async (database) => {
+    await updateRecord(database, threadId, (current) => current.submissionKey === submissionKey
+      ? { threadId, parts: [], appliedStopRequestIds: current.appliedStopRequestIds }
+      : null)
   })
 }
 
@@ -246,6 +263,7 @@ function normalizeRecord(value: unknown, threadId: string): ThreadDraftRecord {
   const record = isRecord(value) ? value : {}
   return {
     threadId,
+    ...(typeof record.submissionKey === 'string' && { submissionKey: record.submissionKey }),
     parts: Array.isArray(record.parts) ? record.parts.filter(isPersistablePart) : [],
     appliedStopRequestIds: Array.isArray(record.appliedStopRequestIds)
       ? record.appliedStopRequestIds.filter((id): id is string => typeof id === 'string')

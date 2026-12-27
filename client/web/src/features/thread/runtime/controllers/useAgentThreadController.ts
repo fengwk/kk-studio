@@ -1,3 +1,4 @@
+import { consumeSubmittedDraft } from '@/features/thread/runtime/state/thread-draft-store'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/platform/app-events'
@@ -49,6 +50,9 @@ function errorMessage(error: unknown): string {
   }
   return translate('ai.runtime.action.requestFailed')
 }
+
+// 请求可能由已经卸载的面板发出；同页重挂的面板只结算仍匹配的 pending。
+const acceptanceListeners = new Set<(userId: string, threadId: string, key: string) => void>()
 
 export function useAgentThreadController(
   projection: ThreadProjection,
@@ -117,6 +121,8 @@ export function useAgentThreadController(
     draftRef,
     setDraft,
     clearSubmittedParts,
+    ownsSubmission,
+    acceptSubmission,
     restorePendingDraft,
     applyStopReceipts,
   } = draftRecord
@@ -136,6 +142,19 @@ export function useAgentThreadController(
     setActionError(null)
     setConflict(null)
   }, [threadId, userId, setPendingMessage])
+
+  useEffect(() => {
+    function accepted(owner: string, target: string, key: string) {
+      if (owner !== userId || target !== threadId || pendingMessageRef.current?.idempotencyKey !== key) {
+        return
+      }
+      acceptSubmission(key)
+      setConflict(null)
+      setPendingMessage(null)
+    }
+    acceptanceListeners.add(accepted)
+    return () => { acceptanceListeners.delete(accepted) }
+  }, [acceptSubmission, setPendingMessage, threadId, userId])
 
   const compactMutation = useMutation({
     mutationFn: ({
@@ -228,15 +247,17 @@ export function useAgentThreadController(
         currentPending.turnRequest,
         currentPending.idempotencyKey,
       )
-      clearBoundPendingMessage(originUserId, originThreadId, currentIdempotencyKey)
-      if (isCurrentBound()) {
-        const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
-        if (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey)) {
-          setConflict(null)
-          setPendingMessage(null)
+      try {
+        await consumeSubmittedDraft(originUserId, originThreadId, currentIdempotencyKey)
+      } catch {
+        if (isCurrentBound()) {
+          setActionError(t('ai.runtime.action.draftSaveFailed'))
         }
       }
-      // 成功后绝不再清空 draft，保留用户飞行期间输入的下一条草稿内容
+      clearBoundPendingMessage(originUserId, originThreadId, currentIdempotencyKey)
+      for (const accepted of acceptanceListeners) {
+        accepted(originUserId, originThreadId, currentIdempotencyKey)
+      }
       await requestThreadSnapshotRefresh(queryClient, applicationEvents, originThreadId)
       return
     } catch (error: unknown) {
@@ -303,7 +324,8 @@ export function useAgentThreadController(
       return Promise.resolve()
     }
     if (pendingMessageRef.current?.unknownOutcome) {
-      if (partsKey(trimmed) === partsKey(pendingMessageRef.current.localDraft)) {
+      if (ownsSubmission(pendingMessageRef.current.idempotencyKey)
+        || partsKey(localDraft) === partsKey(pendingMessageRef.current.localDraft)) {
         return retryPendingMessage()
       }
       setActionError(t('ai.runtime.action.operationPending'))
@@ -327,7 +349,7 @@ export function useAgentThreadController(
       return Promise.resolve()
     }
     setPendingMessage(boundPending)
-    clearSubmittedParts()
+    clearSubmittedParts(boundPending.idempotencyKey)
 
     return executePendingMessage(boundPending)
   }

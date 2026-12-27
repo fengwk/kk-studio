@@ -627,6 +627,17 @@ describe('useAgentThreadController', () => {
       { type: 'TEXT', text: 'hello' },
       { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
     ])
+    vi.mocked(harnessService.sendThreadTurn)
+      .mockRejectedValueOnce(new Error('still unknown'))
+      .mockResolvedValueOnce(acceptedResponse(currentThread))
+    const recovered = result.current.draft
+    await act(() => result.current.retryPendingMessage())
+    expect(result.current.draft).toEqual(recovered)
+    expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual([textPart])
+    await act(() => result.current.submitMessage([textPart, resolvedPart], recovered))
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[2]?.[1]).toBe(turnRequest)
+    expect(result.current.draft).toEqual([])
+    expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual([])
   })
 
   it('reuses the same batch object when a retry carries identical content and draft', async () => {
@@ -680,6 +691,7 @@ describe('useAgentThreadController', () => {
         draft = base
         throw new Error('unknown outcome')
       })
+      .mockResolvedValue(acceptedResponse(currentThread))
 
     const { result } = renderHook(
       () =>
@@ -712,6 +724,48 @@ describe('useAgentThreadController', () => {
     expect(secondRequest).toBe(firstRequest)
     expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[2])
       .toBe(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[2])
+    expect(result.current.draft).toEqual([])
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual([])
+    await act(() => result.current.submitMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['untouched', 'before remount', 'during retry', 'remount during retry'])('consumes only the recovered revision after remount: %s', async (edit) => {
+    const thread = threadFixture()
+    const base = branchDraftFromThread(thread)
+    const mount = () => renderHook(() => useTestController(THREAD_ID, [], buildBatchFor(thread, base, base)), { wrapper })
+    const gate = deferred<HarnessTurnReceiptDTO>()
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('unknown')).mockReturnValueOnce(gate.promise)
+    const first = mount()
+    await waitFor(() => expect(first.result.current.disabled).toBe(false))
+    const parts = [createTextPart('same')]
+    act(() => first.result.current.setDraft(parts))
+    await act(() => first.result.current.submitMessage())
+    if (edit === 'before remount') {
+      act(() => first.result.current.setDraft(parts))
+    }
+    first.unmount()
+    const second = mount()
+    await waitFor(() => expect(second.result.current.draft).toEqual(parts))
+    let retry!: Promise<void>
+    act(() => { retry = second.result.current.retryPendingMessage() })
+    if (edit === 'remount during retry') {
+      second.unmount()
+    }
+    const { result } = edit === 'remount during retry' ? mount() : second
+    await waitFor(() => expect(result.current.draft).toEqual(parts))
+    if (edit === 'during retry') {
+      act(() => result.current.setDraft(parts))
+    }
+    await act(async () => {
+      gate.resolve(acceptedResponse(thread))
+      await retry
+    })
+    const expected = edit === 'untouched' || edit === 'remount during retry' ? [] : parts
+    expect(result.current.draft).toEqual(expected)
+    expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual(expected)
+    expect(result.current.pendingMessage).toBeNull()
   })
 
   it('mints a new batch when the draft diverges from the failed replay', async () => {

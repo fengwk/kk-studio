@@ -107,12 +107,12 @@ export function useComposerSubmissionSettle({
     }
     // 提交后的清空或编辑：条目隐藏等待结果；恢复前绝不 DELETE
     // （submittedDraftRef 保留本地草稿快照，供失败恢复比对）。
-    if (!settleTransitionRef.current) {
+    // 重试期间编辑文本时，仍在草稿中的附件必须保持可用。
+    const removed = uploadsRef.current.filter((upload) => uploadOccurrence(upload, parts) === 0)
+    const ids = submittedUploadIds(submitted, removed)
+    if (ids.size > 0) {
       settleTransitionRef.current = true
-      markDetachedRef.current(
-        submittedUploadIds(submitted, uploadsRef.current),
-        true,
-      )
+      markDetachedRef.current(ids, true)
     }
   }, [parts])
 
@@ -123,11 +123,12 @@ export function useComposerSubmissionSettle({
     }
     submittingRef.current = false
     const submitted = submittedDraftRef.current
-    if (submitted != null && partsKey(partsRef.current) !== partsKey(submitted)) {
-      submittedDraftRef.current = null
-      settleTransitionRef.current = false
+    submittedDraftRef.current = null
+    settleTransitionRef.current = false
+    if (submitted != null) {
+      // 接纳与清空可能在同一帧，不能依赖 detached 已渲染。
       for (const upload of uploadsRef.current) {
-        if (upload.detached) {
+        if (uploadOccurrence(upload, submitted) > 0 && uploadOccurrence(upload, partsRef.current) === 0) {
           releaseUploadRef.current(upload.localId)
         }
       }

@@ -123,6 +123,22 @@ describe('useComposerSubmissionSettle', () => {
     expect(markDetached).toHaveBeenLastCalledWith(new Set(['local-1']), true)
   })
 
+  it('keeps retry attachments through edits and releases them when acceptance clears the editor', () => {
+    const { result, rerender, markDetached, releaseUpload } = renderSettle()
+    const draft = [createAttachmentPart('local-1', 'a.txt')]
+    const uploads = [upload('local-1')]
+    act(() => result.current.commit(draft))
+    rerender({ parts: draft, pending: true, uploads })
+    const edited = [...draft, createTextPart('edited')]
+    rerender({ parts: edited, pending: false, uploads })
+    expect(markDetached).not.toHaveBeenCalled()
+    expect(releaseUpload).not.toHaveBeenCalled()
+    act(() => result.current.commit(edited))
+    rerender({ parts: edited, pending: true, uploads })
+    rerender({ parts: [], pending: false, uploads })
+    expect(releaseUpload).toHaveBeenCalledExactlyOnceWith('local-1')
+  })
+
   it('releases leftover detached uploads when a new message is committed', () => {
     const { result, rerender, releaseUpload } = renderSettle()
     const firstDraft = [createAttachmentPart('local-1', 'a.txt')]

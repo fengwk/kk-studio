@@ -141,21 +141,23 @@ describe('thread draft store', () => {
     const failedParts = [createTextPart('failed message')]
     const untouchedThreadId = nextThreadId('untouched')
 
-    // 记录不存在即没有内容。
-    expect(await restoreThreadDraftParts(USER_A, untouchedThreadId, failedParts)).toBe(true)
+    // 提交清空后的空记录只接受原请求回填。
+    await saveThreadDraftParts(USER_A, untouchedThreadId, [], [], 'submit')
+    expect(await restoreThreadDraftParts(USER_A, untouchedThreadId, failedParts, 'other')).toBe(false)
+    expect(await restoreThreadDraftParts(USER_A, untouchedThreadId, failedParts, 'submit')).toBe(true)
     expect(draftText((await readRecord(untouchedThreadId)).parts)).toBe('failed message')
 
     // 只有空白文本的草稿同样没有可发送内容。
-    await saveThreadDraftParts(USER_A, threadId, [createTextPart('   ')], [])
-    expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('   ')], [], 'submit')
+    expect(await restoreThreadDraftParts(USER_A, threadId, failedParts, 'submit')).toBe(true)
     expect(draftText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 已存在不同的非空草稿：保留现有草稿，不覆盖。
-    expect(await restoreThreadDraftParts(USER_A, threadId, [createTextPart('draft kept')])).toBe(false)
+    expect(await restoreThreadDraftParts(USER_A, threadId, [createTextPart('draft kept')], 'submit')).toBe(false)
     expect(draftText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 同一草稿重复回填：幂等为 true，记录里只有一份。
-    expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
+    expect(await restoreThreadDraftParts(USER_A, threadId, failedParts, 'submit')).toBe(true)
     const record = await readRecord(threadId)
     expect(record.parts).toHaveLength(1)
     expect(draftText(record.parts)).toBe('failed message')
