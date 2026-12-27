@@ -130,6 +130,8 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 - 版本不一致的节点无法建立 `/ws/cluster`。多节点更换版本时，先停旧版本节点，再启动相同新版本的节点。
 - 涉及 Daemon 控制协议升级时，须在各目标主机同步手动升级匹配版本的 `kk-cli`。
+- **已有数据库升级到 1.0.2 必须重建空库**：`V1__schema.sql` 是唯一的[初始 Schema 基线](../server/schema.md)，1.0.2 原地修改了该基线（包括新增 `chat_space_schedule_creation`、调整 `chat_space_schedule` 列与任务/存储索引），没有增量迁移。从更早版本已初始化的数据库直接启动 1.0.2 不会升级表结构。升级前须先导出用户与系统 YAML，再按下方「恢复与重建」完成停写、备份和「仅重建空库」流程；重建只保留已导出的配置，旧库中的账号、会话历史和其他业务数据不会迁入新库。
+- **Flyway checksum 不一致时的实际行为**：`SPRING_FLYWAY_ENABLED=true`（默认）时，Spring 初始化调用 `flyway.migrate()`（默认 `validateOnMigrate=true`），先校验 `flyway_schema_history` 中已执行的 V1 摘要再执行迁移。checksum 不一致会抛出 `org.flywaydb.core.api.exception.FlywayValidateException`（消息含 `Validate failed: Migrations have failed validation` 与 `Migration checksum mismatch`），导致 Spring Bean 初始化失败、应用进程退出；校验失败发生在迁移 DDL 之前，不会改写旧表结构或历史记录。设置 `SPRING_FLYWAY_ENABLED=false` 只会跳过 Flyway 校验与迁移，旧库仍缺新表且保留旧列约束（如 `chat_space_schedule.request_hash` 的 `NOT NULL`），应用可能在旧结构上启动并在后续业务 SQL 执行时失败，不能用来绕过数据库重建。
 
 ### 恢复与重建
 

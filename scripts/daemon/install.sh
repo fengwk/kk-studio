@@ -376,6 +376,8 @@ cleanup() {
   local code=$? published=false
   trap - EXIT
   trap '' INT TERM
+  # EXIT traps still honor errexit; never let one cleanup failure skip lock/temp release or diagnostics.
+  set +e
   if [ "$code" -eq 0 ] && [ -n "$FAILURE_REASON" ]; then code=1; fi
   if [ "$PROGRAM_PUBLISH_ATTEMPTED" = true ] && [ ! -e "$WORK_DIR/lib" ] && [ -d "$INSTALLED_LIB" ]; then
     published=true
@@ -802,16 +804,16 @@ boot_id() {
 }
 write_txn() {
   local phase=$1 tmp="$TXN.tmp.$$"
-  printf '1|%s|%s|%s|%s|%s|%s|%s\n' "$phase" "$target" "$old" "$owner" "$boot" "$opid" "$started" >"$tmp"
-  chmod 0600 "$tmp"
-  mv -f "$tmp" "$TXN"
+  printf '1|%s|%s|%s|%s|%s|%s|%s\n' "$phase" "$target" "$old" "$owner" "$boot" "$opid" "$started" >"$tmp" || return 1
+  chmod 0600 "$tmp" || return 1
+  mv -f "$tmp" "$TXN" || return 1
   sync
 }
 write_result() {
   local online=$1 tmp="$RESULT.tmp.$$"
-  printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$target" "$old" "$opid" >"$tmp"
-  chmod 0600 "$tmp"
-  mv -f "$tmp" "$RESULT"
+  printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$target" "$old" "$opid" >"$tmp" || return 1
+  chmod 0600 "$tmp" || return 1
+  mv -f "$tmp" "$RESULT" || return 1
   sync
 }
 result_is_pending() {
@@ -998,14 +1000,14 @@ release_lock() {
   return "$code"
 }
 restore_state() {
-  local path name
+  local path name temporary
   for path in "$ROOT"/configuration-*.json; do
     [ -f "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     [[ $name =~ ^configuration-[0-9a-f]{64}\.json$ ]] || continue
-    rm -f "$path"
+    rm -f "$path" || return 1
   done
-  rm -f "$ROOT/runtime-invocations.json"
+  rm -f "$ROOT/runtime-invocations.json" || return 1
   if [ -d "$STATE_BACKUP" ]; then
     for path in "$STATE_BACKUP"/*; do
       [ -f "$path" ] && [ ! -L "$path" ] || continue
@@ -1015,9 +1017,9 @@ restore_state() {
         configuration-*.json) [[ $name =~ ^configuration-[0-9a-f]{64}\.json$ ]] || continue ;;
         *) continue ;;
       esac
-      local temporary="$ROOT/.$name.restore.$$"
-      cp -p "$path" "$temporary"
-      mv -f "$temporary" "$ROOT/$name"
+      temporary="$ROOT/.$name.restore.$$"
+      cp -p "$path" "$temporary" || return 1
+      mv -f "$temporary" "$ROOT/$name" || return 1
     done
   fi
 }
@@ -1033,7 +1035,7 @@ read_transaction() {
 }
 rollback() {
   local current_version=
-  write_txn rolling-back
+  write_txn rolling-back || return 1
   if [ -x "$LIB/kk-cli" ]; then
     current_version=$("$LIB/kk-cli" --version 2>/dev/null || true)
     current_version=${current_version#kk-cli }
@@ -1041,17 +1043,17 @@ rollback() {
   if [ "$current_version" != "$old" ]; then
     if [ -e "$LIB" ] || [ -L "$LIB" ]; then
       [ ! -e "$WORK/failed-lib" ] && [ ! -L "$WORK/failed-lib" ] || return 1
-      mv "$LIB" "$WORK/failed-lib"
+      mv "$LIB" "$WORK/failed-lib" || return 1
     fi
     if [ -e "$PREVIOUS" ] || [ -L "$PREVIOUS" ]; then
-      mv "$PREVIOUS" "$LIB"
+      mv "$PREVIOUS" "$LIB" || return 1
     else
       [ -x "$LIB/kk-cli" ] || return 1
     fi
   fi
   [ -x "$LIB/kk-cli" ] || return 1
-  restore_state
-  write_result pending
+  restore_state || return 1
+  write_result pending || return 1
   write_txn rolled-back
 }
 start_daemon() {

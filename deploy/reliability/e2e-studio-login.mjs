@@ -32,10 +32,10 @@ export function sessionCookie(headers, baseUrl) {
 export function isStudioSessionCookie(value, baseUrl) {
   const protocol = new URL(baseUrl).protocol
   if (protocol === 'https:') {
-    return /^__Host-studio_session=[A-Za-z0-9_-]+$/.test(value ?? '')
+    return /^__Host-studio_session=(?:automation\.)?[A-Za-z0-9_-]+$/.test(value ?? '')
   }
   if (protocol === 'http:') {
-    return /^studio_session=[A-Za-z0-9_-]+$/.test(value ?? '')
+    return /^studio_session=(?:automation\.)?[A-Za-z0-9_-]+$/.test(value ?? '')
   }
   return false
 }

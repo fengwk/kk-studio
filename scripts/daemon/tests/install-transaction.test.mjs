@@ -193,6 +193,64 @@ exec "${realMv}" "$@"
       assert.match(readFileSync(path.join(root, '.work/managed-transaction'), 'utf8'), /^1\\|rolled-back\\|/)
     }))
 
+  it('stops a failed rollback rename instead of nesting previous-lib and marking the candidate rolled back', () =>
+    withUpgrade(({ fixture }) => {
+      const root = fixture.envRoot
+      const work = path.join(root, '.work')
+      const lib = path.join(root, 'lib')
+      const targetLib = lib
+      const realMv = spawnSync('which', ['mv'], { encoding: 'utf8' }).stdout.trim()
+      assert.ok(realMv)
+      writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh
+case "$1:$2" in
+  "$FAKE_CARD_WORK/lib:${targetLib}") "${realMv}" "$@" && kill -KILL "$PPID"; exit $? ;;
+esac
+exec "${realMv}" "$@"
+`)
+      const interrupted = fixture.run(['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0'], {
+        extraEnv: { FAKE_SERVICE_VERSION: '1.2.0' },
+      })
+      assert.notEqual(interrupted.status, 0)
+      assert.match(readFileSync(path.join(work, 'managed-transaction'), 'utf8'), /^1\|swap-started\|/)
+
+      writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh
+if [ "$1" = "${lib}" ] && [ "$2" = "${work}/failed-lib" ]; then
+  echo injected rollback rename failure >&2
+  exit 1
+fi
+exec "${realMv}" "$@"
+`)
+      const launcher = path.join(root, 'managed-launcher.sh')
+      const recoveryEnv = {
+        ...process.env,
+        PATH: `${fixture.bindir}:${process.env.PATH}`,
+        HOME: fixture.home,
+        FAKE_SERVICE_STATE: fixture.state,
+        FAKE_CARD_WORK: work,
+        FAKE_SERVICE_PID: String(process.pid),
+        FAKE_KICKSTART_PID: String(process.pid),
+        FAKE_SERVICE_GENERATION: 'fixture-generation-1',
+        TMPDIR: path.join(fixture.root, 'tmp'),
+      }
+      const failed = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
+      })
+      assert.notEqual(failed.status, 0, failed.stderr)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
+      assert.ok(!existsSync(path.join(lib, 'previous-lib')), 'old program must not be moved inside candidate lib')
+      assert.ok(existsSync(path.join(work, 'previous-lib/kk-cli')), 'old program snapshot must remain available')
+      assert.match(readFileSync(path.join(work, 'managed-transaction'), 'utf8'), /^1\|rolling-back\|/)
+      assert.equal(existsSync(transactionResultPath(fixture)), false)
+
+      writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh\nexec "${realMv}" "$@"\n`)
+      const retried = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
+      })
+      assert.equal(retried.status, 0, retried.stderr)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      assert.match(readFileSync(path.join(work, 'managed-transaction'), 'utf8'), /^1\|rolled-back\|/)
+    }))
+
   it('restarts an orphaned candidate even without READY, but not a committed candidate', async () => {
     async function exercise(committed) {
       return withUpgrade(async ({ fixture }) => {

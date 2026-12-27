@@ -1652,12 +1652,22 @@ function Publish-Program {
         $retired = Join-Path $script:WorkDirectory "retired-lib"
     }
     $candidate = $StagedLib
+    $movedPrevious = $false
     if (Test-Path -LiteralPath $script:InstalledLib) {
         Assert-PrivateDirectory -Path $script:InstalledLib
-        Move-Item -LiteralPath $script:InstalledLib -Destination $retired
+        Move-Item -LiteralPath $script:InstalledLib -Destination $retired -ErrorAction Stop
+        $movedPrevious = $true
     }
-    if ($Update) { Write-UpgradeJournal -State "old-moved" }
-    Move-Item -LiteralPath $candidate -Destination $script:InstalledLib
+    try {
+        if ($Update) { Write-UpgradeJournal -State "old-moved" }
+        Move-Item -LiteralPath $candidate -Destination $script:InstalledLib -ErrorAction Stop
+    }
+    catch {
+        if (-not $Update -and $movedPrevious -and -not (Test-Path -LiteralPath $script:InstalledLib)) {
+            Move-Item -LiteralPath $retired -Destination $script:InstalledLib -ErrorAction Stop
+        }
+        throw
+    }
     Set-Acl -LiteralPath $script:InstalledLib -AclObject (New-PrivateAcl -Directory)
     if ($Update) { Write-UpgradeJournal -State "published" }
     if (Test-Path -LiteralPath $retired) {
@@ -2185,6 +2195,11 @@ function Invoke-Uninstall {
 
 function Remove-WorkDirectory {
     if (-not (Test-Path -LiteralPath $script:WorkDirectory)) { return }
+    # Non-update publication keeps the previous program here until candidate publication completes.
+    if (-not (Test-Path -LiteralPath $script:InstalledLib) -and
+        (Test-Path -LiteralPath (Join-Path $script:WorkDirectory "retired-lib") -PathType Container)) {
+        return
+    }
     try {
         Assert-PrivateDirectory -Path $script:WorkDirectory
         if ($script:PreserveManagedLive -or $script:PreserveManagedRecovery) {

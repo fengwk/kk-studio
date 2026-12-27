@@ -296,6 +296,27 @@ describe('install.sh on Linux', () => {
       assert.equal(lastOperation(fixture).targetVersion, '1.2.0')
     }))
 
+  it('finishes cleanup and failure recording when pre-publication cleanup rm fails in the EXIT trap', () =>
+    withInstall(({ fixture, install, update }) => {
+      assert.equal(install().status, 0)
+      addRelease(fixture, '1.2.0')
+      const previous = path.join(fixture.envRoot, '.work/previous-lib')
+      const realRm = spawnSync('which', ['rm'], { encoding: 'utf8' }).stdout.trim()
+      assert.ok(realRm)
+      writeExecutable(path.join(fixture.bindir, 'rm'), '#!/bin/sh\n' +
+        `if [ "$1" = -rf ] && [ "$2" = "${previous}" ]; then echo injected cleanup rm failure >&2; exit 1; fi\n` +
+        `exec "${realRm}" "$@"\n`)
+      const result = update({ FAKE_DAEMON_LOCKED: '1' })
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /更新失败 .*服务停止后仍持有运行锁/)
+      const record = lastOperation(fixture)
+      assert.equal(record.type, 'update')
+      assert.equal(record.result, 'failed')
+      assert.equal(record.phase, 'wait-lock')
+      assert.ok(!existsSync(path.join(fixture.envRoot, '.work')))
+      assert.deepEqual(readdirSync(path.join(fixture.root, 'tmp')), [])
+    }))
+
   // Inject faults at actual rename boundaries, using only the fixture's HOME and package files.
   for (const [fault, expectedStatus, expectedPhase] of [
     ['publish', 1, 'rollback-online'],

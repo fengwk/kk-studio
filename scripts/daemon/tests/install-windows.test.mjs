@@ -411,6 +411,15 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assertIncludesNone(installBranch, ['Upgrade', 'Write-UpgradeJournal', 'Throw-Failure'])
   })
 
+  it('keeps a retired previous program recoverable when non-update publication fails before candidate move', () => {
+    const publish = functionBody('Publish-Program')
+    assert.match(publish, /try \{\s*if \(\$Update\) \{ Write-UpgradeJournal -State "old-moved" \}/)
+    assert.match(publish, /Move-Item -LiteralPath \$candidate -Destination \$script:InstalledLib -ErrorAction Stop/)
+    assert.match(publish, /catch \{[\s\S]*-not \$Update -and \$movedPrevious -and -not \(Test-Path -LiteralPath \$script:InstalledLib\)[\s\S]*Move-Item -LiteralPath \$retired -Destination \$script:InstalledLib[\s\S]*throw\s*\}/)
+    const cleanup = functionBody('Remove-WorkDirectory')
+    assertInOrder(cleanup, 'Test-Path -LiteralPath $script:InstalledLib', '"retired-lib"', 'return', 'Remove-Item -LiteralPath $script:WorkDirectory')
+  })
+
   it('resumes a stopped existing-card task only when binding fails before publication', () => {
     const install = functionBody('Invoke-LockedInstallUpdate')
     const existingCardBind = install.slice(
