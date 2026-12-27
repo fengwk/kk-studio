@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * 事件通道帧的严格 JSON codec：客户端帧手工字段校验（duplicate/trailing/unknown/missing/wrong-type 全部拒绝），服务端帧确定性编码。
@@ -425,7 +426,7 @@ final class EventFrameCodec {
    *
    * <p>Thread snapshot 和 realtime event 不带 cursor。
    */
-  String event(ResourceKey resource, Signal signal) {
+  Consumer<OutputStream> event(ResourceKey resource, Signal signal) {
     Objects.requireNonNull(signal, "signal");
     ObjectNode node = NODES.objectNode();
     node.put("type", "event");
@@ -435,7 +436,7 @@ final class EventFrameCodec {
         throw new IllegalArgumentException("thread snapshot signal requires a thread resource");
       }
       node.put("name", "snapshot");
-      node.set("data", snapshotMapper.valueToTree(snapshot.snapshot()));
+      node.putPOJO("data", snapshot.snapshot());
     } else if (signal instanceof Signal.Realtime realtime) {
       if (resource.kind() != ResourceKind.THREAD) {
         throw new IllegalArgumentException("realtime signal requires a thread resource");
@@ -448,7 +449,7 @@ final class EventFrameCodec {
       }
       node.put("name", "snapshot");
       node.put("cursor", snapshot.snapshot().treeVersion());
-      node.set("data", snapshotMapper.valueToTree(snapshot.snapshot()));
+      node.putPOJO("data", snapshot.snapshot());
     } else if (signal instanceof Signal.ChatSpaceTreeDelta delta) {
       if (resource.kind() != ResourceKind.CHAT_SPACE_TREE) {
         throw new IllegalArgumentException("chat-space-tree delta requires a tree resource");
@@ -457,10 +458,10 @@ final class EventFrameCodec {
       node.put("cursor", delta.delta().cursor());
       ObjectNode data = NODES.objectNode();
       data.put("fromCursor", delta.delta().fromCursor());
-      data.set("groups", snapshotMapper.valueToTree(delta.delta().groups()));
-      data.set("sessions", snapshotMapper.valueToTree(delta.delta().sessions()));
-      data.set("removedGroupIds", snapshotMapper.valueToTree(delta.delta().removedGroupIds()));
-      data.set("removedSessionIds", snapshotMapper.valueToTree(delta.delta().removedSessionIds()));
+      data.putPOJO("groups", delta.delta().groups());
+      data.putPOJO("sessions", delta.delta().sessions());
+      data.putPOJO("removedGroupIds", delta.delta().removedGroupIds());
+      data.putPOJO("removedSessionIds", delta.delta().removedSessionIds());
       node.set("data", data);
     } else if (signal instanceof Signal.ThreadTreeSnapshot snapshot) {
       if (resource.kind() != ResourceKind.THREAD_TREE) {
@@ -470,7 +471,7 @@ final class EventFrameCodec {
       node.put("name", "snapshot");
       node.put("cursor", canonicalTreeCursor(snapshot.cursor(), "thread-tree snapshot cursor"));
       ObjectNode data = NODES.objectNode();
-      data.set("nodes", snapshotMapper.valueToTree(snapshot.nodes()));
+      data.putPOJO("nodes", snapshot.nodes());
       node.set("data", data);
     } else if (signal instanceof Signal.ThreadTreeDelta delta) {
       if (resource.kind() != ResourceKind.THREAD_TREE) {
@@ -482,8 +483,8 @@ final class EventFrameCodec {
       data.put(
           "fromCursor",
           canonicalTreeCursor(delta.delta().fromCursor(), "thread-tree delta fromCursor"));
-      data.set("nodes", snapshotMapper.valueToTree(delta.delta().nodes()));
-      data.set("removedThreadIds", snapshotMapper.valueToTree(delta.delta().removedThreadIds()));
+      data.putPOJO("nodes", delta.delta().nodes());
+      data.putPOJO("removedThreadIds", delta.delta().removedThreadIds());
       node.set("data", data);
     } else if (signal instanceof Signal.ActorThreadsChanged) {
       if (resource.kind() != ResourceKind.ACTOR_THREADS) {
@@ -525,7 +526,7 @@ final class EventFrameCodec {
     } else {
       throw new IllegalArgumentException("unsupported signal: " + signal.getClass().getName());
     }
-    return write(node);
+    return output -> snapshotMapper.writeValue(output, node);
   }
 
   /**

@@ -27,7 +27,10 @@ export type ApplicationEventChannelFactory = (
 ) => ApplicationEventChannel
 
 type SocketFactory = (url: string) => WebSocket
-const U32_MAX = 0xffff_ffff
+const MAX_INBOUND_BYTES = 16 * 1024 * 1024
+const MAX_PENDING_BYTES = 2 * 1024 * 1024
+const MAX_PENDING_MESSAGES = 512
+const LENGTH_PREFIX_BYTES = 4
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
@@ -90,14 +93,14 @@ export function createApplicationEventMuxChannel(
     void write.then(() => {
       if (closed) return
       writing = false
-      queuedBytes -= bytes.byteLength - 4
+      queuedBytes -= bytes.byteLength
       flush()
     }).catch(close)
     return true
   }
 
   const readStream = async (activeStream: MuxStream, activeSession: MuxSession) => {
-    const messages = new MuxMessageDecoder(U32_MAX)
+    const messages = new MuxMessageDecoder(MAX_INBOUND_BYTES)
     try {
       for await (const chunk of activeStream) {
         if (closed || session !== activeSession) return
@@ -167,13 +170,27 @@ export function createApplicationEventMuxChannel(
     },
     send(message) {
       if (!opened || closed || stream == null) return false
-      const payload = encoder.encode(encodeClientMessage(message))
-      if (!payload.byteLength || queuedBytes + payload.byteLength > U32_MAX) {
+      // The active write left the array but still occupies a slot and its framed bytes.
+      const available = MAX_PENDING_BYTES - queuedBytes - LENGTH_PREFIX_BYTES
+      if (writes.length + Number(writing) >= MAX_PENDING_MESSAGES || available <= 0) {
         close()
         return false
       }
-      writes.push(encodeMuxMessage(payload, U32_MAX))
-      queuedBytes += payload.byteLength
+      const json = encodeClientMessage(message)
+      if (!json.length || json.length > available) {
+        close()
+        return false
+      }
+      // UTF-8 needs at most three bytes per UTF-16 code unit.
+      const buffer = new Uint8Array(Math.min(available, json.length * 3))
+      const { read, written } = encoder.encodeInto(json, buffer)
+      if (read !== json.length) {
+        close()
+        return false
+      }
+      const frame = encodeMuxMessage(buffer.subarray(0, written), MAX_PENDING_BYTES)
+      writes.push(frame)
+      queuedBytes += frame.byteLength
       return flush()
     },
     close,

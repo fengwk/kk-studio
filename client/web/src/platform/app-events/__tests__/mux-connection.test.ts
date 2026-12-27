@@ -165,7 +165,40 @@ describe('ApplicationEventConnection over browser Mux', () => {
     socket.peer.close()
   })
 
+  it.each(['count', 'bytes'])('bounds pending %s including the in-flight write', async (budget) => {
+    const socket = new CarrierSocket()
+    socket.peer = new MuxSession({
+      send(record) { socket.dispatch('message', { data: Uint8Array.from(record).buffer }) },
+      close: () => socket.close(),
+    }, {
+      profile: 'plaintext', initiator: false,
+      onStream(stream) { stream.accept() }, // Never grant more credit by reading.
+    })
+    const handlers = { onOpen: vi.fn(), onMessage: vi.fn(), onClose: vi.fn(), onProtocolError: vi.fn() }
+    const channel = createApplicationEventMuxChannel('ws://test/ws/client', handlers, () => socket as unknown as WebSocket)
+    try {
+      socket.open()
+      await vi.waitFor(() => expect(handlers.onOpen).toHaveBeenCalledOnce())
+      const message = { type: 'subscribe', resource: { kind: 'environments' }, afterEntryId: '' } as const
+      if (budget === 'count') {
+        for (let i = 0; i < 512; i++) expect(channel.send(message)).toBe(true)
+      } else {
+        const frameLength = (text: string) => new TextEncoder().encode(JSON.stringify({ ...message, afterEntryId: text })).byteLength + 4
+        const text = '中'.repeat(Math.floor((2 * 1024 * 1024 - frameLength('')) / 3))
+        expect(frameLength(text)).toBeLessThanOrEqual(2 * 1024 * 1024)
+        expect(frameLength(`${text}x`)).toBeGreaterThan(2 * 1024 * 1024)
+        expect(channel.send({ ...message, afterEntryId: text })).toBe(true)
+      }
+      expect(channel.send(message)).toBe(false)
+      expect(socket.readyState).toBe(3)
+    } finally {
+      channel.close()
+      socket.peer.close()
+    }
+  })
+
   it.each([
+    ['oversized declaration', Uint8Array.of(1, 0, 0, 1), false],
     ['zero length', new Uint8Array(4), false],
     ['invalid UTF-8', Uint8Array.of(0, 0, 0, 1, 255), false],
     ['invalid JSON', Uint8Array.of(0, 0, 0, 1, 123), false],

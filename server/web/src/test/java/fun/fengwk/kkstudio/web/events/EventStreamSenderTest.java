@@ -13,11 +13,14 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.mux.Frame;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.web.events.EventStreamSender.Result;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -27,6 +30,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.AbstractList;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -34,6 +38,34 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class EventStreamSenderTest {
+  @Test
+  void boundedEncodingStopsBeforeVisitingTheTailAndSeparatesQueuePressure() {
+    var mapper = JsonMapper.builder().build();
+    var sender =
+        new EventStreamSender(
+            mock(MuxStream.class), new ApplicationEventSettings(3, 5, 1000, 1000), null, null);
+    var history =
+        new AbstractList<String>() {
+          public int size() {
+            return 1_000_000;
+          }
+
+          public String get(int index) {
+            if (index > 10) {
+              throw new AssertionError("serialized beyond the generator buffer");
+            }
+            return "中".repeat(4096);
+          }
+        };
+    assertEquals(
+        Result.TOO_LARGE, sender.enqueueEvent(out -> mapper.writeValue(out, history), null));
+    assertEquals(Result.TOO_LARGE, sender.enqueueEvent(out -> mapper.writeValue(out, "中!"), null));
+    assertEquals(Result.ACCEPTED, sender.enqueueEvent(out -> mapper.writeValue(out, "中"), null));
+    assertEquals(Result.BACKPRESSURE, sender.enqueueEvent(out -> mapper.writeValue(out, 1), null));
+    sender.finish();
+    assertEquals(Result.CLOSED, sender.enqueueEvent(out -> mapper.writeValue(out, 1), null));
+  }
+
   @Test
   @Timeout(10)
   void nonReadingPeerLeavesMessageInFlightUntilDeadlineResetsOnlyThatStream() throws Exception {

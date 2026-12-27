@@ -11,11 +11,13 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -64,27 +66,42 @@ final class EventStreamSender {
     return enqueue(frame, null);
   }
 
+  enum Result {
+    ACCEPTED,
+    TOO_LARGE,
+    BACKPRESSURE,
+    CLOSED
+  }
+
   boolean enqueue(String frame, BooleanSupplier admission) {
+    return offer(Optional.of(utf8(frame)), admission) == Result.ACCEPTED;
+  }
+
+  Result enqueueEvent(Consumer<OutputStream> writer, BooleanSupplier admission) {
+    return offer(EventFrameBuffer.encode(settings.maxBytes(), writer), admission);
+  }
+
+  private Result offer(Optional<byte[]> payload, BooleanSupplier admission) {
     lock.lock();
     try {
-      if (finished || queued.size() + (current == null ? 0 : 1) >= settings.queueCapacity()) {
-        return false;
+      if (finished) {
+        return Result.CLOSED;
       }
-      byte[] bytes = utf8(frame);
-      if (bytes.length > settings.maxBytes() - queuedBytes) {
-        return false;
+      if (payload.isEmpty() || payload.get().length > settings.maxBytes()) {
+        return Result.TOO_LARGE;
+      }
+      byte[] bytes = payload.get();
+      if (queued.size() + (current == null ? 0 : 1) >= settings.queueCapacity()
+          || bytes.length > settings.maxBytes() - queuedBytes) {
+        return Result.BACKPRESSURE;
       }
       queued.addLast(new Event(bytes, admission));
       queuedBytes += bytes.length;
       changed.signalAll();
-      return true;
+      return Result.ACCEPTED;
     } finally {
       lock.unlock();
     }
-  }
-
-  boolean exceedsFrameBudget(String frame) {
-    return utf8(frame).length > settings.maxBytes();
   }
 
   void discardMatching(Predicate<BooleanSupplier> matches) {

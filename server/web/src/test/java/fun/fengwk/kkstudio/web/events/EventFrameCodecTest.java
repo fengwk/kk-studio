@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -64,6 +65,12 @@ class EventFrameCodecTest {
   private static final UUID CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
   private static final String PUBLIC_KEY = "A".repeat(43);
 
+  private static String event(ResourceKey key, Signal signal) {
+    return new String(
+        EventFrameBuffer.encode(Integer.MAX_VALUE, CODEC.event(key, signal)).orElseThrow(),
+        StandardCharsets.UTF_8);
+  }
+
   private static EventFrameCodec newCodec() {
     JsonMapper.Builder builder = JsonMapper.builder();
     new StrictJacksonConfiguration().httpJsonCustomizer().customize(builder);
@@ -87,10 +94,10 @@ class EventFrameCodecTest {
         "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
             + CHAT_SPACE
             + "\"},\"name\":\"changed\",\"data\":{}}",
-        CODEC.event(CHAT_SPACE_KEY, new Signal.ChatSpaceChanged()));
+        event(CHAT_SPACE_KEY, new Signal.ChatSpaceChanged()));
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-spaces\"},\"name\":\"changed\",\"data\":{}}",
-        CODEC.event(
+        event(
             new ResourceKey(ResourceKind.CHAT_SPACES, CHAT_SPACE), new Signal.ChatSpacesChanged()));
     assertThrows(
         IllegalArgumentException.class,
@@ -123,7 +130,7 @@ class EventFrameCodecTest {
             + "\"},\"name\":\"delta\",\"cursor\":\"18\",\"data\":{\"fromCursor\":\"17\",\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
             + CHAT_GROUP
             + "\"],\"removedSessionIds\":[]}}",
-        CODEC.event(
+        event(
             CHAT_SPACE_TREE_KEY,
             new Signal.ChatSpaceTreeDelta(
                 new ChatSpaceTreeEventPublisher.Delta(
@@ -476,7 +483,7 @@ class EventFrameCodecTest {
   @Test
   void encodesEventFramesWithUnifiedNameAndDataShape() {
     HarnessThreadSnapshotDTO threadSnapshot = new HarnessThreadSnapshotDTO();
-    String threadEvent = CODEC.event(THREAD_KEY, new Signal.ThreadSnapshot(threadSnapshot));
+    String threadEvent = event(THREAD_KEY, new Signal.ThreadSnapshot(threadSnapshot));
     assertTrue(threadEvent.contains("\"name\":\"snapshot\""));
     assertTrue(threadEvent.contains("\"data\":{"));
     assertTrue(threadEvent.contains("\"entries\""));
@@ -496,7 +503,7 @@ class EventFrameCodecTest {
             + "\"},\"name\":\"realtime\",\"data\":"
             + new RealtimeEventJsonCodec().encode(delta)
             + "}",
-        CODEC.event(THREAD_KEY, new Signal.Realtime(delta)));
+        event(THREAD_KEY, new Signal.Realtime(delta)));
 
     // 提示型资源：Environment 的 data 为空对象，交互携带真实执行根；执行树只发送快照。
     assertEquals(
@@ -505,15 +512,15 @@ class EventFrameCodecTest {
             + "\"},\"name\":\"snapshot\",\"cursor\":\""
             + TREE_CURSOR
             + "\",\"data\":{\"nodes\":[]}}",
-        CODEC.event(THREAD_TREE_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
+        event(THREAD_TREE_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"environments\"},\"name\":\"changed\",\"data\":{}}",
-        CODEC.event(ENVIRONMENTS_KEY, new Signal.EnvironmentChanged()));
+        event(ENVIRONMENTS_KEY, new Signal.EnvironmentChanged()));
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"interactions\"},\"name\":\"changed\",\"data\":{\"rootThreadId\":\""
             + THREAD
             + "\"}}",
-        CODEC.event(INTERACTIONS_KEY, new Signal.InteractionsChanged(THREAD)));
+        event(INTERACTIONS_KEY, new Signal.InteractionsChanged(THREAD)));
   }
 
   @Test
@@ -544,7 +551,7 @@ class EventFrameCodecTest {
             + "\",\"data\":{\"fromCursor\":\""
             + PREVIOUS_TREE_CURSOR
             + "\",\"nodes\":[],\"removedThreadIds\":[\"old-node\"]}}",
-        CODEC.event(
+        event(
             THREAD_TREE_KEY,
             new Signal.ThreadTreeDelta(
                 new ThreadTreeEventPublisher.Delta(
@@ -562,7 +569,7 @@ class EventFrameCodecTest {
         JsonMapper.builder()
             .build()
             .readTree(
-                CODEC.event(
+                event(
                     THREAD_TREE_KEY,
                     new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of(treeNode))));
 
@@ -579,16 +586,16 @@ class EventFrameCodecTest {
   void treeSnapshotAndHintSignalsRequireTheirOwnResourceKind() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.event(ENVIRONMENTS_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
+        () -> event(ENVIRONMENTS_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.event(THREAD_TREE_KEY, new Signal.EnvironmentChanged()));
+        () -> event(THREAD_TREE_KEY, new Signal.EnvironmentChanged()));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.event(THREAD_TREE_KEY, new Signal.InteractionsChanged(THREAD)));
+        () -> event(THREAD_TREE_KEY, new Signal.InteractionsChanged(THREAD)));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.event(INTERACTIONS_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
+        () -> event(INTERACTIONS_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
   }
 
   /**
@@ -930,8 +937,7 @@ class EventFrameCodecTest {
 
   @Test
   void resyncSignalIsNotAnEventFrame() {
-    assertThrows(
-        IllegalArgumentException.class, () -> CODEC.event(THREAD_KEY, new Signal.Resync()));
+    assertThrows(IllegalArgumentException.class, () -> event(THREAD_KEY, new Signal.Resync()));
   }
 
   private static String oversizedViews() {
@@ -970,6 +976,6 @@ class EventFrameCodecTest {
             + "\"},\"name\":\"realtime\",\"data\":"
             + data
             + "}",
-        CODEC.event(THREAD_KEY, new Signal.Realtime(partial)));
+        event(THREAD_KEY, new Signal.Realtime(partial)));
   }
 }

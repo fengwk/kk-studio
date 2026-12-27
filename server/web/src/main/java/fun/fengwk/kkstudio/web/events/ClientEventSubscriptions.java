@@ -463,6 +463,7 @@ final class ClientEventSubscriptions {
    */
   private boolean enqueueSignal(ActiveSubscription subscription, Signal signal) {
     ResourceKey resource = subscription.resource;
+    BooleanSupplier guard = admission(subscription, signal);
     String frame;
     if (signal instanceof Signal.ThreadSnapshotFailed) {
       frame =
@@ -480,18 +481,25 @@ final class ClientEventSubscriptions {
               : "authoritative chat-space tree snapshot failed";
       frame = codec.error(EventFrameCodec.TREE_SNAPSHOT_FAILED, message, resource);
     } else {
-      frame = codec.event(resource, signal);
-    }
-    BooleanSupplier guard = admission(subscription, signal);
-    if (!sender.enqueue(frame, guard)) {
-      if (sender.exceedsFrameBudget(frame) && isOversizedSnapshotFrame(signal)) {
+      var result = sender.enqueueEvent(codec.event(resource, signal), guard);
+      if (result == EventStreamSender.Result.CLOSED) {
+        return false;
+      }
+      if (result == EventStreamSender.Result.TOO_LARGE && isOversizedSnapshotFrame(signal)) {
         return enqueueSnapshotRef(subscription, signal, guard);
       }
+      if (result != EventStreamSender.Result.ACCEPTED) {
+        connection.failBackpressure();
+        return false;
+      }
+      if (signal instanceof Signal.ThreadSnapshot) {
+        subscription.overflowFingerprint = null;
+      }
+      return true;
+    }
+    if (!sender.enqueue(frame, guard)) {
       connection.failBackpressure();
       return false;
-    }
-    if (signal instanceof Signal.ThreadSnapshot) {
-      subscription.overflowFingerprint = null;
     }
     return true;
   }

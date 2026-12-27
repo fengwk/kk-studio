@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.RETURNS_MOCKS;
@@ -64,9 +65,11 @@ import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
+import fun.fengwk.kkstudio.web.events.EventStreamSender.Result;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -467,21 +470,25 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
     var codec = testCodec();
     String first =
-        codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(4L, "frame")));
+        encoded(codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(4L, "frame"))));
     String second =
-        codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(5L, "frame")));
+        encoded(codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(5L, "frame"))));
     String live =
-        codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(6L, "frame")));
+        encoded(codec.event(THREAD_KEY, new Signal.ThreadSnapshot(versionedSnapshot(6L, "frame"))));
     var draining = new CountDownLatch(1);
     var resume = new CountDownLatch(1);
     doAnswer(
             invocation -> {
               draining.countDown();
               assertTrue(resume.await(5, TimeUnit.SECONDS));
-              return recorder.enqueue(first, invocation.getArgument(1));
+              return recorder.enqueue(first, invocation.getArgument(1))
+                  ? Result.ACCEPTED
+                  : Result.BACKPRESSURE;
             })
         .when(sender)
-        .enqueue(eq(first), any(BooleanSupplier.class));
+        .enqueueEvent(
+            argThat(writer -> writer != null && first.equals(encoded(writer))),
+            any(BooleanSupplier.class));
 
     try (var worker = Executors.newVirtualThreadPerTaskExecutor()) {
       Future<?> subscribe =
@@ -1960,7 +1967,14 @@ class ClientWebSocketHandlerTest {
 
   /** 写入帧的真实 UTF-8 字节数：测试据此选择单帧预算，不硬编码期望体积。 */
   private static int frameBytes(Signal signal, ResourceKey resource) {
-    return testCodec().event(resource, signal).getBytes(StandardCharsets.UTF_8).length;
+    return EventFrameBuffer.encode(Integer.MAX_VALUE, testCodec().event(resource, signal))
+        .orElseThrow()
+        .length;
+  }
+
+  private static String encoded(Consumer<OutputStream> writer) {
+    return new String(
+        EventFrameBuffer.encode(Integer.MAX_VALUE, writer).orElseThrow(), StandardCharsets.UTF_8);
   }
 
   /**
@@ -2071,11 +2085,23 @@ class ClientWebSocketHandlerTest {
               })
           .when(sender)
           .discardMatching(any(Predicate.class));
-      when(sender.exceedsFrameBudget(any(String.class)))
-          .thenAnswer(
-              invocation ->
-                  invocation.<String>getArgument(0).getBytes(StandardCharsets.UTF_8).length
-                      > this.maxBytes);
+      doAnswer(
+              invocation -> {
+                if (!accepting) {
+                  return Result.CLOSED;
+                }
+                var payload = EventFrameBuffer.encode(maxBytes, invocation.getArgument(0));
+                if (payload.isEmpty()) {
+                  return Result.TOO_LARGE;
+                }
+                return enqueue(
+                        new String(payload.get(), StandardCharsets.UTF_8),
+                        invocation.getArgument(1))
+                    ? Result.ACCEPTED
+                    : Result.BACKPRESSURE;
+              })
+          .when(sender)
+          .enqueueEvent(any(), nullable(BooleanSupplier.class));
     }
 
     private boolean enqueue(String frame, BooleanSupplier guard) {
