@@ -134,7 +134,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 - **生成契约同步**：变更 HTTP 控制器、Protobuf 控制协议或 Harness 能力 Schema 时，用 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh) 刷新并用 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验（按需递增 [`capability-versions.json`](../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 版本）；
 - **敏感数据与版本一致**：
   - 敏感数据门禁：`node scripts/dev/verify/repository/check-sensitive-data.mjs`（命中只报规则与位置，不回显值）；
-  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。以根 POM 的项目版本为准，同步 `kk-studio.version`、[DaemonVersion](../../environment/internal/config/version.go)、[IDE 扩展版本](../../environment/ide-extension/package.json)、前端 `package.json` 和 `package-lock.json` 的 `version` 及锁文件 `packages[""].version`。设置 `RELEASE_TAG` 时也核对去掉 `v` 的版本。脚本不得写死发行 JAR 版本。
+  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。以根 POM 的项目版本为准，同步各级 Maven 模块的项目父版本、 `kk-studio.version`、[DaemonVersion](../../environment/internal/config/version.go)、[IDE 扩展版本](../../environment/ide-extension/package.json)、前端 `package.json` 和 `package-lock.json` 的 `version` 及锁文件 `packages[""].version`。设置 `RELEASE_TAG` 时也核对去掉 `v` 的版本。脚本不得写死发行 JAR 版本。
 
 ## 贡献流程
 
