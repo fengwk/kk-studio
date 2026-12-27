@@ -15,8 +15,16 @@ type Operation string
 
 const (
 	SpaceInspect        Operation = "space.inspect"
+	WorkspaceInspect    Operation = "workspace.inspect"
+	WorkspaceCheckpoint Operation = "workspace.checkpoint"
+	WorkspaceDiff       Operation = "workspace.diff"
 	SessionHistory      Operation = "session.history"
 	SessionExport       Operation = "session.export"
+	SessionCreate       Operation = "session.create"
+	ThreadBranch        Operation = "thread.branch"
+	ThreadSend          Operation = "thread.send"
+	ThreadStop          Operation = "thread.stop"
+	ThreadWait          Operation = "thread.wait"
 	EnvList             Operation = "env.list"
 	EnvCopy             Operation = "env.cp"
 	EnvExec             Operation = "env.exec"
@@ -32,8 +40,9 @@ const (
 // callable reports whether the call endpoint serves the operation. env.exec streams from its own endpoint.
 func (op Operation) callable() bool {
 	switch op {
-	case SpaceInspect, SessionHistory, SessionExport, EnvList, EnvCopy, MCPList, MCPCall, PluginList, PluginCall,
-		LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
+	case SpaceInspect, WorkspaceInspect, WorkspaceCheckpoint, WorkspaceDiff, SessionHistory, SessionExport,
+		SessionCreate, ThreadBranch, ThreadSend, ThreadStop, ThreadWait, EnvList, EnvCopy, MCPList, MCPCall,
+		PluginList, PluginCall, LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
 		return true
 	default:
 		return false
