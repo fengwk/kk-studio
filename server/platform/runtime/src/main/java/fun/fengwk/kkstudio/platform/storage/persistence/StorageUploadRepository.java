@@ -195,13 +195,24 @@ public class StorageUploadRepository {
         .sql(
             """
             select id
-            from storage_upload
-            where true
-              and (cleanup_requested_at is not null
-                   or cleanup_lease_token is not null
-                   or created_at <= :expiryCutoff)
-              and (cleanup_lease_token is null or cleanup_lease_until <= :now)
-            order by coalesce(cleanup_requested_at, created_at), id
+            from (
+              (select id, created_at as due_at
+               from storage_upload
+               where cleanup_lease_token is null and cleanup_requested_at is null
+                 and created_at <= :expiryCutoff
+               order by due_at, id limit :limit)
+              union all
+              (select id, cleanup_requested_at as due_at
+               from storage_upload
+               where cleanup_lease_token is null and cleanup_requested_at is not null
+               order by due_at, id limit :limit)
+              union all
+              (select id, coalesce(cleanup_requested_at, created_at) as due_at
+               from storage_upload
+               where cleanup_lease_token is not null and cleanup_lease_until <= :now
+               order by due_at, id limit :limit)
+            ) candidates
+            order by due_at, id
             limit :limit
             """)
         .param("limit", limit)

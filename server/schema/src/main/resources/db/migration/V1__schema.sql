@@ -85,8 +85,15 @@ create table storage_upload (
         references storage_blob (id) on delete restrict
 );
 
-create index idx_storage_upload_cleanup_claim
-    on storage_upload (cleanup_requested_at, created_at, cleanup_lease_until, id);
+create index idx_storage_upload_cleanup_expiry
+    on storage_upload (created_at, id)
+    where cleanup_lease_token is null and cleanup_requested_at is null;
+create index idx_storage_upload_cleanup_requested
+    on storage_upload (cleanup_requested_at, id)
+    where cleanup_lease_token is null and cleanup_requested_at is not null;
+create index idx_storage_upload_cleanup_retry
+    on storage_upload (cleanup_lease_until)
+    where cleanup_lease_token is not null;
 create index idx_storage_upload_blob on storage_upload (blob_id) where blob_id is not null;
 
 comment on table storage_upload is '持有 Blob 引用的上传流程';
@@ -110,7 +117,9 @@ comment on column storage_upload.created_at is '创建时间';
 comment on column storage_upload.updated_at is '最后更新时间';
 comment on index uk_storage_upload_candidate is '每个上传预分配不同的候选 Blob 标识，待上传行不会争用同一个 Blob 标识';
 comment on index idx_storage_upload_blob is '回收 Blob 时检查仍引用它的上传';
-comment on index idx_storage_upload_cleanup_claim is '存储维护认领扫描：查找已请求清理、已认领或已过期且租约为空或已到期的上传；按 created_at 早于当前时间减现行 TTL 判断过期';
+comment on index idx_storage_upload_cleanup_expiry is '按创建时间和 ID 读取达到现行 TTL 的未认领上传';
+comment on index idx_storage_upload_cleanup_requested is '按清理请求时间和 ID 读取显式请求清理的未认领上传';
+comment on index idx_storage_upload_cleanup_retry is '按租约到期时间筛选可重试的已认领上传';
 
 create table storage_image_model_view (
     source_blob_id   uuid            not null,

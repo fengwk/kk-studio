@@ -107,6 +107,36 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         "candidate listing must not claim anything");
   }
 
+  /** 三类候选按请求时间或创建时间、ID 统一截断；租约到期不再依赖当前 TTL。 */
+  @Test
+  void candidateListingMergesDisjointGroupsBeforeLimiting() {
+    Instant now = Instant.parse("2026-01-02T00:00:00Z");
+    Instant cutoff = now.minusSeconds(86400);
+    jdbc.update(
+        """
+        insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
+            declared_size_bytes, declared_sha256, created_at, cleanup_requested_at,
+            cleanup_lease_token, cleanup_lease_until)
+        select lpad(i::text, 32, '0')::uuid, gen_random_uuid(), 'test', 'text/plain', 1,
+            repeat('a', 64),
+            case when i in (3, 5) then ?::timestamptz else ? end,
+            case when i in (1, 4) then ?::timestamptz when i = 6 then ? end,
+            case when i in (3, 4, 6) then gen_random_uuid() end,
+            case when i = 4 then ?::timestamptz when i in (3, 6) then ? end
+        from generate_series(1, 6) i
+        """,
+        Timestamp.from(cutoff.plusSeconds(1)),
+        Timestamp.from(cutoff),
+        Timestamp.from(cutoff),
+        Timestamp.from(now),
+        Timestamp.from(now.plusMillis(1)),
+        Timestamp.from(now));
+
+    List<UUID> expected = List.of(new UUID(0, 1), new UUID(0, 2), new UUID(0, 3), new UUID(0, 6));
+    assertEquals(expected, uploadRepository.listCleanupCandidateIds(10, now, cutoff));
+    assertEquals(expected.subList(0, 3), uploadRepository.listCleanupCandidateIds(3, now, cutoff));
+  }
+
   /** 测试意图：同一行的 cleanup claim 在 lease 有效期内只能有一个 owner，旧 token 永远不能 finalize。 */
   @Test
   void claimByIdIsExclusiveWhileLeaseIsHeldAndOldTokenCannotFinalize() {
