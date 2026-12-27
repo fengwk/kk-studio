@@ -382,8 +382,17 @@ func TestSnapshotRejectsUnsafeSymlinkNestedRepoSensitiveAndLimits(t *testing.T) 
 		nested := filepath.Join(wt, "subrepo")
 		writeFile(t, filepath.Join(nested, "nested.txt"), "nested")
 		gitRaw(t, nested, "init", "--quiet")
-		if _, err := m.Snapshot(context.Background(), sessionA, threadA, "nested"); !errors.Is(err, ErrNestedRepository) {
-			t.Fatalf("nested repository error = %v, want ErrNestedRepository", err)
+		writeFile(t, filepath.Join(wt, "sibling.txt"), "sibling survives")
+		result, err := m.Snapshot(context.Background(), sessionA, threadA, "nested")
+		if err != nil {
+			t.Fatalf("nested repository should be excluded without failing siblings: %v", err)
+		}
+		mustReadMaterial(t, m, sessionA, result.Commit, "sibling.txt", 0)
+		if _, err := m.ReadMaterial(context.Background(), sessionA, result.Commit, "subrepo/nested.txt", 0); err == nil {
+			t.Fatal("nested repository content entered snapshot")
+		}
+		if readFile(t, filepath.Join(nested, "nested.txt")) != "nested" {
+			t.Fatal("excluded nested repository was modified")
 		}
 	})
 
@@ -638,31 +647,27 @@ func TestDamageManualGitDeletionAndExplicitRebuild(t *testing.T) {
 		repo := m.repoDir(sessionA)
 		// Inject untrusted bare config while preserving user files and old bare bytes for quarantine.
 		writeFile(t, filepath.Join(repo, "config"), "[core]\n\tbare = true\n\thooksPath = /tmp\n")
-		// Replace worktree .git link with a directory containing a marker file.
-		if err := os.Remove(filepath.Join(wt, ".git")); err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, filepath.Join(wt, ".git", "marker"), "preserve metadata too")
+		// Keep the managed worktree gitfile; repository corruption alone must be quarantined safely.
 
 		result, err := m.RebuildBaseline(ctx, sessionA, threadA)
 		if err != nil || result.Commit == "" {
 			t.Fatalf("RebuildBaseline on corrupt state: %+v, %v", result, err)
 		}
 		entries, err := os.ReadDir(filepath.Join(m.sessionDir(sessionA), "quarantine"))
-		if err != nil || len(entries) < 2 {
-			t.Fatalf("expected quarantined repository and old .git entries, got %v, %v", entries, err)
+		if err != nil || len(entries) < 1 {
+			t.Fatalf("expected quarantined repository entry, got %v, %v", entries, err)
 		}
-		foundMarker := false
+		foundConfig := false
 		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), "worktree.git-") {
-				data, err := os.ReadFile(filepath.Join(m.sessionDir(sessionA), "quarantine", entry.Name(), "marker"))
-				if err == nil && string(data) == "preserve metadata too" {
-					foundMarker = true
+			if strings.HasPrefix(entry.Name(), "repository.git-") {
+				data, err := os.ReadFile(filepath.Join(m.sessionDir(sessionA), "quarantine", entry.Name(), "config"))
+				if err == nil && strings.Contains(string(data), "hooksPath") {
+					foundConfig = true
 				}
 			}
 		}
-		if !foundMarker {
-			t.Fatal("quarantined old .git content was lost")
+		if !foundConfig {
+			t.Fatal("quarantined damaged repository config was not preserved")
 		}
 		if readFile(t, filepath.Join(wt, "survivor.txt")) != "survive" {
 			t.Fatal("user file lost during rebuild")

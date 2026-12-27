@@ -24,6 +24,7 @@ const (
 )
 
 var (
+	ErrRepositoryCorrupt  = errors.New("managed Git repository metadata is corrupt")
 	ErrGitUnavailable     = errors.New("git is unavailable")
 	ErrInvalidArgument    = errors.New("invalid workspace argument")
 	ErrCommitUnavailable  = errors.New("workspace commit is unavailable")
@@ -111,8 +112,7 @@ type Manager struct {
 	maxFileBytes     int64
 	maxTotalBytes    int64
 	maxMaterialBytes int64
-	mu               sync.Mutex
-	sessionLocks     map[string]*sync.Mutex
+	sessionLocks     [64]sync.Mutex
 }
 
 func NewManager(root string, opts ...Option) (*Manager, error) {
@@ -124,7 +124,6 @@ func NewManager(root string, opts ...Option) (*Manager, error) {
 		maxFileBytes:     DefaultMaxFileBytes,
 		maxTotalBytes:    DefaultMaxTotalBytes,
 		maxMaterialBytes: DefaultMaxMaterialBytes,
-		sessionLocks:     make(map[string]*sync.Mutex),
 	}
 	for _, opt := range opts {
 		if opt == nil {
@@ -145,13 +144,13 @@ func NewManager(root string, opts ...Option) (*Manager, error) {
 }
 
 func (m *Manager) lockSession(sessionID string) func() {
-	m.mu.Lock()
-	lock, ok := m.sessionLocks[sessionID]
-	if !ok {
-		lock = &sync.Mutex{}
-		m.sessionLocks[sessionID] = lock
+	const offset64 = 14695981039346656037
+	const prime64 = 1099511628211
+	hash := uint64(offset64)
+	for index := 0; index < len(sessionID); index++ {
+		hash = (hash ^ uint64(sessionID[index])) * prime64
 	}
-	m.mu.Unlock()
+	lock := &m.sessionLocks[hash%uint64(len(m.sessionLocks))]
 	lock.Lock()
 	return lock.Unlock
 }
@@ -206,27 +205,6 @@ func (m *Manager) VerifyExistingDirectory(path string) (string, error) {
 	return resolved, nil
 }
 
-func (m *Manager) controlPaths() (hooksDir, templateDir string) {
-	base := filepath.Join(m.root, ".kk-studio-git-control")
-	return filepath.Join(base, "hooks"), filepath.Join(base, "templates")
-}
-
-func (m *Manager) ensureControlDirs() error {
-	base := filepath.Join(m.root, ".kk-studio-git-control")
-	for _, dir := range []string{m.root, base} {
-		if err := ensureRealDir(dir, 0o700); err != nil {
-			return err
-		}
-	}
-	hooks, templates := m.controlPaths()
-	for _, dir := range []string{hooks, templates} {
-		if err := ensureRealDir(dir, 0o700); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func ensureRealDir(path string, perm os.FileMode) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -246,19 +224,19 @@ func ensureRealDir(path string, perm os.FileMode) error {
 
 type boundedBuffer struct {
 	buf      bytes.Buffer
-	limit    int
+	limit    int64
 	overflow bool
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
 	original := len(p)
-	remaining := b.limit - b.buf.Len()
+	remaining := b.limit - int64(b.buf.Len())
 	if remaining <= 0 {
 		b.overflow = true
 		return original, nil
 	}
-	if len(p) > remaining {
-		_, _ = b.buf.Write(p[:remaining])
+	if int64(len(p)) > remaining {
+		_, _ = b.buf.Write(p[:int(remaining)])
 		b.overflow = true
 		return original, nil
 	}
@@ -295,6 +273,7 @@ func cleanGitEnv(extra []string) []string {
 		"GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_NO_LAZY_FETCH=1",
 		"GIT_LITERAL_PATHSPECS=1",
 		"LC_ALL=C",
 	)
@@ -314,19 +293,14 @@ func cleanGitEnv(extra []string) []string {
 	return result
 }
 
-func (m *Manager) runGit(ctx context.Context, workDir string, extraEnv []string, stdin io.Reader, maxOutput int, args ...string) ([]byte, error) {
+func (m *Manager) runGit(ctx context.Context, workDir string, extraEnv []string, stdin io.Reader, maxOutput int64, args ...string) ([]byte, error) {
 	exe, err := m.executable()
 	if err != nil {
 		return nil, err
 	}
-	if err := m.ensureControlDirs(); err != nil {
-		return nil, err
-	}
-	hooks, templates := m.controlPaths()
 	fixed := []string{
 		"--no-pager",
-		"-c", "core.hooksPath=" + hooks,
-		"-c", "init.templateDir=" + templates,
+		"-c", "core.hooksPath=" + os.DevNull,
 		"-c", "commit.gpgsign=false",
 		"-c", "tag.gpgsign=false",
 		"-c", "core.fsmonitor=false",
@@ -351,6 +325,11 @@ func (m *Manager) runGit(ctx context.Context, workDir string, extraEnv []string,
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		var execErr *exec.Error
+		var pathErr *os.PathError
+		if errors.As(err, &execErr) || (errors.As(err, &pathErr) && (pathErr.Op == "fork/exec" || pathErr.Op == "exec")) {
+			return nil, fmt.Errorf("%w: %v", ErrGitUnavailable, err)
 		}
 		return nil, &gitCommandError{err: err, stderr: strings.TrimSpace(stderr.buf.String())}
 	}

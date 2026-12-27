@@ -25,19 +25,29 @@ func isExitCode(err error, code int) bool {
 	return errors.As(err, &exitErr) && exitErr.ExitCode() == code
 }
 
+func isPermissionError(err error) bool {
+	return errors.Is(err, os.ErrPermission) ||
+		strings.Contains(strings.ToLower(err.Error()), "permission denied") ||
+		strings.Contains(strings.ToLower(err.Error()), "operation not permitted")
+}
+
 func (m *Manager) ensureSessionStorage(sessionID string) error {
 	sessions := filepath.Join(m.root, "sessions")
-	for _, dir := range []string{sessions, m.sessionDir(sessionID)} {
+	for _, dir := range []string{m.root, sessions, m.sessionDir(sessionID)} {
 		if err := ensureRealDir(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	threads := filepath.Join(m.sessionDir(sessionID), "threads")
-	return ensureRealDir(threads, 0o700)
+	return ensureRealDir(filepath.Join(m.sessionDir(sessionID), "threads"), 0o700)
 }
 
 func (m *Manager) checkSessionStorage(sessionID string) error {
-	for _, dir := range []string{filepath.Join(m.root, "sessions"), m.sessionDir(sessionID), filepath.Join(m.sessionDir(sessionID), "threads")} {
+	for _, dir := range []string{
+		m.root,
+		filepath.Join(m.root, "sessions"),
+		m.sessionDir(sessionID),
+		filepath.Join(m.sessionDir(sessionID), "threads"),
+	} {
 		info, err := os.Lstat(dir)
 		if err != nil {
 			return err
@@ -46,21 +56,31 @@ func (m *Manager) checkSessionStorage(sessionID string) error {
 			return fmt.Errorf("%w: unsafe session storage directory", ErrUnsafeContent)
 		}
 	}
+	resolvedRoot, err1 := filepath.EvalSymlinks(m.root)
+	resolvedSession, err2 := filepath.EvalSymlinks(m.sessionDir(sessionID))
+	if err1 != nil || err2 != nil || !pathInside(resolvedRoot, resolvedSession) {
+		return fmt.Errorf("%w: Session storage escapes persistent root", ErrUnsafeContent)
+	}
 	return nil
 }
 
 func (m *Manager) checkConfigFile(ctx context.Context, sessionID, path string) error {
-	info, err := os.Lstat(path)
-	if err != nil {
+	if _, err := readRegularFile(path, 4<<20); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: missing Git config: %w", ErrRepositoryCorrupt, err)
+		}
 		return err
-	}
-	if !info.Mode().IsRegular() {
-		return ErrUnsafeGitConfig
 	}
 	out, err := m.runGit(ctx, m.root, nil, nil, 1<<20,
 		m.bareArgs(sessionID, "config", "--file="+path, "--no-includes", "--name-only", "--list", "-z")...)
 	if err != nil {
-		return fmt.Errorf("%w: unreadable config", ErrUnsafeGitConfig)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, ErrGitUnavailable) || isPermissionError(err) {
+			return err
+		}
+		return fmt.Errorf("read Git config failed: %w", err)
 	}
 	for _, raw := range bytes.Split(out, []byte{0}) {
 		if len(raw) == 0 {
@@ -74,6 +94,58 @@ func (m *Manager) checkConfigFile(ctx context.Context, sessionID, path string) e
 	return nil
 }
 
+func (m *Manager) checkRepoSubdir(repo, name string, required bool) error {
+	dir := filepath.Join(repo, name)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		if required {
+			return fmt.Errorf("%w: missing %s directory", ErrRepositoryCorrupt, name)
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("%w: %s metadata path is not a real directory", ErrUnsafeContent, name)
+	}
+	resolvedRepo, err1 := filepath.EvalSymlinks(repo)
+	resolvedDir, err2 := filepath.EvalSymlinks(dir)
+	if err1 != nil || err2 != nil || !pathInside(resolvedRepo, resolvedDir) {
+		return fmt.Errorf("%w: %s metadata path escapes repository", ErrUnsafeContent, name)
+	}
+	return nil
+}
+
+func (m *Manager) rejectMetadataSymlinks(root string) error {
+	return filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
+			return fmt.Errorf("%w: unsafe metadata entry at %s", ErrUnsafeContent, path)
+		}
+		return nil
+	})
+}
+
+func looksLikeCorruptGitError(err error) bool {
+	if !isExitCode(err, 128) {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	for _, phrase := range []string{"not a git repository", "corrupt", "bad object", "object file", "unable to read", "bad tree"} {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) checkBare(ctx context.Context, sessionID string) error {
 	if err := m.checkSessionStorage(sessionID); err != nil {
 		return err
@@ -84,16 +156,87 @@ func (m *Manager) checkBare(ctx context.Context, sessionID string) error {
 		return err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("%w: repository path is not a real directory", ErrUnsafeGitConfig)
+		return fmt.Errorf("%w: repository path is not a real directory", ErrUnsafeContent)
+	}
+	if err := m.checkRepoSubdir(repo, "objects", true); err != nil {
+		return err
+	}
+	if err := m.checkRepoSubdir(repo, "objects/info", false); err != nil {
+		return err
+	}
+	if err := m.checkRepoSubdir(repo, "objects/pack", false); err != nil {
+		return err
+	}
+	if err := m.checkRepoSubdir(repo, "refs", true); err != nil {
+		return err
+	}
+	if err := m.checkRepoSubdir(repo, "worktrees", false); err != nil {
+		return err
+	}
+	for _, name := range []string{"alternates", "http-alternates"} {
+		alternates := filepath.Join(repo, "objects", "info", name)
+		if _, err := os.Lstat(alternates); err == nil {
+			return fmt.Errorf("%w: object alternates are not permitted", ErrUnsafeGitConfig)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	for _, item := range []struct {
+		path     string
+		required bool
+	}{
+		{filepath.Join(repo, "objects", "pack"), false},
+		{filepath.Join(repo, "objects", "info"), false},
+		{filepath.Join(repo, "refs"), true},
+		{filepath.Join(repo, "worktrees"), false},
+		{filepath.Join(repo, "logs"), false},
+	} {
+		if _, err := os.Lstat(item.path); err == nil {
+			if err := m.rejectMetadataSymlinks(item.path); err != nil {
+				return err
+			}
+		} else if errors.Is(err, os.ErrNotExist) {
+			if item.required {
+				return fmt.Errorf("%w: missing repository metadata directory", ErrRepositoryCorrupt)
+			}
+		} else {
+			return err
+		}
+	}
+	objectsEntries, err := os.ReadDir(filepath.Join(repo, "objects"))
+	if err != nil {
+		return err
+	}
+	for _, entry := range objectsEntries {
+		info, err := os.Lstat(filepath.Join(repo, "objects", entry.Name()))
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("%w: unsafe objects directory entry", ErrUnsafeContent)
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(repo, "packed-refs")); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: packed-refs is not a regular file", ErrUnsafeContent)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	if err := m.checkConfigFile(ctx, sessionID, filepath.Join(repo, "config")); err != nil {
+		return err
+	}
+	if _, err := readRegularFile(filepath.Join(repo, "HEAD"), 4096); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: missing bare HEAD: %w", ErrRepositoryCorrupt, err)
+		}
 		return err
 	}
 	adminRoot := filepath.Join(repo, "worktrees")
 	if entries, err := os.ReadDir(adminRoot); err == nil {
 		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
+			if entry.Type()&os.ModeSymlink != 0 || !entry.IsDir() {
+				return fmt.Errorf("%w: unsafe worktree admin entry", ErrUnsafeContent)
 			}
 			configPath := filepath.Join(adminRoot, entry.Name(), "config.worktree")
 			if _, err := os.Lstat(configPath); err == nil {
@@ -108,8 +251,39 @@ func (m *Manager) checkBare(ctx context.Context, sessionID string) error {
 		return err
 	}
 	out, err := m.runGit(ctx, m.root, nil, nil, 4096, m.bareArgs(sessionID, "rev-parse", "--is-bare-repository")...)
-	if err != nil || strings.TrimSpace(string(out)) != "true" {
-		return fmt.Errorf("%w: repository is not usable as a bare repository", ErrWorkspaceUnhealthy)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, ErrGitUnavailable) || isPermissionError(err) {
+			return err
+		}
+		if looksLikeCorruptGitError(err) {
+			return fmt.Errorf("%w: bare repository inspection failed: %w", ErrRepositoryCorrupt, err)
+		}
+		return fmt.Errorf("inspect bare repository failed: %w", err)
+	}
+	if strings.TrimSpace(string(out)) != "true" {
+		return fmt.Errorf("%w: repository is not bare", ErrRepositoryCorrupt)
+	}
+	return nil
+}
+
+func (m *Manager) probeGit(ctx context.Context) error {
+	exe, err := m.executable()
+	if err != nil {
+		return ErrGitUnavailable
+	}
+	cmd := exec.CommandContext(ctx, exe, "--version")
+	if info, statErr := os.Stat(m.root); statErr == nil && info.IsDir() {
+		cmd.Dir = m.root
+	}
+	cmd.Env = cleanGitEnv(nil)
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: %v", ErrGitUnavailable, err)
 	}
 	return nil
 }
@@ -133,6 +307,9 @@ func (m *Manager) resolveCommit(ctx context.Context, sessionID, commit string) (
 	out, err := m.runGit(ctx, m.root, nil, nil, 4096,
 		m.bareArgs(sessionID, "rev-parse", "--verify", shortCommitRev(commit))...)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", fmt.Errorf("%w: %s", ErrCommitUnavailable, commit)
 	}
 	resolved := strings.TrimSpace(string(out))
@@ -158,30 +335,105 @@ func (m *Manager) optionalRef(ctx context.Context, sessionID, ref string) (strin
 	return value, true, nil
 }
 
-func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string) (string, string) {
-	wt := m.threadDir(sessionID, threadID)
+// managedAdminDir validates the gitfile and its back-pointers before Git reads them.
+func (m *Manager) managedAdminDir(sessionID, wt string, allowMissingAdmin bool) (string, error) {
 	info, err := os.Lstat(wt)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return "", "WORKTREE_DIRECTORY_MISSING_OR_UNSAFE"
+		return "", fmt.Errorf("%w: worktree directory is missing or unsafe", ErrWorkspaceUnhealthy)
 	}
-	gitInfo, err := os.Lstat(filepath.Join(wt, ".git"))
-	if err != nil || !gitInfo.Mode().IsRegular() {
-		return "", "WORKTREE_GIT_LINK_INVALID"
-	}
-	out, err := m.runGit(ctx, wt, nil, nil, 4096, "rev-parse", "--git-common-dir")
+	gitPath := filepath.Join(wt, ".git")
+	gitInfo, err := os.Lstat(gitPath)
 	if err != nil {
-		return "", "WORKTREE_GIT_LINK_BROKEN"
+		return "", err
 	}
-	common := strings.TrimSpace(string(out))
+	if !gitInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: .git is not a managed gitfile", ErrUnsafeContent)
+	}
+	raw, err := readRegularFile(gitPath, 4096)
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(text, "gitdir: ") || strings.Contains(text, "\n") {
+		return "", fmt.Errorf("%w: malformed gitfile", ErrUnsafeContent)
+	}
+	rawTarget := strings.TrimSpace(strings.TrimPrefix(text, "gitdir: "))
+	target := filepath.Clean(filepath.FromSlash(rawTarget))
+	worktreesDir := filepath.Join(m.repoDir(sessionID), "worktrees")
+	if !filepath.IsAbs(target) || filepath.Dir(target) != worktreesDir || rawTarget != target && filepath.ToSlash(target) != rawTarget {
+		return "", fmt.Errorf("%w: gitfile target is outside Session worktrees", ErrUnsafeContent)
+	}
+	repo := m.repoDir(sessionID)
+	if repoInfo, err := os.Lstat(repo); err == nil {
+		if repoInfo.Mode()&os.ModeSymlink != 0 || !repoInfo.IsDir() {
+			return "", fmt.Errorf("%w: unsafe repository metadata path", ErrUnsafeContent)
+		}
+		if wtInfo, err := os.Lstat(worktreesDir); err == nil {
+			if wtInfo.Mode()&os.ModeSymlink != 0 || !wtInfo.IsDir() {
+				return "", fmt.Errorf("%w: unsafe worktrees metadata directory", ErrUnsafeContent)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+
+	adminInfo, err := os.Lstat(target)
+	if errors.Is(err, os.ErrNotExist) {
+		if allowMissingAdmin {
+			return target, nil
+		}
+		return "", fmt.Errorf("%w: worktree admin directory is missing", ErrWorkspaceUnhealthy)
+	}
+	if err != nil {
+		return "", err
+	}
+	if adminInfo.Mode()&os.ModeSymlink != 0 || !adminInfo.IsDir() {
+		return "", fmt.Errorf("%w: admin path is not a real directory", ErrUnsafeContent)
+	}
+	resolvedAdmin, err1 := filepath.EvalSymlinks(target)
+	resolvedRepo, err2 := filepath.EvalSymlinks(repo)
+	if err1 != nil || err2 != nil || !pathInside(resolvedRepo, resolvedAdmin) {
+		return "", fmt.Errorf("%w: admin path escapes bare repository", ErrUnsafeContent)
+	}
+	commondirRaw, err := readRegularFile(filepath.Join(target, "commondir"), 4096)
+	if err != nil {
+		return "", err
+	}
+	common := strings.TrimSpace(string(commondirRaw))
+	common = filepath.FromSlash(common)
 	if !filepath.IsAbs(common) {
-		common = filepath.Join(wt, common)
+		common = filepath.Join(target, common)
 	}
 	resolvedCommon, err1 := filepath.EvalSymlinks(common)
-	resolvedRepo, err2 := filepath.EvalSymlinks(m.repoDir(sessionID))
-	if err1 != nil || err2 != nil || resolvedCommon != resolvedRepo {
-		return "", "WORKTREE_REPOSITORY_MISMATCH"
+	if err1 != nil || resolvedCommon != resolvedRepo {
+		return "", fmt.Errorf("%w: commondir does not point to Session bare repository", ErrUnsafeContent)
 	}
-	headRef, err := m.runGit(ctx, wt, nil, nil, 4096, "symbolic-ref", "-q", "HEAD")
+	backRaw, err := readRegularFile(filepath.Join(target, "gitdir"), 4096)
+	if err != nil {
+		return "", err
+	}
+	back := filepath.Clean(filepath.FromSlash(strings.TrimSpace(string(backRaw))))
+	if back != filepath.Clean(gitPath) {
+		return "", fmt.Errorf("%w: admin back-pointer belongs to another directory", ErrUnsafeContent)
+	}
+	if _, err := readRegularFile(filepath.Join(target, "HEAD"), 4096); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string) (string, string) {
+	wt := m.threadDir(sessionID, threadID)
+	adminDir, err := m.managedAdminDir(sessionID, wt, false)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", "WORKTREE_GIT_FILE_MISSING"
+		}
+		return "", "WORKTREE_GIT_METADATA_UNSAFE"
+	}
+	headRef, err := m.runGit(ctx, wt, nil, nil, 4096, "--git-dir="+adminDir, "--work-tree="+wt, "symbolic-ref", "-q", "HEAD")
 	if err != nil || strings.TrimSpace(string(headRef)) != branchRef(threadID) {
 		return "", "THREAD_BRANCH_MISMATCH"
 	}
@@ -227,6 +479,9 @@ func (m *Manager) initBare(ctx context.Context, sessionID, threadID string) (str
 	if err := m.ensureSessionStorage(sessionID); err != nil {
 		return "", err
 	}
+	if err := m.ensureSessionOwner(sessionID); err != nil {
+		return "", err
+	}
 	repo := m.repoDir(sessionID)
 	if _, err := os.Lstat(repo); err == nil {
 		return "", fmt.Errorf("%w: repository already exists", ErrDirectoryConflict)
@@ -234,8 +489,11 @@ func (m *Manager) initBare(ctx context.Context, sessionID, threadID string) (str
 		return "", err
 	}
 	if _, err := m.runGit(ctx, m.root, nil, nil, 4096,
-		"init", "--bare", "--quiet", "--initial-branch="+branchName(threadID), repo); err != nil {
+		"init", "--bare", "--template=", "--quiet", "--initial-branch="+branchName(threadID), repo); err != nil {
 		return "", fmt.Errorf("init bare workspace repository: %w", err)
+	}
+	if err := m.writeRepoOwner(sessionID); err != nil {
+		return "", err
 	}
 	if err := m.checkBare(ctx, sessionID); err != nil {
 		return "", err
