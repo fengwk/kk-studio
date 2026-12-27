@@ -3,6 +3,7 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Plus, X } from 'lucide-react'
 import { useId } from 'react'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { inputLimits } from '@/shared/api/generated/contracts'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { TextInput } from '@/shared/ui/controls/TextInput'
@@ -32,6 +33,7 @@ export function PricingTtlInputs({ rows, onChange }: {
   const { t } = useI18n()
   const errorIdBase = `pricing-ttl-error-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const issues = findPricingTtlRowIssues(rows)
+  const limitReached = rows.length >= inputLimits.pricingRules
   const updateRow = (draftKey: string, patch: Partial<PricingTtlRow>) => {
     onChange(rows.map((row) => (row.draftKey === draftKey ? { ...row, ...patch } : row)))
   }
@@ -71,9 +73,11 @@ export function PricingTtlInputs({ rows, onChange }: {
           </div>
         )
       })}
+      {limitReached ? <p className="inline-hint">{t('ai.catalog.form.pricingTtlLimit', { max: inputLimits.pricingRules })}</p> : null}
       <Button
         type="button"
         variant="secondary"
+        disabled={limitReached}
         onClick={() => onChange([...rows, { draftKey: createPricingDraftKey(), seconds: '', rate: '' }])}>
         <Plus aria-hidden="true" />{t('ai.catalog.form.addPricingTtl')}
       </Button>

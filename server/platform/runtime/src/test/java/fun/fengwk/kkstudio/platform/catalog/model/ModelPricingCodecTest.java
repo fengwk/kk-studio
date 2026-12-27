@@ -24,6 +24,28 @@ import java.util.Map;
 class ModelPricingCodecTest {
 
   @Test
+  void enforcesSharedPrecisionScaleAndTtlBoundaries() {
+    String integer64 = "9".repeat(ModelPricing.MAX_DECIMAL_PRECISION);
+    String scale18 = "0." + "1".repeat(ModelPricing.MAX_DECIMAL_SCALE);
+    ModelPricingDTO dto = new ModelPricingDTO();
+    ModelRateSetDTO base = new ModelRateSetDTO();
+    base.setInput(new BigDecimal(integer64));
+    base.setOutput(new BigDecimal(scale18));
+    base.setCacheWriteByTtl(Map.of("9223372036854775807", BigDecimal.ONE));
+    dto.setBase(base);
+    assertEquals(new BigDecimal(integer64), ModelPricingCodec.parsePricing(dto).base().input());
+
+    base.setInput(new BigDecimal("1".repeat(ModelPricing.MAX_DECIMAL_PRECISION + 1)));
+    assertThrows(IllegalArgumentException.class, () -> ModelPricingCodec.parsePricing(dto));
+    base.setInput(BigDecimal.ONE);
+    base.setOutput(new BigDecimal("0." + "1".repeat(ModelPricing.MAX_DECIMAL_SCALE + 1)));
+    assertThrows(IllegalArgumentException.class, () -> ModelPricingCodec.parsePricing(dto));
+    base.setOutput(BigDecimal.ONE);
+    base.setCacheWriteByTtl(Map.of("9223372036854775808", BigDecimal.ONE));
+    assertThrows(IllegalArgumentException.class, () -> ModelPricingCodec.parsePricing(dto));
+  }
+
+  @Test
   void mapsOptionalRangeRatesTtlClearingAndExplicitReasoningNull() {
     ModelPricingDTO dto = pricingWithRange(true, true);
 

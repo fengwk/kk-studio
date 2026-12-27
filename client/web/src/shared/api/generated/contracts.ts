@@ -6,6 +6,13 @@
  * 漂移门禁：TsContractArtifactTest（mvn verify 覆盖）
  */
 
+export const inputLimits = {
+  pricingPrecision: 64,
+  pricingScale: 18,
+  pricingRules: 128,
+  configUrlChars: 2048,
+} as const
+
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO */
 export interface AgentCreateDTO {
   description?: string | null

@@ -169,6 +169,41 @@ describe('local model pricing draft', () => {
     }
   })
 
+  it('matches Java limits for precision 64, scale 18, total rules/TTL/changes 128 and signed-64 TTL', () => {
+    const draft = emptyModelPricingDraft()
+    setPricedBase(draft)
+    draft.definition.base.input = '9'.repeat(64)
+    draft.definition.base.output = `0.${'1'.repeat(18)}`
+    expect(normalizePricingDraft(draft)?.base.input).toBe('9'.repeat(64))
+
+    for (const bad of ['0.1234567890123456789', '9'.repeat(65)]) {
+      draft.definition.base.input = bad
+      expect(() => normalizePricingDraft(draft)).toThrow('费率最多支持 64 位整数和 18 位小数。')
+    }
+    draft.definition.base.input = '1'
+    draft.definition.base.cacheWriteByTtl = [{ draftKey: 'max-long', seconds: '9223372036854775807', rate: '1' }]
+    expect(normalizePricingDraft(draft)?.base.cacheWriteByTtl).toEqual({ '9223372036854775807': '1' })
+    draft.definition.base.cacheWriteByTtl = [{ draftKey: 'overflow', seconds: '9223372036854775808', rate: '1' }]
+    expect(() => normalizePricingDraft(draft)).toThrow('请输入正整数秒数。')
+
+    draft.definition.base.cacheWriteByTtl = Array.from({ length: 129 }, (_, i) => ({ draftKey: `t${i}`, seconds: String(i + 1), rate: '1' }))
+    expect(() => normalizePricingDraft(draft)).toThrow('TTL 费率最多支持 128 项。')
+
+    draft.definition.base.cacheWriteByTtl = []
+    draft.definition.serviceTiers = Array.from({ length: 128 }, (_, i) => ({
+      draftKey: `tier${i}`, serviceTier: `tier-${i}`, factors: { factor: '1', inputFactor: '', outputFactor: '', cacheReadFactor: '', cacheWriteFactor: '', reasoningFactor: '' },
+    }))
+    expect(normalizePricingDraft(draft)?.rules).toHaveLength(128)
+    draft.definition.serviceTiers.push({ draftKey: 'tier128', serviceTier: 'tier-128', factors: { factor: '1', inputFactor: '', outputFactor: '', cacheReadFactor: '', cacheWriteFactor: '', reasoningFactor: '' } })
+    expect(() => normalizePricingDraft(draft)).toThrow('每个价格方案最多支持 128 条规则。')
+
+    draft.definition.serviceTiers = []
+    draft.changes = Array.from({ length: 129 }, (_, i) => ({
+      draftKey: `c${i}`, from: `2027-01-01`, definition: clonePricingDefinitionDraft(draft.definition),
+    }))
+    expect(() => normalizePricingDraft(draft)).toThrow('计划调价最多支持 128 条。')
+  })
+
   it('requires at least one TTL row for custom range prices and omits inherited rows', () => {
     const draft = emptyModelPricingDraft()
     setPricedBase(draft)

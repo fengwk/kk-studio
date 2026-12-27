@@ -474,6 +474,7 @@ export const environmentCatalog = {
   'ai.environment.mcp.excludeTools': { 'en-US': 'Blocked tools', 'zh-CN': '禁用工具' },
   'ai.environment.mcp.add': { 'en-US': 'Add MCP server', 'zh-CN': '添加 MCP 服务器' },
   'ai.environment.mcp.invalidServers': { 'en-US': 'Check the highlighted MCP server fields.', 'zh-CN': '请检查标记的 MCP 服务器字段。' },
+  'ai.environment.mcp.invalidUrl': { 'en-US': 'Enter a valid HTTP(S) URL up to 2048 characters without credentials, query or fragment.', 'zh-CN': '请输入不超过 2048 字符的有效 HTTP(S) URL，且不含凭据、查询参数或片段。' },
   'ai.environment.mcp.invalidSecrets': { 'en-US': 'Enter a unique name and a value for each credential.', 'zh-CN': '请为每个凭据填写名称和值，且名称不能重复。' },
   'ai.environment.mcp.duplicateTool': { 'en-US': 'Duplicate tool name "{{entry}}".', 'zh-CN': '工具名「{{entry}}」重复。' },
   'ai.environment.mcp.type': { 'en-US': 'Type', 'zh-CN': '类型' },
@@ -594,8 +595,8 @@ export const environmentCatalog = {
     'zh-CN': 'Bash 可执行文件无效：不能为空或包含控制字符。',
   },
   'ai.environment.form.invalidProxy': {
-    'en-US': 'Daemon proxy is invalid: use http://host:port without credentials, path, query or fragment.',
-    'zh-CN': 'Daemon 代理无效：请使用不含凭据、路径、查询参数或片段的 http://host:port。',
+    'en-US': 'Daemon proxy is invalid: use http://host:port without credentials, path, query or fragment (up to 2048 characters).',
+    'zh-CN': 'Daemon 代理无效：请使用不超过 2048 字符、不含凭据、路径、查询参数或片段的 http://host:port。',
   },
   'ai.environment.form.invalidLsp': {
     'en-US': 'LSP servers are invalid: each server needs a valid ID, command and at least one dotted file extension; markers are optional.',

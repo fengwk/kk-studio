@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
@@ -34,6 +35,37 @@ import java.util.stream.IntStream;
 
 class DaemonConfigCodecTest {
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+  @Test
+  void enforcesShared2048CharacterLimitOnProxyAndMcpHttpUrls() {
+    String longHost =
+        "h".repeat(ControlProtocolValidator.MAX_CONFIG_URL_CHARS - "http://:8080".length());
+    String proxyAtLimit = "http://" + longHost + ":8080";
+    DaemonConfigDTO proxyDto = basic();
+    proxyDto.setProxyUrl(proxyAtLimit);
+    assertEquals(proxyAtLimit, DaemonConfigCodec.validate(proxyDto).getProxyUrl());
+    proxyDto.setProxyUrl(proxyAtLimit.replace(":8080", "x:8080"));
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(proxyDto));
+
+    String urlAtLimit =
+        "https://"
+            + "h".repeat(ControlProtocolValidator.MAX_CONFIG_URL_CHARS - "https:///mcp".length())
+            + "/mcp";
+    assertEquals(
+        urlAtLimit,
+        DaemonConfigCodec.read(
+                "{\"mcpServers\":{\"search\":{\"type\":\"http\",\"url\":\"" + urlAtLimit + "\"}}}")
+            .getMcpServers()
+            .get("search")
+            .getUrl());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            DaemonConfigCodec.read(
+                "{\"mcpServers\":{\"search\":{\"type\":\"http\",\"url\":\""
+                    + urlAtLimit
+                    + "x\"}}}"));
+  }
 
   @Test
   void builtinAgentsMdPathsDefaultAndRoundTrip() {

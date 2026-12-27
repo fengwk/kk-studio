@@ -57,9 +57,12 @@ function fieldMessage(t: Translate, field: string, lspServerNames: readonly stri
   if (field === 'daemonConfig') return t('ai.environment.form.invalidConfig')
   if (field === 'daemonConfig.bashExecutable') return t('ai.environment.form.invalidBash')
   if (field === 'daemonConfig.proxyUrl') return t('ai.environment.form.invalidProxy')
+  if (field.startsWith('daemonConfig.mcpServers')) {
+    if (/^daemonConfig\.mcpServers\.[^.]+\.url$/.test(field)) return t('ai.environment.mcp.invalidUrl')
+    return t('ai.environment.mcp.invalidServers')
+  }
   if (isAgentsPathsError(field)) return t('ai.environment.form.invalidAgentsPath')
   if (field === 'daemonConfig.localAgent') return t('ai.environment.form.invalidConcurrency')
-  if (field.startsWith('daemonConfig.mcpServers')) return t('ai.environment.mcp.invalidServers')
   if (field.startsWith('mcpSecretPatch')) return t('ai.environment.mcp.invalidSecrets')
   if (field.startsWith('daemonConfig.lsp')) {
     if (isLspEnvError(field, lspServerNames)) return t('ai.environment.lsp.invalidEnv')

@@ -1,9 +1,11 @@
 import { DraftError } from '@/features/catalog/draft-error'
 import { translate, type TranslationKey } from '@/shared/i18n'
-import type {
-  ModelPricingDTO,
-  ModelPricingRuleDTO,
-  ModelRateSetDTO,
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import {
+  inputLimits,
+  type ModelPricingDTO,
+  type ModelPricingRuleDTO,
+  type ModelRateSetDTO,
 } from '@/shared/api/generated/contracts'
 
 export type PricingRateField = 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'reasoning'
@@ -81,7 +83,6 @@ export interface ModelPricingDraft {
 
 type PricingDefinitionDTO = Pick<ModelPricingDTO, 'base' | 'rules'>
 
-const POSITIVE_SECONDS = /^[1-9]\d*$/
 
 let draftKeySequence = 0
 
@@ -232,7 +233,7 @@ export function findPricingTtlRowIssues(rows: PricingTtlRow[]): Record<string, P
   const issues: Record<string, PricingTtlRowIssue> = {}
   for (const row of rows) {
     const seconds = row.seconds.trim()
-    if (!POSITIVE_SECONDS.test(seconds)) issues[row.draftKey] = 'invalidSeconds'
+    if (!isCanonicalPositiveSigned64(seconds)) issues[row.draftKey] = 'invalidSeconds'
     else if ((secondsCounts.get(seconds) ?? 0) > 1) issues[row.draftKey] = 'duplicateSeconds'
     else if (!row.rate.trim()) issues[row.draftKey] = 'rateRequired'
   }
@@ -365,8 +366,8 @@ function validUtcDate(value: string): boolean {
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value
 }
 
-function invalidPricing(key: TranslationKey = 'ai.catalog.validation.pricing'): DraftError {
-  return new DraftError('pricing', translate(key))
+function invalidPricing(key: TranslationKey = 'ai.catalog.validation.pricing', values?: Record<string, string | number>): DraftError {
+  return new DraftError('pricing', translate(key, values))
 }
 
 function normalizeDecimal(value: string, optional: boolean): string | null {
@@ -375,15 +376,22 @@ function normalizeDecimal(value: string, optional: boolean): string | null {
   if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(normalized)) {
     throw invalidPricing()
   }
+  const [integer, fraction = ''] = normalized.split('.')
+  if (integer.length > inputLimits.pricingPrecision || fraction.length > inputLimits.pricingScale) {
+    throw invalidPricing('ai.catalog.form.pricingRatePrecision', {
+      precision: inputLimits.pricingPrecision, scale: inputLimits.pricingScale,
+    })
+  }
   return normalized
 }
 
 /** TTL rows serialize to wire `seconds -> rate` pairs; duplicates are rejected instead of silently collapsing. */
 function normalizeTtlRows(rows: PricingTtlRow[]): Record<string, string> {
   const ttl: Record<string, string> = {}
+  if (rows.length > inputLimits.pricingRules) throw invalidPricing('ai.catalog.form.pricingTtlLimit', { max: inputLimits.pricingRules })
   for (const row of rows) {
     const seconds = row.seconds.trim()
-    if (!POSITIVE_SECONDS.test(seconds)) throw invalidPricing('ai.catalog.form.pricingTtlInvalid')
+    if (!isCanonicalPositiveSigned64(seconds)) throw invalidPricing('ai.catalog.form.pricingTtlInvalid')
     if (Object.hasOwn(ttl, seconds)) throw invalidPricing('ai.catalog.form.pricingTtlDuplicate')
     const rate = row.rate.trim()
     if (!rate) throw invalidPricing('ai.catalog.form.pricingRateRequired')
@@ -422,6 +430,9 @@ function normalizeFactors(factors: PricingFactorsDraft): Pick<
 }
 
 function normalizeRuleDefinition(definition: PricingDefinitionDraft): ModelPricingDTO['rules'] {
+  if (definition.inputTokenRanges.length + definition.serviceTiers.length + definition.timePeriods.length > inputLimits.pricingRules) {
+    throw invalidPricing('ai.catalog.form.pricingRuleLimit', { max: inputLimits.pricingRules })
+  }
   if (findPricingConflicts(definition).length) throw invalidPricing()
   const ranges: ModelPricingRuleDTO[] = definition.inputTokenRanges.map((range) => {
     const parsed = parseRangeBounds(range)
@@ -502,6 +513,9 @@ export function normalizePricingDraft(draft: ModelPricingDraft): ModelPricingDTO
   if (!hasConfiguredPricing(draft)) return undefined
   const definition = normalizeDefinition(draft.definition)
   const dates = new Set<string>()
+  if (draft.changes.length > inputLimits.pricingRules) {
+    throw invalidPricing('ai.catalog.form.pricingChangeLimit', { max: inputLimits.pricingRules })
+  }
   const changes = draft.changes.map((change) => {
     if (!validUtcDate(change.from)) throw invalidPricing()
     if (dates.has(change.from)) throw invalidPricing('ai.catalog.form.pricingDuplicateDate')

@@ -15,6 +15,20 @@ import type {
   ModelRateSetDTO,
 } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
+import { inputLimits } from '@/shared/api/generated/contracts'
+
+it('disables adding rules and scheduled changes once the shared 128 limit is reached', () => {
+  const initial = pricedDraft(Array.from({ length: inputLimits.pricingRules }, (_, i) =>
+    change(`c${i}`, `2028-${String(Math.floor(i / 28) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`, '1')))
+  initial.definition.serviceTiers = Array.from({ length: inputLimits.pricingRules }, (_, i) => ({
+    draftKey: `tier${i}`, serviceTier: `tier-${i}`, factors: factors(),
+  }))
+  render(<Harness initial={initial} />)
+  expect(screen.getByRole('button', { name: 'Add price change' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add range' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add service tier' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add time period' })).toBeDisabled()
+})
 
 const DAY_MILLIS = 24 * 60 * 60 * 1000
 

@@ -727,6 +727,10 @@ export const resourcesCatalog = {
   'ai.catalog.form.pricingDuplicateTier': { 'en-US': 'Same service tier as rule {{rows}}.', 'zh-CN': '服务档名称与规则 {{rows}} 重复。' },
   'ai.catalog.form.pricingOverlapTime': { 'en-US': 'Time interval overlaps rule {{rows}}.', 'zh-CN': '生效时段与规则 {{rows}} 重叠。' },
   'ai.catalog.form.pricingTtlInvalid': { 'en-US': 'Enter a positive whole number of seconds.', 'zh-CN': '请输入正整数秒数。' },
+  'ai.catalog.form.pricingRatePrecision': { 'en-US': 'Rates support at most {{precision}} integer digits and {{scale}} decimal places.', 'zh-CN': '费率最多支持 {{precision}} 位整数和 {{scale}} 位小数。' },
+  'ai.catalog.form.pricingRuleLimit': { 'en-US': 'Each price plan supports at most {{max}} rules.', 'zh-CN': '每个价格方案最多支持 {{max}} 条规则。' },
+  'ai.catalog.form.pricingTtlLimit': { 'en-US': 'TTL rates support at most {{max}} entries.', 'zh-CN': 'TTL 费率最多支持 {{max}} 项。' },
+  'ai.catalog.form.pricingChangeLimit': { 'en-US': 'Scheduled price changes support at most {{max}} entries.', 'zh-CN': '计划调价最多支持 {{max}} 条。' },
   'ai.catalog.form.pricingTtlDuplicate': { 'en-US': 'This TTL duration is repeated.', 'zh-CN': '该 TTL 时长重复。' },
   'ai.catalog.form.pricingPreviewScope': {
     'en-US': 'Preview rates for the entire draft. Request time is in UTC. This does not save prices or run the model.',

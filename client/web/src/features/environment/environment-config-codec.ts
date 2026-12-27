@@ -1,4 +1,5 @@
 import { isRecord } from '@/shared/lib/value'
+import { inputLimits } from '@/shared/api/generated/contracts'
 import type {
   DaemonConfigDTO,
   DaemonLspConfiguration,
@@ -171,7 +172,9 @@ function proxy(value: unknown): string | null {
   if (raw === null || raw.trim().length === 0) return null
   const parsed = parseHttpUrl(raw, 'daemonConfig.proxyUrl', ['http'])
   if (parsed.port === null) fail('daemonConfig.proxyUrl')
-  return `http://${parsed.authority}`
+  const normalized = `http://${parsed.authority}`
+  if (normalized.length > inputLimits.configUrlChars) fail('daemonConfig.proxyUrl')
+  return normalized
 }
 
 function bashExecutable(value: unknown): string | null {
@@ -295,7 +298,7 @@ function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
   if (!isRecord(value)) fail(path)
   const servers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   for (const [id, node] of Object.entries(value)) {
-    const serverPath = `${path}.${id}`
+    const serverPath = `${path}.${encodeURIComponent(id)}`
     if (!serverIdPattern.test(id) || !isRecord(node) || hasUnknownField(node, mcpServerFields)) fail(serverPath)
     if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${serverPath}.enabled`)
     let description: string | null = null
@@ -324,6 +327,7 @@ function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
       if (node.cwd != null) fail(`${serverPath}.cwd`)
       const urlPath = `${serverPath}.url`
       const url = nonblankText(node.url, urlPath)
+      if (url.length > inputLimits.configUrlChars) fail(urlPath)
       const authority = /^https?:\/\/([^/]+)(?:\/|$)/i.exec(url)?.[1]
       if (!authority || /[?#\\\s]/.test(url)) fail(urlPath)
       parseAuthority(authority, urlPath)

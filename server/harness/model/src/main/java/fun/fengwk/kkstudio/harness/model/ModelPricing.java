@@ -22,8 +22,8 @@ import java.util.TreeMap;
 public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> changes) {
 
   public static final int MAX_RULES = 128;
-  private static final int MAX_DECIMAL_PRECISION = 64;
-  private static final int MAX_DECIMAL_SCALE = 18;
+  public static final int MAX_DECIMAL_PRECISION = 64;
+  public static final int MAX_DECIMAL_SCALE = 18;
 
   public ModelPricing {
     base = Objects.requireNonNull(base, "base");

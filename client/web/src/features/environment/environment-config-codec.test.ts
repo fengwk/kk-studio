@@ -171,6 +171,28 @@ describe('validateDaemonConfig', () => {
     )
   })
 
+  it('accepts proxy and MCP HTTP URLs at 2048 UTF-16 code units and rejects 2049', () => {
+    const proxyAtLimit = `http://${'a'.repeat(2048 - 'http://:8080'.length)}:8080`
+    expect(validateDaemonConfig({ ...config(), proxyUrl: proxyAtLimit }).proxyUrl).toBe(proxyAtLimit)
+    expect(() => validateDaemonConfig({
+      ...config(), proxyUrl: `http://${'a'.repeat(2048 - 'http://:8080'.length)}x:8080`,
+    })).toThrow('daemonConfig.proxyUrl')
+
+    const mcpUrlAtLimit = `https://${'a'.repeat(2048 - 'https://.example/mcp'.length)}.example/mcp`
+    const httpServer = (url: string) => ({
+      ...config(),
+      mcpServers: { search: { type: 'http', url, enabled: true } },
+    })
+    expect(validateDaemonConfig(httpServer(mcpUrlAtLimit)).mcpServers?.search?.url).toBe(mcpUrlAtLimit)
+    expect(() => validateDaemonConfig(httpServer(`${mcpUrlAtLimit}x`))).toThrow(
+      'daemonConfig.mcpServers.search.url',
+    )
+    // Path keeps emoji length measurable on both sides (non-ASCII authority is rejected anyway).
+    const emojiUrl = `https://a.example/${'😀'.repeat((2048 - 'https://a.example/'.length) / 2)}`
+    expect(emojiUrl.length).toBe(2048)
+    expect(validateDaemonConfig(httpServer(emojiUrl)).mcpServers?.search?.url).toBe(emojiUrl)
+  })
+
   it('rejects invalid top-level values without echoing them', () => {
     const cases: unknown[] = [
       { ...config(), extra: 'value' },

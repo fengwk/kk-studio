@@ -29,8 +29,10 @@ import tools.jackson.databind.introspect.BeanPropertyDefinition;
 import tools.jackson.databind.introspect.ClassIntrospector;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.platform.catalog.dto.DecimalStringSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTOSerializer;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
@@ -212,6 +214,17 @@ final class TsContractGenerator {
       }
     }
     StringBuilder builder = new StringBuilder(HEADER);
+    builder
+        .append("export const inputLimits = {\n")
+        .append("  pricingPrecision: ")
+        .append(ModelPricing.MAX_DECIMAL_PRECISION)
+        .append(",\n  pricingScale: ")
+        .append(ModelPricing.MAX_DECIMAL_SCALE)
+        .append(",\n  pricingRules: ")
+        .append(ModelPricing.MAX_RULES)
+        .append(",\n  configUrlChars: ")
+        .append(ControlProtocolValidator.MAX_CONFIG_URL_CHARS)
+        .append(",\n} as const\n\n");
     for (Class<?> type : ordered.values()) {
       if (type.isEnum()) {
         appendEnum(builder, type);

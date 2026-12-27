@@ -52,7 +52,7 @@ function ServerCard({ server, label, errorField, errorMessage, update, remove }:
   const { t } = useI18n()
   const id = useId()
   const lsp = 'extensions' in server
-  const path = `${lsp ? 'daemonConfig.lsp.servers' : 'daemonConfig.mcpServers'}.${server.name}`
+  const path = `${lsp ? 'daemonConfig.lsp.servers' : 'daemonConfig.mcpServers'}.${lsp ? server.name : encodeURIComponent(server.name)}`
   const fieldError = (field: string) => errorMessage && (errorField === `${path}.${field}` || !!errorField?.startsWith(`${path}.${field}[`))
     ? errorMessage
     : undefined

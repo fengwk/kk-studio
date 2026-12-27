@@ -6,7 +6,7 @@ import { formatCatalogSupportIssue } from '@/features/catalog/catalog-utils'
 import { previewModelPricing } from '@/features/catalog/ai-model-pricing-preview'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import { DraftError } from '@/features/catalog/draft-error'
-import type { ModelPricingRuleDTO, ModelRateSetDTO } from '@/shared/api/generated/contracts'
+import { inputLimits, type ModelPricingRuleDTO, type ModelRateSetDTO } from '@/shared/api/generated/contracts'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { HelpHint } from '@/shared/ui/controls/HelpHint'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
@@ -124,6 +124,7 @@ export function ModelPricingPlanEditor({ value, onChange, pricingImportNotice }:
   const [newDate, setNewDate] = useState<string | null>(null)
   const sectionRef = useRef<HTMLElement>(null)
   const duplicateDate = (date: string, except?: string) => changes.some((change) => change.from === date && change.draftKey !== except)
+  const changesLimitReached = value.changes.length >= inputLimits.pricingRules
   const invalidPlan = [
     { draftKey: BASE, definition: value.definition }, ...value.changes,
   ].find(({ definition }) => findPricingConflicts(definition).length > 0
@@ -145,7 +146,7 @@ export function ModelPricingPlanEditor({ value, onChange, pricingImportNotice }:
   }
 
   function addChange() {
-    if (!newDate || duplicateDate(newDate)) return
+    if (!newDate || duplicateDate(newDate) || changesLimitReached) return
     const previous = changes.filter((change) => change.from && change.from < newDate).at(-1)
     const draftKey = createPricingDraftKey()
     onChange({ ...value, changes: [...value.changes, {
@@ -175,7 +176,7 @@ export function ModelPricingPlanEditor({ value, onChange, pricingImportNotice }:
               ...changes.map((change) => ({ value: change.draftKey, label: `${change.from || '—'}${change === active ? ` · ${activeLabel}` : ''}` })),
             ]} onChange={setSelection} />
         </div>
-        <Button variant="secondary" onClick={() => setNewDate(newDate === null ? '' : null)}><Plus aria-hidden="true" />{t('ai.catalog.form.addPricingChange')}</Button>
+        <Button variant="secondary" disabled={changesLimitReached} onClick={() => setNewDate(newDate === null ? '' : null)}><Plus aria-hidden="true" />{t('ai.catalog.form.addPricingChange')}</Button>
       </div>
       {newDate !== null && <div className="pricing-plan-toolbar">
         <Field label={t('ai.catalog.form.pricingFromDate')}>
@@ -219,6 +220,8 @@ function DefinitionEditor({ definition, configured, onChange }: {
     { value: 'follow', label: t('ai.catalog.form.reasoningFollowOutput') },
     { value: 'separate', label: t('ai.catalog.form.reasoningSeparate') },
   ]
+
+  const rulesLimitReached = definition.inputTokenRanges.length + definition.serviceTiers.length + definition.timePeriods.length >= inputLimits.pricingRules
 
   function updateRows<K extends 'inputTokenRanges' | 'serviceTiers' | 'timePeriods'>(group: K, rows: PricingDefinitionDraft[K]) {
     onChange({ ...definition, [group]: rows })
@@ -318,7 +321,8 @@ function DefinitionEditor({ definition, configured, onChange }: {
               onChange={(cacheWriteByTtl) => update({ cacheWriteByTtl })} />}
           </>, () => updateRows('inputTokenRanges', inputTokenRanges.filter((row) => row !== range)))
       })}
-      <Button type="button" variant="secondary" onClick={() => {
+      {rulesLimitReached && <p className="inline-hint">{t('ai.catalog.form.pricingRuleLimit', { max: inputLimits.pricingRules })}</p>}
+      <Button type="button" variant="secondary" disabled={rulesLimitReached} onClick={() => {
         const draftKey = createPricingDraftKey()
         updateRows('inputTokenRanges', [...inputTokenRanges, {
           draftKey, minInputTokens: '', maxInputTokensExclusive: '', rates: {}, cacheWriteTtlMode: 'inherit', cacheWriteByTtl: [],
@@ -334,7 +338,7 @@ function DefinitionEditor({ definition, configured, onChange }: {
           <FactorInputs factors={tier.factors} onChange={(factors) => update({ factors })} />
         </>, () => updateRows('serviceTiers', serviceTiers.filter((row) => row !== tier)))
       })}
-      <Button type="button" variant="secondary" onClick={() => {
+      <Button type="button" variant="secondary" disabled={rulesLimitReached} onClick={() => {
         const draftKey = createPricingDraftKey()
         updateRows('serviceTiers', [...serviceTiers, { draftKey, serviceTier: '', factors: blankFactors() }])
       }}><Plus aria-hidden="true" />{t('ai.catalog.form.addPricingTier')}</Button>
@@ -367,7 +371,7 @@ function DefinitionEditor({ definition, configured, onChange }: {
           <FactorInputs factors={period.factors} onChange={(factors) => update({ factors })} />
         </>, () => updateRows('timePeriods', timePeriods.filter((row) => row !== period)))
       })}
-      <Button type="button" variant="secondary" onClick={() => {
+      <Button type="button" variant="secondary" disabled={rulesLimitReached} onClick={() => {
         const draftKey = createPricingDraftKey()
         updateRows('timePeriods', [...timePeriods, {
           draftKey, weekdays: [], start: '00:00', end: '24:00', timezone: timePeriods[0]?.timezone ?? 'UTC', factors: blankFactors(),

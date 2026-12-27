@@ -129,6 +129,11 @@ class TsContractGeneratorTest {
             response: FixtureView
           }
         """);
+    assertTrue(generated.contains("export const inputLimits = {"));
+    assertTrue(generated.contains("pricingPrecision: 64,"));
+    assertTrue(generated.contains("pricingScale: 18,"));
+    assertTrue(generated.contains("pricingRules: 128,"));
+    assertTrue(generated.contains("configUrlChars: 2048,"));
     assertTrue(generated.contains("body?: FixtureCreate"));
     assertContains(
         generated,
