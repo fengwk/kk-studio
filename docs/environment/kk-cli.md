@@ -108,7 +108,17 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
   - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "THREAD"`）。分支条目的 `position` 与 `childrenCursor` 均为 `null`。
 - **游标与防越权**：游标格式为 `<spaceId>:<scope>:<parentId>:<afterKind>:<afterId>`（空位用 `-`），长度不超过 128 字符。游标只是分页偏移，不能访问当前空间之外的资源。
 
-### 1.2 `session` — 读取与导出会话历史
+### 1.2 `agent` 与 `thread` — 发现可用 Agent 和查看进度
+
+| 命令 | 结果 |
+| --- | --- |
+| `kk-cli agent list [--cursor <cursor>]` | `items` 每页至多 100 个，合并本人和当前空间共享的可用 Agent，按 UUID 排序。不可见项可能使当前页不足 100 个；继续使用 `nextCursor`，直到它为空 |
+| `kk-cli agent inspect <agent-id>` | 查看单个可用 Agent 的 ID、所有者、名称、说明、驱动及绑定环境和运行时信息，不返回提示词、凭据或工具授权 |
+| `kk-cli thread status [--thread <id>]` | 默认查看当前执行树的公开根。指定 ID 时只允许当前空间内可见的公开 Thread。返回所属会话、名称、历史头、版本、更新时间和 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE` 状态 |
+
+列表游标只用于同一空间内翻页。能读取其他会话的状态，不代表可以向其中写入或停止任务。
+
+### 1.3 `session` — 读取与导出会话历史
 
 | 命令 | 说明与契约 |
 | --- | --- |
@@ -122,7 +132,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
   - `<session-id>` 缺省为当前 `Session`；指定同空间其他可见 `Session` UUID 时按同一权限复核。
   - 文件以 `session-<sessionId>-history.md` 原子发布到冻结会话工作区的受管 Temp 目录（`<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`），stdout 返回 `{"path":"<宿主绝对路径>"}`，供 Agent 按需用 `read` 或 `grep` 分段检索。
 
-### 1.3 `env` — 跨环境发现、文件复制与远程命令执行
+### 1.4 `env` — 跨环境发现、文件复制与远程命令执行
 
 | 命令 | 说明与契约 |
 | --- | --- |
@@ -138,7 +148,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
   - `--env` 为另一张已就绪且当前执行者有权使用的环境卡片 UUID，指定当前环境会被拒绝。工作目录和参数不能含 NUL。序列化后的 `ExecOpen` 最多 8 KiB。源端每 2 秒发送心跳，目标端租约 5 秒，执行最长 24 小时。
   - `--` 之后为完整 `argv`（不允许空命令），远端子进程从空 stdin 读取，CLI 不转发自己的 stdin。目标端返回 0–255 的退出码时 CLI 以该数值退出；非 Windows 上大于 255 的退出码输出 `remote command exited with status <code>` 并以 `1` 退出（Windows 原样传出）。远端未启动（`ExecNotStarted`，如 `TARGET_CHANGED` 拒绝或未发出 OPEN 的连接失败）、被终止无退出码或结果未知（`ExecUnknown`）时，CLI 输出带 `operationId` 的诊断并以 `1` 退出。执行请求发出后连接异常时，Daemon 不重发命令，只在最多 20 秒内查询操作状态，仍无法确认时按状态未知处理。
 
-### 1.4 `mcp` 与 `plugin` — 工具发现与调用
+### 1.5 `mcp` 与 `plugin` — 工具发现与调用
 
 | 命令 | 说明与契约 |
 | --- | --- |
@@ -158,7 +168,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
   - 短文本直接打印至 stdout；内联图片/音频/二进制、超过 64 KiB 的文本及插件下载物原子落盘到 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` 并输出绝对路径。
   - 工具调用失败与参数错误统一输出结构化 JSON `{"target":"...","tool":"...","issue":"..."}` 至 stdout 并以退出码 `1` 退出。`issue` 是工具或 Studio 给出的失败说明（工具正文为空时为 `tool execution failed`，调用发出后断连无法确认结果时为 `tool result is unknown; call was not retried`）；失败结果中超过 64 KiB 的文本与二进制同样写入 Temp 并输出绝对路径。
 
-### 1.5 `lsp` — 定义、工作区符号与 Java 类
+### 1.6 `lsp` — 定义、工作区符号与 Java 类
 
 | 命令 | 参数与结果 |
 | --- | --- |
