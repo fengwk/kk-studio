@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
@@ -46,6 +47,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
+import fun.fengwk.kkstudio.harness.spi.driver.FinalAnswerEntry;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
@@ -702,6 +704,13 @@ public final class LocalAgentDriver implements AgentDriver {
   public DriverApplied applyResponse(
       ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit) {
     throw new IllegalStateException("Local responses are committed by LOCAL_TURN Work");
+  }
+
+  /** Local 步骤先写 ASSISTANT 再写该步骤的原生工具结果尾部；最终回答始终是带文本的 ASSISTANT 本身。 */
+  @Override
+  public UUID finalAnswerEntry(
+      TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
+    return FinalAnswerEntry.resolveWithToolTail(outcome, continueModel, turnEntries);
   }
 
   @Override

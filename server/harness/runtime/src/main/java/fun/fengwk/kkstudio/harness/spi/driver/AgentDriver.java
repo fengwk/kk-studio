@@ -3,7 +3,9 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -145,6 +147,17 @@ public interface AgentDriver {
   /** 把已终止的 generation 结果物化为公共 Entry/ToolInvocation，并清理 Driver 私有 terminal 状态。 */
   DriverApplied applyResponse(
       ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit);
+
+  /**
+   * 从本 Driver 形成并已闭合的 Turn 历史中选择最终回答入口；正常关闭与退出补结算共用同一 Driver 实现。
+   *
+   * <p>{@code turnEntries} 为 TURN_START 之后、TURN_END 之前的连续 Entry。默认只接受紧邻 TURN_END 的 ASSISTANT
+   * 消息；在助手结果后写入自有工具尾部的 Driver 覆盖此方法声明回答与尾部的关系。
+   */
+  default UUID finalAnswerEntry(
+      TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
+    return FinalAnswerEntry.resolve(outcome, continueModel, turnEntries);
+  }
 
   /** 公共 tool batch 追加完成后的 Driver 附加校验与清理。没有私有 generation 时必须是 no-op。 */
   void completeToolBatch(
