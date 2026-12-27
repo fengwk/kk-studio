@@ -67,6 +67,41 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
+  void proxyLimitMatchesForConfigurationAndSnapshot() {
+    String prefix = "http://";
+    String suffix = ":8080";
+    String host =
+        "a"
+            .repeat(
+                ControlProtocolValidator.MAX_CONFIG_URL_CHARS - prefix.length() - suffix.length());
+    String atLimit = prefix + host + suffix;
+    String overLimit = prefix + host + "a" + suffix;
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                environmentConfig(DaemonConfiguration.newBuilder().setProxyUrl(atLimit).build())));
+    assertDoesNotThrow(() -> ControlProtocolValidator.validate(proxyStatus(atLimit)));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                environmentConfig(
+                    DaemonConfiguration.newBuilder().setProxyUrl(overLimit).build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolValidator.validate(proxyStatus(overLimit)));
+  }
+
+  private static Envelope proxyStatus(String url) {
+    return runtimeStatus(
+        RuntimeStatus.newBuilder()
+            .setRuntimeStatus(
+                withConfiguration(
+                    ConfigurationStatus.newBuilder().setAppliedVersion(1).setProxyUrl(url)))
+            .build());
+  }
+
+  @Test
   void acceptsAppliedVersionWithProxyAndStructuredError() {
     assertDoesNotThrow(
         () ->

@@ -6,7 +6,9 @@ import com.google.protobuf.Message;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -36,6 +38,16 @@ final class ControlProtocolFields {
   static final Pattern SHA256_LOWER_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
   static final Pattern MEDIA_TYPE_PATTERN =
       Pattern.compile("^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$");
+
+  static void requireAbsoluteCwd(String raw, String path) {
+    String cwd = requireText(true, raw, path, DaemonWorkdirSyntax.MAX_LENGTH, true);
+    if (!cwd.equals(cwd.strip())
+        || cwd.codePoints().anyMatch(Character::isISOControl)
+        || !(cwd.startsWith("/")
+            || DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
+      throw new ControlProtocolException(path + " must be an absolute path");
+    }
+  }
 
   static void requireHttpOrigin(String value, String name, boolean proxy) {
     URI uri;

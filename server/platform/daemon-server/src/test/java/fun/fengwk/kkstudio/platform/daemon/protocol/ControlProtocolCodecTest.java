@@ -924,20 +924,26 @@ class ControlProtocolCodecTest {
             .setTargetVersion(command.targetVersion())
             .build();
     assertEquals(2, update.getAllFields().size());
+    Envelope.Builder commandEnvelope =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.UPDATE)
+            .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID);
+    ControlProtocolValidator.validate(commandEnvelope.setUpdate(update).build());
     assertThrows(
         ControlProtocolException.class,
         () ->
-            ControlProtocolValidator.validateUpdate(update.toBuilder().clearOperationId().build()));
+            ControlProtocolValidator.validate(
+                commandEnvelope.setUpdate(update.toBuilder().clearOperationId()).build()));
     assertThrows(
         ControlProtocolException.class,
         () ->
-            ControlProtocolValidator.validateUpdate(
-                update.toBuilder().setOperationId("bad").build()));
+            ControlProtocolValidator.validate(
+                commandEnvelope.setUpdate(update.toBuilder().setOperationId("bad")).build()));
     assertThrows(
         ControlProtocolException.class,
         () ->
-            ControlProtocolValidator.validateUpdate(
-                update.toBuilder().clearTargetVersion().build()));
+            ControlProtocolValidator.validate(
+                commandEnvelope.setUpdate(update.toBuilder().clearTargetVersion()).build()));
     assertThrows(IllegalArgumentException.class, () -> new DaemonUpdateCommand("bad", "1.0.9"));
     assertThrows(
         IllegalArgumentException.class,
@@ -948,14 +954,9 @@ class ControlProtocolCodecTest {
               .addField(fieldNumber, UnknownFieldSet.Field.newBuilder().addVarint(1).build())
               .build();
       Update invalid = update.toBuilder().mergeUnknownFields(unknown).build();
+      Envelope envelope = commandEnvelope.setUpdate(invalid).build();
       assertThrows(
-          ControlProtocolException.class, () -> ControlProtocolValidator.validateUpdate(invalid));
-      Envelope envelope =
-          Envelope.newBuilder()
-              .setMessageType(MessageType.UPDATE)
-              .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-              .setUpdate(invalid)
-              .build();
+          ControlProtocolException.class, () -> ControlProtocolValidator.validate(envelope));
       assertThrows(
           ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(envelope));
       assertThrows(
