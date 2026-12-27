@@ -95,7 +95,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
           ClusterNodeLifecycle.class,
           () -> newLifecycle(localNode, clock, subscriptions(localNode, clock)));
       context.refresh();
-      context.getBean(ClusterNodeLifecycle.class).heartbeat();
+      context.getBean(ClusterNodeLifecycle.class).heartbeat().join();
 
       assertEquals(5, count("realtime_subscription"));
       assertEquals(6, count("cluster_node"));
@@ -157,10 +157,10 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     try {
       first.start();
       second.start();
-      Future<?> firstHeartbeat = workers.submit(first::heartbeat);
+      Future<?> firstHeartbeat = workers.submit(() -> first.heartbeat().join());
       assertTrue(
           beforeCommit.await(10, TimeUnit.SECONDS), "first reaper must reach transaction commit");
-      Future<?> secondHeartbeat = workers.submit(second::heartbeat);
+      Future<?> secondHeartbeat = workers.submit(() -> second.heartbeat().join());
       secondHeartbeat.get(5, TimeUnit.SECONDS);
       assertEquals(
           128,
@@ -203,7 +203,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       ClusterNodeLifecycle reaper = lifecycle(id(22), new AtomicLong());
       try {
         reaper.start();
-        reaper.heartbeat();
+        reaper.heartbeat().join();
         connection.commit();
         assertEquals(1, count("cluster_node where id = ?", renewedNode));
         assertEquals(1, count("realtime_subscription where cluster_node_id = ?", renewedNode));
@@ -320,7 +320,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
           () -> {
             resyncStarted.countDown();
             await(continueResync);
-            lifecycle.heartbeat();
+            lifecycle.heartbeat().join();
             subscriptions.register(THREAD_ID, resyncs::incrementAndGet);
             resyncs.incrementAndGet();
           });
@@ -338,7 +338,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       ClusterNodeLifecycle reaper = lifecycle(id(41), new AtomicLong());
       try {
         reaper.start();
-        reaper.heartbeat();
+        reaper.heartbeat().join();
       } finally {
         reaper.stop();
       }
@@ -346,7 +346,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       assertEquals(0, count("realtime_subscription where cluster_node_id = ?", nodeId));
 
       clock.set(Duration.ofSeconds(60).toNanos());
-      Future<?> recovering = workers.submit(lifecycle::heartbeat);
+      Future<?> recovering = workers.submit(() -> lifecycle.heartbeat().join());
       assertTrue(resyncStarted.await(5, TimeUnit.SECONDS));
       assertEquals(1, count("cluster_node where id = ?", nodeId));
       assertEquals(1, count("realtime_subscription where cluster_node_id = ?", nodeId));
@@ -381,7 +381,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
         statement.execute("lock table realtime_subscription in access exclusive mode");
       }
       lifecycle.start();
-      Future<?> heartbeat = worker.submit(lifecycle::heartbeat);
+      Future<?> heartbeat = worker.submit(() -> lifecycle.heartbeat().join());
       heartbeat.get(5, TimeUnit.SECONDS);
       assertTrue(lifecycle.isRunning());
       blocker.rollback();

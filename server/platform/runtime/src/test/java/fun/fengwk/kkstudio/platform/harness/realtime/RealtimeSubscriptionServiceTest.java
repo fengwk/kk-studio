@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import java.util.stream.IntStream;
 
 /** RealtimeSubscriptionService：禁用边界、按 Thread 缓存、续租/注销串行与失败恢复 resync。 */
 class RealtimeSubscriptionServiceTest {
@@ -138,7 +140,7 @@ class RealtimeSubscriptionServiceTest {
 
     service.register(THREAD, () -> {});
     service.register(THREAD, () -> {});
-    verify(upsert, times(2)).param("threadId", THREAD);
+    verify(upsert, times(2)).param("threadIds", List.of(THREAD));
     verify(upsert, times(2)).param("nodeInstanceId", LOCAL);
     verify(upsert, times(2)).param("leaseMillis", 45_000L);
 
@@ -232,11 +234,11 @@ class RealtimeSubscriptionServiceTest {
     service.register(healthyThread, healthyResyncs::incrementAndGet);
     clearInvocations(upsert);
 
-    AtomicReference<UUID> currentThread = new AtomicReference<>();
+    AtomicReference<List<UUID>> currentThread = new AtomicReference<>();
     when(upsert.param(anyString(), any()))
         .thenAnswer(
             invocation -> {
-              if ("threadId".equals(invocation.getArgument(0))) {
+              if ("threadIds".equals(invocation.getArgument(0))) {
                 currentThread.set(invocation.getArgument(1));
               }
               return upsert;
@@ -244,7 +246,7 @@ class RealtimeSubscriptionServiceTest {
     when(upsert.update())
         .thenAnswer(
             invocation -> {
-              if (failingThread.equals(currentThread.get())) {
+              if (currentThread.get().contains(failingThread)) {
                 throw new IllegalStateException("deleted thread");
               }
               return 1;
@@ -253,12 +255,12 @@ class RealtimeSubscriptionServiceTest {
     service.renewLocalSubscriptions();
     assertEquals(1, failingResyncs.get());
     assertEquals(0, healthyResyncs.get());
-    verify(upsert, times(2)).update();
+    verify(upsert, times(3)).update();
 
     service.renewLocalSubscriptions();
     assertEquals(1, failingResyncs.get(), "continuous failure must not emit duplicate resync");
     assertEquals(0, healthyResyncs.get());
-    verify(upsert, times(4)).update();
+    verify(upsert, times(6)).update();
 
     doReturn(1).when(upsert).update();
     service.renewLocalSubscriptions();
@@ -324,7 +326,54 @@ class RealtimeSubscriptionServiceTest {
     assertEquals(1, successfulResyncs.get());
   }
 
-  /** 注销与续租共用服务锁：迟到的续租在最后释放后不得复活租约行。 */
+  @Test
+  void renewalUsesBoundedMultiRowStatements() {
+    var service = service(Duration.ofSeconds(1), System::nanoTime);
+    for (int i = 0; i < 257; i++) {
+      service.register(new UUID(0, i), () -> {});
+    }
+    clearInvocations(upsert);
+    assertTrue(service.renewLocalSubscriptions());
+    verify(upsert, times(3)).update();
+  }
+
+  @Test
+  void staleSecondBatchCannotRenewReplacementRegistration() throws Exception {
+    var service = service(Duration.ofSeconds(1), System::nanoTime);
+    var ids = IntStream.range(0, 129).mapToObj(i -> new UUID(0, i)).toList();
+    ids.forEach(id -> service.register(id, () -> {}));
+    clearInvocations(upsert);
+    var entered = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    AtomicReference<List<UUID>> first = new AtomicReference<>();
+    when(upsert.param(anyString(), any()))
+        .thenAnswer(
+            call -> {
+              if ("threadIds".equals(call.getArgument(0))
+                  && first.compareAndSet(null, call.getArgument(1))) {
+                entered.countDown();
+                assertTrue(resume.await(5, TimeUnit.SECONDS));
+              }
+              return upsert;
+            });
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var renewal = executor.submit(service::renewLocalSubscriptions);
+      try {
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        assertEquals(128, first.get().size());
+        UUID next = ids.stream().filter(id -> !first.get().contains(id)).findFirst().orElseThrow();
+        service.unregister(next, Runnable::run);
+        service.register(next, () -> {});
+        verify(delete).update();
+      } finally {
+        resume.countDown();
+      }
+      assertTrue(renewal.get(5, TimeUnit.SECONDS));
+      verify(upsert, times(2)).update();
+    }
+  }
+
+  /** 同一 Thread 的注销与续租共用分段锁：迟到的续租在最后释放后不得复活租约行。 */
   @Test
   void lateRenewalCannotResurrectAfterUnregister() throws Exception {
     RealtimeSubscriptionService service = service(Duration.ofSeconds(1), System::nanoTime);
@@ -342,6 +391,9 @@ class RealtimeSubscriptionServiceTest {
     try {
       Future<?> renewal = executor.submit(service::renewLocalSubscriptions);
       assertTrue(renewalEntered.await(5, TimeUnit.SECONDS));
+      when(queryResult.single()).thenReturn(true);
+      assertTrue(
+          executor.submit(() -> service.hasRemoteSubscription(THREAD)).get(5, TimeUnit.SECONDS));
       Future<?> unregister = executor.submit(() -> service.unregister(THREAD, Runnable::run));
       assertThrows(
           TimeoutException.class,

@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
@@ -123,6 +125,16 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
         .update();
     owner.renewLocalSubscriptions();
     assertTrue(remoteView().hasRemoteSubscription(THREAD));
+  }
+
+  @Test
+  void badForeignKeyDoesNotPreventHealthyLeaseRecovery() {
+    var owner = localService();
+    owner.register(THREAD, () -> {});
+    assertThrows(DataIntegrityViolationException.class, () -> owner.register(ENTRY, () -> {}));
+    expireSubscriptionLease();
+    assertFalse(owner.renewLocalSubscriptions());
+    assertTrue(subscriptionLeaseIsFresh());
   }
 
   private RealtimeSubscriptionService localService() {

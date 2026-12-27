@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeLifecycle;
@@ -9,26 +10,27 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterSubscriptionLeaseCoordinator;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
+import java.util.stream.IntStream;
 
 /**
  * 按 Thread 维护本节点 realtime 订阅租约，并判定其它节点是否存在有效订阅。
  *
  * <p>本节点只在首个浏览器订阅建立时登记一份 {@code (threadId, nodeInstanceId)} 租约，随后由 {@link ClusterNodeLifecycle}
- * 的现有心跳统一续租；末个订阅释放时删除租约，节点退出时清理本节点全部租约。租约时长与 {@code cluster_node} 相同（默认 45 秒，心跳 15
+ * 在心跳成功后异步分批续租；末个订阅释放时删除租约，节点退出时清理本节点全部租约。租约时长与 {@code cluster_node} 相同（默认 45 秒，心跳 15
  * 秒），所有时间判断都下推到数据库现在时。节点 ID 不设外键：远端订阅只有同时满足订阅租约未过期且对应 {@code cluster_node} 租约未过期时才有效。
  *
- * <p>发布路径按 Thread 查询远端订阅，并复用一秒有界缓存，避免每个增量事件都执行 SQL。查询失败直接向上抛出，绝不退化为“没有远端订阅”。注册、续租、
- * 注销共用同一把服务锁，保证最后释放后不会被迟到的续租复活；续租失败或恢复时在锁外调用 resync 回调，避免与 Hub 资源锁形成锁序反转。
+ * <p>发布路径按 Thread 查询远端订阅，并复用一秒有界缓存，避免每个增量事件都执行 SQL。查询失败直接向上抛出，绝不退化为“没有远端订阅”。注册、续租、 注销按 Thread
+ * 分段串行，批次用 LocalThread 对象身份校验代次；续租失败或恢复时在锁外调用 resync 回调，避免与 Hub 资源锁形成锁序反转。
  */
 @Slf4j
 public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoordinator {
@@ -36,8 +38,9 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   static final String UPSERT_SQL =
       """
       insert into realtime_subscription (thread_id, cluster_node_id, lease_until)
-      values (:threadId, :nodeInstanceId,
-          statement_timestamp() + (:leaseMillis * interval '1 millisecond'))
+      select id, :nodeInstanceId,
+          statement_timestamp() + (:leaseMillis * interval '1 millisecond')
+      from unnest(array[ :threadIds ]::uuid[]) as ids(id)
       on conflict (thread_id, cluster_node_id) do update
       set updated_at = current_timestamp, lease_until = excluded.lease_until
       """;
@@ -91,6 +94,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
         and s.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
       """;
 
+  private static final int BATCH_SIZE = 128;
   static final int MAX_CACHE_ENTRIES = 4096;
 
   private static final Duration DEFAULT_CACHE_TTL = Duration.ofSeconds(1);
@@ -102,12 +106,14 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   private final long cacheTtlNanos;
   private final long leaseNanos;
   private final LongSupplier nanoClock;
-  private final ReentrantLock lock = new ReentrantLock();
+  private final ReentrantLock cacheLock = new ReentrantLock();
+  private final ReentrantLock[] stripes =
+      IntStream.range(0, 4096).mapToObj(i -> new ReentrantLock()).toArray(ReentrantLock[]::new);
 
   /** 本节点当前活跃的 Thread 订阅；value 记录同 Thread 的 Hub 状态引用计数与 resync 回调。 */
-  private final Map<UUID, LocalThread> localThreads = new HashMap<>();
+  private final Map<UUID, LocalThread> localThreads = new ConcurrentHashMap<>();
 
-  /** 按 Thread 的远端订阅快照，访问顺序 LRU 且容量有界；只在 {@link #lock} 内读写。 */
+  /** 按 Thread 的远端订阅快照，访问顺序 LRU 且容量有界；只在 {@link #cacheLock} 内读写。 */
   private final LinkedHashMap<UUID, RemotePresence> remoteCache =
       new LinkedHashMap<>(16, 0.75f, true) {
         @Override
@@ -117,7 +123,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       };
 
   /** 一旦释放本节点全部租约，注册与续租永久关闭，迟到的生命周期回调不得复活订阅。 */
-  private boolean released;
+  private volatile boolean released;
 
   public RealtimeSubscriptionService(
       JdbcClient jdbcClient, UUID localNodeId, ClusterProperties properties) {
@@ -156,6 +162,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     if (!enabled) {
       return;
     }
+    ReentrantLock lock = stripes[stripe(threadId)];
     lock.lock();
     try {
       if (released) {
@@ -170,7 +177,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       local.subscribers++;
       local.onResync = onResync;
       try {
-        upsert(threadId);
+        upsert(List.of(threadId));
         local.lastRenewedAtNanos = now;
         local.interrupted = false;
       } catch (RuntimeException error) {
@@ -189,6 +196,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(leaseCleanup, "leaseCleanup");
     boolean removed;
+    ReentrantLock lock = stripes[stripe(threadId)];
     lock.lock();
     try {
       removed = releaseReference(threadId);
@@ -219,6 +227,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   }
 
   private void deleteReleasedLease(UUID threadId) {
+    ReentrantLock lock = stripes[stripe(threadId)];
     lock.lock();
     try {
       // An asynchronously scheduled deletion must not remove a new registration's lease.
@@ -252,42 +261,68 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     }
     List<Runnable> resyncs = new ArrayList<>();
     boolean renewed = true;
-    lock.lock();
-    try {
-      if (released) {
-        return false;
+    var snapshot = new ArrayList<>(localThreads.entrySet());
+    for (int i = 0; i < snapshot.size() && !released; i += BATCH_SIZE) {
+      var batch = snapshot.subList(i, Math.min(i + BATCH_SIZE, snapshot.size()));
+      int[] indices =
+          batch.stream().mapToInt(e -> stripe(e.getKey())).distinct().sorted().toArray();
+      for (int index : indices) {
+        stripes[index].lock();
       }
-      long now = nanoClock.getAsLong();
-      for (Map.Entry<UUID, LocalThread> entry : localThreads.entrySet()) {
-        UUID threadId = entry.getKey();
-        LocalThread local = entry.getValue();
-        try {
-          upsert(threadId);
-          long previousRenewalNanos = local.lastRenewedAtNanos;
-          local.lastRenewedAtNanos = now;
-          if (local.interrupted || now - previousRenewalNanos >= leaseNanos) {
-            local.interrupted = false;
-            resyncs.add(local.onResync);
+      try {
+        if (!released) {
+          var active =
+              batch.stream().filter(e -> localThreads.get(e.getKey()) == e.getValue()).toList();
+          if (!active.isEmpty()) {
+            renewed &= renewBatch(active, resyncs);
           }
-        } catch (RuntimeException error) {
-          renewed = false;
-          if (!local.interrupted) {
-            local.interrupted = true;
-            resyncs.add(local.onResync);
-          }
-          log.warn(
-              "realtime subscription renewal failed; local delivery continues threadId={}"
-                  + " activeThreads={} errorType={}",
-              threadId,
-              localThreads.size(),
-              error.getClass().getSimpleName());
+        }
+      } finally {
+        for (int index : indices) {
+          stripes[index].unlock();
         }
       }
-    } finally {
-      lock.unlock();
     }
     runResyncs(resyncs);
-    return renewed;
+    return renewed && !released;
+  }
+
+  private boolean renewBatch(List<Map.Entry<UUID, LocalThread>> batch, List<Runnable> resyncs) {
+    long start = nanoClock.getAsLong();
+    try {
+      upsert(batch.stream().map(Map.Entry::getKey).toList());
+    } catch (RuntimeException error) {
+      // 二分定位坏行；连接不可用时不放大数据库故障。
+      if (batch.size() > 1 && !(error instanceof DataAccessResourceFailureException)) {
+        int mid = batch.size() / 2;
+        boolean left = renewBatch(batch.subList(0, mid), resyncs);
+        boolean right = renewBatch(batch.subList(mid, batch.size()), resyncs);
+        return left && right;
+      }
+      for (var entry : batch) {
+        LocalThread local = entry.getValue();
+        if (!local.interrupted) {
+          local.interrupted = true;
+          resyncs.add(local.onResync);
+        }
+      }
+      log.warn(
+          "realtime subscription renewal failed; local delivery continues firstThreadId={} count={} errorType={}",
+          batch.getFirst().getKey(),
+          batch.size(),
+          error.getClass().getSimpleName());
+      return false;
+    }
+    long end = nanoClock.getAsLong();
+    for (var entry : batch) {
+      LocalThread local = entry.getValue();
+      if (local.interrupted || end - local.lastRenewedAtNanos >= leaseNanos) {
+        local.interrupted = false;
+        resyncs.add(local.onResync);
+      }
+      local.lastRenewedAtNanos = start;
+    }
+    return true;
   }
 
   /** 按订阅自身租约回收；节点注册缺失不影响保留未过 grace 的订阅。 */
@@ -302,15 +337,22 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     if (!enabled) {
       return;
     }
-    lock.lock();
+    // 与批次按同一顺序取得写入围栏，排空所有在途 SQL 后再删除。
+    for (ReentrantLock stripe : stripes) {
+      stripe.lock();
+    }
     try {
       if (released) {
         return;
       }
-      // 先闭合生命周期边界，再清空本地状态：之后迟到的 register/renew 只能 no-op。
       released = true;
       localThreads.clear();
-      remoteCache.clear();
+      cacheLock.lock();
+      try {
+        remoteCache.clear();
+      } finally {
+        cacheLock.unlock();
+      }
       try {
         jdbcClient.sql(DELETE_ALL_SQL).param("nodeInstanceId", localNodeId).update();
       } catch (RuntimeException error) {
@@ -320,7 +362,9 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
             error.getClass().getSimpleName());
       }
     } finally {
-      lock.unlock();
+      for (ReentrantLock stripe : stripes) {
+        stripe.unlock();
+      }
     }
   }
 
@@ -334,33 +378,45 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     if (!enabled) {
       return false;
     }
-    lock.lock();
+    long now = nanoClock.getAsLong();
+    cacheLock.lock();
     try {
-      long now = nanoClock.getAsLong();
       RemotePresence cached = remoteCache.get(threadId);
       if (cached != null && now - cached.checkedAtNanos() < cacheTtlNanos) {
         return cached.present();
       }
       remoteCache.remove(threadId);
-      Boolean present =
-          jdbcClient
-              .sql(HAS_REMOTE_SUBSCRIPTION_SQL)
-              .param("threadId", threadId)
-              .param("localNodeId", localNodeId)
-              .query(Boolean.class)
-              .single();
-      boolean value = Boolean.TRUE.equals(present);
-      remoteCache.put(threadId, new RemotePresence(value, now));
+    } finally {
+      cacheLock.unlock();
+    }
+    Boolean present =
+        jdbcClient
+            .sql(HAS_REMOTE_SUBSCRIPTION_SQL)
+            .param("threadId", threadId)
+            .param("localNodeId", localNodeId)
+            .query(Boolean.class)
+            .single();
+    boolean value = Boolean.TRUE.equals(present);
+    cacheLock.lock();
+    try {
+      RemotePresence latest = remoteCache.get(threadId);
+      if (!released && (latest == null || now - latest.checkedAtNanos() > 0)) {
+        remoteCache.put(threadId, new RemotePresence(value, now));
+      }
       return value;
     } finally {
-      lock.unlock();
+      cacheLock.unlock();
     }
   }
 
-  private void upsert(UUID threadId) {
+  private int stripe(UUID id) {
+    return Math.floorMod(id.hashCode(), stripes.length);
+  }
+
+  private void upsert(List<UUID> threadIds) {
     jdbcClient
         .sql(UPSERT_SQL)
-        .param("threadId", threadId)
+        .param("threadIds", threadIds)
         .param("nodeInstanceId", localNodeId)
         .param("leaseMillis", lease.toMillis())
         .update();

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,6 +26,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 class ClusterNodeLifecycleTest {
@@ -45,6 +48,31 @@ class ClusterNodeLifecycleTest {
     }
   }
 
+  @Test
+  void blockedSubscriptionRenewalDoesNotQueueWorkOrDelayNode() throws Exception {
+    start(properties());
+    var entered = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
+    when(subscriptions.renewLocalSubscriptions())
+        .thenAnswer(
+            call -> {
+              entered.countDown();
+              assertTrue(resume.await(5, TimeUnit.SECONDS));
+              return true;
+            });
+    var first = lifecycle.heartbeat();
+    try {
+      assertTrue(entered.await(5, TimeUnit.SECONDS));
+      assertSame(first, lifecycle.heartbeat());
+      verify(registry, times(2)).heartbeatLocalNode(LEASE);
+    } finally {
+      resume.countDown();
+    }
+    first.get(5, TimeUnit.SECONDS);
+    verify(subscriptions).renewLocalSubscriptions();
+  }
+
   /** 先续租再按顺序回收，两次维护之间的心跳仍要续租。 */
   @Test
   void heartbeatRenewsThenReapsAtMostOncePerMinute() {
@@ -52,11 +80,11 @@ class ClusterNodeLifecycleTest {
     when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
     when(subscriptions.renewLocalSubscriptions()).thenReturn(true);
 
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
     clock.set(Duration.ofSeconds(59).toNanos());
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
     clock.set(Duration.ofSeconds(60).toNanos());
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
 
     InOrder order = inOrder(registry, subscriptions);
     order.verify(registry).heartbeatLocalNode(LEASE);
@@ -81,7 +109,7 @@ class ClusterNodeLifecycleTest {
     start(properties());
     when(registry.heartbeatLocalNode(LEASE)).thenReturn(false);
 
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
 
     InOrder order = inOrder(registry, subscriptions);
     order.verify(registry).registerLocalNode(ORIGIN, LEASE);
@@ -94,7 +122,7 @@ class ClusterNodeLifecycleTest {
     when(registry.heartbeatLocalNode(LEASE))
         .thenThrow(new IllegalStateException("database unavailable"));
 
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
 
     verifyNoInteractions(subscriptions);
     verify(registry, never()).setReapStatementTimeout();
@@ -106,7 +134,7 @@ class ClusterNodeLifecycleTest {
     when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
     when(subscriptions.renewLocalSubscriptions()).thenReturn(false);
 
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
 
     verify(registry, never()).setReapStatementTimeout();
   }
@@ -119,8 +147,8 @@ class ClusterNodeLifecycleTest {
     when(subscriptions.renewLocalSubscriptions()).thenReturn(true);
     when(subscriptions.reapExpiredSubscriptions()).thenThrow(new IllegalStateException());
 
-    lifecycle.heartbeat();
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
+    lifecycle.heartbeat().join();
 
     verify(subscriptions, times(2)).renewLocalSubscriptions();
     verify(subscriptions).reapExpiredSubscriptions();
@@ -132,7 +160,7 @@ class ClusterNodeLifecycleTest {
     start(properties());
 
     lifecycle.stop();
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
 
     InOrder order = inOrder(subscriptions, registry);
     order.verify(subscriptions).releaseLocalSubscriptions();
@@ -149,7 +177,7 @@ class ClusterNodeLifecycleTest {
     }
     start(properties);
     assertTrue(lifecycle.isRunning());
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
     lifecycle.stop();
 
     verifyNoInteractions(registry, subscriptions);
@@ -165,7 +193,7 @@ class ClusterNodeLifecycleTest {
     assertTrue(lifecycle.isRunning());
     when(registry.heartbeatLocalNode(LEASE)).thenReturn(false);
 
-    lifecycle.heartbeat();
+    lifecycle.heartbeat().join();
 
     verify(registry).registerLocalNode(ORIGIN, LEASE);
   }

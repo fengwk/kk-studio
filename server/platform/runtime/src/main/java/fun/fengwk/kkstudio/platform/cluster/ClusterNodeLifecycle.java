@@ -11,6 +11,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,8 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
   private volatile boolean running;
   private boolean stopped;
   private ScheduledExecutorService executor;
+  private CompletableFuture<Void> maintenance = CompletableFuture.completedFuture(null);
+  private final ReentrantLock reapLock = new ReentrantLock();
   private long lastReapNanos;
 
   public ClusterNodeLifecycle(
@@ -96,8 +99,8 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
       }
       lastReapNanos = nanoClock.getAsLong() - REAP_INTERVAL_NANOS;
       executor =
-          Executors.newSingleThreadScheduledExecutor(
-              Thread.ofPlatform().daemon().name("cluster-node-heartbeat").factory());
+          Executors.newScheduledThreadPool(
+              2, Thread.ofPlatform().daemon().name("cluster-lease-", 0).factory());
       executor.scheduleAtFixedRate(
           this::heartbeat, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
       running = true;
@@ -106,39 +109,47 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
     }
   }
 
-  /** 单次心跳：依序续约节点和订阅，两者均成功后才允许执行回收。 */
-  void heartbeat() {
-    if (renewNode() && realtimeSubscriptions.renewLocalSubscriptions()) {
-      reapIfDue();
-    }
-  }
-
-  private boolean renewNode() {
+  /** 节点心跳不等待订阅和回收；上一轮维护未结束时合并触发，不堆积任务。 */
+  CompletableFuture<Void> heartbeat() {
     lock.lock();
     try {
       if (executor == null) {
-        return false;
+        return CompletableFuture.completedFuture(null);
       }
       try {
         Duration lease = properties.getNodeLease();
         if (!registry.heartbeatLocalNode(lease)) {
           registry.registerLocalNode(properties.internalOrigin().orElseThrow(), lease);
         }
-        return true;
       } catch (RuntimeException error) {
         log.warn("cluster node heartbeat failed", error);
-        return false;
+        return CompletableFuture.completedFuture(null);
       }
+      if (maintenance.isDone()) {
+        maintenance = CompletableFuture.runAsync(this::maintainSubscriptions, executor);
+      }
+      return maintenance;
     } finally {
       lock.unlock();
     }
   }
 
+  private void maintainSubscriptions() {
+    try {
+      if (running && realtimeSubscriptions.renewLocalSubscriptions()) {
+        reapIfDue();
+      }
+    } catch (RuntimeException error) {
+      log.warn(
+          "cluster subscription maintenance failed errorType={}", error.getClass().getSimpleName());
+    }
+  }
+
   private void reapIfDue() {
-    lock.lock();
+    reapLock.lock();
     try {
       long now = nanoClock.getAsLong();
-      if (executor == null || now - lastReapNanos < REAP_INTERVAL_NANOS) {
+      if (!running || now - lastReapNanos < REAP_INTERVAL_NANOS) {
         return;
       }
       lastReapNanos = now;
@@ -157,7 +168,7 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
         log.warn("cluster lease reap deferred errorType={}", error.getClass().getSimpleName());
       }
     } finally {
-      lock.unlock();
+      reapLock.unlock();
     }
   }
 
@@ -177,13 +188,18 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
       executor = null;
       // Node renewal shares this lock; subscription renewal has its own terminal release gate.
       // A late resync callback need not finish before the two leases can be safely removed.
-      realtimeSubscriptions.releaseLocalSubscriptions();
+      reapLock.lock();
       try {
-        registry.unregisterLocalNode();
-      } catch (RuntimeException error) {
-        log.warn(
-            "cluster node unregister failed; relying on lease expiry errorType={}",
-            error.getClass().getSimpleName());
+        realtimeSubscriptions.releaseLocalSubscriptions();
+        try {
+          registry.unregisterLocalNode();
+        } catch (RuntimeException error) {
+          log.warn(
+              "cluster node unregister failed; relying on lease expiry errorType={}",
+              error.getClass().getSimpleName());
+        }
+      } finally {
+        reapLock.unlock();
       }
     } finally {
       lock.unlock();
