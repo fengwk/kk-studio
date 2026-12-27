@@ -62,7 +62,13 @@ func TestCodeServerViewManagementAPI(t *testing.T) {
 			writer.WriteHeader(http.StatusMethodNotAllowed)
 		}
 	})
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(managementTokenHeader) != "management-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	manager := managementTestManager(t, server)
 	ctx := context.Background()
@@ -118,21 +124,25 @@ func TestCodeServerManagementFailurePaths(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	manager := managementTestManager(t, server)
-	if _, err := manager.viewRequest(context.Background(), http.MethodGet, "?case=server", nil); FailureCode(err) != "DIRTY" {
+	client, err := manager.activeManagement(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.view(context.Background(), http.MethodGet, "?case=server", nil); FailureCode(err) != "DIRTY" {
 		t.Fatalf("native rejection=%v", err)
 	}
-	if _, err := manager.viewRequest(context.Background(), http.MethodGet, "/?case=invalid", nil); err == nil {
+	if _, err := client.view(context.Background(), http.MethodGet, "/?case=invalid", nil); err == nil {
 		t.Fatal("invalid managed-view response accepted")
 	}
 	if _, err := manager.ListViews(context.Background()); err == nil {
 		t.Fatal("null managed-view list accepted")
 	}
-	if _, status, err := manager.managementRequest(context.Background(), http.MethodGet, "?case=large", nil); err == nil || status != 0 {
+	if _, status, err := client.request(context.Background(), http.MethodGet, "?case=large", nil); err == nil || status != 0 {
 		t.Fatalf("oversized response status=%d err=%v", status, err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := manager.managementRequest(cancelled, http.MethodGet, "", nil); FailureCode(err) != "BUSY" {
+	if _, err := manager.ListViews(cancelled); FailureCode(err) != "BUSY" {
 		t.Fatalf("cancelled request error=%v", err)
 	}
 	closed, err := manager.CloseView(context.Background(), viewID, 7, ManagedViewCloseDiscard)
@@ -140,7 +150,7 @@ func TestCodeServerManagementFailurePaths(t *testing.T) {
 		t.Fatalf("uncertain 500 close=%+v err=%v", closed, err)
 	}
 	server.Close()
-	if _, _, err := manager.managementRequest(context.Background(), http.MethodGet, "", nil); FailureCode(err) != "UNAVAILABLE" {
+	if _, err := manager.ListViews(context.Background()); FailureCode(err) != "UNAVAILABLE" {
 		t.Fatalf("unavailable request error=%v", err)
 	}
 }

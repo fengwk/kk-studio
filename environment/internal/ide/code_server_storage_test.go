@@ -80,6 +80,16 @@ func TestBridgeExtensionInstallBoundaries(t *testing.T) {
 	if data, err := os.ReadFile(installed); err != nil || string(data) != "safe" {
 		t.Fatalf("installed extension=%q err=%v", data, err)
 	}
+	extra := filepath.Join(filepath.Dir(installed), "obsolete.cjs")
+	if err := os.WriteFile(extra, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := installBridgeExtension(distribution, extensions); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(extra); err != nil {
+		t.Fatalf("unchanged bundle replaced: %v", err)
+	}
 	if err := os.WriteFile(bridge, []byte("updated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,5 +98,8 @@ func TestBridgeExtensionInstallBoundaries(t *testing.T) {
 	}
 	if data, err := os.ReadFile(installed); err != nil || string(data) != "updated" {
 		t.Fatalf("updated extension=%q err=%v", data, err)
+	}
+	if _, err := os.Stat(extra); !os.IsNotExist(err) {
+		t.Fatalf("obsolete file after replacement: %v", err)
 	}
 }
